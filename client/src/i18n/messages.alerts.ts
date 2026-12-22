@@ -234,7 +234,6 @@ export const alertsMessages = {
   'alerts.notify.missing': 'the contact point was deleted',
   'alerts.notify.no_integration': '{name} has no enabled integration',
   'alerts.notify.open': 'Open {name}',
-  'alerts.notify.more': 'and {n} more contact points',
   'alerts.notify.taking': 'Routing v{n} is taking effect',
   'alerts.notify.preview': 'Preview notification',
   'alerts.notifyPreview.title': 'Notification preview',

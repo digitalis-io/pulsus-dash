@@ -286,7 +286,7 @@ export function RoutingPage(): JSX.Element {
             id=""
             to={to}
             owner={effective.ownerOfOrigin}
-            lit={lit}
+            lit={lit ? lit.get('') === true : undefined}
             how={[
               ...(to.uid === null
                 ? []

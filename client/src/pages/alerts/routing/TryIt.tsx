@@ -187,7 +187,6 @@ export function TryIt(p: {
                 id="-"
                 to={pointOf(p.points, m.receiver.ref === '@default' ? null : m.receiver.ref)}
                 owner={m.ownerOfOrigin}
-                lit={null}
                 how={[onePer(m.groupBy), tr('try.wait', { s: m.timings.groupWaitMs / 1000 })]}
               />
             ))}

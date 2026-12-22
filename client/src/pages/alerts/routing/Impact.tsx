@@ -39,8 +39,9 @@ export function Impact(p: Answer<RoutingDestinations>): JSX.Element {
         <h4
           className={cx(
             base['sideTitle'],
-            title.endsWith('obody') && StateEncoding.degraded.className,
-            title.endsWith('obody') && styles['nobody'],
+            ...(title.endsWith('obody')
+              ? [StateEncoding.degraded.className, styles['nobody']]
+              : []),
           )}
         >
           {tr(`impact.${title}`, {

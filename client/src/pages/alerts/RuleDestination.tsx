@@ -20,9 +20,6 @@ export type DestinationRule = NonNullable<RoutingDestinationsRequest['rule']>;
 
 const warn = StateEncoding.degraded;
 
-/** The contact points shown; a rule whose labels the query sets may go to many. */
-const SHOWN = 6;
-
 export function RuleDestination({ rule }: { readonly rule: DestinationRule }): JSX.Element {
   const api = useApi();
   const { tenant } = useShellRoute();
@@ -99,7 +96,7 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
             ? ta('alerts.notify.onceSaved')
             : ta('alerts.notify.depends', { labels: set.join(', ') }),
         )}
-      {ways.slice(0, SHOWN).map((d) => {
+      {ways.map((d) => {
         const name = d.contactPoint?.name ?? '';
         if (d.nobody === undefined) {
           const to = ta(d.ownerOfOrigin ? 'alerts.notify.owner' : 'alerts.notify.to', { name });
@@ -124,8 +121,6 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
           </>,
         );
       })}
-      {ways.length > SHOWN &&
-        line('muted', 'more', ta('alerts.notify.more', { n: ways.length - SHOWN }))}
       {version !== routedVersion &&
         line('muted', 'taking', ta('alerts.notify.taking', { n: version }))}
     </div>

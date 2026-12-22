@@ -73,19 +73,19 @@ export function RouteCard(p: {
   readonly id: string;
   readonly to: Point;
   readonly owner: boolean;
-  readonly lit: ListProps['lit'];
+  /** Whether Try it's alert came this way; absent without an answer. */
+  readonly lit?: boolean | undefined;
   /** How alerts are sent from here. */
   readonly how: readonly string[];
-  readonly className?: string | undefined;
   readonly children?: ReactNode;
 }): JSX.Element {
   const { name, kind, why } = p.to;
   return (
     <div
-      className={cx(HUE_CLASS, base['card'], base['integration'], styles['row'], p.className)}
+      className={cx(HUE_CLASS, base['card'], base['integration'], styles['row'])}
       data-hue={hueOf(kind)}
       data-route={p.id}
-      data-lit={p.lit === null ? undefined : p.lit.get(p.id) === true}
+      data-lit={p.lit}
     >
       {p.children}
       <div className={cx(styles['target'])}>
@@ -128,7 +128,7 @@ export function RouteList(p: {
                 id={id}
                 to={list.point(e.receiver)}
                 owner={e.ownerOfOrigin}
-                lit={list.lit}
+                lit={list.lit ? list.lit.get(id) === true : undefined}
                 how={[onePer(e.groupBy), ...(r.continue === true ? [tr('continues')] : [])]}
               >
                 <span className={cx(base['meta'])}>{n}</span>

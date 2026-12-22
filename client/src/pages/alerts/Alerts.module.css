@@ -642,6 +642,8 @@
 }
 
 .notifyLines {
+  max-height: calc(var(--space-16) * 4);
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
