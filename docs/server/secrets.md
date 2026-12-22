@@ -42,14 +42,23 @@ valid.
 
 | Function | What it does |
 |---|---|
-| `Rewrap(ctx, app, maint, ring, actor)` | wraps every DEK, retired ones included, with the primary. Enumerates on the `pulsus_maint` pool (`secrets_data_keys`), writes on the `pulsus_app` pool in one transaction per organisation: lock the rows (`FOR NO KEY UPDATE`, so secret writes go on), unwrap, wrap, prove that the new wrapping opens to the same DEK, compare-and-set on `kek_ref`, then one `secret.kek_rewrap` audit event per former KEK. A DEK it cannot open is reported (`Unreadable`: its KEK is not configured; `Damaged`: it does not open) and left as it is. An organisation that fails is reported (`Failed`) and the others go on. Ends with a census: `Remaining` |
+| `Rewrap(ctx, app, maint, ring, actor)` | wraps every DEK, retired ones included, with the primary. Enumerates on the `pulsus_maint` pool (`secrets_data_keys`), writes on the `pulsus_app` pool in one transaction per organisation: lock the rows (`FOR NO KEY UPDATE`, so secret writes go on), unwrap, wrap, prove that the new wrapping opens to the same DEK, compare-and-set on `kek_ref`, then one `secret.kek_rewrap` audit event per former KEK. A key that the primary already opens is not wrapped again; a wrong `kek_ref` is corrected (`Relabelled`, one `secret.kek_relabel` event each). A DEK that no configured KEK opens is reported (`Unreadable`: the KEK it names is not configured; `Damaged`: it is) and left as it is. An organisation that fails is reported (`Failed`) and the others go on. Ends with a census: `Remaining` |
 | `Census(ctx, maint)` | DEKs per KEK id |
-| `CheckRetired(ctx, app, maint, ring, kek, grace)` | two counts of the DEKs that need one KEK, `grace` apart. Before each it proves that both pools reach one live primary (`store.Db.CheckLive`, and `CheckSameDatabase`: a random advisory lock held through one pool and seen through the other). It stops at an application transaction older than `grace`, or one that began before the first count and is still open at the second (`store.Db.OpenTransactions`). DEKs that `ring` proves damaged are not counted. Only `Safe()` clears the KEK |
-| `Recover(ctx, app, maint, ring, opts, actor)` (`recover.go`) | retires the active DEKs that a lost KEK wraps, or one damaged DEK named by its id, with a `secret.dek_retire` audit event each. Refuses a configured KEK (`ErrKEKConfigured`), a DEK that opens (`ErrDataKeyOpens`) and ids nothing matches (`ErrNoDataKey`). Reports the server-made keys sealed under those DEKs; with `ReplaceServerKeys` it deletes them in the same transaction (`secret.delete`) |
+| `CheckRetired(ctx, app, maint, ring, kek, grace)` | opens every DEK twice, `grace` apart, and counts those that the KEK opens, whatever their label; `ring` must have the KEK. Each count runs in a `store.LiveTx` on `maint`: a transaction on the live primary holding a random advisory lock, which every `app` transaction that reads DEKs must see. It stops at a transaction of any role older than `grace`, or one that began before the first count and is still open at the second (`LiveTx.OpenTransactions`), and refuses when transactions are hidden from it. Only `Safe()` clears the KEK |
+| `Recover(ctx, app, maint, ring, opts, actor)` (`recover.go`) | retires the active DEKs that a lost KEK wraps, or one damaged DEK named by its id, with a `secret.dek_retire` audit event each. Refuses a configured KEK (`ErrKEKConfigured`), a DEK that any configured KEK opens (`DataKeyOpensError`, which names the KEK; with a lost KEK such DEKs are skipped and reported in `Opens`) and ids nothing matches (`ErrNoDataKey`). Reports the server-made keys sealed under those DEKs; with `ReplaceServerKeys` it deletes them in the same transaction (`secret.delete`) |
 
 **Server-made keys.** `GroupKeyField`, `InstanceKeyField` and `VAPIDKeyField` name the organisation
 secrets that the server makes and nobody can enter again; `Recover` replaces only these. A new
 organisation secret of this kind must be added to `serverKeyFields`.
+
+**What opens a wrapping decides, never its label.** `kek_ref` names the KEK that should open a DEK, and
+reads and writes use that one. After a partial restore it can be wrong, so these functions all ask
+`Keyring.openAny`, which tries every configured KEK, before they call a DEK damaged, lost or unneeded.
+
+**Caches of server-made keys.** Nothing may assume that such a key never changes. The group key and the
+key a delivery signs with are read from their rows each time. `push.PublicKey` caches the derived
+public key by the secret's ref, read on every call. The history routes cache only the instance key's
+ref and drop it when the row is gone; that one request answers 503.
 
 A write always opens the active DEK's stored wrapping, never the cached DEK. It fails with
 `ErrKEKUnavailable` when this process does not have the KEK and with `ErrBinding` when the wrapping is
@@ -307,7 +316,8 @@ path-escaped and base64 forms of a value against logs, rows and responses. The i
 writes, field subsets and keep-versus-clear races against a fake owner table.
 `itest:secret-kek-rotation` is the KEK rotation: `rewrap_itest_test.go` (replicas of neighbouring
 phases reading and writing together, a write with the old KEK beside a re-wrap, an interrupted run,
-a damaged DEK, a lost KEK and its server-made keys, a stuck organisation, another database or a standby),
+a damaged DEK, a lost KEK and its server-made keys, a wrong label, a stuck organisation, another
+database, a standby or an unseen transaction),
 `TestDeliveryAfterKEKLoss` in `internal/notify` (a notification arrives after the documented
 procedure), `TestKeyScanMaintOnly` in `internal/store`, and the three commands in
 `cmd/pulsus-dash/secretscmd_itest_test.go`.

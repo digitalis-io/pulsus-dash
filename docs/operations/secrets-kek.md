@@ -115,6 +115,9 @@ every replica in every phase, as long as **no phase starts before the previous o
   `pulsus_maint` needs a password or another login method, and must have `BYPASSRLS` as `roles.sql`
   gives it: without it the commands refuse to run, because row-level security would hide the data
   keys from the count.
+- Let `pulsus_maint` see the transactions of every role, which phase 4 needs. `roles.sql` grants this
+  now; for a cluster set up before, run as a superuser `GRANT pg_read_all_stats TO pulsus_maint;`.
+  `track_activities` must be on (the PostgreSQL default).
 
 The commands below read this file, `rotate.yaml`. It holds the KEKs of phase 2:
 
@@ -140,18 +143,23 @@ kek:                                # the configuration of phase 2
 
 Phase 4 counts twice, `--grace` apart (default `5m`, from `1s` to `1h`), and trusts neither count
 alone. A data key that a replica of phase 1 made in a transaction still open at the first count would
-be in no count at all, so `check` also looks at the open transactions of the application role
+be in no count at all, so `check` also looks at the open transactions of every role in the database
 (`pg_stat_activity`):
 
 - one older than the grace period stops it at once;
 - one that began before the first count and is still open after the grace period stops it too.
 
-It exits 1 and says since when the oldest has been open. Wait for that transaction, or end it, and run
-the command again. If a count is not 0, run phase 3 again, then phase 4.
+It exits 1 and names the role of the oldest and since when it has been open; a long backup counts too.
+Wait for that transaction, or end it, and run the command again. If `check` cannot see all
+transactions (a missing grant, or `track_activities` off), it exits 2 and says what to change. If a
+count is not 0, run phase 3 again, then phase 4.
 
-Before each count, `check` also proves that both URLs reach the same running primary: it takes a lock
-through one and looks for it through the other. A count in another database, a restored copy or a
-standby would say 0 while A is still in use.
+`check` counts by opening every data key with the configured KEKs: a key needs A when A opens it,
+whatever KEK its row names. That is why A must still be in `extra_key_refs`.
+
+For each count, `check` also proves that both URLs reach the same running primary: it holds a lock
+through one and looks for it through the other, in the very transactions that read the data keys. A
+count in another database, a restored copy or a standby would say 0 while A is still in use.
 
 **Going back to A** after phase 3 is a rotation in the other direction: with both keys on every
 replica, make A the primary and B the extra (phase 2 with the names exchanged), and run phases 3
@@ -174,49 +182,58 @@ opens with it. Replace the secrets themselves at their receivers too.
 
 All take `--config PATH`, write results to stdout and problems to stderr. They refuse a standby, a
 database whose schema `serve` would refuse, and, when they use both URLs, two different databases.
+They decide which KEK a data key needs by opening it, never by the KEK id in its row (`kek_ref`, the
+label), which a partial restore can leave wrong.
 Exit code 2 is a configuration or usage error, which includes `config: postgres.maint_url_ref must
 connect as pulsus_maint`, `config: postgres.… names a standby; connect to the primary` and `config:
 postgres.app_url_ref and postgres.maint_url_ref must name the same database`.
 
 | Command | Exit 0 | Exit 1 |
 |---|---|---|
-| `secrets rewrap` | `rewrapped N data keys; 0 remain`: every data key, retired ones included, is wrapped by `kek.key_ref` | data keys remain or an organisation failed (below), or a runtime error |
-| `secrets check` | the data keys per KEK id, one `<id> <count>` line each; needs only `postgres.maint_url_ref` | a runtime error |
-| `secrets check --retired-kek <id> [--grace 5m]` | also `<id> may be removed from kek.extra_key_refs` | `N data keys still wrapped by <id> (check 1/2)` or `(check 2/2)`, or open transactions (phase 4) |
-| `secrets recover --lost-kek <id> [--replace-server-keys]` | `retired N data keys` ([losing the KEK](#losing-the-kek)) | an organisation failed, or a runtime error |
+| `secrets rewrap` | `rewrapped N data keys; 0 remain`: every data key, retired ones included, is wrapped by `kek.key_ref` and opens | data keys remain or do not open, or an organisation failed (below), or a runtime error |
+| `secrets check` | the data keys per KEK id as their rows name it, one `<id> <count>` line each; needs only `postgres.maint_url_ref` | a runtime error |
+| `secrets check --retired-kek <id> [--grace 5m]` | also `<id> may be removed from kek.extra_key_refs` | `N data keys are still wrapped by <id> (check 1/2)` or `(check 2/2)`, or open transactions (phase 4) |
+| `secrets recover --lost-kek <id> [--replace-server-keys]` | `retired N data keys` ([losing the KEK](#losing-the-kek)) | an organisation failed, a data key labelled with that KEK opens with a configured one, or a runtime error |
 | `secrets recover --data-key <id> [--replace-server-keys]` | `retired N data keys` ([a damaged data key](#a-damaged-data-key)) | as above |
 
-Ids are checked. `check --retired-kek` refuses the primary's id, and an id that no data key names and
-that is not in `kek.extra_key_refs`; `recover` refuses an id that no data key has. Each is exit 2, so a
-mistyped id never looks like a success.
+Ids are checked. `check --retired-kek` refuses the primary's id and an id that is not in
+`kek.extra_key_refs`; `recover` refuses an id that no data key has. Each is exit 2, so a mistyped id
+never looks like a success.
+
+`recover` never gives up a data key that a configured KEK opens. With `--data-key` it refuses, exit 2,
+and names that KEK. With `--lost-kek` it leaves the key alone, says which KEK opens it, does the
+others and exits 1. `rewrap` corrects such a label.
 
 | `secrets rewrap` says | Meaning | Action |
 |---|---|---|
 | `N data keys are wrapped by <id>, which is not configured` | the run does not have that KEK; the data keys were left as they are | add the KEK to `extra_key_refs` and run it again. If the KEK is lost, this line stays for good: judge the rotation by phase 4 |
-| `data key <key> of organisation <org> does not open under <id>; it was left as it is` | the stored data key is damaged; its secrets were already unreadable | [a damaged data key](#a-damaged-data-key) |
+| `data key <key> of organisation <org>, labelled <id>, opens with no configured KEK; it was left as it is` | the stored data key is damaged. Its secrets cannot be read, except by a replica that still has the data key cached, for up to an hour | [a damaged data key](#a-damaged-data-key) |
+| `data key <key> of organisation <org> was labelled <id> but <id2> opens it; the label is corrected` (stdout) | the row named the wrong KEK, for example after a partial restore; `serve` could not use the key until now | none |
 | `N data keys are still wrapped by <id>; run the command again` | a replica made them during the run | check that phase 2 is complete, then run it again |
 | `organisation <org> failed, the others went on` | for example, its secrets were locked for more than a minute | run it again |
 
 Every changed organisation gets a `secret.kek_rewrap` audit event with the two KEK ids and the
-number of data keys.
+number of data keys, and a `secret.kek_relabel` event for each corrected label.
 
 ### A damaged data key
 
-A data key whose stored wrapping does not open, although its KEK is configured, is damaged. Its
-secrets cannot be read, and while it is the organisation's active data key every write there fails too
-(`the secret cannot be read; re-enter it`).
+A data key whose stored wrapping opens with no configured KEK, although the KEK its row names is
+configured, is damaged. Its secrets cannot be read, and while it is the organisation's active data key
+every write there fails too (`the secret cannot be read; re-enter it`). A replica that opened the data
+key before it was damaged still reads them from its cache, for at most an hour: until then its
+notifications arrive, which is the last chance to see which contact points must be entered again.
 
 1. If you have a backup of the row, restore `wrapped_dek` and `kek_ref` from it and run `secrets
-   rewrap` again.
+   rewrap` again. If the two do not match, `rewrap` corrects the label.
 2. Otherwise run `pulsus-dash secrets recover --config rotate.yaml --data-key <key>` with the id that
    `rewrap` printed. It retires that data key; it refuses one that opens. If it lists server-made keys,
    add `--replace-server-keys` ([what that changes](#what-replacing-the-server-made-keys-changes)).
 3. Re-enter the secrets of the organisation that no longer work: a send that needs one fails with
    `secret not usable` in the log.
 
-The damaged row stays, so `rewrap` keeps naming it and exits 1. Phase 4 decides: with A still in
-`extra_key_refs`, `check --retired-kek` proves that A does not open the damaged keys either, leaves
-them out of its counts and says how many there are. When it exits 0, go on to phase 5.
+The damaged row stays, so `rewrap` keeps naming it and exits 1. Phase 4 decides: `check --retired-kek`
+proves that A does not open the damaged keys either, leaves them out of its counts and says how many
+carry A's label. When it exits 0, go on to phase 5.
 
 ## Losing the KEK
 
@@ -269,8 +286,8 @@ server-made key. It never deletes a secret that somebody entered, nor one that a
 | Key | What changes |
 |---|---|
 | `notify.group-key` | Every group id changes. A receiver sees each group as a new one: what it opened under the old id gets no resolve, so close those incidents by hand |
-| `alerting.push.vapid` | The push subscriptions of the organisation stop working: they are bound to the old key. Subscribe again in each browser |
-| `alerting.instance-key` | The alert history's instance ids and page cursors change. Links and scripts that hold an old id no longer find the instance |
+| `alerting.push.vapid` | The push subscriptions of the organisation stop working: they are bound to the old key. Subscribe again in each browser; every replica hands out the new key at once, without a restart |
+| `alerting.instance-key` | The alert history's instance ids and page cursors change. Links and scripts that hold an old id no longer find the instance. Reload open alert pages, which still hold old ids. The first history request on each replica may answer 503 once |
 
 ## Designs
 

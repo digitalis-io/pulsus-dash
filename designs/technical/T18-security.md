@@ -531,7 +531,9 @@ echoed `SecretStatus` changes nothing; writes append `secret.set`, `secret.repla
     DEK, retired ones included, one organisation-bound transaction each, and ends with a census of 0
     under other KEKs; (4) `secrets check --retired-kek` counts 0 twice, a grace period of at least the
     longest transaction apart, each on the live primary that both roles' connections are proven to share,
-    and with no application transaction left from before the first count; (5) the old KEK is removed. Every secret MUST stay readable by the
+    and with no transaction of any role left from before the first count; (5) the old KEK is removed.
+    Which KEK a DEK needs MUST be decided by opening it, never by its stored `kek_ref`; `secrets rewrap`
+    corrects a wrong one (`secret.kek_relabel`). Every secret MUST stay readable by the
     replicas of both neighbouring phases. A DEK that cannot be opened MUST be left unchanged and
     reported. Enumeration runs as `pulsus_maint` ([T11](T11-postgres-schema.md) §4.7) and every write
     as `pulsus_app` under RLS, audited (`secret.kek_rewrap`).
@@ -541,7 +543,9 @@ echoed `SecretStatus` changes nothing; writes append `secret.set`, `secret.repla
   - The keys the server makes for each organisation (group key, history instance key, VAPID key) cannot
     be re-entered, and without the group key no notification is sent. `secrets recover` lists the ones
     that no longer open and deletes them only with `--replace-server-keys`, so that they are made again
-    on first use. It MUST NOT delete a secret that was entered, or one that a configured KEK opens.
+    on first use. It MUST NOT delete a secret that was entered, or one that a configured KEK opens, and
+    MUST NOT retire a DEK that a configured KEK opens. No process may cache such a key, or a value
+    derived from it, past its replacement.
   - The service's own secrets (session pepper, token pepper, CSRF key, image proxy HMAC key) rotate with a two-key overlap window.
 
 #### T18-030 — Secrets never reach logs

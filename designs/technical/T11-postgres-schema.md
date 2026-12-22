@@ -187,7 +187,7 @@ defence in depth. Schema-per-tenant is rejected.**
 |---|---|---|
 | `pulsus_owner` | Owns schema objects, no login from replicas | Migration runner only |
 | `pulsus_app` | No `BYPASSRLS`; `SELECT/INSERT/UPDATE/DELETE` on parent tables only; no `UPDATE/DELETE` on `audit_events` | Every request path |
-| `pulsus_maint` | `BYPASSRLS`; partition create/detach/drop, retention moves and purges; enumerates data keys for the KEK rotation (§4.7) | `worker` role maintenance jobs, separate pool; the `pulsus-dash secrets` commands (#603) |
+| `pulsus_maint` | `BYPASSRLS`; partition create/detach/drop, retention moves and purges; enumerates data keys for the KEK rotation (§4.7); `pg_read_all_stats`, to see open transactions of every role | `worker` role maintenance jobs, separate pool; the `pulsus-dash secrets` commands (#603) |
 | `pulsus_ro` (optional) | No `BYPASSRLS`, read-only | Audit viewer and import dry-runs on a read replica |
 
 A database administrator creates the roles once per cluster, before the first `migrate`, with
