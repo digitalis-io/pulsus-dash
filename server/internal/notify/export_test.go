@@ -69,3 +69,6 @@ func PackDigestFixed(nt Notifier, settings json.RawMessage, d *model.Digest, ms 
 
 // ErrDigestRefit is errDigestRefit.
 var ErrDigestRefit = errDigestRefit
+
+// LeadFirst is leadFirst.
+func LeadFirst(nt Notifier, alerts []Alert) []Alert { return leadFirst(nt, alerts) }

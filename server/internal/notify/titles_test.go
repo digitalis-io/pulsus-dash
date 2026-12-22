@@ -143,6 +143,7 @@ func bodyOf(t *testing.T, k titleKind, n *notify.Notification, p redact.Policy, 
 	if s, ok := k.nt.(notify.AlertSelector); ok {
 		sel.Alerts, _ = s.SelectAlerts(n, dc)
 	}
+	sel.Alerts = notify.LeadFirst(k.nt, sel.Alerts)
 	in := model.RenderInput{Kind: k.kind, N: &sel, Receiver: "cp", ExternalURL: titleBase, Test: test}
 	if k.kind == "push" {
 		in.PushBase, in.At = titleBase, titleAt.Add(time.Hour)
@@ -223,6 +224,9 @@ func TestDefaultTitleRule(t *testing.T) {
 		{"a tie goes by name", tie, "● Firing (2): A + 1 more · SEV3"},
 		{"firing and resolved under one name", titled("firing", nil, "-A", "A"), "● Firing (1): A · SEV3"},
 		{"blank names are not counted", titled("firing", nil, "", " ", "A"), "● Firing (3): A · SEV3"},
+		{"a blank name that fires is not covered by a resolved one", titled("firing", nil, "-A", " "), "● Firing (1) · SEV3"},
+		{"the group's alert name is first", titled("firing", map[string]string{"alertname": "Old"}, "New"), "● Firing (1): Old · SEV3"},
+		{"a blank group name is not", titled("firing", map[string]string{"alertname": " "}, "New"), "● Firing (1): New · SEV3"},
 		{"firing without a firing alert", titled("firing", nil, "-A", "-B"), "● Firing (0): A + 1 more · SEV3"},
 	} {
 		if got := title(c.n); got != c.want {
@@ -253,7 +257,7 @@ func TestDefaultTitlesLongNames(t *testing.T) {
 		for _, test := range []bool{false, true} {
 			out, body := bodyOf(t, k, titled("firing", map[string]string{}, long, "B", "C"), redact.Default(), test)
 			got := k.title(t, body)
-			want := "● Firing (3): " + strings.Repeat("é", 159) + "… + 2 more · SEV3"
+			want := "● Firing (3): " + strings.Repeat("é", 199) + "… + 2 more · SEV3"
 			if test {
 				want = "[TEST] " + want
 			}
@@ -306,10 +310,26 @@ func TestDefaultTitlesRedacted(t *testing.T) {
 }
 
 // TestDefaultTextsNoBlankName (#776): without any alert name no default text has an empty place:
-// the title leaves the name out, and an alert's line says alert.
+// the title leaves the name out, and an alert's line, button and link say alert. A name of only
+// spaces is none.
 func TestDefaultTextsNoBlankName(t *testing.T) {
+	for _, name := range []string{"", " ", " \t"} {
+		noBlankName(t, name)
+	}
+	n := titled("resolved", map[string]string{"alertname": "From the group"}, "")
+	out, err := templates.New().Render(context.Background(), model.RenderInput{Kind: "webhook", N: n, Receiver: "cp"}, redact.Default())
+	if err != nil || out.Title != "✓ Resolved: From the group · SEV3" {
+		t.Errorf("title %q, %v; want the group's alert name", out.Title, err)
+	}
+}
+
+func noBlankName(t *testing.T, name string) {
+	t.Helper()
 	for _, k := range titleKinds(t) {
-		out, _ := bodyOf(t, k, titled("firing", map[string]string{}, ""), redact.Default(), false)
+		out, body := bodyOf(t, k, titled("firing", map[string]string{}, name), redact.Default(), false)
+		if (k.kind == "teams" || k.kind == "pagerduty") && (!strings.Contains(string(body), `"Rule: alert"`) || !strings.Contains(string(body), `"Chart: alert"`)) {
+			t.Errorf("%s, name %q: a button or link has no word for the name: %s", k.kind, name, body)
+		}
 		if out.Title != "● Firing (1) · SEV3" {
 			t.Errorf("%s: title %q", k.kind, out.Title)
 		}
@@ -319,11 +339,6 @@ func TestDefaultTextsNoBlankName(t *testing.T) {
 		if k.kind == "email" && !strings.Contains(out.HTML, "<strong>alert</strong>") {
 			t.Errorf("email HTML has no word for the name: %s", out.HTML)
 		}
-	}
-	n := titled("resolved", map[string]string{"alertname": "From the group"}, "")
-	out, err := templates.New().Render(context.Background(), model.RenderInput{Kind: "webhook", N: n, Receiver: "cp"}, redact.Default())
-	if err != nil || out.Title != "✓ Resolved: From the group · SEV3" {
-		t.Errorf("title %q, %v; want the group's alert name", out.Title, err)
 	}
 }
 
@@ -359,6 +374,82 @@ func TestDigestMembersNamed(t *testing.T) {
 	for _, want := range []string{"[1/2] ● Firing (2): A + 1 more · SEV3\n", "[2/2] ✓ Resolved: C · SEV3\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the digest lacks %q:\n%s", want, text)
+		}
+	}
+}
+
+// late is n firing alerts of as many rules in payload order, the last of them the first to start.
+func late(n int) *notify.Notification {
+	names := make([]string, 0, n)
+	for i := range n {
+		names = append(names, fmt.Sprintf("Rule %c", 'A'+i))
+	}
+	m := titled("firing", map[string]string{}, names...)
+	for i := range m.Alerts {
+		uid := fmt.Sprintf("r%d", i+1)
+		m.Alerts[i].Labels["pulsus_rule_uid"], m.Alerts[i].GeneratorURL = uid, titleBase+"/alerting/rules/"+uid
+	}
+	m.Alerts[n-1].StartsAt = titleAt.Add(-time.Minute)
+	return m
+}
+
+// TestLeadAlertFirst (#776): the alert a title is named after is the one a push opens and the first
+// one Slack, Teams, email and PagerDuty show, though the payload lists it after more alerts than they
+// show; the others keep their order, and the webhook's alerts stay in its own order.
+func TestLeadAlertFirst(t *testing.T) {
+	for _, k := range titleKinds(t) {
+		n := late(12)
+		out, body := bodyOf(t, k, n, redact.Default(), false)
+		if want := "● Firing (12): Rule L + 11 more · SEV3"; out.Title != want {
+			t.Errorf("%s: title %q, want %q", k.kind, out.Title, want)
+		}
+		if n.Alerts[0].Labels["alertname"] != "Rule A" {
+			t.Errorf("%s: the payload itself was reordered", k.kind)
+		}
+		switch k.kind {
+		case "push":
+			if !strings.Contains(out.Push, titleBase+"/a/r12/") {
+				t.Errorf("push %q does not open the alert it names", out.Push)
+			}
+		case "pagerduty":
+			for i, want := range []string{"Rule: Rule L", "Chart: Rule L", "Rule: Rule A", "Chart: Rule A"} {
+				if got := jsonAt("links", i, "text")(t, body); got != want {
+					t.Errorf("pagerduty link %d %q, want %q", i, got, want)
+				}
+			}
+		case "teams":
+			for i, want := range []string{"Rule: Rule L", "Chart: Rule L", "Rule: Rule A", "Chart: Rule A"} {
+				if got := jsonAt("attachments", 0, "content", "actions", i, "title")(t, body); got != want {
+					t.Errorf("teams button %d %q, want %q", i, got, want)
+				}
+			}
+		case "webhook":
+			// Its own order: by start, so the lead is first here too; a tie goes by fingerprint.
+			tie := titled("firing", map[string]string{}, "B", "A")
+			tie.Alerts[1].StartsAt = tie.Alerts[0].StartsAt
+			_, body := bodyOf(t, k, tie, redact.Default(), false)
+			if got := jsonAt("alerts", 0, "labels", "alertname")(t, body); got != "B" {
+				t.Errorf("webhook alert 0 is %q, want B, the lower fingerprint", got)
+			}
+		}
+		if k.kind != "webhook" && !strings.HasPrefix(strings.ReplaceAll(out.Text, "*", ""), "● Firing Rule L\n") {
+			t.Errorf("%s: the text does not start with the alert the title names: %.80q", k.kind, out.Text)
+		}
+	}
+	// The same start: the name, then the fingerprint decide, whatever the payload's order.
+	e := templates.New()
+	for _, reverse := range []bool{false, true} {
+		n := titled("firing", map[string]string{}, "B", "A", "A")
+		for i := range n.Alerts {
+			n.Alerts[i].StartsAt = titleAt
+		}
+		if reverse {
+			slices.Reverse(n.Alerts)
+		}
+		out, err := e.Render(context.Background(), model.RenderInput{Kind: "push", N: n, Receiver: "cp", PushBase: titleBase, At: titleAt.Add(time.Hour)},
+			redact.Default())
+		if err != nil || !strings.HasPrefix(out.Push, "● Firing (3): A + 1 more · SEV3 "+titleBase+"/a/r/0000000000000002/") {
+			t.Errorf("push %q, %v; want A's first fingerprint", out.Push, err)
 		}
 	}
 }
