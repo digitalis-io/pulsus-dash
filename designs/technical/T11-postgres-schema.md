@@ -1175,7 +1175,8 @@ holds the group's lock. The worker's mark takes `pg_advisory_xact_lock` on the o
 the lane, then reads whether a newer job of the lane exists and the latest claim expiry of an
 earlier job in flight (`OrderLaneState`). `SupersedeByNewer` ends a job `expired` with
 `superseded: newer notification`, which the replaced `pulsus_integration_outcome` (migration 37's,
-plus that text) counts as no health outcome unless the job had a known failed attempt. `pulsus_app` holds `USAGE` on the sequence. A
+plus that text) counts as no health outcome unless the job had a known failed attempt and no newer job of its lane
+was delivered. `pulsus_app` holds `USAGE` on the sequence. A
 schema-40 binary never writes the columns.
 
 **#662 push subscription state** (migration 31): the push integration's last outcome per

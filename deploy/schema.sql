@@ -744,9 +744,12 @@ BEGIN
     result := 'failed';
   END IF;
   -- A job superseded by a newer one of its lane counts no outcome unless it had a known failed
-  -- attempt (sent, not lost, not refused before the wire): that failure still counts.
+  -- attempt (sent, not lost, not refused before the wire) and no newer job of its lane was
+  -- delivered: an old failure never counts after a newer success.
   IF NEW.status = 'expired' AND (NEW.last_error = 'superseded: receiver changed' OR (NEW.last_error = 'superseded: newer notification'
-       AND NEW.attempt - NEW.lost_resends - NEW.not_sent_attempts <= 0)) THEN
+       AND (NEW.attempt - NEW.lost_resends - NEW.not_sent_attempts <= 0
+         OR EXISTS (SELECT 1 FROM public.delivery_jobs n WHERE n.org_id = NEW.org_id AND n.order_key = NEW.order_key
+           AND n.order_seq > NEW.order_seq AND n.status = 'delivered')))) THEN
     result := NULL;
   END IF;
   IF result IS NOT NULL THEN

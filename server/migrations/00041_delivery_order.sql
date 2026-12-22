@@ -28,7 +28,7 @@ CREATE INDEX delivery_jobs_order ON delivery_jobs (org_id, order_key, order_seq)
 -- +goose StatementBegin
 -- Migration 37's outcome, with no outcome either for a job a newer notification of its order lane
 -- superseded before any known failed attempt (#754): the newer one carries the outcome. One that
--- failed an attempt first counts that failure.
+-- failed an attempt first counts that failure, unless a newer job of its lane was delivered.
 CREATE OR REPLACE FUNCTION public.pulsus_integration_outcome() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE
@@ -42,9 +42,12 @@ BEGIN
     result := 'failed';
   END IF;
   -- A job superseded by a newer one of its lane counts no outcome unless it had a known failed
-  -- attempt (sent, not lost, not refused before the wire): that failure still counts.
+  -- attempt (sent, not lost, not refused before the wire) and no newer job of its lane was
+  -- delivered: an old failure never counts after a newer success.
   IF NEW.status = 'expired' AND (NEW.last_error = 'superseded: receiver changed' OR (NEW.last_error = 'superseded: newer notification'
-       AND NEW.attempt - NEW.lost_resends - NEW.not_sent_attempts <= 0)) THEN
+       AND (NEW.attempt - NEW.lost_resends - NEW.not_sent_attempts <= 0
+         OR EXISTS (SELECT 1 FROM public.delivery_jobs n WHERE n.org_id = NEW.org_id AND n.order_key = NEW.order_key
+           AND n.order_seq > NEW.order_seq AND n.status = 'delivered')))) THEN
     result := NULL;
   END IF;
   IF result IS NOT NULL THEN

@@ -172,11 +172,10 @@ func TestPagerDutyRetryingTriggerSuperseded(t *testing.T) {
 			if got := e.jobOutcomes(t); got != "firing:expired:"+pdMsgSuperseded+" | resolved:delivered:" {
 				t.Errorf("jobs %s, want the trigger superseded and the resolve delivered", got)
 			}
-			// The superseded trigger had a known failed attempt (503): it counts as a failure.
-			if got := e.q(`SELECT coalesce(string_agg(o.outcome, ',' ORDER BY o.at), '') FROM pipeline_integration_outcomes o
-				JOIN delivery_jobs j ON j.org_id = o.org_id AND j.id = o.job_id WHERE o.org_id = $1 AND j.payload->>'status' = 'firing'`,
-				uuid.UUID(e.org)); got != "failed" {
-				t.Errorf("the superseded trigger's outcome %q, want failed (it failed an attempt)", got)
+			// The superseded trigger failed an attempt (503), but its newer resolve was delivered: an
+			// old failure never counts after a newer success.
+			if got := e.triggerOutcome(t); got != "" {
+				t.Errorf("the superseded trigger's outcome %q, want none (the resolve was delivered)", got)
 			}
 		})
 	}
@@ -756,6 +755,97 @@ func TestPagerDutyRoutedRuleStopsNotifying(t *testing.T) {
 			if got := e.q(`SELECT coalesce(string_agg(payload->>'reason', ','), '') FROM delivery_jobs WHERE org_id = $1
 				AND payload->>'status' = 'resolved'`, uuid.UUID(e.org)); got != "emptied" {
 				t.Errorf("resolve reasons %s, want emptied", got)
+			}
+		})
+	}
+}
+
+// triggerOutcome lists the health outcomes of the organisation's firing pagerduty jobs.
+func (e *henv) triggerOutcome(t *testing.T) string {
+	return e.q(`SELECT coalesce(string_agg(o.outcome, ',' ORDER BY o.at), '') FROM pipeline_integration_outcomes o
+		JOIN delivery_jobs j ON j.org_id = o.org_id AND j.id = o.job_id WHERE o.org_id = $1 AND j.payload->>'status' = 'firing'`,
+		uuid.UUID(e.org))
+}
+
+// TestPagerDutySupersededFailureCounts (#754 code review r4 #1): the trigger answers 503 with a
+// one-hour Retry-After and its resolve fails (400): when the trigger is then superseded, its own
+// failed attempt counts, since no newer job of its lane was delivered.
+func TestPagerDutySupersededFailureCounts(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			svc := notifytest.PagerDutyEvents().NewRoute(t, func(i int) (int, string) {
+				if i == 0 {
+					return http.StatusServiceUnavailable, "3600"
+				}
+				return http.StatusBadRequest, ""
+			})
+			e.pdDefault(t, svc.Key, 10)
+			r := e.rule(t, e.org, "r", nil)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.fireLegacy(t, d, w, r, t0)
+			waitEvents(t, svc, 1, "the trigger's first attempt")
+			e.resolveLegacy(t, d, w, r, t0.Add(5*time.Second))
+			waitEvents(t, svc, 2, "the refused resolve")
+			e.dueNow()
+			waitCond(t, "the trigger ends", func() bool { return e.pendingJobs(t) == 0 })
+			if got := e.jobOutcomes(t); got != "firing:expired:"+pdMsgSuperseded+" | resolved:failed:send failed: receiver answered HTTP 400" {
+				t.Errorf("jobs %s, want the trigger superseded and the resolve failed", got)
+			}
+			if got := e.triggerOutcome(t); got != "failed" {
+				t.Errorf("the superseded trigger's outcome %q, want failed (no newer job delivered)", got)
+			}
+		})
+	}
+}
+
+// TestPagerDutyCarriedPartialResolveWithEmail (#754 code review r4): pagerduty and email on one
+// contact point; A is inhibited while B resolves: the email gets its message (B resolved), and the
+// incident stays open; A's end resolves it.
+func TestPagerDutyCarriedPartialResolveWithEmail(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-d", true)
+			pd := notifytest.PagerDutyEvents().NewRoute(t, nil)
+			srv := notifytest.NewSMTPServer(t, notifytest.SMTPOptions{Mode: notifytest.SMTPPlain})
+			mail := map[string]any{"uid": "mail", "kind": "email", "settings": map[string]any{"host": "127.0.0.1", "port": int(srv.Port),
+				"security": "none", "from": "alerts@example.test", "to": []any{"ops@example.test"}}}
+			e.pdCreate(t, e.pdContacts(), "cp-a", false, nil, pdInteg("pd", pd.Key), mail)
+			s, tg := e.ruleT(t, e.org, "s", "S"), e.ruleT(t, e.org, "t", "T")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, inhTree("", inhR1))
+			a, b := map[string]string{"severity": "warning", "cluster": "a"}, map[string]string{"severity": "warning", "cluster": "b"}
+			e.emitL(t, e.org, tg, 1, "firing", t0, a)
+			e.emitL(t, e.org, tg, 2, "firing", t0, b)
+			e.passTimes(t, d, w, t0, 0, time.Second)
+			waitEvents(t, pd, 1, "the group's trigger")
+			waitCond(t, "the first mail", func() bool { return len(srv.Data()) >= 1 })
+			e.emitL(t, e.org, s, 1, "firing", t0.Add(10*time.Second), map[string]string{"severity": "critical", "cluster": "a"})
+			e.emitL(t, e.org, tg, 2, "resolved", t0.Add(20*time.Second), b)
+			e.passAt(t, d, w, t0.Add(61*time.Second))
+			waitCond(t, "the some_resolved mail", func() bool { return len(srv.Data()) >= 2 })
+			e.settle(t)
+			if got := actions(pd.Events()); got != "trigger" {
+				t.Errorf("pagerduty events %s after B resolved, want trigger only", got)
+			}
+			if inc := pd.Incidents(); len(inc) != 1 || inc[0].Resolved {
+				t.Errorf("incidents %+v, want one, open", inc)
+			}
+			e.emitL(t, e.org, tg, 1, "resolved", t0.Add(80*time.Second), a)
+			e.passAt(t, d, w, t0.Add(121*time.Second))
+			waitEvents(t, pd, 2, "the resolve")
+			waitCond(t, "the all_resolved mail", func() bool { return len(srv.Data()) >= 3 })
+			e.settle(t)
+			if inc := pd.Incidents(); len(inc) != 1 || !inc[0].Resolved {
+				t.Errorf("incidents %+v, want one, resolved", inc)
+			}
+			if n := len(srv.Data()); n != 3 {
+				t.Errorf("%d mails, want 3 (first, some_resolved, all_resolved)", n)
 			}
 		})
 	}

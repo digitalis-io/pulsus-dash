@@ -107,8 +107,9 @@ When a job is about to be sent, under the lane's lock:
 
 - **A newer job of its lane exists:** this one is **superseded** and never sent. Delivery
   history shows it `expired`, `superseded: newer notification`. It counts nothing against the
-  integration's health unless it had already failed an attempt; that failure counts, and every
-  attempt before the supersede shows in the contact point's health either way. For example, a
+  integration's health unless it had already failed an attempt and no newer event of its incident
+  was delivered; then that failure counts. Every attempt before the supersede shows in the contact
+  point's health either way. For example, a
   trigger that is retrying after a 503, or waiting for a rate-limit token, when the resolve is
   queued: the resolve goes, the trigger never does. A newer job wins even if a paused rule then
   holds it: a member that only the older job carried waits for the resume or the repeat.

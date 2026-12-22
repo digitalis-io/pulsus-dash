@@ -1236,7 +1236,7 @@ timeout.
 | `delivery_jobs.order_seq` | `bigint`, nullable: `nextval('delivery_order_seq')` at the insert, under the dispatcher's group lock |
 | `delivery_order_seq` | a `bigint` sequence; no tenant data, never reset; `USAGE` for `pulsus_app` |
 | `delivery_jobs_order` | `(org_id, order_key, order_seq) WHERE order_key IS NOT NULL` |
-| `pulsus_integration_outcome()` | migration 37's, and no outcome for `superseded: newer notification` either unless the job had a known failed attempt (`attempt − lost_resends − not_sent_attempts > 0`), which counts as failed |
+| `pulsus_integration_outcome()` | migration 37's, and no outcome for `superseded: newer notification` either unless the job had a known failed attempt (`attempt − lost_resends − not_sent_attempts > 0`) and no newer job of its lane is `delivered`, which counts as failed |
 
 The statements are in `server/queries/delivery.sql`: `EnqueueDeliveryJobs` (with `order_keys`),
 `ClaimDeliveryJobs` (returns the two columns), `LockOrderLane` (`pg_advisory_xact_lock` on the
