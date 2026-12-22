@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -77,8 +78,15 @@ func (v *Validator) Err() error {
 }
 
 // CheckURL reports whether s is an acceptable receiver URL: absolute, https (or http with
-// allowHTTP), a host, no user info, at most 2048 bytes.
+// allowHTTP), a host, no user info, at most 2048 bytes, and no whitespace (#755: a pasted trailing
+// space makes a malformed request, and the user never sees the stored URL again).
 func CheckURL(s string, allowHTTP bool) bool {
+	return !strings.ContainsFunc(s, unicode.IsSpace) && CheckStoredURL(s, allowHTTP)
+}
+
+// CheckStoredURL is CheckURL without the whitespace rule, for the send of a URL that a save before
+// that rule may have stored: one with a space in its path is sent as %20 and keeps working.
+func CheckStoredURL(s string, allowHTTP bool) bool {
 	if len(s) > MaxURL {
 		return false
 	}

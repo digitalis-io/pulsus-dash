@@ -69,9 +69,9 @@ Each on-demand view follows one pattern, so it neither leaves a blank frame nor 
   chunk's stylesheets do not recover by themselves anywhere: Vite's preload helper records a
   stylesheet as requested even when the request failed, and its dead `<link>` stays in the head,
   so the next `import()` resolves without it. A retry (a load after a failure) therefore first
-  requests again every `/assets/` stylesheet whose request failed (its link reported `error`, or
-  has no sheet), through a new `<link>` with the old one's attributes in its place (one link per
-  stylesheet), and waits for them; one that fails again fails the load, so the shell or panel
+  requests again every `/assets/` stylesheet whose request failed (its link reported `error`),
+  through a new `<link>` with the old one's attributes in its place (one link per stylesheet), and
+  waits for them; retries that overlap share one request, and a link still loading is left alone; one that fails again fails the load, so the shell or panel
   keeps its notice rather than opening unstyled. `e2e:lazy-load retry`
   (`e2e/board-promql.spec.ts`, production build) aborts the editor's chunk, a chunk it imports
   statically (`PanelQueryField-*`), the script and stylesheet of `PanelEditor-*`, and the scripts

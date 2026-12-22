@@ -38,6 +38,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -150,6 +151,8 @@ func newEnv(t *testing.T, c storetest.Cluster, o envOpts) *env {
 		notify.Register(webhook.New(webhook.Options{Tokens: contactsTokens}))
 		// Slack takes http URLs here (a plain httptest receiver; its worker's egress allows http).
 		notify.Register(slack.New(slack.Options{AllowHTTP: true}))
+		// Teams takes http URLs here only, for the plain httptest stub (serve never sets it).
+		notify.Register(teams.New(teams.Options{AllowHTTP: true}))
 		em, err := email.New(email.Options{})
 		if err != nil {
 			panic(err)

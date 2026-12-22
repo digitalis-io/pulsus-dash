@@ -23,7 +23,7 @@ contract is [`wire/schemas/slack-webhook-v1.schema.json`](../../wire/schemas/sla
 
 | Setting | Rule | Secret key |
 |---|---|---|
-| `url` | always a secret: absolute, `https` (or `http` with `egress.allow_http`), no user info, at most 2048 bytes, any host | `url` |
+| `url` | always a secret: absolute, `https` (or `http` with `egress.allow_http`), no user info, at most 2048 bytes, no whitespace, any host | `url` |
 
 There is no other setting: the channel, name and icon are those of the incoming webhook. Unknown
 members and case variants (`URL`, `channel`) are `contact.settings.unknown`; a bad or missing URL

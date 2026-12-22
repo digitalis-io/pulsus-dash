@@ -1,7 +1,6 @@
 /**
- * The query languages a board's data panels use (#752): the board route starts their imports as the
- * board's read answers (`preloadQueryLanguage`), so a board of widgets only loads no language and no
- * editor chunk, and a board of charts has its languages under way before its panels mount.
+ * The query languages a board's data panels use (#752): the route's warm-up
+ * asks it of a cached board, and starts PromQL only when a panel uses it (`chartWarmup.ts`).
  */
 import type { BoardSpec } from '../api/types';
 import type { LangId } from '../editor/lang/types';

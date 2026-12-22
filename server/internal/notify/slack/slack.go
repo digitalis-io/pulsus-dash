@@ -123,7 +123,7 @@ var (
 // other. Nothing else of the answer is kept.
 func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc *notify.DeliveryCtx) (notify.Receipt, error) {
 	u, ok := dc.Secrets["url"]
-	if !ok || !n.checkURL(string(u)) {
+	if !ok || !form.CheckStoredURL(string(u), n.o.AllowHTTP) {
 		return notify.Receipt{}, errBadURL
 	}
 	h := http.Header{}
