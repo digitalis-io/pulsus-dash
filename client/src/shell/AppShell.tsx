@@ -20,6 +20,7 @@ import { readSidebarState, writeSidebarState, type SidebarState } from './sideba
 import { SkipLink } from './SkipLink';
 import styles from './AppShell.module.css';
 import { cx } from '../kit/cx';
+import { ValueGrabDialog } from '../charts/ValueGrabDialog';
 
 /** The shell under the URL's zone (#294): the header, the window keys and every page use it. */
 export function AppShell() {
@@ -65,6 +66,7 @@ function ShellBody() {
           </main>
         </div>
       </div>
+      <ValueGrabDialog />
     </PageTitleProvider>
   );
 }

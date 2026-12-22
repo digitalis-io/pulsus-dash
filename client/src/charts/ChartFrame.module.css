@@ -336,6 +336,20 @@
 }
 
 .time,
+/* The key that opens the values as text: the card's quietest line. */
+.copyHint {
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.copyHint > kbd {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--control);
+  font: inherit;
+}
+
 .range {
   color: var(--text-muted);
   font-family: var(--font-mono);
