@@ -4126,6 +4126,70 @@ components:
         kind: { type: string, const: push }
         disabled: { type: boolean }
         settings: { $ref: '#/components/schemas/PushSettings' }
+    PagerDutyCustomDetail:
+      type: object
+      additionalProperties: false
+      required: [key, value]
+      description: 'A static custom detail sent in the event''s custom_details (#754): the key unique, 1 to 64 bytes, not text, firing, resolved, labels, reason or incident (contact.customDetails.key.invalid); the value at most 1024 bytes (contact.customDetails.value.invalid). Both pass the redaction policy.'
+      properties:
+        key: { type: string, minLength: 1, maxLength: 64 }
+        value: { type: string, maxLength: 1024 }
+    PagerDutySettings:
+      type: object
+      additionalProperties: false
+      required: [routingKey]
+      description: 'A PagerDuty integration''s settings as read (#754): the Events API v2 routing key (a secret), the region, the severity and the custom details.'
+      properties:
+        routingKey: { $ref: '#/components/schemas/SecretStatus' }
+        region: { type: string, x-go-type: string, enum: [us, eu] }
+        severity: { type: string, x-go-type: string, enum: [auto, critical, error, warning, info] }
+        customDetails: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PagerDutyCustomDetail' } }
+    PagerDutySettingsWrite:
+      type: object
+      additionalProperties: false
+      description: 'A PagerDuty integration''s settings on update; an omitted routingKey keeps the stored one.'
+      properties:
+        routingKey: { $ref: '#/components/schemas/SecretInput' }
+        region: { type: string, x-go-type: string, enum: [us, eu], default: us, description: 'The PagerDuty service region whose Events API v2 endpoint receives the events' }
+        severity: { type: string, x-go-type: string, enum: [auto, critical, error, warning, info], default: auto, description: 'The event severity; auto maps the alerts'' severity label (SEV1 critical, SEV2 error, SEV3 warning, SEV4 info; error without one) and sends a test as info' }
+        customDetails: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PagerDutyCustomDetail' } }
+    PagerDutySettingsCreate:
+      type: object
+      additionalProperties: false
+      required: [routingKey]
+      description: 'A PagerDuty integration''s settings on create: the routing key (the integration key of an Events API v2 integration on a PagerDuty service: 32 letters and digits; contact.routingKey.invalid).'
+      properties:
+        routingKey: { $ref: '#/components/schemas/SecretInput' }
+        region: { type: string, x-go-type: string, enum: [us, eu], default: us }
+        severity: { type: string, x-go-type: string, enum: [auto, critical, error, warning, info], default: auto }
+        customDetails: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PagerDutyCustomDetail' } }
+    PagerDutyIntegrationWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: pagerduty }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/PagerDutySettingsWrite' }
+    PagerDutyIntegrationCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: pagerduty }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/PagerDutySettingsCreate' }
+    PagerDutyIntegration:
+      type: object
+      additionalProperties: false
+      required: [uid, kind, disabled, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: pagerduty }
+        disabled: { type: boolean }
+        settings: { $ref: '#/components/schemas/PagerDutySettings' }
     EmailAuth:
       type: object
       additionalProperties: false
@@ -4244,6 +4308,7 @@ components:
         - { $ref: '#/components/schemas/TeamsIntegrationWrite' }
         - { $ref: '#/components/schemas/EmailIntegrationWrite' }
         - { $ref: '#/components/schemas/PushIntegrationWrite' }
+        - { $ref: '#/components/schemas/PagerDutyIntegrationWrite' }
       discriminator:
         propertyName: kind
         mapping:
@@ -4252,6 +4317,7 @@ components:
           teams: '#/components/schemas/TeamsIntegrationWrite'
           email: '#/components/schemas/EmailIntegrationWrite'
           push: '#/components/schemas/PushIntegrationWrite'
+          pagerduty: '#/components/schemas/PagerDutyIntegrationWrite'
     IntegrationCreate:
       description: 'One integration as created, by kind (#574), with its required secrets.'
       oneOf:
@@ -4260,6 +4326,7 @@ components:
         - { $ref: '#/components/schemas/TeamsIntegrationCreate' }
         - { $ref: '#/components/schemas/EmailIntegrationCreate' }
         - { $ref: '#/components/schemas/PushIntegrationCreate' }
+        - { $ref: '#/components/schemas/PagerDutyIntegrationCreate' }
       discriminator:
         propertyName: kind
         mapping:
@@ -4268,6 +4335,7 @@ components:
           teams: '#/components/schemas/TeamsIntegrationCreate'
           email: '#/components/schemas/EmailIntegrationCreate'
           push: '#/components/schemas/PushIntegrationCreate'
+          pagerduty: '#/components/schemas/PagerDutyIntegrationCreate'
     Integration:
       description: 'One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration.'
       oneOf:
@@ -4276,6 +4344,7 @@ components:
         - { $ref: '#/components/schemas/TeamsIntegration' }
         - { $ref: '#/components/schemas/EmailIntegration' }
         - { $ref: '#/components/schemas/PushIntegration' }
+        - { $ref: '#/components/schemas/PagerDutyIntegration' }
         - { $ref: '#/components/schemas/UnsupportedIntegration' }
     ContactPointTemplates:
       type: object
@@ -4475,7 +4544,7 @@ components:
         - type: object
           additionalProperties: false
           required: [kind, raw]
-          properties: { kind: { type: string, enum: [webhook, slack, teams] }, raw: { type: string, description: The exact body } }
+          properties: { kind: { type: string, enum: [webhook, slack, teams, pagerduty] }, raw: { type: string, description: 'The exact body (pagerduty: the stored event, without its routing key)' } }
         - type: object
           additionalProperties: false
           required: [kind, raw, view]

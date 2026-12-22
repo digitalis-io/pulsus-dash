@@ -62,6 +62,10 @@ type Hook struct {
 	// the endpoint, the three secrets endpoint, p256dh and auth (base64url as a browser gives them).
 	P256DH string
 	Auth   string
+	// RoutingKey is a pagerduty integration's routing key (kind "pagerduty", #754), stored in the
+	// secret store; PagerDuty are its other settings (region, severity, customDetails).
+	RoutingKey string
+	PagerDuty  map[string]any
 }
 
 // OAuth2 are a webhook's OAuth2 client credentials (#602).
@@ -139,6 +143,8 @@ func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Or
 	inputs := map[string]secrets.Input{}
 	switch h.Kind {
 	case "email":
+	case "pagerduty":
+		inputs["hook.routing_key"] = secretInput(t, h.RoutingKey)
 	case "push":
 		inputs["hook.endpoint"] = secretInput(t, h.URL)
 		inputs["hook.p256dh"] = secretInput(t, h.P256DH)
@@ -247,6 +253,12 @@ func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Or
 		if h.Kind == "push" {
 			settings = map[string]any{"subscription": map[string]any{"endpoint": ref("endpoint"),
 				"keys": map[string]any{"p256dh": ref("p256dh"), "auth": ref("auth")}}}
+		}
+		if h.Kind == "pagerduty" {
+			settings = map[string]any{"routingKey": ref("routing_key")}
+			for k, v := range h.PagerDuty {
+				settings[k] = v
+			}
 		}
 		integ, _ := json.Marshal([]map[string]any{{"uid": "hook", "kind": h.Kind, "disabled": h.Disabled, "settings": settings}})
 		delivery, _ := json.Marshal(map[string]any{"retries": cp.Retries, "timeoutSeconds": cp.TimeoutSeconds, "sendResolved": !cp.NoSendResolved})

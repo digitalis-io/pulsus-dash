@@ -39,10 +39,10 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		finaliseExtended: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_delivery_finalise_extended_total",
 			Help: "Finalises after a send that took more than 5 s and decided the job within its claim (each a lost resend avoided)."}),
 		superseded: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_delivery_superseded_total",
-			Help: "Owner-of-origin work refused at the send gate because its owner changed, by kind: job, or digest_member (dropped at the digest's freeze)."},
+			Help: "Work refused at the send gate, by kind: job or digest_member (an owner-of-origin owner changed; a member dropped at the digest's freeze), or newer (an ordered job a newer notification of its lane superseded)."},
 			[]string{"kind"}),
 	}
-	for _, k := range []string{supersededJob, supersededMember} {
+	for _, k := range []string{supersededJob, supersededMember, supersededNewer} {
 		m.superseded.WithLabelValues(k)
 	}
 	if reg == nil {

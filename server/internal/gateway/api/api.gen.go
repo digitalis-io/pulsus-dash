@@ -2033,6 +2033,51 @@ func (e MappedColourState) Valid() bool {
 	}
 }
 
+// Defines values for PagerDutyIntegrationKind.
+const (
+	PagerDutyIntegrationKindPagerduty PagerDutyIntegrationKind = "pagerduty"
+)
+
+// Valid indicates whether the value is a known member of the PagerDutyIntegrationKind enum.
+func (e PagerDutyIntegrationKind) Valid() bool {
+	switch e {
+	case PagerDutyIntegrationKindPagerduty:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PagerDutyIntegrationCreateKind.
+const (
+	PagerDutyIntegrationCreateKindPagerduty PagerDutyIntegrationCreateKind = "pagerduty"
+)
+
+// Valid indicates whether the value is a known member of the PagerDutyIntegrationCreateKind enum.
+func (e PagerDutyIntegrationCreateKind) Valid() bool {
+	switch e {
+	case PagerDutyIntegrationCreateKindPagerduty:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PagerDutyIntegrationWriteKind.
+const (
+	PagerDutyIntegrationWriteKindPagerduty PagerDutyIntegrationWriteKind = "pagerduty"
+)
+
+// Valid indicates whether the value is a known member of the PagerDutyIntegrationWriteKind enum.
+func (e PagerDutyIntegrationWriteKind) Valid() bool {
+	switch e {
+	case PagerDutyIntegrationWriteKindPagerduty:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PanelQueryRefLang.
 const (
 	PanelQueryRefLangExpression PanelQueryRefLang = "expression"
@@ -2251,14 +2296,17 @@ func (e PreviewIntegrationStatus) Valid() bool {
 
 // Defines values for PreviewPayload0Kind.
 const (
-	PreviewPayload0KindSlack   PreviewPayload0Kind = "slack"
-	PreviewPayload0KindTeams   PreviewPayload0Kind = "teams"
-	PreviewPayload0KindWebhook PreviewPayload0Kind = "webhook"
+	PreviewPayload0KindPagerduty PreviewPayload0Kind = "pagerduty"
+	PreviewPayload0KindSlack     PreviewPayload0Kind = "slack"
+	PreviewPayload0KindTeams     PreviewPayload0Kind = "teams"
+	PreviewPayload0KindWebhook   PreviewPayload0Kind = "webhook"
 )
 
 // Valid indicates whether the value is a known member of the PreviewPayload0Kind enum.
 func (e PreviewPayload0Kind) Valid() bool {
 	switch e {
+	case PreviewPayload0KindPagerduty:
+		return true
 	case PreviewPayload0KindSlack:
 		return true
 	case PreviewPayload0KindTeams:
@@ -7099,6 +7147,85 @@ type OrgInfo struct {
 	Slug string `json:"slug"`
 }
 
+// PagerDutyCustomDetail A static custom detail sent in the event's custom_details (#754): the key unique, 1 to 64 bytes, not text, firing, resolved, labels, reason or incident (contact.customDetails.key.invalid); the value at most 1024 bytes (contact.customDetails.value.invalid). Both pass the redaction policy.
+type PagerDutyCustomDetail struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// PagerDutyIntegration defines model for PagerDutyIntegration.
+type PagerDutyIntegration struct {
+	Disabled bool                     `json:"disabled"`
+	Kind     PagerDutyIntegrationKind `json:"kind"`
+
+	// Settings A PagerDuty integration's settings as read (#754): the Events API v2 routing key (a secret), the region, the severity and the custom details.
+	Settings PagerDutySettings `json:"settings"`
+	Uid      IntegrationUid    `json:"uid"`
+}
+
+// PagerDutyIntegrationKind defines model for PagerDutyIntegration.Kind.
+type PagerDutyIntegrationKind string
+
+// PagerDutyIntegrationCreate defines model for PagerDutyIntegrationCreate.
+type PagerDutyIntegrationCreate struct {
+	Disabled *bool                          `json:"disabled,omitempty"`
+	Kind     PagerDutyIntegrationCreateKind `json:"kind"`
+
+	// Settings A PagerDuty integration's settings on create: the routing key (the integration key of an Events API v2 integration on a PagerDuty service: 32 letters and digits; contact.routingKey.invalid).
+	Settings PagerDutySettingsCreate `json:"settings"`
+	Uid      *IntegrationUid         `json:"uid,omitempty"`
+}
+
+// PagerDutyIntegrationCreateKind defines model for PagerDutyIntegrationCreate.Kind.
+type PagerDutyIntegrationCreateKind string
+
+// PagerDutyIntegrationWrite defines model for PagerDutyIntegrationWrite.
+type PagerDutyIntegrationWrite struct {
+	Disabled *bool                         `json:"disabled,omitempty"`
+	Kind     PagerDutyIntegrationWriteKind `json:"kind"`
+
+	// Settings A PagerDuty integration's settings on update; an omitted routingKey keeps the stored one.
+	Settings PagerDutySettingsWrite `json:"settings"`
+	Uid      *IntegrationUid        `json:"uid,omitempty"`
+}
+
+// PagerDutyIntegrationWriteKind defines model for PagerDutyIntegrationWrite.Kind.
+type PagerDutyIntegrationWriteKind string
+
+// PagerDutySettings A PagerDuty integration's settings as read (#754): the Events API v2 routing key (a secret), the region, the severity and the custom details.
+type PagerDutySettings struct {
+	CustomDetails *[]PagerDutyCustomDetail `json:"customDetails,omitempty"`
+	Region        *string                  `json:"region,omitempty"`
+
+	// RoutingKey The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
+	RoutingKey SecretStatus `json:"routingKey"`
+	Severity   *string      `json:"severity,omitempty"`
+}
+
+// PagerDutySettingsCreate A PagerDuty integration's settings on create: the routing key (the integration key of an Events API v2 integration on a PagerDuty service: 32 letters and digits; contact.routingKey.invalid).
+type PagerDutySettingsCreate struct {
+	CustomDetails *[]PagerDutyCustomDetail `json:"customDetails,omitempty"`
+	Region        *string                  `json:"region,omitempty"`
+
+	// RoutingKey Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	RoutingKey *SecretInput `json:"routingKey"`
+	Severity   *string      `json:"severity,omitempty"`
+}
+
+// PagerDutySettingsWrite A PagerDuty integration's settings on update; an omitted routingKey keeps the stored one.
+type PagerDutySettingsWrite struct {
+	CustomDetails *[]PagerDutyCustomDetail `json:"customDetails,omitempty"`
+
+	// Region The PagerDuty service region whose Events API v2 endpoint receives the events
+	Region *string `json:"region,omitempty"`
+
+	// RoutingKey Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	RoutingKey *SecretInput `json:"routingKey,omitempty"`
+
+	// Severity The event severity; auto maps the alerts' severity label (SEV1 critical, SEV2 error, SEV3 warning, SEV4 info; error without one) and sends a test as info
+	Severity *string `json:"severity,omitempty"`
+}
+
 // Panel defines model for Panel.
 type Panel struct {
 	Grid    Grid             `json:"grid"`
@@ -7341,7 +7468,7 @@ type PreviewPayload struct {
 type PreviewPayload0 struct {
 	Kind PreviewPayload0Kind `json:"kind"`
 
-	// Raw The exact body
+	// Raw The exact body (pagerduty: the stored event, without its routing key)
 	Raw string `json:"raw"`
 }
 
@@ -9648,6 +9775,32 @@ func (t *Integration) MergePushIntegration(v PushIntegration) error {
 	return err
 }
 
+// AsPagerDutyIntegration returns the union data inside the Integration as a PagerDutyIntegration
+func (t Integration) AsPagerDutyIntegration() (PagerDutyIntegration, error) {
+	var body PagerDutyIntegration
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPagerDutyIntegration overwrites any union data inside the Integration as the provided PagerDutyIntegration
+func (t *Integration) FromPagerDutyIntegration(v PagerDutyIntegration) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePagerDutyIntegration performs a merge with any union data inside the Integration, using the provided PagerDutyIntegration
+func (t *Integration) MergePagerDutyIntegration(v PagerDutyIntegration) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsUnsupportedIntegration returns the union data inside the Integration as a UnsupportedIntegration
 func (t Integration) AsUnsupportedIntegration() (UnsupportedIntegration, error) {
 	var body UnsupportedIntegration
@@ -9854,6 +10007,40 @@ func (t *IntegrationCreate) MergePushIntegrationCreate(v PushIntegrationCreate) 
 	return err
 }
 
+// AsPagerDutyIntegrationCreate returns the union data inside the IntegrationCreate as a PagerDutyIntegrationCreate
+func (t IntegrationCreate) AsPagerDutyIntegrationCreate() (PagerDutyIntegrationCreate, error) {
+	var body PagerDutyIntegrationCreate
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPagerDutyIntegrationCreate overwrites any union data inside the IntegrationCreate as the provided PagerDutyIntegrationCreate
+func (t *IntegrationCreate) FromPagerDutyIntegrationCreate(v PagerDutyIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"pagerduty"}`))
+	t.union = b
+	return err
+}
+
+// MergePagerDutyIntegrationCreate performs a merge with any union data inside the IntegrationCreate, using the provided PagerDutyIntegrationCreate
+func (t *IntegrationCreate) MergePagerDutyIntegrationCreate(v PagerDutyIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"pagerduty"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t IntegrationCreate) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -9870,6 +10057,8 @@ func (t IntegrationCreate) ValueByDiscriminator() (interface{}, error) {
 	switch discriminator {
 	case "email":
 		return t.AsEmailIntegrationCreate()
+	case "pagerduty":
+		return t.AsPagerDutyIntegrationCreate()
 	case "push":
 		return t.AsPushIntegrationCreate()
 	case "slack":
@@ -10063,6 +10252,40 @@ func (t *IntegrationWrite) MergePushIntegrationWrite(v PushIntegrationWrite) err
 	return err
 }
 
+// AsPagerDutyIntegrationWrite returns the union data inside the IntegrationWrite as a PagerDutyIntegrationWrite
+func (t IntegrationWrite) AsPagerDutyIntegrationWrite() (PagerDutyIntegrationWrite, error) {
+	var body PagerDutyIntegrationWrite
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPagerDutyIntegrationWrite overwrites any union data inside the IntegrationWrite as the provided PagerDutyIntegrationWrite
+func (t *IntegrationWrite) FromPagerDutyIntegrationWrite(v PagerDutyIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"pagerduty"}`))
+	t.union = b
+	return err
+}
+
+// MergePagerDutyIntegrationWrite performs a merge with any union data inside the IntegrationWrite, using the provided PagerDutyIntegrationWrite
+func (t *IntegrationWrite) MergePagerDutyIntegrationWrite(v PagerDutyIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"pagerduty"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t IntegrationWrite) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -10079,6 +10302,8 @@ func (t IntegrationWrite) ValueByDiscriminator() (interface{}, error) {
 	switch discriminator {
 	case "email":
 		return t.AsEmailIntegrationWrite()
+	case "pagerduty":
+		return t.AsPagerDutyIntegrationWrite()
 	case "push":
 		return t.AsPushIntegrationWrite()
 	case "slack":

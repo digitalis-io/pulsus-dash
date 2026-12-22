@@ -328,6 +328,42 @@ FROM push_subscription_state s JOIN contact_points c ON c.org_id = s.org_id AND 
 `integration kind not supported` and shows the integration as unsupported. Remove push
 integrations before a rollback if that matters.
 
+### PagerDuty
+
+The PagerDuty integration ([PagerDuty](../server/pagerduty.md), #754) posts Events API v2 events
+to PagerDuty's fixed endpoint for the integration's region. It needs:
+
+- **Egress to PagerDuty.** Each region has one fixed `https` host, PagerDuty's published Events
+  API v2 host for that region. With `egress.mode: allowlist`, add the ones you use to
+  `egress.allow_hosts`; the integration's host is recorded as its destination host, and a refused
+  send logs `alerting_delivery_refused` with reason `host`. With `egress.mode: deny` or no route to the internet, use a webhook to an
+  internal receiver instead.
+- **A KEK.** The routing key is a secret: without a usable KEK it cannot be sealed or opened, and
+  the integration's jobs fail `secret not usable`.
+
+PagerDuty's answers follow the usual rows: 429 is `rate_limited` and 5xx `retrying`; 400 (an
+invalid event or routing key) and other 4xx fail at once. A routing key that fails repeatedly
+shows in the contact point's health and raises `integration_failing`. The routing key is in no
+log, job, attempt row or answer.
+
+**Incidents left open by edits.** Changing a PagerDuty integration's routing key or region, or
+disabling, removing or deleting it, while an incident is open leaves that incident open in
+PagerDuty (by design): resolve it there. A pipeline-health incident opened through a fallback
+contact point that is no longer the fallback also stays open; resolve it in PagerDuty too.
+Re-routing and other automatic changes
+resolve the incident themselves (delivery history reason `retired` or `emptied`); a rule that
+stops notifying does so at once only on the default route without a policy, otherwise when the
+alert ends. Jobs ending `superseded: newer notification` are normal: a newer event of the same
+incident replaced them (one that had already failed an attempt counts that failure in health,
+unless a newer event of the same incident was delivered).
+
+**Upgrading to schema 41.** Migration 41 adds `delivery_jobs.order_key` and `order_seq`, the
+`delivery_order_seq` sequence and an index on the new columns. It is metadata only plus an index
+over no rows, and the outcome function is replaced; a schema-40 replica serves it. A replica of an
+earlier release does not know the kind: a PagerDuty job it claims fails `integration kind not
+supported`, and it neither writes nor honours the send order. **Create PagerDuty integrations only
+after every replica runs this release, and remove them before a rollback.**
+
 ### Microsoft Teams
 
 The Microsoft Teams integration ([Teams](../server/teams.md), #755) posts cards to the webhook URL of
