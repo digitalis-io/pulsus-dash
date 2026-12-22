@@ -479,6 +479,103 @@ describe('a request too heavy for its length (#811)', () => {
     }
   });
 
+  it('every short view of the query falls back, also one that waits for its own request', async () => {
+    // Two times on one page: both views are released when the refusal bypasses them, as the hooks do.
+    for (const [span, line] of [
+      [H, false],
+      [6 * H, true],
+    ] as const) {
+      const { api, t, store } = setup();
+      const a = live(H, A0, { line: false });
+      const b = view({ fromMs: A0 - 9 * D, toMs: A0 - 9 * D + span, line });
+      expect(b.idKey).toBe(a.idKey);
+      const kinds: string[] = [];
+      const loads = [a, b].map((v, i) => {
+        const o = String(i);
+        store.retain(o, v);
+        store.subscribe(v.idKey, () => {
+          if (store.bypassed(v)) store.release(o);
+        });
+        return store.load(o, v).then(
+          () => kinds.push('data'),
+          (e: unknown) => kinds.push(e instanceof Error ? e.name : 'other'),
+        );
+      });
+      await drain();
+      const first = api.calls.find((c) => c.req.toMs > A0);
+      first?.reject(tooBroad());
+      await drain();
+      if (line) {
+        // As long as the request: it isn't bypassed, and goes on.
+        api.auto = () => ({ series: only(1) });
+        t.advance(COARSE_DEBOUNCE_MS);
+      }
+      await Promise.all(loads);
+      expect(kinds).toEqual(['StoreBypass', line ? 'data' : 'StoreBypass']);
+    }
+  });
+
+  it('a view cancelled while it waits behind its first pass falls back too', async () => {
+    const { api, store } = setup();
+    // 3 h at 480 px: a step of 15 s behind a coarse pass; shorter than a request.
+    const b = view({ fromMs: A0 - 9 * D, toMs: A0 - 9 * D + 3 * H, widthPx: 480 });
+    const a = live(H, A0, { line: false });
+    expect(b.idKey).toBe(a.idKey);
+    store.retain('a', a);
+    store.retain('b', b);
+    store.subscribe(b.idKey, () => {
+      if (store.bypassed(b)) store.release('b');
+    });
+    const pa = store.load('a', a);
+    pa.catch(() => undefined);
+    const pb = store.load('b', b);
+    pb.catch(() => undefined);
+    await drain();
+    expect(at(api.calls, STEP)).toHaveLength(1);
+    expect(api.calls).toHaveLength(2);
+    at(api.calls, STEP)[0]?.reject(tooBroad());
+    await expect(pa).rejects.toBeInstanceOf(StoreBypass);
+    await expect(pb).rejects.toBeInstanceOf(StoreBypass);
+  });
+
+  it('a refused background or coarse request is not sent again for a while', async () => {
+    // The ladder of 1 h (30 s step), over three ticks.
+    const { api, clock, show } = setup();
+    const refusing = async (v: RangeView) => {
+      const p = show(v);
+      await drain();
+      for (const c of at(api.open(), 30 * S)) c.reject(tooBroad());
+      await p;
+      for (const c of at(api.open(), 30 * S)) c.reject(tooBroad());
+      await drain();
+    };
+    api.auto = (c) => (c.req.stepMs === 30 * S ? null : { series: only(1) });
+    await refusing(live(H, A0));
+    const sent = at(api.calls, 30 * S).length;
+    expect(sent).toBeGreaterThan(0);
+    for (const dt of [30, 60, 90]) await refusing(live(H, A0 + dt * S));
+    expect(at(api.calls, 30 * S)).toHaveLength(sent);
+    clock.t += REFUSED_MS;
+    await refusing(live(H, A0 + 120 * S));
+    expect(at(api.calls, 30 * S).length).toBeGreaterThan(sent);
+
+    // The coarse pass of 6 h: the next cold view goes without it.
+    const cold = setup();
+    cold.api.auto = (c) => (c.req.stepMs === STEP ? { series: only(1) } : null);
+    for (const back of [0, 100 * D]) {
+      const v = view({ fromMs: A0 - back - 6 * H, toMs: A0 - back });
+      cold.store.retain('o', v);
+      const p = cold.store.load('o', v);
+      await drain();
+      const coarse = at(cold.api.open(), MIN).filter((c) => c.req.priority === 'high');
+      expect(coarse).toHaveLength(back === 0 ? 1 : 0);
+      for (const c of coarse) c.reject(tooBroad());
+      await drain();
+      cold.t.advance(COARSE_DEBOUNCE_MS);
+      expect((await p).rank).toBe(1);
+    }
+  });
+
   it('is the error when the window is as long, or when the connection stalled', async () => {
     const { api, store } = setup();
     const v = live(6 * H, A0, { line: false });

@@ -14,7 +14,13 @@ import { Providers } from '../app/providers';
 import type { LogsResult } from '../data/decode';
 import type { FrameData } from '../data/frames';
 import { createScheduler, fixedLimits, type Limits } from '../data/rangeScheduler';
-import { LEASE_MS, createRangeStore, type RangeStore, type StoreDeps } from '../data/rangeStore';
+import {
+  LEASE_MS,
+  REFUSED_MS,
+  createRangeStore,
+  type RangeStore,
+  type StoreDeps,
+} from '../data/rangeStore';
 import { requestTimeout } from '../data/requestTimeout';
 import { ChartEngineContext } from '../engine/index';
 import { createClock } from '../state/clock';
@@ -500,6 +506,40 @@ describe('heavy and queued requests (#811)', () => {
       [T0, T0 + H],
       [T0, T0 + H / 2],
     ]);
+  });
+
+  it('a single request shown is not stale when the store takes the view back', async () => {
+    const m = mount(
+      [panel('p', 'up')],
+      { fromMs: 0, toMs: 0 },
+      { lengths: null, url: '/t/demo/x?from=now-1h&to=now&refresh=off' },
+    );
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.rank).toBe(1);
+    });
+    await drain(8);
+    // The refresh's long request is refused; the window alone is answered.
+    m.api.auto = null;
+    m.refreshTick(30_000);
+    await waitFor(() => {
+      expect(m.api.open().length).toBeGreaterThan(0);
+    });
+    for (const c of m.api.open()) c.reject(new ApiError('tooBroad', 'too many samples'));
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.store).toBe('bypass');
+      expect(m.recs.get('p')?.run?.fetching).toBe(false);
+    });
+    m.clock.t += REFUSED_MS;
+    act(() => {
+      m.store.observeScope('demo', STUB, m.clock.t);
+      m.store.tick();
+    });
+    await drain();
+    expect(m.recs.get('p')?.run?.store).toBe('held');
+    expect(m.recs.get('p')?.run?.outcome?.scope).toBeUndefined();
+    expect(m.recs.get('p')?.run?.stale).toEqual([]);
   });
 
   it('time in the queue does not count towards the request timeout', async () => {
