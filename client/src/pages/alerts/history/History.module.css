@@ -413,7 +413,12 @@
   text-overflow: ellipsis;
 }
 
-/* The whole row leads where its title does. */
+/* A target of 24 px by itself, and the whole row leads where it does. */
+.open {
+  min-height: var(--size-target-min);
+  line-height: var(--size-target-min);
+}
+
 .open::after {
   position: absolute;
   inset: 0;
