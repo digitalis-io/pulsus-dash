@@ -3,6 +3,7 @@ import { useId, type JSX, type ReactNode } from 'react';
 import { Link, type To } from 'react-router';
 import type { ContactPoint, ContactPointSummary, ContactPointUsedBy } from '../../../api/types';
 import {
+  opensIncidents,
   ROLES,
   type ContactDraft,
   type DeliveryForm,
@@ -36,6 +37,8 @@ const errorAt = (errors: readonly ContactError[], field: string): string | null 
 
 export function DeliveryCard(p: {
   readonly delivery: DeliveryForm;
+  /** Send resolved is on for good: an integration's incidents close only on a resolve. */
+  readonly incidents: boolean;
   readonly errors: readonly ContactError[];
   readonly readOnly: boolean;
   readonly limits: ContactPoint['limitsState'];
@@ -63,12 +66,14 @@ export function DeliveryCard(p: {
   );
   const check = (member: 'sendResolved' | 'rateLimit', label: string): JSX.Element => {
     const field = `/delivery/${member}`;
+    const locked = member === 'sendResolved' && p.incidents;
     const error = errorAt(p.errors, field);
     return (
       <div data-field={`|${field}`}>
         <CheckField
-          isSelected={p.delivery[member]}
-          isDisabled={p.readOnly}
+          isSelected={p.delivery[member] || locked}
+          isDisabled={p.readOnly || locked}
+          {...(locked ? { hint: tc('contacts.pagerduty.resolved') } : {})}
           onChange={(on) => {
             p.onChange({ [member]: on }, field);
           }}
@@ -121,18 +126,21 @@ export function RolesCard(p: {
         const holder = p.holders[r];
         const on = p.draft.roles[r];
         const error = errorAt(p.errors, `/${r}`);
+        const barred = r === 'isHeartbeat' && opensIncidents(p.draft);
         const taken = tc('contacts.roles.taken', { name: '\n' }).split('\n');
         return (
           <div key={r} data-field={`|/${r}`}>
             <CheckField
               isSelected={on}
-              isDisabled={p.readOnly || (holder !== undefined && !on)}
+              isDisabled={p.readOnly || ((holder !== undefined || barred) && !on)}
               onChange={(v) => {
                 p.onChange(r, v);
               }}
               error={error}
               hint={
-                holder === undefined || error !== null ? (
+                barred && error === null ? (
+                  tc('contacts.pagerduty.heartbeat')
+                ) : holder === undefined || error !== null ? (
                   tc(`contacts.roles.${r}`)
                 ) : (
                   <>

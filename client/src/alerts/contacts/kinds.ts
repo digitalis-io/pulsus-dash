@@ -20,7 +20,7 @@ import {
 import { savedStatus } from './secret';
 import { tc, type ContactsMessageId } from './t';
 
-export type KindIconName = 'hash' | 'mail' | 'webhook' | 'smartphone' | 'users';
+export type KindIconName = 'hash' | 'mail' | 'webhook' | 'smartphone' | 'siren' | 'users';
 
 export interface KindDef {
   readonly kind: string;
@@ -33,6 +33,8 @@ export interface KindDef {
   /** `--section-hue-N`: which kind it is, never a state (VL-003). */
   readonly hue: 1 | 2 | 3 | 4 | 5 | 6;
   readonly fields: readonly FieldDef[];
+  /** Opens an incident that only a resolve closes: send resolved stays on, and no heartbeat. */
+  readonly incidents?: true;
   readonly create: () => Form;
   readonly read: (settings: Json) => Form;
   /** The settings with the form's changes, over the settings as read. */
@@ -43,7 +45,10 @@ export interface KindDef {
 }
 
 function define(
-  k: Pick<KindDef, 'kind' | 'label' | 'what' | 'help' | 'icon' | 'hue' | 'fields' | 'summary'>,
+  k: Pick<
+    KindDef,
+    'kind' | 'label' | 'what' | 'help' | 'icon' | 'hue' | 'fields' | 'incidents' | 'summary'
+  >,
 ): KindDef {
   const { fields } = k;
   return {
@@ -118,6 +123,68 @@ const teams = define({
     },
   ],
   summary: () => tc('contacts.summary.teams'),
+});
+
+const pagerduty = define({
+  kind: 'pagerduty',
+  label: 'contacts.kind.pagerduty',
+  what: 'contacts.kind.pagerduty.what',
+  help: 'contacts.kind.pagerduty.help',
+  icon: 'siren',
+  hue: 5,
+  incidents: true,
+  fields: [
+    {
+      pointer: '/routingKey',
+      type: 'secret',
+      label: 'contacts.field.routingKey',
+      rule: 'contacts.rule.routingKey',
+      required: true,
+      test: /^[A-Za-z0-9]{32}$/,
+      trim: true,
+      wide: true,
+      moved: 'contacts.pagerduty.moved',
+    },
+    {
+      pointer: '/region',
+      type: 'select',
+      label: 'contacts.field.region',
+      rule: 'contacts.rule.region',
+      default: 'us',
+      options: [
+        { id: 'us', label: { text: 'US' } },
+        { id: 'eu', label: { text: 'EU' } },
+      ],
+      moved: 'contacts.pagerduty.moved',
+    },
+    {
+      pointer: '/severity',
+      type: 'select',
+      label: 'contacts.field.severity',
+      rule: 'contacts.rule.severity',
+      default: 'auto',
+      options: [
+        option('auto', 'contacts.option.fromAlert'),
+        option('critical', 'contacts.option.critical'),
+        option('error', 'contacts.option.error'),
+        option('warning', 'contacts.option.warning'),
+        option('info', 'contacts.option.info'),
+      ],
+    },
+    {
+      pointer: '/customDetails',
+      type: 'details',
+      label: 'contacts.field.details',
+      rule: 'contacts.rule.details',
+      reserved: ['text', 'firing', 'resolved', 'labels', 'reason', 'incident'],
+      advanced: true,
+    },
+  ],
+  summary: (f) =>
+    tc('contacts.summary.pagerduty', {
+      region: text(f, '/region').toUpperCase(),
+      severity: text(f, '/severity'),
+    }),
 });
 
 const encrypted = not('/security', 'none');
@@ -546,7 +613,7 @@ const push = define({
 });
 
 /** Every kind with a form, in the order the Add menu lists them. */
-export const KINDS: readonly KindDef[] = [slack, teams, email, webhook, push];
+export const KINDS: readonly KindDef[] = [slack, teams, pagerduty, email, webhook, push];
 
 export function kindOf(kind: string): KindDef | undefined {
   return KINDS.find((k) => k.kind === kind);
@@ -564,6 +631,10 @@ export function fieldRules(k: KindDef): ReadonlyMap<string, ContactsMessageId> {
   for (const f of k.fields) {
     out.set(invalidKey(f.pointer), f.rule);
     if (f.pair !== undefined) out.set(invalidKey(f.pair), f.pairRule ?? f.rule);
+    if (f.type === 'details') {
+      out.set(invalidKey(`${f.pointer}/key`), 'contacts.rule.detailKey');
+      out.set(invalidKey(`${f.pointer}/value`), 'contacts.rule.detailValue');
+    }
     if (f.type === 'headers') {
       out.set(invalidKey(`${f.pointer}/name`), 'contacts.rule.headerName');
       out.set(invalidKey(`${f.pointer}/value`), 'contacts.rule.headerValue');

@@ -104,6 +104,10 @@ export const contactsMessages = {
   'contacts.kind.teams.help':
     'In Teams, open the channel’s Workflows, add “Send webhook alerts to a channel” and copy its URL.',
   'contacts.kind.teams.what': 'A card in a channel',
+  'contacts.kind.pagerduty': 'PagerDuty',
+  'contacts.kind.pagerduty.help':
+    'In PagerDuty, open the service, add an Events API v2 integration and copy its integration key.',
+  'contacts.kind.pagerduty.what': 'An incident for whoever is on call',
   'contacts.kind.email': 'Email',
   'contacts.kind.email.help':
     'Mail goes through your own SMTP server: ask whoever runs it for the host, port and sign-in.',
@@ -124,6 +128,32 @@ export const contactsMessages = {
   'contacts.rule.url': 'Enter a full URL, starting with https, without a user name or spaces.',
   'contacts.rule.teamsUrl':
     'Enter the whole Workflows webhook URL, starting with https, without spaces.',
+  'contacts.field.routingKey': 'Integration key',
+  'contacts.rule.routingKey': 'Paste the integration key: 32 letters and digits.',
+  'contacts.field.region': 'Region',
+  'contacts.rule.region': 'Choose US or EU.',
+  'contacts.field.severity': 'Severity',
+  'contacts.rule.severity': 'Choose a severity.',
+  'contacts.option.fromAlert': 'From the alert',
+  'contacts.option.critical': 'Critical',
+  'contacts.option.error': 'Error',
+  'contacts.option.warning': 'Warning',
+  'contacts.option.info': 'Info',
+  'contacts.field.details': 'Custom details',
+  'contacts.rule.details': 'Enter at most 20 details.',
+  'contacts.rule.detailKey':
+    'Enter a name of at most 64 characters, each once, and not text, firing, resolved, labels, reason or incident.',
+  'contacts.rule.detailValue': 'Enter at most 1024 characters.',
+  'contacts.detail.name': 'Detail {n} name',
+  'contacts.detail.value': 'Detail {n} value',
+  'contacts.detail.add': 'Add detail',
+  'contacts.detail.remove': 'Remove detail {n}',
+  'contacts.pagerduty.moved':
+    'If an incident is open, resolve it in PagerDuty: it stays where it was opened. Alerts still firing reach the new one at their next repeat.',
+  'contacts.pagerduty.resolved':
+    'PagerDuty needs this: an incident closes only when its alert resolves.',
+  'contacts.pagerduty.heartbeat':
+    'A heartbeat can’t go to PagerDuty: it would keep an incident open and page.',
   'contacts.field.to': 'To',
   'contacts.hint.addresses': 'Separate addresses with commas.',
   'contacts.rule.addresses':
@@ -232,6 +262,7 @@ export const contactsMessages = {
   // Summaries.
   'contacts.summary.slack': 'Incoming webhook',
   'contacts.summary.teams': 'Workflows webhook',
+  'contacts.summary.pagerduty': '{region} region · severity {severity}',
   'contacts.summary.ends': 'ends {last4}',
   'contacts.summary.more': '{first} +{n}',
   'contacts.summary.signed': 'signed',
@@ -339,6 +370,8 @@ export const contactsMessages = {
   'contacts.test.sentPlain': 'Sent. Look for a message marked TEST.',
   'contacts.test.teamsAccepted':
     'Sent. Teams accepted it in {ms} ms. If no card appears, see the flow’s run history.',
+  'contacts.test.pagerdutyKey':
+    'PagerDuty did not accept the event (400). Check the integration key.',
   'contacts.test.pending': 'No answer within {s} s. It may still have arrived.',
   'contacts.test.credential': '{kind} refused the credential ({status}).',
   'contacts.test.gone': 'This address no longer exists ({status}).',

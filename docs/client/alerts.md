@@ -1244,7 +1244,11 @@ The list and the editor of [contact points](../server/contact-points.md). How to
 2. Each field has the JSON `pointer` of its setting, a `type`, a `label` and a `rule`: what the
    field accepts, shown for the server's `contact.<pointer>.invalid`. `when` makes a field depend on
    the form (a field that no longer applies is removed from the settings), `binds` names the secret
-   that must be typed again when the field changes, `advanced` puts it under Advanced.
+   that must be typed again when the field changes, `advanced` puts it under Advanced,
+   and `moved` is shown when a saved value is changed (PagerDuty: an open incident stays behind). The
+   types `headers` and `details` are named rows. `incidents` on the kind says that only a resolve
+   closes what it opens: the draft then always sends resolved notifications and refuses the heartbeat
+   role (`sendsResolved`, `opensIncidents`), and the controls say why.
 3. Add the strings, and a new icon as an ISC line icon in `src/icons/` with its mask in
    `KindIcon.module.css`.
 4. Add the kind's full read view to `src/test/contactsKit.ts` and its documented body to
@@ -1279,7 +1283,8 @@ them, because an inert one is not announced. A test starts once the save is acce
 free again. A save that stays on the page puts a lost focus back: on the element that had it, or on the
 first control of the same `data-field`, since a typed secret's input is replaced by its saved state.
 **Reload** goes through the conflict dialog when there are unsaved changes, and its answer is ignored
-once a save has started.
+once a save has started; its button goes with the test's answer, so the focus then goes to **Send
+test**. A test refused with field errors leaves the focus with someone who is typing.
 
 ### Lost answers and tests
 

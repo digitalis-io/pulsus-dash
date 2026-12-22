@@ -20,6 +20,7 @@ import {
   MAX_INTEGRATIONS,
   newDraft,
   newIntegration,
+  opensIncidents,
   rebase,
   ROLES,
   sameDraft,
@@ -53,6 +54,7 @@ import { cx } from '../../../kit/cx';
 import { ModalDialog } from '../../../kit/Dialog';
 import { EmptyState } from '../../../kit/EmptyState';
 import { Icon } from '../../../kit/Icon';
+import { inTextField } from '../../../kit/inTextField';
 import { Menu, MenuItem } from '../../../kit/Menu';
 import { Popover } from '../../../kit/Popover';
 import { TextField } from '../../../kit/TextField';
@@ -93,13 +95,14 @@ const HTTPS = 'contact.url.https_required';
 /** The refusals of a kept secret that only typing it again settles. */
 const AGAIN: ReadonlySet<string> = new Set(['contact.secret.rebind_required', HTTPS]);
 
-/** Focuses the first control of a field (`uid|pointer`), or its text. */
-function focusField(root: HTMLElement | null, field: string): void {
+/** Focuses the first control of a field (`uid|pointer`), or the element itself; false: no such field. */
+function focusField(root: HTMLElement | null, field: string): boolean {
   const at = root?.querySelector<HTMLElement>(`[data-field="${field}"]`);
   const control = at?.querySelector<HTMLElement>(
     'input:not([type="hidden"]):not(:disabled), textarea, button:not(:disabled)',
   );
   (control ?? at)?.focus();
+  return at != null;
 }
 
 const reasonOf = (e: unknown): unknown => (isApiError(e) ? e.detail.hint?.['reason'] : undefined);
@@ -284,8 +287,10 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
     held.current = null;
     if (document.activeElement !== null && document.activeElement !== document.body) return;
     if (el.isConnected && !el.matches(':disabled')) el.focus();
-    else if (field !== undefined) focusField(root.current, field);
-  }, [waiting]);
+    else if (field === undefined || !focusField(root.current, field)) {
+      focusField(root.current, '|/name');
+    }
+  });
 
   const go = (e: ContactError): void => {
     const { uid } = e;
@@ -299,7 +304,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   };
 
   /** Shows what must be corrected: opens the cards and moves the focus to the summary. */
-  const refuse = (next: readonly ContactError[]): void => {
+  const refuse = (next: readonly ContactError[], focus = true): void => {
     // A kept secret that must be typed again becomes an empty field; for a kept URL that OAuth2
     // needs as https, the server only knows that it has not seen the scheme.
     const kept = (e: ContactError): boolean => {
@@ -326,7 +331,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
         }),
       }));
     }
-    setFocus({ field: null });
+    if (focus) setFocus({ field: null });
   };
   const refuseWhole = (text: string): void => {
     refuse([{ uid: null, field: null, rest: '', key: '', text, where: '' }]);
@@ -362,14 +367,17 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   };
 
   /** The contact point as saved or read becomes the draft; typed secrets go with the old one. */
-  const accept = (cp: ContactPoint, was: ContactPoint | null): ContactDraft => {
+  const accept = (cp: ContactPoint, was: ContactPoint | null, cache = true): ContactDraft => {
     const next = draftOf(cp);
     generation.current += 1;
     lostCreate.current = false;
-    queryClient.setQueryData(['contactPoint', cp.uid], (old: ContactPoint | undefined) => ({
-      ...cp,
-      ...(cp.health === undefined && old?.health !== undefined ? { health: old.health } : {}),
-    }));
+    // Without a page to show it, an entry would outlive what others save.
+    if (cache) {
+      queryClient.setQueryData(['contactPoint', cp.uid], (old: ContactPoint | undefined) => ({
+        ...cp,
+        ...(cp.health === undefined && old?.health !== undefined ? { health: old.health } : {}),
+      }));
+    }
     void queryClient.invalidateQueries({ queryKey: CONTACT_POINTS_KEY });
     void queryClient.invalidateQueries({ queryKey: ['contactPointUsedBy', cp.uid] });
     setDraft(next);
@@ -398,7 +406,8 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
       text = refusedText(e);
       // Its pointers are positions in what was saved when the test was sent.
       if (current() && isApiError(e, 'invalid') && e.fields.length > 0) {
-        refuse(mapErrors(e.fields, integrations));
+        // The form is free meanwhile: someone typing keeps their place, and the alert is announced.
+        refuse(mapErrors(e.fields, integrations), !inTextField(document.activeElement));
       }
     }
     if (!current()) return;
@@ -420,14 +429,15 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   ): (() => Promise<void>) | undefined => {
     const from = location.pathname;
     const to = `/t/${tenant}/alerts/contact-points/${cp.uid}`;
-    const next = accept(cp, draftRef.current.base);
+    const here = alive.current && !isLeaving(from);
+    const next = accept(cp, draftRef.current.base, here);
     if (from === to) {
       announcer.announce(
         changed ? tc('contacts.editor.saved', { n: cp.version }) : tc('contacts.editor.noChanges'),
       );
       return test === undefined ? undefined : () => runTest(next, test);
     }
-    if (!alive.current || isLeaving(from)) return undefined;
+    if (!here) return undefined;
     guard.allow();
     const state: Arrival = { saved: cp.version, ...(test === undefined ? {} : { run: test }) };
     void navigate({ pathname: to, search: location.search }, { replace: true, state });
@@ -526,11 +536,14 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
     if (!busy && !readOnly) void send(draft, test);
   };
 
-  const reload = async (): Promise<void> => {
+  const reload = async (integration: string): Promise<void> => {
     const mine = sends.current;
+    const el = document.activeElement;
     try {
       const now = await api.getContactPoint(draft.uid);
       if (!alive.current || busy || sends.current !== mine) return;
+      // Its button goes with the test's answer: the focus then goes to the test's own button.
+      if (el instanceof HTMLElement) held.current = { el, field: `${integration}|test` };
       // Unsaved changes are the user's to keep or drop.
       if (sameDraft(draftRef.current, cleanRef.current)) accept(now, null);
       else setConflict(now);
@@ -746,7 +759,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
                 if (dirty || base === null) save(i.uid);
                 else void runTest(draft, i.uid);
               }}
-              onReload={() => void reload()}
+              onReload={() => void reload(i.uid)}
             />
           ))}
           {!readOnly && draft.integrations.length === 0 && (
@@ -809,6 +822,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
         <aside className={cx(styles['side'])} inert={busy}>
           <DeliveryCard
             delivery={draft.delivery}
+            incidents={opensIncidents(draft)}
             errors={live}
             readOnly={readOnly}
             limits={base?.limitsState}

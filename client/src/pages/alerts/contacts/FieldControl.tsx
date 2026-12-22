@@ -6,6 +6,7 @@ import { useId, type JSX } from 'react';
 import type { ContactError } from '../../../alerts/contacts/errors';
 import {
   randomId,
+  nameMember,
   renameHeader,
   savedHeaders,
   sameValue,
@@ -46,8 +47,8 @@ export interface FieldProps {
   readonly onChange: (values: Readonly<Record<string, FormValue>>, field: string) => void;
 }
 
-const FULL = new Set(['addresses', 'list', 'pem', 'certificate', 'headers', 'switch']);
-const MAX_HEADERS = 20;
+const FULL = new Set(['addresses', 'list', 'pem', 'certificate', 'headers', 'details', 'switch']);
+const MAX_ROWS = 20;
 
 /** The first error of a field, or of `rest` below it. */
 function errorOf(errors: readonly ContactError[], field: string, rest = ''): string | null {
@@ -57,8 +58,12 @@ function errorOf(errors: readonly ContactError[], field: string, rest = ''): str
   return hit?.text ?? null;
 }
 
-function Headers(p: FieldProps): JSX.Element {
+/** The named rows of a `headers` or `details` field; only a header can be a secret. */
+function Rows(p: FieldProps): JSX.Element {
   const { pointer } = p.def;
+  const member = nameMember(p.def);
+  const plain = member === 'key';
+  const words = plain ? 'contacts.detail' : 'contacts.header';
   const rows = p.form[pointer] as readonly HeaderRow[];
   const names = savedHeaders(p.settings);
   const set = (next: readonly HeaderRow[]): void => {
@@ -75,20 +80,20 @@ function Headers(p: FieldProps): JSX.Element {
       <span className={cx(styles['fieldLabel'])}>{tc(p.def.label)}</span>
       {rows.map((r, i) => {
         const n = i + 1;
-        const value = tc('contacts.header.value', { n });
+        const value = tc(`${words}.value`, { n });
         return (
           <div key={r.id} className={cx(styles['headerRow'])}>
-            <div data-field={`${p.uid}|${pointer}/${String(i)}/name`}>
+            <div data-field={`${p.uid}|${pointer}/${String(i)}/${member}`}>
               <TextField
-                label={tc('contacts.header.name', { n })}
+                label={tc(`${words}.name`, { n })}
                 mono
                 autoComplete="off"
                 isReadOnly={p.readOnly}
                 value={r.name}
                 onChange={(name) => {
-                  put(i, renameHeader(r, name, names));
+                  put(i, plain ? { ...r, name } : renameHeader(r, name, names));
                 }}
-                error={at(i, 'name')}
+                error={at(i, member)}
               />
             </div>
             <div
@@ -121,17 +126,19 @@ function Headers(p: FieldProps): JSX.Element {
             </div>
             {!p.readOnly && (
               <span className={cx(styles['headerActions'])}>
-                <Checkbox
-                  isSelected={r.secret}
-                  onChange={(secret) => {
-                    put(i, renameHeader({ ...r, secret }, r.name, names));
-                  }}
-                >
-                  {tc('contacts.header.secret')}
-                </Checkbox>
+                {!plain && (
+                  <Checkbox
+                    isSelected={r.secret}
+                    onChange={(secret) => {
+                      put(i, renameHeader({ ...r, secret }, r.name, names));
+                    }}
+                  >
+                    {tc('contacts.header.secret')}
+                  </Checkbox>
+                )}
                 <IconButton
                   icon="trash-2"
-                  aria-label={tc('contacts.header.remove', { n })}
+                  aria-label={tc(`${words}.remove`, { n })}
                   onPress={() => {
                     set(rows.filter((_, x) => x !== i));
                   }}
@@ -142,7 +149,7 @@ function Headers(p: FieldProps): JSX.Element {
         );
       })}
       {whole !== undefined && <p className={cx(styles['fieldError'])}>{whole}</p>}
-      {!p.readOnly && rows.length < MAX_HEADERS && (
+      {!p.readOnly && rows.length < MAX_ROWS && (
         <Button
           variant="ghost"
           className={cx(styles['quiet'])}
@@ -151,7 +158,7 @@ function Headers(p: FieldProps): JSX.Element {
           }}
         >
           <Icon name="plus" />
-          {tc('contacts.header.add')}
+          {tc(`${words}.add`)}
         </Button>
       )}
     </div>
@@ -382,27 +389,37 @@ export function FieldControl(p: FieldProps): JSX.Element {
     secret?.op === 'keep' && !sameValue(p.form[def.pointer], p.savedForm[def.pointer])
       ? tc('contacts.secret.bound', { label: p.labelOf(def.binds ?? '').toLowerCase() })
       : null;
+  // Moving a saved integration elsewhere leaves something behind (an open incident).
+  const moved =
+    def.moved !== undefined &&
+    p.settings !== null &&
+    !sameValue(p.form[def.pointer], p.savedForm[def.pointer])
+      ? tc(def.moved)
+      : null;
   // An error says what the hint would.
   const failed = errorOf(p.errors, def.pointer) !== null;
-  const hint = failed ? null : (bound ?? (def.hint === undefined ? null : tc(def.hint)));
+  const hint = failed ? null : (moved ?? bound ?? (def.hint === undefined ? null : tc(def.hint)));
   const wide = FULL.has(def.type) || def.url !== undefined || def.wide === true;
-  if (def.type === 'headers' && p.readOnly && sameValue(p.form[def.pointer], [])) return <></>;
+  const rows = def.type === 'headers' || def.type === 'details';
+  if (rows && p.readOnly && sameValue(p.form[def.pointer], [])) return <></>;
   return (
     <div
       className={cx(styles['field'], wide && styles['wide'])}
-      {...(def.type === 'headers' || def.type === 'certificate'
-        ? {}
-        : { 'data-field': `${p.uid}|${def.pointer}` })}
+      {...(rows || def.type === 'certificate' ? {} : { 'data-field': `${p.uid}|${def.pointer}` })}
     >
-      {def.type === 'headers' ? (
-        <Headers {...p} />
+      {rows ? (
+        <Rows {...p} />
       ) : def.type === 'certificate' ? (
         <Certificate {...p} />
       ) : (
         <Plain {...p} describedBy={hint === null ? undefined : id} />
       )}
       {hint !== null && (
-        <p id={id} className={cx(styles['hint'])} {...(bound === null ? {} : { role: 'status' })}>
+        <p
+          id={id}
+          className={cx(styles['hint'])}
+          {...(moved === null && bound === null ? {} : { role: 'status' })}
+        >
           {hint}
         </p>
       )}

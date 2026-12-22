@@ -162,6 +162,7 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
           <Button
             isDisabled={i.disabled || p.busy}
             isPending={running}
+            data-field={`${i.uid}|test`}
             aria-describedby={i.disabled ? `${id}-off` : id}
             onPress={p.onTest}
           >

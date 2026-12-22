@@ -129,6 +129,16 @@ function writeIntegration(i: IntegrationDraft): Json {
   return { ...i.base, uid: i.uid, kind: i.kind, disabled: i.disabled, settings };
 }
 
+/** Whether an integration opens incidents (PagerDuty): resolved notifications then always go out. */
+export function opensIncidents(d: ContactDraft): boolean {
+  return d.integrations.some((i) => kindOf(i.kind)?.incidents === true);
+}
+
+/** Send resolved as it is shown and saved; the user's own choice stays in the draft. */
+export function sendsResolved(d: ContactDraft): boolean {
+  return d.delivery.sendResolved || opensIncidents(d);
+}
+
 function writeDelivery(d: ContactDraft): Json {
   const f = d.delivery;
   const was = deliveryOf(d.base?.delivery);
@@ -138,7 +148,8 @@ function writeDelivery(d: ContactDraft): Json {
   };
   put('retries', f.retries === was.retries, Number(f.retries));
   put('timeoutSeconds', f.timeoutSeconds === was.timeoutSeconds, Number(f.timeoutSeconds));
-  put('sendResolved', f.sendResolved === was.sendResolved, f.sendResolved);
+  const resolved = sendsResolved(d);
+  put('sendResolved', resolved === was.sendResolved, resolved);
   put(
     'rateLimit',
     f.rateLimit === was.rateLimit &&
@@ -175,6 +186,8 @@ export function checkDraft(d: ContactDraft): { pointer: string; messageKey: stri
   if (d.integrations.length > MAX_INTEGRATIONS) {
     add('/integrations', 'contact.integrations.invalid');
   }
+  if (d.roles.isHeartbeat && opensIncidents(d))
+    add('/isHeartbeat', 'contact.isHeartbeat.pagerduty');
   const range = (member: string, text: string, min: number, max: number): void => {
     if (/^\d{1,6}$/.test(text.trim()) && Number(text) >= min && Number(text) <= max) return;
     add(`/delivery/${member}`, `contact.delivery.${member.replace('/', '.')}.invalid`);

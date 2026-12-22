@@ -88,6 +88,11 @@ export function DeleteContactPoint(p: {
         await lookAgain();
         return;
       }
+      // Gone already, by an earlier delete whose answer was lost or by someone else.
+      if (isApiError(e, 'notFound')) {
+        p.onDeleted();
+        return;
+      }
       const why = blockedBy(e);
       if (e instanceof ContactUsedByError) {
         setChanged(e.usedBy);

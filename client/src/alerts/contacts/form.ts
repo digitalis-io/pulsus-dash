@@ -51,7 +51,9 @@ export type FieldType =
   | 'pem'
   /** Two PEM secrets (`pointer` and `pair`), set and removed together. */
   | 'certificate'
-  | 'headers';
+  | 'headers'
+  /** Named plain values: `{key, value}` objects. */
+  | 'details';
 
 export interface FieldDef {
   readonly pointer: string;
@@ -73,6 +75,10 @@ export interface FieldDef {
   readonly url?: 'any' | 'https';
   readonly pair?: string;
   readonly pairRule?: ContactsMessageId;
+  /** Shown when a saved value is changed: what the change leaves behind. */
+  readonly moved?: ContactsMessageId;
+  /** The names a row of `details` may not have. */
+  readonly reserved?: readonly string[];
   /** The secret that must be typed again when this field changes (§4.3). */
   readonly binds?: string;
   readonly test?: RegExp;
@@ -166,20 +172,24 @@ export function randomId(n: number): string {
   return out;
 }
 
-function readHeaders(v: unknown): readonly HeaderRow[] {
+/** The member that names a row of a `headers` or a `details` field. */
+export const nameMember = (f: Pick<FieldDef, 'type'>): 'key' | 'name' =>
+  f.type === 'details' ? 'key' : 'name';
+
+function readRows(v: unknown, member: 'key' | 'name' = 'name'): readonly HeaderRow[] {
   if (!Array.isArray(v)) return [];
   return v.filter(isObject).map((h, i) => ({
     id: `h${String(i)}`,
     base: h,
-    name: typeof h['name'] === 'string' ? h['name'] : '',
-    secret: h['value'] === undefined,
+    name: typeof h[member] === 'string' ? h[member] : '',
+    secret: member === 'name' && h['value'] === undefined,
     value: typeof h['value'] === 'string' ? h['value'] : '',
     slot: secretOf(h['secretValue']),
   }));
 }
 
-function writeHeader(h: HeaderRow): Json {
-  const out: Mutable = { ...h.base, name: h.name };
+function writeRow(h: HeaderRow, member: 'key' | 'name'): Json {
+  const out: Mutable = { ...h.base, [member]: h.name };
   if (h.secret) {
     Reflect.deleteProperty(out, 'value');
     setAt(out, '/secretValue', wireSecret(h.slot));
@@ -206,7 +216,8 @@ export function readForm(fields: readonly FieldDef[], settings: Json): Form {
         out[f.pair ?? ''] = secretOf(getAt(settings, f.pair ?? ''));
         break;
       case 'headers':
-        out[f.pointer] = readHeaders(v);
+      case 'details':
+        out[f.pointer] = readRows(v, nameMember(f));
         break;
       default:
         out[f.pointer] = Array.isArray(v)
@@ -262,10 +273,15 @@ export function writeForm(fields: readonly FieldDef[], form: Form, base: Json): 
           setAt(out, p, wireSecret(secretAt(form, p)));
         }
         break;
-      case 'headers': {
+      case 'headers':
+      case 'details': {
         const rows = v as readonly HeaderRow[];
         if (!same || rows.length > 0) {
-          setAt(out, f.pointer, rows.length === 0 ? undefined : rows.map(writeHeader));
+          setAt(
+            out,
+            f.pointer,
+            rows.length === 0 ? undefined : rows.map((h) => writeRow(h, nameMember(f))),
+          );
         }
         break;
       }
@@ -310,6 +326,21 @@ function checkHeaders(pointer: string, rows: readonly HeaderRow[]): FieldIssue[]
   });
 }
 
+const bytes = (s: string): number => new TextEncoder().encode(s).length;
+
+function checkDetails(f: FieldDef, rows: readonly HeaderRow[]): FieldIssue[] {
+  const seen = new Set(f.reserved);
+  return rows.flatMap((h, i) => {
+    const at = (m: string): FieldIssue => ({
+      pointer: `${f.pointer}/${String(i)}/${m}`,
+      key: invalidKey(`${f.pointer}/${m}`),
+    });
+    const bad = h.name === '' || bytes(h.name) > 64 || seen.has(h.name);
+    seen.add(h.name);
+    return [...(bad ? [at('key')] : []), ...(bytes(h.value) > 1024 ? [at('value')] : [])];
+  });
+}
+
 /** What the server would refuse and the client can see: required values, ranges, URLs, names. */
 export function checkForm(fields: readonly FieldDef[], form: Form): FieldIssue[] {
   return fields.flatMap((f): FieldIssue[] => {
@@ -321,6 +352,8 @@ export function checkForm(fields: readonly FieldDef[], form: Form): FieldIssue[]
         return [];
       case 'headers':
         return checkHeaders(f.pointer, v as readonly HeaderRow[]);
+      case 'details':
+        return checkDetails(f, v as readonly HeaderRow[]);
       case 'certificate': {
         const [cert, key] = [secretAt(form, f.pointer), secretAt(form, f.pair ?? '')];
         // Written together or not at all; an empty Replacing pair is still to be typed.
@@ -363,7 +396,7 @@ export function checkForm(fields: readonly FieldDef[], form: Form): FieldIssue[]
 /** The saved secret headers by lower-case name: the server stores a header's secret under it. */
 export function savedHeaders(base: Json | null): ReadonlyMap<string, SecretStatus> {
   const out = new Map<string, SecretStatus>();
-  for (const h of readHeaders(base?.['headers'])) {
+  for (const h of readRows(base?.['headers'])) {
     const st = savedStatus(h.slot);
     if (h.secret && st !== null) out.set(h.name.toLowerCase(), st);
   }

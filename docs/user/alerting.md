@@ -772,6 +772,11 @@ for its URL again.
 changes; **Save mine** keeps yours, and says which of their integrations that removes. If an answer
 is lost on the way, the page says so and saving again is safe.
 
+**PagerDuty** changes two settings of its contact point, and the page says so beside them: telling them
+when an alert resolves stays on, because an incident closes only then, and the contact point cannot be
+the heartbeat. When you change the integration key or the region, the page reminds you that an open
+incident stays where it was opened ([PagerDuty](#pagerduty)).
+
 **What the app cannot edit** is kept as it is: message templates (edit them through the API), and
 an integration of a kind this version does not know. A contact point marked **Managed** comes from
 the deployment: it can be read and tested, not changed.
@@ -1854,6 +1859,7 @@ its length under it:
 | Sent, and it answered | look for the message marked TEST. Teams only accepts the card at this point: if none appears, see the flow's run history |
 | Refused the credential (401, 403; SMTP 535) | replace the URL, token or password |
 | The address no longer exists (404, 410) | create a new webhook and replace the URL |
+| PagerDuty did not accept the event (400) | copy the integration key again and replace it |
 | Limiting requests (429) | wait a minute |
 | No answer within the timeout | it may still have arrived: look before you try again |
 | Could not be sent | the operator's [egress rules](../operations/alerting.md#egress-denied) may block the address |

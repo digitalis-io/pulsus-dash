@@ -52,6 +52,8 @@ const SPECIAL: Readonly<Record<string, ContactsMessageId>> = {
   'secret.value.nul': 'contacts.error.secretText',
   'contact.webhook.rollout_pending': 'contacts.error.rollout',
   'contact.push.public_url_required': 'contacts.error.publicUrl',
+  'contact.isHeartbeat.pagerduty': 'contacts.pagerduty.heartbeat',
+  'contact.delivery.sendResolved.pagerduty': 'contacts.pagerduty.resolved',
   'contact.isHeartbeat.fallback': 'contacts.roles.both',
   'contact.integrations.unsupported': 'contacts.card.unsupported',
   'contact.integrations.kind.immutable': 'contacts.error.kindChanged',

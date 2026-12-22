@@ -87,6 +87,10 @@
   mask-image: url('../../../icons/smartphone.svg');
 }
 
+.siren {
+  mask-image: url('../../../icons/siren.svg');
+}
+
 .users {
   mask-image: url('../../../icons/users.svg');
 }
