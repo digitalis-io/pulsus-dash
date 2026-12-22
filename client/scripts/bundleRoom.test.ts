@@ -1,6 +1,7 @@
 /**
- * unit:bundle-room (#777): the rules that keep the bundle's savings, on small graphs and files.
+ * unit:bundle-room (#777, #810): the rules that keep the bundle's savings, on small graphs and files.
  */
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +21,23 @@ describe('unit:bundle-room', () => {
     }
   });
 
+  it("the UI faces are the files of tools/fonts/slim.py, not the packages' (#810)", () => {
+    const dir = fileURLToPath(new URL('../src/assets/fonts/', import.meta.url));
+    const sources = readFileSync(`${dir}SOURCES.md`, 'utf8');
+    let bytes = 0;
+    for (const f of ['inter-latin-wght-normal.woff2', 'jetbrains-mono-latin-wght-normal.woff2']) {
+      const data = readFileSync(`${dir}${f}`);
+      bytes += data.length;
+      const sha = createHash('sha256').update(data).digest('hex');
+      expect(
+        sources.split('\n').find((l) => l.startsWith(`| \`${f}\``)),
+        f,
+      ).toContain(sha);
+    }
+    // 66 612 when written; the packages' files are 88 660.
+    expect(bytes).toBeLessThan(68_000);
+  });
+
   it.each([
     `${NM}/@prometheus-io/codemirror-promql/dist/esm/client/prometheus.js`,
     `${NM}/@prometheus-io/codemirror-promql/dist/esm/lint/hybrid.js`,
@@ -27,6 +45,10 @@ describe('unit:bundle-room', () => {
     `${NM}/@internationalized/date/dist/private/calendars/HebrewCalendar.mjs`,
     `${NM}/react-draggable/build/cjs/cjs.js`,
     `${NM}/react-draggable/build/cjs/Draggable.js`,
+    `${NM}/react-resizable/build/ResizableBox.js`,
+    `${NM}/react-resizable/build/propTypes.js`,
+    `${NM}/commonmark/lib/render/html.js`,
+    `${NM}/commonmark/lib/render/xml.js`,
   ])('unused-package-code: %s', (id) => {
     const f = unusedPackageCode({ 'assets/a.js': ['/repo/client/src/a.ts', id] });
     expect(f.map((x) => [x.rule, x.subject])).toEqual([['unused-package-code', id]]);
@@ -38,6 +60,8 @@ describe('unit:bundle-room', () => {
           `${NM}/@prometheus-io/codemirror-promql/dist/esm/complete/hybrid.js`,
           `${NM}/@internationalized/date/dist/private/calendars/GregorianCalendar.mjs`,
           `${NM}/react-draggable/build/cjs/cjs.mjs`,
+          `${NM}/react-resizable/build/Resizable.js`,
+          `${NM}/commonmark/lib/blocks.js`,
           '/repo/client/src/slim/promqlClient.ts',
         ],
       }),

@@ -1,5 +1,5 @@
 /**
- * Package code the app cannot reach, left out of a build (#777). A package's entry pulls in modules
+ * Package code the app cannot reach, left out of a build (#777, #810). A package's entry pulls in modules
  * whose use depends on an option the app never sets, so tree-shaking keeps them; each entry below
  * swaps such a module for a stand-in in `src/slim/`, or for the copy already bundled.
  * `scripts/lib/bundleRoom.ts` fails a build that holds the code again, for example after an update
@@ -31,6 +31,21 @@ export const SWAPS: readonly Swap[] = [
     source: /^react-draggable$/,
     importer: /\/node_modules\/react-resizable\//,
     to: 'node_modules/react-draggable/build/cjs/cjs.mjs',
+  },
+  {
+    source: /^\.\/build\/ResizableBox$/,
+    importer: /\/node_modules\/react-resizable\/index\.js$/,
+    to: 'src/slim/resizableBox.ts',
+  },
+  {
+    source: /^\.\/propTypes$/,
+    importer: /\/node_modules\/react-resizable\/build\//,
+    to: 'src/slim/resizablePropTypes.ts',
+  },
+  {
+    source: /^\.\/render\/(?:html|xml)\.js$/,
+    importer: /\/node_modules\/commonmark\/lib\//,
+    to: 'src/slim/commonmarkRenderer.ts',
   },
 ];
 
