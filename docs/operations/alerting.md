@@ -859,7 +859,7 @@ once every outbox event up to the boundary is folded and no group due before it 
 A server older than the Routing page (#764) has no `POST …/routing/destinations`, and ignores
 `newRoutes=asWritten`. While both run:
 
-- the page says "Could not check" where the older server answered; **Retry**, or save without
+- the page says that it could not check where the older server answered; **Retry**, or save without
   checking. The rule editor says it could not check where the alerts go;
 - a save the older server takes groups a route that is new, or whose labels changed, by incident if
   it had no grouping of its own. Look at **One message per** of the routes changed during the upgrade.

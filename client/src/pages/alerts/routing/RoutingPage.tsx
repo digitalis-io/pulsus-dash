@@ -331,7 +331,7 @@ export function RoutingPage(): JSX.Element {
       {list.data?.truncated === true && <Notice>{tr('cut')}</Notice>}
       {failed && (
         <Notice>
-          {tr('unchecked')} {retry}
+          {tr('uncounted')} {retry}
         </Notice>
       )}
       <div className={cx(base['grid'], styles['grid'])}>

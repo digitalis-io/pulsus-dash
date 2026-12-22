@@ -211,7 +211,7 @@ describe('preview (#764 §4.3, acceptance 1)', () => {
     await s.user.type(within(panel()).getByLabelText('Value 1'), 'b');
     await s.user.click(await screen.findByRole('button', { name: 'Save without checking' }));
     expect(await screen.findByText('Saved as v9')).toBeTruthy();
-    expect(await screen.findByText('Could not check')).toBeTruthy();
+    expect(await screen.findByText('Could not check which rules go where.')).toBeTruthy();
     expect(root().textContent).not.toContain('77');
   });
 

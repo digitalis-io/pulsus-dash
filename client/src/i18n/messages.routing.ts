@@ -9,6 +9,7 @@ export const routingMessages = {
   late: 'Alerts still follow v{old}, until the server that sends alerts takes v{n}. If sending is off, it waits.',
   updating: 'Updating…',
   unchecked: 'Could not check',
+  uncounted: 'Could not check which rules go where.',
   blocked: 'Save or cancel the open change before you start another.',
   first: 'All alerts go to one place. Add a route to send some elsewhere.',
   partial: 'Counts only rules you can read.',
