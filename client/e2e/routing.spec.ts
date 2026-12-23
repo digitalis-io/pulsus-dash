@@ -149,7 +149,10 @@ test.describe('e2e:routing (fake)', () => {
     const impact = form.locator('[data-impact]');
     await expect(impact.getByText('1 rule will move')).toBeVisible({ timeout: 15_000 });
     await expect(impact.getByText(`Routed ${team}`)).toBeVisible();
-    await expect(impact.getByText(`→ Oncall ${team}`)).toBeVisible();
+    // This test's own rule: another spec's rule may be listed too.
+    await expect(impact.getByRole('listitem').filter({ hasText: `Routed ${team}` })).toContainText(
+      `→ Oncall ${team}`,
+    );
     await form.getByRole('button', { name: 'Save route' }).click();
     await expect(page.getByText(/^Saved as v\d+$/)).toBeVisible();
     await expect(row(page, team)).toContainText('1 rule');
@@ -469,7 +472,10 @@ test.describe('e2e:routing (fake)', () => {
     await expect(form.getByText('Routes: 1 added, 1 removed, 0 changed')).toBeVisible();
     const impact = form.locator('[data-impact]');
     await expect(impact.getByText(`Routed ${team}`)).toBeVisible({ timeout: 15_000 });
-    await expect(impact.getByText(`→ Oncall ${team}`)).toBeVisible();
+    // This test's own rule: another spec's rule may be listed too.
+    await expect(impact.getByRole('listitem').filter({ hasText: `Routed ${team}` })).toContainText(
+      `→ Oncall ${team}`,
+    );
     expect((await readPolicy(request)).version).toBe(version);
     await form.getByRole('button', { name: 'Replace routing' }).click();
     await expect(page.getByText(/^Saved as v\d+$/)).toBeVisible();
