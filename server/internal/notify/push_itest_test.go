@@ -267,6 +267,11 @@ func TestPushGone(t *testing.T) {
 			if j := e.job(t, id); j.status != "failed" || j.lastErr != "push subscription gone" || rc.count() != 1 || len(e.rows(t, id)) != 0 {
 				t.Errorf("(b) job %+v, %d requests, rows %+v", j, rc.count(), e.rows(t, id))
 			}
+			// The contact point says that the subscription ended, not that the server failed (#765 review r2 #1).
+			uid := storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM contact_points WHERE id = $1", cp)
+			if got := e.lastHour(t, uid); !strings.HasSuffix(got, " week 0/2 not_sent/subscription_gone") {
+				t.Errorf("(b) the contact point: %s, want not_sent/subscription_gone", got)
+			}
 			// (c)
 			sw.set(http.StatusCreated)
 			id, _ = e.enqueuePush(t, cp, pushFixture(), "test")

@@ -1022,7 +1022,35 @@ earlier) or fewer than half succeeded; an ongoing redaction policy-read failure 
 failing attempt ([details](../server/alerting-status.md#contact-point-health)). A contact point
 whose integration fails 3 notifications in a row, or delivers fewer than half of its notifications
 in 15 minutes, raises `integration_failing` to the fallback contact point
-([pipeline meta-alerts](#pipeline-meta-alerts)). The health badge in the screens is still to come.
+([pipeline meta-alerts](#pipeline-meta-alerts)).
+
+`failed1h` counts failed tries and messages that did not contact the receiver, and `unsent1h` how many
+are such messages: the redaction policy failed or cannot be read, the access token expired just before the
+request, or the message expired. A message that waits for an unreadable secret or a failed token request
+has no attempt row: it is in neither number until it expires, and one that ends `failed` for it is only in
+the last 7 days. The contact point's page also shows the
+[last 7 days](../server/contact-points.md#health): the messages sent and failed, the latest failure
+and why, and "Last message failed" while the last message to finish failed. The same from the
+database:
+
+```sql
+SELECT integration_uid, sum(sent) AS sent, sum(failed) AS failed FROM notification_hour_counts
+WHERE contact_point_id = '…' AND hour >= now() - interval '7 days' GROUP BY 1;
+SELECT integration_uid, last_failed, last_failed_at, last_failed_class, last_failed_status, last_failed_reason
+FROM pipeline_integration_health WHERE contact_point_id = '…';
+```
+
+A message held for a paused rule until its lifetime ended is no failure: its decision row reads
+`rule paused`, and nothing counts it. A message whose rule was resumed, but which no worker sent
+before its lifetime ended, still counts as held for the pause. That takes a resume in the last
+moments of `alerting.delivery.job_lifetime`, or delivery that stood still from the resume to the
+expiry.
+
+**Upgrading to schema 43.** Migration 43 adds `notification_hour_counts`, columns with defaults on
+`pipeline_integration_health` and `contact_points`, and replaces the outcome function. It is metadata
+only. It gives up after 5 s when a table is locked: run `pulsus-dash migrate` again. A schema-42
+replica serves it and its messages are counted. Until 7 days after it, the page reads "Since ‹the
+upgrade›" instead of "Last 7 d".
 
 **Test sends.** `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`
 enqueues a test job and answers by the contact point's timeout

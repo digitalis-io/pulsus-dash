@@ -108,7 +108,7 @@ export function useStoreRun(
   const idKey = view?.idKey ?? '';
   const bypassed = useSyncExternalStore(
     (cb) => store.subscribe(idKey, cb),
-    () => idKey !== '' && store.bypassed(idKey),
+    () => view !== null && store.bypassed(view),
   );
   const staleJson = useSyncExternalStore(
     (cb) => store.subscribe(idKey, cb),

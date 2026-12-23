@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
-import { tc } from './t';
 import { refusedText, resultText, type TestResult } from './testResult';
 
 const r = (over: Readonly<Record<string, unknown>>): TestResult => ({
@@ -129,11 +128,6 @@ describe('test results (#763 §4.6)', () => {
       );
     }
     expect(of('webhook', 'egress_scheme')).toBe(of('slack', 'egress_scheme'));
-  });
-
-  it('health says the same of every blocked address (#767)', () => {
-    expect(tc('contacts.refusal.denied_cidr')).toBe('the server’s network rules block its address');
-    expect(tc('contacts.refusal.cluster_cidr')).toBe(tc('contacts.refusal.denied_cidr'));
   });
 
   it('keeps the text of an internal failure for a reason it does not know (#767)', () => {

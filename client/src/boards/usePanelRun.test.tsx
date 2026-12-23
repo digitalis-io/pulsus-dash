@@ -8,18 +8,35 @@ import { useState } from 'react';
 import { createMemoryRouter, RouterProvider, type DataRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
+import { ApiError } from '../api/types';
 import type { DataPanelSpec, LogsRequest } from '../api/types';
 import { Providers } from '../app/providers';
 import type { LogsResult } from '../data/decode';
 import type { FrameData } from '../data/frames';
-import { createScheduler } from '../data/rangeScheduler';
-import { LEASE_MS, createRangeStore, type RangeStore } from '../data/rangeStore';
+import { createScheduler, fixedLimits, type Limits } from '../data/rangeScheduler';
+import {
+  LEASE_MS,
+  REFUSED_MS,
+  createRangeStore,
+  type RangeStore,
+  type StoreDeps,
+} from '../data/rangeStore';
+import { requestTimeout } from '../data/requestTimeout';
 import { ChartEngineContext } from '../engine/index';
 import { createClock } from '../state/clock';
 import { useTimeContext } from '../state/useTimeContext';
 import { fakeEngine } from '../test/fakeEngine';
 import { installResizeObserver } from '../test/fakeResizeObserver';
-import { drain, fn, scriptedRange, type FnSeries, type RangeCall } from '../test/rangeApi';
+import {
+  DEFAULT_ROLLUPS,
+  ONE_BUCKET,
+  drain,
+  fn,
+  leveled,
+  scriptedRange,
+  type FnSeries,
+  type RangeCall,
+} from '../test/rangeApi';
 import { BoardRunProvider } from './boardRun';
 import { panelRunKey, panelView, sameExceptWindow, sameKey, type PanelView } from './panelRun';
 import { usePanelRun, type PanelRun } from './usePanelRun';
@@ -67,12 +84,23 @@ interface Mounted {
   go(fromMs: number, toMs: number): Promise<void>;
   /** The shell's Refresh now (`useTimeContext().refreshNow`), as a click calls it. */
   refreshNow(): void;
+  /** An auto-refresh tick, `ms` after the last. */
+  refreshTick(ms: number): void;
 }
 
 function mount(
   panels: readonly DataPanelSpec[],
   window: { fromMs: number; toMs: number },
-  o: { degraded?: boolean; widthPx?: number } = {},
+  o: {
+    degraded?: boolean;
+    widthPx?: number;
+    /** The first URL, instead of `window`'s. */
+    url?: string;
+    /** The store's request lengths; default one bucket per request, `null` the store's own. */
+    lengths?: StoreDeps['lengths'] | null;
+    /** The scheduler's caps; default the page's. */
+    limits?: Limits;
+  } = {},
 ): Mounted {
   installResizeObserver();
   const stub = new StubApi();
@@ -102,7 +130,13 @@ function mount(
   );
   // The clock (anchor and lease) a month after the windows: every right flank is in the past.
   const clock = { t: T0 + 30 * DAY };
-  const store = createRangeStore({ api: stub, scheduler: createScheduler(), now: () => clock.t });
+  const lengths = o.lengths === undefined ? ONE_BUCKET : o.lengths;
+  const store = createRangeStore({
+    api: stub,
+    scheduler: createScheduler(o.limits === undefined ? undefined : fixedLimits(o.limits)),
+    now: () => clock.t,
+    ...(lengths === null ? {} : { lengths }),
+  });
   // The bootstrap the app always has before a board (its tenants' scope, §4.5).
   store.observeScope('demo', STUB, clock.t);
   const recs = new Map<string, Rec>();
@@ -129,10 +163,13 @@ function mount(
   let setPanels: (f: (ps: readonly DataPanelSpec[]) => readonly DataPanelSpec[]) => void = () =>
     undefined;
   let refreshNow: () => void = () => undefined;
+  let refreshTick: () => void = () => undefined;
   function Panels() {
     const [ps, set] = useState(panels);
     setPanels = set;
-    refreshNow = useTimeContext().refreshNow;
+    const time = useTimeContext();
+    refreshNow = time.refreshNow;
+    refreshTick = time.refreshTick;
     return ps.map((p) => <Run key={p.id} p={p} />);
   }
   const engine = fakeEngine();
@@ -149,7 +186,7 @@ function mount(
         ),
       },
     ],
-    { initialEntries: [url(window.fromMs, window.toMs)] },
+    { initialEntries: [o.url ?? url(window.fromMs, window.toMs)] },
   );
   const queryClient = new QueryClient();
   let bump: () => void = () => undefined;
@@ -190,6 +227,12 @@ function mount(
     refreshNow: () => {
       act(() => {
         refreshNow();
+      });
+    },
+    refreshTick: (ms) => {
+      clock.t += ms;
+      act(() => {
+        refreshTick();
       });
     },
     go: async (fromMs, toMs) => {
@@ -258,9 +301,13 @@ describe('store-backed panel run (#304 §4.1)', () => {
     for (let i = 1; i < 10; i++) await m.go(T0 + i * DAY, T0 + i * DAY + H);
     await drain();
     const visible = m.api.calls.filter((c) => c.req.priority === 'high');
-    expect(visible).toHaveLength(10);
-    expect(visible.filter((c) => c.signal?.aborted === true)).toHaveLength(9);
-    visible[9]?.respond({ series: ONE, scope: STUB });
+    // A window over a bucket's edge takes two requests: count windows, not requests.
+    const of = (i: number) => visible.filter((c) => meets(c, T0 + i * DAY, T0 + i * DAY + H));
+    for (let i = 0; i < 10; i++) {
+      expect(of(i).length).toBeGreaterThan(0);
+      for (const c of of(i)) expect(c.signal?.aborted).toBe(i < 9);
+    }
+    for (const c of of(9)) c.respond({ series: ONE, scope: STUB });
     await waitFor(() => {
       expect(m.recs.get('p')?.run?.outcome?.key[9]).toBe(T0 + 9 * DAY);
     });
@@ -409,6 +456,120 @@ describe('store-backed panel run (#304 §4.1)', () => {
   });
 });
 
+// #811: PulsusDB answers a longer request from a coarser level, so a chart joined from requests of
+// two lengths shows two levels of detail.
+describe('one level (#811)', () => {
+  it('a 24 h line panel keeps one level through an auto-refresh', async () => {
+    const m = mount(
+      [panel('p', 'up')],
+      { fromMs: 0, toMs: 0 },
+      { widthPx: 632, url: '/t/demo/x?from=now-24h&to=now&refresh=off', lengths: null },
+    );
+    m.api.auto = leveled(DEFAULT_ROLLUPS);
+    const levels = () => {
+      const h = m.recs.get('p')?.run?.outcome?.result;
+      return h?.kind === 'series' ? [...new Set(h.series[0]?.values)] : [];
+    };
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.rank).toBe(1);
+    });
+    await drain();
+    expect(levels()).toHaveLength(1);
+    const n = m.api.calls.length;
+    m.refreshTick(30_000);
+    await waitFor(() => {
+      expect(m.api.calls.length).toBeGreaterThan(n);
+    });
+    await drain(8);
+    expect(m.recs.get('p')?.run?.stale).toEqual([]);
+    expect(levels()).toHaveLength(1);
+  });
+});
+
+describe('heavy and queued requests (#811)', () => {
+  it('a query refused at the fixed length is asked for the window alone', async () => {
+    const m = mount([panel('p', 'up')], { fromMs: T0, toMs: T0 + H }, { lengths: null });
+    await waitFor(() => {
+      expect(m.api.calls).toHaveLength(1);
+    });
+    m.api.calls[0]?.reject(new ApiError('tooBroad', 'too many samples'));
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(seriesOf(m.recs.get('p')?.views.at(-1))).toHaveLength(1);
+    });
+    expect(m.recs.get('p')?.run?.store).toBe('bypass');
+    expect(m.recs.get('p')?.run?.error).toBeNull();
+    // Narrowed: one request for that window, not another long one.
+    await m.go(T0, T0 + H / 2);
+    await drain();
+    expect(m.api.calls.slice(1).map((c) => [c.req.fromMs, c.req.toMs])).toEqual([
+      [T0, T0 + H],
+      [T0, T0 + H / 2],
+    ]);
+  });
+
+  it('a single request shown is not stale when the store takes the view back', async () => {
+    const m = mount(
+      [panel('p', 'up')],
+      { fromMs: 0, toMs: 0 },
+      { lengths: null, url: '/t/demo/x?from=now-1h&to=now&refresh=off' },
+    );
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.rank).toBe(1);
+    });
+    await drain(8);
+    // The refresh's long request is refused; the window alone is answered.
+    m.api.auto = null;
+    m.refreshTick(30_000);
+    await waitFor(() => {
+      expect(m.api.open().length).toBeGreaterThan(0);
+    });
+    for (const c of m.api.open()) c.reject(new ApiError('tooBroad', 'too many samples'));
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.store).toBe('bypass');
+      expect(m.recs.get('p')?.run?.fetching).toBe(false);
+    });
+    m.clock.t += REFUSED_MS;
+    act(() => {
+      m.store.observeScope('demo', STUB, m.clock.t);
+      m.store.tick();
+    });
+    await drain();
+    expect(m.recs.get('p')?.run?.store).toBe('held');
+    expect(m.recs.get('p')?.run?.outcome?.scope).toBeUndefined();
+    expect(m.recs.get('p')?.run?.stale).toEqual([]);
+  });
+
+  it('time in the queue does not count towards the request timeout', async () => {
+    requestTimeout.ms = 250;
+    try {
+      const m = mount(
+        [panel('p', 'up')],
+        { fromMs: T0, toMs: T0 + 6 * H },
+        { limits: { inFlight: 1, lowInFlight: 1 } },
+      );
+      // One at a time, 80 ms each: six fine requests take longer than one may.
+      m.api.auto = (c) => {
+        setTimeout(() => {
+          if (!c.settled && c.signal?.aborted !== true) c.respond({ series: ONE, scope: STUB });
+        }, 80);
+        return null;
+      };
+      await waitFor(
+        () => {
+          expect(m.recs.get('p')?.run?.rank).toBe(1);
+        },
+        { timeout: 5_000 },
+      );
+      expect(m.recs.get('p')?.views.map((v) => v.kind)).not.toContain('error');
+    } finally {
+      requestTimeout.ms = 60_000;
+    }
+  });
+});
+
 describe('scope and lease in the panel run (#304 §4.5)', () => {
   const both = [fn({ team: 'a' }, () => 1), fn({ team: 'b' }, () => 2)];
 
@@ -479,10 +640,11 @@ describe('scope and lease in the panel run (#304 §4.5)', () => {
     await drain();
     const after = m.recs.get('p')?.views.slice(views) ?? [];
     expect(after.every((v) => v.kind !== 'frame')).toBe(true);
-    // The revalidation of the mounted window and the pan's visible run: all interactive.
+    // The revalidation of the mounted window and the pan's visible run: none for the context.
     const re = m.api.open();
     expect(re.length).toBeGreaterThan(0);
-    expect(re.every((c) => c.req.priority === 'high')).toBe(true);
+    expect(re.some((c) => c.req.priority === 'high')).toBe(true);
+    expect(re.every((c) => c.req.priority !== 'low')).toBe(true);
     for (const c of re) c.respond({ series: ONE, scope: STUB });
     await waitFor(() => {
       expect(m.recs.get('p')?.views.at(-1)?.kind).toBe('frame');
@@ -501,9 +663,9 @@ describe('ranks in the panel run (#304 Part B §4.3)', () => {
     const m = mount([panel('p', 'up')], w);
     m.api.auto = answer(ONE);
     await waitFor(() => {
-      expect(m.api.calls.filter((x) => x.req.stepMs === 120_000)).toHaveLength(1);
+      expect(m.api.calls.some((x) => x.req.stepMs === 120_000)).toBe(true);
     });
-    await drain();
+    await drain(8);
     const n = m.api.calls.length;
     const z = centred(c, 18 * H);
     await m.go(z.fromMs, z.toMs);
@@ -519,9 +681,9 @@ describe('ranks in the panel run (#304 Part B §4.3)', () => {
     const m = mount([panel('p', 'up')], w);
     m.api.auto = answer(ONE);
     await waitFor(() => {
-      expect(m.api.calls.filter((x) => x.req.stepMs === 600_000)).toHaveLength(1);
+      expect(m.api.calls.some((x) => x.req.stepMs === 600_000)).toBe(true);
     });
-    await drain();
+    await drain(8);
     m.api.auto = null;
     const n = m.api.calls.length;
     const z = centred(c, 6 * H);
@@ -533,9 +695,10 @@ describe('ranks in the panel run (#304 Part B §4.3)', () => {
     await drain();
     const fine = m.api.calls
       .slice(n)
-      .filter((x) => x.req.stepMs === 15_000 && x.req.priority === 'high');
-    expect(fine).toHaveLength(1);
-    fine[0]?.respond({ series: ONE, scope: STUB });
+      .filter((x) => x.req.stepMs === 15_000 && x.req.priority !== 'low');
+    expect(fine.length).toBeGreaterThan(0);
+    // The others start as these are answered.
+    m.api.auto = answer(ONE);
     await waitFor(() => {
       expect(m.recs.get('p')?.run?.rank).toBe(1);
     });
@@ -550,9 +713,9 @@ describe('ranks in the panel run (#304 Part B §4.3)', () => {
     const m = mount([panel('a', 'up'), panel('b', 'up')], w);
     m.api.auto = answer(ONE);
     await waitFor(() => {
-      expect(m.api.calls.filter((x) => x.req.stepMs === 600_000)).toHaveLength(1);
+      expect(m.api.calls.some((x) => x.req.stepMs === 600_000)).toBe(true);
     });
-    await drain();
+    await drain(8);
     m.api.auto = null;
     const z = centred(c, 6 * H);
     await m.go(z.fromMs, z.toMs);
@@ -592,6 +755,10 @@ describe('two PromQL points per CSS px (short peaks survive)', () => {
   const open = (m: Mounted, stepMs: number, w: { fromMs: number; toMs: number }) =>
     m.api.open().filter((c) => c.req.stepMs === stepMs && meets(c, w.fromMs, w.toMs));
 
+  const answerOpen = (m: Mounted, stepMs: number, w: { fromMs: number; toMs: number }) => {
+    for (const c of open(m, stepMs, w)) c.respond({ series: ONE, scope: STUB });
+  };
+
   it('a 6 h line panel 400 px wide asks for 30 s', async () => {
     const m = mount([panel('p', 'up')], SIX, { widthPx: 400 });
     m.api.auto = answer(ONE);
@@ -603,7 +770,7 @@ describe('two PromQL points per CSS px (short peaks survive)', () => {
     const visible = m.api.calls.filter(
       (c) => meets(c, SIX.fromMs, SIX.toMs) && c.req.priority !== 'low',
     );
-    expect(visible.map((c) => c.req.stepMs)).toEqual([120_000, 30_000]);
+    expect([...new Set(visible.map((c) => c.req.stepMs))]).toEqual([120_000, 30_000]);
     for (const c of visible) expect(c.req.widthPx).toBe(400);
     expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(30_000);
   });
@@ -629,17 +796,17 @@ describe('two PromQL points per CSS px (short peaks survive)', () => {
     const m = mount([panel('p', 'up')], SIX, { widthPx: 400 });
     // Cold: the coarse pass (6 h over 200 points: 120 s) paints first.
     await waitFor(() => {
-      expect(open(m, 120_000, SIX)).toHaveLength(1);
+      expect(open(m, 120_000, SIX).length).toBeGreaterThan(0);
     });
-    open(m, 120_000, SIX)[0]?.respond({ series: ONE, scope: STUB });
+    answerOpen(m, 120_000, SIX);
     await waitFor(() => {
       expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(120_000);
     });
     expect(m.recs.get('p')?.run?.rank).toBe(0);
     await waitFor(() => {
-      expect(open(m, 30_000, SIX)).toHaveLength(1);
+      expect(open(m, 30_000, SIX).length).toBeGreaterThan(0);
     });
-    open(m, 30_000, SIX)[0]?.respond({ series: ONE, scope: STUB });
+    answerOpen(m, 30_000, SIX);
     await waitFor(() => {
       expect(m.recs.get('p')?.run?.rank).toBe(1);
     });
@@ -650,16 +817,16 @@ describe('two PromQL points per CSS px (short peaks survive)', () => {
     const next = { fromMs: T0 + 10 * DAY, toMs: T0 + 10 * DAY + 6 * H };
     await m.go(next.fromMs, next.toMs);
     await waitFor(() => {
-      expect(open(m, 120_000, next)).toHaveLength(1);
-      expect(open(m, 30_000, next)).toHaveLength(1);
+      expect(open(m, 120_000, next).length).toBeGreaterThan(0);
+      expect(open(m, 30_000, next).length).toBeGreaterThan(0);
     });
-    const late = open(m, 120_000, next)[0];
-    open(m, 30_000, next)[0]?.respond({ series: ONE, scope: STUB });
+    const late = open(m, 120_000, next);
+    answerOpen(m, 30_000, next);
     await waitFor(() => {
       expect(m.recs.get('p')?.run?.rank).toBe(1);
       expect(drawnStep(m.recs.get('p')?.views.at(-1))).toBe(30_000);
     });
-    late?.respond({ series: ONE, scope: STUB });
+    for (const c of late) c.respond({ series: ONE, scope: STUB });
     await drain();
     expect(m.recs.get('p')?.run?.rank).toBe(1);
     expect(m.recs.get('p')?.run?.outcome?.key[9]).toBe(next.fromMs);

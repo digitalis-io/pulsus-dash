@@ -88,7 +88,12 @@ that row's time:
 ```json
 "health": {"windowSeconds": 3600, "state": "failing", "successRatio": 0.75, "delivered": 3,
            "failed": 1, "lastDeliveredAt": 1796299740000, "lastFailedAt": 1796299800000,
-           "reason": "denied_cidr", "reasonAt": 1796299800000}
+           "reason": "denied_cidr", "reasonAt": 1796299800000, "unsent": 0,
+           "week": {"sent": 212, "failed": 1,
+                    "lastFailure": {"at": 1796285000000, "integration": "s1", "kind": "slack",
+                                    "class": "http_status", "status": 429},
+                    "integrations": [{"uid": "s1", "sent": 212, "failed": 1, "lastFailed": false,
+                                      "lastFailure": {"at": 1796285000000, "…": "…"}}]}}
 ```
 
 `state` is `healthy`, `degraded`, `failing` or `unknown` (no counted row; `successRatio` is then
@@ -98,6 +103,50 @@ it names the rule, never the URL or the address, and a cluster address reads `de
 delivery, or a failure of another kind, clears it. Times are ms since the epoch. `health` is
 read-only: a PUT body may carry it (an object), and it is ignored, so a GET body is still a valid
 PUT body.
+
+`delivered` and `failed` count **tries**, so a message that was refused twice and then arrived is 1
+delivered and 2 failed. An attempt that never contacted the receiver is not a try: the redaction
+policy failed or cannot be read, the access token expired before the request, or the message expired.
+Such a message counts once in `failed` and in `unsent`, while none of its attempts did contact it. A
+message that waits for an unreadable secret or a failed token request has no attempt row and is in neither.
+A
+message held for a
+[paused rule](alert-delivery.md) until its lifetime ended is in neither number.
+
+**`week`** (#765) counts **messages**, each once, when it finished, in the last 7 days:
+
+| Member | Meaning |
+|---|---|
+| `since` | when the counts begin, in ms: the upgrade to schema 43 or the contact point's creation; absent once they cover all 7 days |
+| `sent`, `failed` | over every integration, removed ones included |
+| `lastFailure` | the newest failure: `at`, `integration`, `kind`, `class`, and `status` and `reason` when there is one, in the [test send's](#test-send) tokens. `reason` also has `secrets_unavailable` and `redaction_unavailable`: the secret store or the redaction policy could not be read until the message's lifetime ended; and `subscription_gone`: the push service said that the browser's subscription ended ([push](push.md)) |
+| `integrations` | the current ones in their order: `uid`, `sent`, `failed`, `lastFailed`, `lastFailure` |
+
+`lastFailed` is true while the integration is enabled and its last message to finish failed, within
+the 7 days. A delivery clears it. An edit that ended a waiting message (disabled, removed, another
+kind) is counted and leaves it as it was, and a test send does not touch it. An integration's
+`lastFailed` and `lastFailure` are only of the kind it has: a uid given to another kind starts without
+them, but keeps the `sent` and `failed` counted under it. The list answers the
+same as `lastFailed` on each contact point: the uids of its marked integrations.
+
+| What happened to the message | Counts as |
+|---|---|
+| delivered, at once or after retries | 1 sent |
+| refused, out of retries, or not sent within its lifetime | 1 failed |
+| ended because its integration was disabled, removed or changed kind | 1 failed |
+| held for a paused rule until its lifetime ended | nothing |
+| waiting, retrying or held | nothing yet |
+| a digest | 1; the messages it holds are not counted |
+| replaced by a newer message of its group, or by a change of its receiver | nothing; 1 failed if a try had failed and no newer one was delivered |
+| refused for its content, then sent again without what it [took over](alert-delivery.md#order) (#790) | 1 failed, and the new message counts as its own |
+| a test send | nothing |
+
+An hour counts while it began within the last 7 days, so the numbers cover 6 d 23 h to 7 d.
+Heartbeats and pipeline alerts count as any other message. The numbers come from the
+[outcome trigger](alert-watchdog.md#integration-health), not from the attempt rows, so the alert
+history's retention does not change them. Neither `week`, `unsent` nor the list's `lastFailed` is in
+an answer of an earlier release's replica. No member holds the receiver's answer, the URL or an
+address.
 
 ## Body rules
 

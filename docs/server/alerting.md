@@ -148,7 +148,8 @@ stamped with the organisation's [retention class](retention.md) (migration 25).
 | `retention_policies`, `retention_progress` | 25 | each organisation's retention class per domain (`floor_min`, `converged_at`, counts); the converge job's rotation per (policy, unit) | retention API; the converge function | template |
 | `pipeline_alerts`, `pipeline_notify_state` | 19 | the pipeline alerts; each organisation's last watchdog visit, fallback and block | the watchdog | template |
 | `pipeline_lanes`, `pipeline_member_sent` | 19 | one lane per fallback integration (lineage, seq, outstanding job, its outcome); what each lane's receiver holds | the watchdog; the outcome trigger copies a job's outcome | template |
-| `pipeline_integration_health`, `pipeline_integration_outcomes` | 19 | each integration's run of failures; 16 minutes of outcomes | the outcome trigger on `delivery_jobs`; the watchdog prunes | template |
+| `pipeline_integration_health`, `pipeline_integration_outcomes` | 19, 43 | each integration's run of failures, its latest failure and whether its last message failed; 16 minutes of outcomes | the outcome trigger on `delivery_jobs`; the watchdog prunes | template |
+| `notification_hour_counts` | 43 | per integration and hour: messages sent and failed, kept 8 days | the outcome trigger on `delivery_jobs`; the daily job prune | template |
 
 **Cross-organisation reads.** Two `SECURITY DEFINER` functions, executable by `pulsus_app` only,
 return ids and metadata and never tenant content: `rules_for_eval(n, k)` (the live rules of every

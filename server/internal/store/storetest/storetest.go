@@ -722,6 +722,20 @@ func (b *BoundTx) Exec(sql string, args ...any) (int64, error) {
 	return ct.RowsAffected(), err
 }
 
+// Query runs sql and returns the first column of its rows as text.
+func (b *BoundTx) Query(sql string) []string {
+	b.t.Helper()
+	rows, err := b.tx.Query(ctx(b.t), sql)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return out
+}
+
 // Commit commits the transaction and fails the test on an error.
 func (b *BoundTx) Commit() {
 	b.t.Helper()

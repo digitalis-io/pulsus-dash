@@ -315,20 +315,28 @@ func generated(r *http.Request, g Generate) string {
 			labels = append(labels, map[string]string{"series": strconv.Itoa(i)})
 		}
 	}
+	instant := r.URL.Path == "/api/v1/query"
+	start, end, step := num("start"), num("end"), num("step")
+	level := 0.0
+	if !instant {
+		level = float64(rollupLevel(g.Rollups, int64(end-start)))
+	}
 	value := func(i int, ts int64) float64 {
 		v := 1 + float64(i) + float64((ts/60)%60)/10
-		if g.Fn == "ratio" {
+		switch g.Fn {
+		case "ratio":
 			v = burnRatio(ts)
+		case "level":
+			v = level
 		}
 		if g.Spike != nil && ts == g.Spike.AtS {
 			v += g.Spike.Value
 		}
 		return v
 	}
-	if r.URL.Path == "/api/v1/query" {
+	if instant {
 		return generatedVector(labels, int64(num("time")), value)
 	}
-	start, end, step := num("start"), num("end"), num("step")
 	if step <= 0 {
 		step = 15
 	}
@@ -354,6 +362,18 @@ func generated(r *http.Request, g Generate) string {
 	}
 	b.WriteString("]}}")
 	return b.String()
+}
+
+// rollupLevel is the level in seconds of a request lengthS long: that of the last rollup whose from
+// is at most lengthS, else 0 (raw samples).
+func rollupLevel(rollups [][2]int64, lengthS int64) int64 {
+	level := int64(0)
+	for _, r := range rollups {
+		if r[0] <= lengthS {
+			level = r[1]
+		}
+	}
+	return level
 }
 
 // burnRatio is the "ratio" fn (#684): an error ratio with two bursts every 6 hours, rising by

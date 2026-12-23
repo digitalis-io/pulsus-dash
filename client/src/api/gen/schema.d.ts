@@ -4998,7 +4998,7 @@ export interface components {
             delivered: number;
             /**
              * Format: int64
-             * @description failed, expired, retrying, rate_limited and unknown rows
+             * @description Failed tries (failed, retrying, rate_limited and unknown rows), and once each message without a try (unsent)
              */
             failed: number;
             /**
@@ -5021,6 +5021,66 @@ export interface components {
              * @description ms since the epoch
              */
             reasonAt?: number;
+            /**
+             * Format: int64
+             * @description How many of failed are messages that no attempt contacted the receiver for (#765), each once: not prepared, refused before the wire or expired; the others are failed tries. A replica of an earlier release omits it
+             */
+            unsent?: number;
+            week?: components["schemas"]["ContactPointWeek"];
+        };
+        /** @description The finished notifications of the last 7 days (#765, T16-016), by the hour each finished in; an hour counts while it began within the 7 days. Test sends, messages a newer one replaced and messages held for a paused rule until their lifetime ended are not counted. A replica of an earlier release omits it. */
+        ContactPointWeek: {
+            /**
+             * Format: int64
+             * @description When the counts begin, ms since the epoch: the upgrade or the contact point's creation; absent when they cover all 7 days
+             */
+            since?: number;
+            /**
+             * Format: int64
+             * @description Delivered, integrations since removed included
+             */
+            sent: number;
+            /**
+             * Format: int64
+             * @description Refused, out of retries or not sent within their lifetime, integrations since removed included
+             */
+            failed: number;
+            lastFailure?: components["schemas"]["DeliveryFailure"];
+            /** @description The current integrations, in their order */
+            integrations: components["schemas"]["IntegrationWeek"][];
+        };
+        IntegrationWeek: {
+            uid: components["schemas"]["IntegrationUid"];
+            /** Format: int64 */
+            sent: number;
+            /** Format: int64 */
+            failed: number;
+            /** @description It is enabled and its last message to finish failed, within the 7 days; an edit that ended a message does not set it, a test send does not clear it */
+            lastFailed: boolean;
+            lastFailure?: components["schemas"]["DeliveryFailure"];
+        };
+        /** @description The latest failed notification: fixed tokens and numbers only, never receiver text or any part of the destination. */
+        DeliveryFailure: {
+            /**
+             * Format: int64
+             * @description ms since the epoch
+             */
+            at: number;
+            integration: components["schemas"]["IntegrationUid"];
+            /** @description The integration's kind then */
+            kind: string;
+            /**
+             * @description As ContactPointTestResult
+             * @enum {string}
+             */
+            class: "http_status" | "smtp_reply" | "oauth2_token" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
+            /** @description The HTTP status, or the SMTP reply code; absent without an answer */
+            status?: number;
+            /**
+             * @description As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message's lifetime ended; subscription_gone: the push service reported the browser's subscription ended
+             * @enum {string}
+             */
+            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address" | "secrets_unavailable" | "redaction_unavailable" | "subscription_gone";
         };
         IntegrationSummary: {
             uid: components["schemas"]["IntegrationUid"];
@@ -5042,6 +5102,8 @@ export interface components {
             managedBy?: string;
             /** @description The number of routes its used-by answer lists (#763, ALR-063); absent while the notification policy cannot be read */
             routeCount?: number;
+            /** @description Its enabled integrations whose last message to finish failed, within 7 days (#765). A replica of an earlier release omits it */
+            lastFailed?: components["schemas"]["IntegrationUid"][];
         };
         ContactPointList: {
             items: components["schemas"]["ContactPointSummary"][];
@@ -5287,7 +5349,7 @@ export interface components {
             /** Format: int64 */
             oldestAgeMs: number | null;
         };
-        /** @description A contact point's delivery health over the last hour (T16-016), from its notification_deliveries rows: delivered against failures (failed, expired, retrying, rate_limited, unknown; a redaction_unavailable retry is a retrying row); in_flight rows, decisions that are not sends (coalesced, muted, silenced, inhibited) and every row of a test send (a test row, or any row of a kind=test job, such as an unsent test's expiry) are not counted. health: unknown with no counted row; failing when the newest counted row is a failure or the success ratio is below 0.5; degraded when the newest delivered but the ratio is below 1; else healthy. pending counts the unfinished notification jobs, apart from health. */
+        /** @description A contact point's delivery health over the last hour (T16-016), from its notification_deliveries rows: delivered against failures (failed, retrying, rate_limited, unknown, and once each message without a try: expired, not prepared, its redaction policy unreadable, or refused before the wire); a message held for a paused rule until its lifetime ended is not counted (#765); in_flight rows, decisions that are not sends (coalesced, muted, silenced, inhibited) and every row of a test send (a test row, or any row of a kind=test job, such as an unsent test's expiry) are not counted. health: unknown with no counted row; failing when the newest counted row is a failure or the success ratio is below 0.5; degraded when the newest delivered but the ratio is below 1; else healthy. pending counts the unfinished notification jobs, apart from health. */
         AlertingContactPointHealth: {
             uid: string;
             name: string;
@@ -5305,6 +5367,11 @@ export interface components {
              * @description Failures in the last hour: failed, expired, retrying, rate_limited and unknown rows
              */
             failed1h: number;
+            /**
+             * Format: int64
+             * @description How many of failed1h are messages that no attempt contacted the receiver for (#765), each once. A replica of an earlier release omits it
+             */
+            unsent1h?: number;
             /**
              * Format: int64
              * @description ms since the epoch; null is none

@@ -166,10 +166,17 @@ export function ContactPointEditorPage(): JSX.Element {
       </EmptyState>
     );
   }
-  return <Editor key={uid ?? 'new'} initial={point.data ?? null} />;
+  return <Editor key={uid ?? 'new'} initial={point.data ?? null} readAt={point.dataUpdatedAt} />;
 }
 
-function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Element {
+function Editor({
+  initial,
+  readAt,
+}: {
+  readonly initial: ContactPoint | null;
+  /** When `initial` was read: "now" for its health, which the time bar's anchor is not. */
+  readonly readAt: number;
+}): JSX.Element {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -903,7 +910,13 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
               change((x) => ({ ...x, roles: { ...x.roles, [role]: on } }), null, `/${role}`);
             }}
           />
-          {initial?.health !== undefined && <HealthCard health={initial.health} />}
+          {initial?.health !== undefined && (
+            <HealthCard
+              health={initial.health}
+              integrations={initial.integrations}
+              readAt={readAt}
+            />
+          )}
           {base !== null && (
             <UsedByCard
               usedBy={used}

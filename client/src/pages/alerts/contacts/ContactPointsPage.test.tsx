@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeModules } from '../../../app/routeModules';
 import { StubApi } from '../../../api/StubApi';
 import { ApiError, type ContactPoint, type ContactPointSummary } from '../../../api/types';
-import { integration, point } from '../../../test/contactsKit';
+import { health, integration, point, weekRow } from '../../../test/contactsKit';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { locationOf, renderApp } from '../../../test/renderApp';
 import { comeBack } from '../../../test/routingKit';
@@ -181,5 +181,112 @@ describe('contact point list (#763 §4.9)', () => {
     spy.mockRestore();
     await s.user.click(retry);
     expect(await rows()).toHaveLength(3);
+  });
+});
+
+describe('when each was updated (#765 review r1 #1, #9)', () => {
+  it('is by the time of the answer, short, with the full time in the tooltip', async () => {
+    // The time bar's anchor is 19 Nov 2026 13:03; the list is read now.
+    const old = '2026-11-19T12:30:05Z';
+    const fresh = new Date(Date.now() - 5 * 60_000).toISOString();
+    await open([
+      point({ uid: 'a', name: 'Alpha', updatedAt: old }),
+      point({ uid: 'b', name: 'Beta', updatedAt: fresh }),
+    ]);
+    const [alpha, beta] = (await rows()).map(
+      (r) => within(r).getAllByRole('cell')[4] as HTMLElement,
+    );
+    expect(alpha?.textContent).toMatch(/^19 Nov (\d{4} )?12:30$/);
+    expect(within(alpha as HTMLElement).getByTitle('19 Nov 2026, 12:30:05')).toBeTruthy();
+    expect(beta?.textContent).toBe('5 min ago');
+  });
+});
+
+describe('health in the list (#765 §4.3)', () => {
+  const both = [integration('s1', 'slack'), integration('e1', 'email')];
+  const all = [...both, integration('w1', 'webhook')];
+  const failed = (
+    marked: readonly string[],
+    integrations = both,
+    hour = { delivered: 12, failed: 0 },
+  ) =>
+    point({
+      uid: 'a',
+      name: 'Alpha',
+      integrations,
+      health: health(hour, {
+        integrations: integrations.map((i) => weekRow(i.uid, marked.includes(i.uid))),
+      }),
+    });
+  const cell = async (): Promise<HTMLElement> => {
+    const [row] = await rows();
+    return within(row as HTMLElement).getAllByRole('cell')[3] as HTMLElement;
+  };
+
+  it('has a column Health and names the kind whose last message failed', async () => {
+    await open([failed(['s1'])]);
+    expect(await screen.findByRole('columnheader', { name: 'Health' })).toBeTruthy();
+    const c = await cell();
+    expect(c.textContent).toMatch(/Last message failed: Slack$/);
+    expect(
+      within(c)
+        .getByText(/Last message failed: Slack/)
+        .getAttribute('aria-hidden'),
+    ).toBeNull();
+  });
+
+  it('counts further kinds, and names them all to a screen reader and in the tooltip', async () => {
+    await open([failed(['s1', 'e1'], all)]);
+    const c = await cell();
+    expect(within(c).getByText('Slack +1').getAttribute('aria-hidden')).toBe('true');
+    expect(within(c).getByText('Slack, Email')).toBeTruthy();
+    expect(within(c).getByTitle('Last message failed: Slack, Email')).toBeTruthy();
+  });
+
+  it('names no kind when every enabled one failed', async () => {
+    await open([failed(['s1', 'e1'])]);
+    expect((await cell()).textContent).toMatch(/Last message failed$/);
+  });
+
+  it('reads a paused rule’s expiry as nothing sent, and messages not sent by whether any was', async () => {
+    await open([failed([], both, { delivered: 0, failed: 0 })]);
+    await waitFor(async () => {
+      expect((await cell()).textContent).toMatch(/Nothing sent in the last hour$/);
+    });
+    cleanup();
+    const h = health({ delivered: 2, failed: 1, unsent: 1 }, {});
+    await open([point({ uid: 'a', name: 'Alpha', health: h })]);
+    await waitFor(async () => {
+      expect((await cell()).textContent).toMatch(/Some messages not sent$/);
+    });
+    cleanup();
+    const none = health({ delivered: 0, failed: 5, unsent: 5 }, {});
+    await open([point({ uid: 'a', name: 'Alpha', health: none })]);
+    await waitFor(async () => {
+      expect((await cell()).textContent).toMatch(/No message was sent$/);
+    });
+  });
+
+  it('keeps the mark when the status cannot be read', async () => {
+    const api = new StubApi();
+    vi.spyOn(api, 'alertingStatus').mockRejectedValue(new ApiError('unavailable', 'down'));
+    await open([failed(['s1']), point({ uid: 'b', name: 'Beta' })], LIST, api);
+    const [alpha, beta] = await rows();
+    expect(alpha?.textContent).toContain('Last message failed: Slack');
+    expect(beta?.textContent).toContain('—');
+  });
+
+  it("takes an earlier release's list, which has no mark", async () => {
+    const api = new StubApi();
+    const real = api.listContactPoints.bind(api);
+    vi.spyOn(api, 'listContactPoints').mockImplementation(async (...a) => {
+      const page = await real(...a);
+      for (const p of page.items) delete p.lastFailed;
+      return page;
+    });
+    await open([failed(['s1'])], LIST, api);
+    await waitFor(async () => {
+      expect((await cell()).textContent).toMatch(/Healthy$/);
+    });
   });
 });

@@ -87,6 +87,9 @@ type OutcomeCount struct {
 // Tests of test sends (every row of a kind=test job). Health reads Sends only.
 type DeliveryOutcomes struct {
 	Sends, Tests map[string]OutcomeCount
+	// Unsent is how many of Sends' failures are messages that no attempt contacted the receiver
+	// for (#765), each once; the others are failed tries.
+	Unsent int64
 }
 
 // ContactPointHealthState is a contact point's delivery health.

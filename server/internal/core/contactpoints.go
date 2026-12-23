@@ -106,11 +106,39 @@ func (r DeliveryRefusal) Shown() DeliveryRefusal {
 // ContactPointHealth is a contact point's delivery health over DeliveryHealthWindow (T16-016):
 // its rows from the shared outcome query (DeliveryHealth reads Outcomes.Sends, as the alerting
 // status does, so both surfaces agree) and, when the newest finished notification row was
-// refused, its reason and time (#615).
+// refused, its reason and time (#615); and its finished notifications of the last 7 days (#765).
 type ContactPointHealth struct {
 	Outcomes DeliveryOutcomes
 	Reason   DeliveryRefusal
 	ReasonAt *time.Time
+	Week     DeliveryWeek
+}
+
+// DeliveryFailure is an integration's latest failed notification (#765): when it ended, the
+// integration and its kind then, and why, in the test send's fixed tokens. Reason is "" when the
+// class says all; Status is nil without an answer.
+type DeliveryFailure struct {
+	At                               time.Time
+	Integration, Kind, Class, Reason string
+	Status                           *int64
+}
+
+// IntegrationWeek is one current integration's finished notifications of the last 7 days (#765).
+// LastFailed: it is enabled and its last one to finish failed.
+type IntegrationWeek struct {
+	UID          string
+	Sent, Failed int64
+	LastFailed   bool
+	LastFailure  *DeliveryFailure
+}
+
+// DeliveryWeek is a contact point's finished notifications of the last 7 days (T16-016, #765),
+// counted by the hour in which each finished.
+type DeliveryWeek struct {
+	Since        *time.Time        // nil: counted for the whole 7 days
+	Sent, Failed int64             // removed integrations included
+	LastFailure  *DeliveryFailure  // the newest, removed integrations included
+	Integrations []IntegrationWeek // the current ones, in their order
 }
 
 // ContactPoint is a contact point's read view. ETag is Version.
@@ -155,6 +183,9 @@ type ContactPointSummary struct {
 	// RouteCount is the number of routes its used-by answer lists (#763); nil while the
 	// notification policy cannot be read.
 	RouteCount *int
+	// LastFailed are the uids of its enabled integrations whose last notification failed within 7
+	// days (#765).
+	LastFailed []string
 }
 
 // ContactPointSaveResult is the outcome of a save; Changed is false when nothing was written.
