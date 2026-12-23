@@ -263,7 +263,7 @@ describe('one level per step (#811)', () => {
     expect(first).toBeInstanceOf(ApiError);
     // Asked for again, it fails with the same reason and no request.
     const n = api.calls.length;
-    expect(await load()).toBe(first);
+    expect(await load()).toEqual(first);
     expect(api.calls).toHaveLength(n);
     // The chart goes on: a view far back gets its flanks.
     api.auto = leveled(DEFAULT_ROLLUPS);

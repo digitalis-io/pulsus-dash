@@ -283,8 +283,10 @@ interface Ident {
   bypassed: boolean;
   /** `REFUSED_MS` after a refusal at the fixed length (#811); 0: none. */
   refusedUntil: number;
-  /** Any request was refused for its cost: no flank, ladder or coarse pass before this time. */
+  /** A request but a layer's was refused for its cost: no flank, ladder or coarse pass before this time. */
   heavyUntil: number;
+  /** The last refusal of any request for its cost: before `until` a layer fails with it, unasked (#819). */
+  refusal: { readonly error: unknown; readonly until: number } | null;
   /** The series count of the last stored response (bounds later runs, §A.9). */
   series: number | null;
   /** Flanks and the ladder stop after an admission refusal, until the identity's view changes. */
@@ -462,6 +464,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         bypassed: false,
         refusedUntil: 0,
         heavyUntil: 0,
+        refusal: null,
         series: null,
         flanksStopped: false,
       };
@@ -954,7 +957,11 @@ export function createRangeStore(d: StoreDeps): RangeStore {
             observeScope(id.tenant, e.scope, now());
           }
           if (isApiError(e, 'scopeDenied')) store.dropTenant(id.tenant);
-          if (refusedForCost(e)) i.heavyUntil = now() + REFUSED_MS;
+          if (refusedForCost(e)) {
+            const until = now() + REFUSED_MS;
+            i.refusal = { error: e, until };
+            if (j.purpose !== 'layer') i.heavyUntil = until;
+          }
           j.settle({ kind: 'error', error: e });
           emit(i.idKey);
           return;
@@ -1415,6 +1422,9 @@ export function createRangeStore(d: StoreDeps): RangeStore {
           scheduler.upgrade(j.key, 'interactive');
           if (!waiting.includes(j)) waiting.push(j);
         }
+      }
+      if (v.layer !== undefined && need.length > 0 && i.refusal !== null) {
+        if (now() < i.refusal.until) throw i.refusal.error;
       }
       let requests = requestsFor(need, v.id.stepMs);
       // The newest window first; the others go behind every panel's newest (#811).

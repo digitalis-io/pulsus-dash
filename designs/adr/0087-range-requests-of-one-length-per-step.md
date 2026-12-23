@@ -51,7 +51,8 @@ buckets fixed per step, and a pad of points after them that are dropped.
    request of the window (9), so is each layer. This follows the data shown, not whether the store would take the
    query again: when the 5 min of 9 end, nothing is sent and nothing changes until the next refresh, which takes
    the current data and both layers back to the store. A layer that is refused, for its cost or its size,
-   fails with its notice. The current data stays as it is and stays in the store.
+   fails with its notice. The current data stays as it is and stays in the store. For 5 min after a refusal for
+   its cost, a layer that would need a request fails with that reason and sends none; one that is held is drawn.
 
 ## Consequences
 
@@ -84,8 +85,7 @@ buckets fixed per step, and a pad of points after them that are dropped.
   or 4 at 2 d, where it took 1. With 3D opened early, a page sends 5 requests at 24 h instead of 3 (12 instead
   of 8 when wide) and 9 at 2 d instead of 6. A refresh asks for neither layer again, where it took 2 requests.
 - **Limits: a heavy layer.** A query near PulsusDB's limits can have its layers refused where their window alone
-  would pass. They fail rather than show another level. As after any refusal for its cost, the query gets no
-  flanks, ladder or coarse pass for 5 min.
+  would pass. They fail rather than show another level. The current data's flanks, ladder and coarse pass go on.
 - **The backtest (#814)** has its own lengths, 6 h and 23 h, since its level must be near the evaluator's
   raw samples and not the step's ([T16](../technical/T16-alert-evaluator.md) §4.5.1).
 

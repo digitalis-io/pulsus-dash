@@ -544,7 +544,9 @@ window (a top-k, `@ start()`, a query that the store refused), so is each layer,
 the data from the store again.
 
 A layer that PulsusDB refuses, or that is too large for the store ("too much data"), fails with its
-notice; the chart isn't asked for again and stays in the store (`RangeView.layer`). A layer refused with
+notice; the chart isn't asked for again, stays in the store and keeps its prefetch (`RangeView.layer`).
+For `REFUSED_MS` (5 min) after a refusal for its cost, a layer that would need a request fails with that
+reason and sends none. A layer refused with
 429 is tried again only while the panel is on screen.
 
 | State | Shown |

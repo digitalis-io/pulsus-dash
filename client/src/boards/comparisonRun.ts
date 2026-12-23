@@ -8,6 +8,7 @@ import type { SeriesFrame } from '../data/frames';
 import { StoreBypass, type RangeStore, type RangeView } from '../data/rangeStore';
 import { promGridAt } from '../data/step';
 import type { TimeWindow } from '../engine/api';
+import { t } from '../i18n/t';
 import { fromRange } from '../vis/autovis';
 
 let runs = 0;
@@ -49,7 +50,7 @@ export async function layerSeries(
     // Copies: posted to the renderer, a part of the store's array would take all of it along.
     return result.series.map((s) => ({ ...s, values: s.values.slice() }));
   } catch (e) {
-    throw e instanceof StoreBypass ? new Error('too much data') : e;
+    throw e instanceof StoreBypass ? new Error(t('chart.compareTooMuch')) : e;
   } finally {
     store.release(owner);
   }
