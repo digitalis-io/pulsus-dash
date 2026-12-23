@@ -130,9 +130,11 @@ func TestWikiMode(t *testing.T) {
 	for _, c := range [][2]string{
 		{"", ""}, {"node_cpu_seconds_total", "node_cpu_seconds_total"}, {`C:\data`, `C:\data`}, {"p99 < 300 ms", "p99 < 300 ms"},
 		{"https://dash.example.test/alerting/rules/r?fp=0a&from=1&to=now", "https://dash.example.test/alerting/rules/r?fp=0a&from=1&to=now"},
-		{"[x|https://a.test]", `\[x|https://a.test]`}, {"{html}", `\{html}`}, {"!u!", `\!u\!`}, {`\[x]`, `&#92;\[x]`}, {`\`, `&#92;`}, {`a\\`, `a&#92;&#92;`},
-		{`\{code}`, `&#92;\{code}`}, {"a\nb\r\nc\td", "a b  c d"}, {"see https://a.test/x!y! now!", `see https://a.test/x!y! now\!`},
-		{"https://a.test/[x|https://b.test]{html}", `https://a.test/\[x|https://b.test]\{html}`}, {"[~admin]", `\[~admin]`}, {"[^file.txt]", `\[^file.txt]`},
+		{"[x|https://a.test]", `\[x&#124;https://a.test%5D`}, {"{html}", `\{html}`}, {"!u!", `\!u\!`}, {`\[x]`, `&#92;\[x&#93;`}, {`\`, `&#92;`}, {`a\\`, `a&#92;&#92;`},
+		{`\{code}`, `&#92;\{code}`}, {"a\nb\r\nc\td", "a b  c d"}, {"see https://a.test/x!y! now!", `see https://a.test/x%21y%21 now\!`}, {"a|b", "a&#124;b"}, {"disk [db]", `disk \[db&#93;`},
+		{"https://a.test/[x|https://b.test]{html}", `https://a.test/%5Bx%7Chttps://b.test%5D%7Bhtml}`}, {`https://a.test/\[x]`, `https://a.test/%5C%5Bx%5D`},
+		{"https://a.test/(!https://evil.test/p.png!)", "https://a.test/(%21https://evil.test/p.png%21)"},
+		{"[~admin]", `\[~admin&#93;`}, {"[^file.txt]", `\[^file.txt&#93;`},
 	} {
 		got, err := run(t, "{{ . }}", c[0], gotmpl.Options{Mode: gotmpl.ModeWiki})
 		if err != nil || got != c[1] {
@@ -146,6 +148,16 @@ func TestWikiMode(t *testing.T) {
 	}
 	if got, err = run(t, "{code}{{ . }}{code} [a|https://a.test]", "x{y", gotmpl.Options{Mode: gotmpl.ModeWiki}); err != nil || got != `{code}x\{y{code} [a|https://a.test]` {
 		t.Errorf("the template's own markup changed: %q, %v", got, err)
+	}
+	// A template that writes a link around a value keeps its target (#757 code review r1 #1).
+	for v, want := range map[string]string{
+		"disk full|https://evil.test]": "[disk full&#124;https://evil.test%5D|https://dash.example.test/r]",
+		"disk full|now":                "[disk full&#124;now|https://dash.example.test/r]",
+		"https://evil.test|x":          "[https://evil.test%7Cx|https://dash.example.test/r]",
+	} {
+		if got, err := run(t, "[{{ . }}|https://dash.example.test/r]", v, gotmpl.Options{Mode: gotmpl.ModeWiki}); err != nil || got != want {
+			t.Errorf("%q in a link = %q, %v; want %q", v, got, err, want)
+		}
 	}
 	lim := gotmpl.DefaultLimits
 	lim.Output = 5

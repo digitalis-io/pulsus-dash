@@ -146,6 +146,19 @@ func TestJiraContactPoint(t *testing.T) {
 			if is := one.Issues(); is[len(is)-1].Done() {
 				t.Errorf("the last test's ticket %+v, want it open", is[len(is)-1])
 			}
+			// A test that made its ticket and then fails otherwise says that the ticket is open (code review r1 #6).
+			for name, a := range map[string]notifytest.JiraAnswer{"denied": {Status: http.StatusForbidden}, "cut": {Drop: true}} {
+				s := stub.NewSite(t, notifytest.SiteOptions{Answer: func(m, p string, _ int) notifytest.JiraAnswer {
+					if m == http.MethodGet && p == "/issue/{id}/transitions" {
+						return a
+					}
+					return notifytest.JiraAnswer{}
+				}})
+				create(name, integ(s, value(s.Token), nil))
+				if r := test(name); r.body["outcome"] != "failed" || r.body["reason"] != "ticket_open" || len(s.Issues()) != 1 {
+					t.Errorf("a test that is %s after its create: %s, want ticket_open", name, r.raw)
+				}
+			}
 			w.stop()
 
 			// It must always send resolves, and cannot be the heartbeat.

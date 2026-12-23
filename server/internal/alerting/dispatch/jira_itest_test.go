@@ -3,6 +3,7 @@
 package dispatch
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -100,6 +101,30 @@ func TestJiraLifecycle(t *testing.T) {
 				t.Errorf("issues %+v, want both under the group's mark", is)
 			}
 		})
+		// A change between firing and NoData is no new alert (code review r1 #2): an open ticket gets no
+		// comment, and one that a person closed no successor.
+		for _, closed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/no data, closed by hand %v", c.Name, closed), func(t *testing.T) {
+				e, site, d, w, r, t0 := start(t, tt)
+				if closed {
+					site.Edit(0, func(i *notifytest.JiraIssue) { i.Status = "Done" })
+				}
+				e.emit(t, e.org, r, 1, "nodata", t0.Add(5*time.Second), time.Time{})
+				e.passTimes(t, d, w, t0.Add(5*time.Second), 0, ms2(1200), ms2(2400))
+				waitCond(t, "the message about the state", func() bool { return strings.Contains(e.jiraJobs(), "new_alerts:delivered") })
+				e.settle(t)
+				if is := site.Issues(); len(is) != 1 || len(is[0].Comments) != 0 {
+					t.Errorf("issues %+v, want the one ticket without a comment\n%s", is, site.Calls())
+				}
+				e.emit(t, e.org, r, 2, "firing", t0.Add(8*time.Second), time.Time{})
+				e.passTimes(t, d, w, t0.Add(8*time.Second), 0, ms2(1200), ms2(2400))
+				if closed {
+					waitIssues(t, site, "a ticket for the alert that joined", issuesAre(2, 1))
+				} else {
+					waitIssues(t, site, "the comment", func(is []notifytest.JiraIssue) bool { return len(is) == 1 && len(is[0].Comments) == 1 })
+				}
+			})
+		}
 		t.Run(c.Name+"/deleted", func(t *testing.T) {
 			e, site, d, w, r, t0 := start(t, tt)
 			site.Edit(0, func(i *notifytest.JiraIssue) { i.Deleted = true })

@@ -63,7 +63,7 @@ func TestTestOutcomeEgressRefusal(t *testing.T) {
 // not be closed, as a reason and a field; any other stored text gives neither.
 func TestTicketReasons(t *testing.T) {
 	for stored, want := range map[string][2]string{"ticket_field:customfield_10042": {"ticket_field", "customfield_10042"}, "ticket_field:labels": {"ticket_field", "labels"},
-		"ticket_not_closed": {"ticket_not_closed", ""}, "ticket_field:x y": {}, "conflict": {}, "": {}} {
+		"ticket_not_closed": {"ticket_not_closed", ""}, "ticket_open": {"ticket_open", ""}, "ticket_field:x y": {}, "conflict": {}, "": {}} {
 		class := "http_status"
 		got := testOutcome(store.TestOutcome{Status: "failed", Done: true, Attempt: &store.TestAttempt{Status: "test", ErrorClass: &class, LatencyMs: ptr(int64(1)),
 			ResponseCode: ptr(int64(400)), Refusal: stored}}, "a1", "jira", uuid.New())

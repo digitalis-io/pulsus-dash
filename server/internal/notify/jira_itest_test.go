@@ -4,6 +4,7 @@ package notify_test
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
@@ -281,6 +282,26 @@ func TestJiraDelivery(t *testing.T) {
 			j.one(t, false, 1)
 			if n, h := j.site.Count(http.MethodPost, "/issue"), holds(); n != 1 || h != before || before == 0 {
 				t.Errorf("%d creates, %d holds and %d after the first search; want 1, and none after", n, before, h)
+			}
+		})
+		// The history cannot be read (code review r1 #3): what is new is not known, so the message is news and
+		// no alert is missed, and it says so to nobody.
+		run("k: the history is not read", notifytest.SiteOptions{}, func(t *testing.T, j *jiraCase) {
+			w := j.start(t, wopts{ticketSettle: settle})
+			j.delivered(t, "the first", j.send(t, "first"))
+			release := storetest.InTx(t, j.tdb.SuperURL, "LOCK TABLE alert_notifications IN ACCESS EXCLUSIVE MODE")
+			id := j.send(t, "some_resolved", func(x *notifytest.Job) {
+				for i := range x.Notification.Alerts {
+					a := &x.Notification.Alerts[i]
+					a.Key = hex.EncodeToString(a.RuleID[:]) + a.Fingerprint
+				}
+			})
+			waitFor(t, 20*time.Second, "the failed lookup", func() bool { return metric(t, w.reg, "dash_alerting_new_lookup_failed_total", nil) >= 1 })
+			release()
+			j.delivered(t, "the message", id)
+			j.one(t, false, 1)
+			if c := j.site.Issues()[0].Comments[0]; !strings.HasPrefix(c, "2 firing now in this group.") {
+				t.Errorf("comment %q", c)
 			}
 		})
 		// Two messages without a lane, as the watchdog's are, marked at the same moment.

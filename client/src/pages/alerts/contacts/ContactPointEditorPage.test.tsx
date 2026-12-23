@@ -1067,6 +1067,32 @@ describe('several paging kinds, and what is theirs alone (#756)', () => {
     expect(sent).not.toHaveProperty('email');
   });
 
+  it('opens Advanced when a test names a field that belongs there (#757 review r1 #10)', async () => {
+    const s = await open('payments', [point({ integrations: [integration('j1', 'jira')] })]);
+    const c = await card(/^Jira/);
+    const refuses = (field: string): void => {
+      s.test.mockResolvedValueOnce({
+        outcome: 'failed',
+        integration: 'j1',
+        kind: 'jira',
+        job: 'j',
+        class: 'http_status',
+        status: 400,
+        reason: 'ticket_field',
+        field,
+      });
+    };
+    refuses('issuetype');
+    await s.user.click(within(c).getByRole('button', { name: 'Send test' }));
+    await within(c).findByText(/the field issuetype is missing/);
+    expect(within(c).queryByText('Extra fields')).toBeNull();
+    refuses('customfield_10099');
+    await s.user.click(within(c).getByRole('button', { name: 'Send test' }));
+    await within(c).findByText(/customfield_10099 .* under Advanced, Extra fields\.$/);
+    expect(within(c).getByText('Extra fields')).toBeTruthy();
+    expect(within(c).getByRole('button', { name: 'Add field' })).toBeTruthy();
+  });
+
   it('edits custom details without a secret box', async () => {
     const s = await open('payments', [point({ integrations: [integration('p1', 'pagerduty')] })]);
     const c = await card(/^PagerDuty/);

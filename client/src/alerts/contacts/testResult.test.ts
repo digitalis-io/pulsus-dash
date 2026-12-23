@@ -95,7 +95,7 @@ describe('test results (#763 §4.6)', () => {
         settings,
       ).text;
     expect(field('customfield_10042')).toBe(
-      'Jira did not take the ticket: the field customfield_10042 is missing or not allowed. Correct it here, or add it under Extra fields.',
+      'Jira did not take the ticket: the field customfield_10042 is missing or not allowed. Correct it here, or add it under Advanced, Extra fields.',
     );
     expect(field('labels')).toBe(
       'Ask a Jira administrator to add labels to the project’s create screen.',
@@ -105,12 +105,30 @@ describe('test results (#763 §4.6)', () => {
     );
     expect(field('priority', { priority: 'none' })).toContain('the field priority is missing');
     expect(jira({ status: 401 })).toBe(
-      'Jira refused the sign-in (401). Check the email and the token: tokens expire.',
+      'Jira refused the sign-in (401). Check the token, and with Jira Cloud its email: tokens expire.',
+    );
+    expect(jira({ status: 403 })).toBe(
+      'Jira did not allow it (403). Check the token’s scopes, read:jira-user too, and what the account may do in the project.',
     );
     const stuck = jira({ status: 200, reason: 'ticket_not_closed' });
     expect(stuck).toBe(
       'Jira could not move the ticket to its resolved status. Check its name, and that the workflow allows it from every status without required fields, and that the account may move tickets. The test ticket is still open: close it in Jira.',
     );
+    // The ticket was made, then something else failed: the cause, and that it is open (review r1 #6).
+    expect(jira({ status: 503, reason: 'ticket_open' })).toBe(
+      'Jira had an error of its own (503). Try again later. The test ticket is still open: close it in Jira.',
+    );
+    expect(jira({ class: 'timeout', status: undefined, reason: 'ticket_open' })).toMatch(
+      /^No answer in time\..*The test ticket is still open/,
+    );
+    // The create itself lost its answer: nobody knows.
+    const maybe = /A ticket marked TEST may be open in Jira: look there\.$/;
+    expect(jira({ class: 'timeout', status: undefined })).toMatch(maybe);
+    expect(jira({ status: 502 })).toMatch(maybe);
+    expect(jira({ outcome: 'pending', class: undefined, status: undefined })).toMatch(maybe);
+    expect(jira({ status: 429 })).not.toMatch(/TEST/);
+    expect(text({ class: 'timeout' })).not.toMatch(/TEST/);
+    expect(failedText({ kind: 'jira', class: 'timeout' })).not.toMatch(/TEST/);
     // Of a message, not a test: nothing of a test ticket, and the reason before the status.
     const failure = { kind: 'jira', class: 'http_status', status: 503 };
     expect(failedText({ ...failure, reason: 'ticket_not_closed' })).toMatch(/may move tickets\.$/);

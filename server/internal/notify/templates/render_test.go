@@ -316,7 +316,7 @@ func TestTicketTitle(t *testing.T) {
 	if out.Title != "API errors + 1 more · SEV2" {
 		t.Errorf("title %q, want API errors + 1 more · SEV2", out.Title)
 	}
-	if !strings.Contains(out.Text, `see \[x|https://a.test]`) || !strings.Contains(out.Text, "\n  "+SampleURL+"/alerting/rules/api?fp=00000000000000a1&from=") {
+	if !strings.Contains(out.Text, `see \[x&#124;https://a.test%5D`) || !strings.Contains(out.Text, "\n  "+SampleURL+"/alerting/rules/api?fp=00000000000000a1&from=") {
 		t.Errorf("text %q, want the value escaped and the chart's link as it is", out.Text)
 	}
 	if out = render(n, true, model.TemplateOverrides{}); out.Title != TestPrefix+"API errors + 1 more · SEV2" {

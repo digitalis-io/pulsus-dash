@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -247,16 +248,28 @@ func TestBodyRefused(t *testing.T) {
 	}
 }
 
-// TestHasNews (#757 §3.2): a new alert, or a reason that says so, whatever the marks say.
+// TestHasNews (#757 §3.2, code review r1 #2, #3): where the history marks the alerts, only its marks count,
+// so a change of state is no news whatever the reason. The reason counts for a message that is never marked,
+// and when the history could not be read any firing message is news.
 func TestHasNews(t *testing.T) {
+	key := strings.Repeat("ab", alertKeyLen)
 	for _, c := range []struct {
-		reason string
-		marked bool
-		want   bool
-	}{{"first", false, true}, {"new_alerts", false, true}, {"repeat", false, false}, {"some_resolved", false, false}, {"repeat", true, true}, {"all_resolved", false, false}} {
-		n := Notification{Reason: c.reason, Alerts: []Alert{{Status: "firing"}, {Status: "firing", New: c.marked}}}
+		name, reason, group, key string
+		isNew, failed, ended     bool
+		want                     bool
+	}{
+		{"new", "first", "g", key, true, false, false, true}, {"new in a repeat", "repeat", "g", key, true, false, false, true},
+		{"a change of state", "new_alerts", "g", key, false, false, false, false}, {"known", "repeat", "g", key, false, false, false, false},
+		{"not read", "some_resolved", "g", key, false, true, false, true}, {"not read, ended", "all_resolved", "g", key, false, true, true, false},
+		{"watchdog, joins", "new_alerts", MetaGroupKey, "", false, false, false, true}, {"watchdog, repeat", "repeat", MetaGroupKey, "", false, false, false, false},
+		{"without keys, first", "first", "g", "", false, false, false, true}, {"without keys, repeat", "repeat", "g", "", false, false, false, false},
+	} {
+		n := Notification{Reason: c.reason, GroupKey: c.group, Status: "firing", MarksFailed: c.failed, Alerts: []Alert{{Status: "firing", Key: c.key}, {Status: "firing", Key: c.key, New: c.isNew}}}
+		if c.ended {
+			n.Status, n.Alerts = "resolved", []Alert{{Status: "resolved", Key: c.key}}
+		}
 		if got := HasNews(&n); got != c.want {
-			t.Errorf("%+v: %v", c, got)
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FULL, saved } from '../../test/contactsKit';
 import { invalidKey, splitList, type Form, type FormValue, type HeaderRow } from './form';
-import { fieldRules, KINDS, kindOf, type KindDef } from './kinds';
+import { fieldRules, hintOf, KINDS, kindOf, type KindDef } from './kinds';
 import { tc } from './t';
 
 const kind = (k: string): KindDef => {
@@ -334,6 +334,24 @@ describe('kind registry (#763 §3.4)', () => {
     for (const p of ['/deployment', '/url', '/email']) {
       expect(d.fields.find((f) => f.pointer === p)).toMatchObject({ binds: '/token' });
     }
+  });
+
+  it('says where a Data Center token and site come from (#757 review r1 #8)', () => {
+    const d = kind('jira');
+    const hint = (pointer: string, deployment: string): string => {
+      const f = d.fields.find((x) => x.pointer === pointer);
+      const id =
+        f === undefined ? undefined : hintOf(f, { ...d.create(), '/deployment': deployment });
+      return id === undefined ? '' : tc(id);
+    };
+    expect(hint('/token', 'cloud')).toBe('');
+    expect(hint('/token', 'datacenter')).toBe('A personal access token of the account.');
+    expect(hint('/url', 'cloud')).toContain('atlassian.net');
+    expect(hint('/url', 'datacenter')).toBe('Starting with https, with its path if it has one.');
+    expect(tc(d.help)).toBe(
+      'Use a token of an account that can create, comment on and move tickets.',
+    );
+    expect(tc('contacts.hint.extraFields')).toMatch(/Sent as typed: no secrets\.$/);
   });
 
   it('checks a Jira site, project and extra fields (#757)', () => {

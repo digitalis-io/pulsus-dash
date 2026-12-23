@@ -182,7 +182,7 @@ test.describe('e2e:contact-points (fake)', () => {
     ).toBeVisible({ timeout: 20_000 });
     made = new URL(page.url()).pathname.split('/').at(-1) ?? null;
 
-    await jira.getByRole('button', { name: 'Advanced' }).click();
+    // Advanced has opened: the field goes there.
     await jira.getByRole('button', { name: 'Add field' }).click();
     await jira.getByLabel('Field 1 ID').fill('customfield_10042');
     await jira.getByLabel('Field 1 value').fill('{"value": "Platform"}');

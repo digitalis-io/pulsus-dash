@@ -167,6 +167,26 @@ func TestJiraFields(t *testing.T) {
 	}
 }
 
+// TestJiraNews (#757 code review r1 #2, #3): a change of state is no news and has no comment; when the history
+// could not be read, the message is news and says only what fires.
+func TestJiraNews(t *testing.T) {
+	for name, c := range map[string]struct {
+		failed  bool
+		news    bool
+		comment string
+	}{"a change of state": {false, false, ""}, "the history was not read": {true, true, "2 firing now in this group.\n\n"}} {
+		n := rn("firing", "new_alerts", alert("firing", "SEV2", false), alert("firing", "SEV2", false))
+		for i := range n.Alerts {
+			n.Alerts[i].Key = strings.Repeat("ab", 24)
+		}
+		n.MarksFailed = c.failed
+		_, s := render(t, n, renderCtx(with(nil)))
+		if s.News != c.news || !strings.HasPrefix(s.Comment, c.comment) || c.comment == "" && s.Comment != "" {
+			t.Errorf("%s: news %v, comment %q", name, s.News, s.Comment)
+		}
+	}
+}
+
 type failing struct{ on string }
 
 func (p failing) Apply(k, v string) (string, error) {
