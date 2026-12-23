@@ -378,8 +378,8 @@ newest one.
     version names it. A delete that is refused never does.
   - The used-by answer, the secrets and the audit entry come first. After the lock come the takeover,
     `deleted_at` and COMMIT: about 3 ms, with 2 000 rules as with 20 000.
-  - Each of these statements, and each pause between them, has 2 s, as a write of the leader has. A
-    delete that stalls is ended by Postgres and changes nothing.
+  - They have 2 s together, and Postgres gives each statement and each pause 2 s, as for a write of the
+    leader. A delete that stalls is ended and changes nothing.
 - **Busy.** When the leader writes for longer than the delete waits (500 ms for one write), the answer is
   409 `contact_point_busy`: the same request goes through a moment later.
 - **The switch is told:** the log line `alerting_policy_switched` with `from` and `version`, and

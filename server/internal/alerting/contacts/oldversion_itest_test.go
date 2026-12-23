@@ -468,3 +468,24 @@ func TestTakeoverTold(t *testing.T) {
 		})
 	}
 }
+
+// TestDeleteWaitsBriefly (#771 review r1 #1): with the lease locked, a delete that has to wait for another
+// transaction (here on the dispatcher's state) gives up after 2 s in all, and says to try again.
+func TestDeleteWaitsBriefly(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			o := newOVEnv(t, c)
+			o.save(t, "x", "y")
+			o.routed(t, 1)
+			release := storetest.InTx(t, o.tdb.SuperURL, "SELECT 1 FROM dispatch_state FOR UPDATE")
+			defer release()
+			r := o.deleteAs(t, o.off, "x")
+			if r.status != http.StatusConflict || !strings.Contains(string(r.raw), "contact_point_busy") || r.elapsed > 10*time.Second {
+				t.Errorf("delete = %d %s after %v, want 409 contact_point_busy", r.status, r.raw, r.elapsed)
+			}
+			if v := o.version(t); v != "1" {
+				t.Errorf("version %s in use, want still 1", v)
+			}
+		})
+	}
+}

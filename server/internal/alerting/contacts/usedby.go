@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -197,16 +198,22 @@ func confirmDelete(ub policy.UsedBy, set core.RuleSet, confirm string) error {
 // errHeld is a delete that something holds, or held a moment ago: inUse reads again what it is.
 var errHeld = errors.New("contacts: the contact point is in use")
 
+// leaseHold is the most that remove's work takes, as that of a fenced transaction.
+const leaseHold = 2 * time.Second
+
 // remove is the end of a delete (#771): it puts the newest policy version in use when u.moves, and sets
 // deleted_at. Either may lock the leader's lease row until COMMIT, which stops the alerting of every
 // organisation, so all other work comes before it, and Postgres ends the transaction when it stalls. It is
 // errHeld when the leader writes for longer than it waits, or has just written what holds the contact point.
 func remove(ctx context.Context, tx *store.OrgTx, id uuid.UUID, u use) error {
-	err := func() error {
-		if u.moves || u.older {
-			if err := tx.BoundLeaseHold(ctx); err != nil {
-				return err
-			}
+	if !u.moves && !u.older {
+		return tx.SoftDeleteContactPoint(ctx, id)
+	}
+	limited, cancel := context.WithTimeout(ctx, leaseHold)
+	defer cancel()
+	err := func(ctx context.Context) error {
+		if err := tx.BoundLeaseHold(ctx); err != nil {
+			return err
 		}
 		if u.moves {
 			if ok, err := tx.TakeOverPolicy(ctx); err != nil {
@@ -216,8 +223,11 @@ func remove(ctx context.Context, tx *store.OrgTx, id uuid.UUID, u use) error {
 			}
 		}
 		return tx.SoftDeleteContactPoint(ctx, id)
-	}()
-	if c := store.SQLState(err); (u.moves || u.older) && (c == "57014" || c == "55P03" || c == "40P01") {
+	}(limited)
+	if limited.Err() != nil && ctx.Err() == nil {
+		return errHeld
+	}
+	if c := store.SQLState(err); c == "57014" || c == "55P03" || c == "40P01" {
 		return errHeld // the statement timeout, the lock timeout or a deadlock
 	}
 	return err
