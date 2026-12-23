@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/mail"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -281,6 +282,13 @@ func TestDigestShortRetry(t *testing.T) {
 			}
 			rs := rc.all()
 			if tc.last == "" {
+				// Replaced, not failed (code review r1 #3): the history can say why, and no failure is logged.
+				if d := e.rows(t, short); len(d) == 0 || !slices.ContainsFunc(d, func(r row) bool { return r.status == "expired" && r.reason == "superseded" }) {
+					t.Errorf("attempt rows %+v, want a decision that a newer message replaced it", d)
+				}
+				if !strings.Contains(string(e.logs.Bytes()), "alerting_delivery_superseded") {
+					t.Error("no alerting_delivery_superseded in the log")
+				}
 				if len(rs) != 2 {
 					t.Fatalf("%d requests, want 2", len(rs))
 				}
@@ -391,12 +399,37 @@ func TestDigestShortGuardFails(t *testing.T) {
 		if n := rc.count(); n != 1 {
 			t.Fatalf("%d requests, want the digest's only", n)
 		}
+		waitFor(t, 5*time.Second, "the end of the run", func() bool { return !e.job(t, shortOf(job)).claimed })
+		if wait := e.job(t, shortOf(job)).due - float64(time.Now().Unix()); wait < 20 {
+			t.Errorf("looked at again in %.0f s, want about 30", wait) // code review r1 #4
+		}
 		storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM delivery_jobs WHERE id = $1", id)
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET due_at = now() WHERE id = $1", shortOf(job))
 		waitFor(t, 15*time.Second, "the short form", e.done(t, shortOf(job)))
 		if n := rc.count(); n != 2 {
 			t.Errorf("%d requests, want 2", n)
 		}
 	})
+}
+
+// TestDigestShortLink (code review r1 #5): the public URL passes the organisation's redaction policy (T16-019), and without
+// one there is no link.
+func TestDigestShortLink(t *testing.T) {
+	for _, tc := range []struct{ name, url, want string }{
+		{"masked", "https://dash.example.test/CUST-654321", "is a short one. Details: https://dash.example.test/[redacted-customer-ref]/alerting\n"},
+		{"none", "", "is a short one.\n"},
+	} {
+		eachCluster(t, tc.name, func(t *testing.T, e *env) {
+			e.savePolicy(t, e.org, 0, tenantPolicy)
+			rc := newReceiver(t, codes(http.StatusRequestEntityTooLarge, http.StatusOK))
+			e.digestJobOf(t, e.digestPoint(t, rc.URL, 0), "webhook", shortMembers(2))
+			e.start(t, wopts{publicURL: tc.url, noPublicURL: tc.url == ""})
+			waitFor(t, 15*time.Second, "the short form", func() bool { return rc.count() == 2 })
+			if m := saidOf(t, rc.all()[1].body).Message; !strings.Contains(m, tc.want) {
+				t.Errorf("text %q, want %q in it", m, tc.want)
+			}
+		})
+	}
 }
 
 // TestDigestShortNot: what isn't sent again: another refusal, a digest of one notification, one frozen by an older worker, one with

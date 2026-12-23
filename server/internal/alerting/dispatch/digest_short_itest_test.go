@@ -205,6 +205,27 @@ func TestDigestShortLowLimit(t *testing.T) {
 	}
 }
 
+// TestDigestShortPaused (code review r1 #1): a group with newer news leaves the short form, and then its rule is paused: the
+// others don't wait for the resume.
+func TestDigestShortPaused(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newShortEnv(t, c, http.StatusRequestEntityTooLarge, func(int, string) int { return 0 })
+			e.digest(t, "A")
+			e.alerts(t, e.rules[0], e.t0.Add(130*time.Second), "SEV2", "-A")
+			e.at(t, 130, func() bool {
+				return e.n(t, "SELECT count(*) FROM delivery_jobs WHERE org_id = $1 AND payload->'digest' IS NULL", uuid.UUID(e.org)) == 2
+			})
+			e.pauseAt(t, e.rules[0], e.t0.Add(140*time.Second))
+			waitFor(t, 20*time.Second, "the short form of the other two", func() bool {
+				e.refill(t)
+				time.Sleep(200 * time.Millisecond)
+				return slices.Contains(e.said(t), "Digest: 2 notifications (short) | firing Rule g-1, firing Rule g-2")
+			})
+		})
+	}
+}
+
 // TestDigestShortOrder (T16-015): an alert ends while the short form waits for its token. "It fires" is never the last word,
 // whether the end was told in a single message, in a digest, in one with more alerts than a text names, or still waits. The other
 // groups are told, and without news all of them are.
@@ -245,6 +266,17 @@ func TestDigestShortOrder(t *testing.T) {
 				got := e.said(t)
 				if !slices.Contains(got, tc.want) {
 					t.Errorf("requests %q, want %q among them", got, tc.want)
+				}
+				// The history lists what the message that was delivered had, not what an earlier body of it had.
+				g0 := 0
+				if tc.name == "no-news" {
+					g0 = len(tc.first)
+				}
+				const listed = `SELECT count(*) FROM alert_notifications n JOIN delivery_jobs j ON j.org_id = n.org_id AND j.id = n.job_id
+					JOIN notification_job_log l ON l.org_id = n.org_id AND l.job_id = n.job_id AND l.outcome = 'delivered'
+					WHERE n.org_id = $1 AND j.payload#>>'{digest,short}' IS NOT NULL AND (n.rule_id = $2) = $3`
+				if n, rest := e.n(t, listed, uuid.UUID(e.org), e.rules[0], true), e.n(t, listed, uuid.UUID(e.org), e.rules[0], false); n != g0 || rest != 2*len(tc.first) {
+					t.Errorf("the history lists %d alerts of g-0 and %d others under the short form, want %d and %d", n, rest, g0, 2*len(tc.first))
 				}
 				// Whatever the order of the last two, rule g-0's "fires" isn't told after its end.
 				ended := false
