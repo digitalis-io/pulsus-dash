@@ -102,6 +102,13 @@ export const historyMessages = {
   'history.keep': 'Keep searching',
   'history.loading': 'Loading alerts…',
   'history.failed': 'The alert history could not be loaded.',
+  'history.link.missing':
+    'The alert of this link wasn’t found. It may be older than the history that is kept, or you may not have access to it.',
+  'history.link.several': 'More than one alert began in the minute of this link. Choose one.',
+  'share.one': 'Share',
+  'share.row': 'Share {title}',
+  'share.view': 'Share view',
+  'share.copied': 'Copied',
   'history.failed.tooLong': 'This range is too long: at most 400 days.',
   // The page of one alert.
   'event.title': 'Alert',
@@ -118,6 +125,7 @@ export const historyMessages = {
   'event.span': '{from} to {to}',
   'event.span.before': 'Before {from} to {to}',
   'event.stale': '{state} when last checked, {time}',
+  'event.again': 'It alerted again at {time}.',
   'event.next': 'See what followed',
   'event.unacked': 'Not acknowledged',
   'event.acked': 'Acknowledged {time}',

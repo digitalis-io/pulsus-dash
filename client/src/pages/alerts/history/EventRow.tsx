@@ -6,7 +6,7 @@
 import { useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { Link } from 'react-router';
 import type { AlertEvent } from '../../../api/types';
-import { eventPath, refOf } from '../../../alerts/history/address';
+import { eventPath, eventUrl, refOf } from '../../../alerts/history/address';
 import { keyOf, type Row } from '../../../alerts/history/eventList';
 import { cutBy, healthOf, lasted, recovered } from '../../../alerts/history/eventText';
 import { th } from '../../../alerts/history/t';
@@ -17,6 +17,7 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import styles from './History.module.css';
+import { ShareButton } from './ShareButton';
 
 function StateCell({
   e,
@@ -240,6 +241,12 @@ export function EventRow(p: EventRowProps): JSX.Element {
             {moment(e.ackedAt)}
           </span>
         )}
+      </div>
+      <div role="gridcell" className={cx(styles['share'])}>
+        <ShareButton
+          label={th('share.row', { title: e.rule.title })}
+          url={() => eventUrl(p.tenant, e)}
+        />
       </div>
     </div>
   );

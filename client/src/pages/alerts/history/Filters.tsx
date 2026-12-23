@@ -4,7 +4,7 @@
  * search (the style sheet shows the one or the other).
  */
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import { DialogTrigger, Input, SearchField } from 'react-aria-components';
 import type { AlertEvent } from '../../../api/types';
 import { th } from '../../../alerts/history/t';
@@ -169,7 +169,12 @@ export function Filters({
   params: p,
   set,
   events,
-}: Params & { readonly events: readonly AlertEvent[] }): JSX.Element {
+  children,
+}: Params & {
+  readonly events: readonly AlertEvent[];
+  /** Beside the search. */
+  readonly children: ReactNode;
+}): JSX.Element {
   const api = useApi();
   const hint = useId();
   const go = (next: Partial<HistoryParams>): void => {
@@ -318,6 +323,7 @@ export function Filters({
           set({ q }, { replace: true });
         }}
       />
+      {children}
       {chips.map((c) => (
         <span key={c.id} className={cx(styles['filterChip'])}>
           {c.text}

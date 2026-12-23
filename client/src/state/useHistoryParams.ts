@@ -1,17 +1,18 @@
 /**
  * The alert history's keys as React state (#792 §3.5): `state`, `severity`, `rule` (one each), `label`
  * (repeated, `name=value` or `name!=value`) and `q`, read from the URL's non-context keys. A value
- * that isn't one reads as none.
+ * that isn't one reads as none. `alertLink` is what a message's link has to say (`app/alertLinks.ts`): other
+ * filters drop it.
  */
 import { useCallback, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { EventState } from '../api/types';
-import { contextSearchString, type SearchParamPair } from './contextSearch';
+import { contextSearchString, LINK_NOTICE_KEY, type SearchParamPair } from './contextSearch';
 import { useTimeContext } from './useTimeContext';
 
 export const EVENT_STATES = ['firing', 'resolved', 'interrupted', 'nodata', 'error'] as const;
 export const EVENT_SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'] as const;
-const KEYS: readonly string[] = ['label', 'q', 'rule', 'severity', 'state'];
+const KEYS: readonly string[] = [LINK_NOTICE_KEY, 'label', 'q', 'rule', 'severity', 'state'];
 const MAX_LABELS = 20;
 const MAX_LABEL_BYTES = 1024;
 

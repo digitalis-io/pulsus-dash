@@ -221,6 +221,26 @@ test.describe('e2e:a11y-rooms axe', () => {
       await open(page, url);
       await expect(page.locator('[data-event]')).toHaveCount(10);
       await clean();
+      // Share (#794): the answer in its row, and the link to copy by hand.
+      const share = page
+        .locator('[data-event]')
+        .nth(1)
+        .getByRole('button', { name: /^Share / });
+      for (const works of [true, false]) {
+        await page.evaluate((ok) => {
+          const writeText = () => (ok ? Promise.resolve() : Promise.reject(new Error('denied')));
+          Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText },
+          });
+        }, works);
+        await share.click();
+        await expect(
+          page.getByText(works ? 'Link copied' : 'Could not copy the link'),
+        ).toBeVisible();
+        await clean();
+      }
+      await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Label', exact: true }).click();
       await expect(page.getByRole('combobox', { name: 'Label name' })).toBeVisible();
       await clean();

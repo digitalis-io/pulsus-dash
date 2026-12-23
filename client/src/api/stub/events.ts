@@ -317,6 +317,8 @@ function matches(e: AlertEvent, q: AlertEventQuery): boolean {
     (q.state === undefined || q.state.some((s) => s === stateOf(e))) &&
     (q.severity === undefined || q.severity.includes(e.severity)) &&
     (q.rule === undefined || q.rule.includes(e.rule.uid)) &&
+    // Here an alert's fingerprint is the first half of its instance's id.
+    (q.fp === undefined || e.instance.startsWith(q.fp)) &&
     (q.labels ?? []).every((m) => {
       const [, name = '', op, value] = /^([^=]*?)(!?=)(.*)$/s.exec(m) ?? [];
       return (e.labels[name] === value) === (op === '=');
