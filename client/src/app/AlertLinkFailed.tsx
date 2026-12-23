@@ -12,7 +12,7 @@ export function AlertLinkFailed(): JSX.Element {
   const rule = useLoaderData<string>();
   const { state, revalidate } = useRevalidator();
   return (
-    <main id="main" tabIndex={-1} className={cx(pages['standalone'])}>
+    <main id="main" tabIndex={-1}>
       <div role="alert" className={cx(pages['standalone'])}>
         <h1 className={cx(pages['standaloneTitle'])}>{t('alertLink.failed')}</h1>
         <Button variant="primary" isPending={state === 'loading'} onPress={() => void revalidate()}>

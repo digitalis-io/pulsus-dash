@@ -11,10 +11,6 @@
   transition: color var(--motion-hover) var(--motion-easing-out);
 }
 
-.button[data-copied] {
-  color: var(--state-text);
-}
-
 .inRow {
   width: var(--size-control);
   padding: 0;
@@ -23,6 +19,10 @@
 
 .inRow[data-hovered] {
   color: var(--text);
+}
+
+.button[data-copied] {
+  color: var(--state-text);
 }
 
 .words {
