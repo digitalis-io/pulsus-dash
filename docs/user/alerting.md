@@ -392,7 +392,7 @@ nothing is downloaded. **Import**, after it, reads such a file back ([importing 
 | Notifications | **Send notifications**, and where they go: the default contact point by name, or that there is none ("these alerts will not notify"), that it could not be determined or that contact points could not be read |
 | Boards | The charts the rule is pinned to, each with its [link state](#link-states) (**In sync**, **≠ This chart shows a different query**…), or **= Same query** / **≠ Different query** / **Not yet checked** while the server has not checked it; **Pin to a board…**, **Detach** and **Detach all** |
 | Rule as YAML | The saved rule as its document in an export ([rules as code](#rules-as-code)), with **Copy**. It shows the saved version, not your unsaved changes; a new rule shows "Save the rule to see it as YAML" |
-| Backtest | What the rule would have done over the last 30 days (7 or 1 when the interval is too short for 30), with its alert line, lanes and four figures ([the backtest in the editor](#the-backtest-in-the-editor)). For a condition it cannot simulate yet, the **Preview** below it: the condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the page's window on the rule's own step ("Step 1m (the rule's)"); 1h, 6h, 24h and 7d set that window |
+| Backtest | What the rule would have done over the last 7 days (1 or 30 beside it), with its alert line, lanes and four figures ([the backtest in the editor](#the-backtest-in-the-editor)). For a condition it cannot simulate yet, the **Preview** below it: the condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the page's window on the rule's own step ("Step 1m (the rule's)"); 1h, 6h, 24h and 7d set that window |
 
 **SLO burn** reads an error-ratio query with no comparison: **Objective** in per cent, then the
 window pairs under a **Preset**: Page, Ticket, or Custom when you edit a row. Each row is a
@@ -406,12 +406,19 @@ before its window that its longest window needs
 ### The backtest in the editor
 
 Once every query has run (and the rule has an owner team, which it reads as), the **Backtest** card
-shows the rule's condition query over the last 30 days, ending when you opened the editor, and what
+shows the rule's condition query over the last 7 days, ending when you opened the editor, and what
 the rule would have done: the same chart, alert line, lanes and figures as
 [the backtest on the chart](#the-backtest-on-the-chart), drawn as a line.
 
-- **The window.** 30 d by default; 7 d and 1 d beside it. A window of more than 50 000 steps at the
-  rule's interval cannot be chosen, so at 30 s the backtest starts at 7 d and at 10 s at 1 d.
+- **The window.** 7 d by default; 1 d and 30 d beside it. 30 d takes longer and is the least exact,
+  so you choose it. A window of more than 50 000 steps at the rule's interval cannot be chosen (30 d
+  at 30 s).
+- **How exact it is.** The rule itself reads raw samples; a backtest reads a longer history, which
+  the data source may answer from averages. That can hide a short peak, and it can also add a
+  firing. 1 d and 7 d are read in short pieces, and one recent hour is checked against raw data: if
+  it differs, the chart says "Simulated on averaged data: the rule itself can fire more or less often
+  than shown." No note is no proof: that hour can be quiet, or its check can fail. 30 d is the least
+  exact, and always says "Over 30 days this may use averaged data…".
 - **The alert line.** A threshold (or a range's two bounds) has its line and handle. Drag the notch,
   or focus it (Tab) and press ↑ or ↓ (1 % of the axis's range, Shift 10 %): the value goes into the
   Condition's field, so **Save rule** saves it. Change and No data have no line; their lane still
@@ -423,8 +430,7 @@ the rule would have done: the same chart, alert line, lanes and figures as
   first board's history.
 - **When it does not run.** "Run the queries to see the backtest" until every query has run;
   "Choose an owner team to run the backtest"; for anomaly and composite rules "No
-  backtest for this condition yet", with the preview below it; and the drawer's states ("The
-  backtest could not run", "The query answered no series in this window").
+  backtest for this condition yet", with the preview below it; and the drawer's states ([when it cannot run](#the-backtest-on-the-chart)).
 - **A managed rule** ([rules as code](#rules-as-code)) shows its line and chip with no handle.
 
 **Save rule** (Mod+S) saves the rule as version 1, then each change as the next version; a save
@@ -873,7 +879,12 @@ retried, and a firing message is never sent once its resolved one was delivered.
   `superseded: newer notification`: a newer message was delivered in its place. It does not count against the
   contact point's health. If the contact point does not send resolved alerts, an alert that fired and ended while
   its message waited is not told at all.
-- **Digests are the exception:** a digest and a single message can arrive in either order.
+- **A [digest](#rate-limits-and-digests) leaves out what you were told since.** An alert that a later message of its
+  group told is not in it, so it does not say that an alert fires after its end arrived. A digest and a single message
+  can still arrive in either order in some cases:
+  - a digest that is retried, put off or split can arrive after newer news of one of its groups;
+  - a single message that is retried can arrive after a newer digest, and name an alert that the digest ended;
+  - the two digests of a mail integration with both a digest mode and a rate limit have no order.
 - **PagerDuty and incident.io** get the latest state only: an older event is dropped when a newer one is waiting.
 
 Your mail server, push service or chat may still show messages in another order than it received them.
@@ -1030,6 +1041,11 @@ decides).
   cannot delete such a contact point (`403`): ask someone who can see every rule.
 - While the policy (or a current notification) still names it, the delete is still refused
   (`409 contact_point_in_use`): point the routes elsewhere first.
+- After you changed the policy, an **earlier version** may hold the contact point for a moment: alerts
+  still follow it until the server that sends takes the new one. Wait, then delete.
+- While **sending is off**, alerts or notifications that wait or are open keep the earlier version in use. The message
+  says so: turn sending on, and delete the contact point once the new version is in use. With nothing
+  waiting or open, it can be deleted at once (#771).
 
 #### One page per incident
 
@@ -1386,8 +1402,24 @@ integration collect in **one digest** that is sent when a token is free: its tit
 … UTC.`), then each notification in order, numbered `[1/15]`, `[2/15]` and so on, with its own
 title and text. A webhook receives every alert of the digest in `alerts`, with
 `notificationReason` `digest`. While a digest waits, later notifications to the same integration
-join it rather than overtake it. A digest and a single message of one alert group can still arrive in
-either order while one of them is retried.
+join it rather than overtake it.
+
+**A digest leaves out what you were told since.** When it is built, it drops each alert that a later message of the
+same group told to the same integration, for example because a more severe alert joined the group. If nothing is left,
+no digest is sent. Whenever it is not certain that you were told, the alert stays, so a digest can repeat one:
+
+- If you use your own text template, only a later message with a single alert counts, so a digest can repeat an alert
+  that you were already told about.
+- A later message with more than 10 alerts does not count, because the default texts name the first 10 and only count
+  the rest. A push counts only with a single alert, and a webhook always, as its body lists every alert.
+- After a change of the contact point, only messages from after the change count: the earlier ones may have gone
+  to another address.
+
+If you change the contact point while a digest is being retried or held, the new address gets the digest without the
+alerts that the old address was already told about.
+
+One paused rule holds the whole digest. In [some cases](#when-a-notification-is-sent) a digest and a single message still
+arrive in either order.
 
 **Nothing is cut.** A digest that would be too large for its integration (a webhook's
 `maxAlerts`, Slack's ten sections, the message size limits) carries as many notifications as fit
@@ -1415,7 +1447,8 @@ heading per notification.
 **In the history.** A held notification has an attempt row `coalesced` with the reason
 `rate_limit`, `schedule` (digest mode), `host_unknown` (the destination host was not yet known:
 it is sent as a digest at once, under the host limit) or `digest_split` (it moves to the next
-digest), naming the digest's job. The digest's own attempts are those of an ordinary
+digest), naming the digest's job. The row stays when the digest left the notification out, because a later message told it,
+and also when no digest was sent for that reason. The digest's own attempts are those of an ordinary
 notification. A rule's notifications list (`…/rules/{uid}/notifications`) lists the alert under
 the digest that carried it.
 
@@ -2077,6 +2110,15 @@ condition has a value.
   carry the alert line. While the backtest loads you see the panel's own chart. A window too long
   for the rule's interval (more than 50 000 steps; 30 days at 30 s) cannot be chosen. With more
   than 500 series, the first 500 are simulated, and the chart says so.
+- **While it loads.** "Running the backtest… 12 of 29" counts the pieces read; 7 days can take some
+  seconds. No figure shows before the last piece is in. Changing the query or closing the window
+  stops the reading.
+- **How exact it is.** The rule itself reads raw samples; a backtest reads a longer history, which
+  the data source may answer from averages. That can hide a short peak, and it can also add a
+  firing. 1 d and 7 d are read in short pieces, and one recent hour is checked against raw data: if
+  it differs, the chart says "Simulated on averaged data: the rule itself can fire more or less often
+  than shown." No note is no proof: that hour can be quiet, or its check can fail. 30 d is the least
+  exact, and always says "Over 30 days this may use averaged data…".
 - **The alert line.** The rule's threshold is a solid line in its severity's colour with a chip at
   the right ("⚠ SEV2 > 1.8 s · 5m"); a range has two lines and a band between them. Drag the notch
   at the right end to move it; it moves in steps of a hundredth of the axis's range. Or focus the
@@ -2101,9 +2143,13 @@ condition has a value.
   alert). With unsaved changes it asks "Discard changes to ‹title›?" (**Keep editing**,
   **Discard and switch**).
 - **When it cannot run.** "The backtest could not run" (the read or the simulation failed: Save
-  still works), "The query answered no series in this window", and for anomaly and composite
-  rules "No backtest for this condition yet". An SLO burn rule says so too until the history
-  before its window has been read ([SLO burn in the backtest](#slo-burn-in-the-backtest)).
+  still works). A piece that takes over 10 s, or that a busy data source refuses, is asked for once
+  more; the second time the message says which it was, and **Retry** reads only what is missing.
+  A rule whose query is that slow still runs (the rule itself may take up to 30 s); only its backtest
+  doesn't.
+  Also "The query answered no series in this window", and for anomaly and composite
+  rules "No backtest for this condition yet". An SLO burn rule also waits for the history before
+  its window ([SLO burn in the backtest](#slo-burn-in-the-backtest)).
 
 #### SLO burn in the backtest
 
@@ -2120,8 +2166,8 @@ no handle (a burn rule has no threshold).
 - **Editing the windows.** A change of a factor, the objective, a short window or a long window
   that the lead read already covers re-runs the backtest in the browser with no new read. A
   longer long window reads the lead again, once, after you stop typing for 0.4 s; the window
-  itself is not read again. Until that read is in, the backtest says "No backtest for this
-  condition yet" rather than showing figures over too little history.
+  itself is not read again. Until that read is in, the backtest says "Running the
+  backtest…" rather than showing figures over too little history.
 - **Series.** A series the lead read answers but the window does not is left out; a series with no
   lead starts its windows at the window's first tick, as a new series does on the evaluator.
 
@@ -2135,7 +2181,9 @@ opens the alert window with a threshold at that value in the thresholds' directi
 drops it. The board itself is never changed. Where Add alert is refused (unsaved board, a log list,
 variables loading), Create is disabled with the reason. Not in Edit mode.
 
-**Limits.** At most 50 000 steps and 500 series per backtest. Large backtests (over 500 000 series ×
+**Limits.** At most 50 000 steps and 500 series per backtest. For a change or an SLO burn rule the 500
+also apply to the history before the window: with many short-lived series, firings can be missing.
+The chart then says "The first 500 series are simulated". Large backtests (over 500 000 series ×
 steps) run in up to four background workers; the page then needs its normal security headers (a
 copy of the data is kept per worker without them, using about twice the memory).
 

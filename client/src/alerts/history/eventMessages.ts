@@ -26,6 +26,8 @@ export interface Messages {
   readonly again: number;
   /** Those that were being sent and lay further down than that went. */
   readonly unread: readonly string[];
+  /** Refresh was pressed: the next answer starts the list afresh. */
+  readonly over?: true;
 }
 
 export const idOf = (m: Message): string => `${m.job} ${String(m.startsAt)}`;
@@ -56,6 +58,7 @@ export function takeOlder(l: Messages, cursor: string, page: AlertEventMessages)
   const known = new Set(l.items.map(idOf));
   return {
     at: l.at,
+    ...(l.over === undefined ? {} : { over: l.over }),
     again: l.again,
     unread: l.unread,
     ...(l.toldBefore === undefined ? {} : { toldBefore: l.toldBefore }),
@@ -64,7 +67,11 @@ export function takeOlder(l: Messages, cursor: string, page: AlertEventMessages)
   };
 }
 
-/** Tells the known messages anew from pages read again; `left` were being sent and are not in them. */
+/**
+ * Tells the known messages anew from the pages read again, one after the other from the newest page on;
+ * `left` were being sent and are not in them. A message is listed by when it was queued but recorded
+ * only when its body is made, so the pages can hold one that is new between those known: it takes its place.
+ */
 export function takeAgain(
   l: Messages,
   read: readonly Message[],
@@ -72,5 +79,17 @@ export function takeAgain(
   again: number,
 ): Messages {
   const now = new Map(read.map((m) => [idOf(m), m]));
-  return { ...l, items: l.items.map((m) => now.get(idOf(m)) ?? m), unread: left, again };
+  const known = new Set(l.items.map(idOf));
+  /** The new ones by the known message that they stand above. */
+  const above = new Map<string, Message[]>();
+  let late: Message[] = [];
+  for (const m of read) {
+    if (known.has(idOf(m))) {
+      above.set(idOf(m), late);
+      late = [];
+    } else late.push(m);
+  }
+  const items = l.items.flatMap((m) => [...(above.get(idOf(m)) ?? []), now.get(idOf(m)) ?? m]);
+  // Below the last one known they belong to the list only when it has no more to show.
+  return { ...l, items: l.cursor === undefined ? [...items, ...late] : items, unread: left, again };
 }

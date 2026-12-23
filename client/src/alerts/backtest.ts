@@ -1,7 +1,7 @@
 /**
- * The backtest's fetch (#578 §4.1; T16 §4.5, ALR-011): the window is cut into chunks of at most
- * 10 000 ticks of the rule's grid (`POST …/alerting/backtest`), at most 3 in flight, joined by
- * series key on one index (in SharedArrayBuffers on a cross-origin-isolated page, #673 §4.1); a
+ * The backtest's fetch (#578 §4.1; T16 §4.5, ALR-011): the window is cut into chunks of one length
+ * (`POST …/alerting/backtest`; `chunksOf`, #814), at most 3 in flight, joined by series key on one
+ * index (in SharedArrayBuffers on a cross-origin-isolated page, #673 §4.1); a
  * change condition fetches the same chunks again with `pastMs = over`. The context
  * (`POST …/alerting/backtest/context`) routes the joined series and reads the incident history.
  * The simulation and the figures run per rule change in the simulation engine (`sim/pool.ts`: the
@@ -32,8 +32,26 @@ import type { BacktestData, BacktestSeries } from './core/simulate';
 import type { CoreRule } from './core/types';
 import { createSimEngine, type SimEngine, type SimEnv } from './sim/pool';
 import { ruleKey, type SimResult } from './sim/types';
+import {
+  aborted,
+  chunksOf,
+  differs,
+  inSlot,
+  inTime,
+  isLong,
+  MAX_IN_FLIGHT,
+  probeOf,
+  ReadProgress,
+  type BacktestWindow,
+  type Chunk,
+  type Progress,
+  type ReadCounts,
+} from './backtestReads';
 import { sha256Hex } from './links/sha256';
 import { durationMs, previewDraft } from './preview';
+import { ta } from './t';
+
+export { chunksOf, type BacktestWindow, type Progress } from './backtestReads';
 
 /** The most ticks of an SLO burn rule's lead (#684 §4.4): outside `MAX_TICKS`. */
 export const MAX_LEAD_TICKS = 10_000;
@@ -65,48 +83,35 @@ export function leadNeedMs(longestMs: number, intervalMs: number): number {
 
 /** The most ticks a backtest window has. */
 export const MAX_TICKS = 50_000;
-/** The most ticks of one chunk. */
-export const CHUNK_TICKS = 10_000;
 /** The most series a backtest keeps. */
 export const MAX_SERIES = 500;
-/** The most chunk requests in flight. */
-export const MAX_IN_FLIGHT = 3;
 /** The longest wait before a chunk's one retry after 429. */
 const MAX_RETRY_WAIT_MS = 5_000;
 /** How long an answer stays fresh. */
 const STALE_MS = 5 * 60_000;
-
-export interface BacktestWindow {
-  readonly fromMs: number;
-  readonly toMs: number;
-}
-
-/** A chunk's time range, both ends inclusive. */
-export interface Chunk {
-  readonly fromMs: number;
-  readonly toMs: number;
-}
 
 /** The window's tick count bound: ceil((to − from + 1) / interval). */
 export function tickCount(w: BacktestWindow, intervalMs: number): number {
   return Math.ceil((w.toMs - w.fromMs + 1) / intervalMs);
 }
 
-/**
- * The window cut by time into [from + k·10 000·iv, min(from + (k+1)·10 000·iv − 1 ms, to)]: each
- * holds at most 10 000 ticks of the grid whatever its offset.
- */
-export function chunksOf(w: BacktestWindow, intervalMs: number): Chunk[] {
-  const span = CHUNK_TICKS * intervalMs;
-  const out: Chunk[] = [];
-  for (let from = w.fromMs; from <= w.toMs; from += span) {
-    out.push({ fromMs: from, toMs: Math.min(from + span - 1, w.toMs) });
-  }
-  return out;
-}
-
 const hasTicks = (a: BacktestChunk | undefined): a is Exclude<BacktestChunk, { ticks: 0 }> =>
   a !== undefined && !('ticks' in a);
+
+/**
+ * The points of `a` in `keep` (null: none): a chunk's pad, and what the newest reads after the
+ * window, are dropped.
+ */
+function keptGrid(
+  a: Exclude<BacktestChunk, { ticks: 0 }>,
+  keep: BacktestWindow | undefined,
+): { readonly startMs: number; readonly endMs: number } | null {
+  if (keep === undefined) return a;
+  const step = a.stepMs;
+  const startMs = a.startMs + Math.max(0, Math.ceil((keep.fromMs - a.startMs) / step)) * step;
+  const endMs = a.endMs - Math.max(0, Math.ceil((a.endMs - keep.toMs) / step)) * step;
+  return startMs > endMs ? null : { startMs, endMs };
+}
 
 /** Whether the page is cross-origin isolated: SharedArrayBuffer is available to share. */
 function isolated(): boolean {
@@ -126,40 +131,49 @@ function nanArray(n: number, shared: boolean): Float64Array {
  * The chunks' answers joined (in chunk order, undefined = not yet answered): `startMs` is the
  * first non-empty chunk's start, a point's index (t − startMs) / interval; series by key in
  * first-seen order, at most `cap` (more → truncated), each a NaN-filled array of every tick, in
- * SharedArrayBuffers when `shared` (a cross-origin-isolated page).
+ * SharedArrayBuffers when `shared` (a cross-origin-isolated page). `keep`: per chunk the part of
+ * its answer that is joined (absent: all of it).
  */
 export function joinChunks(
   answers: readonly (BacktestChunk | undefined)[],
   intervalMs: number,
   cap: number = MAX_SERIES,
   shared: boolean = isolated(),
+  keep: readonly BacktestWindow[] = [],
 ): BacktestData | 'noData' {
-  const ranges = answers.filter(hasTicks);
+  const ranges = answers.flatMap((a, k) => {
+    if (!hasTicks(a)) return [];
+    const g = keptGrid(a, keep[k]);
+    return g === null ? [] : [{ a, g }];
+  });
   const first = ranges[0];
   const last = ranges.at(-1);
   if (first === undefined || last === undefined) return 'noData';
-  const startMs = first.startMs;
-  const n = Math.round((last.endMs - startMs) / intervalMs) + 1;
+  const { startMs } = first.g;
+  const n = Math.round((last.g.endMs - startMs) / intervalMs) + 1;
   const byKey = new Map<
     string,
     { labels: Readonly<Record<string, string>>; values: Float64Array }
   >();
   let truncated = false;
-  for (const a of ranges) {
+  for (const { a, g } of ranges) {
     if (a.completeness.truncated) truncated = true;
     for (const s of a.series) {
       let e = byKey.get(s.key);
-      if (e === undefined) {
-        if (byKey.size >= cap) {
-          truncated = true;
-          continue;
-        }
-        e = { labels: s.labels, values: nanArray(n, shared) };
-        byKey.set(s.key, e);
-      }
       for (let j = 0; j < s.timestamps.length; j++) {
-        const i = Math.round(((s.timestamps[j] ?? NaN) - startMs) / intervalMs);
-        if (i >= 0 && i < n) e.values[i] = s.values[j] ?? NaN;
+        const t = s.timestamps[j] ?? NaN;
+        const v = s.values[j] ?? NaN;
+        if (Number.isNaN(v) || !(t >= g.startMs && t <= g.endMs)) continue;
+        if (e === undefined) {
+          // Its first point in the window: a series with none takes no place.
+          if (byKey.size >= cap) {
+            truncated = true;
+            break;
+          }
+          e = { labels: s.labels, values: nanArray(n, shared) };
+          byKey.set(s.key, e);
+        }
+        e.values[Math.round((t - startMs) / intervalMs)] = v;
       }
     }
   }
@@ -174,7 +188,8 @@ export function joinChunks(
 
 /**
  * `d` with each series' past: the past read's series of the same key, at the same index (its grid
- * is d's shifted back by pastMs); NaN where it has none.
+ * is d's shifted back by pastMs); NaN where it has none. `truncated` when either read was: a series
+ * whose past was cut never changes, so its firings are missing.
  */
 export function withPast(
   d: BacktestData,
@@ -196,6 +211,7 @@ export function withPast(
       }
       return { ...s, past: p };
     }),
+    truncated: d.truncated || (past !== 'noData' && past.truncated),
   };
 }
 
@@ -248,6 +264,8 @@ export interface BacktestQuery {
   readonly window: BacktestWindow;
   readonly intervalMs: number;
   readonly pastMs?: number;
+  /** The window whose level the reads have (a lead's): by default `window`. */
+  readonly levelOf?: BacktestWindow;
 }
 
 /** The wait before a 429's retry: Retry-After (seconds), at most 5 s. */
@@ -257,8 +275,6 @@ function retryWaitMs(e: unknown): number {
     ? Math.min(after * 1_000, MAX_RETRY_WAIT_MS)
     : MAX_RETRY_WAIT_MS;
 }
-
-const aborted = (): DOMException => new DOMException('aborted', 'AbortError');
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -278,57 +294,82 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+const bodyOf = (q: BacktestQuery, from: number, to: number): BacktestChunkRequest => ({
+  draft: q.draft,
+  ownerTeam: q.ownerTeam,
+  from,
+  to,
+  ...(q.ruleUid === null ? {} : { ruleUid: q.ruleUid }),
+  ...(q.pastMs === undefined ? {} : { pastMs: q.pastMs }),
+});
+
+/** The one short read `q`'s data is compared with (`probeOf`), refused or failed as it comes. */
+async function fetchProbe(
+  api: Api,
+  q: BacktestQuery,
+  signal: AbortSignal,
+): Promise<BacktestData | 'noData'> {
+  const { fromMs, toMs } = q.window;
+  const a = await inSlot(api, signal, () =>
+    inTime(signal, (s) => api.backtestChunk(bodyOf(q, fromMs, toMs), s)),
+  );
+  return joinChunks([a], q.intervalMs, MAX_SERIES, false);
+}
+
 /**
- * Fetches and joins every chunk of `q`: at most 3 in flight; a 429 is retried once after
- * min(Retry-After, 5 s); any other error fails the backtest and aborts the chunks in flight, as
- * an abort of `signal` does. `onJoin` receives the join after every chunk.
+ * Fetches and joins every chunk of `q`: at most 3 in flight, with the page's other backtest reads
+ * (`inSlot`). A request is sent again once, in its slot: a 429 after min(Retry-After, 5 s), one that
+ * timed out (10 s here or a 504, `inTime`) at once. Any other error, or the second, fails the
+ * backtest and aborts the chunks in flight, as an abort of `signal` does. Nothing is given before
+ * the last chunk: a count over a part of the window would look final (#814); `onCount` hears how
+ * many are answered. `held` keeps the answers by their `askFromMs`: a call that finds some there
+ * asks only for the others (Retry).
  */
 export async function fetchBacktest(
   api: Api,
   q: BacktestQuery,
   signal?: AbortSignal,
-  onJoin?: (d: BacktestData | 'noData') => void,
+  held: Map<number, BacktestChunk> = new Map(),
+  onCount?: (c: ReadCounts) => void,
 ): Promise<BacktestData | 'noData'> {
   if (tickCount(q.window, q.intervalMs) > MAX_TICKS) {
     throw new RangeError('backtest: too many ticks');
   }
   if (signal?.aborted === true) throw aborted();
-  const chunks = chunksOf(q.window, q.intervalMs);
-  const answers: (BacktestChunk | undefined)[] = chunks.map(() => undefined);
+  const chunks = chunksOf(q.window, q.intervalMs, q.levelOf);
+  const missing = chunks.filter((c) => !held.has(c.askFromMs));
+  const count = (): void => {
+    onCount?.({ done: held.size, total: chunks.length });
+  };
+  count();
   const inner = new AbortController();
   const onAbort = (): void => {
     inner.abort();
   };
   signal?.addEventListener('abort', onAbort, { once: true });
-  const body = (c: Chunk): BacktestChunkRequest => ({
-    draft: q.draft,
-    ownerTeam: q.ownerTeam,
-    from: c.fromMs,
-    to: c.toMs,
-    ...(q.ruleUid === null ? {} : { ruleUid: q.ruleUid }),
-    ...(q.pastMs === undefined ? {} : { pastMs: q.pastMs }),
-  });
   const one = async (c: Chunk): Promise<BacktestChunk> => {
+    const body = bodyOf(q, c.askFromMs, c.askToMs);
+    const send = () => inTime(inner.signal, (s) => api.backtestChunk(body, s));
     try {
-      return await api.backtestChunk(body(c), inner.signal);
+      return await send();
     } catch (e) {
-      if (!isApiError(e, 'busy')) throw e;
-      await sleep(retryWaitMs(e), inner.signal);
-      return api.backtestChunk(body(c), inner.signal);
+      if (isApiError(e, 'busy')) await sleep(retryWaitMs(e), inner.signal);
+      else if (!isApiError(e, 'timeout')) throw e;
+      return send();
     }
   };
   let next = 0;
   const worker = async (): Promise<void> => {
-    while (next < chunks.length && !inner.signal.aborted) {
-      const k = next++;
-      const c = chunks[k];
+    while (next < missing.length && !inner.signal.aborted) {
+      const c = missing[next++];
       if (c === undefined) return;
-      answers[k] = await one(c);
-      onJoin?.(joinChunks(answers, q.intervalMs));
+      const a = await inSlot(api, inner.signal, () => one(c));
+      held.set(c.askFromMs, a);
+      count();
     }
   };
   try {
-    const workers = Array.from({ length: Math.min(MAX_IN_FLIGHT, chunks.length) }, worker);
+    const workers = Array.from({ length: Math.min(MAX_IN_FLIGHT, missing.length) }, worker);
     try {
       await Promise.all(workers);
     } catch (e) {
@@ -337,7 +378,11 @@ export async function fetchBacktest(
       throw e;
     }
     if (inner.signal.aborted) throw aborted();
-    return joinChunks(answers, q.intervalMs);
+    // The past's answers are on the grid shifted back.
+    const back = q.pastMs ?? 0;
+    const keep = chunks.map((c) => ({ fromMs: c.fromMs - back, toMs: c.toMs - back }));
+    const answers = chunks.map((c) => held.get(c.askFromMs));
+    return joinChunks(answers, q.intervalMs, MAX_SERIES, isolated(), keep);
   } finally {
     signal?.removeEventListener('abort', onAbort);
   }
@@ -450,6 +495,18 @@ export type BacktestStatus =
 export type RuleProblem = 'invalid' | 'unsupported';
 
 /**
+ * Whether the data may be coarser than what the evaluator reads (#814): `always` over 7 days;
+ * `differs` when the short read had another value; null when it had none, failed or isn't in yet.
+ */
+export type Averaged = 'always' | 'differs' | null;
+
+/** What a backtest says of its data's level; null for nothing. */
+export function averagedNote(a: Averaged): string | null {
+  if (a === null) return null;
+  return ta(a === 'always' ? 'alerts.backtest.averagedLong' : 'alerts.backtest.averaged');
+}
+
+/**
  * A backtest's data (#673 §4.1, `useBacktestData`). `contextLoading` and `contextError`: the data
  * is ready but the context (routing and incidents) is not; `error` then holds the context's
  * failure. Until the context answers, or when it is not asked (no title), the figures that need it
@@ -469,12 +526,19 @@ export interface BacktestDataRun {
    */
   readonly rule: CoreRule | null;
   readonly problem: RuleProblem | null;
+  readonly averaged: Averaged;
+  /** Asks again for what a failed read is missing. */
+  readonly retry: () => void;
+  /** How many requests are answered, its own store: a count re-renders only what shows it. */
+  readonly progress: Progress;
 }
 
 /** A backtest's state, simulated (`useBacktest`). */
 export interface BacktestRun extends BacktestDataRun {
   /** The figures of `rule` (never another rule's); null until computed. */
   readonly figures: Figures | null;
+  /** The simulation itself failed. */
+  readonly simFailed: boolean;
 }
 
 /**
@@ -542,9 +606,9 @@ export interface BacktestOptions {
  * nothing again: only the query, its interval and filters, the binding and the window are keys.
  *
  * An SLO burn rule also reads its lead (#684 §4.4): the data key plus `['lead', leadMs]`, over
- * [from − leadMs, from − 1] (`leadNeedMs`, held per data key by `useLeadMs`), joined in front of
- * the window (`joinLead`). A window edit the held lead covers reads nothing; a longer one reads
- * the lead alone again. While the lead does not cover the longest window (not read yet, failed,
+ * [from − leadMs, from − 1] at the window's level (`leadNeedMs`, held per data key by `useLeadMs`),
+ * joined in front of the window (`joinLead`). A window edit the held lead covers reads nothing; a
+ * longer one reads the lead alone again. While the lead does not cover the longest window (not read yet, failed,
  * or too short) the rule is null: no burn figures over a short lead. The problem is then
  * `unsupported`, unless a read failed (`error`).
  */
@@ -581,16 +645,37 @@ export function useBacktestData(
     window.fromMs,
     window.toMs,
   ];
+  const [progress] = useState(() => new ReadProgress());
+  // The answers of the reads that failed, for Retry: this data key's only, dropped once joined.
+  const heldRef = useRef<{ key: string; parts: Map<string, Map<number, BacktestChunk>> }>({
+    key: '',
+    parts: new Map(),
+  });
+  const read = async (part: string, q: BacktestQuery, signal: AbortSignal) => {
+    const key = canonicalJson(dataKey);
+    if (heldRef.current.key !== key) {
+      heldRef.current = { key, parts: new Map() };
+      progress.reset();
+    }
+    const { parts } = heldRef.current;
+    const held = parts.get(part) ?? new Map<number, BacktestChunk>();
+    parts.set(part, held);
+    const d = await fetchBacktest(api, q, signal, held, (c) => {
+      progress.set(part.split(' ', 1)[0] ?? part, c);
+    });
+    parts.delete(part);
+    return d;
+  };
   const main = useQuery({
     queryKey: dataKey,
-    queryFn: ({ signal }) => fetchBacktest(api, base, signal),
+    queryFn: ({ signal }) => read('main', base, signal),
     enabled,
     retry: false,
     staleTime: STALE_MS,
   });
   const past = useQuery({
     queryKey: [...dataKey, 'past', overMs],
-    queryFn: ({ signal }) => fetchBacktest(api, { ...base, pastMs: overMs }, signal),
+    queryFn: ({ signal }) => read(`past ${String(overMs)}`, { ...base, pastMs: overMs }, signal),
     enabled: enabled && overMs > 0,
     retry: false,
     staleTime: STALE_MS,
@@ -600,9 +685,9 @@ export function useBacktestData(
   const lead = useQuery({
     queryKey: [...dataKey, 'lead', leadMs],
     queryFn: ({ signal }) =>
-      fetchBacktest(
-        api,
-        { ...base, window: { fromMs: fromMs - leadMs, toMs: fromMs - 1 } },
+      read(
+        `lead ${String(leadMs)}`,
+        { ...base, window: { fromMs: fromMs - leadMs, toMs: fromMs - 1 }, levelOf: window },
         signal,
       ),
     enabled: enabled && leadMs > 0,
@@ -610,14 +695,38 @@ export function useBacktestData(
     staleTime: STALE_MS,
   });
   const joined = main.data;
+  // The comparison (#814) comes after the data: it never delays or fails the backtest.
+  const probeWindow = intervalMs === null ? null : probeOf(window, intervalMs);
+  const probe = useQuery({
+    queryKey: [...dataKey, 'probe'],
+    queryFn: ({ signal }) => fetchProbe(api, { ...base, window: probeWindow ?? window }, signal),
+    enabled: enabled && probeWindow !== null && joined !== undefined && joined !== 'noData',
+    retry: false,
+    staleTime: STALE_MS,
+  });
+  const probed = probe.data;
+  const differ = useMemo(
+    () =>
+      joined !== undefined &&
+      joined !== 'noData' &&
+      probed !== undefined &&
+      probed !== 'noData' &&
+      differs(joined, probed),
+    [joined, probed],
+  );
   const pastData = overMs > 0 ? past.data : undefined;
   const leadData = leadMs > 0 ? lead.data : undefined;
   // A change condition needs both reads: no data (so no engine, no figures) until the past has
   // arrived too, and none while either read is in error, a failed background refetch that kept an
   // earlier answer included (r1 #1, r2 #1).
+  // A failed read that is asked again (Retry of such a refetch keeps its error) loads.
   const mainFailed = main.error !== null;
   const pastFailed = overMs > 0 && past.error !== null;
   const leadFailed = leadMs > 0 && lead.error !== null;
+  const retrying =
+    (mainFailed && main.isFetching) ||
+    (pastFailed && past.isFetching) ||
+    (leadFailed && lead.isFetching);
   const data = useMemo((): BacktestData | null => {
     if (mainFailed || pastFailed || leadFailed) return null;
     if (joined === undefined || joined === 'noData') return null;
@@ -633,6 +742,11 @@ export function useBacktestData(
     return d;
   }, [joined, pastData, overMs, leadData, leadMs, fromMs, mainFailed, pastFailed, leadFailed]);
   const covered = rule === null || leadCovers(rule, data);
+  const retry = (): void => {
+    if (mainFailed) void main.refetch();
+    if (pastFailed) void past.refetch();
+    if (leadFailed) void lead.refetch();
+  };
   const labelsKey = canonicalJson(specFromDraft(draft).labels ?? {});
   const ctxInputs = useMemo((): ContextInputs | null => {
     if (data === null || draft.title.trim() === '') return null;
@@ -661,16 +775,20 @@ export function useBacktestData(
     }),
     [ctx, notify, labelsKey],
   );
-  const dataError: unknown =
-    main.error ?? (overMs > 0 ? past.error : null) ?? (leadMs > 0 ? lead.error : null);
+  const dataError: unknown = retrying
+    ? null
+    : (main.error ?? (overMs > 0 ? past.error : null) ?? (leadMs > 0 ? lead.error : null));
+  // A longer burn window waits for its settling before its lead is read.
+  const leadDue = !covered && need > leadMs;
   const error: unknown = dataError ?? (ctxInputs !== null ? context.error : null);
   let status: BacktestStatus = 'ready';
   if (tooMany) status = 'tooManyTicks';
   else if (!enabled) status = 'idle';
   else if (dataError !== null) status = 'error';
-  else if (joined === 'noData') status = 'noData';
+  else if (joined === 'noData' && !retrying) status = 'noData';
   else if (
     data === null ||
+    leadDue ||
     (overMs > 0 && pastData === undefined) ||
     (leadMs > 0 && leadData === undefined)
   )
@@ -681,6 +799,9 @@ export function useBacktestData(
     status,
     data,
     error,
+    retry,
+    progress,
+    averaged: data === null ? null : isLong(window) ? 'always' : differ ? 'differs' : null,
     context: ctx,
     figuresContext,
     rule: covered ? rule : null,
@@ -732,6 +853,14 @@ export function useSimResult(engine: SimEngine | null): SimResult | null {
   return useSyncExternalStore(subscribe, get, get);
 }
 
+/** Whether the engine failed: a re-render when it does, none per result. */
+export function useSimFailed(engine: SimEngine | null): boolean {
+  return useSyncExternalStore(
+    useCallback((cb: () => void) => engine?.subscribe(cb) ?? NO_SUBSCRIBE(), [engine]),
+    () => engine?.status === 'error',
+  );
+}
+
 /**
  * The backtest of `draft` (`useBacktestData` simulated by `useBacktestSim` as rule `draft`): its
  * figures only once computed for the draft's own rule.
@@ -755,5 +884,5 @@ export function useBacktest(
     result !== null && key !== null && result.keys.get('draft') === key
       ? (result.figures.get('draft') ?? null)
       : null;
-  return { ...d, figures };
+  return { ...d, figures, simFailed: useSimFailed(engine) };
 }

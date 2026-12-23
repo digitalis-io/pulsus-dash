@@ -972,7 +972,8 @@ raw samples below 1 h, 60 s blocks from 1 h, 720 s from 24 h, 7 200 s from 7 d a
 (its documented defaults for `PULSUS_ROLLUP_RANGES`; an installation can set others, and the function
 and its rate window move the point too). The answer doesn't name the level. The BFF passes the
 request's length on as it is, so a client that joins answers MUST ask for them at one length: the
-range store does ([One length per step](../client/range-store.md#one-length-per-step-811)). The e2e
+range store does ([One length per step](../client/range-store.md#one-length-per-step-811)), and the
+rule backtest ([One level per backtest](../client/alerts.md#one-level-per-backtest-814)). The e2e
 fake's generator fn `level` answers with the level itself, from the `rollups` of its transcript.
 
 The log routes keep that earlier rule (`pulsusdb.LogGrid`, ladder 1 s … 1 d, the first entry with

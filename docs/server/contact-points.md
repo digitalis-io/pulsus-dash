@@ -310,7 +310,8 @@ A create or save runs in one transaction of the organisation, in the secret stor
 | stale `If-Match` | 409 | `conflict` | `ContactPointConflict {error, current}` (read under the lock) |
 | uid taken (also a deleted one), second default, second fallback, second heartbeat point, test running, integration disabled, test send with `alerting.delivery.enabled: false` | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `fallback_taken`, `heartbeat_taken`, `test_running`, `integration_disabled`, `delivery_disabled` |
 | PUT of a provisioned contact point (`managed_by` starts `provisioning:`, #645), or DELETE of one other than the deployment heartbeat's | 409 | `conflict` | envelope, `hint.reason` `contact_point_managed` |
-| delete of a contact point a notification policy version in `[routedVersion, head]` or a group's receiver reference names (#575) | 409 | `conflict` | envelope, `hint.reason` `contact_point_in_use`, `hint.refs` `{versions: [...], groups: n}` |
+| delete of a contact point that a notification policy version that can still send (#771) or a group's receiver reference names (#575) | 409 | `conflict` | envelope, `hint.reason` `contact_point_in_use`, `hint.refs` `{versions: [...], groups: n}`, `hint.sendingOff` |
+| delete that waited too long for the alerting leader (#771) | 409 | `conflict` | envelope, `hint.reason` `contact_point_busy`: try again |
 | delete of a contact point routes use, by a caller who does not read every rule (#635) | 403 | `org_wide_required` | `{error, usedBy}` |
 | delete of a contact point routes use without `confirm` | 428 | `confirm_required` | `{error, usedBy}` |
 | delete with a `confirm` other than the current used-by digest | 409 | `used_by_changed` | `{error, usedBy}` |
@@ -347,12 +348,44 @@ curl -s -X POST "$BASE/api/dash/v1/alerting/contact-points/db-pager/roles/defaul
 **Delete.** `DELETE` with `If-Match` deletes every secret of the contact point (`secret.delete`
 each), sets `deleted_at` and clears `isDefault`, then appends `contact_point.delete`. The uid stays
 reserved (a create with it answers `uid_taken`), and pending jobs of the contact point fail as
-`contact point deleted`. A contact point that a [notification policy](alert-routing.md) version in
-`[routedVersion, head]` or a notification group's receiver reference names cannot be deleted: the
+`contact point deleted`. A contact point that a notification group's receiver reference names, or a
+[notification policy](alert-routing.md) version that can still send (below), cannot be deleted: the
 `contact_points_in_use` trigger refuses the update (SQLSTATE `PD409`), whichever binary runs it,
 after taking the organisation's routing lock (so a delete racing a save that names the contact
 point lets exactly one commit), and the API answers 409 `contact_point_in_use` with the versions
-and the number of groups (read after the refused transaction; logged as `contact point in use`).
+that hold it, the number of groups, `sendingOff`, and a message that says what to do (read after the
+refused transaction; logged as `contact point in use`).
+
+**Which versions can still send (#771).** A dispatcher goes from the version in use straight to the
+newest one.
+
+| The organisation's dispatcher | Versions that hold a contact point they name |
+|---|---|
+| at work in the leader's current term | every version from the one in use to the newest: the dispatcher may be on its way to any of them |
+| not at work, and an alert's event waits, a notification group exists, or a chunked switch has begun | the one in use, the switch's target, the newest |
+| not at work, and none of these | the newest: the delete first puts it in use (`TakeOverPolicy`), which is the dispatcher's switch with nothing to place |
+| never at work (no `dispatch_state` row) | the newest |
+
+- **At work** is `pulsus_dispatching`: the live lease's token is the one that the dispatcher stamped
+  with its first write of the term. Heartbeats and what people did (an acknowledgement) are events that
+  go by no version, so they hold nothing.
+- **No event is lost or misrouted.** The takeover and the trigger lock the leader's lease row
+  (`pulsus_dispatch_idle`). Every write of the leader holds that row, so an event or a dispatcher's
+  first pass either commits before the delete looks, or waits until it has committed and then goes by
+  the newest version.
+- **The lease is held as briefly as can be**, since the alerting of every organisation waits for it.
+  - Only a delete that needs it locks it: the version in use can send to this contact point, or an older
+    version names it. A delete that is refused never does.
+  - The used-by answer, the secrets and the audit entry come first. After the lock come the takeover,
+    `deleted_at` and COMMIT: about 3 ms, with 2 000 rules as with 20 000.
+  - They have 2 s together, and Postgres gives each statement and each pause 2 s, as for a write of the
+    leader. A delete that stalls is ended and changes nothing.
+- **Busy.** When the leader writes for longer than the delete waits (500 ms for one write), the answer is
+  409 `contact_point_busy`: the same request goes through a moment later.
+- **The switch is told:** the log line `alerting_policy_switched` with `from` and `version`, and
+  `policyVersionInUse` in the delete's audit entry.
+- **Never at work:** the delete writes no dispatcher's state. A row would count as the first
+  enablement, and the later real one would page the alerts that began and ended in between.
 
 ### `managedBy` and `routeCount`
 
@@ -387,8 +420,14 @@ repeatable-read snapshot ([routing](alert-routing.md#used-by) has the rules):
 | `routes` | The nodes of the routed and head versions (`versions`) placing alerts under the contact point: by its uid (`explicit`), or through `@default` while it is the default (`viaDefault`); an owner-of-origin route's fallback counts. |
 | `rules` | The rules that use it, by uid, at most 2 000: `observed` (the dispatcher placed one of its alerts at a listed route), `predicted` (the policy routes the rule's fixed labels there), `possible` (only through a label the rule does not fix, such as the query's). |
 | `scope`, `complete` | `all` for a caller who reads every rule; `readable` otherwise: only the rules it reads are listed and counted, `groups` is left out, and `complete` is false. `complete` is also false with a `possible` rule or more than 2 000 rules. |
-| `deletable` | No policy version in `[routedVersion, head]` and no group names it: the in-use trigger lets a delete through. |
-| `digest` | What a delete confirms. |
+| `deletable` | No policy version that [can still send](#writes-concurrency-and-errors) and no group names it: the in-use trigger lets a delete through. |
+| `sendingOff` | `true` when no dispatcher works and this server's delivery is off (#771): what holds the contact point stays until sending is turned on. Absent otherwise, and not part of the digest. |
+| `digest` | What a delete confirms, the same with and without `for=delete`. |
+
+`?for=delete` (#771) answers as a delete judges it, and the delete dialog asks that: when the delete would
+first put the newest policy version in use, `routes` and `rules` are by that version alone. The plain
+answer still lists the version in use, by which an alert would go until then. Another value of `for` is
+a 400.
 
 A **delete** of a contact point no listed route uses is unchanged. Otherwise, after the contact
 point's row lock and the routing lock, the service recomputes the answer: a caller who does not read

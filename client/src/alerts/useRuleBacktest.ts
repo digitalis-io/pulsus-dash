@@ -11,8 +11,8 @@
  * the preview instead).
  */
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
-import type { AlertOverlaySpan, AlertRule, PreviewDraft } from '../api/types';
+import { useCallback, useMemo, useState } from 'react';
+import { isApiError, type AlertOverlaySpan, type AlertRule, type PreviewDraft } from '../api/types';
 import { useApi } from '../app/providers';
 import { formatValue } from '../i18n/format';
 import type { BacktestEdit, BacktestSpan, BoundKey } from '../pages/board/BacktestChart';
@@ -24,7 +24,9 @@ import {
   tickCount,
   useBacktestData,
   useBacktestSim,
+  useSimFailed,
   type BacktestDataRun,
+  type Progress,
   type BacktestWindow,
 } from './backtest';
 import { specFromDraft, type RuleDraft } from './draft';
@@ -46,13 +48,11 @@ export interface RuleBacktestInput {
   readonly fired: FiredSource;
   /** The data's draft; null: the queries have not run, nothing is read; absent: the draft's. */
   readonly preview?: PreviewDraft | null;
-  /** The first span; `widest`: the first of 30 d, 7 d, 1 d within `MAX_TICKS`. */
-  readonly defaultSpan: BacktestSpan | 'widest';
   /** Read the data of a condition the core cannot simulate (the drawer, #673); the editor does not. */
   readonly fetchUnsupported: boolean;
 }
 
-export interface RuleBacktest {
+export interface RuleBacktest extends NoticeState {
   readonly window: BacktestWindow;
   readonly span: BacktestSpan;
   readonly setSpan: (s: BacktestSpan) => void;
@@ -63,7 +63,6 @@ export interface RuleBacktest {
   readonly edits: readonly BacktestEdit[];
   /** The saved rule's firing spans; 'failed' when unread; absent: no Fired row. */
   readonly fired?: readonly AlertOverlaySpan[] | 'failed';
-  readonly notice: string | null;
   /** The saved rule's kind or condition is one the core cannot simulate. */
   readonly unsupported: boolean;
 }
@@ -74,7 +73,8 @@ const SIMULATED_KINDS: ReadonlySet<string> = new Set(['threshold', 'absence', 's
 const UNSIMULATED: ReadonlySet<string> = new Set(['anomaly']);
 const SPAN_DAYS: Readonly<Record<BacktestSpan, number>> = { '1d': 1, '7d': 7, '30d': 30 };
 const SPANS: readonly BacktestSpan[] = ['1d', '7d', '30d'];
-const WIDEST_FIRST: readonly BacktestSpan[] = ['30d', '7d', '1d'];
+/** The first span: 30 d is the least exact (#814), so it is chosen, never the default. */
+const DEFAULT_SPAN: BacktestSpan = '7d';
 
 /** The backtest window of `span` ending at `nowMs` floored to the interval. */
 export function spanWindow(span: BacktestSpan, nowMs: number, intervalMs: number): BacktestWindow {
@@ -82,10 +82,38 @@ export function spanWindow(span: BacktestSpan, nowMs: number, intervalMs: number
   return { fromMs: toMs - SPAN_DAYS[span] * DAY_MS, toMs };
 }
 
+/** Why a backtest's read failed, of what it says itself. */
+export function failedText(e: unknown): string {
+  if (isApiError(e, 'timeout')) return ta('alerts.backtest.failedLate');
+  if (isApiError(e, 'busy')) return ta('alerts.backtest.failedBusy');
+  return ta('alerts.backtest.failed');
+}
+
+export interface NoticeState {
+  readonly notice: string | null;
+  /** Retry for a read that failed; null: nothing to retry. */
+  readonly onRetry: (() => void) | null;
+  /** The requests answered so far, beside the loading notice; null with any other. */
+  readonly progress: Progress | null;
+}
+
+/** What a backtest says instead of its figures (`BacktestNotice`); `failed`: its simulation did. */
+export function noticeOf(run: BacktestDataRun, failed: boolean, burn: boolean): NoticeState {
+  const notice = backtestNotice(run, failed, burn);
+  return {
+    notice,
+    onRetry: run.status === 'error' && notice === failedText(run.error) ? run.retry : null,
+    progress: notice === ta('alerts.backtest.loading') ? run.progress : null,
+  };
+}
+
 /** What the backtest says instead of its figures; null for none. */
-function backtestNotice(run: BacktestDataRun, failed: boolean): string | null {
-  if (run.problem === 'unsupported') return ta('alerts.backtest.unsupported');
-  if (failed || run.status === 'error') return ta('alerts.backtest.failed');
+function backtestNotice(run: BacktestDataRun, failed: boolean, burn: boolean): string | null {
+  // A burn rule has no rule until its lead is read: it loads.
+  if (run.problem === 'unsupported' && !(burn && run.status === 'loading'))
+    return ta('alerts.backtest.unsupported');
+  if (run.status === 'error') return failedText(run.error);
+  if (failed) return ta('alerts.backtest.failed');
   if (run.status === 'tooManyTicks') return ta('alerts.backtest.tooMany');
   if (run.status === 'noData') return ta('alerts.backtest.noData');
   if (run.status === 'loading') return ta('alerts.backtest.loading');
@@ -109,7 +137,7 @@ export function boundsOf(d: RuleDraft): BacktestEdit['bounds'] {
 }
 
 export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
-  const { draft, head, update, unit, preview, defaultSpan, fetchUnsupported } = i;
+  const { draft, head, update, unit, preview, fetchUnsupported } = i;
   const uid = head?.uid ?? null;
   // A saved rule of a kind or condition the core cannot simulate (anomaly, composite…): the draft
   // shows it as a threshold, so the head says so. SLO burn simulates over its lead (#684 §4.4).
@@ -123,11 +151,9 @@ export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
   const tooMany = SPANS.filter(
     (s) => tickCount(spanWindow(s, openedAt, intervalMs), intervalMs) > MAX_TICKS,
   );
-  // The span the caller chose; until then the default (the widest that fits the interval).
-  const [chosen, setSpan] = useState<BacktestSpan | null>(
-    defaultSpan === 'widest' ? null : defaultSpan,
-  );
-  const span = chosen ?? WIDEST_FIRST.find((s) => !tooMany.includes(s)) ?? '1d';
+  // The span the author chose; until then 7 d, or 1 d at an interval too short for it.
+  const [chosen, setSpan] = useState<BacktestSpan | null>(null);
+  const span = chosen ?? (tooMany.includes(DEFAULT_SPAN) ? '1d' : DEFAULT_SPAN);
   const window = spanWindow(span, openedAt, intervalMs);
   const enabled = preview !== null && (fetchUnsupported || !unsupported);
   const run = useBacktestData(draft, draft.ownerTeam, uid, window, {
@@ -136,11 +162,7 @@ export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
   });
   const engine = useBacktestSim(run.data, run.figuresContext);
   const live = useLiveSim(engine);
-  // The engine's status only: a re-render when it fails, none per result.
-  const engineStatus = useSyncExternalStore(
-    useCallback((cb: () => void) => engine?.subscribe(cb) ?? (() => undefined), [engine]),
-    () => engine?.status ?? 'loading',
-  );
+  const simFailed = useSimFailed(engine);
   const firedBoard = i.fired?.board ?? null;
   const fired = useQuery({
     queryKey: ['backtestFired', firedBoard, uid, window.fromMs, window.toMs],
@@ -179,13 +201,17 @@ export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
       : fired.isError
         ? ('failed' as const)
         : (fired.data?.rules.find((r) => r.uid === uid)?.spans ?? []);
-  const notice = unsupported
+  const own = unsupported
     ? ta('alerts.backtest.unsupported')
     : preview === null
       ? ta('alerts.backtest.needsRun')
       : draft.ownerTeam === ''
         ? ta('alerts.backtest.needsTeam')
-        : backtestNotice(run, engineStatus === 'error');
+        : null;
+  const said: NoticeState =
+    own === null
+      ? noticeOf(run, simFailed, draft.condition.type === 'sloBurn')
+      : { notice: own, onRetry: null, progress: null };
   return {
     window,
     span,
@@ -195,7 +221,7 @@ export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
     live,
     edits,
     ...(firedSpans === undefined ? {} : { fired: firedSpans }),
-    notice,
+    ...said,
     unsupported,
   };
 }

@@ -120,9 +120,12 @@ export class HttpContacts {
     );
   }
 
-  usedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy> {
+  usedBy(uid: string, signal?: AbortSignal, purpose?: 'delete'): Promise<ContactPointUsedBy> {
     return call(() =>
-      this.client.GET(`${POINT}/used-by`, { params: { path: { uid } }, ...sig(signal) }),
+      this.client.GET(`${POINT}/used-by`, {
+        params: { path: { uid }, ...(purpose === undefined ? {} : { query: { for: purpose } }) },
+        ...sig(signal),
+      }),
     );
   }
 

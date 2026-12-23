@@ -26,9 +26,11 @@ type UsedBy struct {
 	Groups        *int        `json:"groups,omitempty"`
 	// Complete is false when Scope is "readable", PossibleRules > 0 or RulesTotal > MaxUsedRules.
 	Complete bool `json:"complete"`
-	// Deletable: no policy version or group names it.
+	// Deletable: no policy version that can still send and no group names it (#771).
 	Deletable bool   `json:"deletable"`
 	Digest    string `json:"digest"`
+	// SendingOff: no dispatcher works, and the server's own setting is off (not in the digest).
+	SendingOff bool `json:"sendingOff,omitempty"`
 }
 
 // UsedRoute is a node whose placement reference is the contact point.
@@ -101,6 +103,8 @@ type UsedByInput struct {
 	ScopeAll  bool
 	Deletable bool
 	Groups    int
+	// SendingOff is copied to the answer.
+	SendingOff bool
 }
 
 // tri is a three-valued truth: no, unknown, yes (Kleene: and = min, or = max, not = 2 − x).
@@ -166,6 +170,15 @@ func usesRef(n *Node, uid string, isDefault bool) (explicit, viaDefault bool) {
 	return n.Ref == uid, isDefault && n.Ref == DefaultRef
 }
 
+// Uses reports whether a node of the version places alerts under the contact point.
+func (c *Compiled) Uses(uid string, isDefault bool) bool {
+	return slices.ContainsFunc(c.NodeIDs(), func(id string) bool {
+		n, _ := c.Node(id)
+		explicit, via := usesRef(n, uid, isDefault)
+		return explicit || via
+	})
+}
+
 // UsedByOf computes a contact point's used-by answer (§3.4): the nodes of the versions whose
 // placement reference is the contact point; each rule's first basis that applies: observed (a
 // rule_routes row at a listed routed node), predicted (the three-valued walk places it at a listed
@@ -173,7 +186,8 @@ func usesRef(n *Node, uid string, isDefault bool) (explicit, viaDefault bool) {
 // labels, alertname, pulsus_rule_uid and alertstate=firing; any other (severity unless the spec
 // sets it, pulsus_state) is unknown.
 func UsedByOf(in UsedByInput) UsedBy {
-	ub := UsedBy{ContactPoint: in.ContactPoint, Routes: []UsedRoute{}, Rules: []UsedRule{}, Scope: "readable", Deletable: in.Deletable}
+	ub := UsedBy{ContactPoint: in.ContactPoint, Routes: []UsedRoute{}, Rules: []UsedRule{}, Scope: "readable", Deletable: in.Deletable,
+		SendingOff: in.SendingOff}
 	if in.ScopeAll {
 		ub.Scope = "all"
 		g := in.Groups

@@ -36,4 +36,18 @@ describe('the messages', () => {
     expect(told.items.slice(-2).map((x) => x.outcome)).toEqual(['delivered', 'retrying']);
     expect([told.unread, told.again]).toEqual([['j69 1'], 5]);
   });
+
+  // A message is listed by when it was queued, and recorded only when its body is made.
+  it('one recorded late takes its place among those read again (code review r2 finding 1)', () => {
+    const l = takeOlder(first, 'c', { items: [m(70), m(68, 'retrying'), m(65)], nextCursor: 'd' });
+    const below = { items: [m(70), m(69), m(68), m(67), m(65), m(64)] };
+    const told = takeAgain(l, below.items, [], 5);
+    // 64 is not in the list yet: Show older brings it.
+    expect(jobs(told)).toEqual([...jobs({ items: down(90, 67) }), 65]);
+    expect(told.cursor).toBe('d');
+    // A list that ends at the first message takes it too.
+    const whole = takeOlder(first, 'c', { items: [m(70, 'retrying')] });
+    expect(jobs(takeAgain(whole, [m(70), m(60)], [], 5)).slice(-2)).toEqual([70, 60]);
+    expect(jobs(takeAgain(first, [m(60)], [], 5))).toEqual(jobs(first));
+  });
 });

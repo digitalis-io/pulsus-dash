@@ -284,6 +284,20 @@ func (t *OrgTx) DeletePipelineAlert(ctx context.Context, kind, subject string, e
 	return nil
 }
 
+// ShareFallback takes the fallback contact point FOR SHARE until COMMIT when a lane has a pending job
+// (#817), and returns its id: before LockLaneJobs, so that the watchdog never waits for a save that
+// waits for one of those jobs. uuid.Nil: nothing was taken.
+func (t *OrgTx) ShareFallback(ctx context.Context) (uuid.UUID, error) {
+	id, err := t.q.ShareFallback(ctx, pgUUID(t.org))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, nil
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("store: share fallback: %w", err)
+	}
+	return uuid.UUID(id.Bytes), nil
+}
+
 // LockLaneJobs locks the lanes' pending jobs (FOR UPDATE SKIP LOCKED) and returns the ones it
 // locked: the watchdog then never waits on a job row while it holds the lanes.
 func (t *OrgTx) LockLaneJobs(ctx context.Context) (map[uuid.UUID]bool, error) {

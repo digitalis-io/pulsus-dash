@@ -28,16 +28,21 @@ interface Refs {
   readonly groups: number;
 }
 
+/** What holds it back stays while nothing sends (#771). */
+const isOff = (e: unknown): boolean => isApiError(e) && e.detail.hint?.['sendingOff'] === true;
+
 /**
  * What must end before it can be deleted, given the version saved last (`head`; undefined: it could
  * not be read): `current`, a route of that version; alerts that still follow an earlier one; open
- * notifications (`groups`; undefined: how many of them name it is not known).
+ * notifications (`groups`; undefined: how many of them name it is not known). `off`: sending is off, so
+ * the last two wait until it is turned on.
  */
 function waitsFor(
   versions: readonly number[],
   groups: number | undefined,
   head: number | undefined,
   current: string,
+  off: boolean,
 ): string {
   const old = Math.max(...versions);
   const lines = [
@@ -45,10 +50,18 @@ function waitsFor(
       ? []
       : head === undefined
         ? [tc('contacts.delete.unknown')]
-        : [old < head ? tc('contacts.delete.oldVersion', { old, n: head }) : current]),
+        : [
+            old < head
+              ? tc(off ? 'contacts.delete.oldVersionOff' : 'contacts.delete.oldVersion', {
+                  old,
+                  n: head,
+                })
+              : current,
+          ]),
     ...(groups === undefined && versions.length > 0 ? [tc('contacts.delete.maybeGroups')] : []),
     ...(groups === 1 ? [tc('contacts.delete.group')] : []),
     ...(groups !== undefined && groups > 1 ? [tc('contacts.delete.groups', { n: groups })] : []),
+    ...(off && groups !== undefined && groups > 0 ? [tc('contacts.delete.groupsOff')] : []),
   ];
   if (lines.length > 0) return lines.join(' ');
   return tc(
@@ -69,7 +82,7 @@ function blockedBy(e: unknown, head: number | undefined): string | null {
   if (reason === 'contact_point_in_use') {
     const refs = isApiError(e) ? (e.detail.hint?.['refs'] as Refs | undefined) : undefined;
     const text = tc('contacts.delete.inUse');
-    return refs === undefined ? text : waitsFor(refs.versions, refs.groups, head, text);
+    return refs === undefined ? text : waitsFor(refs.versions, refs.groups, head, text, isOff(e));
   }
   if (reason === 'contact_point_managed') return tc('contacts.delete.managed');
   return null;
@@ -87,7 +100,7 @@ export function DeleteContactPoint(p: {
   // Its own key: read now, whatever the page has.
   const read = useQuery({
     queryKey: ['contactPointUsedBy', uid, 'delete'],
-    queryFn: ({ signal }) => api.contactPointUsedBy(uid, signal),
+    queryFn: ({ signal }) => api.contactPointUsedBy(uid, signal, 'delete'),
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -208,7 +221,14 @@ export function DeleteContactPoint(p: {
         )}
         {refused && (
           <p role="alert" className={cx(styles['dialogText'], styles['strong'])}>
-            {blocked ?? waitsFor(naming ?? [], groups, head, tc('contacts.delete.blocked'))}
+            {blocked ??
+              waitsFor(
+                naming ?? [],
+                groups,
+                head,
+                tc('contacts.delete.blocked'),
+                usedBy.sendingOff === true,
+              )}
           </p>
         )}
         {used && !refused && (
