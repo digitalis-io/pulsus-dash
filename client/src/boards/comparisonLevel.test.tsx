@@ -11,7 +11,7 @@ import { StubApi } from '../api/StubApi';
 import { ApiError, type DataPanelSpec } from '../api/types';
 import { Providers } from '../app/providers';
 import type { ComparisonLayer, SeriesFrame } from '../data/frames';
-import { createRangeStore } from '../data/rangeStore';
+import { REFUSED_MS, createRangeStore } from '../data/rangeStore';
 import { promql } from '../editor/lang/promql/promql';
 import { useExploreRun } from '../explore/useExploreRun';
 import { createClock } from '../state/clock';
@@ -41,6 +41,8 @@ type Surface = 'a board' | 'Explore';
 interface Shown {
   readonly result: ExploreResult | null;
   readonly layers: readonly ComparisonLayer[];
+  readonly error: unknown;
+  readonly store: string | null;
 }
 
 const PANEL: DataPanelSpec = {
@@ -51,8 +53,8 @@ const PANEL: DataPanelSpec = {
   vis: { kind: 'line' },
 };
 
-function useBoardRun(widthPx: number) {
-  return usePanelRun({ tenant: 'demo', panel: PANEL, text: TEXT, enabled: true, widthPx });
+function useBoardRun(widthPx: number, enabled: boolean) {
+  return usePanelRun({ tenant: 'demo', panel: PANEL, text: TEXT, enabled, widthPx });
 }
 
 function useExplore(widthPx: number) {
@@ -75,22 +77,30 @@ function useExplore(widthPx: number) {
 }
 
 /** One series on `surface` over `from` until now; `view3d(true)` shows its layers. */
-function mount(surface: Surface, from: string, widthPx: number, answer: (c: RangeCall) => Answer) {
+function mount(
+  surface: Surface,
+  from: string,
+  widthPx: number,
+  answer: (c: RangeCall) => Answer | null,
+) {
   installResizeObserver();
   const stub = new StubApi();
   const api = scriptedRange();
   api.auto = answer;
   vi.spyOn(stub, 'queryRange').mockImplementation((t, r, s) => api.queryRange(t, r, s));
   let now = NOW;
-  let shown: Shown = { result: null, layers: [] };
+  let shown: Shown = { result: null, layers: [], error: null, store: null };
   let refreshTick: () => void = () => undefined;
   let view3d: (on: boolean) => void = () => undefined;
+  let show: (on: boolean) => void = () => undefined;
   const useRun = surface === 'a board' ? useBoardRun : useExplore;
   function Run() {
-    const run = useRun(widthPx);
+    const [on, setOn] = useState(true);
+    const run = useRun(widthPx, on);
     const ctx = useTimeContext();
     const [active, setActive] = useState(false);
     const result = run.outcome?.result ?? null;
+    const store = 'store' in run ? run.store : null;
     const layers = useComparisonLayers(run.runAt ?? null, {
       active,
       seriesCount: result?.kind === 'series' ? result.series.length : 0,
@@ -101,8 +111,9 @@ function mount(surface: Surface, from: string, widthPx: number, answer: (c: Rang
     useEffect(() => {
       refreshTick = ctx.refreshTick;
       view3d = setActive;
-      shown = { result, layers };
-    }, [ctx.refreshTick, result, layers]);
+      shown = { result, layers, error: run.error, store };
+      show = setOn;
+    }, [ctx.refreshTick, result, layers, run.error, store]);
     return null;
   }
   const page = () => (
@@ -113,13 +124,13 @@ function mount(surface: Surface, from: string, widthPx: number, answer: (c: Rang
   const router = createMemoryRouter([{ path: '/t/:tenant/x', Component: page }], {
     initialEntries: [`/t/demo/x?from=now-${from}&to=now&refresh=off`],
   });
-  const store = createRangeStore({ api: stub, now: () => now });
+  const rangeStore = createRangeStore({ api: stub, now: () => now });
   const deps = {
     api: stub,
     queryClient: new QueryClient(),
     clock: createClock(() => now),
     timeZone: 'UTC',
-    rangeStore: store,
+    rangeStore,
   };
   const view = render(
     <Providers deps={deps}>
@@ -142,6 +153,21 @@ function mount(surface: Surface, from: string, widthPx: number, answer: (c: Rang
     api,
     current,
     layers: () => shown.layers,
+    states: () => shown.layers.map((l) => l.state),
+    error: () => shown.error,
+    store: () => shown.store,
+    show: (on: boolean) => {
+      act(() => {
+        show(on);
+      });
+    },
+    /** `ms` pass without a refresh. */
+    pass: (ms: number) => {
+      now += ms;
+      act(() => {
+        rangeStore.tick();
+      });
+    },
     quiet,
     view3d: (on: boolean) => {
       act(() => {
@@ -165,6 +191,8 @@ function mount(surface: Surface, from: string, widthPx: number, answer: (c: Rang
   };
 }
 
+const SLOW = { timeout: 8_000 };
+const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 const distinct = (s: SeriesFrame | null | undefined): number[] => [...new Set(s?.values ?? [])];
 
 /** `leveled`'s level for a request, as PulsusDB's documented defaults give it. */
@@ -207,24 +235,69 @@ describe('unit:comparison-layers: one level (#819)', () => {
       m.unmount();
     });
 
-    it('a layer too heavy for the length: all are asked for the window alone', async () => {
+    it.each([
+      ['tooBroad', 'too many samples'],
+      ['timeout', 'timed out'],
+    ] as const)('a layer that is refused (%s) fails; the chart stays', async (kind, message) => {
       const m = mount(surface, '1h', 632, leveled(DEFAULT_ROLLUPS));
       await m.quiet();
+      const before = m.current();
       m.api.auto = null;
       m.view3d(true);
-      for (let i = 0; i < 80 && m.layers().some((l) => l.state !== 'ready'); i++) {
-        await act(() => new Promise<void>((r) => setTimeout(r, 20)));
-        for (const c of m.api.open()) {
-          if (c.req.toMs - c.req.fromMs > 1.1 * HOUR) {
-            c.reject(new ApiError('tooBroad', 'too many samples'));
-          } else c.respond({ series: [fn({ a: '1' }, () => 7)] });
-        }
+      const n = m.api.calls.length;
+      for (let i = 0; i < 40 && m.states().join() !== 'failed,failed'; i++) {
+        await wait(20);
+        for (const c of m.api.open()) c.reject(new ApiError(kind, message));
       }
+      expect(m.layers().map((l) => [l.state, l.reason])).toEqual([
+        ['failed', message],
+        ['failed', message],
+      ]);
+      await wait(200);
+      expect(m.error()).toBeNull();
+      expect(m.current()).toBe(before);
+      // One request for each layer, none for the chart.
+      expect(m.api.calls).toHaveLength(n + 2);
+      // The next refresh asks the store as before, and brings the layers.
+      m.api.auto = leveled(DEFAULT_ROLLUPS);
+      m.tick(30_000);
+      await m.quiet();
       await m.ready();
-      await waitFor(() => {
-        expect(distinct(m.current())).toEqual([7]);
+      expect(distinct(m.current())).toEqual([60]);
+      for (const l of m.layers()) expect(distinct(l.series), l.offset).toEqual([60]);
+      m.unmount();
+    });
+
+    it('a chart that is one request of its window: so are its layers, until it is not', async () => {
+      // The store's length is too heavy at first; the window alone has raw samples.
+      const long = (c: RangeCall): boolean => c.req.toMs - c.req.fromMs > 1.1 * HOUR;
+      let heavy = true;
+      const m = mount(surface, '1h', 632, (c) => {
+        if (!heavy || !long(c)) return { series: [fn({ a: '1' }, () => (long(c) ? 60 : 0))] };
+        c.reject(new ApiError('tooBroad', 'too many samples'));
+        return null;
       });
-      for (const l of m.layers()) expect(distinct(l.series), l.offset).toEqual([7]);
+      await m.quiet();
+      expect(distinct(m.current())).toEqual([0]);
+      m.view3d(true);
+      await m.ready();
+      const same = (level: number): void => {
+        expect(distinct(m.current())).toEqual([level]);
+        for (const l of m.layers()) expect(distinct(l.series), l.offset).toEqual([level]);
+      };
+      same(0);
+      // The refusal ends on an idle page: nothing is sent, nothing changes.
+      const n = m.api.calls.length;
+      m.pass(REFUSED_MS + 1_000);
+      await m.quiet();
+      expect(m.api.calls).toHaveLength(n);
+      same(0);
+      // The next refresh takes all three back to the store.
+      heavy = false;
+      m.tick(30_000);
+      await m.quiet();
+      await m.ready();
+      same(60);
       m.unmount();
     });
   });
@@ -255,6 +328,41 @@ describe('unit:comparison-layers: one level (#819)', () => {
     await m.quiet();
     await m.ready();
     expect(m.api.calls.slice(after).filter((c) => c.req.toMs < NOW - DAY / 2)).toEqual([]);
+    m.unmount();
+  });
+
+  it('a layer with too many series fails; the chart stays in the store', async () => {
+    const wide = Array.from({ length: 5_000 }, (_, i) => fn({ a: String(i) }, () => 60));
+    const m = mount('a board', '1h', 632, (c) =>
+      c.req.toMs < NOW - 5 * DAY ? { series: wide } : leveled(DEFAULT_ROLLUPS)(c),
+    );
+    await m.quiet();
+    expect(m.store()).toBe('held');
+    m.view3d(true);
+    await waitFor(() => {
+      expect(m.states()).toEqual(['ready', 'failed']);
+    }, SLOW);
+    expect(m.layers()[1]?.reason).toBe('too much data');
+    await m.quiet();
+    expect(m.store()).toBe('held');
+    expect(m.error()).toBeNull();
+    m.unmount();
+  });
+
+  it('a layer refused with 429 is not asked for again off screen', async () => {
+    const m = mount('a board', '1h', 632, leveled(DEFAULT_ROLLUPS));
+    await m.quiet();
+    m.api.auto = null;
+    m.view3d(true);
+    await waitFor(() => {
+      expect(m.api.open()).toHaveLength(2);
+    });
+    const n = m.api.calls.length;
+    for (const c of m.api.open()) c.reject(new ApiError('busy', 'too many queries'));
+    m.show(false);
+    await wait(1_000);
+    expect(m.api.calls).toHaveLength(n);
+    expect(m.states()).toEqual(['failed', 'failed']);
     m.unmount();
   });
 
