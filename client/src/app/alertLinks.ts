@@ -16,6 +16,8 @@ import { contextSearchString, readContextSearch, type SearchEnv } from '../state
 /** What a message's link names: the rule, and its time range as time expressions, if it has one. */
 export interface AlertLink {
   readonly uid: string;
+  /** The alert's fingerprint; null: the link names no alert. */
+  readonly fp: string | null;
   readonly from: string | null;
   readonly to: string | null;
 }
@@ -26,7 +28,7 @@ const instant = (v: string | null): string | null =>
 
 /** The link of `/alerting/rules/<uid>?fp&from&to`. */
 export function fullLink(uid: string, search: URLSearchParams): AlertLink {
-  return { uid, from: instant(search.get('from')), to: instant(search.get('to')) };
+  return { uid, fp: null, from: instant(search.get('from')), to: instant(search.get('to')) };
 }
 
 /**
@@ -42,7 +44,7 @@ export function compactLink(uid: string, fp: string, window: string): AlertLink 
   const to = parseInt(m[2] ?? '', 36);
   if (from > to) return null;
   const iso = (minutes: number) => new Date(minutes * 60_000).toISOString();
-  return { uid, from: iso(from), to: iso(to) };
+  return { uid, fp: null, from: iso(from), to: iso(to) };
 }
 
 /**

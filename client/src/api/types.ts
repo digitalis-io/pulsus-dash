@@ -943,6 +943,8 @@ export interface AlertEventQuery {
   /** `name=value` or `name!=value`. */
   readonly labels?: readonly string[];
   readonly q?: string;
+  /** The fingerprint that a message gives its alert; with one `rule`. */
+  readonly fp?: string;
   readonly limit?: number;
   readonly cursor?: string;
 }
