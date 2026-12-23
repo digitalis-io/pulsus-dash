@@ -1449,6 +1449,10 @@ The receiver refused the full digest (receiver answered HTTP 413), so this is a 
 - It leaves out a group that has newer news, so it does not say that an alert fires after its end was told. If that newer message
   then fails, or no longer names an alert because it is inhibited or silenced by then, you are not told of that alert until the
   group's repeat. A message that is sent while the short one is under way can still arrive before it.
+- A pause of a rule holds it as it holds a digest, but only the rules of the groups that are still in it. After the resume it can take 30
+  seconds more to go out.
+- If an alert ended and fired again within one digest that lists more than 140 ended alerts to a webhook, the end can be in the list and
+  the new start only be counted. A receiver that closes alerts by `fingerprint` then shows it as closed until the group's next message.
 - A digest with a group that [pages the owning team](#page-the-owning-team) is not sent again: it fails, and so does everything in it.
   A digest of a single notification fails as that notification would.
 

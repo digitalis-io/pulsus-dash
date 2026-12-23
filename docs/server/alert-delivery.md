@@ -457,7 +457,9 @@ the members' lineages are deleted when the body is stored.
   group's labels at 40 together. A webhook's `alerts` are at most 140 (`shortAlerts`) and at most `maxAlerts`, the ended ones first, with two labels and no
   annotations. With 100 groups of 20 alerts and the longest names the bodies measured 63 KiB (webhook), 14 KiB (Slack), 23 KiB (Teams) and
   76 KiB (email), so no kind cuts a line. The status is that of the alerts in it. The history records the alerts that the body identifies: a
-  webhook's `alerts`, elsewhere those of members with one alert.
+  webhook's `alerts`, elsewhere those of members with one alert. They are noted in the payload with the body (`digest.says`) and written
+  when the job ends (`recordShort`), not at the freeze, so the history has what was sent last. A short form that still waits is not
+  in it. The public URL passes the redaction policy; without one the text has no link.
 - **The guard** (`freshShort`, `ToldNewer`) runs before each send, in a transaction of its own of at most 1 s. It reads the
   integration's messages that are delivered or still wait and are newer than a member's `collectedAt`, by the database's clock: a single message by
   its `created_at`, a digest's member by its own `collectedAt`. An alert that fires is left out when its group has any newer
@@ -465,9 +467,14 @@ the members' lineages are deleted when the body is stored.
   [leaves out of a digest](alert-dispatcher.md#what-a-digest-leaves-out), a doubt drops the alert here: without the short form nobody
   would hear of it, and an old "it fires" must not come after the end.
 - **A stored body is made anew** when the guard finds something, also on a retry, from what is left and under the same key. This is
-  the one exception to *stored bodies* above. Without a find the stored body is sent. The history keeps the alerts of the first body.
-- With nothing left the job ends `expired`, `superseded: newer notification`. When the messages can't be read, the job is retried with
-  the usual backoff (`alerting_digest_short_failed`), never sent unchecked.
+  the one exception to *stored bodies* above. Without a find the stored body is sent.
+- **What holds it:** a pause of the rules of the members that are left (`memberRules`), as at a digest's send gate.
+- With nothing left the job ends as a message that a newer one of its group replaced: `expired`, `superseded: newer notification`, with a decision row. If it
+  had a failed attempt before, the outcome trigger still counts it as a failed message: it looks for the newer one in the job's lane, and
+  a short form has none.
+- When the messages can't be read, the job is looked at again after 30 s (`stuckPark`, `alerting_digest_short_failed`), never sent
+  unchecked.
+- **A resume** does not wake a held short form (`WakeHeldJobs` looks at `alerts`, `WakeHeldDigestJobs` at `digest_due_at`): it is looked at within 30 s.
 - **Cost:** `ToldNewer` took 0.25 s with 5,000 messages of the integration among 25,000 jobs of 10 KB.
 - **Rolling upgrade:** an older worker that takes a short job sends the full digest again, unchecked. It is mostly refused.
 

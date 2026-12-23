@@ -1212,7 +1212,7 @@ dispatcher and worker applies its own map.
 whole and can repeat what a later message told, #789),
 `alerting_digest_split` (a digest that did not fit whole), `alerting_delivery_sent_again` (also for a digest that was refused for its
 content or size and is sent once more in a short form, #806: org, job, new job), `alerting_digest_short_failed` (warn: org, job, error; the
-newer messages could not be read in a second, so the short form is put off), `alerting_delivery_send_held`,
+newer messages could not be read in a second, so the short form is looked at again after 30 s), `alerting_delivery_send_held`,
 `alerting_host_repaired`, `alerting_host_unknown`, `alerting_rate_limits_state`.
 
 **Prune.** The daily retention run deletes logs not written for 24 hours and digests already sent

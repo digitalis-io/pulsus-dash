@@ -140,7 +140,7 @@ unless that was its last attempt: it then ends `failed`.
 - **Limits: the short form.** A newer message that made a group old can itself fail, or no longer name an alert that is inhibited or silenced
   by then: that alert is not told until the repeat, as when the digest was simply lost. A message that is sent while the short form is being sent can
   arrive before it. A digest with owner-of-origin work is not sent again, since its members' lineages are deleted when the body is
-  stored. An older worker sends the full digest instead of the short form, unchecked. The history keeps the alerts of the first body stored.
+  stored. An older worker sends the full digest instead of the short form, unchecked. A replaced short form that had a failed attempt counts as a failed message.
 - **Limits: an end between two runs.** When a digest has the end of an alert, and a later message says that the alert fired
   again, that end is not told: after the newer news it would close a live alert.
 - **Limits: `keep_done`.** The skip needs the newer message's row. With `alerting.delivery.keep_done` shorter than
