@@ -96,7 +96,7 @@ describe('the links of rendered messages', () => {
 
   it('the fixture has every kind, and a link to the rule in each of its firing messages', () => {
     expect([...new Set(fx.messages.map((m) => m.kind))].sort()).toEqual(
-      ['email', 'incidentio', 'pagerduty', 'push', 'slack', 'teams', 'webhook'], // prettier-ignore
+      ['email', 'incidentio', 'jira', 'pagerduty', 'push', 'slack', 'teams', 'webhook'], // prettier-ignore
     );
     for (const m of fx.messages.filter((x) => x.message === 'firing')) {
       expect(m.links.some((l) => l.includes(uid))).toBe(true);

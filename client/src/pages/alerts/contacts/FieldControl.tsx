@@ -65,7 +65,7 @@ function Rows(p: FieldProps): JSX.Element {
   const { pointer } = p.def;
   const member = nameMember(p.def);
   const plain = member === 'key';
-  const words = plain ? 'contacts.detail' : 'contacts.header';
+  const words = p.def.rows?.words ?? (plain ? 'contacts.detail' : 'contacts.header');
   const rows = p.form[pointer] as readonly HeaderRow[];
   const names = savedHeaders(p.settings);
   const set = (next: readonly HeaderRow[]): void => {

@@ -79,8 +79,15 @@ export interface FieldDef {
   readonly moved?: ContactsMessageId;
   /** The names a row of `details` may not have. */
   readonly reserved?: readonly string[];
+  /** A row of `details`: what it is called, the rules of its name and value, and that it needs one. */
+  readonly rows?: {
+    readonly words: 'contacts.extra';
+    readonly name: ContactsMessageId;
+    readonly value: ContactsMessageId;
+  };
   /** The secret that must be typed again when this field changes (§4.3). */
   readonly binds?: string;
+  /** What a value looks like; of `details`, a row's name. */
   readonly test?: RegExp;
   /** A typed value loses the spaces around it (a URL or a key; never a password). */
   readonly trim?: true;
@@ -286,7 +293,14 @@ export function writeForm(fields: readonly FieldDef[], form: Form, base: Json): 
         break;
       }
       default:
-        if (!same || !isActive(f, was)) setAt(out, f.pointer, encode(f, v));
+        // A required value that the form filled in is written too: the server has no default for it.
+        if (
+          !same ||
+          !isActive(f, was) ||
+          (f.required === true && getAt(out, f.pointer) === undefined)
+        ) {
+          setAt(out, f.pointer, encode(f, v));
+        }
     }
   }
   return out;
@@ -335,9 +349,11 @@ function checkDetails(f: FieldDef, rows: readonly HeaderRow[]): FieldIssue[] {
       pointer: `${f.pointer}/${String(i)}/${m}`,
       key: invalidKey(`${f.pointer}/${m}`),
     });
-    const bad = h.name === '' || bytes(h.name) > 64 || seen.has(h.name);
+    const bad =
+      h.name === '' || bytes(h.name) > 64 || seen.has(h.name) || f.test?.test(h.name) === false;
+    const none = f.rows !== undefined && h.value === '';
     seen.add(h.name);
-    return [...(bad ? [at('key')] : []), ...(bytes(h.value) > 1024 ? [at('value')] : [])];
+    return [...(bad ? [at('key')] : []), ...(none || bytes(h.value) > 1024 ? [at('value')] : [])];
   });
 }
 

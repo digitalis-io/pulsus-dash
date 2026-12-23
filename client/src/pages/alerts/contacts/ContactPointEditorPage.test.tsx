@@ -855,118 +855,121 @@ const addKind = async (user: User, name: RegExp) => {
   await user.click(await screen.findByRole('menuitem', { name }));
 };
 
-describe.each(PAGING)('$name (#763, #754, #756, #757)', ({ kind, name, title, fill, grouped, test }) => {
-  const saved1 = () => point({ integrations: [integration('p1', kind)] });
-  const left = `If something is still open in ${name}, resolve it there: it stays open.`;
-  const noBeat = `A heartbeat can’t go to ${name}: it would stay open.`;
+describe.each(PAGING)(
+  '$name (#763, #754, #756, #757)',
+  ({ kind, name, title, fill, grouped, test }) => {
+    const saved1 = () => point({ integrations: [integration('p1', kind)] });
+    const left = `If something is still open in ${name}, resolve it there: it stays open.`;
+    const noBeat = `A heartbeat can’t go to ${name}: it would stay open.`;
 
-  it('locks send resolved on and the heartbeat off, and says why', async () => {
-    const delivery = { retries: 5, timeoutSeconds: 10, sendResolved: false };
-    const s = await open('payments', [point({ delivery })]);
-    expect(box(/alert resolves/).checked).toBe(false);
-    expect(box(/^Heartbeat/).disabled).toBe(false);
-    await addKind(s.user, title);
-    expect(box(/alert resolves/).checked).toBe(true);
-    expect(box(/alert resolves/).disabled).toBe(true);
-    expect(described(box(/alert resolves/))).toBe(
-      `Always on for ${name}: what it opened closes only when the alert resolves.`,
-    );
-    expect(box(/^Heartbeat/).disabled).toBe(true);
-    expect(described(box(/^Heartbeat/))).toBe(noBeat);
-    // Gone again: the user's own choice is back.
-    await s.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
-    expect(box(/alert resolves/).checked).toBe(false);
-    expect(box(/alert resolves/).disabled).toBe(false);
-  });
-
-  it('lets a heartbeat point drop the role, not save with both', async () => {
-    const s = await open('payments', [point({ isHeartbeat: true })]);
-    await addKind(s.user, title);
-    await fill(s.user, await card(title));
-    expect(described(box(/^Heartbeat/))).toBe(noBeat);
-    await s.user.click(save());
-    expect(await screen.findByRole('alert', { name: '1 thing to correct' })).toBeTruthy();
-    expect(s.save).not.toHaveBeenCalled();
-    await s.user.click(box(/^Heartbeat/));
-    await s.user.click(save());
-    await waitFor(() => {
-      expect(s.save).toHaveBeenCalledTimes(1);
+    it('locks send resolved on and the heartbeat off, and says why', async () => {
+      const delivery = { retries: 5, timeoutSeconds: 10, sendResolved: false };
+      const s = await open('payments', [point({ delivery })]);
+      expect(box(/alert resolves/).checked).toBe(false);
+      expect(box(/^Heartbeat/).disabled).toBe(false);
+      await addKind(s.user, title);
+      expect(box(/alert resolves/).checked).toBe(true);
+      expect(box(/alert resolves/).disabled).toBe(true);
+      expect(described(box(/alert resolves/))).toBe(
+        `Always on for ${name}: what it opened closes only when the alert resolves.`,
+      );
+      expect(box(/^Heartbeat/).disabled).toBe(true);
+      expect(described(box(/^Heartbeat/))).toBe(noBeat);
+      // Gone again: the user's own choice is back.
+      await s.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
+      expect(box(/alert resolves/).checked).toBe(false);
+      expect(box(/alert resolves/).disabled).toBe(false);
     });
-  });
 
-  it('drops the heartbeat error with the integration', async () => {
-    const s = await open('payments', [point({ isHeartbeat: true })]);
-    await addKind(s.user, title);
-    await fill(s.user, await card(title));
-    await s.user.click(save());
-    expect(await screen.findByRole('alert', { name: '1 thing to correct' })).toBeTruthy();
-    await s.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
-    expect(screen.queryByRole('alert', { name: /to correct/ })).toBeNull();
-    expect(screen.queryByText(noBeat)).toBeNull();
-  });
+    it('lets a heartbeat point drop the role, not save with both', async () => {
+      const s = await open('payments', [point({ isHeartbeat: true })]);
+      await addKind(s.user, title);
+      await fill(s.user, await card(title));
+      expect(described(box(/^Heartbeat/))).toBe(noBeat);
+      await s.user.click(save());
+      expect(await screen.findByRole('alert', { name: '1 thing to correct' })).toBeTruthy();
+      expect(s.save).not.toHaveBeenCalled();
+      await s.user.click(box(/^Heartbeat/));
+      await s.user.click(save());
+      await waitFor(() => {
+        expect(s.save).toHaveBeenCalledTimes(1);
+      });
+    });
 
-  it('says on its open card that a group is one alert, before it is saved too', async () => {
-    const s = await open('payments', [point()]);
-    expect(screen.queryByText(grouped)).toBeNull();
-    await addKind(s.user, title);
-    const c = await card(title);
-    expect(within(c).getByText(grouped)).toBeTruthy();
-    await s.user.click(within(c).getByRole('button', { name: title, expanded: true }));
-    expect(within(c).queryByText(grouped)).toBeNull();
-    cleanup();
-    await open('payments', [saved1()]);
-    expect(within(await card(title)).getByText(grouped)).toBeTruthy();
-  });
+    it('drops the heartbeat error with the integration', async () => {
+      const s = await open('payments', [point({ isHeartbeat: true })]);
+      await addKind(s.user, title);
+      await fill(s.user, await card(title));
+      await s.user.click(save());
+      expect(await screen.findByRole('alert', { name: '1 thing to correct' })).toBeTruthy();
+      await s.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
+      expect(screen.queryByRole('alert', { name: /to correct/ })).toBeNull();
+      expect(screen.queryByText(noBeat)).toBeNull();
+    });
 
-  it('says before a test that it is real', async () => {
-    await open('payments', [
-      point({ integrations: [integration('p1', kind), integration('s1', 'slack')] }),
-    ]);
-    const button = async (c: RegExp) =>
-      within(await card(c)).getByRole('button', { name: 'Send test' });
-    expect(described(await button(title))).toContain(test);
-    expect(described(await button(/^Slack/))).not.toMatch(/TEST/);
-  });
+    it('says on its open card that a group is one alert, before it is saved too', async () => {
+      const s = await open('payments', [point()]);
+      expect(screen.queryByText(grouped)).toBeNull();
+      await addKind(s.user, title);
+      const c = await card(title);
+      expect(within(c).getByText(grouped)).toBeTruthy();
+      await s.user.click(within(c).getByRole('button', { name: title, expanded: true }));
+      expect(within(c).queryByText(grouped)).toBeNull();
+      cleanup();
+      await open('payments', [saved1()]);
+      expect(within(await card(title)).getByText(grouped)).toBeTruthy();
+    });
 
-  it('says that what is open stays when the integration is disabled', async () => {
-    const s = await open('payments', [saved1()]);
-    const c = await card(title);
-    expect(within(c).queryByText(left)).toBeNull();
-    await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
-    expect(within(c).getByText(left)).toBeTruthy();
-    await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
-    expect(within(c).queryByText(left)).toBeNull();
-  });
+    it('says before a test that it is real', async () => {
+      await open('payments', [
+        point({ integrations: [integration('p1', kind), integration('s1', 'slack')] }),
+      ]);
+      const button = async (c: RegExp) =>
+        within(await card(c)).getByRole('button', { name: 'Send test' });
+      expect(described(await button(title))).toContain(test);
+      expect(described(await button(/^Slack/))).not.toMatch(/TEST/);
+    });
 
-  it('says so when a saved one is removed, not a new one', async () => {
-    const s = await open('payments', [
-      point({ integrations: [integration('p1', kind), integration('s1', 'slack')] }),
-    ]);
-    await s.user.click(screen.getByRole('button', { name: 'Remove Slack' }));
-    expect(screen.queryByText(left)).toBeNull();
-    await s.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
-    expect(screen.getByText(left)).toBeTruthy();
-    cleanup();
-    const n = await open('payments', [point()]);
-    await addKind(n.user, title);
-    await n.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
-    expect(screen.queryByText(left)).toBeNull();
-  });
+    it('says that what is open stays when the integration is disabled', async () => {
+      const s = await open('payments', [saved1()]);
+      const c = await card(title);
+      expect(within(c).queryByText(left)).toBeNull();
+      await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
+      expect(within(c).getByText(left)).toBeTruthy();
+      await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
+      expect(within(c).queryByText(left)).toBeNull();
+    });
 
-  it('says what the limit does to it', async () => {
-    const s = await open('payments', [point()]);
-    await s.user.click(box(/^Limit how often/));
-    const plain = 'Above the limit, alerts wait and come as one digest. None is lost.';
-    expect(screen.getByText(plain)).toBeTruthy();
-    await addKind(s.user, title);
-    expect(screen.queryByText(plain)).toBeNull();
-    expect(
-      screen.getByText(
-        `Above the limit, alerts wait. Then the latest message of each group goes to ${name}; any other integration gets one digest.`,
-      ),
-    ).toBeTruthy();
-  });
-});
+    it('says so when a saved one is removed, not a new one', async () => {
+      const s = await open('payments', [
+        point({ integrations: [integration('p1', kind), integration('s1', 'slack')] }),
+      ]);
+      await s.user.click(screen.getByRole('button', { name: 'Remove Slack' }));
+      expect(screen.queryByText(left)).toBeNull();
+      await s.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
+      expect(screen.getByText(left)).toBeTruthy();
+      cleanup();
+      const n = await open('payments', [point()]);
+      await addKind(n.user, title);
+      await n.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
+      expect(screen.queryByText(left)).toBeNull();
+    });
+
+    it('says what the limit does to it', async () => {
+      const s = await open('payments', [point()]);
+      await s.user.click(box(/^Limit how often/));
+      const plain = 'Above the limit, alerts wait and come as one digest. None is lost.';
+      expect(screen.getByText(plain)).toBeTruthy();
+      await addKind(s.user, title);
+      expect(screen.queryByText(plain)).toBeNull();
+      expect(
+        screen.getByText(
+          `Above the limit, alerts wait. Then the latest message of each group goes to ${name}; any other integration gets one digest.`,
+        ),
+      ).toBeTruthy();
+    });
+  },
+);
 
 describe('several paging kinds, and what is theirs alone (#756)', () => {
   const moved = (name: string) =>
@@ -1035,7 +1038,9 @@ describe('several paging kinds, and what is theirs alone (#756)', () => {
       'alerts@example.test',
     );
     await s.user.click(within(c).getByRole('button', { name: 'Advanced' }));
-    expect(within(c).getByText(/^Needed when Jira requires more\. A choice is \{"value"/)).toBeTruthy();
+    expect(
+      within(c).getByText(/^Needed when Jira requires more\. A choice is \{"value"/),
+    ).toBeTruthy();
     await s.user.click(within(c).getByRole('button', { name: 'Add field' }));
     await s.user.type(within(c).getByLabelText('Field 3 ID'), 'components');
     await s.user.type(within(c).getByLabelText('Field 3 value'), 'x');
@@ -1048,7 +1053,7 @@ describe('several paging kinds, and what is theirs alone (#756)', () => {
     await waitFor(() => {
       expect(s.save).toHaveBeenCalledTimes(1);
     });
-    const sent = settingsOf(s.save.mock.calls[0], 0);
+    const sent = settingsOf(s.save.mock.calls[0], 2);
     expect(sent).toMatchObject({
       deployment: 'datacenter',
       token: { value: 'tok_2' },

@@ -56,7 +56,7 @@ describe('errors map (#763 §4.5)', () => {
       'contact.secret.rebind_required',
       'e1',
       '/auth/password',
-      'Enter it again: the saved one was set for a different server, token URL or source.',
+      'Enter it again: the saved one was set for a different server, account, token URL or source.',
     ],
     [
       '/integrations/3/settings',

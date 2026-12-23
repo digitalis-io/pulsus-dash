@@ -30,6 +30,10 @@
   --kind-hue: var(--kind-indigo);
 }
 
+.hue[data-hue='8'] {
+  --kind-hue: var(--kind-fuchsia);
+}
+
 .hue[data-hue='0'],
 .off {
   --kind-hue: var(--text-muted);
@@ -143,6 +147,10 @@
 
 .flame {
   mask-image: url('../../../icons/flame.svg');
+}
+
+.ticket {
+  mask-image: url('../../../icons/ticket.svg');
 }
 
 @media (forced-colors: active) {

@@ -183,9 +183,7 @@ describe('kind registry (#763 §3.4)', () => {
     for (const d of KINDS) {
       const empty = d.create();
       const want = d.fields
-        .filter(
-          (f) => f.required === true && f.default === undefined && (f.when?.(empty) ?? true),
-        )
+        .filter((f) => f.required === true && f.default === undefined && (f.when?.(empty) ?? true))
         .map((f) => ({ pointer: f.pointer, key: invalidKey(f.pointer) }));
       expect(want.length).toBeGreaterThan(0);
       expect(d.check(empty)).toEqual(want);
@@ -355,7 +353,9 @@ describe('kind registry (#763 §3.4)', () => {
       expect(errors({ '/url': url }), url).toEqual(['/url contact.url.invalid']);
     }
     for (const project of ['ops', 'OPS-12', '1OPS', 'O']) {
-      expect(errors({ '/project': project }), project).toEqual(['/project contact.project.invalid']);
+      expect(errors({ '/project': project }), project).toEqual([
+        '/project contact.project.invalid',
+      ]);
     }
     expect(errors({ '/email': 'nobody' })).toEqual(['/email contact.email.invalid']);
     expect(errors({ '/issueType': ' ' })).toEqual(['/issueType contact.issueType.invalid']);
@@ -381,7 +381,9 @@ describe('kind registry (#763 §3.4)', () => {
       '/extraFields/4/value contact.extraFields.value.invalid',
     ]);
     const rule = (key: string): string => tc(fieldRules(d).get(key) ?? 'contacts.error.other');
-    expect(rule('contact.extraFields.key.invalid')).toMatch(/^Enter a field’s ID, such as customfield_/);
+    expect(rule('contact.extraFields.key.invalid')).toMatch(
+      /^Enter a field’s ID, such as customfield_/,
+    );
     expect(rule('contact.extraFields.value.invalid')).toMatch(/1024 bytes/);
   });
 

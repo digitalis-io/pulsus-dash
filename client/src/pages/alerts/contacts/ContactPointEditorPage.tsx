@@ -25,6 +25,7 @@ import {
   rebase,
   ROLES,
   sameDraft,
+  settingsOf,
   toBody,
   type ContactDraft,
   type IntegrationDraft,
@@ -442,7 +443,8 @@ function Editor({
     show(null, null);
     let text: TestText;
     try {
-      text = resultText(await api.testIntegration(point, uid), delivery.timeoutSeconds);
+      const answer = await api.testIntegration(point, uid);
+      text = resultText(answer, delivery.timeoutSeconds, settingsOf(tested));
     } catch (e) {
       text = refusedText(e);
       // Its pointers are positions in what was saved when the test was sent.

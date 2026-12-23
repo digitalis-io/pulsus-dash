@@ -216,6 +216,8 @@ export function HealthCard({
     (week?.integrations ?? []).filter((i) => i.lastFailed).map((i) => i.uid),
   );
   const mark = healthMark(health, marked !== null);
+  const last = week?.lastFailure;
+  const failing = integrations.find((i) => i.uid === last?.integration && i.kind === last.kind);
   return (
     <SideCard title={tc('contacts.health.title')}>
       <p className={cx(styles['line'])} data-line="">
@@ -231,9 +233,12 @@ export function HealthCard({
           {weekText(week, readAt, timeZone)}
         </p>
       )}
-      {week?.lastFailure !== undefined && week.failed > 0 && (
+      {week !== undefined && last !== undefined && week.failed > 0 && (
         <p className={cx(styles['hint'])} data-line="">
-          {failureText(week.lastFailure)}
+          {failureText(
+            last,
+            failing !== undefined && 'settings' in failing ? failing.settings : undefined,
+          )}
         </p>
       )}
     </SideCard>

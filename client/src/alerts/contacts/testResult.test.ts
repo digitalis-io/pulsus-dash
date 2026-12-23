@@ -89,8 +89,11 @@ describe('test results (#763 §4.6)', () => {
       );
     }
     const field = (f: string, settings?: Record<string, unknown>): string =>
-      resultText(r({ kind: 'jira', class: 'http_status', status: 400, reason: 'ticket_field', field: f }), 10, settings)
-        .text;
+      resultText(
+        r({ kind: 'jira', class: 'http_status', status: 400, reason: 'ticket_field', field: f }),
+        10,
+        settings,
+      ).text;
     expect(field('customfield_10042')).toBe(
       'Jira did not take the ticket: the field customfield_10042 is missing or not allowed. Correct it here, or add it under Extra fields.',
     );
