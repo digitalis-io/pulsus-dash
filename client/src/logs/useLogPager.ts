@@ -3,7 +3,7 @@
  * in an effect, so StrictMode's second mount leaves one live pager; a new key (input or
  * generation) disposes the old pager (its requests abort) and starts a new one; unmount disposes.
  */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Api } from '../api/Api';
 import { useApi } from '../app/providers';
 import { LogPager, logPagerKey, type LogPagerInput, type LogPagerState } from './logPager';
@@ -11,12 +11,14 @@ import { LogPager, logPagerKey, type LogPagerInput, type LogPagerState } from '.
 /**
  * A started pager for `input` (null → null). `api` defaults to `useApi()`. A new `generation` with
  * an equal input is a new run (plan #66 Part C §3.4): the page's Run with unchanged text and the
- * shell's refresh under a fixed window.
+ * shell's refresh under a fixed window. `onScreen`: the lines are in view; a page refused for the
+ * tenant's limit (429) is asked for again only then, and at once when they come back (#813).
  */
 export function useLogPager(
   input: LogPagerInput | null,
   api?: Pick<Api, 'queryLogs'>,
   generation = '',
+  onScreen = true,
 ): LogPager | null {
   const fallback = useApi();
   const source = api ?? fallback;
@@ -30,12 +32,16 @@ export function useLogPager(
   const run = keyed.key === key ? keyed.input : input;
   // The live pager is held outside React state: the effect publishes it, the hook subscribes.
   const [slot] = useState(() => new PagerSlot());
+  const onScreenRef = useRef(onScreen);
+  useLayoutEffect(() => {
+    onScreenRef.current = onScreen;
+  });
   useEffect(() => {
     if (run === null || key === null) {
       slot.set(null, null);
       return undefined;
     }
-    const p = new LogPager(source, run);
+    const p = new LogPager(source, run, undefined, () => onScreenRef.current);
     slot.set(p, key);
     void p.start();
     return () => {
@@ -44,6 +50,9 @@ export function useLogPager(
     // `key` carries the generation: a new one with the same input object is a new pager.
   }, [key, run, source, slot]);
   const live = useSyncExternalStore(slot.subscribe, slot.get);
+  useEffect(() => {
+    if (onScreen) slot.get()?.pager.returned();
+  }, [onScreen, slot]);
   return live !== null && key !== null && live.key === key ? live.pager : null;
 }
 

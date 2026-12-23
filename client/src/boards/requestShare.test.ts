@@ -79,4 +79,30 @@ describe('requestShare', () => {
     expect(await share.run('k', new AbortController().signal, again)).toBe(5);
     expect(again).toHaveBeenCalledTimes(1);
   });
+
+  it('a shared request is shown while one waiting caller shows it (#813)', () => {
+    const share = createRequestShare();
+    let shown: () => boolean = () => true;
+    const start = (_s: AbortSignal, on: () => boolean) => {
+      shown = on;
+      return new Promise<never>(() => undefined);
+    };
+    let a = true;
+    let b = false;
+    const gone = new AbortController();
+    const wait = (s: AbortSignal, on: () => boolean) => {
+      share.run('k', s, start, on).catch(() => undefined);
+    };
+    wait(gone.signal, () => a);
+    wait(new AbortController().signal, () => b);
+    expect(shown()).toBe(true);
+    a = false;
+    expect(shown()).toBe(false);
+    b = true;
+    expect(shown()).toBe(true);
+    b = false;
+    a = true;
+    gone.abort();
+    expect(shown()).toBe(false);
+  });
 });

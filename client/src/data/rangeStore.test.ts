@@ -552,13 +552,14 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     context: 'eager' | 'gated' = 'eager',
     limits?: Limits,
     lengths: StoreDeps['lengths'] = ONE_BUCKET,
+    now: () => number = () => 1_000_000,
   ) {
     const api = scriptedRange();
     const t = timers();
     const store: RangeStore = createRangeStore({
       api,
       scheduler: createScheduler(limits === undefined ? undefined : fixedLimits(limits)),
-      now: () => 1_000_000,
+      now,
       timers: t,
       context,
       random: () => 0,
@@ -785,6 +786,30 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
       api.calls[0]?.reject(e);
       await drain();
       expect(store.scopeOf('demo')).toBe('B');
+    });
+
+    it("a refusal's scope is confirmed when it came, not when its wait ended", async () => {
+      const clock = { t: 1_000_000 };
+      const { api, t, store } = setupB('eager', undefined, ONE_BUCKET, () => clock.t);
+      const v = view({ ...W1, line: true });
+      store.retain('o', v);
+      void store.load('o', v).catch(() => undefined);
+      await drain();
+      t.advance(120);
+      await drain();
+      const e = busy();
+      e.scope = A1;
+      const own = api.open().find((c) => c.req.stepMs === STEP);
+      expect(own).toBeDefined();
+      own?.reject(e);
+      await drain();
+      // A pan makes the run a flank: its wait ends with the refusal, 10 s later.
+      clock.t += 10_000;
+      store.retain('o', view({ fromMs: 11 * B, toMs: 11 * B + H, line: true }));
+      t.advance(500);
+      await drain();
+      clock.t = 1_000_000 + LEASE_MS + 1;
+      expect(store.leaseValid('demo')).toBe(false);
     });
 
     it('does not ask again for what is off screen', async () => {

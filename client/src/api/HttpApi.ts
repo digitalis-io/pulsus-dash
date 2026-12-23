@@ -330,14 +330,21 @@ function scopeOf(r: Response): ScopeStamp | null {
   return epoch === null || epoch === '' || !Number.isSafeInteger(seq) ? null : { epoch, seq };
 }
 
-/**
- * `queryError` with the response's scope (a `scope_denied` drops the tenant's store, §4.5), and a
- * 429's `Retry-After` in `detail.hint.retryAfter`, as the rule routes have it.
- */
-function rangeError(r: Response, error: unknown): ApiError {
-  const e = queryError(r.status, error);
+/** `queryError`, and a 429's `Retry-After` in `detail.hint.retryAfter`, as the rule routes have it. */
+function refusedQuery(
+  r: Response,
+  error: unknown,
+  planned?: Parameters<typeof queryError>[2],
+): ApiError {
+  const e = queryError(r.status, error, planned);
   const after = r.status === 429 ? r.headers.get('Retry-After') : null;
   if (after !== null) e.detail.hint = { ...e.detail.hint, retryAfter: after };
+  return e;
+}
+
+/** `refusedQuery` with the response's scope (a `scope_denied` drops the tenant's store, §4.5). */
+function rangeError(r: Response, error: unknown): ApiError {
+  const e = refusedQuery(r, error);
   const sc = scopeOf(r);
   if (sc !== null) e.scope = sc;
   return e;
@@ -946,7 +953,7 @@ export class HttpApi implements Api {
         ...(signal === undefined ? {} : { signal }),
       }),
     );
-    if (data === undefined) throw queryError(response.status, error);
+    if (data === undefined) throw refusedQuery(response, error);
     return decoded(decodeInstant, data);
   }
 
@@ -983,7 +990,7 @@ export class HttpApi implements Api {
         ...(signal === undefined ? {} : { signal }),
       }),
     );
-    if (data === undefined) throw queryError(response.status, error, decodeLogqlPlanned);
+    if (data === undefined) throw refusedQuery(response, error, decodeLogqlPlanned);
     return decoded(decodeLogs, data);
   }
 
@@ -1009,7 +1016,7 @@ export class HttpApi implements Api {
         ...(signal === undefined ? {} : { signal }),
       }),
     );
-    if (data === undefined) throw queryError(response.status, error, decodeLogqlPlanned);
+    if (data === undefined) throw refusedQuery(response, error, decodeLogqlPlanned);
     return decoded(decodeVolume, data);
   }
 
@@ -1039,7 +1046,7 @@ export class HttpApi implements Api {
         ...(signal === undefined ? {} : { signal }),
       }),
     );
-    if (data === undefined) throw queryError(response.status, error, decodeLogqlPlanned);
+    if (data === undefined) throw refusedQuery(response, error, decodeLogqlPlanned);
     const { decodePatterns } = await import('../data/decodePatterns');
     return decoded(decodePatterns, data);
   }
