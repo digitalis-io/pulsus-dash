@@ -1691,6 +1691,13 @@ rule that should run is overdue: look at the alerting status first, as nothing n
 that the others run: look at that rule's own page and the evaluator's log. During a rolling upgrade a replica of the previous
 release answers `404` to it, and the page shows **Retry**.
 
+**The page of one alert** reads the event and its messages every 5 s while the alert runs, and its series
+from PulsusDB every 30 s, in the interactive class, as the rule preview does. The messages count as read for
+10 minutes after the end. During a rolling upgrade a replica of the previous release answers `404`, and the
+page says that the alert doesn't exist, with **Retry**. It also ignores `event`, which the page notices and says
+that the notifications could not be read, and `since`: it acknowledges what runs now. All three end with the
+upgrade.
+
 **Masking is display-only.** The history routes mask labels, annotations, titles, contact point
 names and attempt reasons with the organisation's redaction policy before showing them. A user who
 can read a rule can still infer a masked value (from the row order, or by trying values against

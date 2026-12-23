@@ -309,3 +309,16 @@ describe('AlertLayer listbox (r1 #3, #5)', () => {
     expect(activeOf(box)?.textContent).toBe('checkout p99, Firing, since 12:40, 3 firing');
   });
 });
+
+it('without a rule to open it is a picture: nothing to press, no stop (#792 code review)', () => {
+  const model = alertModel(rules(), secs, null);
+  if (model === null) throw new Error('no model');
+  const { container } = render(
+    <TimeZoneContext.Provider value="UTC">
+      <AlertLayer model={model} summary={SUMMARY} scale={LINEAR} panelId="p-1" onOpenRule={null} />
+    </TimeZoneContext.Provider>,
+  );
+  expect(container.querySelectorAll('button, [role="listbox"], [tabindex]')).toHaveLength(0);
+  expect(container.querySelectorAll('[data-alert-chip]').length).toBeGreaterThan(0);
+  expect(container.querySelector('[data-alert-lanes]')).not.toBeNull();
+});

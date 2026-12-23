@@ -8,6 +8,10 @@ import type { AlertEvent, AlertEventPage } from '../../api/types';
 
 /** The most events a page holds, as the list asks for them. */
 export const PAGE = 50;
+/**
+ * An event can be told this long after its start: a tick commits late, and the clocks differ.
+ */
+const LATE_MS = 60_000;
 
 export interface Row {
   readonly event: AlertEvent;
@@ -29,7 +33,7 @@ export interface EventList {
   /** New events that are not shown yet, newest first. */
   readonly held: readonly AlertEvent[];
   /** A first page that no longer reaches the rows: Show starts afresh with it. */
-  readonly fresh: { readonly page: AlertEventPage; readonly seq: number } | null;
+  readonly fresh: Omit<FirstAnswer, 'id'> | null;
   readonly head: Head | null;
   /** Where Show more goes on; undefined at the end. */
   readonly cursor?: string | undefined;
@@ -37,6 +41,16 @@ export interface EventList {
   readonly beforeCapped: boolean;
   /** The place down to which the list was read; what lies below it is for Show more. */
   readonly end: number;
+  /**
+   * Up to when every event above `end` is told: the last first page that joined the list. One that
+   * ends after it leaves a stretch unknown.
+   */
+  readonly known: number;
+}
+
+/** A first page, and when it was asked for. */
+export interface FirstAnswer extends Answer {
+  readonly sent: number;
 }
 
 export interface Answer {
@@ -57,6 +71,7 @@ export function emptyList(id: string): EventList {
     head: null,
     beforeCapped: false,
     end: Infinity,
+    known: -Infinity,
   };
 }
 
@@ -108,14 +123,19 @@ function told(
   return { rows, held: [...held.values()].sort((a, b) => place(b) - place(a)) };
 }
 
-/** A list that begins with `page` alone. */
-function begin(id: string, page: AlertEventPage, seq: number): EventList {
+const knownBy = ({ page, sent }: Omit<FirstAnswer, 'id'>): number =>
+  Math.max(sent - LATE_MS, ...page.items.slice(0, 1).map(place));
+
+/** A list that begins with a page alone. */
+function begin(id: string, a: Omit<FirstAnswer, 'id'>): EventList {
+  const { page, seq } = a;
   return {
     ...emptyList(id),
     seq,
     head: page,
     rows: page.items.map((event) => ({ event, gone: false, seq })),
     ...tail(page),
+    known: knownBy(a),
   };
 }
 
@@ -127,27 +147,30 @@ const tail = (p: AlertEventPage) => ({
 });
 
 /** Takes a first page. `follow`: the list is at its top and nothing in it is in use. */
-export function takeFirst(l: EventList, a: Answer, follow: boolean): EventList {
+export function takeFirst(l: EventList, a: FirstAnswer, follow: boolean): EventList {
   if (a.id !== l.id || a.seq <= l.seq) return l;
   const { page, seq } = a;
   // Nothing is shown and nothing was found further down: the answer is the list.
-  if (l.seq === 0) return begin(l.id, page, seq);
+  if (l.seq === 0) return begin(l.id, a);
   // Nor does a list without a row have anything to keep, but how far it was searched: that stands
   // only while this page doesn't find anything either. Kept beside what it finds, it would leave out
   // the part between, without a word.
   const searched =
     page.items.length === 0 && page.nextCursor !== undefined && l.cursor !== undefined;
-  if (l.rows.length === 0 && !searched) return begin(l.id, page, seq);
+  if (l.rows.length === 0 && !searched) return begin(l.id, a);
   const { rows, held } = told(l, a, Infinity);
   const next = { ...l, seq, head: page, rows, held, fresh: null };
-  const top = rows[0];
-  if (page.nextCursor !== undefined && top !== undefined) {
-    const known = page.items.some((e) => rows.some((r) => keyOf(r.event) === keyOf(e)));
-    // The page ends above the rows, as it is full or looked at all it may: what lies between isn't known.
-    if (!known && reaches(page) >= place(top.event)) {
-      return { ...next, held: [], fresh: { page, seq } };
-    }
+  // The page ends after what is known, as it is full or looked at all it may: what lies between isn't
+  // known, and stays so until Show.
+  const shown = new Set([...l.rows.map((r) => r.event), ...l.held].map(keyOf));
+  const joins = page.items.some((e) => shown.has(keyOf(e)));
+  // A full page above the rows does too, whenever its events began: older ones can come to match.
+  const above =
+    page.searchedTo === undefined && rows[0] !== undefined && reaches(page) >= place(rows[0].event);
+  if (page.nextCursor !== undefined && !joins && (reaches(page) >= l.known || above)) {
+    return { ...next, held: [], fresh: { page, seq, sent: a.sent } };
   }
+  next.known = Math.max(l.known, knownBy(a));
   return follow ? showHeld(next) : next;
 }
 
@@ -175,7 +198,7 @@ export function takeAgain(l: EventList, a: Answer, after: number): EventList {
 
 /** Shows what is held. */
 export function showHeld(l: EventList): EventList {
-  if (l.fresh !== null) return begin(l.id, l.fresh.page, l.fresh.seq);
+  if (l.fresh !== null) return begin(l.id, l.fresh);
   if (l.held.length === 0) return l;
   return { ...l, rows: insert(l.rows, l.held, l.seq), held: [] };
 }

@@ -22,7 +22,8 @@ const eventsBenchLimit = time.Second
 // TestEventsBench (bench:alert-events, #792 §5): 1.25 million alerts of 2,000 rules over 400 days,
 // 400 of them firing, read through the gateway as the application role with row security. The first
 // page's median of 5 is under 1 s without a filter, with each filter, for a severity and a state
-// that match nothing, for a range a year back and for a reader of 60 of the rules. Runs with
+// that match nothing, for a range a year back and for a reader of 60 of the rules; so are the page of one
+// alert and its messages, new and a year back (#792 part 2). Runs with
 // ALERT_EVENTS_BENCH=enforce only.
 func TestEventsBench(t *testing.T) {
 	if os.Getenv("ALERT_EVENTS_BENCH") != "enforce" {
@@ -61,6 +62,19 @@ func TestEventsBench(t *testing.T) {
 			run(`INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since, fencing, eval_state, history_since)
 				SELECT DISTINCT ON (t.rule_id, t.labels_hash) t.org_id, t.rule_id, t.labels_hash, t.labels, '{}', t.to_state, t.at, 1, '{}', t.at
 				FROM alert_transitions t WHERE t.kind = 'state' AND (t.at > $1::timestamptz - interval '30 days' OR t.labels_hash >= int8send(1000000::bigint)) ORDER BY t.rule_id, t.labels_hash, t.at DESC`, now)
+			// A delivered message for each alert, 40 days a statement.
+			for lo := now.Add(-401 * 24 * time.Hour); lo.Before(now); lo = lo.Add(40 * 24 * time.Hour) {
+				hi := lo.Add(40 * 24 * time.Hour)
+				run(`INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id, reason, alerts,
+					  truncated, outcome, attempts, frozen_at, finished_at)
+					SELECT org_id, 13, at + interval '2 seconds', id, id, 'hook', 'webhook', 'default', 'first', 1, 0, 'delivered', 1, at, at + interval '3 seconds'
+					FROM alert_transitions WHERE to_state = 'firing' AND at >= $1 AND at < $2`, lo, hi)
+				run(`INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
+					SELECT org_id, 13, at + interval '2 seconds', id, rule_id, labels_hash, at, 'firing', 'firing'
+					FROM alert_transitions WHERE to_state = 'firing' AND at >= $1 AND at < $2`, lo, hi)
+			}
+			run("ANALYZE alert_notifications")
+			run("ANALYZE notification_job_log")
 			run("ANALYZE alert_transitions")
 			run("ANALYZE alert_instances")
 			run("ANALYZE alert_rules")
@@ -78,6 +92,39 @@ func TestEventsBench(t *testing.T) {
 			}
 			most := gateway.New(gateway.Deps{AlertHistory: e.svc, AlertRules: e.rules, Org: e.org, Now: e.clock.Now, Authz: onlyRules{ids: rest}})
 			const day = 24 * time.Hour
+			measure := func(name string, h http.Handler, path string) resp {
+				t.Helper()
+				var took []time.Duration
+				var r resp
+				for range 6 {
+					at := time.Now()
+					if r = get(t, h, path); r.status != http.StatusOK {
+						t.Fatalf("%s: %d %s", name, r.status, r.raw)
+					}
+					took = append(took, time.Since(at))
+				}
+				cold := took[0]
+				slices.Sort(took)
+				median := took[len(took)/2]
+				t.Logf("%-38s median %7.1f ms, first %7.1f ms, %d items, searchedTo %v", name, float64(median.Microseconds())/1000,
+					float64(cold.Microseconds())/1000, len(r.items()), r.body["searchedTo"] != nil)
+				if median > eventsBenchLimit {
+					t.Errorf("%s: median %v, want at most %v", name, median, eventsBenchLimit)
+				}
+				return r
+			}
+			// One alert of the last days, and one of a year ago: its page, and its messages.
+			for name, back := range map[string]time.Duration{"a new alert": -2 * day, "an alert a year back": -365 * day} {
+				it := get(t, e.h, eventsQ(now.Add(back), now.Add(back+day), "limit", "1")).items()[0]
+				rule, _ := it["rule"].(map[string]any)
+				at, uid, inst := time.UnixMilli(eventMs(it, "at")), rule["uid"].(string), it["instance"].(string)
+				if r := measure(name+": its page", e.h, eventPath(uid, inst, at)); r.body["endedBy"] != "resolved" || r.body["next"] == nil && back < -30*day {
+					t.Errorf("%s: %s", name, r.raw)
+				}
+				if r := measure(name+": its messages", e.h, rulesPath(uid)+"/notifications?instance="+inst+"&event="+ms(at)); len(r.items()) != 1 {
+					t.Errorf("%s: %d messages, want its own", name, len(r.items()))
+				}
+			}
 			for _, x := range []struct {
 				name string
 				h    http.Handler
@@ -112,23 +159,7 @@ func TestEventsBench(t *testing.T) {
 				if x.q != "" {
 					path += "&" + x.q
 				}
-				var took []time.Duration
-				var r resp
-				for range 6 {
-					at := time.Now()
-					if r = get(t, x.h, path); r.status != http.StatusOK {
-						t.Fatalf("%s: %d %s", x.name, r.status, r.raw)
-					}
-					took = append(took, time.Since(at))
-				}
-				cold := took[0]
-				slices.Sort(took)
-				median := took[len(took)/2]
-				t.Logf("%-36s median %7.1f ms, first %7.1f ms, %d events, searchedTo %v", x.name, float64(median.Microseconds())/1000,
-					float64(cold.Microseconds())/1000, len(r.items()), r.body["searchedTo"] != nil)
-				if median > eventsBenchLimit {
-					t.Errorf("%s: median %v, want at most %v", x.name, median, eventsBenchLimit)
-				}
+				r := measure(x.name, x.h, path)
 				if strings.Contains(x.name, "no match") != (len(r.items()) == 0) {
 					t.Errorf("%s: %d events", x.name, len(r.items()))
 				}

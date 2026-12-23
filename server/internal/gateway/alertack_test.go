@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,12 +17,14 @@ import (
 // ackHistory is a core.AlertHistory whose SetAck answers err (or an acked instance) and counts calls.
 type ackHistory struct {
 	core.AlertHistory
+	since *time.Time
 	calls int
 	err   error
 }
 
-func (h *ackHistory) SetAck(_ context.Context, _ *core.RequestCtx, uid, inst string, ack bool) (core.AlertInstance, error) {
+func (h *ackHistory) SetAck(_ context.Context, _ *core.RequestCtx, uid, inst string, ack bool, since *time.Time) (core.AlertInstance, error) {
 	h.calls++
+	h.since = since
 	if h.err != nil {
 		return core.AlertInstance{}, h.err
 	}

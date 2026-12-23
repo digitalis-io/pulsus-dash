@@ -34,11 +34,13 @@ use the same scope. Times are ms since the Unix epoch.
 | `GET /api/dash/v1/alerting/instances` | `rule` (uid, repeatable, ≤ 50), `state` (comma-separated instance states; default every state but `normal`), `labels` (repeatable `name=value` or `name!=value`, ≤ 20), `limit` 1–500 (100), `cursor` | `AlertInstancePage`: `{items, nextCursor?}` |
 | `GET …/alerting/rules/{uid}/instances/{instance}` | — | `AlertInstance` with `lastNotification?` |
 | `GET …/alerting/rules/{uid}/history` | `from`, `to` (default the last 24 h; at most 400 days), `instance?`, `kind` = `state`, `flag` or `all`, `limit` 1–1000 (200), `cursor` | `AlertHistoryPage`: `{rule, items, summary?, nextCursor?}`; `summary` on the first page only |
-| `GET …/alerting/rules/{uid}/notifications` | `from`, `to`, `instance?`, `limit` 1–200 (50), `cursor` | `AlertNotificationPage`: `{rule, items, nextCursor?}` |
+| `GET …/alerting/rules/{uid}/notifications` | `from`, `to`, `instance?`, `limit` 1–200 (50), `cursor`; or `instance` and `event` ([one event's messages](#one-event)) | `AlertNotificationPage`: `{rule, items, nextCursor?, toldBefore?}` |
 | `GET …/alerting/jobs/{job}/attempts` | `limit` 1–100 (50), `cursor` | `AttemptPage`: `{items, nextCursor?}` |
-| `POST …/alerting/rules/{uid}/instances/{instance}/ack` | — (no body) | `AlertInstance` with `lastNotification?` ([Acknowledging](#acknowledging)) |
-| `POST …/alerting/rules/{uid}/instances/{instance}/unack` | — (no body) | `AlertInstance` with `lastNotification?` |
+| `POST …/alerting/rules/{uid}/instances/{instance}/ack` | `since?` (no body) | `AlertInstance` with `lastNotification?` ([Acknowledging](#acknowledging)) |
+| `POST …/alerting/rules/{uid}/instances/{instance}/unack` | `since?` (no body) | `AlertInstance` with `lastNotification?` |
 | `GET …/alerting/events` | `from` (required), `to` and the filters ([Alert events](#alert-events)) | `AlertEventPage`: `{items, nextCursor?, …}` ([Alert events](#alert-events)) |
+| `GET …/alerting/events/{rule}/{instance}/{at}` | the path: rule uid, instance id, a time inside the event in ms ([One event](#one-event)) | `AlertEventDetail` |
+| `GET …/alerting/events/{rule}/{instance}/{at}/series` | `from`, `to` (required) | as [the rule preview](alert-rules-api.md) |
 | `GET …/alerting/state-at` | `t` (required), `rule` (uid, repeatable, ≤ 50) | `AlertStateAt`: `{t, rows}` ([State at a past time](#state-at-a-past-time)) |
 
 The schemas are in `api/openapi.yaml`. An instance is `{rule, instance, isPlaceholder, state, since,
@@ -69,8 +71,8 @@ from `paused` (`normal`, `pending`, `firing`, `nodata` or `error`).
 | 304 | `If-None-Match` is `*` or holds the response's ETag |
 | 400 | `alerts.query.<param>.invalid` (`rule`, `state`, `labels`, `limit`, `from`, `to`, `kind`, `instance`, and `state-at`'s `t`: absent, repeated, not epoch ms or after now + 1 min); `history.window.invalid` (`from ≥ to`, or `to` more than 1 min after now); `history.window.tooLong` (over 400 days); `history.cursor.invalid` |
 | 403 | A restricted data scope |
-| 404 | An unknown rule (a deleted one on the state routes); an instance id unknown or of another rule or organisation; an unknown job, a test send or a job never frozen |
-| 409 | An ack of an instance not `firing`, `nodata` or `error` (`hint.reason` `alerts.ack.notActive`) |
+| 404 | An event that isn't there, with `hint.reason` `history.event.outOfRetention` and `hint.oldest` when its time lies before the kept history; an unknown rule (a deleted one on the state routes); an instance id unknown or of another rule or organisation; an unknown job, a test send or a job never frozen |
+| 409 | An ack of an instance not `firing`, `nodata` or `error` (`hint.reason` `alerts.ack.notActive`); an ack or unack whose `since` isn't the start of the run under way (`alerts.ack.moved`) |
 | 422 | `state-at` only: `alerts.stateAt.outOfRetention` (`/t`, `hint.oldest`), `alerts.stateAt.incomplete` (`/t`, `hint.reason` `beforeCoverage`, `evaluatorGap`, `ruleGap` or `olderRelease`), `alerts.stateAt.tooBroad` (`/rule`, code `too_broad`) |
 | 503 | `hint.reason` `redaction_policy_failed`, `secret_store_unconfigured`, `query_timeout` (the 5 s statement timeout; 10 s for `state-at`; for an ack, 2 s, or a wait over 1 s for a tick in flight) or `store_unavailable` (also a read filter that fails) |
 
@@ -128,6 +130,69 @@ it was looked at) and `nextCursor`: go on, it is not the end. A rule or a shorte
 **Which rules.** The read filter is asked about every rule before anything else is read. When the
 caller may not read them all, or names some, each rule is read by itself and the rows are merged, so
 a rule that cannot be read changes nothing in the answer.
+
+### One event
+
+`GET /api/dash/v1/alerting/events/{rule}/{instance}/{at}` (`getAlertEvent`, `alert.rule.read`) is the run
+of the instance that holds the time `at`, from its start to its last millisecond: the event as the list
+has it, and
+
+| Member | |
+|---|---|
+| `lastEvalAt`, `stale` | the rule's newest evaluation, and whether it should run and is overdue (the limits of `staleSince`): what is said is then as of `lastEvalAt` |
+| `canAck` | the caller may acknowledge it (`alert.ack`, asked of the same authoriser); never for a deleted rule. The ack routes themselves don't ask it until roles exist (#391) |
+| `headVersion` | absent for a deleted rule |
+| `seriesKey` | the instance's series in the answer of `…/series` |
+| `summary`, `description`, `runbookUrl` | the annotations `summary`, `description` and `runbook_url` of the rule as it is now, or was last, redacted. `runbookRedacted`: the redaction changed the address, so it is no link |
+| `condition`, `for` | of the version at the start |
+| `log`, `logTruncated` | the run's rows, newest first, at most 500 (the newest): the pending row before it, its state and flag rows, the acks written in it, and the row that ended it |
+| `panels` | the panels its rule is linked to that are still there, on boards the caller can read |
+| `previous`, `next` | the instance's events beside it, by their `at` |
+
+**How it is found.** By the last state row up to `at`. Without one, and only when `at` is inside the
+kept history, by the state before the next row (`startsBefore`). Without that too by the instance's own
+row, when its run had begun by then: so a running alert keeps its true start and its address however long
+it lasts. A link to an event past retention therefore never opens a later run of the same instance.
+
+**When it isn't there**, the rule can't be read, or it is another organisation's, the answer is one same
+404. With an `at` before the kept history each of them is `history.event.outOfRetention`, with
+`hint.oldest`, where the history begins. A link to an alert that began before the kept history expires
+once the alert has ended, although the list still shows it, under another `at`.
+
+**Its series.** `…/series?from&to` (`getAlertEventSeries`) runs the query of the version at the start, planned
+and answered as the [rule preview](alert-rules-api.md) does, with its errors. The stored rule is decoded as
+the evaluator decodes it, not checked as a save would. At most 11,000 steps (`range.too_long`).
+
+**Its messages.** `GET …/rules/{uid}/notifications?instance=…&event=<at>` lists the messages of the event;
+`from`, `to` and their default don't apply. A message names the start of the alert as people were told of
+it, which isn't always this event's: a paused and resumed alert goes on under its first start, and a damped
+rule is told a tick late, or once for several runs. So these are the messages in the event's state that
+
+- name a start inside it; or
+- name an earlier one and were sent from its start until the instance's next run in that state. One sent as
+  resolved counts only when this run had ended by then, and not when it closes an earlier run: one that
+  ended by itself and was not sent as firing again since the run after it began. With `damping` one message
+  can close several runs, which the stored rows can't tell apart: a run can list the resolved message of an
+  earlier one.
+
+Each message has its `startsAt`; `at` is when it was made and `finishedAt` when it got through or was given up,
+which can be a day later. What its outcome alone doesn't say:
+
+| Member | Means |
+|---|---|
+| `skipped` | an `expired` message was never sent, as a newer one replaced it (`newer`), its receiver changed (`receiverChanged`), or it was held for a paused rule until its lifetime ended (`rulePaused`) |
+| `waitsFor: rulePaused` | a `retrying` one is held for a paused rule: nobody tries to send it |
+| `mayHaveArrived` | an `expired` or `failed` one had a try whose outcome nobody knows |
+
+The page has `event`, the event asked for. An answer without it comes from a replica of an older release, which
+ignores the parameter and answers for the instance's last 24 hours: don't use it. When no message carries the event as firing, the first page has
+`toldBefore` `{at, startsAt, cause, event}`: the last delivered one of the run that this one goes on from,
+because only pauses lie between them (`pause`), or damping without a quiet hour (`damping`). There is none when
+a message since then said that that alert was over: nobody was told of this one.
+
+**Acknowledging it.** `POST …/ack?since=<start>` and `…/unack?since=<start>` name the run that is meant. When
+another one is under way by now, or none, they answer 409 `alerts.ack.moved` and write nothing, also
+when that other run is acknowledged already. A replica of an older release ignores `since`.
 
 ## Incidents
 

@@ -49,6 +49,15 @@ export interface TimeContext {
   setZone: (zone: string | null) => void;
 }
 
+/**
+ * The part of an entry's state that a change of its range keeps: how many entries back its list is
+ * (`list`, the page of an alert, #792). Anything else was meant for the first visit alone.
+ */
+function fromList(state: unknown, step: boolean): { readonly list: number } | null {
+  const list = (state as { readonly list?: unknown } | null)?.list;
+  return typeof list === 'number' ? { list: list + (step ? 1 : 0) } : null;
+}
+
 export function useTimeContext(): TimeContext {
   const [params] = useSearchParams();
   const clock = useClock();
@@ -57,7 +66,7 @@ export function useTimeContext(): TimeContext {
   const refreshEpoch = useSyncExternalStore(clock.subscribe, clock.epoch);
   const manualEpoch = useSyncExternalStore(clock.subscribe, clock.manual);
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation() as { pathname: string; state: unknown };
   const queryClient = useQueryClient();
 
   const { search, rest } = useMemo(
@@ -80,10 +89,10 @@ export function useTimeContext(): TimeContext {
       if (next.from !== search.from || next.to !== search.to) clock.tick();
       void navigate(
         { pathname, search: contextSearchString(next, rest) },
-        { replace: o?.replace ?? false },
+        { replace: o?.replace ?? false, state: fromList(state, o?.replace !== true) },
       );
     },
-    [search, rest, clock, timeZone, navigate, pathname],
+    [search, rest, clock, timeZone, navigate, pathname, state],
   );
 
   // Refresh now and each auto-refresh tick (plan #64 §3.9, #101). Rule: every `['data', …]` key
@@ -153,9 +162,12 @@ export function useTimeContext(): TimeContext {
   const setZone = useCallback(
     (zone: string | null) => {
       if (zone === urlZone) return;
-      void navigate({ pathname, search: contextSearchString(search, withZoneParam(rest, zone)) });
+      void navigate(
+        { pathname, search: contextSearchString(search, withZoneParam(rest, zone)) },
+        { state: fromList(state, true) },
+      );
     },
-    [urlZone, navigate, pathname, search, rest],
+    [urlZone, navigate, pathname, search, rest, state],
   );
 
   return {

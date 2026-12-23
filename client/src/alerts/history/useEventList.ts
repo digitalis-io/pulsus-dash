@@ -257,6 +257,7 @@ export function useEventList(p: {
       stop = new AbortController();
       const { signal } = stop;
       const n = (requests += 1);
+      const sent = clock.now();
       // Once more after the end has passed: that read tells the range whole.
       const live = asked.to === undefined || asked.to >= clock.now();
       try {
@@ -269,7 +270,7 @@ export function useEventList(p: {
           halt();
         }
         change((v) => {
-          const list = takeFirst(v.list, { id, seq: n, page }, follow);
+          const list = takeFirst(v.list, { id, seq: n, page, sent }, follow);
           // An answer that was dropped tells nothing about the time.
           return list === v.list ? v : { ...v, list, at: clock.now(), failed: null };
         });

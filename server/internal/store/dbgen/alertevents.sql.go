@@ -120,6 +120,137 @@ func (q *Queries) EventAcks(ctx context.Context, arg EventAcksParams) ([]EventAc
 	return items, nil
 }
 
+const eventAt = `-- name: EventAt :one
+SELECT s.at AS start_at, coalesce(s.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS start_id, coalesce(s.to_state, '')::text AS start_state,
+       n.at AS next_at, coalesce(n.from_state, '')::text AS next_from, i.state_since AS since, coalesce(i.state, '')::text AS state,
+       coalesce(s.severity, n.severity, y.severity, '')::text AS severity, s.value, s.threshold,
+       coalesce(s.rule_version, n.rule_version, y.rule_version, 0)::bigint AS rule_version,
+       coalesce(s.labels, n.labels, y.labels, i.labels, '{}'::jsonb)::text AS labels
+FROM (SELECT 1) AS one
+LEFT JOIN LATERAL (
+  SELECT t.at, t.id, t.to_state, t.severity, t.value, t.threshold, t.rule_version, t.labels FROM alert_transitions t
+  WHERE t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3 AND t.kind = 'state'
+    AND t.at <= $4::timestamptz
+  ORDER BY t.at DESC, t.id DESC LIMIT 1) s ON true
+LEFT JOIN LATERAL (
+  SELECT t.at, t.from_state, t.severity, t.rule_version, t.labels FROM alert_transitions t
+  WHERE s.at IS NULL AND t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3 AND t.kind = 'state'
+    AND t.at > $4::timestamptz
+  ORDER BY t.at, t.id LIMIT 1) n ON true
+LEFT JOIN alert_instances i ON s.at IS NULL AND n.at IS NULL AND i.org_id = $1 AND i.rule_id = $2
+  AND i.labels_hash = $3
+LEFT JOIN LATERAL (
+  SELECT c.severity, c.rule_version, c.labels FROM alert_transition_carries c
+  WHERE i.state_since IS NOT NULL AND c.org_id = i.org_id AND c.rule_id = i.rule_id AND c.labels_hash = i.labels_hash AND c.state_since = i.state_since
+  ORDER BY c.at DESC LIMIT 1) y ON true
+`
+
+type EventAtParams struct {
+	OrgID      pgtype.UUID
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	At         pgtype.Timestamptz
+}
+
+type EventAtRow struct {
+	StartAt     pgtype.Timestamptz
+	StartID     pgtype.UUID
+	StartState  string
+	NextAt      pgtype.Timestamptz
+	NextFrom    string
+	Since       pgtype.Timestamptz
+	State       string
+	Severity    string
+	Value       pgtype.Float8
+	Threshold   pgtype.Float8
+	RuleVersion int64
+	Labels      string
+}
+
+// EventAt is what the stored rows say of an instance at the time at_: the last state row at or before
+// it (start_at, …); without one, the state row after it (next_at, whose from_state is the state then)
+// and the instance's own row with its newest carry (since), which still know a run whose start is past
+// retention.
+func (q *Queries) EventAt(ctx context.Context, arg EventAtParams) (EventAtRow, error) {
+	row := q.db.QueryRow(ctx, eventAt,
+		arg.OrgID,
+		arg.RuleID,
+		arg.LabelsHash,
+		arg.At,
+	)
+	var i EventAtRow
+	err := row.Scan(
+		&i.StartAt,
+		&i.StartID,
+		&i.StartState,
+		&i.NextAt,
+		&i.NextFrom,
+		&i.Since,
+		&i.State,
+		&i.Severity,
+		&i.Value,
+		&i.Threshold,
+		&i.RuleVersion,
+		&i.Labels,
+	)
+	return i, err
+}
+
+const eventBeside = `-- name: EventBeside :one
+SELECT (SELECT t.at FROM alert_transitions t WHERE t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3
+          AND t.kind = 'state' AND t.at < $4::timestamptz ORDER BY t.at DESC, t.id DESC LIMIT 1)::timestamptz AS before_at,
+       coalesce((SELECT t.to_state FROM alert_transitions t WHERE t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3
+          AND t.kind = 'state' AND t.at < $4::timestamptz ORDER BY t.at DESC, t.id DESC LIMIT 1), '')::text AS before_state,
+       (SELECT t.at FROM alert_transitions t WHERE t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3
+          AND t.kind = 'state' AND t.to_state IN ('firing','nodata','error') AND t.at < $4::timestamptz ORDER BY t.at DESC, t.id DESC LIMIT 1)::timestamptz AS previous_at,
+       (SELECT t.at FROM alert_transitions t WHERE t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3
+          AND t.kind = 'state' AND t.at <= $4::timestamptz ORDER BY t.at, t.id LIMIT 1)::timestamptz AS oldest_at,
+       (SELECT t.at FROM alert_transitions t WHERE t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3
+          AND t.kind = 'state' AND t.to_state IN ('firing','nodata','error') AND t.at > $4::timestamptz ORDER BY t.at, t.id LIMIT 1)::timestamptz AS next_at,
+       (SELECT t.at FROM alert_transitions t WHERE t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3
+          AND t.kind = 'state' AND t.to_state = $5::text AND t.at > $4::timestamptz ORDER BY t.at, t.id LIMIT 1)::timestamptz AS next_same_at
+`
+
+type EventBesideParams struct {
+	OrgID      pgtype.UUID
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	StartAt    pgtype.Timestamptz
+	State      string
+}
+
+type EventBesideRow struct {
+	BeforeAt    pgtype.Timestamptz
+	BeforeState string
+	PreviousAt  pgtype.Timestamptz
+	OldestAt    pgtype.Timestamptz
+	NextAt      pgtype.Timestamptz
+	NextSameAt  pgtype.Timestamptz
+}
+
+// EventBeside is the instance's rows around a run that began at start_at (or, when that is past
+// retention, that is under way at it): the state row before it, the last active one before it, its oldest
+// visible state row, the next active one, and the next in the run's own state.
+func (q *Queries) EventBeside(ctx context.Context, arg EventBesideParams) (EventBesideRow, error) {
+	row := q.db.QueryRow(ctx, eventBeside,
+		arg.OrgID,
+		arg.RuleID,
+		arg.LabelsHash,
+		arg.StartAt,
+		arg.State,
+	)
+	var i EventBesideRow
+	err := row.Scan(
+		&i.BeforeAt,
+		&i.BeforeState,
+		&i.PreviousAt,
+		&i.OldestAt,
+		&i.NextAt,
+		&i.NextSameAt,
+	)
+	return i, err
+}
+
 const eventCoverage = `-- name: EventCoverage :many
 SELECT c.since FROM alert_replay_coverage c WHERE c.org_id = $1
 `
@@ -280,6 +411,343 @@ func (q *Queries) EventInstances(ctx context.Context, arg EventInstancesParams) 
 			&i.AckedAt,
 			&i.Episode,
 			&i.AckedEpisode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const eventLog = `-- name: EventLog :many
+SELECT t.at, t.id, t.labels_hash, t.kind, t.from_state, t.to_state, t.flags_before, t.flags_after, t.rule_version, t.severity,
+       t.data_status, t.value, t.threshold, t.entity_id, t.actor_kind, t.actor_id, t.labels::text AS labels
+FROM alert_transitions t
+WHERE t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3
+  AND t.at >= least($4::timestamptz, $5::timestamptz - interval '1 hour')
+  AND CASE WHEN t.actor_kind IS NULL
+      THEN t.at >= $4::timestamptz AND ($6::timestamptz IS NULL OR t.at < $6::timestamptz
+        OR (t.at = $6::timestamptz AND t.kind = 'state'))
+      ELSE t.from_since >= $5::timestamptz AND t.from_since <= $7::timestamptz END
+ORDER BY t.at DESC, t.id DESC
+LIMIT $8
+`
+
+type EventLogParams struct {
+	OrgID      pgtype.UUID
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	LogFrom    pgtype.Timestamptz
+	SinceFrom  pgtype.Timestamptz
+	EndAt      pgtype.Timestamptz
+	SinceTo    pgtype.Timestamptz
+	Lim        int32
+}
+
+type EventLogRow struct {
+	At          pgtype.Timestamptz
+	ID          pgtype.UUID
+	LabelsHash  []byte
+	Kind        string
+	FromState   pgtype.Text
+	ToState     string
+	FlagsBefore int16
+	FlagsAfter  int16
+	RuleVersion int64
+	Severity    string
+	DataStatus  string
+	Value       pgtype.Float8
+	Threshold   pgtype.Float8
+	EntityID    pgtype.UUID
+	ActorKind   pgtype.Text
+	ActorID     pgtype.UUID
+	Labels      string
+}
+
+// EventLog is the rows of a run, newest first: the evaluator's from log_from (its start, or the pending
+// row before it) up to its end, the state row that ended it with them; and the acks written in it, by the
+// start that they name (since_from to since_to), whatever their own time.
+func (q *Queries) EventLog(ctx context.Context, arg EventLogParams) ([]EventLogRow, error) {
+	rows, err := q.db.Query(ctx, eventLog,
+		arg.OrgID,
+		arg.RuleID,
+		arg.LabelsHash,
+		arg.LogFrom,
+		arg.SinceFrom,
+		arg.EndAt,
+		arg.SinceTo,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EventLogRow
+	for rows.Next() {
+		var i EventLogRow
+		if err := rows.Scan(
+			&i.At,
+			&i.ID,
+			&i.LabelsHash,
+			&i.Kind,
+			&i.FromState,
+			&i.ToState,
+			&i.FlagsBefore,
+			&i.FlagsAfter,
+			&i.RuleVersion,
+			&i.Severity,
+			&i.DataStatus,
+			&i.Value,
+			&i.Threshold,
+			&i.EntityID,
+			&i.ActorKind,
+			&i.ActorID,
+			&i.Labels,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const eventNotifications = `-- name: EventNotifications :many
+SELECT n.at, n.job_id, n.labels_hash, n.starts_at, n.sent_as, n.alert_state, j.reason, j.route_id, j.integration_uid,
+       j.integration_kind, j.outcome, j.attempts, j.finished_at, j.truncated, coalesce(c.uid, '')::text AS cp_uid,
+       coalesce(c.name, '')::text AS cp_name, (c.id IS NULL OR c.deleted_at IS NOT NULL)::boolean AS cp_deleted
+FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.sent_as, x.alert_state FROM alert_notifications x
+      WHERE x.org_id = $1 AND x.rule_id = $2 AND x.labels_hash = $3
+        AND x.alert_state = $4::text AND x.at >= $5::timestamptz - interval '1 hour'
+        AND (x.at, x.job_id, x.labels_hash, x.starts_at)
+            < ($6::timestamptz, $7::uuid, $8::bytea, $9::timestamptz)
+        AND CASE WHEN x.starts_at >= $5::timestamptz
+            THEN $10::timestamptz IS NULL OR x.starts_at < $10::timestamptz
+            ELSE x.at >= $5::timestamptz AND ($11::timestamptz IS NULL OR x.at < $11::timestamptz)
+              AND (x.sent_as = 'firing' OR ($10::timestamptz IS NOT NULL AND x.at >= $10::timestamptz
+                AND ($12::boolean
+                  OR coalesce((SELECT e.to_state NOT IN ('resolved','normal') FROM alert_transitions e
+                       WHERE e.org_id = x.org_id AND e.rule_id = x.rule_id AND e.labels_hash = x.labels_hash AND e.kind = 'state' AND e.at > x.starts_at
+                       ORDER BY e.at, e.id LIMIT 1), true)
+                  OR EXISTS (SELECT 1 FROM alert_notifications f WHERE f.org_id = x.org_id AND f.rule_id = x.rule_id AND f.labels_hash = x.labels_hash
+                       AND f.alert_state = x.alert_state AND f.sent_as = 'firing' AND f.starts_at = x.starts_at
+                       AND f.at >= (SELECT r.at FROM alert_transitions r
+                         WHERE r.org_id = x.org_id AND r.rule_id = x.rule_id AND r.labels_hash = x.labels_hash AND r.kind = 'state' AND r.to_state = x.alert_state
+                           AND r.at > x.starts_at ORDER BY r.at, r.id LIMIT 1)))))
+            END
+      ORDER BY x.at DESC, x.job_id DESC, x.labels_hash DESC, x.starts_at DESC LIMIT $13) n
+CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
+    l.contact_point_id FROM notification_job_log l
+  WHERE l.org_id = n.org_id AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
+ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC
+`
+
+type EventNotificationsParams struct {
+	OrgID        pgtype.UUID
+	RuleID       pgtype.UUID
+	LabelsHash   []byte
+	State        string
+	StartAt      pgtype.Timestamptz
+	BeforeAt     pgtype.Timestamptz
+	BeforeJob    pgtype.UUID
+	BeforeHash   []byte
+	BeforeStarts pgtype.Timestamptz
+	EndAt        pgtype.Timestamptz
+	NextAt       pgtype.Timestamptz
+	Damping      bool
+	Lim          int32
+}
+
+type EventNotificationsRow struct {
+	At              pgtype.Timestamptz
+	JobID           pgtype.UUID
+	LabelsHash      []byte
+	StartsAt        pgtype.Timestamptz
+	SentAs          string
+	AlertState      string
+	Reason          string
+	RouteID         string
+	IntegrationUid  string
+	IntegrationKind string
+	Outcome         string
+	Attempts        int64
+	FinishedAt      pgtype.Timestamptz
+	Truncated       int64
+	CpUid           string
+	CpName          string
+	CpDeleted       bool
+}
+
+// EventNotifications is InstanceNotifications of one run (T16-043): the messages with the run's alert
+// state that name a start inside it; and those that name an earlier start and were sent from its start
+// until the next run in that state began (the alert went on from an earlier run). One of the latter sent
+// as resolved counts only when this run had ended by then, and not when it closes an earlier run: the
+// run at the start it names ended by itself, and it was not sent as firing again since the run after
+// that one began. With damping one message can close several runs, which the rows don't tell apart.
+func (q *Queries) EventNotifications(ctx context.Context, arg EventNotificationsParams) ([]EventNotificationsRow, error) {
+	rows, err := q.db.Query(ctx, eventNotifications,
+		arg.OrgID,
+		arg.RuleID,
+		arg.LabelsHash,
+		arg.State,
+		arg.StartAt,
+		arg.BeforeAt,
+		arg.BeforeJob,
+		arg.BeforeHash,
+		arg.BeforeStarts,
+		arg.EndAt,
+		arg.NextAt,
+		arg.Damping,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EventNotificationsRow
+	for rows.Next() {
+		var i EventNotificationsRow
+		if err := rows.Scan(
+			&i.At,
+			&i.JobID,
+			&i.LabelsHash,
+			&i.StartsAt,
+			&i.SentAs,
+			&i.AlertState,
+			&i.Reason,
+			&i.RouteID,
+			&i.IntegrationUid,
+			&i.IntegrationKind,
+			&i.Outcome,
+			&i.Attempts,
+			&i.FinishedAt,
+			&i.Truncated,
+			&i.CpUid,
+			&i.CpName,
+			&i.CpDeleted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const eventPanels = `-- name: EventPanels :many
+SELECT l.board_uid, b.title AS board_title, l.panel_id, coalesce(p.panel->>'title', '')::text AS panel_title
+FROM alert_rule_links l
+JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL
+JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
+CROSS JOIN LATERAL (SELECT coalesce(
+    jsonb_path_query_first(v.spec, '$.panels[*] ? (@.id == $id)', jsonb_build_object('id', l.panel_id)),
+    jsonb_path_query_first(v.spec, '$.sections[*].panels[*] ? (@.id == $id)', jsonb_build_object('id', l.panel_id))) AS panel) p
+WHERE l.org_id = $1 AND l.rule_id = $2 AND p.panel IS NOT NULL
+ORDER BY b.title, l.board_uid, l.panel_id
+`
+
+type EventPanelsParams struct {
+	OrgID  pgtype.UUID
+	RuleID pgtype.UUID
+}
+
+type EventPanelsRow struct {
+	BoardUid   string
+	BoardTitle string
+	PanelID    string
+	PanelTitle string
+}
+
+// EventPanels is the panels of live boards that a rule's head is linked to and that are still there,
+// with their titles.
+func (q *Queries) EventPanels(ctx context.Context, arg EventPanelsParams) ([]EventPanelsRow, error) {
+	rows, err := q.db.Query(ctx, eventPanels, arg.OrgID, arg.RuleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EventPanelsRow
+	for rows.Next() {
+		var i EventPanelsRow
+		if err := rows.Scan(
+			&i.BoardUid,
+			&i.BoardTitle,
+			&i.PanelID,
+			&i.PanelTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const eventRuleByUID = `-- name: EventRuleByUID :many
+SELECT r.id, r.uid, r.title, r.paused, r.deleted_at, r.last_eval_at, r.head_version, c.created_at,
+       coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, coalesce(v.spec->>'interval', '')::text AS interval,
+       coalesce(v.spec->>'severity', '')::text AS severity,
+       (SELECT max(s.resumed_at) FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id)::timestamptz AS resumed_at
+FROM alert_rules r
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+CROSS JOIN LATERAL (SELECT f.created_at FROM alert_rule_versions f
+                    WHERE f.org_id = r.org_id AND f.rule_id = r.id ORDER BY f.version LIMIT 1) c
+WHERE r.org_id = $1 AND r.uid = $2::text
+`
+
+type EventRuleByUIDParams struct {
+	OrgID pgtype.UUID
+	Uid   string
+}
+
+type EventRuleByUIDRow struct {
+	ID          pgtype.UUID
+	Uid         string
+	Title       string
+	Paused      bool
+	DeletedAt   pgtype.Timestamptz
+	LastEvalAt  pgtype.Timestamptz
+	HeadVersion int64
+	CreatedAt   pgtype.Timestamptz
+	OwnerTeam   string
+	Interval    string
+	Severity    string
+	ResumedAt   pgtype.Timestamptz
+}
+
+// EventRuleByUID is EventRules of one rule, for the page of one event.
+func (q *Queries) EventRuleByUID(ctx context.Context, arg EventRuleByUIDParams) ([]EventRuleByUIDRow, error) {
+	rows, err := q.db.Query(ctx, eventRuleByUID, arg.OrgID, arg.Uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EventRuleByUIDRow
+	for rows.Next() {
+		var i EventRuleByUIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.Title,
+			&i.Paused,
+			&i.DeletedAt,
+			&i.LastEvalAt,
+			&i.HeadVersion,
+			&i.CreatedAt,
+			&i.OwnerTeam,
+			&i.Interval,
+			&i.Severity,
+			&i.ResumedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -696,6 +1164,137 @@ func (q *Queries) EventsRunningAt(ctx context.Context, arg EventsRunningAtParams
 	return items, nil
 }
 
+const jobEnds = `-- name: JobEnds :many
+SELECT u.job_id::uuid AS job_id, coalesce(d.reason, '')::text AS reason, coalesce(d.error, '')::text AS error,
+       EXISTS (SELECT 1 FROM notification_deliveries t WHERE t.org_id = $1 AND t.job_id = u.job_id AND t.at >= u.made_at
+         AND t.attempt > 0 AND t.status = 'unknown')::boolean AS unknown,
+       EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = $1 AND j.id = u.job_id AND j.done_at IS NULL
+         AND j.last_error = $2::text)::boolean AS held
+FROM ROWS FROM (unnest($3::uuid[]), unnest($4::timestamptz[]), unnest($5::timestamptz[]))
+  AS u(job_id, made_at, finished_at)
+LEFT JOIN LATERAL (
+  SELECT x.reason, x.error FROM notification_deliveries x
+  WHERE x.org_id = $1 AND x.job_id = u.job_id AND x.at = u.finished_at AND x.attempt = 0 AND x.status = 'expired'
+  ORDER BY x.id LIMIT 1) d ON true
+`
+
+type JobEndsParams struct {
+	OrgID       pgtype.UUID
+	HeldFor     string
+	JobIds      []pgtype.UUID
+	MadeAts     []pgtype.Timestamptz
+	FinishedAts []pgtype.Timestamptz
+}
+
+type JobEndsRow struct {
+	JobID   pgtype.UUID
+	Reason  string
+	Error   string
+	Unknown bool
+	Held    bool
+}
+
+// JobEnds is what is known of the given jobs, made at the given times, beyond their outcome: the reason and
+// text of the decision row that ended one (that of the transaction that finished it: a digest writes one
+// for a member that it drops too, but earlier); whether a try of it has no known outcome; and whether it is
+// held now, with nobody trying to send it (its last_error is held_for).
+func (q *Queries) JobEnds(ctx context.Context, arg JobEndsParams) ([]JobEndsRow, error) {
+	rows, err := q.db.Query(ctx, jobEnds,
+		arg.OrgID,
+		arg.HeldFor,
+		arg.JobIds,
+		arg.MadeAts,
+		arg.FinishedAts,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []JobEndsRow
+	for rows.Next() {
+		var i JobEndsRow
+		if err := rows.Scan(
+			&i.JobID,
+			&i.Reason,
+			&i.Error,
+			&i.Unknown,
+			&i.Held,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lastTold = `-- name: LastTold :many
+SELECT x.starts_at, x.at, coalesce(j.finished_at, x.at)::timestamptz AS delivered_at,
+  EXISTS (SELECT 1 FROM alert_notifications r JOIN notification_job_log l ON l.org_id = r.org_id AND l.at = r.at AND l.job_id = r.job_id
+    WHERE r.org_id = x.org_id AND r.rule_id = x.rule_id AND r.labels_hash = x.labels_hash AND r.alert_state = x.alert_state AND r.starts_at = x.starts_at
+      AND r.sent_as = 'resolved' AND r.at > x.at AND r.at < $1::timestamptz AND l.outcome = 'delivered')::boolean AS over
+FROM alert_notifications x
+CROSS JOIN LATERAL (SELECT l.finished_at FROM notification_job_log l
+  WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered' LIMIT 1) j
+WHERE x.org_id = $2 AND x.rule_id = $3 AND x.labels_hash = $4 AND x.alert_state = $5::text
+  AND x.sent_as = 'firing' AND x.at >= $6::timestamptz AND x.at < $1::timestamptz
+  AND x.starts_at >= $6::timestamptz AND x.starts_at < $1::timestamptz
+ORDER BY x.at DESC, x.job_id DESC LIMIT 1
+`
+
+type LastToldParams struct {
+	ToAt       pgtype.Timestamptz
+	OrgID      pgtype.UUID
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	State      string
+	FromAt     pgtype.Timestamptz
+}
+
+type LastToldRow struct {
+	StartsAt    pgtype.Timestamptz
+	At          pgtype.Timestamptz
+	DeliveredAt pgtype.Timestamptz
+	Over        bool
+}
+
+// LastTold is the last delivered message that carried an instance in a state as firing, sent in [from_at,
+// to_at) and naming a start in the same range; over: people were told after it, and before to_at, that the
+// alert it names was over.
+func (q *Queries) LastTold(ctx context.Context, arg LastToldParams) ([]LastToldRow, error) {
+	rows, err := q.db.Query(ctx, lastTold,
+		arg.ToAt,
+		arg.OrgID,
+		arg.RuleID,
+		arg.LabelsHash,
+		arg.State,
+		arg.FromAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastToldRow
+	for rows.Next() {
+		var i LastToldRow
+		if err := rows.Scan(
+			&i.StartsAt,
+			&i.At,
+			&i.DeliveredAt,
+			&i.Over,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ruleEventStarts = `-- name: RuleEventStarts :many
 SELECT s.at, s.id, u.rule_id::uuid AS rule_id, s.labels_hash, s.to_state, s.severity, s.value, s.threshold, s.rule_version, s.labels::text AS labels
 FROM ROWS FROM (unnest($1::uuid[]), unnest($2::timestamptz[]), unnest($3::uuid[]))
@@ -765,6 +1364,53 @@ func (q *Queries) RuleEventStarts(ctx context.Context, arg RuleEventStartsParams
 			&i.RuleVersion,
 			&i.Labels,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const statesBefore = `-- name: StatesBefore :many
+SELECT t.at, t.to_state FROM alert_transitions t
+WHERE t.org_id = $1 AND t.rule_id = $2 AND t.labels_hash = $3 AND t.kind = 'state'
+  AND t.at < $4::timestamptz
+ORDER BY t.at DESC, t.id DESC LIMIT $5
+`
+
+type StatesBeforeParams struct {
+	OrgID      pgtype.UUID
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	BeforeAt   pgtype.Timestamptz
+	Lim        int32
+}
+
+type StatesBeforeRow struct {
+	At      pgtype.Timestamptz
+	ToState string
+}
+
+// StatesBefore is an instance's state rows before a time, newest first.
+func (q *Queries) StatesBefore(ctx context.Context, arg StatesBeforeParams) ([]StatesBeforeRow, error) {
+	rows, err := q.db.Query(ctx, statesBefore,
+		arg.OrgID,
+		arg.RuleID,
+		arg.LabelsHash,
+		arg.BeforeAt,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StatesBeforeRow
+	for rows.Next() {
+		var i StatesBeforeRow
+		if err := rows.Scan(&i.At, &i.ToState); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
