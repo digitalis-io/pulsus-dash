@@ -530,3 +530,21 @@ func (t *OrgTx) ToldAlerts(ctx context.Context, cp uuid.UUID, integration string
 	}
 	return told, nil
 }
+
+// CollectedAlert is an alert as a digest's member has it (#789): its rule and labels_hash, the state it is or was
+// active in, its start, whether it has ended, its group (the SHA-256 of the group key), and the time after
+// which a message must have been queued to be newer.
+type CollectedAlert struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	State      string
+	StartsAt   time.Time
+	Ended      bool
+	Group      [32]byte
+	Since      time.Time
+}
+
+// ToldSince is a stub.
+func (t *OrgTx) ToldSince(_ context.Context, _ uuid.UUID, _ string, _ int64, as []CollectedAlert) ([]bool, error) {
+	return make([]bool, len(as)), nil
+}

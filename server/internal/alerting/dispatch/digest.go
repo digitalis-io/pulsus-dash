@@ -349,3 +349,9 @@ func (d *Dispatcher) flushDigest(ctx context.Context, tx *store.OrgTx, org core.
 	*out = flushedDigest{enqueued: true, cause: dg.Cause, members: len(ms), dg: dg}
 	return nil
 }
+
+// withoutTold is a stub.
+func withoutTold(n notify.Notification, _ []bool) (notify.Notification, bool) { return n, true }
+
+// namedAlerts is a stub.
+func namedAlerts(string, []byte) int64 { return 0 }
