@@ -531,9 +531,18 @@ The line spec carries the option (`laneLabels: 'facing'`; absent is along).
 
 A line with exactly one series, in 3D, also shows the same query at −1 day and −7 days on lanes
 behind it, its samples shifted forward so they line up in time (VIZ-147). The host runs them
-(`vis/useComparisonLayers.ts`) through the panel's or Explore's own range request, under the same
-tenant and scopes, only while the frame is in 3D; leaving 3D or adding a series cancels them. They
+(`vis/useComparisonLayers.ts`) under the panel's or Explore's own tenant and scopes, only while the
+frame is in 3D; leaving 3D or adding a series cancels them. They
 come in `FrameData.comparison`, each layer `loading`, `ready` or `failed`.
+
+**The same level of detail (#819).** PulsusDB picks the level from a request's length, so a layer is
+asked for as the current data is. Data from the [range store](range-store.md#one-length-per-step-811)
+has its layers from there too (`layerSeries`, `src/boards/comparisonRun.ts`), in requests of the same
+length. What the panel holds, such as the window before it, isn't asked for again, nor is a layer on a
+refresh. Each layer sends one request at a time. When the current data is a single request of the
+window (a top-k, `@ start()`, a query that the store refused), so is each layer. When a layer's request
+is refused for its cost at the store's length, the current data is asked for again too, and all three
+are single requests from then on.
 
 | State | Shown |
 |---|---|

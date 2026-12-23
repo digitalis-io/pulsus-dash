@@ -102,7 +102,7 @@ function mount(surface: Surface, from: string, widthPx: number, answer: (c: Rang
       refreshTick = ctx.refreshTick;
       view3d = setActive;
       shown = { result, layers };
-    });
+    }, [ctx.refreshTick, result, layers]);
     return null;
   }
   const page = () => (
@@ -206,6 +206,27 @@ describe('unit:comparison-layers: one level (#819)', () => {
       }
       m.unmount();
     });
+
+    it('a layer too heavy for the length: all are asked for the window alone', async () => {
+      const m = mount(surface, '1h', 632, leveled(DEFAULT_ROLLUPS));
+      await m.quiet();
+      m.api.auto = null;
+      m.view3d(true);
+      for (let i = 0; i < 80 && m.layers().some((l) => l.state !== 'ready'); i++) {
+        await act(() => new Promise<void>((r) => setTimeout(r, 20)));
+        for (const c of m.api.open()) {
+          if (c.req.toMs - c.req.fromMs > 1.1 * HOUR) {
+            c.reject(new ApiError('tooBroad', 'too many samples'));
+          } else c.respond({ series: [fn({ a: '1' }, () => 7)] });
+        }
+      }
+      await m.ready();
+      await waitFor(() => {
+        expect(distinct(m.current())).toEqual([7]);
+      });
+      for (const l of m.layers()) expect(distinct(l.series), l.offset).toEqual([7]);
+      m.unmount();
+    });
   });
 
   it('sends at most two requests at a time, and none again for a refresh', async () => {
@@ -234,27 +255,6 @@ describe('unit:comparison-layers: one level (#819)', () => {
     await m.quiet();
     await m.ready();
     expect(m.api.calls.slice(after).filter((c) => c.req.toMs < NOW - DAY / 2)).toEqual([]);
-    m.unmount();
-  });
-
-  it('a layer too heavy for the length: all are asked for the window alone', async () => {
-    const m = mount('a board', '1h', 632, leveled(DEFAULT_ROLLUPS));
-    await m.quiet();
-    m.api.auto = null;
-    m.view3d(true);
-    for (let i = 0; i < 80 && m.layers().some((l) => l.state !== 'ready'); i++) {
-      await act(() => new Promise<void>((r) => setTimeout(r, 20)));
-      for (const c of m.api.open()) {
-        if (c.req.toMs - c.req.fromMs > 1.1 * HOUR) {
-          c.reject(new ApiError('tooBroad', 'too many samples'));
-        } else c.respond({ series: [fn({ a: '1' }, () => 7)] });
-      }
-    }
-    await m.ready();
-    await waitFor(() => {
-      expect(distinct(m.current())).toEqual([7]);
-    });
-    for (const l of m.layers()) expect(distinct(l.series), l.offset).toEqual([7]);
     m.unmount();
   });
 
