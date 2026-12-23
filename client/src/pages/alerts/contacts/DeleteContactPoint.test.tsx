@@ -128,6 +128,31 @@ describe('delete (#763 §4.7)', () => {
       expect(within(d).queryByText(/Point these routes elsewhere/)).toBeNull();
     });
 
+    it('the version alerts would follow, while sending is off (#771)', async () => {
+      const OFF =
+        /Sending is off, and alerts that wait or are open still follow policy v7, which names it\. Turn sending on, then delete it once v8 is in use\./;
+      const s = await behind({ routes: [old], deletable: false, sendingOff: true });
+      const d = await s.press();
+      expect(await within(d).findByText(OFF)).toBeTruthy();
+      cleanup();
+      const t = await behind({});
+      t.del.mockRejectedValueOnce(
+        new ApiError('conflict', 'm', {
+          detail: {
+            hint: {
+              reason: 'contact_point_in_use',
+              sendingOff: true,
+              refs: { versions: [7], groups: 2 },
+            },
+          },
+        }),
+      );
+      const e = await t.press();
+      await t.user.click(await confirm(e));
+      expect(await within(e).findByText(OFF)).toBeTruthy();
+      expect(within(e).getByText(/they stay open until it is turned on/)).toBeTruthy();
+    });
+
     it('open notifications', async () => {
       const s = await behind({ deletable: false, groups: 2 });
       const d = await s.press();

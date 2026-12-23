@@ -538,9 +538,12 @@ export const contactsMessages = {
     'An earlier version of the notification policy still names it. It can be deleted once alerts go by the newer one.',
   'contacts.delete.unknown': 'A notification policy or an open notification still uses it.',
   'contacts.delete.oldVersion':
-    'Alerts still follow policy v{old}, which names it. It can be deleted once v{n} is in use, which waits while sending is off.',
+    'Alerts still follow policy v{old}, which names it. It can be deleted once v{n} is in use.',
+  'contacts.delete.oldVersionOff':
+    'Sending is off, and alerts that wait or are open still follow policy v{old}, which names it. Turn sending on, then delete it once v{n} is in use.',
   'contacts.delete.group': '1 open notification uses it: wait until it is resolved.',
   'contacts.delete.groups': '{n} open notifications use it: wait until they are resolved.',
+  'contacts.delete.groupsOff': 'Sending is off: they stay open until it is turned on.',
   'contacts.delete.maybeGroups': 'Open notifications may hold it back too.',
   'contacts.delete.viaDefault': 'These alerts reach nobody until another default is set.',
   'contacts.delete.understand': 'I understand that these alerts will no longer be sent here',
