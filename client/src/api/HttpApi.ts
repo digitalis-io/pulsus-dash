@@ -67,8 +67,11 @@ import {
   type VariableValuesRequest,
 } from './types';
 import type {
+  AlertEventDetail,
+  AlertEventMessages,
   AlertEventPage,
   AlertEventQuery,
+  AlertEventRef,
   AlertNotificationPage,
   AlertNotificationPreview,
   AlertNotificationPreviewRequest,
@@ -110,7 +113,7 @@ import type {
 import type { AlertRuleSpec } from '../alerts/spec';
 import { errorFromRow, rangeFromDecoded } from '../data/dsfRange';
 import { HttpContacts } from './http/contacts';
-import { listEvents } from './http/events';
+import { eventMessages, eventSeries, getEvent, listEvents, setAck } from './http/events';
 import { HttpRouting } from './http/routing';
 import { messageOf, queryError } from './queryError';
 import {
@@ -1144,7 +1147,7 @@ export class HttpApi implements Api {
         ...(signal === undefined ? {} : { signal }),
       }),
     );
-    if (data === undefined) throw queryError(response.status, error);
+    if (data === undefined) throw refusedQuery(response, error);
     return {
       planned: { label: data.planned.label, match: data.planned.match ?? null },
       values: data.values,
@@ -1609,6 +1612,38 @@ export class HttpApi implements Api {
     signal?: AbortSignal,
   ): Promise<AlertEventPage> {
     return listEvents(this.client, q, prior, signal);
+  }
+
+  getAlertEvent(
+    ref: AlertEventRef,
+    prior?: AlertEventDetail,
+    signal?: AbortSignal,
+  ): Promise<AlertEventDetail> {
+    return getEvent(this.client, ref, prior, signal);
+  }
+
+  listAlertEventMessages(
+    ref: AlertEventRef,
+    page: { readonly limit: number; readonly cursor?: string },
+    signal?: AbortSignal,
+  ): Promise<AlertEventMessages> {
+    return eventMessages(this.client, ref, page, signal);
+  }
+
+  async getAlertEventSeries(
+    ref: AlertEventRef,
+    w: { readonly from: number; readonly to: number },
+    signal?: AbortSignal,
+  ): Promise<RulePreview> {
+    return decoded(decodeRulePreview, await eventSeries(this.client, ref, w, signal));
+  }
+
+  setAlertAck(
+    ref: Pick<AlertEventRef, 'rule' | 'instance'>,
+    since: number,
+    acked: boolean,
+  ): Promise<void> {
+    return setAck(this.client, ref, since, acked);
   }
 
   /** `POST …/alerting/rules/preview` (#528 §3.6): errors as the rule routes'; 200 decoded. */

@@ -211,6 +211,69 @@ test.describe('e2e:routing (fake)', () => {
     await expect(row(page, team).locator('[data-nobody="no_integration"]')).toBeVisible();
   });
 
+  // `e2e:alert-event` (#792 §4.2), here as this file alone writes the policy: a delivered alert has its page.
+  test('e2e:alert-event: a delivered alert has its page, from the list', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(300_000);
+    const team = `t${randomId()}`;
+    const receiver = await point(request, `Oncall ${team}`, team);
+    const made = await rule(request, team);
+    await edit(request, appended(byTeam(team, { receiver, groupWait: '1s' })));
+    const resumed = await request.post(`${RULES_API}/${made.uid}/resume`, {
+      headers: { 'If-Match': `"${made.etag}"` },
+    });
+    expect(resumed.status(), await resumed.text()).toBe(200);
+
+    await page.goto(`/t/demo/alerts/history?q=${team}`);
+    const event = page.locator('[data-event]').first();
+    // The stand-in data source answers the evaluator with an error or a value: people are told of both.
+    await expect(event.locator('[data-state]')).toContainText(/Firing|Error/, { timeout: 150_000 });
+    await event.getByRole('link').click();
+    await expect(page).toHaveURL(/\/alerts\/history\/[^/]+\/[0-9a-f]{32}\/\d+\?from=20.*&to=now/);
+    const head = page.getByRole('region', { name: `Routed ${team}` });
+    await expect(head.locator('[data-state]')).toHaveText(/^(●Firing|✖Error)$/);
+    await expect(head).toContainText('SEV3');
+    await expect(head).toContainText('Alerts when > 0');
+
+    // Whom it was told to, read again by itself until it was.
+    const told = page.getByRole('region', { name: 'Notifications' });
+    await expect(told.getByRole('listitem').first()).toContainText(`Oncall ${team}`, {
+      timeout: 150_000,
+    });
+    await expect(told.getByRole('listitem').first()).toContainText('Delivered', {
+      timeout: 60_000,
+    });
+    // Its chart, with its line and its time.
+    const chart = page.getByRole('region', { name: 'Chart' });
+    await expect(chart.locator('[data-alert-layer]')).toBeVisible({ timeout: 30_000 });
+    await expect(chart.getByText('⚠ SEV3 > 0')).toBeVisible();
+
+    await head.getByRole('button', { name: 'Acknowledge' }).click();
+    await expect(head).toContainText(/Acknowledged \d\d:\d\d/);
+    await expect(page.getByRole('region', { name: 'What happened' })).toContainText('Acknowledged');
+    // The same for whoever opens its address.
+    await page.reload();
+    await expect(head).toContainText(/Acknowledged \d\d:\d\d/);
+    await head.getByRole('button', { name: 'Undo' }).click();
+    await expect(head).toContainText('Not acknowledged');
+
+    // The end of it, by itself; its page stays.
+    const at = page.url();
+    const { etag } = (await (await request.get(`${RULES_API}/${made.uid}`)).json()) as WireRule;
+    await request.delete(`${RULES_API}/${made.uid}`, { headers: { 'If-Match': `"${etag}"` } });
+    await expect(head).toContainText('Rule deleted', { timeout: 15_000 });
+    await expect(head.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
+    await page.goto(at);
+    await expect(head).toContainText('Deleted rule');
+    const other = at.replace(/\/\d+\?/, '/1000000000000?');
+    await page.goto(other);
+    await expect(
+      page.getByText(/^(This alert doesn’t exist|Older than the history)/),
+    ).toBeVisible();
+  });
+
   test('a concurrent change is reported, never overwritten', async ({ page, request }) => {
     const [mine, theirs] = [`t${randomId()}`, `t${randomId()}`];
     await page.goto(ROOM);

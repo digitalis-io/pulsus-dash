@@ -158,7 +158,9 @@ func (e *env) wantSkipped(t *testing.T, id uuid.UUID) {
 	if s := e.job(t, id); s.status != "expired" || s.lastErr != orderSuperseded {
 		t.Errorf("the overtaken message is %s, %q; want expired, %q", s.status, s.lastErr, orderSuperseded)
 	}
-	if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND attempt = 0 AND status = 'expired' AND reason = 'superseded'", id); n != 1 {
+	// Its time is the job's end: an event's page finds it by that (#792).
+	if n := storetest.QueryInt(t, e.tdb.SuperURL, `SELECT count(*) FROM notification_deliveries d WHERE job_id = $1 AND attempt = 0 AND status = 'expired' AND reason = 'superseded'
+		AND at = (SELECT done_at FROM delivery_jobs WHERE id = d.job_id)`, id); n != 1 {
 		t.Errorf("%d decision rows of the overtaken message, want 1", n)
 	}
 	if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM pipeline_integration_outcomes WHERE job_id = $1", id); n != 0 {

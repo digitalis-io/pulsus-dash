@@ -82,6 +82,7 @@ permissions, any one of which allows the operation.
 | `listAlertInstances` | `alert.rule.read` | `ReadableRules`, then the SQL predicate, then each scanned rule re-checked against the page's snapshot | The rule's instances absent |
 | `getBoardAlertOverlays` | `board.read` | `board.read` on the board, then the service keeps the rules readable as its snapshot sees them | 404 for the board; an unreadable rule absent |
 | `listAlertEvents` | `alert.rule.read` | every rule of the organisation, deleted too, asked as the page's snapshot saw it, before any other read | The rule's events absent; no other field of the answer changes |
+| `getAlertEvent`, `getAlertEventSeries`, and `listAlertNotifications` with `event` | `alert.rule.read`; `board.read` for each linked panel; `alert.ack` for `canAck` | the rule, deleted too, as the read's snapshot saw it, before its instance or its runs are read | One same 404, also for what doesn't exist; before the kept history one same `outOfRetention`. Panels of other boards absent |
 | `openAlertLink` | `alert.rule.read` | read on the rule as the read's snapshot saw it | 404 |
 
 **Added or changed links.** A save checks `board.read` only on the links it adds or changes: a

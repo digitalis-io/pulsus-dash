@@ -416,6 +416,7 @@ Every view is deep-linkable and reproducible. The URL encodes Context + scene + 
 | `/t/{tenant}/alerts/{view}?…` | The Alerts room, `view` = `map` \| `topology` \| `city` \| `infra` \| `segments` \| `list` \| `timeline` |
 | `/t/{tenant}/alerts/rules?link=…&board=…&q=…`, `/t/{tenant}/alerts/rules/new`, `/t/{tenant}/alerts/rules/{ruleUid}` | The rule list with its link filter, a new standalone rule, and one rule ([07](07-alerting.md) ALR-099, ALR-102) |
 | `/t/{tenant}/alerts/history?state=…&severity=…&rule={ruleUid}&label={name=value}&q=…` | The alert history with its filters ([07](07-alerting.md) ALR-105); `label` repeats, `name!=value` excludes |
+| `/t/{tenant}/alerts/history/{ruleUid}/{instance}/{at}` | One alert of the history; `at` is a time inside it, ms. Without a range the page takes the alert's own |
 | `/t/{tenant}/alerts/routing?rule={ruleUid}&route={routeId}` | The notification policy's routes, with a rule in Try it and a route focused ([07](07-alerting.md) ALR-071, ALR-072); a route's id holds no label |
 | `/t/{tenant}/alerts/contact-points?q=…`, `/t/{tenant}/alerts/contact-points/new`, `/t/{tenant}/alerts/contact-points/{uid}` | The contact point list with its search, a new contact point, and one contact point ([07](07-alerting.md) ALR-060); no setting or secret is ever in the URL |
 | `/t/{tenant}/board/{boardUid}?…&alert={ruleUid}` | A board with the linked rule's editor drawer open on its panel ([07](07-alerting.md) ALR-095) |

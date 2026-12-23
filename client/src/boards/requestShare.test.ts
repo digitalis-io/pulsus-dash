@@ -13,6 +13,28 @@ function deferred<T>() {
 }
 
 describe('requestShare', () => {
+  it('each caller hears that the fetch waits to be sent again, one that joins the wait too', async () => {
+    const share = createRequestShare();
+    const d = deferred<number>();
+    let waits: (on: boolean) => void = () => undefined;
+    const start = (_s: AbortSignal, _shown: () => boolean, tell: (on: boolean) => void) => {
+      waits = tell;
+      return d.promise;
+    };
+    const heard: string[] = [];
+    const call = (n: string) =>
+      share.run('k', new AbortController().signal, start, undefined, (on) => {
+        heard.push(`${n}:${String(on)}`);
+      });
+    const a = call('a');
+    waits(true);
+    const b = call('b');
+    waits(false);
+    d.resolve(1);
+    await Promise.all([a, b]);
+    expect(heard).toEqual(['a:true', 'b:true', 'a:false', 'b:false']);
+  });
+
   it('two identical requests in flight share one fetch', async () => {
     const share = createRequestShare();
     const d = deferred<number>();

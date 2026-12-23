@@ -140,6 +140,62 @@ test.describe('e2e:board-variables (fake)', () => {
     await expect(page).not.toHaveURL(/var-node=/);
   });
 
+  test('e2e:board-variables a refused list is asked for again (#826)', async ({
+    page,
+    request,
+  }, info) => {
+    const created = await request.post(BOARDS_API, {
+      data: {
+        spec: {
+          title: `V3 ${info.project.name} ${crypto.randomUUID()}`,
+          variables: [
+            {
+              name: 'node',
+              label: 'Node',
+              kind: 'query',
+              query: { lang: 'promql', text: 'label_values(vars_uptime, instance)' },
+              multi: false,
+              includeAll: false,
+              sort: 'alphaAsc',
+              refresh: 'timeChange',
+            },
+          ],
+          panels: [
+            panelSpec({
+              id: 'p-1',
+              title: 'Uptime',
+              text: nodeQuery('uptime', '$node'),
+              grid: [0, 0, 6, 6],
+              vis: { kind: 'line' },
+            }),
+          ],
+          sections: [],
+        },
+      },
+    });
+    expect(created.status()).toBe(201);
+    uid = ((await created.json()) as { uid: string }).uid;
+    let asked = 0;
+    await page.route('**/api/dash/v1/variables/values*', async (r) => {
+      asked += 1;
+      if (asked > 1) return r.continue();
+      return r.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '2' },
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'budget_exhausted', message: 'busy' } }),
+      });
+    });
+    await page.goto(boardUrl(uid));
+    const uptime = panel(page, 'Uptime');
+    await expect.poll(() => asked).toBe(1);
+    await expect(uptime.getByText('Loading')).toBeVisible();
+    await expect(page.getByText(/Set a value/)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Variable Node: n1' })).toBeVisible();
+    await expect(uptime.locator('[data-frame-ready="true"]')).toHaveCount(1);
+    expect(asked).toBe(2);
+  });
+
   test('e2e:board-variables-editor defines node in Edit mode', async ({ page, request }, info) => {
     test.setTimeout(120_000);
     const created = await request.post(BOARDS_API, {

@@ -1,5 +1,5 @@
-/** Where an event's links lead (#792 §3.5). Its own page comes with part 2; until then, its rule. */
-import type { AlertEvent } from '../../api/types';
+/** Where an event's links lead (#792 §3.5). */
+import type { AlertEvent, AlertEventRef } from '../../api/types';
 import { printTimeExpr } from '../../state/timeExpr';
 
 const MIN = 60_000;
@@ -20,6 +20,28 @@ export function eventWindow(
     from: at(Math.floor((e.start - room) / MIN) * MIN),
     to: e.end === undefined || to >= now ? 'now' : at(to),
   };
+}
+
+/** What names an event. */
+export const refOf = (e: AlertEvent): AlertEventRef => ({
+  rule: e.rule.uid,
+  instance: e.instance,
+  at: e.at,
+});
+
+/** An event's page. It carries no range: the page takes one from the event. */
+export function eventPath(tenant: string, e: AlertEventRef): string {
+  return `/t/${tenant}/alerts/history/${e.rule}/${e.instance}/${String(e.at)}`;
+}
+
+/** The event that a page's path names; null for one that names none. */
+export function readEventPath(
+  p: Readonly<Record<string, string | undefined>>,
+): AlertEventRef | null {
+  const { rule = '', instance = '', at = '' } = p;
+  return rule !== '' && instance !== '' && /^\d{1,16}$/.test(at)
+    ? { rule, instance, at: Number(at) }
+    : null;
 }
 
 /** The rule of an event; null for one that is deleted, which has no page. */

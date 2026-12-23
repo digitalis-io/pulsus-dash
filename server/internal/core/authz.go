@@ -20,6 +20,8 @@ const (
 	PermRuleWrite  Permission = "alert.rule.write"
 	PermBoardRead  Permission = "board.read"
 	PermBoardWrite Permission = "board.write"
+	// PermAlertAck is asked for the event page's canAck (#792); the ack routes themselves wait for #391.
+	PermAlertAck Permission = "alert.ack"
 )
 
 // PermRuleWriteOrBoardWrite is the denied permission of a detach: either one would have allowed

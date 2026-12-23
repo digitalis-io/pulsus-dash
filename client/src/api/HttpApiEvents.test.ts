@@ -70,3 +70,67 @@ describe('listAlertEvents', () => {
     await expect(s.api.listAlertEvents({ from: 1 })).rejects.toMatchObject({ kind: 'network' });
   });
 });
+
+describe('an event’s page (#792 §3.4)', () => {
+  const REF = { rule: 'checkout', instance: 'ab'.repeat(16), at: 1_700_000_000_000 };
+  const EVENT = `/api/dash/v1/alerting/events/checkout/${REF.instance}/1700000000000`;
+
+  it('reads it with its ETag, and names why it isn’t there', async () => {
+    const hint = { reason: 'history.event.outOfRetention', oldest: 5 };
+    const s = api(
+      json(200, { at: 1 }, 'W/"a"'),
+      () => new Response(null, { status: 304 }),
+      json(404, { error: { code: 'not_found', message: 'not found', hint } }),
+    );
+    const e = await s.api.getAlertEvent(REF);
+    expect(new URL(s.requests[0]?.url ?? '').pathname).toBe(EVENT);
+    expect(await s.api.getAlertEvent(REF, e)).toBe(e);
+    expect(s.requests[1]?.headers.get('If-None-Match')).toBe('W/"a"');
+    await expect(s.api.getAlertEvent(REF)).rejects.toMatchObject({
+      kind: 'notFound',
+      detail: { hint },
+    });
+  });
+
+  it('reads a page of the messages, and refuses one that isn’t for the event', async () => {
+    const told = { at: 1, startsAt: 1, cause: 'pause', event: 1 };
+    const item = { job: 'a', startsAt: 1 };
+    const s = api(
+      json(200, { event: REF.at, items: [item], nextCursor: 'c' }),
+      json(200, { event: REF.at, items: [], toldBefore: told }),
+      // An older replica: the instance's last day, whatever the event.
+      json(200, { items: [{ job: 'other' }] }),
+      json(200, { items: [] }),
+    );
+    expect(await s.api.listAlertEventMessages(REF, { limit: 20 })).toEqual({
+      items: [item],
+      nextCursor: 'c',
+    });
+    expect(await s.api.listAlertEventMessages(REF, { limit: 50, cursor: 'c' })).toEqual({
+      items: [],
+      toldBefore: told,
+    });
+    const [first, second] = s.requests.map((r) => new URL(r.url));
+    expect(first?.pathname).toBe('/api/dash/v1/alerting/rules/checkout/notifications');
+    expect(first?.search).toBe(`?instance=${REF.instance}&event=${String(REF.at)}&limit=20`);
+    expect(second?.searchParams.get('cursor')).toBe('c');
+    for (let i = 0; i < 2; i += 1) {
+      await expect(s.api.listAlertEventMessages(REF, { limit: 20 })).rejects.toMatchObject({
+        kind: 'unavailable',
+      });
+    }
+  });
+
+  it('acknowledges the run that is meant', async () => {
+    const s = api(json(200, {}), json(409, { error: { code: 'conflict', message: 'x' } }));
+    await s.api.setAlertAck(REF, 7, true);
+    const url = new URL(s.requests[0]?.url ?? '');
+    expect([s.requests[0]?.method, url.pathname, url.search]).toEqual([
+      'POST',
+      `/api/dash/v1/alerting/rules/checkout/instances/${REF.instance}/ack`,
+      '?since=7',
+    ]);
+    await expect(s.api.setAlertAck(REF, 7, false)).rejects.toMatchObject({ kind: 'conflict' });
+    expect(new URL(s.requests[1]?.url ?? '').pathname).toMatch(/\/unack$/);
+  });
+});

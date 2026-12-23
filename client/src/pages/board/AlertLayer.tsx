@@ -75,8 +75,11 @@ export interface AlertLayerProps {
   readonly summary: FrameSummary;
   readonly scale: AxisScale;
   readonly panelId: string;
-  /** Opens the panel's Alerts list at the rule (null: the whole list). */
-  readonly onOpenRule: (uid: string | null) => void;
+  /**
+   * Opens the panel's Alerts list at the rule (null: the whole list). Without it (a deleted rule's own
+   * page, #792) the layer is a picture: nothing in it is a control.
+   */
+  readonly onOpenRule: ((uid: string | null) => void) | null;
 }
 
 /** What a board panel's chart takes of its alerts (#526 part B §4.1): the model and the list opener. */
@@ -290,9 +293,12 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
                     : {
                         y: c.y,
                         arrow: c.arrow,
-                        onPress: () => {
-                          onOpenRule(l.rule);
-                        },
+                        onPress:
+                          onOpenRule === null
+                            ? null
+                            : () => {
+                                onOpenRule(l.rule);
+                              },
                       }
                 }
               />
@@ -300,7 +306,7 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
           </div>
         );
       })}
-      {model.moreLines > 0 && (
+      {model.moreLines > 0 && onOpenRule !== null && (
         <button
           ref={moreRef}
           type="button"
@@ -532,7 +538,7 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         if (o === undefined) return;
         e.preventDefault();
         choose(at.lane, at.i);
-        onOpenRule(o.span?.rule ?? null);
+        onOpenRule?.(o.span?.rule ?? null);
         return;
       }
     }
@@ -634,7 +640,7 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         </span>
       )}
       {/* Lanes with no span (and no fold) have nothing to list: no stop, no empty listbox. */}
-      {listed && (
+      {listed && onOpenRule !== null && (
         <div
           ref={boxRef}
           className={cx(styles['listbox'])}

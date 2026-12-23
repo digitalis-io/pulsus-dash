@@ -489,7 +489,12 @@ export function describeRange(s: ContextSearch, nowMs: number, tz: string): stri
       tz,
     );
   }
-  return t('time.rangeRaw', { from: s.from, to: s.to });
+  // From a time until now: what an alert that still runs is shown in (#792).
+  const from =
+    isAbsolute(s.from) && s.to === 'now'
+      ? formatMoment(resolveTimeString(s.from, nowMs, tz), nowMs, tz)
+      : s.from;
+  return t('time.rangeRaw', { from, to: s.to });
 }
 
 const REFRESH_LABELS: Readonly<Record<RefreshInterval, MessageId>> = {

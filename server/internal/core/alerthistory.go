@@ -78,6 +78,10 @@ type HistoryQuery struct {
 	Kind     HistoryKind
 	Limit    int
 	Cursor   string
+	// Event, for notifications with an Instance: those of the event at this time (#792), whatever
+	// From and To say; ReadCheck is then asked about the rule.
+	Event     *time.Time
+	ReadCheck RuleReadFilter
 }
 
 // RuleRef names the rule of a history page: the title is redacted.
@@ -160,15 +164,22 @@ type AlertNotification struct {
 	At                 time.Time
 	Instance           string
 	SentAs, AlertState string
-	Reason             string
-	ContactPoint       ContactPointRef
-	IntegrationUID     string
-	IntegrationKind    string
-	RouteID            string
-	Outcome            string
-	Attempts           int64
-	FinishedAt         *time.Time
-	Truncated          int64
+	// StartsAt is the start of the alert as the message gives it: not always this event's (#792).
+	StartsAt time.Time
+	// Skipped says why an expired job was never sent (SkippedNewer, SkippedReceiver, SkippedPaused); ""
+	// otherwise. MayHaveArrived is set on one that ended without a delivery while a try of it has no known
+	// outcome; HeldForPause on one that waits for a paused rule. All three only in an event's messages.
+	Skipped                      string
+	MayHaveArrived, HeldForPause bool
+	Reason                       string
+	ContactPoint                 ContactPointRef
+	IntegrationUID               string
+	IntegrationKind              string
+	RouteID                      string
+	Outcome                      string
+	Attempts                     int64
+	FinishedAt                   *time.Time
+	Truncated                    int64
 }
 
 // Attempt is one send of a notification job (notification_deliveries, attempt ≥ 1); Reason is
@@ -213,6 +224,10 @@ type NotificationPage struct {
 	Authz RuleAuthzRef      // the rule as the authoriser sees it, in the page's snapshot (#530)
 	Items []json.RawMessage // encoded AlertNotification images
 	Page
+	// Event is the event asked for (nil: none): a client knows by it that the page is for the event.
+	Event *time.Time
+	// ToldBefore is set on an event's first page when no message carries it as firing (#792).
+	ToldBefore *ToldBefore
 }
 
 // AttemptPage is a page of a job's attempts.
@@ -228,8 +243,9 @@ type AttemptPage struct {
 type AlertHistory interface {
 	// SetAck acknowledges (ack) or unacknowledges one instance of a live rule in its current
 	// episode and answers the instance as a read shows it (#640 §4.1). An ack that is already
-	// effective, or an unack of an instance not acked, writes nothing.
-	SetAck(ctx context.Context, rc *RequestCtx, ruleUID, instance string, ack bool) (AlertInstance, error)
+	// effective, or an unack of an instance not acked, writes nothing. since, when set, is the start of
+	// the run the caller means (ms): another run under way is ErrAckMoved, and nothing is written.
+	SetAck(ctx context.Context, rc *RequestCtx, ruleUID, instance string, ack bool, since *time.Time) (AlertInstance, error)
 	Instances(ctx context.Context, rc *RequestCtx, q InstanceQuery) (InstancePage, error)
 	Instance(ctx context.Context, rc *RequestCtx, ruleUID, instance string) (AlertInstance, error)
 	Transitions(ctx context.Context, rc *RequestCtx, q HistoryQuery) (TransitionPage, error)
@@ -242,6 +258,11 @@ type AlertHistory interface {
 	StateAt(ctx context.Context, rc *RequestCtx, q StateAtQuery) (StateAtResult, error)
 	// Events is a page of the alert events of the rules the caller may read (#792, T16-043).
 	Events(ctx context.Context, rc *RequestCtx, q EventQuery) (EventPage, error)
+	// Event is one event by its address, encoded (AlertEventDetail). One that isn't there, or may not be
+	// read, is ErrNotFound, or *EventOutOfRetention when the time lies before the kept history.
+	Event(ctx context.Context, rc *RequestCtx, q EventLookup) (json.RawMessage, error)
+	// EventRule is the version of the rule that the event began under, as stored; errors as Event.
+	EventRule(ctx context.Context, rc *RequestCtx, q EventLookup) (RuleVersion, error)
 }
 
 // The state-at bounds (#666 §3.1): a carry is due CarryAfter after the episode start or the last
@@ -300,6 +321,10 @@ type StateAtResult struct{ Pages []StateAtPage }
 // ErrAckNotActive is an ack of an instance that is not firing, nodata or error (409
 // alerts.ack.notActive).
 var ErrAckNotActive = errors.New("history: the instance is not active")
+
+// ErrAckMoved is an ack or unack of a run that is over: the instance is in another one, or in none (409
+// alerts.ack.moved, #792).
+var ErrAckMoved = errors.New("history: the instance is in another run")
 
 // ErrCursorInvalid is a cursor that is forged, of another route or filter, or whose window differs
 // from the request's from and to (400 history.cursor.invalid).

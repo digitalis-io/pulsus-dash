@@ -277,7 +277,7 @@ func TestStateAtMatchesReference(t *testing.T) {
 					}
 					host := fmt.Sprintf("h%03d", i)
 					ack := !acked[i] // an ack, or an unack of an acked instance: each writes a human row
-					if _, err := e.svc.SetAck(itestCtx(t), e.rc(), uid, insts[host], ack); err != nil {
+					if _, err := e.svc.SetAck(itestCtx(t), e.rc(), uid, insts[host], ack, nil); err != nil {
 						t.Fatalf("ack %s: %v", host, err)
 					}
 					acked[i] = ack

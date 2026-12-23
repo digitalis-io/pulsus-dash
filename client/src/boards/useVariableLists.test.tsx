@@ -2,9 +2,14 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
-import type { BoardVariable, VariableValues, VariableValuesRequest } from '../api/types';
+import {
+  ApiError,
+  type BoardVariable,
+  type VariableValues,
+  type VariableValuesRequest,
+} from '../api/types';
 import { ApiContext } from '../app/providers';
 import { createClock, type Clock } from '../state/clock';
 import { T } from '../test/renderApp';
@@ -433,5 +438,138 @@ describe('unit:variable-lists', () => {
     await waitFor(() => {
       expect(calls[0]?.signal?.aborted).toBe(true);
     });
+  });
+});
+
+describe('unit:busy-retry (variables, #826)', () => {
+  const busy = () => new ApiError('busy', 'too many queries');
+  /** Past the first wait (0.5 s, no spread here). */
+  const SOON = { timeout: 1_500 };
+  const settle = (f: () => void) =>
+    act(async () => {
+      f();
+      await Promise.resolve();
+    });
+  const pause = (ms: number) =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, ms));
+    });
+
+  beforeEach(() => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('a refused list is asked for again: loading meanwhile, then its dependent loads', async () => {
+    const { calls, out } = mount([A, B]);
+    await waitFor(() => {
+      expect(names(calls)).toEqual(['a']);
+    });
+    await settle(() => calls[0]?.reject(busy()));
+    await pause(200);
+    // Not failed: what uses either shows Loading, and nothing else is sent.
+    expect([...(out.lists?.states.values() ?? [])].map((s) => s.kind)).toEqual([
+      'loading',
+      'loading',
+    ]);
+    expect(out.lists?.lists.get('a')?.status).toBe('loading');
+    expect(calls).toHaveLength(1);
+    await waitFor(() => {
+      expect(names(calls)).toEqual(['a', 'a']);
+    }, SOON);
+    expect(calls[1]?.req).toEqual(calls[0]?.req);
+    await settle(() => calls[1]?.resolve(['a1']));
+    await waitFor(() => {
+      expect(names(calls)).toEqual(['a', 'a', 'b']);
+    });
+    expect(calls[2]?.req.vars).toEqual({ a: { values: ['a1'] } });
+  });
+
+  it('a refused dependent is asked for again, not the one before it', async () => {
+    const { calls } = mount([A, B]);
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    await settle(() => calls[0]?.resolve(['a1']));
+    await waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    await settle(() => calls[1]?.reject(busy()));
+    await waitFor(() => {
+      expect(names(calls)).toEqual(['a', 'b', 'b']);
+    }, SOON);
+    await settle(() => calls[2]?.resolve(['b1']));
+    await screen.findByText('a:ready b:ready');
+  });
+
+  it('after the last refusal the list has failed, and Retry asks again', async () => {
+    const { calls, out } = mount([A, B]);
+    for (let n = 1; n <= 4; n++) {
+      await waitFor(
+        () => {
+          expect(calls).toHaveLength(n);
+        },
+        { timeout: 3_000 },
+      );
+      await settle(() => calls[n - 1]?.reject(busy()));
+    }
+    await screen.findByText('a:failed b:waiting');
+    expect(out.lists?.lists.get('a')?.status).toBe('failed');
+    act(() => {
+      out.lists?.retry('a');
+    });
+    await waitFor(() => {
+      expect(calls).toHaveLength(5);
+    });
+    await settle(() => calls[4]?.resolve(['a1']));
+    await waitFor(() => {
+      expect(names(calls).at(-1)).toBe('b');
+    });
+  }, 10_000);
+
+  it('leaving the board ends the wait; another error is not asked for again', async () => {
+    const left = mount([A]);
+    await waitFor(() => {
+      expect(left.calls).toHaveLength(1);
+    });
+    await settle(() => left.calls[0]?.reject(busy()));
+    await pause(100);
+    expect(left.out.lists?.states.get('a')?.kind).toBe('loading');
+    act(() => {
+      left.out.unmount();
+    });
+    await pause(700);
+    expect(left.calls).toHaveLength(1);
+    left.view.unmount();
+
+    const { calls } = mount([A]);
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    await settle(() => calls[0]?.reject(new ApiError('unavailable', 'down')));
+    await screen.findByText('a:failed');
+    await pause(700);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('a change of the variable before it ends the wait of the old list', async () => {
+    const { calls, out } = mount([A, B], new Map([['a', ['a1']]]));
+    await waitFor(() => {
+      expect(names(calls)).toEqual(['a', 'b']);
+    });
+    await settle(() => calls[0]?.resolve(['a1', 'a2']));
+    await settle(() => calls[1]?.reject(busy()));
+    act(() => {
+      out.setAddress(new Map([['a', ['a2']]]));
+    });
+    await waitFor(() => {
+      expect(calls).toHaveLength(3);
+    });
+    expect(calls[2]?.req.vars).toEqual({ a: { values: ['a2'] } });
+    await settle(() => calls[2]?.resolve(['b2']));
+    await pause(700);
+    expect(calls).toHaveLength(3);
   });
 });

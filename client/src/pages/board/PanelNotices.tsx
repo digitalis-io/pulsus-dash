@@ -22,7 +22,8 @@ export function PanelNotices({
 }: {
   title: string;
   completeness: Completeness;
-  onNarrow: () => void;
+  /** Absent: there is nothing to narrow. */
+  onNarrow?: () => void;
 }): JSX.Element | null {
   if (!completeness.truncated && completeness.warnings.length === 0) return null;
   const badge = completeness.truncated ? t('explore.notice.partial') : t('explore.notice.warnings');
@@ -35,7 +36,10 @@ export function PanelNotices({
       </Button>
       <Popover placement="bottom end">
         <Dialog aria-label={label} className={cx(styles['panelNotices'])}>
-          <CompletenessNotice completeness={completeness} onNarrow={onNarrow} />
+          <CompletenessNotice
+            completeness={completeness}
+            {...(onNarrow === undefined ? {} : { onNarrow })}
+          />
         </Dialog>
       </Popover>
     </DialogTrigger>
