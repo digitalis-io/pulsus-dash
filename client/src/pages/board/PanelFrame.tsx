@@ -494,8 +494,11 @@ const PanelChart = memo(function PanelChart({
   const mode = useContext(BoardModeContext);
   const { kind } = frame.spec;
   const alerted = mode === 'edit' || (kind !== 'line' && kind !== 'bars') ? undefined : alerts;
-  // Bars of several series are stacked: the axis has their sum, which no condition compares.
-  const stacked = kind === 'bars' && frame.data.kind === 'series' && frame.data.series.length > 1;
+  // Bars of several series are stacked: the axis has their sum, which no condition compares. A log volume's
+  // are counts of lines, which none does either.
+  const stacked =
+    kind === 'bars' &&
+    (view.volume === true || (frame.data.kind === 'series' && frame.data.series.length > 1));
   const underlay = alerted?.model.underlay;
   // The renderer's part of the alerts (tint, areas, the lanes' band, the problem pass).
   const spec = useMemo(() => {
@@ -568,7 +571,7 @@ const PanelChart = memo(function PanelChart({
             model={alerted.model}
             summary={s}
             scale={scale}
-            axis={stacked ? null : 'y'}
+            axis={stacked || s.binned === true ? null : 'y'}
             panelId={alerted.panelId}
             onOpenRule={alerted.onOpenRule}
             claimRef={claim}
@@ -727,9 +730,9 @@ const CategoryPanel = memo(function CategoryPanel({
 }) {
   const board = useContext(BoardFiltersContext);
   const mode = useContext(BoardModeContext);
-  const { summed, spec } = view.model;
-  // The alert line across the bars (#646): a condition compares single values, not a sum or a count.
-  const axis = summed ? null : spec.orientation === 'horizontal' ? 'x' : 'y';
+  const { single, spec } = view.model;
+  // The alert line across the bars (#646): a condition compares single values, not a mean, a sum or a count.
+  const axis = !single ? null : spec.orientation === 'horizontal' ? 'x' : 'y';
   const overlay = useMemo(
     () =>
       alerts === undefined || mode === 'edit'

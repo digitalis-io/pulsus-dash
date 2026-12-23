@@ -849,11 +849,12 @@ layer, and the legend in its own order.
 
 <a id="bars-646"></a>**Bars (#646).** `usePanelAlertModel` makes the model for `line`, `bars` and `barchart`. On **`bars`** (time buckets) the spec gets
 the same `alerts`, without the problem series, and the layer is the line's. With more than one series drawn they are a stack, whose axis has the
-sum: then `AlertLayer`'s `axis` is null (no line, the chips at the top) and the underlay has no areas. On a **`barchart`** the layer is
+sum: then `AlertLayer`'s `axis` is null (no line, the chips at the top) and the underlay has no areas. The same on a log volume, and while
+the summary says `binned`: with more buckets than CSS px the engine adds several into a bar, and leaves the areas out itself. On a **`barchart`** the layer is
 `CategoryChart`'s `overlay`: only lines and chips, as there is no time axis (`summary.kind`). `axis` is `x` for bars that lie: `StaticValueLine`
-turns the line upright and the chips stand at the plot's lower end, where such bars are the shortest; off the axis they have → or ←. The chips
-of bars that stand are at the plot's top: at the line they would hide the bars' values.
-A model that is `summed` (the reducers `sum` and `count` over a range) has `axis` null. Over both kinds the line has an edge in the surface's colour (`cased`), to be seen on a filled bar. Every other kind has the badge only.
+turns the line upright and off the axis its chip has → or ←. `chipRoom` places the chips by `FrameSummary.bars`, how far each bar
+and its value reach: at the top of upright bars, in the rows of lying ones, where they hide nothing; as many as have room, else none.
+A model that isn't `single` (a reducer other than `last`, `first`, `min` and `max` over a range) has `axis` null. Over both kinds the line has an edge in the surface's colour (`cased`), to be seen on a filled bar. Every other kind has the badge only.
 
 **From a mark to its alert (#793).** The marks are drawn from the overlay read alone, one a board, whatever the number of its panels:
 nothing else is read until a mark is pressed. `ChartFrame` hands its `overlay` a `PressClaim`. When a pointer goes up

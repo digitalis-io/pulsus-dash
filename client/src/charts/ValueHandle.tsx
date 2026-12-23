@@ -239,8 +239,9 @@ export function ValueHandle(p: ValueHandleProps): JSX.Element {
 
 /** A chip button of `StaticValueLine` (#526 part B §3.3): its y, the edge arrow and its action. */
 export interface StaticChip {
-  /** Its top, CSS px in the overlay's box. */
+  /** Its top and its right edge, CSS px in the overlay's box. */
   readonly y: number;
+  readonly right: number;
   /** The edge the value is off: up, down, both (a range straddling the plot), or none. */
   readonly arrow: '' | '↑' | '↓' | '↑↓' | '→' | '←' | '←→';
   /** Null: the chip is text, not a button. */
@@ -279,6 +280,7 @@ export function StaticValueLine(p: {
   const onAxis = valueToY(value, summary, scale);
   const hidden = p.line === false || (onAxis === null && p.off === 'hide');
   const chipY = p.chip?.y ?? null;
+  const chipRight = p.chip?.right ?? 0;
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (root !== null) {
@@ -302,11 +304,11 @@ export function StaticValueLine(p: {
     }
     const chip = chipRef.current;
     if (chip !== null && chipY !== null) {
-      chip.style.left = px(summary.plot.x + summary.plot.width - space['4']);
+      chip.style.left = px(chipRight);
       chip.style.top = px(chipY);
       chip.style.height = px(CHIP_H);
     }
-  }, [summary, scale, value, chipY, hidden, axis]);
+  }, [summary, scale, value, chipY, chipRight, hidden, axis]);
   const line = hidden ? null : (
     <div
       ref={rootRef}

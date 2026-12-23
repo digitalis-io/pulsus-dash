@@ -105,8 +105,9 @@ async function open(
   rules: AlertRuleOverlay[] = [RULE],
   o: Parameters<typeof openBoard>[1] = {},
   kind: 'line' | 'bars' = 'line',
+  query = 'up',
 ) {
-  const t = openBoard([panel('p-1', 'Latency', 'up', kind)], o);
+  const t = openBoard([panel('p-1', 'Latency', query, kind)], o);
   const overlays = vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(boardOverlays(rules));
   const stub = await t.api.events();
   stub.reset(events);
@@ -564,7 +565,8 @@ describe('on bars (#646)', () => {
   });
 
   it('have the alert line while each is one bucket, not when they are sums (code review r1 finding 1)', async () => {
-    const t = await open([ONE], [RULE], {}, 'bars');
+    // One series: several are a stack.
+    const t = await open([ONE], [RULE], {}, 'bars', 'sum(a) / sum(b)');
     const lines = () => document.querySelectorAll('[data-alert-line]').length;
     const summary = (binned: boolean) => {
       act(() => {

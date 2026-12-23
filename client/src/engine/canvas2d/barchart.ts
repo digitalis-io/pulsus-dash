@@ -28,7 +28,14 @@ import { barLayout, valueText, type BarLayout } from './barLayout';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import { fillBar, type ValueEnd } from './barFill';
-import { AXIS_FONT, BAR_FONT, BAR_VALUE_BAND, EVENT_BAND, LABEL_HEIGHT } from './layout';
+import {
+  AXIS_FONT,
+  BAR_FONT,
+  BAR_LABEL_HEIGHT,
+  BAR_VALUE_BAND,
+  EVENT_BAND,
+  LABEL_HEIGHT,
+} from './layout';
 import { seriesColourIndex, type ThemeColours } from './palette';
 import { drawFocusRing, matchedKeys } from './selection';
 import { frameSummary } from './summary';
@@ -353,8 +360,9 @@ export function drawBarchart(
     ? { x: 0, y: plot.y, width: plot.x + plot.width, height: plot.height }
     : { x: plot.x, y: plot.y, width: plot.width, height: i.cssH - plot.y };
   const bands: BarHit[] = [];
+  const ends: number[] = [];
   const model = (summary: FrameSummary): LayerModel => ({
-    summary: { ...summary, coverage, ...flags },
+    summary: { ...summary, coverage, ...flags, bars: { along: horizontal, ends } },
     pick: {
       kind: 'barchart',
       ref: NO_REF,
@@ -443,6 +451,13 @@ export function drawBarchart(
       ctx.restore();
     }
     ctx.font = BAR_FONT;
+    // The value stands past the bar's end; a negative one on the other side of 0.
+    const label = !spec.valueLabels || (finite && r.value < 0) ? 0 : space['1'];
+    ends.push(
+      horizontal
+        ? Math.max(end, zero) + label + (label && ctx.measureText(valueText(r, spec)).width)
+        : Math.min(end, zero) - label - (label && BAR_LABEL_HEIGHT),
+    );
     drawName(i, spec, lay, plot, r, lay.names?.[k] ?? null, centre);
     if (spec.valueLabels) {
       // The label rides the growing bar end and fades in with it.
