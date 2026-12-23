@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -148,14 +149,19 @@ func TestJiraDelivery(t *testing.T) {
 			if s := j.job(t, id); s.status != "pending" || s.attempt != 1 || j.row(t) != "none stamped open" {
 				t.Errorf("held: %+v, row %s; want one attempt and the stamp", s, j.row(t))
 			}
+			// The hold counts from the stamp, which is written before the request leaves.
+			stamp, err := strconv.ParseFloat(storetest.QueryString(t, j.tdb.SuperURL, "SELECT extract(epoch FROM create_at)::text FROM notify_tickets"), 64)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got := j.site.Calls(); got != "POST /issue" {
 				t.Errorf("requests while held:\n%s", got)
 			}
 			j.delivered(t, "the first message", id)
 			j.one(t, false, 1)
 			rs := j.site.Requests()
-			if gap := rs[1].At.Sub(rs[0].At); gap < settle || rs[1].Path != "/search/jql" || j.row(t) != "10001 settled open" {
-				t.Errorf("then %s after %v, row %s; want the search after %v", rs[1].Path, gap, j.row(t), settle)
+			if gap := rs[1].At.Sub(time.UnixMicro(int64(stamp * 1e6))); gap < settle-time.Millisecond || rs[1].Path != "/search/jql" || j.row(t) != "10001 settled open" {
+				t.Errorf("then %s after %v, row %s; want the search %v after the stamp", rs[1].Path, gap, j.row(t), settle)
 			}
 			if s := j.job(t, id); s.attempt != 2 {
 				t.Errorf("%d attempts, want 2: a hold is none", s.attempt)
