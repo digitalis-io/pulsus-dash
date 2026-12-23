@@ -101,7 +101,7 @@ func (a *contactRoutes) moveRole(w http.ResponseWriter, r *http.Request) {
 
 // ContactUsage is the used-by read of a contact point service (#635 §3.3; contacts.Service).
 type ContactUsage interface {
-	UsedBy(ctx context.Context, rc *core.RequestCtx, uid string) (policy.UsedBy, error)
+	UsedBy(ctx context.Context, rc *core.RequestCtx, uid string, forDelete bool) (policy.UsedBy, error)
 }
 
 // usedByRefusalJSON is a refused delete's body (#635 §3.3): the reason as the error code and the
@@ -116,7 +116,8 @@ type usedByErrorJSON struct {
 	Message string `json:"message"`
 }
 
-// usedBy answers GET …/contact-points/{uid}/used-by: 200 with the used-by answer, 404.
+// usedBy answers GET …/contact-points/{uid}/used-by: 200 with the used-by answer, 404; with for=delete
+// as a delete judges it (#771), 400 for another value.
 func (a *contactRoutes) usedBy(w http.ResponseWriter, r *http.Request) {
 	if !a.available(w) {
 		return
@@ -130,7 +131,12 @@ func (a *contactRoutes) usedBy(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
 		return
 	}
-	ub, err := u.UsedBy(r.Context(), annotationRC(r.Context()), uid)
+	purpose := r.URL.Query()["for"]
+	if len(purpose) > 1 || (len(purpose) == 1 && purpose[0] != "delete") {
+		WriteError(w, http.StatusBadRequest, api.Invalid, "for must be delete")
+		return
+	}
+	ub, err := u.UsedBy(r.Context(), annotationRC(r.Context()), uid, len(purpose) == 1)
 	if err != nil {
 		a.fail(r.Context(), w, "used-by", err)
 		return
@@ -303,7 +309,7 @@ func inUseMessage(r core.ContactPointRefs) string {
 		case old >= r.Newest:
 			return "the notification policy names the contact point: point its routes elsewhere first"
 		case r.SendingOff:
-			return fmt.Sprintf("sending is off, and alerts that wait or are open still go by policy version %d, which names the contact point: "+
+			return fmt.Sprintf("sending is off, and alerts or notifications that wait or are open still go by policy version %d, which names the contact point: "+
 				"turn sending on, and delete it once version %d is in use", old, r.Newest)
 		default:
 			return fmt.Sprintf("alerts still go by policy version %d, which names the contact point: delete it once version %d is in use", old, r.Newest)
@@ -350,6 +356,9 @@ func (a *contactRoutes) fail(ctx context.Context, w http.ResponseWriter, op stri
 		}
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: inUseMessage(*ce.Refs),
 			Hint: hint("reason", ce.Reason, "sendingOff", ce.Refs.SendingOff, "refs", map[string]any{"versions": versions, "groups": ce.Refs.Groups})})
+	case errors.As(err, &ce) && ce.Reason == core.ConflictBusy:
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: "alerts are being processed right now: try again in a moment",
+			Hint: hint("reason", ce.Reason)})
 	case errors.As(err, &ce) && ce.Reason == core.ConflictHolderChanged:
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: "another contact point holds the role",
 			Hint: hint("reason", ce.Reason, "holder", ce.Holder)})

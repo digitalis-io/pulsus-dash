@@ -540,7 +540,7 @@ export const contactsMessages = {
   'contacts.delete.oldVersion':
     'Alerts still follow policy v{old}, which names it. It can be deleted once v{n} is in use.',
   'contacts.delete.oldVersionOff':
-    'Sending is off, and alerts that wait or are open still follow policy v{old}, which names it. Turn sending on, then delete it once v{n} is in use.',
+    'Sending is off, and alerts or notifications that wait or are open still follow policy v{old}, which names it. Turn sending on, then delete it once v{n} is in use.',
   'contacts.delete.group': '1 open notification uses it: wait until it is resolved.',
   'contacts.delete.groups': '{n} open notifications use it: wait until they are resolved.',
   'contacts.delete.groupsOff': 'Sending is off: they stay open until it is turned on.',

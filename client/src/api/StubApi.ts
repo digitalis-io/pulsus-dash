@@ -1425,7 +1425,11 @@ export class StubApi implements Api {
     });
   }
 
-  async contactPointUsedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy> {
+  async contactPointUsedBy(
+    uid: string,
+    signal?: AbortSignal,
+    _purpose?: 'delete',
+  ): Promise<ContactPointUsedBy> {
     const c = await this.contacts();
     return settle(() => c.usedBy(uid), signal);
   }

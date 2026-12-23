@@ -63,6 +63,8 @@ describe('delete (#763 §4.7)', () => {
       expect(locationOf(s.router)).toMatch(/\/alerts\/contact-points(\?|$)/);
     });
     expect(s.del.mock.calls).toEqual([['payments', '7', undefined]]);
+    // The page's own read is of now; the dialog's is of the delete (#771).
+    expect(new Set(s.usedBy.mock.calls.map((c) => c[2]))).toEqual(new Set([undefined, 'delete']));
   });
 
   it('lists routes and rules and needs the box, then sends the digest it showed', async () => {
@@ -130,7 +132,7 @@ describe('delete (#763 §4.7)', () => {
 
     it('the version alerts would follow, while sending is off (#771)', async () => {
       const OFF =
-        /Sending is off, and alerts that wait or are open still follow policy v7, which names it\. Turn sending on, then delete it once v8 is in use\./;
+        /Sending is off, and alerts or notifications that wait or are open still follow policy v7, which names it\. Turn sending on, then delete it once v8 is in use\./;
       const s = await behind({ routes: [old], deletable: false, sendingOff: true });
       const d = await s.press();
       expect(await within(d).findByText(OFF)).toBeTruthy();

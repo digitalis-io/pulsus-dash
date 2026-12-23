@@ -102,6 +102,16 @@ describe('contact errors (#763 §3.2)', () => {
     }
   });
 
+  it('asks what a delete goes by, or what uses it now (#771)', async () => {
+    const read = api(200, { contactPoint: 'p', routes: [] });
+    await read.api.contactPointUsedBy('p');
+    await read.api.contactPointUsedBy('p', undefined, 'delete');
+    expect(read.requests.map((r) => new URL(r.url).searchParams.get('for'))).toEqual([
+      null,
+      'delete',
+    ]);
+  });
+
   it('sends the ETag, the digest and the integration', async () => {
     const del = api(204, null);
     await del.api.deleteContactPoint('p', '7', 'sha256:ab');

@@ -170,6 +170,15 @@ func usesRef(n *Node, uid string, isDefault bool) (explicit, viaDefault bool) {
 	return n.Ref == uid, isDefault && n.Ref == DefaultRef
 }
 
+// Uses reports whether a node of the version places alerts under the contact point.
+func (c *Compiled) Uses(uid string, isDefault bool) bool {
+	return slices.ContainsFunc(c.NodeIDs(), func(id string) bool {
+		n, _ := c.Node(id)
+		explicit, via := usesRef(n, uid, isDefault)
+		return explicit || via
+	})
+}
+
 // UsedByOf computes a contact point's used-by answer (§3.4): the nodes of the versions whose
 // placement reference is the contact point; each rule's first basis that applies: observed (a
 // rule_routes row at a listed routed node), predicted (the three-valued walk places it at a listed

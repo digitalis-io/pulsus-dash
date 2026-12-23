@@ -140,7 +140,8 @@ func (t *OrgTx) PolicyUse(ctx context.Context) (PolicyUse, error) {
 	return PolicyUse{Routed: r.Routed, Head: r.Head, Cut: r.Cut, Begun: r.Begun, Dispatching: r.Dispatching, Waits: r.Waits}, nil
 }
 
-// MovesOn reports whether TakeOverPolicy would now put the newest version in use.
+// MovesOn reports whether nothing goes by the version in use any more, so that a delete that needs it can
+// put the newest one in use (TakeOverPolicy).
 func (u PolicyUse) MovesOn() bool {
 	return u.Begun && !u.Dispatching && u.Cut == 0 && !u.Waits && u.Routed < u.Head
 }
@@ -159,29 +160,37 @@ func (u PolicyUse) Holding(naming []int64) []int64 {
 	return out
 }
 
-// TakeOverPolicy puts the newest policy version in use when no dispatcher works and nothing goes by the
-// one in use any more (#771): the dispatcher's switch, with nothing to place. No event can come in
-// between: the leader's writes wait until COMMIT. It does nothing otherwise. The caller holds the
-// routing lock.
-func (t *OrgTx) TakeOverPolicy(ctx context.Context) error {
-	u, err := t.PolicyUse(ctx)
-	if err != nil || !u.MovesOn() {
-		return err
-	}
-	idle, err := t.q.DispatchIdle(ctx, pgUUID(t.org))
-	if err != nil {
-		return fmt.Errorf("store: dispatch idle: %w", err)
-	}
-	if !idle {
-		return nil
-	}
-	if err := t.MarkDispatcher(ctx); err != nil {
-		return err
-	}
-	if _, err := t.q.TakeOverPolicy(ctx, pgUUID(t.org)); err != nil {
-		return fmt.Errorf("store: take over policy: %w", err)
+// BoundLeaseHold gives each further statement of the transaction, and each pause between two, 2 s, as a
+// fenced transaction has: ahead of what may lock the leader's lease row (TakeOverPolicy, and the
+// contact_points_in_use trigger), which keeps every organisation's alerting waiting until COMMIT (#771).
+func (t *OrgTx) BoundLeaseHold(ctx context.Context) error {
+	if _, err := t.tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true), set_config('idle_in_transaction_session_timeout', $1, true)", fencedBudgetSQL); err != nil {
+		return fmt.Errorf("store: bound the lease's hold: %w", err)
 	}
 	return nil
+}
+
+// TakeOverPolicy puts the newest policy version in use when no dispatcher works and nothing goes by the
+// one in use any more (#771): the dispatcher's switch, with nothing to place. No event can come in
+// between: the leader's writes wait until COMMIT. false: it did nothing, as the leader is writing or
+// something goes by the version in use after all. The caller holds the routing lock, has called
+// BoundLeaseHold, and does little afterwards.
+func (t *OrgTx) TakeOverPolicy(ctx context.Context) (bool, error) {
+	idle, err := t.q.DispatchIdle(ctx, pgUUID(t.org))
+	if err != nil {
+		return false, fmt.Errorf("store: dispatch idle: %w", err)
+	}
+	if !idle {
+		return false, nil
+	}
+	if err := t.MarkDispatcher(ctx); err != nil {
+		return false, err
+	}
+	n, err := t.q.TakeOverPolicy(ctx, pgUUID(t.org))
+	if err != nil {
+		return false, fmt.Errorf("store: take over policy: %w", err)
+	}
+	return n > 0, nil
 }
 
 // PolicyRefs are what names a contact point: policy versions in [routed, head] and groups.

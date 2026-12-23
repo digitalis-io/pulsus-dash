@@ -5,6 +5,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -25,8 +26,15 @@ func (e *henv) deleteCP(ctx context.Context, uid string, before func()) error {
 		if err := tx.LockRouting(ctx); err != nil {
 			return err
 		}
-		if err := tx.TakeOverPolicy(ctx); err != nil {
+		if err := tx.BoundLeaseHold(ctx); err != nil {
 			return err
+		}
+		if use, err := tx.PolicyUse(ctx); err != nil {
+			return err
+		} else if use.MovesOn() {
+			if ok, err := tx.TakeOverPolicy(ctx); err != nil || !ok {
+				return fmt.Errorf("no takeover: %w", err)
+			}
 		}
 		if err := tx.SoftDeleteContactPoint(ctx, row.ID); err != nil {
 			return err

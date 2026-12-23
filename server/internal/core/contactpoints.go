@@ -236,6 +236,9 @@ const (
 	// ConflictInUse: a notification policy version that can still send or a group's receiver
 	// reference names the contact point (#575, #771); Refs lists them.
 	ConflictInUse = "contact_point_in_use"
+	// ConflictBusy: a delete has to wait for the alerting leader, which wrote for longer than it waits
+	// (#771); the same request goes through a moment later.
+	ConflictBusy = "contact_point_busy"
 	// ConflictHolderChanged: a role is held by another contact point than the one its move names
 	// (#764); Holder is that one, nil when none holds it.
 	ConflictHolderChanged = "holder_changed"

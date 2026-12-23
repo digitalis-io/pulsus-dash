@@ -100,7 +100,7 @@ export function DeleteContactPoint(p: {
   // Its own key: read now, whatever the page has.
   const read = useQuery({
     queryKey: ['contactPointUsedBy', uid, 'delete'],
-    queryFn: ({ signal }) => api.contactPointUsedBy(uid, signal),
+    queryFn: ({ signal }) => api.contactPointUsedBy(uid, signal, 'delete'),
     retry: false,
     staleTime: 0,
     gcTime: 0,

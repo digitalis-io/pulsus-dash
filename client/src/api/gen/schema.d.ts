@@ -8104,7 +8104,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Changed since it was read (ContactPointConflict), or held by a notification policy version that names it and can still send, or by a group's receiver reference (#575, #771: an ErrorEnvelope with hint.reason contact_point_in_use, hint.refs {versions, groups} and hint.sendingOff; error.message says what to do), or a provisioned contact point other than the deployment heartbeat's (hint.reason contact_point_managed, #645: the deployment heartbeat's point may be deleted, the operator's removal step), or confirm is not the current used-by digest (#635: error.code used_by_changed with usedBy) */
+            /** @description Changed since it was read (ContactPointConflict), or held by a notification policy version that names it and can still send, or by a group's receiver reference (#575, #771: an ErrorEnvelope with hint.reason contact_point_in_use, hint.refs {versions, groups} and hint.sendingOff; error.message says what to do), or a delete that waited too long for the alerting leader (#771: hint.reason contact_point_busy; try again), or a provisioned contact point other than the deployment heartbeat's (hint.reason contact_point_managed, #645: the deployment heartbeat's point may be deleted, the operator's removal step), or confirm is not the current used-by digest (#635: error.code used_by_changed with usedBy) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8135,7 +8135,10 @@ export interface operations {
     };
     getContactPointUsedBy: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description delete: as a delete judges it (#771), by the newest policy version alone when the delete would first put that in use. The digest is the same either way */
+                for?: "delete";
+            };
             header?: never;
             path: {
                 uid: string;
@@ -8151,6 +8154,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContactPointUsedBy"];
+                };
+            };
+            /** @description Another value of for */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description Contact point not found */

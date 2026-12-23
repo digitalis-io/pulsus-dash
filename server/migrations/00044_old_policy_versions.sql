@@ -22,8 +22,11 @@ GRANT EXECUTE ON FUNCTION public.pulsus_dispatching(uuid) TO pulsus_app;
 -- +goose StatementBegin
 -- Whether no dispatcher works for the organisation, now and until this transaction ends. Every
 -- write of the leader holds the lease's row FOR SHARE, so the lock waits for the ones under way and
--- keeps out the next. It gives up after 500 ms, before a deadlock is looked for (such a write may
--- wait for a contact point that this transaction holds): then a dispatcher may be at work.
+-- keeps out the next. It gives up when one wait lasts 500 ms (such a write may wait for a contact
+-- point that this transaction holds): then a dispatcher may be at work. Writes that overlap can make
+-- it wait several times, so a caller sets a statement_timeout. The rest of the transaction is bounded
+-- here, for every caller, as a write of the leader is: it holds back the lease's renewal, so when its
+-- client stalls or is gone Postgres ends it after 2 s.
 CREATE FUNCTION public.pulsus_dispatch_idle(org uuid) RETURNS boolean
   LANGUAGE plpgsql SET search_path = pg_catalog, public SET lock_timeout = '500ms' AS $$
 BEGIN
@@ -35,6 +38,7 @@ BEGIN
   EXCEPTION WHEN lock_not_available THEN
     RETURN false;
   END;
+  PERFORM set_config('statement_timeout', '2s', true), set_config('idle_in_transaction_session_timeout', '2s', true);
   RETURN NOT public.pulsus_dispatching(org);
 END $$;
 -- +goose StatementEnd

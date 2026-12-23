@@ -302,11 +302,6 @@ func TestDeleteWhileWritten(t *testing.T) {
 				deleted := make(chan resp, 1)
 				go func() {
 					r, _ := o.del(t, o.srv, "x")
-					if r.status == http.StatusPreconditionRequired {
-						// Nothing used it when it was read, and now version 1 does: the user sees that and
-						// tries again.
-						r, _ = o.del(t, o.srv, "x")
-					}
 					deleted <- r
 				}()
 				time.Sleep(200 * time.Millisecond) // it waits for the open transaction, or gives up: both refuse
@@ -376,7 +371,7 @@ func TestStalledDelete(t *testing.T) {
 }
 
 // TestDeleteTakesOverOnlyWhenItMust (#771 review r1 #1): a delete that does not need it, or that is
-// refused, leaves the version in use and the leader's lease alone.
+// refused, leaves the version in use alone.
 func TestDeleteTakesOverOnlyWhenItMust(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -385,9 +380,6 @@ func TestDeleteTakesOverOnlyWhenItMust(t *testing.T) {
 			o.routed(t, 1)
 			o.leader(t, 7)
 			storetest.Exec(t, o.tdb.SuperURL, "UPDATE contact_points SET is_default = true WHERE uid = 'x'")
-			// As a write of the leader holds it: a delete that locks it gives up after 500 ms.
-			release := storetest.InTx(t, o.tdb.SuperURL, "SELECT 1 FROM job_leases WHERE job_key = $1 FOR SHARE", core.JobAlertingLeader)
-			defer release()
 			if r := o.deleteAs(t, o.off, "z"); r.status != http.StatusNoContent {
 				t.Errorf("delete of one that no version names = %d %s, want 204", r.status, r.raw)
 			}
