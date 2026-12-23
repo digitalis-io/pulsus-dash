@@ -216,10 +216,11 @@ service option is `policy.Options.IncidentDefault` (`serve` sets it); the routin
 
 **Deleting a contact point** that a listed route of the routed or head version places alerts under
 needs a caller who reads every rule and the confirmed used-by digest (#635, [contact
-points](contact-points.md#used-by-and-a-confirmed-delete)). One that a version in
-`[routedVersion, head]` or a group's receiver reference names is still refused by the
+points](contact-points.md#used-by-and-a-confirmed-delete)). One that a version that can still send
+(#771: every version from the one in use while a dispatcher works, else the one in use, a begun
+switch's target and the newest) or a group's receiver reference names is still refused by the
 `contact_points_in_use` trigger (SQLSTATE `PD409`), whichever binary deletes it; the API answers
-409 with `hint.reason contact_point_in_use` and `hint.refs {versions, groups}`. The trigger takes the same
+409 with `hint.reason contact_point_in_use`, `hint.refs {versions, groups}` and `hint.sendingOff`. The trigger takes the same
 routing lock, so a delete and a save naming the contact point serialise: exactly one commits.
 
 **In a caller's transaction.** `Service.SimulateTx(ctx, tx, org, labels)` is the routed mode of
@@ -352,7 +353,8 @@ The full rules are in the [dispatcher](alert-dispatcher.md#routing); in short:
   Over 2 000 open alert keys the switch is a **chunked cut** (#635): durable, in fenced chunks of
   2 000 keys, the organisation frozen meanwhile, resumed by the next leader with the same B, E_B,
   target and rule heads, and equal to an atomic switch at its first chunk
-  ([dispatcher](alert-dispatcher.md#the-chunked-cut)).
+  ([dispatcher](alert-dispatcher.md#the-chunked-cut)). With no dispatcher at work and nothing going
+  by the routed version, the delete of a contact point makes the switch itself (#771).
 - **Sticky placement.** An episode is placed when it opens and at a switch only. At a switch, a
   copy in a group whose reference the new version still routes to is kept (with its lineage: no
   re-page); references it no longer routes to are withdrawn silently; new references get copies.

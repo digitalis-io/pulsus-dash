@@ -1036,6 +1036,11 @@ decides).
   cannot delete such a contact point (`403`): ask someone who can see every rule.
 - While the policy (or a current notification) still names it, the delete is still refused
   (`409 contact_point_in_use`): point the routes elsewhere first.
+- After you changed the policy, an **earlier version** may hold the contact point for a moment: alerts
+  still follow it until the server that sends takes the new one. Wait, then delete.
+- While **sending is off**, alerts or notifications that wait or are open keep the earlier version in use. The message
+  says so: turn sending on, and delete the contact point once the new version is in use. With nothing
+  waiting or open, it can be deleted at once (#771).
 
 #### One page per incident
 

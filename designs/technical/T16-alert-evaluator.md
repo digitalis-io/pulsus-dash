@@ -1494,7 +1494,13 @@ fallback) until part 2 (#723) maps teams to contact points.
   predicted (a three-valued walk reaches a listed node through known labels: the spec's `labels`,
   `alertname`, `pulsus_rule_uid`, `alertstate`), possible (through an unknown one); a digest. A
   delete of a contact point a listed route uses needs an organisation-wide caller and the digest
-  as `confirm`, recomputed under the contact point's and the routing lock.
+  as `confirm`, recomputed under the contact point's and the routing lock. A version that names
+  the contact point holds it only while it can still send (#771): with a dispatcher at work, every
+  version from the routed one; else the routed one, a begun switch's target and the head. With no
+  dispatcher at work, no alert's event waiting and no group, the delete first makes the head the
+  routed version if the routed one can send to the contact point: a switch with nothing to place,
+  under the leader's lease row, so that no event falls in between. The lock comes last, and each
+  step under it has the 2 s of a fenced write.
 - **YAML import** (T16-025): a route block (`route` with `inhibit_rules`, or a bare block) from one
   plain YAML document; receivers by uid or unique name, the root's default stored as `@default`;
   timings as written, an omitted root `group_by` is `[]`, omitted root timings stay unset; a commit
@@ -3368,6 +3374,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.75-rc | 2026-12-23 | #771: §4.8.3 a policy version holds a contact point only while it can still send; the delete makes the switch when nothing goes by the routed version |
 | 1.74-rc | 2026-12-22 | #765: T16-016 the 7-day counts and the latest failure from the outcome trigger, the mark "Last message failed", a message without a try counts once, as unsent, and never for a paused rule |
 | 1.75-rc | 2026-12-23 | #814: §4.5 the default window is 7 d; §4.5.1 requests of one length (6 h up to 7 d, 23 h above) with dropped points, three at a time for all reads, a timed-out request sent again once, Retry for what is missing, when a backtest says that its data is averaged; the route's deadline 10 s; the fetch targets |
 | 1.73-rc | 2026-12-22 | #790 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §7, Proposed): §4.9 a refused message that took alerts over is sent again without them, after the older message; T16-014 that refusal can cut the older one's `Retry-After` short |

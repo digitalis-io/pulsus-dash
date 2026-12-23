@@ -333,7 +333,12 @@ export interface Api {
    * answer, else `ContactUsedByError`.
    */
   deleteContactPoint(uid: string, etag: string, confirm?: string): Promise<void>;
-  contactPointUsedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy>;
+  /** What uses the contact point now; with `delete`, what a delete of it goes by (#771). */
+  contactPointUsedBy(
+    uid: string,
+    signal?: AbortSignal,
+    purpose?: 'delete',
+  ): Promise<ContactPointUsedBy>;
   /**
    * Moves a role to the contact point from `from`, the holder shown. Another holds it: `conflict`
    * with `hint.reason` `holder_changed` and `hint.holder`, its uid and name, or null.

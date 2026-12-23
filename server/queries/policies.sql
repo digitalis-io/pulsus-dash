@@ -34,8 +34,17 @@ SELECT uid, name, is_default, EXISTS (SELECT 1 FROM jsonb_array_elements(integra
   WHERE NOT coalesce((e->>'disabled')::boolean, false))::boolean AS sends
 FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL ORDER BY uid;
 
--- PolicyRefsInUse lists what names the contact point uid: the versions in [the routed version,
--- the head] whose tree names it, and the groups whose receiver reference is it (an owner group's,
+-- PolicyUse is the state of the organisation's policy versions (#771): the one in use, the newest, the
+-- target of a switch that has begun (0 none), whether a dispatcher has begun at all, whether one
+-- works now, and whether anything goes by the version in use.
+-- name: PolicyUse :one
+SELECT coalesce(s.policy_version, 0)::bigint AS routed, (s.org_id IS NOT NULL)::boolean AS begun, coalesce(s.cut_target, 0)::bigint AS cut,
+  coalesce((SELECT max(p.version) FROM notification_policies p WHERE p.org_id = o.id), 0)::bigint AS head,
+  public.pulsus_dispatching(o.id)::boolean AS dispatching, public.pulsus_policy_waits(o.id)::boolean AS waits
+FROM (SELECT sqlc.arg(org_id)::uuid AS id) o LEFT JOIN dispatch_state s ON s.org_id = o.id;
+
+-- PolicyRefsInUse lists what names the contact point uid: the versions in [the one in use,
+-- the newest] whose tree names it, and the groups whose receiver reference is it (an owner group's,
 -- '@owner:' || uid, included, #703).
 -- name: PolicyRefsInUse :one
 SELECT coalesce((SELECT array_agg(p.version ORDER BY p.version) FROM notification_policies p WHERE p.org_id = sqlc.arg(org_id)
@@ -44,6 +53,18 @@ SELECT coalesce((SELECT array_agg(p.version ORDER BY p.version) FROM notificatio
     '{}')::bigint[] AS versions,
   (SELECT count(*) FROM notify_groups g WHERE g.org_id = sqlc.arg(org_id)
      AND g.receiver_ref IN (sqlc.arg(uid)::text, '@owner:' || sqlc.arg(uid)::text))::bigint AS groups;
+
+-- DispatchIdle is whether no dispatcher works for the organisation, now and until COMMIT: it locks the
+-- leader's lease row, so none of its writes runs meanwhile. false too when the lock does not come in 500 ms.
+-- name: DispatchIdle :one
+SELECT public.pulsus_dispatch_idle(sqlc.arg(org_id)::uuid)::boolean AS idle;
+
+-- TakeOverPolicy is the dispatcher's switch when there is nothing to place (#771): the newest version
+-- is in use from now on. No row when something still goes by the one in use, or a switch has begun.
+-- name: TakeOverPolicy :execrows
+UPDATE dispatch_state s SET policy_version = h.head, switched_at = clock_timestamp()
+FROM (SELECT max(p.version) AS head FROM notification_policies p WHERE p.org_id = sqlc.arg(org_id)::uuid) h
+WHERE s.org_id = sqlc.arg(org_id)::uuid AND s.policy_version < h.head AND s.cut_target IS NULL AND NOT public.pulsus_policy_waits(s.org_id);
 
 -- RuleIDAnyByUID is the rule's id, deleted or not (the simulator's legacy group key).
 -- name: RuleIDAnyByUID :one

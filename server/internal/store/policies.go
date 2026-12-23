@@ -121,6 +121,78 @@ func (t *OrgTx) LiveContactPoints(ctx context.Context) ([]LiveContactPoint, erro
 	return out, nil
 }
 
+// PolicyUse is the state of an organisation's policy versions (#771).
+type PolicyUse struct {
+	Routed int64 // in use; 0 before the first switch
+	Head   int64 // the newest; 0 none saved
+	Cut    int64 // the target of a switch that has begun; 0 none
+	// Begun: a dispatcher has worked for the organisation once. Dispatching: one does now, and may
+	// aim at any version since Routed. Waits: an event or a notification group goes by Routed.
+	Begun, Dispatching, Waits bool
+}
+
+// PolicyUse reads it.
+func (t *OrgTx) PolicyUse(ctx context.Context) (PolicyUse, error) {
+	r, err := t.q.PolicyUse(ctx, pgUUID(t.org))
+	if err != nil {
+		return PolicyUse{}, fmt.Errorf("store: policy use: %w", err)
+	}
+	return PolicyUse{Routed: r.Routed, Head: r.Head, Cut: r.Cut, Begun: r.Begun, Dispatching: r.Dispatching, Waits: r.Waits}, nil
+}
+
+// MovesOn reports whether nothing goes by the version in use any more, so that a delete that needs it can
+// put the newest one in use (TakeOverPolicy).
+func (u PolicyUse) MovesOn() bool {
+	return u.Begun && !u.Dispatching && u.Cut == 0 && !u.Waits && u.Routed < u.Head
+}
+
+// Holding are the versions of naming, those since the one in use that name a contact point, that keep it
+// from being deleted: any of them can still send, or, without a dispatcher at work, the newest, a begun
+// switch's target and the one in use, unless the newest takes over from it. The trigger
+// contact_points_in_use has the same rule.
+func (u PolicyUse) Holding(naming []int64) []int64 {
+	var out []int64
+	for _, v := range naming {
+		if u.Dispatching || v == u.Head || v == u.Cut || (v == u.Routed && !u.MovesOn()) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// BoundLeaseHold gives each further statement of the transaction, and each pause between two, 2 s, as a
+// fenced transaction has: ahead of what may lock the leader's lease row (TakeOverPolicy, and the
+// contact_points_in_use trigger), which keeps every organisation's alerting waiting until COMMIT (#771).
+func (t *OrgTx) BoundLeaseHold(ctx context.Context) error {
+	if _, err := t.tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true), set_config('idle_in_transaction_session_timeout', $1, true)", fencedBudgetSQL); err != nil {
+		return fmt.Errorf("store: bound the lease's hold: %w", err)
+	}
+	return nil
+}
+
+// TakeOverPolicy puts the newest policy version in use when no dispatcher works and nothing goes by the
+// one in use any more (#771): the dispatcher's switch, with nothing to place. No event can come in
+// between: the leader's writes wait until COMMIT. false: it did nothing, as the leader is writing or
+// something goes by the version in use after all. The caller holds the routing lock, has called
+// BoundLeaseHold, and does little afterwards.
+func (t *OrgTx) TakeOverPolicy(ctx context.Context) (bool, error) {
+	idle, err := t.q.DispatchIdle(ctx, pgUUID(t.org))
+	if err != nil {
+		return false, fmt.Errorf("store: dispatch idle: %w", err)
+	}
+	if !idle {
+		return false, nil
+	}
+	if err := t.MarkDispatcher(ctx); err != nil {
+		return false, err
+	}
+	n, err := t.q.TakeOverPolicy(ctx, pgUUID(t.org))
+	if err != nil {
+		return false, fmt.Errorf("store: take over policy: %w", err)
+	}
+	return n > 0, nil
+}
+
 // PolicyRefs are what names a contact point: policy versions in [routed, head] and groups.
 type PolicyRefs struct {
 	Versions []int64
