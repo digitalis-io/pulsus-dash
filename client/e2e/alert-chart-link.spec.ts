@@ -18,7 +18,8 @@ const LINE: PanelInput = {
   id: 'p1',
   title: 'p99 latency',
   text: P99,
-  grid: [0, 0, 6, 8],
+  // Its whole width: on a phone half of it has no room for a plot.
+  grid: [0, 0, 12, 8],
   vis: { kind: 'line' },
 };
 const RULE = { uid: 'r-1', title: 'checkout p99', deleted: false };
