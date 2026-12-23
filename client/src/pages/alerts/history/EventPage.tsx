@@ -145,6 +145,17 @@ function Head(p: {
       data-cut={!running && !recovered(e) ? '' : undefined}
       data-severity={e.state === 'firing' ? e.severity : undefined}
     >
+      {/* First of all: whoever comes from a message must not take it for over. */}
+      {e.next !== undefined && e.next.at !== e.end && (
+        <p className={cx(styles['again'])}>
+          <span className={cx(styles['againText'])}>
+            {th('event.again', { time: moment(e.next.at) })}
+          </span>
+          <Link replace state={beside} to={pathAt(e.next.at)} className={cx(styles['go'])}>
+            {th('event.told.open')}
+          </Link>
+        </p>
+      )}
       {/* The header names the rule where it has the room. */}
       <p className={cx(styles['rule'])}>{e.rule.title}</p>
       <div className={cx(styles['top'])}>

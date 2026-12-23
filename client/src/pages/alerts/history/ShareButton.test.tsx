@@ -193,7 +193,7 @@ describe('Share view', () => {
   });
 
   it('before there is an answer it ends now, not when the range was picked (code review r1 finding 5)', async () => {
-    const s = await open('/t/demo/alerts/history?from=now-15m&to=now&refresh=off');
+    const s = await open('/t/demo/alerts/history?from=now-1h&to=now&refresh=off');
     await row();
     now = T + 20 * MIN;
     vi.spyOn(s.api, 'listAlertEvents').mockReturnValue(new Promise(() => undefined));
@@ -206,7 +206,7 @@ describe('Share view', () => {
       expect(writeText).toHaveBeenCalledTimes(1);
     });
     const url = new URL(copied());
-    expect(url.searchParams.get('from')).toBe('2026-11-19T13:08:00.000Z');
+    expect(url.searchParams.get('from')).toBe('2026-11-19T12:23:00.000Z');
     expect(url.searchParams.get('to')).toBe('2026-11-19T13:23:00.000Z');
   });
 

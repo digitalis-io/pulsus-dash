@@ -1555,7 +1555,7 @@ others', and is announced; a refused clipboard opens a popover with the link sel
 no Copy link on these pages.
 
 **From a message's link (#795).** `link=missing` or `link=several` in the address is a notice above the list
-([links in alert messages](../server/alert-links.md#the-alert-that-a-link-opens)). Any filter drops it.
+([links in alert messages](../server/alert-links.md#the-alert-that-a-link-opens)). Any filter and any new range drops it.
 
 Under 720 px the filters are in one popover and a row is three lines, by the style sheet alone.
 
@@ -1579,7 +1579,8 @@ focus on the head of the next. **Back to the list** goes past the ranges picked 
 
 - **The state** is lit by the health of its severity while it runs, and in green only after a recovery. After
   any other end it is named by its cause and keeps a trace of its health. *See what followed* leads to the
-  next event only when that began as this one ended.
+  next event when that began as this one ended; one that began later is said in a strip above all else, *It alerted
+  again at 12:43*, with a link, as whoever comes from a message must not take the alert for over.
 - **Stale** only by the server's `stale`: *Firing when last checked, 12:03*, and it has lasted until then.
 - **The messages are bounded** (`eventMessages.ts`): the newest 20, then 50 more by **Show older**. Only the first page
   is polled; below it, messages that are still being sent are read again every 30 s, by at most 5 pages of 200.

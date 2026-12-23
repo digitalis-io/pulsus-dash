@@ -86,8 +86,10 @@ export function useTimeContext(): TimeContext {
       const next = contextReducer(search, a, { nowMs: clock.anchor(), timeZone });
       if (next === search) return;
       if (next.from !== search.from || next.to !== search.to) clock.tick();
+      // What a message's link had to say (`app/alertLinks.ts`) was about the range before.
+      const kept = rest.filter(([k]) => k !== 'link');
       void navigate(
-        { pathname, search: contextSearchString(next, rest) },
+        { pathname, search: contextSearchString(next, kept) },
         { replace: o?.replace ?? false, state: fromList(state, o?.replace !== true) },
       );
     },

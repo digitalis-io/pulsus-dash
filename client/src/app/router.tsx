@@ -92,7 +92,7 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
   const session = () => queryClient.query({ ...sessionQuery(api), staleTime: 'static' });
 
   /**
-   * Replaces a message's link with its page. The rule is read for its tenant; its page reuses it. When
+   * Replaces a message's link with its page. The rule is read for its tenant; its own page reuses it. When
    * the alert can't be read, it answers with the rule's page, which `AlertLinkFailed` offers.
    */
   const openAlert = async (link: AlertLink | null, signal: AbortSignal): Promise<string> => {
@@ -105,6 +105,8 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
     );
     const [s, rule, alerts] = await Promise.all([session(), read, find]);
     if (alerts === 'failed') return alertLinkPage(s, link, rule, null, env());
+    // Read for its tenant alone: the rule's own page, opened later, reads it as it is by then.
+    if (alerts !== null) queryClient.removeQueries({ queryKey: ['alertRule', link.uid] });
     throw replace(alertLinkPage(s, link, rule, alerts, env()));
   };
 
