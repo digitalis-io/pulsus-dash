@@ -11,6 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const dispatchIdle = `-- name: DispatchIdle :one
+SELECT public.pulsus_dispatch_idle($1::uuid)::boolean AS idle
+`
+
+// DispatchIdle is whether no dispatcher works for the organisation, now and until COMMIT: it locks the
+// leader's lease row, so none of its writes runs meanwhile. false too when the lock does not come in 500 ms.
+func (q *Queries) DispatchIdle(ctx context.Context, orgID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, dispatchIdle, orgID)
+	var idle bool
+	err := row.Scan(&idle)
+	return idle, err
+}
+
 const insertPolicy = `-- name: InsertPolicy :one
 INSERT INTO notification_policies (org_id, version, tree, created_at, created_by_kind, created_by)
 VALUES ($1, $2, $3::text::jsonb, $4, $5,
@@ -140,13 +153,46 @@ type PolicyRefsInUseRow struct {
 	Groups   int64
 }
 
-// PolicyRefsInUse lists what names the contact point uid: the versions in [the routed version,
-// the head] whose tree names it, and the groups whose receiver reference is it (an owner group's,
+// PolicyRefsInUse lists what names the contact point uid: the versions in [the one in use,
+// the newest] whose tree names it, and the groups whose receiver reference is it (an owner group's,
 // '@owner:' || uid, included, #703).
 func (q *Queries) PolicyRefsInUse(ctx context.Context, arg PolicyRefsInUseParams) (PolicyRefsInUseRow, error) {
 	row := q.db.QueryRow(ctx, policyRefsInUse, arg.OrgID, arg.Uid)
 	var i PolicyRefsInUseRow
 	err := row.Scan(&i.Versions, &i.Groups)
+	return i, err
+}
+
+const policyUse = `-- name: PolicyUse :one
+SELECT coalesce(s.policy_version, 0)::bigint AS routed, (s.org_id IS NOT NULL)::boolean AS begun, coalesce(s.cut_target, 0)::bigint AS cut,
+  coalesce((SELECT max(p.version) FROM notification_policies p WHERE p.org_id = o.id), 0)::bigint AS head,
+  public.pulsus_dispatching(o.id)::boolean AS dispatching, public.pulsus_policy_waits(o.id)::boolean AS waits
+FROM (SELECT $1::uuid AS id) o LEFT JOIN dispatch_state s ON s.org_id = o.id
+`
+
+type PolicyUseRow struct {
+	Routed      int64
+	Begun       bool
+	Cut         int64
+	Head        int64
+	Dispatching bool
+	Waits       bool
+}
+
+// PolicyUse is the state of the organisation's policy versions (#771): the one in use, the newest, the
+// target of a switch that has begun (0 none), whether a dispatcher has begun at all, whether one
+// works now, and whether anything goes by the version in use.
+func (q *Queries) PolicyUse(ctx context.Context, orgID pgtype.UUID) (PolicyUseRow, error) {
+	row := q.db.QueryRow(ctx, policyUse, orgID)
+	var i PolicyUseRow
+	err := row.Scan(
+		&i.Routed,
+		&i.Begun,
+		&i.Cut,
+		&i.Head,
+		&i.Dispatching,
+		&i.Waits,
+	)
 	return i, err
 }
 
@@ -225,4 +271,20 @@ func (q *Queries) RuleIDAnyByUID(ctx context.Context, arg RuleIDAnyByUIDParams) 
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const takeOverPolicy = `-- name: TakeOverPolicy :execrows
+UPDATE dispatch_state s SET policy_version = h.head, switched_at = clock_timestamp()
+FROM (SELECT max(p.version) AS head FROM notification_policies p WHERE p.org_id = $1::uuid) h
+WHERE s.org_id = $1::uuid AND s.policy_version < h.head AND s.cut_target IS NULL AND NOT public.pulsus_policy_waits(s.org_id)
+`
+
+// TakeOverPolicy is the dispatcher's switch when there is nothing to place (#771): the newest version
+// is in use from now on. No row when something still goes by the one in use, or a switch has begun.
+func (q *Queries) TakeOverPolicy(ctx context.Context, orgID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, takeOverPolicy, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

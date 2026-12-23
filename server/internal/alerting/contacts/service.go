@@ -68,7 +68,7 @@ var errUnchanged = errors.New("contacts: unchanged")
 
 // hooks are itest hooks; nil in production.
 type hooks struct {
-	afterLock, beforeCAS, afterCAS, workDone, afterRowRead, afterLibraryRead, afterGate func()
+	afterLock, beforeCAS, afterCAS, workDone, afterRowRead, afterLibraryRead, afterGate, deleted func()
 }
 
 func call(f func()) {
@@ -636,12 +636,14 @@ func secretsChanged(p *prepared) bool {
 // reserved; its pending jobs fail as "contact point deleted". One that a route of the routed or
 // head version places alerts under needs an organisation-wide caller and confirm, its used-by
 // digest, recomputed under the contact point's and the routing lock (#635 §3.3): a
-// *policy.UsedByRefusal otherwise.
+// *policy.UsedByRefusal otherwise. When only a policy version that nothing goes by any more stands in the
+// way, the delete puts the newest one in use (#771).
 func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, confirm string) error {
 	set, err := s.readable(ctx, rc)
 	if err != nil {
 		return err
 	}
+	var moved store.PolicyUse // the versions before and after, when the delete put the newest in use
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		row, err := tx.LockContactPoint(ctx, uid)
 		if err != nil {
@@ -658,13 +660,17 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 		if row.Version != ifMatch {
 			return s.stale(ctx, tx, row)
 		}
-		if err := s.confirmDelete(ctx, tx, rc.Org, row, set, confirm); err != nil {
+		u, err := s.use(ctx, tx, rc.Org, row, set)
+		if err != nil {
 			return err
+		}
+		if err := confirmDelete(u.forDelete, set, confirm); err != nil {
+			return err
+		}
+		if !u.forDelete.Deletable {
+			return errHeld
 		}
 		if _, err := s.sec.DeleteOwner(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: row.ID}); err != nil {
-			return err
-		}
-		if err := tx.SoftDeleteContactPoint(ctx, row.ID); err != nil {
 			return err
 		}
 		if row.IsHeartbeat {
@@ -672,17 +678,40 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 				return err
 			}
 		}
-		return s.audit(ctx, tx, rc, "contact_point.delete", uid, nil)
+		// The audit entry waits for the organisation's audit lock, so it too comes ahead of remove; it
+		// has the change of the version in use, if there is one.
+		var diff []byte
+		if u.moves {
+			moved = u.policy
+			if diff, err = spec.Diff(versionInUse(moved.Routed), versionInUse(moved.Head)); err != nil {
+				return err
+			}
+		}
+		if err := s.audit(ctx, tx, rc, "contact_point.delete", uid, diff); err != nil {
+			return err
+		}
+		if err := remove(ctx, tx, row.ID, u); err != nil {
+			return err
+		}
+		call(s.hooks.deleted)
+		return nil
 	})
-	if store.SQLState(err) == sqlstateInUse {
+	if errors.Is(err, errHeld) || store.SQLState(err) == sqlstateInUse {
 		return s.inUse(ctx, rc, uid)
 	}
 	if err != nil {
 		return mapErr(err)
 	}
+	if moved.Head > 0 {
+		s.logger.InfoContext(ctx, "alerting_policy_switched", "org", rc.Org.String(), "from", moved.Routed, "version", moved.Head,
+			"by", "contact point delete", "contact_point", uid, "request_id", rc.RequestID)
+	}
 	s.logger.InfoContext(ctx, "contact point deleted", "op", "delete", "contact_point", uid, "request_id", rc.RequestID)
 	return nil
 }
+
+// versionInUse is the audit image of the policy version in use.
+func versionInUse(v int64) []byte { return fmt.Appendf(nil, `{"policyVersionInUse":%d}`, v) }
 
 // sqlstateInUse is the in-use trigger's refusal (#575): a policy or a group names the contact
 // point being deleted.
@@ -692,17 +721,27 @@ const sqlstateInUse = "PD409"
 // point (read after the refused transaction rolled back).
 func (s *Service) inUse(ctx context.Context, rc *core.RequestCtx, uid string) error {
 	var refs store.PolicyRefs
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	var use store.PolicyUse
+	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		refs, err = tx.PolicyRefsInUse(ctx, uid)
+		if refs, err = tx.PolicyRefsInUse(ctx, uid); err != nil {
+			return err
+		}
+		use, err = tx.PolicyUse(ctx)
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("contacts: policy references: %w", err)
 	}
+	refs.Versions = use.Holding(refs.Versions)
+	if len(refs.Versions) == 0 && refs.Groups == 0 {
+		// What held it is over by now, or the leader wrote for longer than the trigger waits.
+		return &core.ContactPointConflictError{Reason: core.ConflictBusy}
+	}
 	s.logger.InfoContext(ctx, "contact point in use", "op", "delete", "contact_point", uid, "versions", len(refs.Versions), "groups", refs.Groups,
 		"request_id", rc.RequestID)
-	return &core.ContactPointConflictError{Reason: core.ConflictInUse, Refs: &core.ContactPointRefs{Versions: refs.Versions, Groups: refs.Groups}}
+	return &core.ContactPointConflictError{Reason: core.ConflictInUse, Refs: &core.ContactPointRefs{Versions: refs.Versions,
+		Groups: refs.Groups, Newest: use.Head, SendingOff: !s.delivery && !use.Dispatching}}
 }
 
 // fallbackFree takes the organisation's contact-point flag lock and refuses with fallback_taken

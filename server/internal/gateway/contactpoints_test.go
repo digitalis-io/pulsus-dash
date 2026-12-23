@@ -364,3 +364,22 @@ func TestContactPointListLastFailed(t *testing.T) {
 		}
 	}
 }
+
+// TestInUseMessage (#771): the refusal says what holds the contact point and what to do about it.
+func TestInUseMessage(t *testing.T) {
+	for _, tc := range []struct {
+		refs core.ContactPointRefs
+		want string
+	}{
+		{core.ContactPointRefs{Versions: []int64{1, 3}, Newest: 3, SendingOff: true}, "point its routes elsewhere first"},
+		{core.ContactPointRefs{Versions: []int64{1}, Newest: 3}, "still go by policy version 1, which names the contact point: delete it once version 3 is in use"},
+		{core.ContactPointRefs{Versions: []int64{1}, Newest: 3, SendingOff: true}, "turn sending on, and delete it once version 3 is in use"},
+		{core.ContactPointRefs{Groups: 2, Newest: 3}, "wait until they are resolved"},
+		{core.ContactPointRefs{Groups: 2, Newest: 3, SendingOff: true}, "turn sending on, and wait until they are resolved"},
+		{core.ContactPointRefs{Newest: 3}, msgContactInUse},
+	} {
+		if got := inUseMessage(tc.refs); !strings.Contains(got, tc.want) {
+			t.Errorf("%+v: %q, want …%s…", tc.refs, got, tc.want)
+		}
+	}
+}

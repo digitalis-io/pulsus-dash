@@ -63,6 +63,10 @@ describe('delete (#763 §4.7)', () => {
       expect(locationOf(s.router)).toMatch(/\/alerts\/contact-points(\?|$)/);
     });
     expect(s.del.mock.calls).toEqual([['payments', '7', undefined]]);
+    // The page's own read is of now; the dialog's is of the delete (#771).
+    expect(new Set(s.usedBy.mock.calls.map((c: readonly unknown[]) => c[2]))).toEqual(
+      new Set([undefined, 'delete']),
+    );
   });
 
   it('lists routes and rules and needs the box, then sends the digest it showed', async () => {
@@ -126,6 +130,31 @@ describe('delete (#763 §4.7)', () => {
       const d = await s.press();
       expect(await within(d).findByText(V7)).toBeTruthy();
       expect(within(d).queryByText(/Point these routes elsewhere/)).toBeNull();
+    });
+
+    it('the version alerts would follow, while sending is off (#771)', async () => {
+      const OFF =
+        /Sending is off, and alerts or notifications that wait or are open still follow policy v7, which names it\. Turn sending on, then delete it once v8 is in use\./;
+      const s = await behind({ routes: [old], deletable: false, sendingOff: true });
+      const d = await s.press();
+      expect(await within(d).findByText(OFF)).toBeTruthy();
+      cleanup();
+      const t = await behind({});
+      t.del.mockRejectedValueOnce(
+        new ApiError('conflict', 'm', {
+          detail: {
+            hint: {
+              reason: 'contact_point_in_use',
+              sendingOff: true,
+              refs: { versions: [7], groups: 2 },
+            },
+          },
+        }),
+      );
+      const e = await t.press();
+      await t.user.click(await confirm(e));
+      expect(await within(e).findByText(OFF)).toBeTruthy();
+      expect(within(e).getByText(/they stay open until it is turned on/)).toBeTruthy();
     });
 
     it('open notifications', async () => {
@@ -315,6 +344,29 @@ describe('delete (#763 §4.7)', () => {
       fail(new ApiError('unavailable', 'the reason'));
     });
     expect(await within(d).findByText('Not deleted: the reason')).toBeTruthy();
+  });
+
+  it('can be tried again at once when the server was busy (#771 review r2 #2)', async () => {
+    const s = await open({});
+    s.del.mockRejectedValueOnce(
+      new ApiError('conflict', 'alerts are being processed right now: try again in a moment', {
+        detail: { hint: { reason: 'contact_point_busy' } },
+      }),
+    );
+    const d = await s.press();
+    await s.user.click(await confirm(d));
+    expect(
+      await within(d).findByText(
+        'Not deleted: alerts are being processed right now: try again in a moment',
+      ),
+    ).toBeTruthy();
+    const again = await confirm(d);
+    expect(again.disabled).toBe(false);
+    await s.user.click(again);
+    await waitFor(() => {
+      expect(locationOf(s.router)).toMatch(/\/alerts\/contact-points(\?|$)/);
+    });
+    expect(s.del).toHaveBeenCalledTimes(2);
   });
 
   it('offers Retry, not delete, when what uses it cannot be read', async () => {

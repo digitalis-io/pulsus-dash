@@ -1552,8 +1552,12 @@ export class HttpApi implements Api {
     return this.contacts.remove(uid, etag, confirm);
   }
 
-  contactPointUsedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy> {
-    return this.contacts.usedBy(uid, signal);
+  contactPointUsedBy(
+    uid: string,
+    signal?: AbortSignal,
+    purpose?: 'delete',
+  ): Promise<ContactPointUsedBy> {
+    return this.contacts.usedBy(uid, signal, purpose);
   }
 
   testIntegration(

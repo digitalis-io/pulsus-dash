@@ -1052,6 +1052,13 @@ only. It gives up after 5 s when a table is locked: run `pulsus-dash migrate` ag
 replica serves it and its messages are counted. Until 7 days after it, the page reads "Since ‹the
 upgrade›" instead of "Last 7 d".
 
+**Upgrading to schema 44.** Migration 44 (#771) adds three functions and replaces the check that keeps a
+contact point in use from being deleted. It is metadata only and touches no table. A schema-43 replica
+serves it: its deletes pass the same check, but it does not put the newest policy version in use first.
+Delete contact points only after every replica runs the new release: a schema-43 leader whose first pass
+failed may still switch to an older policy version that names the deleted one, and alerts of the next
+seconds could then go unsent.
+
 **Test sends.** `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`
 enqueues a test job and answers by the contact point's timeout
 ([contact points API](../server/contact-points.md#test-send)). It needs a running delivery worker

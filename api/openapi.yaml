@@ -691,7 +691,7 @@ paths:
         '400': { description: Malformed If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'Routes place alerts under the contact point and the caller does not read every rule (error.code org_wide_required)', content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointUsedByRefusal' } } } }
         '404': { description: Contact point not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'Changed since it was read (ContactPointConflict), or named by a notification policy version in [routed, head] or a group''s receiver reference (#575: an ErrorEnvelope with hint.reason contact_point_in_use and hint.refs {versions, groups}), or a provisioned contact point other than the deployment heartbeat''s (hint.reason contact_point_managed, #645: the deployment heartbeat''s point may be deleted, the operator''s removal step), or confirm is not the current used-by digest (#635: error.code used_by_changed with usedBy)', content: { application/json: { schema: { oneOf: [{ $ref: '#/components/schemas/ContactPointConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' }, { $ref: '#/components/schemas/ContactPointUsedByRefusal' }] } } } }
+        '409': { description: 'Changed since it was read (ContactPointConflict), or held by a notification policy version that names it and can still send, or by a group''s receiver reference (#575, #771: an ErrorEnvelope with hint.reason contact_point_in_use, hint.refs {versions, groups} and hint.sendingOff; error.message says what to do), or a delete that waited too long for the alerting leader (#771: hint.reason contact_point_busy; try again), or a provisioned contact point other than the deployment heartbeat''s (hint.reason contact_point_managed, #645: the deployment heartbeat''s point may be deleted, the operator''s removal step), or confirm is not the current used-by digest (#635: error.code used_by_changed with usedBy)', content: { application/json: { schema: { oneOf: [{ $ref: '#/components/schemas/ContactPointConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' }, { $ref: '#/components/schemas/ContactPointUsedByRefusal' }] } } } }
         '428': { description: 'If-Match is required, or routes place alerts under the contact point and confirm is missing (#635: error.code confirm_required with usedBy)', content: { application/json: { schema: { oneOf: [{ $ref: '#/components/schemas/ErrorEnvelope' }, { $ref: '#/components/schemas/ContactPointUsedByRefusal' }] } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/contact-points/{uid}/used-by:
@@ -702,8 +702,10 @@ paths:
       x-permission: alert.contact.read
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: for, in: query, schema: { type: string, enum: [delete] }, description: 'delete: as a delete judges it (#771), by the newest policy version alone when the delete would first put that in use. The digest is the same either way' }
       responses:
         '200': { description: The used-by answer, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointUsedBy' } } } }
+        '400': { description: Another value of for, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Contact point not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/contact-points/{uid}/roles/{role}:
@@ -3712,7 +3714,8 @@ components:
         possibleRules: { type: integer }
         groups: { type: integer, description: 'The groups placed under the contact point, only for a caller who reads every rule' }
         complete: { type: boolean }
-        deletable: { type: boolean, description: 'No policy version from the routed to the head and no group names it' }
+        deletable: { type: boolean, description: 'No policy version that can still send and no group names it' }
+        sendingOff: { type: boolean, description: 'No server sends notifications, so an older policy version and open notifications stay until sending is turned on. Absent: false' }
         digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
     ContactPointUsedByRefusal:
       type: object
