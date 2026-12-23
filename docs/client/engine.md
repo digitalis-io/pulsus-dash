@@ -1223,7 +1223,8 @@ A body with other than one grid part is `invalid`.
 | pressure | unheld chunks beyond 256 MiB are evicted, least recently used first: at every insert, and at the next tick after ownership changed (a frame replaced, cleared or disposed its data, or rebuilt its layer: a chunk becomes unheld when its last frame lets go); a tick with no change does not scan the table |
 | refused or abandoned | a result whose `dash.planned` main refuses, and a `decoded` that arrives for a session already aborted, are released at once (`releaseChunk` → `chunk-release`): no array will ever hold them |
 
-Only the identical array matches. A filtered, isolated or merged list (for example `framePlan`'s
+Only the identical array matches. The range store keeps copies (#811), so a store-backed line goes by
+value; the answer of a panel outside the store matches. A filtered, isolated or merged list (for example `framePlan`'s
 isolated series, or a bar chart's common grid) is another array and goes by value. Chunks belong to
 one request and are looked up only by their id, never by query, so tenants and scopes never share
 one (T04-017).

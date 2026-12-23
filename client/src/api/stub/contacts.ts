@@ -73,6 +73,34 @@ const FLAG = {
   heartbeat: 'isHeartbeat',
 } as const;
 
+type Health = NonNullable<ContactPoint['health']>;
+
+/** A contact point's health unless a test gives it one: every message arrived. */
+function healthOf(p: ContactPoint, now: number): Health {
+  return (
+    p.health ?? {
+      windowSeconds: 3600,
+      state: 'healthy',
+      successRatio: 1,
+      delivered: 12,
+      failed: 0,
+      unsent: 0,
+      lastDeliveredAt: now - 120_000,
+      lastFailedAt: null,
+      week: {
+        sent: 212,
+        failed: 0,
+        integrations: p.integrations.map(({ uid }) => ({
+          uid,
+          sent: 212,
+          failed: 0,
+          lastFailed: false,
+        })),
+      },
+    }
+  );
+}
+
 export class StubContacts {
   private readonly points = new Map<string, ContactPoint>();
   private readonly deleted = new Set<string>();
@@ -112,13 +140,17 @@ export class StubContacts {
         updatedAt: p.updatedAt,
         integrations: p.integrations.map(({ uid, kind, disabled }) => ({ uid, kind, disabled })),
         routeCount: this.usedBy(p.uid).routes.length,
+        lastFailed: (p.health?.week?.integrations ?? [])
+          .filter((i) => i.lastFailed)
+          .map((i) => i.uid),
         ...(p.managedBy === undefined ? {} : { managedBy: p.managedBy }),
       }));
     return { items: items.slice(0, 1000), truncated: items.length > 1000 };
   }
 
   get(uid: string): ContactPoint {
-    return structuredClone(this.find(uid));
+    const p = this.find(uid);
+    return structuredClone({ ...p, health: healthOf(p, this.now()) });
   }
 
   /** The written settings as they will be read: each secret form becomes its status or goes. */
@@ -291,18 +323,22 @@ export class StubContacts {
   }
 
   status(): AlertingStatus {
-    const contactPoints = [...this.points.values()].map((p) => ({
-      uid: p.uid,
-      name: p.name,
-      isDefault: p.isDefault,
-      health: 'healthy',
-      successRatio: 1,
-      pending: 0,
-      delivered1h: 12,
-      failed1h: 0,
-      lastDeliveredAt: this.now() - 120_000,
-      lastFailedAt: null,
-    }));
+    const contactPoints = [...this.points.values()].map((p) => {
+      const h = healthOf(p, this.now());
+      return {
+        uid: p.uid,
+        name: p.name,
+        isDefault: p.isDefault,
+        health: h.state,
+        successRatio: h.successRatio,
+        pending: 0,
+        delivered1h: h.delivered,
+        failed1h: h.failed,
+        unsent1h: h.unsent,
+        lastDeliveredAt: h.lastDeliveredAt,
+        lastFailedAt: h.lastFailedAt,
+      };
+    });
     return { contactPoints, contactPointsTruncated: false } as unknown as AlertingStatus;
   }
 }

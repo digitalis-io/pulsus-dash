@@ -95,7 +95,8 @@ RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
   clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated,
-  j.token_attempts, j.not_sent_attempts, j.receiver_unknown, j.order_key, j.order_seq
+  j.token_attempts, j.not_sent_attempts, j.receiver_unknown, j.order_key, j.order_seq,
+  coalesce(j.last_error, '')::text AS last_error
 `
 
 type ClaimDeliveryJobsParams struct {
@@ -137,6 +138,7 @@ type ClaimDeliveryJobsRow struct {
 	ReceiverUnknown bool
 	OrderKey        []byte
 	OrderSeq        pgtype.Int8
+	LastError       string
 }
 
 // ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
@@ -198,6 +200,7 @@ func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsPa
 			&i.ReceiverUnknown,
 			&i.OrderKey,
 			&i.OrderSeq,
+			&i.LastError,
 		); err != nil {
 			return nil, err
 		}
@@ -282,7 +285,7 @@ SELECT coalesce(d.reason, '')::text AS reason, d.at FROM notification_deliveries
 LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
 WHERE d.org_id = $1 AND d.contact_point_id = $2::uuid AND d.at >= $3
   AND d.status NOT IN ('in_flight', 'test') AND NOT coalesce(j.kind = 'test', false)
-  AND NOT (d.status = 'expired' AND coalesce(d.reason, '') = 'superseded')
+  AND NOT (d.status = 'expired' AND coalesce(d.reason, '') IN ('superseded', 'rule paused'))
 ORDER BY d.at DESC LIMIT 1
 `
 
@@ -298,7 +301,8 @@ type ContactPointLatestRow struct {
 }
 
 // ContactPointLatest is the contact point's newest finished notification row since at (#615),
-// test sends and superseded decisions (#703) left out as in DeliveryOutcomes: its reason and time;
+// test sends, superseded decisions (#703) and a paused rule's expiry (#765) left out as in
+// DeliveryOutcomes: its reason and time;
 // the health reason when the reason is a refusal.
 func (q *Queries) ContactPointLatest(ctx context.Context, arg ContactPointLatestParams) (ContactPointLatestRow, error) {
 	row := q.db.QueryRow(ctx, contactPointLatest, arg.OrgID, arg.ContactPointID, arg.At)
@@ -412,12 +416,18 @@ func (q *Queries) DeliveryJobsStats(ctx context.Context, orgID pgtype.UUID) (Del
 const deliveryOutcomes = `-- name: DeliveryOutcomes :many
 SELECT d.contact_point_id::uuid AS contact_point_id, d.status,
   (d.status = 'test' OR coalesce(j.kind = 'test', false))::bool AS test,
-  count(*)::bigint AS n, max(d.at)::timestamptz AS last_at
+  count(*)::bigint AS n, max(d.at)::timestamptz AS last_at, (count(*) FILTER (WHERE u.unsent))::bigint AS unsent
 FROM notification_deliveries d
 LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
+CROSS JOIN LATERAL (SELECT d.status = 'expired' OR (d.status IN ('failed', 'retrying')
+  AND (d.attempt = 0 OR coalesce(d.error_class, '') = 'not_sent')) AS unsent) u
 WHERE d.org_id = $1 AND d.at >= $2 AND d.status <> 'in_flight' AND d.contact_point_id IS NOT NULL
-  AND NOT (d.status = 'expired' AND coalesce(d.reason, '') = 'superseded')
+  AND NOT (d.status = 'expired' AND coalesce(d.reason, '') IN ('superseded', 'rule paused'))
   AND ($3::uuid IS NULL OR d.contact_point_id = $3::uuid)
+  AND NOT (u.unsent AND EXISTS (SELECT 1 FROM notification_deliveries t
+    WHERE t.org_id = d.org_id AND t.job_id = d.job_id AND t.id <> d.id
+      AND ((t.attempt >= 1 AND t.status <> 'expired' AND coalesce(t.error_class, '') <> 'not_sent')
+        OR (t.status IN ('expired', 'failed', 'retrying') AND (t.at, t.id) > (d.at, d.id)))))
 GROUP BY 1, 2, 3
 `
 
@@ -433,6 +443,7 @@ type DeliveryOutcomesRow struct {
 	Test           bool
 	N              int64
 	LastAt         pgtype.Timestamptz
+	Unsent         int64
 }
 
 // DeliveryOutcomes is the one contact-point health query (T16-016, #580 code review r1, r2): the rows
@@ -440,7 +451,10 @@ type DeliveryOutcomesRow struct {
 // send (a test row, or any row of a kind=test job, such as the expiry of an unsent test), with the
 // newest row's time; one contact point, or every one when contact_point_id is NULL. A row whose job
 // was already pruned counts as a notification unless its status is test. A job superseded at the
-// send gate (#703, the T16-038 exception) has no health outcome: its decision row is left out.
+// send gate (#703, the T16-038 exception) has no health outcome: its decision row is left out, as is
+// the expiry of a message held for a paused rule (#765). A row that says the receiver was never
+// contacted (expired; or failed or retrying before a mark, or refused before the wire) is not a try:
+// it is unsent, left out once its message has a try, and only the message's newest one counts.
 func (q *Queries) DeliveryOutcomes(ctx context.Context, arg DeliveryOutcomesParams) ([]DeliveryOutcomesRow, error) {
 	rows, err := q.db.Query(ctx, deliveryOutcomes, arg.OrgID, arg.At, arg.ContactPointID)
 	if err != nil {
@@ -456,6 +470,7 @@ func (q *Queries) DeliveryOutcomes(ctx context.Context, arg DeliveryOutcomesPara
 			&i.Test,
 			&i.N,
 			&i.LastAt,
+			&i.Unsent,
 		); err != nil {
 			return nil, err
 		}
@@ -935,6 +950,29 @@ func (q *Queries) MarkLostUnknown(ctx context.Context, arg MarkLostUnknownParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const noteDeliveryJobError = `-- name: NoteDeliveryJobError :exec
+UPDATE delivery_jobs SET last_error = $1
+WHERE org_id = $2 AND id = $3 AND claim_token = $4 AND done_at IS NULL
+`
+
+type NoteDeliveryJobErrorParams struct {
+	LastError pgtype.Text
+	OrgID     pgtype.UUID
+	ID        pgtype.UUID
+	Token     int64
+}
+
+// NoteDeliveryJobError records why a claimed job waited, for the outcome trigger (#765).
+func (q *Queries) NoteDeliveryJobError(ctx context.Context, arg NoteDeliveryJobErrorParams) error {
+	_, err := q.db.Exec(ctx, noteDeliveryJobError,
+		arg.LastError,
+		arg.OrgID,
+		arg.ID,
+		arg.Token,
+	)
+	return err
 }
 
 const notifyDeliveryJobs = `-- name: NotifyDeliveryJobs :exec

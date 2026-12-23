@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.27-rc · 2026-12-22 |
+| **Version** | 1.28-rc · 2026-12-22 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -656,7 +656,7 @@ pub struct DashConfig {
         interactive_timeout: Duration,            // 10s
         refine_timeout: Duration,                 // 20s
         background_timeout: Duration,             // 60s
-        rollup_ranges_s: Vec<u64>,                // [10800, 57600, 604800, 7776000]: mirrors PULSUS_ROLLUP_RANGES
+        rollup_ranges_s: Vec<u64>,                // [3600, 86400, 604800, 7776000]: mirrors PULSUS_ROLLUP_RANGES
         explain_sample_ratio: f32,                // 0.01
         h2c_prior_knowledge: bool,                // false
     },
@@ -1069,3 +1069,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.25-rc | 2026-12-17 | #744: §4.10 v1 note: the alerting lane's default of 32 restated against T16 §7's 2,000 rules per minute (about 19× at 50 ms; the default is unchanged) |
 | 1.26-rc | 2026-12-21 | #603: §4.9 implemented keys add `postgres.maint_url_ref`, read only by the `secrets` commands |
 | 1.27-rc | 2026-12-22 | #812: §5 retries: the client's bounded retry of a refused visible range (429) |
+| 1.28-rc | 2026-12-22 | #811: §4.9 `rollup_ranges_s`: PulsusDB's documented default switch points (1 h, 24 h, 7 d, 90 d) |

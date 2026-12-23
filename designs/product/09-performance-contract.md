@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.5-rc · 2026-12-07 |
+| **Version** | 1.6-rc · 2026-12-22 |
 | **Requirement area** | `PRF` |
 | **Source draft** | plans/09-performance-contract.md (not tracked); mobile targets from T20 (draft) §6 |
 | **Depends on** | [01](01-vision-and-principles.md), [03](03-interaction-model.md), [08](08-visual-language.md), [T04](../technical/T04-wire-format-and-data-plane.md), [T05](../technical/T05-testing-and-performance.md), [T07](../technical/T07-scene-query-planner.md), [pulsusdb-requirements](../technical/pulsusdb-requirements.md) |
@@ -411,7 +411,9 @@ paints.
 **MUST** · M-UI1 · NOC, SRE, Platform, Engineer
 
 The first query for a time-series viewport MUST use a step of about (pixel width / 4) of the visible
-range and paint that result before refinement.
+range and paint that result before refinement. *(#811, ADR-0087:)* This coarse query MAY be skipped
+when it takes two or more requests and no fewer than the refined one, if the newest refined request
+is then sent at the coarse query's priority and the others at the refined query's.
 
 *Acceptance:* For a 1 200 px wide viewport over 1 h, the first query issued has a step of
 ≈ 3 600 s / 300 = 12 s (±1 rollup level), and its result is painted before the refined query
@@ -668,3 +670,4 @@ a requestAnimationFrame loop.
 | 1.3-rc | 2026-11-21 | PRF-016 restated for #68: CPU-derived column positions, per-draw Float32 value encoding from the exact span, GPU-resident decimation except the far-line CPU fallback and T2; acceptance unchanged |
 | 1.4-rc | 2026-12-03 | #562 ([ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)): PRF-028 v1 note: on a board the pre-fetch begins once every on-screen panel has its data and the page has been quiet for 1 s; "fully refined" means the flank data for the pan's direction is held |
 | 1.5-rc | 2026-12-07 | #649: PRF-009: the chart engine loads only on a route that shows charts and may start as that route opens, before its first chart frame (beside the board and its queries); acceptance: no engine on a route without charts |
+| 1.6-rc | 2026-12-22 | #811 ([ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)): PRF-027: the coarse query may be skipped when it takes two or more requests and no fewer than the refined one |

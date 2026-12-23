@@ -12,8 +12,10 @@ import type { ContactPointSummary } from '../../../api/types';
 import { ROLES } from '../../../alerts/contacts/draft';
 import { kindLabel } from '../../../alerts/contacts/kinds';
 import { tc } from '../../../alerts/contacts/t';
+import { healthMark, markedNames } from '../../../alerts/contacts/week';
 import { useApi } from '../../../app/providers';
 import { preloadRoute } from '../../../app/routeModules';
+import { formatDate, formatMoment, formatTime } from '../../../i18n/format';
 import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
@@ -60,7 +62,7 @@ export function ContactPointsPage(): JSX.Element {
   usePageTitle(tc('contacts.title'));
   const api = useApi();
   const { tenant } = useShellRoute();
-  const { search, timeZone, anchorMs } = useTimeContext();
+  const { search, timeZone } = useTimeContext();
   const [q, setQ] = useContactSearch();
   const [text, setText] = useState(q);
   const [shown, setShown] = useState(PAGE);
@@ -110,7 +112,13 @@ export function ContactPointsPage(): JSX.Element {
   }, []);
 
   const health = useMemo(
-    () => new Map(status.data?.contactPoints.map((p) => [p.uid, p.health])),
+    () =>
+      new Map(
+        status.data?.contactPoints.map((p) => [
+          p.uid,
+          { delivered: p.delivered1h, failed: p.failed1h, unsent: p.unsent1h ?? 0 },
+        ]),
+      ),
     [status.data],
   );
   const to = (uid: string) => ({
@@ -136,60 +144,72 @@ export function ContactPointsPage(): JSX.Element {
   const needle = text.trim().toLowerCase();
   const found = needle === '' ? items : items.filter((p) => matches(p, needle));
 
-  const row = (p: ContactPointSummary): JSX.Element => (
-    <tr key={p.uid}>
-      <td>
-        <span className={cx(styles['nameCell'])}>
-          {p.uid === 'new' ? (
-            <span className={cx(styles['reserved'])}>
-              {p.name}
-              <span className={cx(styles['hint'])}>{tc('contacts.list.reserved')}</span>
-            </span>
-          ) : (
-            <Link
-              to={to(p.uid)}
-              className={cx(pages['rowLink'])}
-              onPointerEnter={preload}
-              onFocus={preload}
-            >
-              {p.name}
-            </Link>
-          )}
-          {ROLES.filter((r) => p[r]).map((r) => (
-            <span key={r} className={cx(styles['chip'], styles['chipRole'])}>
-              {tc(`contacts.role.${r}`)}
-            </span>
-          ))}
-          {p.managedBy !== undefined && (
-            <span className={cx(styles['chip'])}>{tc('contacts.managed')}</span>
-          )}
-        </span>
-      </td>
-      <td>
-        <span className={cx(styles['kinds'])}>
-          {kindsOf(p).map((k) => (
-            <span key={k.kind} className={cx(styles['kind'], !k.on && styles['kindOff'])}>
-              <KindIcon kind={k.kind} small off={!k.on} />
-              {k.on ? kindLabel(k.kind) : tc('contacts.list.off', { kind: kindLabel(k.kind) })}
-              {k.n > 1 && <span className={cx(styles['hint'])}>{`×${String(k.n)}`}</span>}
-            </span>
-          ))}
-          {p.integrations.length === 0 && (
-            <span className={cx(styles['hint'])}>{tc('contacts.list.nowhere')}</span>
-          )}
-        </span>
-      </td>
-      <td className={cx(styles['meta'])}>
-        {p.routeCount === undefined ? <span>—</span> : routesText(p.routeCount)}
-      </td>
-      <td>
-        <HealthTag health={health.get(p.uid) ?? null} />
-      </td>
-      <td className={cx(styles['meta'])}>
-        {relativeTime(Date.parse(p.updatedAt), anchorMs, timeZone)}
-      </td>
-    </tr>
-  );
+  const row = (p: ContactPointSummary): JSX.Element => {
+    // Absent from a replica of an earlier release.
+    const marked = markedNames(p.integrations, p.lastFailed ?? []);
+    const updated = Date.parse(p.updatedAt);
+    return (
+      <tr key={p.uid}>
+        <td>
+          <span className={cx(styles['nameCell'])}>
+            {p.uid === 'new' ? (
+              <span className={cx(styles['reserved'])}>
+                {p.name}
+                <span className={cx(styles['hint'])}>{tc('contacts.list.reserved')}</span>
+              </span>
+            ) : (
+              <Link
+                to={to(p.uid)}
+                className={cx(pages['rowLink'])}
+                onPointerEnter={preload}
+                onFocus={preload}
+              >
+                {p.name}
+              </Link>
+            )}
+            {ROLES.filter((r) => p[r]).map((r) => (
+              <span key={r} className={cx(styles['chip'], styles['chipRole'])}>
+                {tc(`contacts.role.${r}`)}
+              </span>
+            ))}
+            {p.managedBy !== undefined && (
+              <span className={cx(styles['chip'])}>{tc('contacts.managed')}</span>
+            )}
+          </span>
+        </td>
+        <td>
+          <span className={cx(styles['kinds'])}>
+            {kindsOf(p).map((k) => (
+              <span key={k.kind} className={cx(styles['kind'], !k.on && styles['kindOff'])}>
+                <KindIcon kind={k.kind} small off={!k.on} />
+                {k.on ? kindLabel(k.kind) : tc('contacts.list.off', { kind: kindLabel(k.kind) })}
+                {k.n > 1 && <span className={cx(styles['hint'])}>{`×${String(k.n)}`}</span>}
+              </span>
+            ))}
+            {p.integrations.length === 0 && (
+              <span className={cx(styles['hint'])}>{tc('contacts.list.nowhere')}</span>
+            )}
+          </span>
+        </td>
+        <td className={cx(styles['meta'])}>
+          {p.routeCount === undefined ? <span>—</span> : routesText(p.routeCount)}
+        </td>
+        <td>
+          <HealthTag
+            mark={healthMark(health.get(p.uid) ?? null, marked !== null)}
+            kinds={marked ?? []}
+          />
+        </td>
+        <td className={cx(styles['meta'])}>
+          <span title={`${formatDate(updated, timeZone)}, ${formatTime(updated, timeZone)}`}>
+            {list.dataUpdatedAt - updated < 86_400_000
+              ? relativeTime(updated, list.dataUpdatedAt, timeZone)
+              : formatMoment(updated, list.dataUpdatedAt, timeZone)}
+          </span>
+        </td>
+      </tr>
+    );
+  };
 
   const failed = (
     <>

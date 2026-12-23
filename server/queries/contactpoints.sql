@@ -114,3 +114,30 @@ WHERE org_id = sqlc.arg(org_id) AND contact_point_id = sqlc.arg(contact_point_id
 SELECT status, response_code, response_content_type, response_length, latency_ms, error_class, coalesce(reason, '')::text AS reason
 FROM notification_deliveries WHERE org_id = $1 AND job_id = $2 AND attempt >= 1
 ORDER BY attempt DESC LIMIT 1;
+
+-- The delivery record (#765, T16-016). An hour counts while it began within the last 7 days; the
+-- latest failure and the mark use the same bound. Each statement reads by a primary key's leading
+-- columns.
+-- name: ContactPointWeek :many
+SELECT integration_uid, sum(sent)::bigint AS sent, sum(failed)::bigint AS failed FROM notification_hour_counts
+WHERE org_id = $1 AND contact_point_id = $2 AND hour >= now() - interval '7 days' GROUP BY 1;
+
+-- name: ContactPointLastFailures :many
+SELECT integration_uid, last_failed, last_failed_at, last_failed_kind, last_failed_class, last_failed_status, last_failed_reason
+FROM pipeline_integration_health WHERE org_id = $1 AND contact_point_id = $2
+  AND date_trunc('hour', last_failed_at, 'UTC') >= now() - interval '7 days';
+
+-- LastFailedIntegrations are the integrations of live contact points whose last message failed, with
+-- the kind it had then: a uid can be given to another kind.
+-- name: LastFailedIntegrations :many
+SELECT c.uid, h.integration_uid, coalesce(h.last_failed_kind, '')::text AS kind FROM pipeline_integration_health h
+JOIN contact_points c ON c.org_id = h.org_id AND c.id = h.contact_point_id AND c.deleted_at IS NULL
+WHERE h.org_id = $1 AND h.last_failed AND date_trunc('hour', h.last_failed_at, 'UTC') >= now() - interval '7 days';
+
+-- ContactPointCountsSince is when the counts began, NULL when they cover the whole 7 days.
+-- name: ContactPointCountsSince :one
+SELECT CASE WHEN counts_since > now() - interval '7 days' THEN counts_since END::timestamptz AS since
+FROM contact_points WHERE org_id = $1 AND id = $2;
+
+-- name: PruneHourCounts :execrows
+DELETE FROM notification_hour_counts WHERE org_id = $1 AND hour < now() - interval '8 days';

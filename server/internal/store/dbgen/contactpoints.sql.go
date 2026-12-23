@@ -111,6 +111,73 @@ func (q *Queries) ContactPointByUIDAnyForUpdate(ctx context.Context, arg Contact
 	return i, err
 }
 
+const contactPointCountsSince = `-- name: ContactPointCountsSince :one
+SELECT CASE WHEN counts_since > now() - interval '7 days' THEN counts_since END::timestamptz AS since
+FROM contact_points WHERE org_id = $1 AND id = $2
+`
+
+type ContactPointCountsSinceParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// ContactPointCountsSince is when the counts began, NULL when they cover the whole 7 days.
+func (q *Queries) ContactPointCountsSince(ctx context.Context, arg ContactPointCountsSinceParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, contactPointCountsSince, arg.OrgID, arg.ID)
+	var since pgtype.Timestamptz
+	err := row.Scan(&since)
+	return since, err
+}
+
+const contactPointLastFailures = `-- name: ContactPointLastFailures :many
+SELECT integration_uid, last_failed, last_failed_at, last_failed_kind, last_failed_class, last_failed_status, last_failed_reason
+FROM pipeline_integration_health WHERE org_id = $1 AND contact_point_id = $2
+  AND date_trunc('hour', last_failed_at, 'UTC') >= now() - interval '7 days'
+`
+
+type ContactPointLastFailuresParams struct {
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+}
+
+type ContactPointLastFailuresRow struct {
+	IntegrationUid   string
+	LastFailed       bool
+	LastFailedAt     pgtype.Timestamptz
+	LastFailedKind   pgtype.Text
+	LastFailedClass  pgtype.Text
+	LastFailedStatus pgtype.Int8
+	LastFailedReason pgtype.Text
+}
+
+func (q *Queries) ContactPointLastFailures(ctx context.Context, arg ContactPointLastFailuresParams) ([]ContactPointLastFailuresRow, error) {
+	rows, err := q.db.Query(ctx, contactPointLastFailures, arg.OrgID, arg.ContactPointID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ContactPointLastFailuresRow
+	for rows.Next() {
+		var i ContactPointLastFailuresRow
+		if err := rows.Scan(
+			&i.IntegrationUid,
+			&i.LastFailed,
+			&i.LastFailedAt,
+			&i.LastFailedKind,
+			&i.LastFailedClass,
+			&i.LastFailedStatus,
+			&i.LastFailedReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const contactPointRoleHolder = `-- name: ContactPointRoleHolder :one
 SELECT uid, name FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL
   AND CASE $2::text WHEN 'default' THEN is_default WHEN 'fallback' THEN is_fallback WHEN 'heartbeat' THEN is_heartbeat ELSE false END
@@ -150,6 +217,45 @@ func (q *Queries) ContactPointUIDTaken(ctx context.Context, arg ContactPointUIDT
 	var taken bool
 	err := row.Scan(&taken)
 	return taken, err
+}
+
+const contactPointWeek = `-- name: ContactPointWeek :many
+SELECT integration_uid, sum(sent)::bigint AS sent, sum(failed)::bigint AS failed FROM notification_hour_counts
+WHERE org_id = $1 AND contact_point_id = $2 AND hour >= now() - interval '7 days' GROUP BY 1
+`
+
+type ContactPointWeekParams struct {
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+}
+
+type ContactPointWeekRow struct {
+	IntegrationUid string
+	Sent           int64
+	Failed         int64
+}
+
+// The delivery record (#765, T16-016). An hour counts while it began within the last 7 days; the
+// latest failure and the mark use the same bound. Each statement reads by a primary key's leading
+// columns.
+func (q *Queries) ContactPointWeek(ctx context.Context, arg ContactPointWeekParams) ([]ContactPointWeekRow, error) {
+	rows, err := q.db.Query(ctx, contactPointWeek, arg.OrgID, arg.ContactPointID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ContactPointWeekRow
+	for rows.Next() {
+		var i ContactPointWeekRow
+		if err := rows.Scan(&i.IntegrationUid, &i.Sent, &i.Failed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const createContactPoint = `-- name: CreateContactPoint :execrows
@@ -287,6 +393,40 @@ func (q *Queries) HideAuthJobs(ctx context.Context, arg HideAuthJobsParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const lastFailedIntegrations = `-- name: LastFailedIntegrations :many
+SELECT c.uid, h.integration_uid, coalesce(h.last_failed_kind, '')::text AS kind FROM pipeline_integration_health h
+JOIN contact_points c ON c.org_id = h.org_id AND c.id = h.contact_point_id AND c.deleted_at IS NULL
+WHERE h.org_id = $1 AND h.last_failed AND date_trunc('hour', h.last_failed_at, 'UTC') >= now() - interval '7 days'
+`
+
+type LastFailedIntegrationsRow struct {
+	Uid            string
+	IntegrationUid string
+	Kind           string
+}
+
+// LastFailedIntegrations are the integrations of live contact points whose last message failed, with
+// the kind it had then: a uid can be given to another kind.
+func (q *Queries) LastFailedIntegrations(ctx context.Context, orgID pgtype.UUID) ([]LastFailedIntegrationsRow, error) {
+	rows, err := q.db.Query(ctx, lastFailedIntegrations, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastFailedIntegrationsRow
+	for rows.Next() {
+		var i LastFailedIntegrationsRow
+		if err := rows.Scan(&i.Uid, &i.IntegrationUid, &i.Kind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listContactPoints = `-- name: ListContactPoints :many
@@ -462,6 +602,18 @@ func (q *Queries) PendingTestJob(ctx context.Context, arg PendingTestJobParams) 
 	var pending bool
 	err := row.Scan(&pending)
 	return pending, err
+}
+
+const pruneHourCounts = `-- name: PruneHourCounts :execrows
+DELETE FROM notification_hour_counts WHERE org_id = $1 AND hour < now() - interval '8 days'
+`
+
+func (q *Queries) PruneHourCounts(ctx context.Context, orgID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneHourCounts, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const restoreContactPoint = `-- name: RestoreContactPoint :execrows

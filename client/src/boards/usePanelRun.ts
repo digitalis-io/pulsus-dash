@@ -375,101 +375,101 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       if (fromStore(prev) && (!sr.lease || prev?.scope !== sr.scope)) return undefined;
       return prev;
     },
-    // Bounded (`withTimeout`): a stalled request settles as a `timeout` error.
-    queryFn: ({ signal: outer, queryKey }): Promise<PanelOutcome> =>
-      withTimeout(outer, async (signal): Promise<PanelOutcome> => {
-        if (kind === null || stepMs === null) throw new Error('panel: a run without its inputs');
-        if (view !== null) {
-          try {
-            // Part B §4.3: a run that starts over a rank 0 fill of this key crossfades into it.
-            const overFill = store.peek(view) === null && store.peekFilled(view)?.rank === 0;
-            const shown = shownRef.current;
-            const overShown = shown?.rank === 0 && sameKey(shown.key, queryKey);
-            const q = queryOf(qc, queryKey);
-            if (q !== undefined) LOADS.set(q, view);
-            const held = await store.load(sr.owner, view, signal);
-            const fade =
-              held.rank === 1 && (overFill || overShown) ? ('crossfade' as const) : undefined;
-            return outcomeOf(queryKey, held, view.id.scope, fade);
-          } catch (e) {
-            // Admission refused (§4.2): today's single request below.
-            if (!(e instanceof StoreBypass)) throw e;
-          }
+    // Each request is bounded (`withTimeout`, here and in the store) from its start: a stalled one
+    // settles as a `timeout` error, and time in the scheduler's queue doesn't count (#811).
+    queryFn: async ({ signal, queryKey }): Promise<PanelOutcome> => {
+      if (kind === null || stepMs === null) throw new Error('panel: a run without its inputs');
+      if (view !== null) {
+        try {
+          // Part B §4.3: a run that starts over a rank 0 fill of this key crossfades into it.
+          const overFill = store.peek(view) === null && store.peekFilled(view)?.rank === 0;
+          const shown = shownRef.current;
+          const overShown = shown?.rank === 0 && sameKey(shown.key, queryKey);
+          const q = queryOf(qc, queryKey);
+          if (q !== undefined) LOADS.set(q, view);
+          const held = await store.load(sr.owner, view, signal);
+          const fade =
+            held.rank === 1 && (overFill || overShown) ? ('crossfade' as const) : undefined;
+          return outcomeOf(queryKey, held, view.id.scope, fade);
+        } catch (e) {
+          // Admission refused (§4.2): today's single request below.
+          if (!(e instanceof StoreBypass)) throw e;
         }
-        const sent = Object.fromEntries(sentPairs);
-        const widthPx = widthRef.current ?? 0;
-        // Panels that send the same request at the same time share one fetch: keyed by the full
-        // request, the tenant's scope and the refresh epoch (the refresh churn).
-        const share = requestShareOf(api);
-        const scope = store.scopeOf(tenant);
-        // One request: the panel's window, or that window moved back by `shift` (the baseline).
-        // Every board range request runs through the page's one scheduler (§4.6).
-        const request = async (shift: number, s: AbortSignal): Promise<PanelOutcome> => {
-          if (kind === 'range') {
-            const req = {
-              query: text,
-              fromMs: fromMs - shift,
-              toMs: toMs - shift,
-              widthPx,
-              vars: sent,
-              rate: true,
-              // The step chosen above (two points per CSS px), not the server's from the width.
-              stepMs,
-              ...(topk === null ? {} : { rank: topk, rankFinite: finite }),
-            };
-            const r = await share.run(
-              JSON.stringify(['range', tenant, scope, refreshEpoch, req]),
-              s,
-              (shared) =>
-                store.scheduler.exec(shared, (sig, priority) =>
-                  api.queryRange(tenant, { ...req, priority }, sig),
-                ),
-            );
-            if (r.scope !== undefined && r.scope !== null) {
-              store.observeScope(tenant, r.scope, store.now());
-            }
-            return { key: queryKey, planned: r.planned, result: fromRange(r) };
-          }
-          // The window's length goes with it: `$__range` is the panel's window (#563).
+      }
+      const sent = Object.fromEntries(sentPairs);
+      const widthPx = widthRef.current ?? 0;
+      // Panels that send the same request at the same time share one fetch: keyed by the full
+      // request, the tenant's scope and the refresh epoch (the refresh churn).
+      const share = requestShareOf(api);
+      const scope = store.scopeOf(tenant);
+      // One request: the panel's window, or that window moved back by `shift` (the baseline).
+      // Every board range request runs through the page's one scheduler (§4.6).
+      const request = async (shift: number, s: AbortSignal): Promise<PanelOutcome> => {
+        if (kind === 'range') {
           const req = {
             query: text,
-            atMs: toMs - shift,
+            fromMs: fromMs - shift,
+            toMs: toMs - shift,
+            widthPx,
             vars: sent,
+            rate: true,
+            // The step chosen above (two points per CSS px), not the server's from the width.
             stepMs,
-            rangeMs: toMs - fromMs,
+            ...(topk === null ? {} : { rank: topk, rankFinite: finite }),
           };
           const r = await share.run(
-            JSON.stringify(['instant', tenant, scope, refreshEpoch, req]),
+            JSON.stringify(['range', tenant, scope, refreshEpoch, req]),
             s,
-            (shared) => api.queryInstant(tenant, req, shared),
+            (shared) =>
+              store.scheduler.exec(shared, (sig, priority) =>
+                withTimeout(sig, (one) => api.queryRange(tenant, { ...req, priority }, one)),
+              ),
           );
-          return { key: queryKey, planned: r.planned, result: fromInstant(r) };
-        };
-        if (baselineMs === null) return request(0, signal);
-        // One run controller linked to the query's signal (§4.2): the query's abort (a new key, an
-        // unmount) aborts both requests; a failed main request aborts the baseline. A failed
-        // baseline never fails the panel.
-        const run = new AbortController();
-        const onAbort = (): void => {
-          run.abort(signal.reason);
-        };
-        signal.addEventListener('abort', onAbort, { once: true });
-        try {
-          const main = request(0, run.signal).catch((e: unknown) => {
-            run.abort();
-            throw e;
-          });
-          const base: Promise<ExploreResult | 'failed'> = request(baselineMs, run.signal).then(
-            (o) => o.result,
-            () => 'failed' as const,
-          );
-          // Rejects with the main request's error first; the baseline promise never rejects.
-          const [m, b] = await Promise.all([main, base]);
-          return { ...m, baseline: run.signal.aborted ? 'failed' : b };
-        } finally {
-          signal.removeEventListener('abort', onAbort);
+          if (r.scope !== undefined && r.scope !== null) {
+            store.observeScope(tenant, r.scope, store.now());
+          }
+          return { key: queryKey, planned: r.planned, result: fromRange(r) };
         }
-      }),
+        // The window's length goes with it: `$__range` is the panel's window (#563).
+        const req = {
+          query: text,
+          atMs: toMs - shift,
+          vars: sent,
+          stepMs,
+          rangeMs: toMs - fromMs,
+        };
+        const r = await share.run(
+          JSON.stringify(['instant', tenant, scope, refreshEpoch, req]),
+          s,
+          (shared) => withTimeout(shared, (one) => api.queryInstant(tenant, req, one)),
+        );
+        return { key: queryKey, planned: r.planned, result: fromInstant(r) };
+      };
+      if (baselineMs === null) return request(0, signal);
+      // One run controller linked to the query's signal (§4.2): the query's abort (a new key, an
+      // unmount) aborts both requests; a failed main request aborts the baseline. A failed
+      // baseline never fails the panel.
+      const run = new AbortController();
+      const onAbort = (): void => {
+        run.abort(signal.reason);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        const main = request(0, run.signal).catch((e: unknown) => {
+          run.abort();
+          throw e;
+        });
+        const base: Promise<ExploreResult | 'failed'> = request(baselineMs, run.signal).then(
+          (o) => o.result,
+          () => 'failed' as const,
+        );
+        // Rejects with the main request's error first; the baseline promise never rejects.
+        const [m, b] = await Promise.all([main, base]);
+        return { ...m, baseline: run.signal.aborted ? 'failed' : b };
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+      }
+    },
   });
 
   // Past the lease a mounted panel's store data is not painted: it revalidates first (§4.5).
@@ -572,7 +572,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
 
   const storeState: PanelRun['store'] = sr.view === null ? 'off' : sr.backed ? 'held' : 'bypass';
   const rank = outcome?.rank ?? null;
-  const stale = sr.backed ? sr.stale : NO_STALE;
+  // The store's spans say nothing of a single request's answer (after a refusal, #811).
+  const stale = sr.backed && fromStore(outcome) ? sr.stale : NO_STALE;
   return useMemo(
     () => ({
       text,

@@ -2,9 +2,13 @@ package notify
 
 import (
 	"fmt"
+	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
+	"github.com/digitalis-io/pulsus-dash/server/migrations"
 )
 
 // TestOutcomeOfPushLink (#630 review r2 #1, r3 #1): a push link that cannot be built or kept is
@@ -32,5 +36,27 @@ func TestOutcomeOfPushLink(t *testing.T) {
 	}
 	if o := outcomeOf(model.ErrTestMarker); o != renderMarker {
 		t.Errorf("ErrTestMarker: %d, want renderMarker", o)
+	}
+}
+
+// TestOutcomeTriggerTexts (#765 §3.1): the outcome trigger reads the worker's fixed texts, so each
+// one it names is the worker's own, to the letter.
+func TestOutcomeTriggerTexts(t *testing.T) {
+	b, err := fs.ReadFile(migrations.FS, "00043_delivery_counts.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{msgNotSent, msgRulePaused, msgSecretStore, msgRedactionRead, msgStuck, msgDeleted, msgRemoved, msgDisabled, msgKindChanged,
+		msgSuperseded, msgNewer} {
+		if !strings.Contains(string(b), "'"+s+"'") {
+			t.Errorf("the trigger does not name %q", s)
+		}
+	}
+	token := (&secrets.SendError{Class: secrets.ClassOAuth2Token, Detail: (&secrets.TokenEndpoint{Code: 401}).Error()}).Error()
+	if !strings.HasPrefix(token, "send failed: token endpoint ") {
+		t.Errorf("a failed token request reads %q", token)
+	}
+	if !strings.Contains(string(b), "LIKE 'send failed: token endpoint %'") || !strings.Contains(string(b), "LIKE 'superseded: %'") {
+		t.Error("the trigger does not match the token request's texts or the superseded ones")
 	}
 }

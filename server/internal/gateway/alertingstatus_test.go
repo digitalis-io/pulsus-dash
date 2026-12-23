@@ -42,8 +42,9 @@ func liveStatus() core.AlertingStatus {
 		Delivery: core.QueueStatus{Pending: 1, Oldest: statusNow.Add(time.Minute)},
 		ContactPoints: []core.ContactPointStatus{
 			{UID: "ops", Name: "Ops", IsDefault: true, Pending: 1, Outcomes: core.DeliveryOutcomes{Sends: map[string]core.OutcomeCount{
-				"delivered": {N: 3, Last: statusTick}, "retrying": {N: 1, Last: statusTick.Add(-time.Minute)}},
-				Tests: map[string]core.OutcomeCount{"expired": {N: 4, Last: statusTick}}}},
+				"delivered": {N: 3, Last: statusTick}, "retrying": {N: 1, Last: statusTick.Add(-time.Minute)},
+				"expired": {N: 1, Last: statusTick.Add(-2 * time.Minute)}},
+				Tests: map[string]core.OutcomeCount{"expired": {N: 4, Last: statusTick}}, Unsent: 1}},
 		},
 		Self:        memberB,
 		ClockOffset: 1500 * time.Microsecond,
@@ -83,7 +84,7 @@ func TestAlertingStatusRoute(t *testing.T) {
 			t.Errorf("asked for org %v, want %v", asked, statusOrg)
 		}
 		got, _ := json.Marshal(b)
-		want := `{"clockOffsetMs":1.5,"contactPoints":[{"delivered1h":3,"failed1h":1,"health":"degraded","isDefault":true,"lastDeliveredAt":1799999980000,"lastFailedAt":1799999920000,"name":"Ops","pending":1,"successRatio":0.75,"uid":"ops"}],"contactPointsTruncated":false,` +
+		want := `{"clockOffsetMs":1.5,"contactPoints":[{"delivered1h":3,"failed1h":2,"health":"degraded","isDefault":true,"lastDeliveredAt":1799999980000,"lastFailedAt":1799999920000,"name":"Ops","pending":1,"successRatio":0.6,"uid":"ops","unsent1h":1}],"contactPointsTruncated":false,` +
 			`"delivery":{"oldestAgeMs":0,"pending":1},` +
 			`"evaluation":{"errors":2,"evals":100,"instances":9,"lastEvalAt":1799999980000,"late":3,"missed":4,"neverEvaluated":1,"oldestEvalAgeMs":90000,"paused":1,"rules":4,"since":1799996400000},` +
 			`"leader":{"instance":"01938a3b-0000-7000-8000-00000000000a","leaseExpiresAt":1800000010000,"name":"host-a","since":1799996400000,"token":7,"version":"1.0.0"},` +

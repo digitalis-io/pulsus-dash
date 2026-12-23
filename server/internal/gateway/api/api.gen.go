@@ -5722,7 +5722,7 @@ type AlertTransitionDataStatus string
 // AlertTransitionKind defines model for AlertTransition.Kind.
 type AlertTransitionKind string
 
-// AlertingContactPointHealth A contact point's delivery health over the last hour (T16-016), from its notification_deliveries rows: delivered against failures (failed, expired, retrying, rate_limited, unknown; a redaction_unavailable retry is a retrying row); in_flight rows, decisions that are not sends (coalesced, muted, silenced, inhibited) and every row of a test send (a test row, or any row of a kind=test job, such as an unsent test's expiry) are not counted. health: unknown with no counted row; failing when the newest counted row is a failure or the success ratio is below 0.5; degraded when the newest delivered but the ratio is below 1; else healthy. pending counts the unfinished notification jobs, apart from health.
+// AlertingContactPointHealth A contact point's delivery health over the last hour (T16-016), from its notification_deliveries rows: delivered against failures (failed, retrying, rate_limited, unknown, and once each message without a try: expired, not prepared, its redaction policy unreadable, or refused before the wire); a message held for a paused rule until its lifetime ended is not counted (#765); in_flight rows, decisions that are not sends (coalesced, muted, silenced, inhibited) and every row of a test send (a test row, or any row of a kind=test job, such as an unsent test's expiry) are not counted. health: unknown with no counted row; failing when the newest counted row is a failure or the success ratio is below 0.5; degraded when the newest delivered but the ratio is below 1; else healthy. pending counts the unfinished notification jobs, apart from health.
 type AlertingContactPointHealth struct {
 	Delivered1h int64 `json:"delivered1h"`
 
@@ -5742,6 +5742,9 @@ type AlertingContactPointHealth struct {
 	// SuccessRatio delivered ÷ (delivered + failures) in the last hour; null with no counted row
 	SuccessRatio *float32 `json:"successRatio"`
 	Uid          string   `json:"uid"`
+
+	// Unsent1h How many of failed1h are messages that no attempt contacted the receiver for (#765), each once. A replica of an earlier release omits it
+	Unsent1h *int64 `json:"unsent1h,omitempty"`
 }
 
 // AlertingDeploymentHeartbeat The deployment heartbeat (#645 §3.8): unconfigured (the leader has no alerting.heartbeat refs), pending (its last attempt failed: reason egress, kek or db), conflict (reason uid_taken or heartbeat_taken: nothing was written) or provisioned; when the leader reported it; the live managed contact point's uid (dash-deployment-heartbeat), null when there is none.
@@ -6339,7 +6342,7 @@ type ContactPointDelivery struct {
 type ContactPointHealth struct {
 	Delivered int64 `json:"delivered"`
 
-	// Failed failed, expired, retrying, rate_limited and unknown rows
+	// Failed Failed tries (failed, retrying, rate_limited and unknown rows), and once each message without a try (unsent)
 	Failed int64 `json:"failed"`
 
 	// LastDeliveredAt ms since the epoch; null is none
@@ -6352,10 +6355,16 @@ type ContactPointHealth struct {
 	Reason *string `json:"reason,omitempty"`
 
 	// ReasonAt ms since the epoch
-	ReasonAt      *int64   `json:"reasonAt,omitempty"`
-	State         string   `json:"state"`
-	SuccessRatio  *float32 `json:"successRatio"`
-	WindowSeconds int64    `json:"windowSeconds"`
+	ReasonAt     *int64   `json:"reasonAt,omitempty"`
+	State        string   `json:"state"`
+	SuccessRatio *float32 `json:"successRatio"`
+
+	// Unsent How many of failed are messages that no attempt contacted the receiver for (#765), each once: not prepared, refused before the wire or expired; the others are failed tries. A replica of an earlier release omits it
+	Unsent *int64 `json:"unsent,omitempty"`
+
+	// Week The finished notifications of the last 7 days (#765, T16-016), by the hour each finished in; an hour counts while it began within the 7 days. Test sends, messages a newer one replaced and messages held for a paused rule until their lifetime ended are not counted. A replica of an earlier release omits it.
+	Week          *ContactPointWeek `json:"week,omitempty"`
+	WindowSeconds int64             `json:"windowSeconds"`
 }
 
 // ContactPointList defines model for ContactPointList.
@@ -6391,6 +6400,9 @@ type ContactPointSummary struct {
 	IsDefault    bool                 `json:"isDefault"`
 	IsFallback   bool                 `json:"isFallback"`
 	IsHeartbeat  bool                 `json:"isHeartbeat"`
+
+	// LastFailed Its enabled integrations whose last message to finish failed, within 7 days (#765). A replica of an earlier release omits it
+	LastFailed *[]IntegrationUid `json:"lastFailed,omitempty"`
 
 	// ManagedBy What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here
 	ManagedBy *string `json:"managedBy,omitempty"`
@@ -6484,6 +6496,24 @@ type ContactPointUsedByRefusal struct {
 // ContactPointUsedByRefusalErrorCode defines model for ContactPointUsedByRefusal.Error.Code.
 type ContactPointUsedByRefusalErrorCode string
 
+// ContactPointWeek The finished notifications of the last 7 days (#765, T16-016), by the hour each finished in; an hour counts while it began within the 7 days. Test sends, messages a newer one replaced and messages held for a paused rule until their lifetime ended are not counted. A replica of an earlier release omits it.
+type ContactPointWeek struct {
+	// Failed Refused, out of retries or not sent within their lifetime, integrations since removed included
+	Failed int64 `json:"failed"`
+
+	// Integrations The current integrations, in their order
+	Integrations []IntegrationWeek `json:"integrations"`
+
+	// LastFailure The latest failed notification: fixed tokens and numbers only, never receiver text or any part of the destination.
+	LastFailure *DeliveryFailure `json:"lastFailure,omitempty"`
+
+	// Sent Delivered, integrations since removed included
+	Sent int64 `json:"sent"`
+
+	// Since When the counts begin, ms since the epoch: the upgrade or the contact point's creation; absent when they cover all 7 days
+	Since *int64 `json:"since,omitempty"`
+}
+
 // ContactPointWrite A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt, health, limitsState and managedBy are type-checked and ignored, so a GET body is a valid PUT body.
 type ContactPointWrite struct {
 	CreatedAt *time.Time            `json:"createdAt,omitempty"`
@@ -6523,6 +6553,25 @@ type DatasourceStatus struct {
 
 // DatasourceStatusState defines model for DatasourceStatus.State.
 type DatasourceStatusState string
+
+// DeliveryFailure The latest failed notification: fixed tokens and numbers only, never receiver text or any part of the destination.
+type DeliveryFailure struct {
+	// At ms since the epoch
+	At int64 `json:"at"`
+
+	// Class As ContactPointTestResult
+	Class       string         `json:"class"`
+	Integration IntegrationUid `json:"integration"`
+
+	// Kind The integration's kind then
+	Kind string `json:"kind"`
+
+	// Reason As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message's lifetime ended; subscription_gone: the push service reported the browser's subscription ended
+	Reason *string `json:"reason,omitempty"`
+
+	// Status The HTTP status, or the SMTP reply code; absent without an answer
+	Status *int `json:"status,omitempty"`
+}
 
 // Destination defines model for Destination.
 type Destination struct {
@@ -7088,6 +7137,19 @@ type IntegrationSummary struct {
 
 // IntegrationUid defines model for IntegrationUid.
 type IntegrationUid = string
+
+// IntegrationWeek defines model for IntegrationWeek.
+type IntegrationWeek struct {
+	Failed int64 `json:"failed"`
+
+	// LastFailed It is enabled and its last message to finish failed, within the 7 days; an edit that ended a message does not set it, a test send does not clear it
+	LastFailed bool `json:"lastFailed"`
+
+	// LastFailure The latest failed notification: fixed tokens and numbers only, never receiver text or any part of the destination.
+	LastFailure *DeliveryFailure `json:"lastFailure,omitempty"`
+	Sent        int64            `json:"sent"`
+	Uid         IntegrationUid   `json:"uid"`
+}
 
 // IntegrationWrite One integration as written on update, by kind (#574). A stored uid keeps its kind: another kind under it is contact.integrations.kind.immutable (remove it and add one under a new uid).
 type IntegrationWrite struct {

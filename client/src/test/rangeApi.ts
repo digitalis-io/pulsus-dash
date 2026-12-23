@@ -170,6 +170,46 @@ export function scriptedRange(): ScriptedRange {
   return s;
 }
 
+/**
+ * Requests of one bucket, no pad, every ladder level (`StoreDeps.lengths`): for tests of the
+ * store's other rules, where a request covers exactly the buckets that were missing.
+ */
+export const ONE_BUCKET = { buckets: () => 1, pad: () => 0, ladder: Infinity } as const;
+/** As `ONE_BUCKET`, with `n` buckets a request. */
+export const bucketsPerRequest = (n: number) => ({ ...ONE_BUCKET, buckets: () => n });
+
+/** PulsusDB's documented rollup switches: `[from seconds, level seconds]`, ascending. */
+export const DEFAULT_ROLLUPS = [
+  [3_600, 60],
+  [86_400, 720],
+  [604_800, 7_200],
+  [7_776_000, 86_400],
+] as const;
+
+/**
+ * An `auto` that picks its level by the request's length, as PulsusDB does (#811): the last entry
+ * with `from ≤ (toMs − fromMs) / 1000`, else 0 (raw). The one series `{a: '1'}` is the level at
+ * every time; with `cut`, −1 where the level's block that holds the time ends after `toMs`.
+ */
+export function leveled(
+  ranges: readonly (readonly [number, number])[],
+  cut = false,
+): (c: RangeCall) => Answer {
+  return (c) => {
+    const { fromMs, toMs } = c.req;
+    let level = 0;
+    for (const [from, l] of ranges) if (from <= (toMs - fromMs) / 1000) level = l;
+    const block = level * 1000;
+    return {
+      series: [
+        fn({ a: '1' }, (t) =>
+          cut && level > 0 && (Math.floor(t / block) + 1) * block > toMs ? -1 : level,
+        ),
+      ],
+    };
+  };
+}
+
 /** Microtasks and a macrotask: enough for a store job to start, settle and store. */
 export async function drain(rounds = 4): Promise<void> {
   for (let i = 0; i < rounds; i++) {

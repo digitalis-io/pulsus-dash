@@ -74,7 +74,15 @@ const EGRESS: ReadonlyMap<string, ContactsMessageId> = new Map([
   ['egress_mode', 'contacts.test.egressMode'],
 ]);
 
-function failedText(r: TestResult): string {
+/** What `failedText` reads: of a test's answer, or of a message's latest failure (#765). */
+export interface Failed {
+  readonly kind: string;
+  readonly class?: string;
+  readonly status?: number;
+  readonly reason?: string;
+}
+
+export function failedText(r: Failed): string {
   if (r.class === 'http_status' && r.status !== undefined) return httpText(r.kind, r.status);
   if (r.class === 'smtp_reply') return smtpText(r.status);
   if (r.class === 'not_sent') {

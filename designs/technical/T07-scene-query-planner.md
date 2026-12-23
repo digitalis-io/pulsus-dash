@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.26-rc · 2026-12-15 |
+| **Version** | 1.27-rc · 2026-12-22 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -260,19 +260,25 @@ selection and the outer operations run in the BFF on the answer, never on the te
 
 **PulsusDB picks the rollup level from the range `end − start`, not from the step** (api.md §3.6).
 With the default `PULSUS_ROLLUP_LEVELS=60,720,7200,86400` and
-`PULSUS_ROLLUP_RANGES=10800,57600,604800,7776000`:
+`PULSUS_ROLLUP_RANGES=3600,86400,604800,7776000`:
 
 | Range | Level read | Planner consequence |
 |---|---|---|
-| < 3 h | raw | step ≥ the scrape interval (from catalogue, default 15 s) |
-| 3 h – < 16 h | 60 s | step is a multiple of 60 s; a finer step only repeats bucket values |
-| 16 h – < 7 d | 720 s | step is a multiple of 720 s |
+| < 1 h | raw | step ≥ the scrape interval (from catalogue, default 15 s) |
+| 1 h – < 24 h | 60 s | step is a multiple of 60 s; a finer step only repeats bucket values |
+| 24 h – < 7 d | 720 s | step is a multiple of 720 s |
 | 7 d – < 90 d | 7200 s | step is a multiple of 7200 s |
 | ≥ 90 d | 86400 s | step is a multiple of 86400 s |
 
 PulsusDB documents that when `start` and `step` are whole buckets of the level, each point is
 evaluated at its own time. Otherwise points take their bucket's value. Range functions are rounded up
 to whole buckets, with at least 5 buckets for `rate`/`increase` below 12 minutes.
+
+**v1 note (#811, [ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)).** The
+web client does not predict the level. The switch points are settings, they also move with the function
+and its window, and the answer does not name the level. It gives every range request of a step one
+length, so all parts of a chart have one level whatever the switch points are. The lengths are chosen
+so that the defaults above give a level that fits the step.
 
 `resolve` is pipeline step 1b. Its `sig` comes from step 1a (Classify), which reads the substituted
 text with macro placeholders (§4.1): `sig.source` is the source it found (`PulsusDb`, `Virtual` or
@@ -376,7 +382,7 @@ renderers keep each pixel column's min and max, so the extra points cost no peak
 viewport is **focused** and budget allows, the fine pass splits the range into chunks that each fall
 under the next switch point (for 2 d: 4 × 12 h, each read at 60 s with a 2 m step, 1 440 points). It
 then concatenates them (`Combine::ConcatTime`). This costs ~4× the reads, is charged to the budget,
-and is never used for prefetch. The same trick with chunks under 3 h reads raw, which is how a zoomed
+and is never used for prefetch. The same trick with chunks under 1 h reads raw, which is how a zoomed
 6 h window reaches raw resolution. The explain view labels it "split ×4 → 60 s". It relies on the
 documented range→level rule; drift is caught by explain sampling ([T06](T06-bff-architecture.md)
 §4.9).
@@ -470,6 +476,11 @@ wanted bucket at once; there is no linger (T07-010's 150 ms is a may-keep). The 
 most 6 board range requests in flight over HTTP/1.1 or an unknown protocol, and the bootstrap's
 `http2_limits` (default 16, config `client.http2_in_flight`) over HTTP/2 or HTTP/3 (ADR-0038
 decision 9, #554).
+
+**v1 note (#811, [ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)).** P2 is also
+skipped when it takes two or more requests and no fewer than P3: the newest P3 request then goes at
+P2's priority, the others follow as P3 after the 120 ms. A P5 ladder level that takes more than 3
+requests is not prefetched.
 
 **v1 note (#562, [ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)).** P4 (the
 flanks) and the ladder are the context. On the page they are queued but not started while any panel
@@ -1402,4 +1413,5 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.24-rc | 2026-12-03 | #562 ([ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)): §4.6 and T07-012 v1 notes: the flanks wait for 1 s with no panel or Explore query fetching, the ladder until armed (a gesture, a window key or 5 s of an open gate), context capped at ⌊L / 2⌋, Refine never preempted, flank and ladder requests cover their buckets across refresh ticks; §3 PRF-028 row: `e2e:board-context` |
 | 1.25-rc | 2026-12-08 | #652: T07-012 v1 note: a board panel more than one viewport-height off-screen renders a placeholder until it nears the viewport; the panels in view render first |
 | 1.26-rc | 2026-12-15 | #563: §4.1 Plan: the PromQL instant route takes the range macros' window as `range_ms` (the panel's `to − from`); only a request without one is refused `query.no_window` |
+| 1.27-rc | 2026-12-22 | #811 ([ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)): §4.3 the documented default switch points (1 h, 24 h, 7 d, 90 d; it had 3 h and 16 h), v1 note: one request length per step instead of a predicted level; §4.6 v1 note: when the coarse pass is skipped, the ladder's cap |
 | 1.23-rc | 2026-12-03 | #570: §4.8 the alert evaluation row: above Interactive, its own per-binding lane, never shed (it said "after Interactive", contradicting T16-010); T07-031 note: `RegexVars` for an alert rule's fan-out (the whole-value rule, `rule.fanout.partialUse`, `=` written `=~` with several values or All) and `VarUses` |

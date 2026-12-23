@@ -10,7 +10,7 @@ import { createScheduler } from '../data/rangeScheduler';
 import { createRangeStore } from '../data/rangeStore';
 import { promql } from '../editor/lang/promql/promql';
 import { createClock } from '../state/clock';
-import { drain, fn, scriptedRange } from '../test/rangeApi';
+import { DEFAULT_ROLLUPS, ONE_BUCKET, drain, fn, leveled, scriptedRange } from '../test/rangeApi';
 import { exploreRunKey, refusalOf, runKind, runnable, useExploreRun } from './useExploreRun';
 
 const W = { fromMs: 0, toMs: 3_600_000 };
@@ -73,7 +73,12 @@ describe('explore through store (#304 Part B §2)', () => {
     api.auto = () => ({ series: [fn({ a: '1' }, () => 1)], scope: { epoch: 'stub', seq: 1 } });
     vi.spyOn(stub, 'queryRange').mockImplementation((t, r, s) => api.queryRange(t, r, s));
     const clock = { t: T0 + 30 * 86_400_000 };
-    const store = createRangeStore({ api: stub, scheduler: createScheduler(), now: () => clock.t });
+    const store = createRangeStore({
+      api: stub,
+      scheduler: createScheduler(),
+      now: () => clock.t,
+      lengths: ONE_BUCKET,
+    });
     store.observeScope('demo', { epoch: 'stub', seq: 1 }, clock.t);
     let pan: (w: { fromMs: number; toMs: number }) => void = () => undefined;
     let shown: unknown = null;
@@ -121,6 +126,68 @@ describe('explore through store (#304 Part B §2)', () => {
   });
 });
 
+describe('explore: one level (#811)', () => {
+  it('a 24 h chart keeps one level through an auto-refresh', async () => {
+    const DAY = 86_400_000;
+    const stub = new StubApi();
+    const api = scriptedRange();
+    api.auto = leveled(DEFAULT_ROLLUPS);
+    vi.spyOn(stub, 'queryRange').mockImplementation((t, r, s) => api.queryRange(t, r, s));
+    // The middle of a bucket at the 60 s step.
+    const clock = { t: 115_000 * 15_360_000 + 7_680_000 };
+    const store = createRangeStore({ api: stub, scheduler: createScheduler(), now: () => clock.t });
+    store.observeScope('demo', { epoch: 'stub', seq: 1 }, clock.t);
+    let setAnchor: (ms: number) => void = () => undefined;
+    let run: ReturnType<typeof useExploreRun> | null = null;
+    function Run() {
+      const [anchorMs, set] = useState(clock.t);
+      setAnchor = set;
+      run = useExploreRun({
+        tenant: 'demo',
+        q: 'up',
+        inputs: { lang: null, degraded: true, stepMs: 60_000, rate: true },
+        widthPx: 632,
+        window: { fromMs: anchorMs - DAY, toMs: anchorMs },
+        anchorMs,
+        epoch: 0,
+      });
+      return null;
+    }
+    render(
+      <Providers
+        deps={{
+          api: stub,
+          queryClient: new QueryClient(),
+          clock: createClock(() => clock.t),
+          timeZone: 'UTC',
+        }}
+        rangeStore={store}
+      >
+        <Run />
+      </Providers>,
+    );
+    const levels = () => {
+      const r = run?.shown?.result;
+      return r?.kind === 'series' ? [...new Set(r.series[0]?.values)] : [];
+    };
+    await waitFor(() => {
+      expect(run?.current).toBe(true);
+    });
+    await drain();
+    expect(levels()).toHaveLength(1);
+    const n = api.calls.length;
+    clock.t += 30_000;
+    act(() => {
+      setAnchor(clock.t);
+    });
+    await waitFor(() => {
+      expect(api.calls.length).toBeGreaterThan(n);
+    });
+    await drain(8);
+    expect(levels()).toHaveLength(1);
+  });
+});
+
 describe('explore rapid Refresh now (#561)', () => {
   it('each Refresh now sends one visible-run request, superseding the one in flight; none after the last', async () => {
     const B = 3_840_000;
@@ -132,7 +199,12 @@ describe('explore rapid Refresh now (#561)', () => {
     api.auto = ans;
     vi.spyOn(stub, 'queryRange').mockImplementation((t, r, s) => api.queryRange(t, r, s));
     const clock = { t: T0 + 30 * 86_400_000 };
-    const store = createRangeStore({ api: stub, scheduler: createScheduler(), now: () => clock.t });
+    const store = createRangeStore({
+      api: stub,
+      scheduler: createScheduler(),
+      now: () => clock.t,
+      lengths: ONE_BUCKET,
+    });
     store.observeScope('demo', { epoch: 'stub', seq: 1 }, clock.t);
     const queryClient = new QueryClient();
     let setEpoch: (f: (n: number) => number) => void = () => undefined;
@@ -207,7 +279,12 @@ describe('explore Refresh now during the cold load (#561)', () => {
     const ans = () => ({ series: [fn({ a: '1' }, () => 1)], scope: { epoch: 'stub', seq: 1 } });
     vi.spyOn(stub, 'queryRange').mockImplementation((t, r, s) => api.queryRange(t, r, s));
     const clock = { t: T0 + 30 * 86_400_000 };
-    const store = createRangeStore({ api: stub, scheduler: createScheduler(), now: () => clock.t });
+    const store = createRangeStore({
+      api: stub,
+      scheduler: createScheduler(),
+      now: () => clock.t,
+      lengths: ONE_BUCKET,
+    });
     store.observeScope('demo', { epoch: 'stub', seq: 1 }, clock.t);
     const queryClient = new QueryClient();
     let setEpoch: (f: (n: number) => number) => void = () => undefined;
@@ -340,7 +417,12 @@ describe('ExploreRun.current (#647 r2)', () => {
     api.auto = () => ({ series: [fn({ a: '1' }, () => 1)], scope: { epoch: 'stub', seq: 1 } });
     vi.spyOn(stub, 'queryRange').mockImplementation((t, r, s) => api.queryRange(t, r, s));
     const clock = { t: T0 + 30 * 86_400_000 };
-    const store = createRangeStore({ api: stub, scheduler: createScheduler(), now: () => clock.t });
+    const store = createRangeStore({
+      api: stub,
+      scheduler: createScheduler(),
+      now: () => clock.t,
+      lengths: ONE_BUCKET,
+    });
     store.observeScope('demo', { epoch: 'stub', seq: 1 }, clock.t);
     let setEpoch: (f: (n: number) => number) => void = () => undefined;
     // Every render's epoch, `current` and `fetching`, in order.
