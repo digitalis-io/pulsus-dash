@@ -40,10 +40,12 @@ SELECT EXISTS (SELECT 1 FROM contact_points WHERE org_id = sqlc.arg(org_id) AND 
 UPDATE contact_points SET integrations = sqlc.arg(integrations)::jsonb
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
 
+-- UpdateContactPoint: updated_at is the time of the write, when the save has the row, not now(), its start: a job
+-- queued in between is older than the change (#789, ToldSince).
 -- name: UpdateContactPoint :exec
 UPDATE contact_points SET name = sqlc.arg(name), integrations = sqlc.arg(integrations)::jsonb,
   delivery = sqlc.arg(delivery)::jsonb, is_default = sqlc.arg(is_default), is_fallback = sqlc.arg(is_fallback),
-  is_heartbeat = sqlc.arg(is_heartbeat), templates = sqlc.narg(templates)::jsonb, version = version + 1, updated_at = now()
+  is_heartbeat = sqlc.arg(is_heartbeat), templates = sqlc.narg(templates)::jsonb, version = version + 1, updated_at = clock_timestamp()
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
 
 -- LockContactPointFlags serialises the writers of the organisation's contact-point flags (#577:
@@ -75,10 +77,10 @@ SELECT id, uid, name, integrations::text AS integrations, delivery::text AS deli
 FROM contact_points WHERE org_id = $1 AND uid = $2 FOR UPDATE;
 
 -- RestoreContactPoint brings a deleted contact point back as the heartbeat point with its
--- integrations (#645): its uid and id are kept.
+-- integrations (#645): its uid and id are kept, and updated_at is as UpdateContactPoint's.
 -- name: RestoreContactPoint :execrows
 UPDATE contact_points SET deleted_at = NULL, is_heartbeat = true, integrations = sqlc.arg(integrations)::jsonb, version = version + 1,
-  updated_at = now()
+  updated_at = clock_timestamp()
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NOT NULL;
 
 -- name: SoftDeleteContactPoint :exec

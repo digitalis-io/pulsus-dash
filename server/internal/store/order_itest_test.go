@@ -329,7 +329,7 @@ func TestEnqueueInLane(t *testing.T) {
 			created := time.Now().Add(-time.Minute).Truncate(time.Microsecond)
 			for i, want := range []int64{2, 0} {
 				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-					n, err := tx.EnqueueInLane(ctx, []LaneJob{{own, seq, created}, {owner, seq, created}})
+					n, err := tx.EnqueueInLane(ctx, []LaneJob{{NewDeliveryJob: own, Seq: seq, CreatedAt: created}, {NewDeliveryJob: owner, Seq: seq, CreatedAt: created}})
 					if n != want {
 						t.Errorf("insert %d: %d jobs, want %d", i+1, n, want)
 					}

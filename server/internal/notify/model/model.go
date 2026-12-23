@@ -89,6 +89,9 @@ type Notification struct {
 	// nothing (ADR-0086 §7). Neither is ever emitted by an integration.
 	Took  []AlertRef `json:"took,omitempty"`
 	Alone bool       `json:"alone,omitempty"`
+	// CollectedAt is set on a digest's member (#789): the database's time when the dispatcher collected it. A
+	// message of the group that was queued later may have told its alerts. Never emitted by an integration.
+	CollectedAt *time.Time `json:"collectedAt,omitempty"`
 	// Digest is set on a digest job (#633): its members; Alerts is then empty.
 	Digest *Digest `json:"digest,omitempty"`
 	// Incident is set on an incident group's notification (#694): its incident's number only.

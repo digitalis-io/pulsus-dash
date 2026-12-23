@@ -1204,6 +1204,8 @@ records the host from the URL before its send. Set the same `host_limits` on eve
 dispatcher and worker applies its own map.
 
 **Logs.** `alerting_digest_flushed` (org, contact point, integration, cause, members),
+`alerting_digest_told_failed` (warn: org, digest, error; the alert history could not be read in a second, so the digest goes out
+whole and can repeat what a later message told, #789),
 `alerting_digest_split` (a digest that did not fit whole), `alerting_delivery_send_held`,
 `alerting_host_repaired`, `alerting_host_unknown`, `alerting_rate_limits_state`.
 
