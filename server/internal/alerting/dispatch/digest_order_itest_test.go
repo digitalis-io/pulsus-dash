@@ -121,6 +121,12 @@ func (e *henv) waiting(t *testing.T, n int) {
 	})
 }
 
+// unfinished waits until the organisation has n unfinished jobs: a receiver has a message before its job is finished.
+func (e *henv) unfinished(t *testing.T, n int) {
+	t.Helper()
+	waitFor(t, 15*time.Second, fmt.Sprint(n, " unfinished jobs"), func() bool { return e.pendingJobs(t) == n })
+}
+
 func (e *henv) openDigests(t *testing.T) int {
 	t.Helper()
 	return e.n(t, "SELECT count(*) FROM notify_digests WHERE org_id = $1", uuid.UUID(e.org))
@@ -449,7 +455,7 @@ func TestDigestManyWindows(t *testing.T) {
 				e.passesAt(t, d, w, start.Add(time.Minute+tt.GroupWait), func() bool { return e.digestJobs(t, e.org) == i })
 				e.refill(t)
 				h.wait(t, i+1, 15*time.Second, "the window's message")
-				e.waiting(t, 1)
+				e.unfinished(t, 1)
 				if j, r := e.plainJobs(t, e.org), len(h.all()); j != 1 || r != i+1 {
 					t.Fatalf("window %d: %d single messages and %d requests, want 1 and %d", i, j, r, i+1)
 				}
@@ -502,7 +508,7 @@ func TestDigestPageFirst(t *testing.T) {
 			}
 			token(" AND payload->'alerts'->0->>'ruleId' = $2", x.String())
 			srv.WaitData(t, 2, 15*time.Second)
-			e.waiting(t, 1)
+			e.unfinished(t, 1)
 			e.wantTold(t, rules, "x: A")
 			token("")
 			srv.WaitData(t, 3, 15*time.Second)
