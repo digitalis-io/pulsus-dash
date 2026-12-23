@@ -9,6 +9,7 @@ import { lazy, Suspense, useState } from 'react';
 import { Button, DialogTrigger } from 'react-aria-components';
 import {
   describeRange,
+  formatMoment,
   formatRangeShort,
   quickRangeLabel,
   quickRangeOf,
@@ -73,8 +74,18 @@ export function TimeRangePicker() {
       </span>
       <DialogTrigger isOpen={open} onOpenChange={setOpen}>
         <Button className={cx(styles['trigger'])} onHoverStart={prefetch} onFocus={prefetch}>
-          <Icon name="clock" />
-          <span className={cx(styles['range'])}>{describeRange(search, anchorMs, timeZone)}</span>
+          <Icon name="clock" className={cx(styles['clock'])} />
+          <span className={cx(styles['range'], quick === null && styles['long'])}>
+            {describeRange(search, anchorMs, timeZone)}
+          </span>
+          {quick === null && (
+            // In the range's place on a phone, by the style sheet: the range stays the name.
+            <span
+              aria-hidden="true"
+              className={cx(styles['start'])}
+              data-start={formatMoment(window.fromMs, anchorMs, timeZone)}
+            />
+          )}
           {quick === null && (
             <span className={cx(styles['length'])}>{formatSpan(window.fromMs, window.toMs)}</span>
           )}

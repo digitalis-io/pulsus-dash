@@ -10,6 +10,7 @@ import { createClock, type Clock } from './clock';
 import { contextReducer, type ContextAction } from './contextReducer';
 import {
   contextSearchString,
+  LINK_NOTICE_KEY,
   readContextSearch,
   type ContextSearch,
   type SearchParamPair,
@@ -86,9 +87,9 @@ export function useTimeContext(): TimeContext {
     (a: ContextAction, o?: { replace?: boolean }) => {
       const next = contextReducer(search, a, { nowMs: clock.anchor(), timeZone });
       if (next === search) return;
-      if (next.from !== search.from || next.to !== search.to) clock.tick();
-      // What a message's link had to say (`app/alertLinks.ts`) was about the range before.
-      const kept = rest.filter(([k]) => k !== 'link');
+      const moved = next.from !== search.from || next.to !== search.to;
+      if (moved) clock.tick();
+      const kept = moved ? rest.filter(([k]) => k !== LINK_NOTICE_KEY) : rest;
       void navigate(
         { pathname, search: contextSearchString(next, kept) },
         { replace: o?.replace ?? false, state: fromList(state, o?.replace !== true) },

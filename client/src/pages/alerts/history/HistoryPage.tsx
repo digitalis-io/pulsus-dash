@@ -29,7 +29,7 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
-import { contextSearchString } from '../../../state/contextSearch';
+import { contextSearchString, LINK_NOTICE_KEY } from '../../../state/contextSearch';
 import { printTimeExpr, resolveTimeString } from '../../../state/timeExpr';
 import {
   NO_HISTORY_FILTER,
@@ -356,7 +356,7 @@ export function HistoryPage(): JSX.Element {
     return window.location.origin + location.pathname + contextSearchString(range, filters);
   };
   /** What a message's link has to say (`app/alertLinks.ts`). */
-  const fromLink = rest.find(([k]) => k === 'link')?.[1];
+  const fromLink = rest.find(([k]) => k === LINK_NOTICE_KEY)?.[1];
   // The end of today, picked in the calendar, is still to come.
   const to = Math.min(view.asked.to ?? now, now);
   const head = list.head;

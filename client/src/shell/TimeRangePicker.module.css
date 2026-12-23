@@ -80,16 +80,34 @@
   height: var(--size-sidebar-expanded);
 }
 
-/* A phone: the range is cut where the header has no more room; its length stays. */
+/* A phone has room for the start and the length of a long range: "12:06 37m". */
 @media (width < 480px) {
   .group,
   .trigger {
     min-width: 0;
   }
 
-  .range {
-    min-width: 0;
+  .trigger {
+    gap: var(--space-1);
+  }
+
+  .clock,
+  .chevron {
+    display: none;
+  }
+
+  /* Out of sight, and still the button's name. */
+  .long {
+    position: absolute;
+    width: var(--border-hairline);
+    height: var(--border-hairline);
     overflow: hidden;
-    text-overflow: ellipsis;
+    clip-path: inset(50%);
+  }
+
+  .start::before {
+    content: attr(data-start);
+    font-weight: var(--font-weight-medium);
+    font-variant-numeric: tabular-nums;
   }
 }

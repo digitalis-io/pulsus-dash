@@ -1573,7 +1573,7 @@ label. **Share view** copies the list's filters with the times that it was read 
 others', and is announced; a refused clipboard opens a popover with the link selected. The time range dialog has
 no Copy link on these pages.
 
-**From a message's link (#795).** `link=missing` or `link=several` in the address is a notice above the list
+**From a message's link (#795).** `alertLink=missing` or `alertLink=several` in the address is a notice above the list
 ([links in alert messages](../server/alert-links.md#the-alert-that-a-link-opens)). Any filter and any new range drops it.
 
 Under 720 px the filters are in one popover and a row is three lines, by the style sheet alone.
