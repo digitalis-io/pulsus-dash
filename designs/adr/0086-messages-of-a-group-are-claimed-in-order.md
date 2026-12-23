@@ -116,6 +116,10 @@ unless that was its last attempt: it then ends `failed`.
 - **Limits: digests.** A digest that is retried, put off or split can arrive after newer news of one of its groups. A single
   message that is retried can arrive after a newer digest and bring back an alert that the digest ended (#823). The two digests of a mail integration with both a digest mode and a rate limit have no order. One paused rule holds the
   whole digest. With a rate limit alone point 8 changes little, because later news joins the waiting digest.
+- **Limits: a contact point that is changed while its digest is retried or held.** The digest's body is stored, but goes to the
+  address of the moment. A new address gets it without the alerts that the old address was already told about, until the
+  group's next message or repeat lists them. Asking again would need the digest's members, which are deleted when
+  the body is stored.
 - **Limits: what a digest repeats.** A message with more alerts than its text names (10), and one with the contact point's own text
   template and more than one alert, does not count as having told them.
 - **Limits: an end between two runs.** When a digest has the end of an alert, and a later message says that the alert fired

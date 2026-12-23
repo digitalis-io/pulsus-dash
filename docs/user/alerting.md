@@ -1404,6 +1404,9 @@ no digest is sent. Whenever it is not certain that you were told, the alert stay
 - After a change of the contact point, only messages from after the change count: the earlier ones may have gone
   to another address.
 
+If you change the contact point while a digest is being retried or held, the new address gets the digest without the
+alerts that the old address was already told about.
+
 One paused rule holds the whole digest. In [some cases](#when-a-notification-is-sent) a digest and a single message still
 arrive in either order.
 

@@ -688,8 +688,11 @@ notification with some alerts left has its status, `commonLabels` and `commonAnn
 is deleted: no job and no token. The members' rows do not change, so a digest that waits for a token is checked
 again.
 
-The read has a transaction of its own and at most 1 second (900 ms for the statement). If it fails, or the contact point
-was saved since, the digest goes out whole; the first is logged as `alerting_digest_told_failed`. Measured with 1 million
+The read has a transaction of its own and at most 1 second (900 ms for the statement). If it fails, the digest goes out
+whole and `alerting_digest_told_failed` is logged; the pass's other digests then go out whole too, without a read of
+their own. A digest also goes out whole when the contact point was saved since the read, and when one of its members has no `collectedAt`
+(an older dispatcher collected it). A digest that is retried or held keeps its body: if the contact point is changed
+then, the new address gets it without what the old one was told. Measured with 1 million
 history rows: 5,000 alerts in 100 groups take 0.04 to 0.4 s, 20,000 alerts up to 0.5 s. A single message that is delivered after
 the read is not seen, so its news is told twice.
 
