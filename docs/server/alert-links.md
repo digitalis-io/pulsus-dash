@@ -71,12 +71,12 @@ pages before it finds none.
   deleted rules, and both forms of the fingerprint. The server answers a deleted rule's `/a/…` with a refusal,
   which a browser gets as the app, and the app then finds the alert.
 - **An alert whose rule was paused and resumed, or whose messages are damped,** goes on in messages under its first start.
-  When the run that began then is over, the app reads the newest run of the alert. If that one fires now, and its own
+  When the run that began then is over, the app reads the newest run of the alert (at most 10 pages, for a rule with very many alerts of other series). If that one fires now, and its own
   messages still name the link's start as firing (or `toldBefore` does, when nobody was told since), the link
   opens it: whoever is paged lands where the alert can be acknowledged. In any other case, and when this can't be read, the link opens the
   run that began then, whose page says **It alerted again at …** first of all, with a link.
 - **It gives nothing away.** An alert that never was, one past retention and one of a rule out of reach get the same text.
-- The history's `link` key (`missing`, `several`) is only this notice. Other filters drop it, and Share view leaves it out.
+- The history's `alertLink` key (`missing`, `several`) is only this notice. Other filters drop it, and Share view leaves it out.
 
 ## Push links: the compact link
 

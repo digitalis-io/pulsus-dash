@@ -99,7 +99,7 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
     // As a zoom on a chart moves the range, by the same dispatch.
     await user.click(screen.getByRole('button', { name: /^Last 24 hours/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Time range' });
-    await user.click(within(dialog).getByRole('option', { name: 'Last 30 minutes' }));
+    await user.click(await within(dialog).findByRole('option', { name: 'Last 30 minutes' }));
     await kept(/from=now-30m/);
     await user.click(screen.getByRole('button', { name: /^Auto-refresh interval/ }));
     await user.click(await screen.findByRole('menuitemradio', { name: /^30/ }));

@@ -17,6 +17,7 @@ import type { Api } from '../api/Api';
 import type { AlertEvent, AlertEventQuery, AlertRule, Session } from '../api/types';
 import {
   contextSearchString,
+  LINK_NOTICE_KEY,
   readContextSearch,
   type SearchEnv,
   type SearchParamPair,
@@ -25,6 +26,8 @@ import {
 const MIN = 60_000;
 /** A link's range begins this long before its alert (the server's `LensLink` and `pushlink.ForAlert`). */
 const LEAD_MS = 60 * MIN;
+/** The most pages that are read for the run that fires now: the page that is known waits for them. */
+const STILL_PAGES = 10;
 /** The largest page of the history. */
 const PAGE = 200;
 
@@ -122,8 +125,17 @@ async function stillTold(
   signal: AbortSignal,
 ): Promise<AlertEvent | null> {
   // The newest start comes first.
-  const { items } = await api.listAlertEvents({ ...of, from: over, limit: 1 }, undefined, signal);
-  const [last] = items;
+  const ask = { ...of, from: over, limit: 1 };
+  let page = await api.listAlertEvents(ask, undefined, signal);
+  // Pages can be empty: the server looks at so many rows of the rule's other alerts, then answers.
+  for (
+    let i = 1;
+    i < STILL_PAGES && page.items.length === 0 && page.nextCursor !== undefined;
+    i += 1
+  ) {
+    page = await api.listAlertEvents({ ...ask, cursor: page.nextCursor }, undefined, signal);
+  }
+  const [last] = page.items;
   if (last?.end !== undefined || last === undefined || last.start < to) return null;
   const told = await api.listAlertEventMessages(refOf(last), { limit: 20 }, signal);
   const names = (at: number | undefined): boolean => at !== undefined && at >= start && at < to;
@@ -145,7 +157,7 @@ function linkTenant(s: Session, rule: AlertRule | null): string {
 
 /**
  * The page of a link: its alert's own, whose address has no range. Of several, or none, the history of
- * the rule, which says so by `link`: their minute with the labels that they share, or the link's range.
+ * the rule, which says so by `alertLink`: their minute with the labels that they share, or the link's range.
  * For a link that names no alert (`alerts` null) the rule's, at the link's range. `rule` null: not read.
  */
 export function alertLinkPage(
@@ -170,7 +182,7 @@ export function alertLinkPage(
   }
   const history = `/t/${tenant}/alerts/history`;
   if (first === undefined) {
-    const said: SearchParamPair[] = [['link', 'missing'], ['rule', link.uid]]; // prettier-ignore
+    const said: SearchParamPair[] = [[LINK_NOTICE_KEY, 'missing'], ['rule', link.uid]]; // prettier-ignore
     return history + range(link.from, link.to, said);
   }
   const { start } = link.alert;
@@ -178,7 +190,7 @@ export function alertLinkPage(
   const shared = Object.entries(first.labels)
     .filter(([n, v]) => alerts.every((e) => e.labels[n] === v))
     .map(([n, v]): SearchParamPair => ['label', `${n}=${v}`]);
-  const said: SearchParamPair[] = [...shared, ['link', 'several'], ['rule', link.uid]];
+  const said: SearchParamPair[] = [...shared, [LINK_NOTICE_KEY, 'several'], ['rule', link.uid]];
   return history + range(iso(start), iso(startsBy(start)), said);
 }
 

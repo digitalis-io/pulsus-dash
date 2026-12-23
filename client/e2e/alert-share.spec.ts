@@ -91,6 +91,12 @@ test.describe('e2e:alert-share (stub)', () => {
       );
     }
     expect(await fits()).toBe(true);
+    // The start and the length of its range can be read in the header.
+    const range = page.locator('[data-start]');
+    await expect(range).toHaveAttribute('data-start', /\d\d:\d\d$/);
+    expect(await range.evaluate((e) => e.scrollWidth <= e.clientWidth && e.clientWidth > 30)).toBe(
+      true,
+    );
   });
 
   for (const width of [1440, 600]) {
