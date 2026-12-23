@@ -279,7 +279,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     });
   }, []);
 
-  // The backtest (#627 §4.1): the run texts of every query, over 30 d (else 7 d or 1 d) ending when
+  // The backtest (#627 §4.1): the run texts of every query, over 7 d (else 1 d) ending when
   // the editor opened; the first link's board gives the Fired row.
   const binding = draft.tenant ?? session.defaultTenant;
   const runnable = draft.queries.every((q) => (runTexts[q.ref] ?? '') !== '');

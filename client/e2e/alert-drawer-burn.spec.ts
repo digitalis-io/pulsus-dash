@@ -77,13 +77,17 @@ test.describe('e2e:alert-drawer-burn', () => {
       // The burn rule has no line and no handle.
       await expect(drawer.getByRole('slider', { name: 'Alert threshold' })).toHaveCount(0);
       // The window's reads of 6 h and the one of under an hour it is compared with (#814), then the
-      // lead: the 6 h rung, one read ending 12 min of dropped points after the window's start.
+      // lead: the 6 h rung, one read ending 12 min of dropped points after the window's start, right before the window's.
       const HOUR = 3_600_000;
       const PAD = 12 * 60_000;
       await expect.poll(() => reads.filter((r) => r.to - r.from < HOUR).length).toBe(1);
       expect(reads).toHaveLength(29 + 1 + 1);
-      const to = Math.max(...reads.map((r) => r.to)) - PAD;
-      const windowFrom = to - 7 * 24 * HOUR;
+      const starts = [...new Set(reads.filter((r) => r.to - r.from > HOUR).map((r) => r.from))];
+      starts.sort((a, b) => a - b);
+      expect(starts.map((t) => (t - (starts[0] ?? 0)) / HOUR)).toEqual(
+        Array.from({ length: 30 }, (_, k) => 6 * k),
+      );
+      const windowFrom = starts[1] ?? NaN;
       const leads = () => reads.filter((r) => r.to === windowFrom - 1 + PAD);
       expect(leads()).toEqual([{ from: windowFrom - 6 * HOUR, to: windowFrom - 1 + PAD }]);
 

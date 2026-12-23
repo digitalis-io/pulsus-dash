@@ -538,7 +538,7 @@ refuses to save with the message above.
 │ C  Expr      A / B                                                          [+ Query] [+ Expr] │
 │ Condition [Threshold|Range|Change|No data|Anomaly|SLO burn]  When [C ▾] [is above ▾] [2 %]    │
 │ for [5m]  keep firing [2m]  every [1m]  no data [Alert ▾]  error [Alert ▾]                     │
-│ ┌ Backtest 30 d ━━ alert line ━━ ▲ would have fired 3× · 2/2 incidents · 2.1 pages/month ──────┐│
+│ ┌ Backtest 7 d ━━━ alert line ━━ ▲ would have fired 3× · 2/2 incidents · 2.1 pages/month ──────┐│
 │ └───────────────────────────────────────────────────────────────────────────────────────────────┘│
 │ Title · Folder · Owner team · Severity · Labels · Summary · Runbook · Route preview · YAML ⇄   │
 └──────────────────────────────────────────────────────────── [Cancel] [Save paused] [Save rule] ┘

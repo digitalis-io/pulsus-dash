@@ -11,7 +11,7 @@
  * the preview instead).
  */
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { isApiError, type AlertOverlaySpan, type AlertRule, type PreviewDraft } from '../api/types';
 import { useApi } from '../app/providers';
 import { formatValue } from '../i18n/format';
@@ -24,6 +24,7 @@ import {
   tickCount,
   useBacktestData,
   useBacktestSim,
+  useSimFailed,
   type BacktestDataRun,
   type Progress,
   type BacktestWindow,
@@ -51,7 +52,7 @@ export interface RuleBacktestInput {
   readonly fetchUnsupported: boolean;
 }
 
-export interface RuleBacktest {
+export interface RuleBacktest extends NoticeState {
   readonly window: BacktestWindow;
   readonly span: BacktestSpan;
   readonly setSpan: (s: BacktestSpan) => void;
@@ -62,11 +63,6 @@ export interface RuleBacktest {
   readonly edits: readonly BacktestEdit[];
   /** The saved rule's firing spans; 'failed' when unread; absent: no Fired row. */
   readonly fired?: readonly AlertOverlaySpan[] | 'failed';
-  readonly notice: string | null;
-  /** Retry for a read that failed; null: nothing to retry. */
-  readonly onRetry: (() => void) | null;
-  /** The requests answered so far, beside the loading notice; null with any other. */
-  readonly progress: Progress | null;
   /** The saved rule's kind or condition is one the core cannot simulate. */
   readonly unsupported: boolean;
 }
@@ -91,6 +87,24 @@ export function failedText(e: unknown): string {
   if (isApiError(e, 'timeout')) return ta('alerts.backtest.failedLate');
   if (isApiError(e, 'busy')) return ta('alerts.backtest.failedBusy');
   return ta('alerts.backtest.failed');
+}
+
+export interface NoticeState {
+  readonly notice: string | null;
+  /** Retry for a read that failed; null: nothing to retry. */
+  readonly onRetry: (() => void) | null;
+  /** The requests answered so far, beside the loading notice; null with any other. */
+  readonly progress: Progress | null;
+}
+
+/** What a backtest says instead of its figures (`BacktestNotice`); `failed`: its simulation did. */
+export function noticeOf(run: BacktestDataRun, failed: boolean, burn: boolean): NoticeState {
+  const notice = backtestNotice(run, failed, burn);
+  return {
+    notice,
+    onRetry: run.status === 'error' && notice === failedText(run.error) ? run.retry : null,
+    progress: notice === ta('alerts.backtest.loading') ? run.progress : null,
+  };
 }
 
 /** What the backtest says instead of its figures; null for none. */
@@ -148,11 +162,7 @@ export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
   });
   const engine = useBacktestSim(run.data, run.figuresContext);
   const live = useLiveSim(engine);
-  // The engine's status only: a re-render when it fails, none per result.
-  const engineStatus = useSyncExternalStore(
-    useCallback((cb: () => void) => engine?.subscribe(cb) ?? (() => undefined), [engine]),
-    () => engine?.status ?? 'loading',
-  );
+  const simFailed = useSimFailed(engine);
   const firedBoard = i.fired?.board ?? null;
   const fired = useQuery({
     queryKey: ['backtestFired', firedBoard, uid, window.fromMs, window.toMs],
@@ -191,13 +201,17 @@ export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
       : fired.isError
         ? ('failed' as const)
         : (fired.data?.rules.find((r) => r.uid === uid)?.spans ?? []);
-  const notice = unsupported
+  const own = unsupported
     ? ta('alerts.backtest.unsupported')
     : preview === null
       ? ta('alerts.backtest.needsRun')
       : draft.ownerTeam === ''
         ? ta('alerts.backtest.needsTeam')
-        : backtestNotice(run, engineStatus === 'error', draft.condition.type === 'sloBurn');
+        : null;
+  const said: NoticeState =
+    own === null
+      ? noticeOf(run, simFailed, draft.condition.type === 'sloBurn')
+      : { notice: own, onRetry: null, progress: null };
   return {
     window,
     span,
@@ -207,9 +221,7 @@ export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
     live,
     edits,
     ...(firedSpans === undefined ? {} : { fired: firedSpans }),
-    notice,
-    onRetry: run.status === 'error' && notice === failedText(run.error) ? run.retry : null,
-    progress: notice === ta('alerts.backtest.loading') ? run.progress : null,
+    ...said,
     unsupported,
   };
 }

@@ -712,7 +712,9 @@ Averaged data hides firings and adds them: a 12 min block above the line is 12 e
 which always satisfies `for: 5m`. A request keeps 6 h of ticks for a window up to 7 d and 23 h above
 (5, 29 and 32 requests for 1, 7 and 30 d at 1 min), both 60 s blocks by the documented defaults. It
 has at least 12 min of points after them, dropped because its end cuts a block; where fewer than two
-ticks fit it asks for one tick, which is raw. Requests are laid from the window's end. The past and
+ticks fit it asks for one tick, which is raw. Requests are laid from the window's start and the
+newest reaches past its end, so a series that ended before the window takes no place among the 500;
+a series is joined at its first value in the window. The past and
 the lead use their window's length. Firings over 24 h, 1 min, `for: 5m`, on the dev PulsusDB:
 
 | Query, threshold | Raw (3 h requests) | 6 h (1 d, 7 d) | 23 h (30 d) | 166.7 h (before) |
@@ -2661,7 +2663,7 @@ never the old spec. *As built (#627):* the standalone rule editor pins, to an ex
 new one, through `…/links` only: the link's state is the route's answer, so a pin to a panel of
 another query reads `drifted · rule` from its first answer; a pin whose answer is lost is never
 sent again (the rule is read again). It still detaches by saving `links`. Its backtest is the
-alert drawer's (§4.5, one client hook for both): 30 d by default (else 7 d or 1 d within the tick
+alert drawer's (§4.5, one client hook for both): 7 d by default (else 1 d within the tick
 limit), its handle committing the Condition's value with no new read, a Fired lane only for a
 linked rule (its first link's board), and a condition the core cannot simulate shown with the
 preview instead. Save paused is one create with `?paused=true` (§5.3). Re-sync (`…/resync`) replaces the language and text of each rule query whose

@@ -284,8 +284,9 @@ interval, like?)` cuts a window into requests of one length:
 - **The pad.** Each request also asks for at least 12 min after what it keeps (one block of the
   next level): its end cuts the last block off, so those points are dropped in the join
   (`joinChunks`' `keep`).
-- **Laid from the window's end.** The oldest request reaches before the window's start; what it
-  reads there is dropped.
+- **Laid from the window's start.** The newest request reaches past the window's end; what it reads
+  there is dropped. So a series that ended before the window is never read. `joinChunks` registers a
+  series at its first value in the window, so none without one takes a place among the 500.
 - **Long intervals.** When fewer than two ticks fit, a request asks for one tick. That is raw, as
   the evaluator's.
 - **Past and lead** use the length of their window (`like`), so a 6 h lead before 30 d has the
@@ -300,8 +301,13 @@ under the chart's header and in the Re-sync cards:
 | `differs` | up to 7 d: one more read of 50 min (`probeOf`, raw by the defaults), sent after the data and ending 20 min before the window's end, has another value than the join at some tick (over 1e-6 relatively) |
 | null | they are equal, or the comparison failed, was refused (it is not sent again) or isn't in yet |
 
-Limits: one short range can miss a difference in older data; the past and the lead aren't
+Limits: the server cuts each answer at 500 series by itself, so where a window ends in the past
+(a change condition's past), series that start after its end can still take places in the newest
+answer; so can past series that the window itself no longer has. One short range can miss a difference in older data; the past and the lead aren't
 compared; by the defaults 6 h requests read 60 s blocks, so a rate can differ (the note says so).
+
+A failed read that is asked again is `loading`, also when it was a refetch with an earlier answer;
+so is a burn rule from the moment its longest window needs a longer lead.
 
 `progress` counts the answered requests of the window, the past and the lead. It is its own store
 (`ReadProgress`), so a count re-renders only the "12 of 29" beside "Running the backtest…".
@@ -628,7 +634,7 @@ queries, 12 × 8 below the last panel of the first section (else of the top-leve
 the board's next version; its link is sourced from that version.
 
 **Tests.** `src/alerts/useRuleBacktest.test.tsx` (the notice's order and the fetch gate, the
-drawer still reading an unsupported condition, the widest span), `rulePanel.test.ts`,
+drawer still reading an unsupported condition, the default span), `rulePanel.test.ts`,
 `links/pin.test.ts` (bodies and refusals); `src/pages/alerts/RuleEditorBacktest.test.tsx` (the row
 replaces the preview, the handle commits with no read, each condition's spans, the fall-back, the
 Fired row, read-only when managed, Save paused, its lost answer, Pause and Resume);
@@ -1000,6 +1006,7 @@ is in [Alerting](../user/alerting.md#the-backtest-on-the-chart).
 | `src/pages/board/backtestLive.ts` | `LiveSim` and `useLiveSim`: committed rules, live overrides, the shown result and its freshness |
 | `src/pages/board/backtestView.ts` | `backtestKind`, `backtestFrame`: the panel's kind, or a captioned line |
 | `src/pages/board/BacktestChart.tsx`, `BacktestFigures.tsx`, `Backtest.module.css` | the chart with its edit layer, lanes and text table; the four figures (`FigureCells`, shared with the Re-sync cards) |
+| `src/pages/board/BacktestNotice.tsx` | the notice with its count or Retry, in the chart and the Re-sync cards (`noticeOf`) |
 | `src/pages/board/RuleSwitcher.tsx`, `ThresholdDragLayer.tsx` | the drawer's rule switcher; drag-to-create on board panels |
 | `src/dev/BacktestDragHarness.tsx` | the harness of `bench:backtest-drag` and `e2e:backtest-pool-isolation` (the Vite dev server only, never in a build) |
 

@@ -38,7 +38,8 @@ export interface Chunk {
 
 /**
  * The requests that cover `w`, oldest first, each of as many ticks as every other whatever the
- * grid's offset: they are laid from the window's end, so the oldest reaches before its start. A
+ * grid's offset. They are laid from the window's start, so the newest reaches past its end: a series
+ * that ended before the window is never read, and takes no place among the server's 500. A
  * request keeps `6 h` of ticks (`23 h` when `like` is over 7 days) and has at least 12 min after
  * them; at an interval too long for two ticks it asks for one, which is raw as the evaluator's.
  * `like`: the window whose level this one shares (a lead's); by default itself.
@@ -48,16 +49,16 @@ export function chunksOf(w: BacktestWindow, intervalMs: number, like: BacktestWi
   const span = ticks * intervalMs;
   const pad = ticks === 1 ? 0 : Math.ceil(PAD_MS / intervalMs) * intervalMs;
   const out: Chunk[] = [];
-  for (let to = w.toMs; to >= w.fromMs; to -= span) {
-    const from = to - span + 1;
+  for (let from = w.fromMs; from <= w.toMs; from += span) {
+    const to = from + span - 1;
     out.push({
-      fromMs: Math.max(from, w.fromMs),
-      toMs: to,
+      fromMs: from,
+      toMs: Math.min(to, w.toMs),
       askFromMs: from,
       askToMs: to + pad,
     });
   }
-  return out.reverse();
+  return out;
 }
 
 /** The comparison read: 50 min (raw by the defaults), ending before the newest, unfinished blocks. */

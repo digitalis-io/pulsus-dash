@@ -548,9 +548,13 @@ func TestBacktestLogQL(t *testing.T) {
 		})
 	}
 	// Log lines at one tick are still refused as no metric, not as a protocol error.
-	up := newPreviewUpstream(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"streams","result":[]}}`))
+	}))
+	t.Cleanup(up.Close)
 	lines := strings.Replace(draft, `sum(count_over_time({app=\"x\"}[1m]))`, `{app=\"x\"}`, 1)
-	rec := postAccept(btGateway(&btUpstream{Server: up.Server}, btDeps{}), backtestPath, btBody(lines, btT0, btT0, ""), "")
+	rec := postAccept(btGateway(&btUpstream{Server: up}, btDeps{}), backtestPath, btBody(lines, btT0, btT0, ""), "")
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "rule.preview.notMetric") {
 		t.Errorf("log lines at one tick: %d %s", rec.Code, rec.Body)
 	}

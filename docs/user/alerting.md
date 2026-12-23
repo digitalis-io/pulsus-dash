@@ -415,9 +415,10 @@ the rule would have done: the same chart, alert line, lanes and figures as
   at 30 s).
 - **How exact it is.** The rule itself reads raw samples; a backtest reads a longer history, which
   the data source may answer from averages. That can hide a short peak, and it can also add a
-  firing. 1 d and 7 d are read in short pieces and compared with raw data once: if they differ, the
-  chart says "Simulated on averaged data: the rule itself can fire more or less often than shown."
-  30 d is the least exact, and always says "Over 30 days this may use averaged data…".
+  firing. 1 d and 7 d are read in short pieces, and one recent hour is checked against raw data: if
+  it differs, the chart says "Simulated on averaged data: the rule itself can fire more or less often
+  than shown." No note is no proof: that hour can be quiet, or its check can fail. 30 d is the least
+  exact, and always says "Over 30 days this may use averaged data…".
 - **The alert line.** A threshold (or a range's two bounds) has its line and handle. Drag the notch,
   or focus it (Tab) and press ↑ or ↓ (1 % of the axis's range, Shift 10 %): the value goes into the
   Condition's field, so **Save rule** saves it. Change and No data have no line; their lane still
@@ -2045,9 +2046,10 @@ condition has a value.
   stops the reading.
 - **How exact it is.** The rule itself reads raw samples; a backtest reads a longer history, which
   the data source may answer from averages. That can hide a short peak, and it can also add a
-  firing. 1 d and 7 d are read in short pieces and compared with raw data once: if they differ, the
-  chart says "Simulated on averaged data: the rule itself can fire more or less often than shown."
-  30 d is the least exact, and always says "Over 30 days this may use averaged data…".
+  firing. 1 d and 7 d are read in short pieces, and one recent hour is checked against raw data: if
+  it differs, the chart says "Simulated on averaged data: the rule itself can fire more or less often
+  than shown." No note is no proof: that hour can be quiet, or its check can fail. 30 d is the least
+  exact, and always says "Over 30 days this may use averaged data…".
 - **The alert line.** The rule's threshold is a solid line in its severity's colour with a chip at
   the right ("⚠ SEV2 > 1.8 s · 5m"); a range has two lines and a band between them. Drag the notch
   at the right end to move it; it moves in steps of a hundredth of the axis's range. Or focus the
@@ -2074,6 +2076,8 @@ condition has a value.
 - **When it cannot run.** "The backtest could not run" (the read or the simulation failed: Save
   still works). A piece that takes over 10 s, or that a busy data source refuses, is asked for once
   more; the second time the message says which it was, and **Retry** reads only what is missing.
+  A rule whose query is that slow still runs (the rule itself may take up to 30 s); only its backtest
+  doesn't.
   Also "The query answered no series in this window", and for anomaly and composite
   rules "No backtest for this condition yet". An SLO burn rule also waits for the history before
   its window ([SLO burn in the backtest](#slo-burn-in-the-backtest)).

@@ -19,6 +19,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
 import { FigureCells } from './BacktestFigures';
+import { BacktestNotice } from './BacktestNotice';
+import { noticeOf } from '../../alerts/useRuleBacktest';
 import { averagedNote, useBacktest } from '../../alerts/backtest';
 import { draftFromSpec } from '../../alerts/draft';
 import { severityHealth } from '../../alerts/states';
@@ -243,6 +245,11 @@ function Previews(p: {
               current={c.bt.figures !== null}
               health={severityHealth(p.head.spec.severity)}
               contextLoading={c.bt.status === 'contextLoading'}
+            />
+          )}
+          {c.bt !== null && (
+            <BacktestNotice
+              {...noticeOf(c.bt, c.bt.simFailed, draft.condition.type === 'sloBurn')}
             />
           )}
           {c.bt !== null && averagedNote(c.bt.averaged) !== null && (

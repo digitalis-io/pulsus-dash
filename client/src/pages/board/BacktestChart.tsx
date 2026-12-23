@@ -29,7 +29,6 @@ import {
   type ReactNode,
 } from 'react';
 import type { AlertOverlaySpan, DataPanelSpec } from '../../api/types';
-import { Button } from '../../kit/Button';
 import { averagedNote, MAX_SERIES, type Averaged, type Progress } from '../../alerts/backtest';
 import type { Figures } from '../../alerts/core/figures';
 import type { CoreRule } from '../../alerts/core/types';
@@ -56,6 +55,7 @@ import { LINEAR } from '../../vis/axes';
 import styles from './Backtest.module.css';
 import { backtestFrame } from './backtestView';
 import type { LiveSim, LiveSnapshot } from './backtestLive';
+import { BacktestNotice } from './BacktestNotice';
 
 export type BacktestSpan = '1d' | '7d' | '30d';
 export type BoundKey = 'value' | 'low' | 'high';
@@ -243,20 +243,11 @@ export function BacktestChart(p: BacktestChartProps): JSX.Element {
           {averagedNote(p.averaged)}
         </p>
       )}
-      {p.notice !== null && (
-        <div className={cx(styles['noticeRow'])}>
-          <p className={cx(styles['notice'])} role="status">
-            {p.notice}
-          </p>
-          {p.onRetry !== undefined && p.onRetry !== null ? (
-            <Button variant="ghost" onPress={p.onRetry}>
-              {ta('alerts.backtest.retry')}
-            </Button>
-          ) : (
-            p.progress !== undefined && p.progress !== null && <Count of={p.progress} />
-          )}
-        </div>
-      )}
+      <BacktestNotice
+        notice={p.notice}
+        {...(p.progress === undefined ? {} : { progress: p.progress })}
+        {...(p.onRetry === undefined ? {} : { onRetry: p.onRetry })}
+      />
       <div className={cx(styles['plot'])}>
         {live === null || frame === null ? (
           <div className={cx(styles['loading'])} aria-busy="true">
@@ -284,17 +275,6 @@ export function BacktestChart(p: BacktestChartProps): JSX.Element {
       )}
       <Announcer live={live} edits={edits} />
     </section>
-  );
-}
-
-/** "12 of 29" beside the loading notice: outside its live region, which would read every count. */
-function Count({ of }: { readonly of: Progress }): JSX.Element | null {
-  const c = useSyncExternalStore(of.subscribe, of.counts);
-  if (c === null) return null;
-  return (
-    <span className={cx(styles['count'])} data-backtest-count="">
-      {ta('alerts.backtest.count', { done: c.done, total: c.total })}
-    </span>
   );
 }
 

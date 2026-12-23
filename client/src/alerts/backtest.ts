@@ -99,8 +99,8 @@ const hasTicks = (a: BacktestChunk | undefined): a is Exclude<BacktestChunk, { t
   a !== undefined && !('ticks' in a);
 
 /**
- * The points of `a` in `keep` (none: the chunk's pad only, or no tick): a chunk's pad, and what the
- * oldest reads before the window, are dropped.
+ * The points of `a` in `keep` (null: none): a chunk's pad, and what the newest reads after the
+ * window, are dropped.
  */
 function keptGrid(
   a: Exclude<BacktestChunk, { ticks: 0 }>,
@@ -160,18 +160,20 @@ export function joinChunks(
     if (a.completeness.truncated) truncated = true;
     for (const s of a.series) {
       let e = byKey.get(s.key);
-      if (e === undefined) {
-        if (byKey.size >= cap) {
-          truncated = true;
-          continue;
-        }
-        e = { labels: s.labels, values: nanArray(n, shared) };
-        byKey.set(s.key, e);
-      }
       for (let j = 0; j < s.timestamps.length; j++) {
         const t = s.timestamps[j] ?? NaN;
-        if (!(t >= g.startMs && t <= g.endMs)) continue;
-        e.values[Math.round((t - startMs) / intervalMs)] = s.values[j] ?? NaN;
+        const v = s.values[j] ?? NaN;
+        if (Number.isNaN(v) || !(t >= g.startMs && t <= g.endMs)) continue;
+        if (e === undefined) {
+          // Its first point in the window: a series with none takes no place.
+          if (byKey.size >= cap) {
+            truncated = true;
+            break;
+          }
+          e = { labels: s.labels, values: nanArray(n, shared) };
+          byKey.set(s.key, e);
+        }
+        e.values[Math.round((t - startMs) / intervalMs)] = v;
       }
     }
   }
@@ -533,6 +535,8 @@ export interface BacktestDataRun {
 export interface BacktestRun extends BacktestDataRun {
   /** The figures of `rule` (never another rule's); null until computed. */
   readonly figures: Figures | null;
+  /** The simulation itself failed. */
+  readonly simFailed: boolean;
 }
 
 /**
@@ -601,8 +605,8 @@ export interface BacktestOptions {
  *
  * An SLO burn rule also reads its lead (#684 §4.4): the data key plus `['lead', leadMs]`, over
  * [from − leadMs, from − 1] at the window's level (`leadNeedMs`, held per data key by `useLeadMs`),
- * joined in front of the window (`joinLead`). A window edit the held lead covers reads nothing; a longer one reads
- * the lead alone again. While the lead does not cover the longest window (not read yet, failed,
+ * joined in front of the window (`joinLead`). A window edit the held lead covers reads nothing; a
+ * longer one reads the lead alone again. While the lead does not cover the longest window (not read yet, failed,
  * or too short) the rule is null: no burn figures over a short lead. The problem is then
  * `unsupported`, unless a read failed (`error`).
  */
@@ -713,9 +717,14 @@ export function useBacktestData(
   // A change condition needs both reads: no data (so no engine, no figures) until the past has
   // arrived too, and none while either read is in error, a failed background refetch that kept an
   // earlier answer included (r1 #1, r2 #1).
+  // A failed read that is asked again (Retry of such a refetch keeps its error) loads.
   const mainFailed = main.error !== null;
   const pastFailed = overMs > 0 && past.error !== null;
   const leadFailed = leadMs > 0 && lead.error !== null;
+  const retrying =
+    (mainFailed && main.isFetching) ||
+    (pastFailed && past.isFetching) ||
+    (leadFailed && lead.isFetching);
   const data = useMemo((): BacktestData | null => {
     if (mainFailed || pastFailed || leadFailed) return null;
     if (joined === undefined || joined === 'noData') return null;
@@ -764,8 +773,11 @@ export function useBacktestData(
     }),
     [ctx, notify, labelsKey],
   );
-  const dataError: unknown =
-    main.error ?? (overMs > 0 ? past.error : null) ?? (leadMs > 0 ? lead.error : null);
+  const dataError: unknown = retrying
+    ? null
+    : (main.error ?? (overMs > 0 ? past.error : null) ?? (leadMs > 0 ? lead.error : null));
+  // A longer burn window waits for its settling before its lead is read.
+  const leadDue = !covered && need > leadMs;
   const error: unknown = dataError ?? (ctxInputs !== null ? context.error : null);
   let status: BacktestStatus = 'ready';
   if (tooMany) status = 'tooManyTicks';
@@ -774,6 +786,7 @@ export function useBacktestData(
   else if (joined === 'noData') status = 'noData';
   else if (
     data === null ||
+    leadDue ||
     (overMs > 0 && pastData === undefined) ||
     (leadMs > 0 && leadData === undefined)
   )
@@ -838,6 +851,14 @@ export function useSimResult(engine: SimEngine | null): SimResult | null {
   return useSyncExternalStore(subscribe, get, get);
 }
 
+/** Whether the engine failed: a re-render when it does, none per result. */
+export function useSimFailed(engine: SimEngine | null): boolean {
+  return useSyncExternalStore(
+    useCallback((cb: () => void) => engine?.subscribe(cb) ?? NO_SUBSCRIBE(), [engine]),
+    () => engine?.status === 'error',
+  );
+}
+
 /**
  * The backtest of `draft` (`useBacktestData` simulated by `useBacktestSim` as rule `draft`): its
  * figures only once computed for the draft's own rule.
@@ -861,5 +882,5 @@ export function useBacktest(
     result !== null && key !== null && result.keys.get('draft') === key
       ? (result.figures.get('draft') ?? null)
       : null;
-  return { ...d, figures };
+  return { ...d, figures, simFailed: useSimFailed(engine) };
 }

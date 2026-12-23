@@ -276,7 +276,8 @@ func (b *backtestRoutes) serve(w http.ResponseWriter, r *http.Request) {
 	reader := backtestReader(b.q.d.PulsusDB)
 	if planned.Lang == "logql" {
 		res, err := reader.LogQueryRange(ctx, rc, pulsusdb.LogRangeQuery{Query: planned.Query, Grid: read,
-			Window: pulsusdb.LogWindow{LoNs: (body.from - body.pastMs) * 1_000_000, HiNs: (body.to - body.pastMs) * 1_000_000},
+			// The grid's own bounds: from and to need not lie on a tick (#814).
+			Window: pulsusdb.LogWindow{LoNs: read.Start * 1_000_000, HiNs: read.End * 1_000_000},
 			Limit:  1, Direction: pulsusdb.Backward})
 		if err != nil {
 			writeReqError(w, b.runFailure(ctx, err, pointer))
