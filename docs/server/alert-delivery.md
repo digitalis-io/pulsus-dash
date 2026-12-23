@@ -272,8 +272,10 @@ differ from those it came with, so a [preview](alert-preview.md) of the job show
 before it has finished** (#772, [ADR-0086](../../designs/adr/0086-messages-of-a-group-are-claimed-in-order.md)).
 A message that must wait more than 20 seconds (its rule is paused, or the receiver asked for a long pause) lets
 newer ones pass. The newer one then also reports what only the older one told, an alert's end or an alert that
-still fires but is inhibited, and the older one is skipped once the newer is delivered. The exception is digests: a digest and a single message can arrive in either
-order (#789).
+still fires but is inhibited, and the older one is skipped once the newer is delivered. Digests have no place in that order. A digest leaves out what a
+later message of the group told ([how](alert-dispatcher.md#what-a-digest-leaves-out), #789). Three cases remain in which one of the
+two arrives late: a digest that is retried, put off or split; a single message that is retried after a newer digest (#823);
+and the two digests of a mail integration with both a digest mode and a rate limit.
 
 | Kind | What "in order" means | Beyond our reach |
 |---|---|---|

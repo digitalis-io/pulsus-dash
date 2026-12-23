@@ -602,6 +602,7 @@ Each job carries a `notify.Notification` v1:
 | `runStart` | a firing alert's only, when it is earlier than `startsAt` (#783): the start of its unbroken run of firing, NoData and Error, found through the group's earlier episodes that end where the next one starts. The delivery worker reads it to tell a new alert from one that changed its state ([new alerts](alert-delivery.md#new-alerts)); no integration emits it |
 | `carried` | the notification's, a routed one only, when not empty (#772): the alerts of the latest row that still fire but are inhibited, and so are not in `alerts`, each with `key`, `state` and `startsAt`. The worker lists one when the message that told it was passed before its delivery ([order](alert-delivery.md#order)); no integration emits it |
 | `took`, `alone` | never the dispatcher's: the delivery worker's own (#790), in the payload it stores with the body. `took` names the alerts of `alerts` that it took over from messages this one passed (`key`, `state`, `startsAt`); `alone: true` marks a refused message's own part, sent again without them ([order](alert-delivery.md#order)); no integration emits either |
+| `collectedAt` | a digest member's only (#789): the database's time when it was collected ([what a digest leaves out](#what-a-digest-leaves-out)); no integration emits it |
 | `generatorURL` | `server.public_url` + `/alerting/rules/<uid>`, empty without a public URL |
 | `fingerprint` | 16 hex of the `labels_hash` |
 | `commonLabels`, `commonAnnotations` | the pairs every alert shares |
@@ -660,6 +661,37 @@ a token of every `a:` log (else `MoveDigest` to the tokens' return); then its jo
 lifetime), key `notify.JobKey(DigestKey(org, digest), idx)`, and the digest is marked `sending`,
 pending until the worker freezes the job's body. Failures are `stage=digest`;
 `alerting_digest_flushed` logs each job.
+
+#### What a digest leaves out
+
+A digest has no place in a group's [order](alert-delivery.md#order). So before it is flushed, `toldSince` in `digest.go` asks
+the alert history which of its alerts a **later message told** (#789, `ToldSince`), and `dropTold` takes them out.
+Such a message is:
+
+- `delivered`, to the same contact point and integration uid, and of the same group key. A group that ends and fires again keeps
+  its key, and its news is newer all the same. A digest has a key of its own, so it never counts;
+- queued after the member was collected, and after the contact point's last change (`updated_at`): an earlier message
+  may have gone to another address, or have been rendered by other templates. The member's payload has the
+  time of collection (`collectedAt`, the database clock, under the group's lock);
+- one that carried the alert (rule, `labels_hash` and state) and named it. The default texts name 10 alerts and count the
+  rest, which the history has as carried too. So a mail, Slack or Teams message counts with at most 10 alerts, a push with one, a
+  webhook with any number, and a message with the contact point's own text template with one.
+
+| The digest says | Left out when the later message says |
+|---|---|
+| the alert fires, since S | that it fires or ended, with a start of S or later |
+| the alert ended, since S | that it ended, with the start S; or anything with a later start: it fired again, and the old end would close a live alert |
+
+An alert that none of this fits stays, so a wrong guess repeats an alert and never drops one that nobody told. A
+notification with some alerts left has its status, `commonLabels` and `commonAnnotations` computed over them, and
+`pauseCheckRules` without the rules of the dropped ones. One with none left is not in the digest, and a digest with no notification left
+is deleted: no job and no token. The members' rows do not change, so a digest that waits for a token is checked
+again.
+
+The read has a transaction of its own and at most 1 second (900 ms for the statement). If it fails, or the contact point
+was saved since, the digest goes out whole; the first is logged as `alerting_digest_told_failed`. Measured with 1 million
+history rows: 5,000 alerts in 100 groups take 0.04 to 0.4 s, 20,000 alerts up to 0.5 s. A single message that is delivered after
+the read is not seen, so its news is told twice.
 
 The digest payload is a `Notification` with group key `@digest|<contact point>|<integration>`,
 route and reason `digest`, the union of the members' pause rules in `pauseCheckRules`, no
