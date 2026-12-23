@@ -76,7 +76,7 @@ buckets fixed per step, and a pad of points after them that are dropped.
   working and at one level. It then has no prefetch, asks for its whole window at each refresh, and every 5 min
   one more heavy query is tried.
 - **The 3D view.** The day layer at 24 h, and both layers at 7 d, lie in the flank before the window, so they
-  take no request once it is held. If 3D is opened before that, they send the flank's requests sooner: up to 8
+  take no request once it is held. If 3D is opened before that, they send the flank's requests sooner: up to 10
   for a wide 7 d chart, two at a time. The week layer takes 2 requests at 24 h (4 when wider than 960 px) where
   it took 1. A refresh asks for neither layer again, where it took 2 requests.
 - **The backtest (#814)** has its own lengths, 6 h and 23 h, since its level must be near the evaluator's
