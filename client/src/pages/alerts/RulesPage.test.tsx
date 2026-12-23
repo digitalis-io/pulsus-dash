@@ -12,6 +12,7 @@ import {
   type RulePage,
 } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
+import { requestTimeout } from '../../data/requestTimeout';
 import { locationOf, renderApp } from '../../test/renderApp';
 
 beforeEach(() => {
@@ -808,6 +809,29 @@ describe('Rules room link states (#579, ALR-102)', () => {
     },
     FILTER_TEST_MS,
   );
+});
+
+describe('Rules room: a read that never answers', () => {
+  it('ends at the time limit: the list stays with a notice, and the next refresh reads again', async () => {
+    const api = new StubApi();
+    await api.createAlertRule({ ...SPEC });
+    const { user } = renderApp('/t/demo/alerts/rules', { api });
+    await screen.findByRole('link', { name: SPEC.title });
+    const list = vi.spyOn(api, 'listAlertRules').mockImplementation(() => new Promise(() => {}));
+    requestTimeout.ms = 200;
+    try {
+      await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+      await screen.findByRole('button', { name: 'Retry' }, { timeout: 5000 });
+      expect(screen.getByRole('link', { name: SPEC.title })).toBeTruthy();
+      const before = list.mock.calls.length;
+      await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+      await waitFor(() => {
+        expect(list.mock.calls.length).toBeGreaterThan(before);
+      });
+    } finally {
+      requestTimeout.ms = 60_000;
+    }
+  });
 });
 
 describe('Rules room export and managed rows (#672 §4.3, ALR-103)', () => {

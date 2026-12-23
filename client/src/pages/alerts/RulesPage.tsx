@@ -26,6 +26,7 @@ import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { severityState } from '../../alerts/condition';
 import { managedLabel } from '../../alerts/managed';
+import { withTimeout } from '../../data/requestTimeout';
 import { formatDate, formatRange, formatTime } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { ta } from '../../alerts/t';
@@ -290,9 +291,9 @@ export function RulesPage(): JSX.Element {
   const rules = useInfiniteQuery({
     queryKey: ['alertRules', req],
     queryFn: async ({ pageParam, signal }) => {
-      const page = await api.listAlertRules(
-        pageParam === null ? req : { ...req, cursor: pageParam },
-        signal,
+      // Bounded: every later refresh joins a read in flight, so one that never answers would end them.
+      const page = await withTimeout(signal, (s) =>
+        api.listAlertRules(pageParam === null ? req : { ...req, cursor: pageParam }, s),
       );
       // "Now" for its times: the time bar's anchor can be of another day (#820), and the query's
       // `dataUpdatedAt` is 0 while the last list stands in for a new filter's.
