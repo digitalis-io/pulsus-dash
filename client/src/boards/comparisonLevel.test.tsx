@@ -258,9 +258,18 @@ describe('unit:comparison-layers: one level (#819)', () => {
       expect(m.current()).toBe(before);
       // One request for each layer, none for the chart.
       expect(m.api.calls).toHaveLength(n + 2);
-      // The next refresh asks the store as before, and brings the layers.
+      // While the refusal lasts, a refresh asks for the chart alone, and the notice stays.
       m.api.auto = leveled(DEFAULT_ROLLUPS);
+      const sent = m.api.calls.length;
       m.tick(30_000);
+      await m.quiet();
+      expect(m.api.calls.slice(sent).filter((c) => c.req.toMs < NOW - DAY / 2)).toEqual([]);
+      expect(m.layers().map((l) => [l.state, l.reason])).toEqual([
+        ['failed', message],
+        ['failed', message],
+      ]);
+      // The first refresh after it brings the layers.
+      m.tick(REFUSED_MS);
       await m.quiet();
       await m.ready();
       expect(distinct(m.current())).toEqual([60]);
