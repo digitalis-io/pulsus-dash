@@ -13,7 +13,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
-const aheadText = "pulsus-dash: database schema version 45 is ahead of this binary (latest 43); refusing to migrate outside the N+1 window\n"
+const aheadText = "pulsus-dash: database schema version 46 is ahead of this binary (latest 44); refusing to migrate outside the N+1 window\n"
 
 func itestCtx(t *testing.T) context.Context {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -65,7 +65,7 @@ func TestMigrateFromEmpty(t *testing.T) {
 			if r.code != 0 {
 				t.Fatalf("exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "migrate", r.stdout, "applied 00001_tenancy.sql", "applied 00002_boards.sql", "applied 00003_annotations.sql", "applied 00004_board_tags.sql", "applied 00005_annotation_entity.sql", "applied 00006_scope_seq.sql", "applied 00007_alerting_lease.sql", "applied 00008_alert_rules.sql", "applied 00009_alert_eval.sql", "applied 00010_secrets.sql", "applied 00011_alert_delivery.sql", "applied 00012_redaction_policies.sql", "applied 00013_notify_dispatch.sql", "applied 00014_delivery_refusal.sql", "applied 00015_notify_templates.sql", "applied 00016_notify_kinds.sql", "applied 00017_notification_policies.sql", "applied 00018_alert_history.sql", "applied 00019_pipeline_health.sql", "applied 00020_rule_idempotency.sql", "applied 00021_heartbeat.sql", "applied 00022_notify_digests.sql", "applied 00023_alert_feed.sql", "applied 00024_rule_author_name.sql", "applied 00025_retention_classes.sql", "applied 00026_rule_idempotency_batch.sql", "applied 00027_rule_link_checked_head.sql", "applied 00028_rule_eval_epoch.sql", "applied 00029_incidents.sql", "applied 00030_alert_replay.sql", "applied 00031_push_state.sql", "applied 00032_notification_templates.sql", "applied 00033_incident_routing.sql", "applied 00034_incident_api.sql", "applied 00035_incident_origins.sql", "applied 00036_incident_origin_runs.sql", "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00041_delivery_order.sql", "applied 00042_secret_kek_rotation.sql", "applied 00043_delivery_counts.sql", "schema at version 43",
+			wantLines(t, "migrate", r.stdout, "applied 00001_tenancy.sql", "applied 00002_boards.sql", "applied 00003_annotations.sql", "applied 00004_board_tags.sql", "applied 00005_annotation_entity.sql", "applied 00006_scope_seq.sql", "applied 00007_alerting_lease.sql", "applied 00008_alert_rules.sql", "applied 00009_alert_eval.sql", "applied 00010_secrets.sql", "applied 00011_alert_delivery.sql", "applied 00012_redaction_policies.sql", "applied 00013_notify_dispatch.sql", "applied 00014_delivery_refusal.sql", "applied 00015_notify_templates.sql", "applied 00016_notify_kinds.sql", "applied 00017_notification_policies.sql", "applied 00018_alert_history.sql", "applied 00019_pipeline_health.sql", "applied 00020_rule_idempotency.sql", "applied 00021_heartbeat.sql", "applied 00022_notify_digests.sql", "applied 00023_alert_feed.sql", "applied 00024_rule_author_name.sql", "applied 00025_retention_classes.sql", "applied 00026_rule_idempotency_batch.sql", "applied 00027_rule_link_checked_head.sql", "applied 00028_rule_eval_epoch.sql", "applied 00029_incidents.sql", "applied 00030_alert_replay.sql", "applied 00031_push_state.sql", "applied 00032_notification_templates.sql", "applied 00033_incident_routing.sql", "applied 00034_incident_api.sql", "applied 00035_incident_origins.sql", "applied 00036_incident_origin_runs.sql", "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00041_delivery_order.sql", "applied 00042_secret_kek_rotation.sql", "applied 00043_delivery_counts.sql", "applied 00044_old_policy_versions.sql", "schema at version 44",
 				`seeded organisation "default" with tenant binding "default"`)
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM orgs WHERE slug = 'default'"); n != 1 {
 				t.Errorf("%d default orgs, want 1", n)
@@ -92,7 +92,7 @@ func TestMigrateIdempotent(t *testing.T) {
 			if r.code != 0 {
 				t.Fatalf("second: exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "second migrate", r.stdout, "schema at version 43; nothing to apply", "organisation already seeded")
+			wantLines(t, "second migrate", r.stdout, "schema at version 44; nothing to apply", "organisation already seeded")
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM orgs"); n != 1 {
 				t.Errorf("%d orgs, want 1", n)
 			}
@@ -146,16 +146,16 @@ func TestMigrateRefusesAhead(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := storetest.NewDB(t, c)
-			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 45), Seed: staticSeed}); err != nil {
-				t.Fatalf("migrate to v45: %v", err)
+			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 46), Seed: staticSeed}); err != nil {
+				t.Fatalf("migrate to v46: %v", err)
 			}
 			cfg, env := dbConfig(t, db, seedYAML)
 			r := migrateCLI(t, cfg, env)
 			if r.code != 1 || r.stderr != aheadText {
 				t.Errorf("exit %d stderr %q, want 1 %q", r.code, r.stderr, aheadText)
 			}
-			if v := versionOf(t, db); v != 45 {
-				t.Errorf("version %d, want 45", v)
+			if v := versionOf(t, db); v != 46 {
+				t.Errorf("version %d, want 46", v)
 			}
 		})
 	}
@@ -165,15 +165,15 @@ func TestNPlusOneAccepted(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := storetest.NewDB(t, c)
-			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 44), Seed: staticSeed}); err != nil {
-				t.Fatalf("migrate to v44: %v", err)
+			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 45), Seed: staticSeed}); err != nil {
+				t.Fatalf("migrate to v45: %v", err)
 			}
 			cfg, env := dbConfig(t, db, seedYAML)
 			r := migrateCLI(t, cfg, env)
 			if r.code != 0 {
 				t.Fatalf("exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "migrate", r.stdout, "schema at version 44 (one ahead of this binary); nothing to apply")
+			wantLines(t, "migrate", r.stdout, "schema at version 45 (one ahead of this binary); nothing to apply")
 			s := startServe(t, cfg, env)
 			s.waitReady(t)
 			s.stop(t)
@@ -195,8 +195,8 @@ func TestConcurrentMigrate(t *testing.T) {
 					t.Errorf("exit %d stderr %q", r.code, r.stderr)
 				}
 			}
-			if v := versionOf(t, db); v != 43 {
-				t.Errorf("version %d, want 43", v)
+			if v := versionOf(t, db); v != 44 {
+				t.Errorf("version %d, want 44", v)
 			}
 			for _, table := range []string{"orgs", "install_state"} {
 				if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM "+table); n != 1 {
@@ -216,7 +216,7 @@ func TestMigrateSchemaAdvancedWhileWaiting(t *testing.T) {
 			bDone := make(chan error, 1)
 			go func() {
 				_, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{
-					FS: storetest.AheadFS(t, 45), Seed: staticSeed,
+					FS: storetest.AheadFS(t, 46), Seed: staticSeed,
 					AfterLock: func() { close(locked); <-release },
 				})
 				bDone <- err
@@ -253,8 +253,8 @@ func TestMigrateSchemaAdvancedWhileWaiting(t *testing.T) {
 			if strings.Contains(out.String(), "applied") || strings.Contains(out.String(), "seeded") {
 				t.Errorf("A applied or seeded: %q", out.String())
 			}
-			if v := versionOf(t, db); v != 45 {
-				t.Errorf("version %d, want 45", v)
+			if v := versionOf(t, db); v != 46 {
+				t.Errorf("version %d, want 46", v)
 			}
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM orgs"); n != 1 {
 				t.Errorf("%d orgs, want 1", n)
@@ -318,7 +318,7 @@ func TestSeedValuesIgnoredWhenSeeded(t *testing.T) {
 				if r.code != 0 {
 					t.Errorf("plain: exit %d stderr %q", r.code, r.stderr)
 				}
-				wantLines(t, "plain", r.stdout, "schema at version 43; nothing to apply", "organisation already seeded")
+				wantLines(t, "plain", r.stdout, "schema at version 44; nothing to apply", "organisation already seeded")
 				r = migrateCLI(t, cfg, env, "--dry-run")
 				if r.code != 0 || !strings.Contains(r.stdout, "dry run: nothing changed\n") || strings.Contains(r.stdout, "would seed") {
 					t.Errorf("dry run: exit %d stdout %q stderr %q", r.code, r.stdout, r.stderr)
@@ -414,7 +414,7 @@ func TestOwnerRoutingStagedUpgrade(t *testing.T) {
 			if r.code != 0 {
 				t.Fatalf("exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "migrate", r.stdout, "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00041_delivery_order.sql", "applied 00042_secret_kek_rotation.sql", "applied 00043_delivery_counts.sql", "schema at version 43")
+			wantLines(t, "migrate", r.stdout, "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00041_delivery_order.sql", "applied 00042_secret_kek_rotation.sql", "applied 00043_delivery_counts.sql", "applied 00044_old_policy_versions.sql", "schema at version 44")
 			for _, idx := range []string{"delivery_jobs_gate_due", "delivery_jobs_lineage", "notify_digest_members_lineage"} {
 				if got := storetest.QueryString(t, db.SuperURL, "SELECT coalesce((SELECT indisvalid::text FROM pg_index WHERE indexrelid = to_regclass($1)), 'absent')",
 					"public."+idx); got != "true" {
@@ -437,7 +437,7 @@ func TestOwnerRoutingStagedUpgrade(t *testing.T) {
 			if r.code != 0 {
 				t.Fatalf("from 35: exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "migrate from 35", r.stdout, "applied 00036_incident_origin_runs.sql", "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00041_delivery_order.sql", "applied 00042_secret_kek_rotation.sql", "applied 00043_delivery_counts.sql", "schema at version 43")
+			wantLines(t, "migrate from 35", r.stdout, "applied 00036_incident_origin_runs.sql", "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00041_delivery_order.sql", "applied 00042_secret_kek_rotation.sql", "applied 00043_delivery_counts.sql", "applied 00044_old_policy_versions.sql", "schema at version 44")
 		})
 	}
 }

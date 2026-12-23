@@ -1330,6 +1330,24 @@ trigger. The week of one contact point reads the primary key: at most 168 hours 
 integrations (`TestContactPointWeekPlan`). There is no Down section; the reverse restores migration
 41's function, then drops the table and the columns.
 
+## Schema (migration 44)
+
+`server/migrations/00044_old_policy_versions.sql` (#771, T11 §4.6) lets go of a contact point that only
+policy versions name [that can no longer send](contact-points.md#writes-concurrency-and-errors).
+
+| Object | Detail |
+|---|---|
+| `pulsus_dispatching(org)` | whether the live alerting leader's dispatcher has worked for the organisation in this term: `dispatch_state.flush_progress_token` is the lease's token |
+| `pulsus_dispatch_idle(org)` | not so, now and until COMMIT: it locks the lease's row `FOR NO KEY UPDATE`, which every fenced write holds `FOR SHARE`. `false` too when one wait lasts 500 ms: a fenced write may wait for the contact point that the delete holds. Writes that overlap can make it wait several times, so the caller sets a `statement_timeout`. It sets `statement_timeout` and `idle_in_transaction_session_timeout` to 2 s for the rest of the transaction, as a fenced write has (`TestLeaseHoldBounded`) |
+| `pulsus_policy_waits(org)` | an unread alert's event (`transition` or `flag` without an actor) or a notification group exists; served by `alert_events_pending`, whose range of events with a rule leaves out the heartbeats (`TestPolicyWaitsPlan`) |
+| `pulsus_contact_in_use()` | migration 37's check, by the versions that can still send |
+
+All run as the caller with a pinned `search_path`. The lease is locked only when an older version can
+send to the contact point or names it, so other deletes never wait for the leader. The store's `TakeOverPolicy` sets
+`policy_version` to the newest and `switched_at`, under the dispatcher's mark. Metadata only, no table is
+locked. A schema-43 binary serves schema 44 (`TestOldVersionsOldBinary`). There is no Down section; the
+reverse restores migration 37's function, then drops the three functions.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

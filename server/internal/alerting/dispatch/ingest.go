@@ -130,6 +130,11 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 		return nil
 	})
 	if err != nil {
+		if c := d.cuts[org]; termStamp && c != nil && !c.chunked {
+			// The term's stamp is not stored, so nothing tells others of this aim: the next pass takes a
+			// fresh one (#771: a contact point that only the old target names may be deleted meanwhile).
+			delete(d.cuts, org)
+		}
 		if ictx.Err() != nil && ctx.Err() == nil {
 			d.batch[org] = max(size/2, minIngestBatch)
 			return fmt.Errorf("dispatch: ingest of %d events missed its share of the pass (%v): %w", size, left, err)

@@ -929,6 +929,9 @@ func TestContactPointInUse(t *testing.T) {
 			if _, err := pol.Save(ctx, prc, 1, []byte(`{"routes":[]}`)); err != nil {
 				t.Fatal(err)
 			}
+			// A dispatcher at work (#771): without one, version 2 takes over at the delete.
+			dsp.String(`UPDATE job_leases SET fencing = 5, expires_at = now() + interval '1 hour' WHERE job_key = $1 RETURNING 'ok'`, core.JobAlertingLeader)
+			dsp.String(`UPDATE dispatch_state SET flush_progress_token = 5 WHERE org_id = $1 RETURNING 'ok'`, uuid.UUID(e.org))
 			inUse("version 1 still routed, version 2 saved")
 			dsp.String(`UPDATE dispatch_state SET policy_version = 2 WHERE org_id = $1 RETURNING 'ok'`, uuid.UUID(e.org))
 			dsp.String(`INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, next_flush_at, created_at, fencing, receiver_ref, decided)
