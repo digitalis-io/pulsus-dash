@@ -17,7 +17,7 @@ and [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md); the user's
 | `src/data/rangeScheduler.ts` | the page's one scheduler of board range requests |
 | `src/data/rangeContext.ts` | the page's wiring of [the context gate](#the-context-gate-562): `watchForeground`, `armingEvent`, `armOnGesture`, `markContext` |
 | `src/boards/rangeView.ts` | `planRangeView`, `chunkable`, `usesRangeMacro`, `ladderOf`, `coarseStep` |
-| `src/boards/panelStore.ts` | the panel run's store helpers: `useStoreRun`, `outcomeOf`, the lease gate |
+| `src/boards/panelStore.ts` | the panel run's store helpers: `useStoreRun`, `outcomeOf`, `filledOf` (an answer fetched ahead renders no panel), the lease gate |
 | `src/data/useRangeStore.ts` | `useRangeStore`: the store made on first use in the providers' slot (`src/app/providers.tsx`, so none of it is in the initial bundle) and wired there: the session's scope epochs observed at their receipt time, a dropped tenant's queries removed, the lease ticked every second, and the context gate's watchers installed |
 
 ## Buckets and identities
