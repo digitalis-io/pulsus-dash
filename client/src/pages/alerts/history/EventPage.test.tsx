@@ -133,6 +133,22 @@ describe('the address', () => {
     expect(locationOf(s.router)).toContain('/alerts/history?from=now-6h');
   });
 
+  it('one that is over and alerted again says so first, and leads there (code review r1 finding 1)', async () => {
+    const e = one(40, { end: ago(30), endedBy: 'paused' });
+    const s = await open([one(20), e], (x) => {
+      x.extra = { next: { at: ago(20) } };
+    }, pathOf(e.at)); // prettier-ignore
+    const again = await within(await head()).findByText(/It alerted again at 12:43/);
+    expect(again.closest('section')?.firstElementChild?.contains(again)).toBe(true);
+    s.stub.extra = {};
+    await s.user.click(within(await head()).getByRole('link', { name: 'Open that alert' }));
+    await waitFor(() => {
+      expect(locationOf(s.router)).toContain(pathOf(ago(20)));
+    });
+    expect(await within(await head()).findByRole('button', { name: 'Acknowledge' })).toBeTruthy();
+    expect(screen.queryByText(/It alerted again/)).toBeNull();
+  });
+
   it('a running alert is followed until now', async () => {
     const s = await open([one(19)]);
     await head();

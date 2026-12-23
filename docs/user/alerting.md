@@ -1701,7 +1701,8 @@ The links in a message open [the page of the alert](#the-page-of-an-alert) in Pu
 you have never opened it there before.
 
 - **Open in Alert Lens** (Slack, email), **Chart** (Teams, PagerDuty), the links of incident.io and the link of a push open the
-  alert that the message was about. They hold after the alert has ended, after it fired again, and after
+  alert that the message was about. When a paused rule was resumed, or messages are damped, a message can be about an
+  alert that has begun again since: the link then opens the one that fires now. They hold after the alert has ended, after it fired again, and after
   the rule was changed or deleted. In a digest each link opens its own alert.
 - **More than one alert began in the minute of this link** can follow a push, whose link has room for whole minutes only.
   The alerts of that minute are listed: choose one.
@@ -1842,7 +1843,8 @@ It says, from the top:
 - **What it is**: firing and for how long, or what ended it. It is green only when the alert ended by
   itself; any other end is named, and **See what followed** opens the alert that came of it. Below that the
   value when it began, the rule's condition then, its summary and runbook as they are now, and the labels.
-  **Older** and **Newer** are the alerts of the same series.
+  **Older** and **Newer** are the alerts of the same series. **It alerted again at 12:43**, at the top, means that this one is
+  over and a newer one came after it: **Open that alert** leads there.
 - **Acknowledge** (and **Undo**) while it runs. When the alert has changed since the page was read, nothing is
   acknowledged and the page says so. It needs `alert.ack`.
 - **Its chart**: what the rule queried, by the version it had when the alert began, with the time of the

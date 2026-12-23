@@ -14,7 +14,7 @@
  */
 import { eventPath, refOf } from '../alerts/history/address';
 import type { Api } from '../api/Api';
-import type { AlertEvent, AlertRule, Session } from '../api/types';
+import type { AlertEvent, AlertEventQuery, AlertRule, Session } from '../api/types';
 import {
   contextSearchString,
   readContextSearch,
@@ -77,7 +77,8 @@ const startsBy = (start: number): number => start + (start % MIN === 0 ? MIN : 1
 /**
  * The alerts that a link may mean: those of its fingerprint that began at its start, else the one that ran
  * then (a message can tell a later start than the history: see `docs/server/alert-links.md`). It reads to
- * the end before it finds none. Null: the link names no alert.
+ * the end before it finds none. One that is over gives way to the run that fires now when the message is
+ * still about it. Null: the link names no alert.
  */
 export async function alertsOfLink(
   api: Api,
@@ -97,7 +98,39 @@ export async function alertsOfLink(
     all.push(...page.items);
   }
   const began = all.filter((e) => !e.startsBefore && e.start >= start && e.start < to);
-  return began.length > 0 ? began : all.filter((e) => e.startsBefore || e.start < start);
+  const found = began.length > 0 ? began : all.filter((e) => e.startsBefore || e.start < start);
+  const [one] = found;
+  if (one?.end === undefined || found.length > 1) return found;
+  // When it isn't known whether it goes on, its own page is right as well: it leads to the next.
+  const goesOn = await stillTold(api, { rule: [uid], fp }, start, to, one.end, signal).catch(
+    () => null,
+  );
+  return goesOn === null ? found : [goesOn];
+}
+
+/**
+ * The run that fires now, when messages about it still name the start in `[start, to)` of one that is
+ * over: after a pause, or with damping, they go on under the first start (T16-043). Whoever is paged must
+ * land there, where the alert can be acknowledged. Null: nothing proves that the message is about it.
+ */
+async function stillTold(
+  api: Api,
+  of: Pick<AlertEventQuery, 'rule' | 'fp'>,
+  start: number,
+  to: number,
+  over: number,
+  signal: AbortSignal,
+): Promise<AlertEvent | null> {
+  // The newest start comes first.
+  const { items } = await api.listAlertEvents({ ...of, from: over, limit: 1 }, undefined, signal);
+  const [last] = items;
+  if (last?.end !== undefined || last === undefined || last.start < to) return null;
+  const told = await api.listAlertEventMessages(refOf(last), { limit: 20 }, signal);
+  const names = (at: number | undefined): boolean => at !== undefined && at >= start && at < to;
+  return told.items.some((m) => m.sentAs === 'firing' && names(m.startsAt)) ||
+    names(told.toldBefore?.startsAt)
+    ? last
+    : null;
 }
 
 /**

@@ -2263,7 +2263,8 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
 - **The alert of a link (#792 part 3).** The link's `from` is the start less 1 hour. The client asks the event list for
   the rule, the fingerprint and that millisecond, or the whole minute when it is a full one (a push rounds
   down), to the last page. The runs that begin there win over one that only holds it. One: its page; several: the
-  history with them, to choose; none: the rule's history at the link's range, and one text for an alert that is past
+  history with them, to choose; one that is over gives way to the newest run when that fires and its messages still name
+  this start (pause, damping); none: the rule's history at the link's range, and one text for an alert that is past
   retention, never was or is out of reach. So a link holds after the run ended and after the rule was
   changed or deleted, and neither the messages nor the push budget change.
 - **The tenant** is the one that the rule queries (`spec.tenant`) when the reader has it, else the

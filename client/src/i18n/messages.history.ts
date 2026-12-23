@@ -130,6 +130,7 @@ export const historyMessages = {
   'event.span': '{from} to {to}',
   'event.span.before': 'Before {from} to {to}',
   'event.stale': '{state} when last checked, {time}',
+  'event.again': 'It alerted again at {time}.',
   'event.next': 'See what followed',
   'event.unacked': 'Not acknowledged',
   'event.acked': 'Acknowledged {time}',

@@ -9,9 +9,12 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import createClient from 'openapi-fetch';
+import type { paths } from '../api/gen/schema';
+import { HttpApi } from '../api/HttpApi';
 import { StubApi } from '../api/StubApi';
 import { alertEvent } from '../api/stub/events';
-import { ApiError, type AlertEvent, type AlertRule } from '../api/types';
+import { ApiError, type AlertEvent, type AlertEventMessages, type AlertRule } from '../api/types';
 import { engineWrapper } from '../test/boardTestKit';
 import { fakeEngine } from '../test/fakeEngine';
 import { installResizeObserver } from '../test/fakeResizeObserver';
@@ -198,6 +201,78 @@ describe('the alert that a link names', () => {
     }
   });
 
+  // Messages go on under the first start (T16-043): whoever is paged must land where it fires.
+  it.each([
+    [
+      'a pause: they were told again',
+      'paused',
+      { items: [{ sentAs: 'firing', startsAt: START + 7_120 }] },
+    ],
+    [
+      'a pause: nobody was told again',
+      'paused',
+      {
+        items: [],
+        toldBefore: {
+          at: START + MIN,
+          startsAt: START + 7_120,
+          cause: 'pause',
+          event: START + 7_120,
+        },
+      },
+    ],
+    ['damping', 'resolved', { items: [{ sentAs: 'firing', startsAt: START + 7_120 }] }],
+  ] as const)(
+    'the run that fires now, when the message is still about it: %s',
+    async (_, endedBy, told) => {
+      const a = run(START + 7_120, { end: START + 10 * MIN, endedBy });
+      const b = run(START + 12 * MIN, { end: START + 15 * MIN, endedBy });
+      const live = run(START + 20 * MIN);
+      for (const link of [full(a.start), push(a.start)]) {
+        const api = await apiWith({}, [live, b, a]);
+        (await api.events()).told = told as unknown as AlertEventMessages;
+        const { router } = follow(link, api);
+        expect(await screen.findByRole('button', { name: 'Acknowledge' })).toBeTruthy();
+        expect(router.state.location.pathname).toBe(at(live));
+        cleanup();
+      }
+    },
+  );
+
+  it.each([
+    ['its messages name another start', [{ sentAs: 'firing', startsAt: START + 20 * MIN }]],
+    ['it was told of as over', [{ sentAs: 'resolved', startsAt: START + 7_120 }]],
+  ])(
+    'the run of the message, when the one that fires now is another alert: %s',
+    async (_, items) => {
+      const a = run(START + 7_120, over(START + 10 * MIN));
+      const live = run(START + 20 * MIN);
+      const api = await apiWith({}, [live, a]);
+      (await api.events()).told = { items } as unknown as AlertEventMessages;
+      const { router } = follow(full(a.start), api);
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe(at(a));
+      });
+    },
+  );
+
+  it('the run of the message, when it isn’t known whether that goes on', async () => {
+    const a = run(START + 7_120, over(START + 10 * MIN));
+    const api = await apiWith({}, [run(START + 20 * MIN), a]);
+    (await api.events()).failures.messages = new ApiError('unavailable', 'x');
+    const { router } = follow(full(a.start), api);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(at(a));
+    });
+  });
+
+  it('the rule is read again by its own page, as it may have changed since', async () => {
+    const api = await apiWith({});
+    const { queryClient } = follow(full(START), api);
+    await heading(title);
+    expect(queryClient.getQueryData(['alertRule', uid])).toBeUndefined();
+  });
+
   it('opens after the alert ended and began again, and after the rule changed its title', async () => {
     const renamed = { rule: { uid, title: 'Renamed since', deleted: false } };
     const a = run(START + 7_120, { ...over(START + 9 * MIN), ...renamed });
@@ -279,6 +354,17 @@ describe('the alert that a link names', () => {
     await waitFor(() => {
       expect(screen.queryByText(NOT_FOUND)).toBeNull();
     });
+  });
+
+  it('nor does the notice stay over another range (code review r1 finding 4)', async () => {
+    const { router, user } = follow(full(START, START + 25 * MIN), await apiWith({}, []));
+    expect(await screen.findByText(NOT_FOUND)).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: /24h|Last 24 hours/ }));
+    await waitFor(() => {
+      expect(screen.queryByText(NOT_FOUND)).toBeNull();
+    });
+    expect(locationOf(router)).toContain(`rule=${uid}`);
+    expect(locationOf(router)).not.toContain('link=');
   });
 
   it('a failed read: Retry, and the rule’s page', async () => {
@@ -394,7 +480,15 @@ describe('a rule that cannot be opened explains itself', () => {
 
   it('a reader whose data is restricted gets the rule’s page, which says so', async () => {
     const api = await apiWith(new ApiError('scopeDenied', 'secret detail'));
-    (await api.events()).failure = new ApiError('scopeDenied', 'secret detail');
+    // As the server answers, through the client that reads it (code review r1 finding 3).
+    const refusal = { error: { code: 'scope_denied', message: 'data scope denied' } };
+    const http = new HttpApi(
+      createClient<paths>({
+        baseUrl: 'http://localhost',
+        fetch: () => Promise.resolve(Response.json(refusal, { status: 403 })),
+      }),
+    );
+    vi.spyOn(api, 'listAlertEvents').mockImplementation((q) => http.listAlertEvents(q));
     follow(full(START), api);
     expect(await screen.findByText('This alert rule can’t be opened')).toBeTruthy();
   });

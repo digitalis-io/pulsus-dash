@@ -117,6 +117,17 @@ describe('unit:stat-tiles-dom', () => {
       '120 /s',
       'No delta: the baseline is 0',
     ]);
+    // The comparison is still out (#828).
+    expect(tileLines({ ...SPEC, comparison: 'out' }, tile(1, 'api', 120), cov)).toEqual([
+      'api',
+      '120 /s',
+      'Comparing with 1 d ago…',
+    ]);
+    // It failed: the panel's note says so.
+    expect(tileLines({ ...SPEC, comparison: 'failed' }, tile(1, 'api', 120), cov)).toEqual([
+      'api',
+      '120 /s',
+    ]);
     const plain: StatSpec = { kind: 'stat', title: 'Rate', unit: SPEC.unit };
     expect(tileLines(plain, tile(1, 'api', 120), cov)).toEqual(['api', '120 /s']);
   });

@@ -51,6 +51,48 @@ test.describe('e2e:alert-share (stub)', () => {
     await expect.poll(() => copied(page)).toMatch(/history\?from=20[^&]+&to=20[^&]+&refresh=off$/);
   });
 
+  // Code review r1 finding 2: on a phone the last of the head's controls was cut off.
+  test('at 390 px all of the head’s controls lie inside it, and the page is no wider', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => {
+      localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
+    });
+    await open(page, LIST);
+    await expect(row(page, 0)).toBeVisible();
+    const fits = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      );
+    expect(await fits()).toBe(true);
+    const list = await row(page, 0)
+      .getByRole('button', { name: /^Share / })
+      .boundingBox();
+    expect((list?.x ?? 999) + (list?.width ?? 0)).toBeLessThanOrEqual(390);
+    await row(page, 0).getByRole('link').click();
+    const head = page.locator('main section').first();
+    await expect(head.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
+    // One of a series has Older and Newer too; the stub's alerts have none, so they are put in.
+    await head.getByRole('navigation').evaluate((nav) => {
+      const back = nav.querySelector('button');
+      for (const name of ['Older', 'Newer']) {
+        const step = back?.cloneNode(true) as HTMLElement;
+        step.textContent = name;
+        back?.after(step);
+      }
+    });
+    for (const name of ['Back to the list', 'Older', 'Newer', 'Share']) {
+      const c = head.getByText(name, { exact: true }).first();
+      const [box, inside] = [await c.boundingBox(), await head.boundingBox()];
+      expect(box, name).not.toBeNull();
+      expect((box?.x ?? 999) + (box?.width ?? 0), name).toBeLessThanOrEqual(
+        (inside?.x ?? 0) + (inside?.width ?? 0),
+      );
+    }
+    expect(await fits()).toBe(true);
+  });
+
   for (const width of [1440, 600]) {
     test(`without a clipboard the link is shown, selected, at ${String(width)} px`, async ({
       page,

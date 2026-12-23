@@ -1147,7 +1147,7 @@ export class HttpApi implements Api {
         ...(signal === undefined ? {} : { signal }),
       }),
     );
-    if (data === undefined) throw queryError(response.status, error);
+    if (data === undefined) throw refusedQuery(response, error);
     return {
       planned: { label: data.planned.label, match: data.planned.match ?? null },
       values: data.values,

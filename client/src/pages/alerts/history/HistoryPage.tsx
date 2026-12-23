@@ -37,7 +37,7 @@ import {
   writeHistoryParams,
   type HistoryParams,
 } from '../../../state/useHistoryParams';
-import { useTimeContext } from '../../../state/useTimeContext';
+import { useClock, useTimeContext } from '../../../state/useTimeContext';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import pages from '../../pages.module.css';
 import { EventRow } from './EventRow';
@@ -302,7 +302,8 @@ const tooLong = (e: unknown): boolean =>
 
 export function HistoryPage(): JSX.Element {
   usePageTitle(th('history.title'));
-  const { search, rest, timeZone, anchorMs, manualEpoch, dispatch } = useTimeContext();
+  const { search, rest, timeZone, manualEpoch, dispatch } = useTimeContext();
+  const clock = useClock();
   const { params, set } = useHistoryParams();
   const location = useLocation();
   const page = useRef<HTMLDivElement>(null);
@@ -350,7 +351,7 @@ export function HistoryPage(): JSX.Element {
   const viewUrl = (): string => {
     const { asked, at } = s.view;
     const iso = (ms: number): string => printTimeExpr({ kind: 'absolute', ms });
-    const range = { ...search, from: iso(asked.from), to: iso(asked.to ?? at ?? anchorMs) };
+    const range = { ...search, from: iso(asked.from), to: iso(asked.to ?? at ?? clock.now()) };
     const filters = writeHistoryParams(rest, params);
     return window.location.origin + location.pathname + contextSearchString(range, filters);
   };
