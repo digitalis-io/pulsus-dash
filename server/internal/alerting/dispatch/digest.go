@@ -232,6 +232,9 @@ type flushedDigest struct {
 // transaction until end. A fenced or ended term, or a cancelled pass, is returned.
 func (d *Dispatcher) flushDigests(ctx context.Context, w writer, order []core.OrgID, end time.Time) error {
 	hosts := d.hostKeys()
+	// Once the alert history could not be read in time, the pass's other digests go out whole without waiting
+	// for it (#789).
+	readable := true
 	for _, org := range order {
 		if !time.Now().Before(end) {
 			return nil
@@ -257,7 +260,10 @@ func (d *Dispatcher) flushDigests(ctx context.Context, w writer, order []core.Or
 			if !time.Now().Before(end) {
 				return nil
 			}
-			told := d.toldSince(ctx, org, id)
+			var told toldAlerts
+			if readable {
+				told, readable = d.toldSince(ctx, org, id)
+			}
 			var out flushedDigest
 			err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 				out = flushedDigest{}
@@ -389,9 +395,10 @@ type toldAlerts struct {
 }
 
 // toldSince reads which alerts of the digest a later message told. Any doubt keeps an alert: a member without its time of
-// collection (an older dispatcher's), an alert without a key, a message queued before the contact point's last
-// change, which may have gone elsewhere or named less, and a read that fails, which is logged.
-func (d *Dispatcher) toldSince(ctx context.Context, org core.OrgID, id uuid.UUID) toldAlerts {
+// collection (an older dispatcher's) keeps the whole digest, since another member's news may be what makes its own
+// out of date; an alert without a key; a message queued before the contact point's last change, which may have
+// gone elsewhere or named less; and a read that fails, which is logged and reported as false.
+func (d *Dispatcher) toldSince(ctx context.Context, org core.OrgID, id uuid.UUID) (toldAlerts, bool) {
 	lctx, cancel := context.WithTimeout(ctx, toldLimit)
 	defer cancel()
 	var out toldAlerts
@@ -423,7 +430,7 @@ func (d *Dispatcher) toldSince(ctx context.Context, org core.OrgID, id uuid.UUID
 				return fmt.Errorf("dispatch: digest member %d: %w", m.Seq, err)
 			}
 			if n.CollectedAt == nil {
-				continue
+				return nil
 			}
 			told := make([]bool, len(n.Alerts))
 			alerts[string(m.IdemKey)] = told
@@ -449,9 +456,9 @@ func (d *Dispatcher) toldSince(ctx context.Context, org core.OrgID, id uuid.UUID
 	})
 	if err != nil {
 		d.log.Warn("alerting_digest_told_failed", "org", org.String(), "digest", id.String(), "error", err.Error())
-		return toldAlerts{}
+		return toldAlerts{}, false
 	}
-	return out
+	return out, true
 }
 
 // dropTold takes the alerts in told out of the members, and the members that have none left. A contact point that was
