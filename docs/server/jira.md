@@ -50,9 +50,10 @@ deployment and the email. A save that keeps the token while one of them changes 
 | Label | `pulsus-` and the first 32 digits of the group's incident key: **the mark**. A lost ticket is found by it, so leave it on the ticket |
 | Priority, with `auto` | critical `Highest`, error `High`, warning `Medium`, info `Low`, from the worst severity when the ticket is made |
 | Comment, a new alert | "New alert in this group. 3 firing now." and the text |
+| Comment, when the history could not be read ([news](tickets.md#news)) | "3 firing now in this group." and the text |
 | Comment, the end | "All alerts of this group have ended." and the text; for a group that was re-routed or emptied, that it no longer reports here |
 
-A repeat adds nothing, and nothing that a person can edit is overwritten. The text is rendered in the
+A repeat adds nothing, nor does a change between firing, NoData and Error, and nothing that a person can edit is overwritten. The text is rendered in the
 [wiki mode](templates.md#the-wiki-mode).
 
 **Redaction** (T16-019). The summary and the texts are the template engine's redacted outputs, and the severity
@@ -103,7 +104,7 @@ The two ticket reasons are in the attempt's `reason`. The API gives them as `rea
 |---|---|
 | A group starts to fire | is made |
 | Another alert joins | gets a comment |
-| Some alerts end, or a repeat | is unchanged |
+| Some alerts end, a repeat, or a change between firing, NoData and Error | is unchanged |
 | All end; the group is re-routed or emptied | gets a comment and is moved to the resolved status |
 | The group fires again later | a **new** ticket |
 | Closed or deleted by hand while the alert fires | is left alone. When a new alert joins, a new ticket |
@@ -113,7 +114,8 @@ The two ticket reasons are in the attempt's `reason`. The API gives them as `rea
 ## Test send
 
 A test proves the sign-in, makes a real ticket marked `[TEST]` with the priority Low, and moves it to the resolved
-status: 204 when all went well. It keeps no row in `notify_tickets`.
+status: 204 when all went well. It keeps no row in `notify_tickets`. When the ticket was made and a later request failed,
+the answer has the `reason` `ticket_open` beside its class and status: the ticket is still open.
 
 ## Limits, and what is not verified
 
@@ -127,6 +129,6 @@ status: 204 when all went well. It keeps no row in `notify_tickets`.
   - what a create answers to a dead token (the stand-in answers 401, or 400 naming the project; both are handled);
   - that a dead token gets 404 on a ticket, as users report (the proof is right either way);
   - how long the search takes to show a new ticket;
-  - whether `&#92;` and `\` read well in Cloud's editor;
+  - whether `&#92;`, `&#93;`, `&#124;` and `\` read well in Cloud's editor;
   - Jira's length limits, and status names in another language;
   - whether JSM shows our comments to customers.

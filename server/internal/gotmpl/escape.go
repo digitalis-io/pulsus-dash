@@ -16,7 +16,8 @@ const (
 	// ModeMarkdown puts a backslash before what could start markup or hide a link's target
 	// (markdownEscape), for receivers that render Markdown.
 	ModeMarkdown
-	// ModeWiki escapes what could make a link, an image or a macro in Jira's text markup (wikiEscape).
+	// ModeWiki escapes what could make a link, an image or a macro in Jira's text markup, or change one of
+	// the template's own (wikiEscape).
 	ModeWiki
 )
 
@@ -241,25 +242,35 @@ func markdownEscapeTo(w sink, s string) error {
 }
 
 // wikiEscape is what replaces byte i of the value s in Jira's text markup, or "" when it stays (#757): what
-// could start a link, an attachment, a mention, an image or a macro gets a backslash, and a backslash that
-// would undo that, or be one itself, becomes its entity. At the end of the value another value may follow.
-// url is whether i is in a bare URL (urlEnd), where ! stays. Emphasis and lists stay: they change only the
-// look, and names such as node_cpu_total are not emphasis.
+// could start, split or end a link, an attachment, a mention, an image or a macro, the template's own
+// included ([label|url]: a value in the label must not bring a target of its own). ] and | become entities,
+// so that no parser finds them; a backslash that would undo an escape, or be one itself, does too. At the end
+// of the value another value may follow. url is whether i is in a bare URL (urlEnd): there each is
+// percent-encoded, which leads to the same place. Emphasis and lists stay: they change only the look, and
+// names such as node_cpu_total are not emphasis.
 func wikiEscape(s string, i int, url bool) string {
+	pick := func(text, inURL string) string {
+		if url {
+			return inURL
+		}
+		return text
+	}
 	switch s[i] {
 	case '\n', '\r', '\t':
 		return " " // inside a line of the template, a value cannot start a new one
 	case '{':
-		return `\{`
+		return pick(`\{`, "%7B")
 	case '[':
-		return `\[`
+		return pick(`\[`, "%5B")
+	case ']':
+		return pick("&#93;", "%5D")
+	case '|':
+		return pick("&#124;", "%7C")
 	case '!':
-		if !url {
-			return `\!`
-		}
+		return pick(`\!`, "%21")
 	case '\\':
 		if i == len(s)-1 || asciiPunct(s[i+1]) {
-			return "&#92;"
+			return pick("&#92;", "%5C")
 		}
 	}
 	return ""

@@ -124,14 +124,18 @@ escape. `TestMarkdownMode`, `TestMarkdownURL` and `TestMarkdownValueStart` have 
 ### The wiki mode
 
 Jira renders the text as its own markup (#757). In that mode (`gotmpl.ModeWiki`) the value of each action cannot make a
-link, a mention, an image or a macro, and nothing else changes; the template's own markup is kept, in an override too.
+link, a mention, an image or a macro, nor change the target of a link that the template writes around it, and nothing else
+changes; the template's own markup is kept, in an override too.
 
-| In a value | Becomes |
-|---|---|
-| `[`, `{` | `\[`, `\{` |
-| `!` | `\!`, but in a bare URL |
-| `\` before ASCII punctuation or at the end of the value | `&#92;`. `C:\data` stays |
-| a line break or a tab | a space |
+| In a value | Becomes | In a bare URL |
+|---|---|---|
+| `[`, `{` | `\[`, `\{` | `%5B`, `%7B` |
+| `]`, `\|` | `&#93;`, `&#124;` | `%5D`, `%7C` |
+| `!` | `\!` | `%21` |
+| `\` before ASCII punctuation or at the end of the value | `&#92;`. `C:\data` stays | `%5C` |
+| a line break or a tab | a space | ends the URL |
+
+A percent-encoded URL leads to the same place, but for a page address behind `#!`, which few sites still use.
 
 Emphasis and lists stay as they are: they change only the look. `TestWikiMode` has the cases.
 

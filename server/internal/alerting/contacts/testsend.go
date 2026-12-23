@@ -350,12 +350,12 @@ func egressReason(class, reason string) string {
 }
 
 // ticketReason is a stored ticket reason as the API's reason and field (#757): ticket_field with the
-// receiver's field, or ticket_not_closed; "" for any other text.
+// receiver's field, ticket_not_closed or a test's ticket_open; "" for any other text.
 func ticketReason(stored string) (reason, field string) {
 	if f, ok := secrets.TicketField(stored); ok {
 		return "ticket_field", f
 	}
-	if secrets.IsTicketReason(stored) {
+	if stored == notify.ReasonTicketOpen || secrets.IsTicketReason(stored) {
 		return stored, ""
 	}
 	return "", ""

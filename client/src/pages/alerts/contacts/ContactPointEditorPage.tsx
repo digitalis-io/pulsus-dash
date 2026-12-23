@@ -47,7 +47,12 @@ import {
 } from '../../../alerts/contacts/form';
 import { incidentNames, KINDS, kindOf, type KindDef } from '../../../alerts/contacts/kinds';
 import { needed, savedStatus } from '../../../alerts/contacts/secret';
-import { refusedText, resultText, type TestText } from '../../../alerts/contacts/testResult';
+import {
+  belongsToExtras,
+  refusedText,
+  resultText,
+  type TestText,
+} from '../../../alerts/contacts/testResult';
 import { tc, type ContactsMessageId } from '../../../alerts/contacts/t';
 import { useApi } from '../../../app/providers';
 import { t } from '../../../i18n/t';
@@ -444,6 +449,11 @@ function Editor({
     let text: TestText;
     try {
       const answer = await api.testIntegration(point, uid);
+      if (current() && belongsToExtras(answer, settingsOf(tested))) {
+        // The answer points into Advanced, which a first-time user has not opened.
+        setOpen((o) => new Set(o).add(uid));
+        setAdvanced((a) => new Set(a).add(uid));
+      }
       text = resultText(answer, delivery.timeoutSeconds, settingsOf(tested));
     } catch (e) {
       text = refusedText(e);

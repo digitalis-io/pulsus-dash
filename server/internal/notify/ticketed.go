@@ -33,10 +33,21 @@ type TicketSend struct {
 // longer than Jira's search takes to show a new one ("a few seconds to minutes").
 const ticketSettleDefault = 5 * time.Minute
 
-// HasNews reports whether n tells of an alert that its receiver was not told about: one marked New
-// (#783), or the reason first or new_alerts, which hold when the marks could not be read.
+// HasNews reports whether the firing message n tells of an alert that its receiver was not told about, once
+// markNew has run. Where the history marks the alerts, only a mark counts: the reason new_alerts also stands
+// for a change between firing, NoData and Error, which is no new alert (#783). When the history could not be
+// read, a message with a firing alert is news: its new alert may be told by no other. A message that is never
+// marked (the watchdog's, or one with an alert without its key) goes by its reason.
 func HasNews(n *Notification) bool {
-	return n.Reason == "first" || n.Reason == "new_alerts" || slices.ContainsFunc(n.Alerts, func(a Alert) bool { return a.New })
+	switch {
+	case n.Status == "resolved":
+		return false
+	case n.MarksFailed:
+		return slices.ContainsFunc(n.Alerts, func(a Alert) bool { return a.Status == "firing" && a.HeldRuleID == nil })
+	case !marked(n):
+		return n.Reason == "first" || n.Reason == "new_alerts"
+	}
+	return slices.ContainsFunc(n.Alerts, func(a Alert) bool { return a.New })
 }
 
 // ticketKey is the notify_tickets key of an incident at a place: SHA-256("pulsus-dash ticket v1\0" ‖ contact
@@ -50,6 +61,10 @@ func ticketKey(cp uuid.UUID, incidentKey, place string) []byte {
 	h.Write([]byte(place))
 	return h.Sum(nil)
 }
+
+// ReasonTicketOpen is the stored reason of a test that made its ticket and then failed (#757): the ticket is
+// still open there. The worker decides it, never a receiver.
+const ReasonTicketOpen = "ticket_open"
 
 // ticketRun is a job's ticket at its mark (ADR-0088): its key in notify_tickets (nil: the kind keeps none, or
 // a test), create_at before and after the mark, and what the send is told.

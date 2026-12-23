@@ -17,7 +17,7 @@ import {
   type HeaderRow,
   type Json,
 } from '../../../alerts/contacts/form';
-import { newHeader } from '../../../alerts/contacts/kinds';
+import { hintOf, newHeader } from '../../../alerts/contacts/kinds';
 import { needed, savedStatus, typed, type SecretDraft } from '../../../alerts/contacts/secret';
 import { tc } from '../../../alerts/contacts/t';
 import { Button } from '../../../kit/Button';
@@ -404,8 +404,9 @@ export function FieldControl(p: FieldProps): JSX.Element {
       : null;
   // An error says what the hint would.
   const failed = errorOf(p.errors, def.pointer) !== null;
+  const own = hintOf(def, p.form);
   const said = [moved, bound].filter((x) => x !== null).join(' ');
-  const hint = failed ? null : said !== '' ? said : def.hint === undefined ? null : tc(def.hint);
+  const hint = failed ? null : said !== '' ? said : own === undefined ? null : tc(own);
   const wide = def.wide ?? (FULL.has(def.type) || def.url !== undefined);
   const rows = def.type === 'headers' || def.type === 'details';
   if (rows && p.readOnly && sameValue(p.form[def.pointer], [])) return <></>;

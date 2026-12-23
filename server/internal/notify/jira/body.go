@@ -25,6 +25,7 @@ const (
 	about = "Opened by an alert. New alerts of this group are added as comments. When all have ended, the ticket moves to %s. " +
 		"If you close it before that, nothing new is opened until another alert joins."
 	saysNew   = "New alert in this group. %d firing now."
+	saysState = "%d firing now in this group." // which alerts are new is not known
 	saysEnded = "All alerts of this group have ended."
 	saysGone  = "This group no longer reports here: its alerts ended or go elsewhere now."
 	saysTest  = "This was a test of the contact point."
@@ -85,7 +86,11 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	case b.Resolved:
 		b.Comment = says(saysEnded)
 	case b.News:
-		b.Comment = says(strings.Replace(saysNew, "%d", strconv.Itoa(firing(rn.Alerts)), 1))
+		fixed := saysNew
+		if rn.MarksFailed {
+			fixed = saysState
+		}
+		b.Comment = says(strings.Replace(fixed, "%d", strconv.Itoa(firing(rn.Alerts)), 1))
 	}
 	if !b.Resolved {
 		tail := strings.Replace(about, "%s", gotmpl.EscapeWiki(s.ResolvedStatus), 1)

@@ -59,7 +59,8 @@ export interface FieldDef {
   readonly pointer: string;
   readonly type: FieldType;
   readonly label: ContactsMessageId;
-  readonly hint?: ContactsMessageId;
+  /** Below the field; one that depends on the form is a function of it. */
+  readonly hint?: ContactsMessageId | ((f: Form) => ContactsMessageId | undefined);
   /** What the field accepts, shown as the text of its `contact.<path>.invalid`. */
   readonly rule: ContactsMessageId;
   readonly required?: true;

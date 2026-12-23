@@ -233,6 +233,8 @@ const incidentio = define({
   summary: (f) => line(tc('contacts.summary.incidentio'), ...ends(f, '/token')),
 });
 
+const onDataCenter = is('/deployment', 'datacenter');
+
 const jira = define({
   kind: 'jira',
   label: 'contacts.kind.jira',
@@ -259,7 +261,7 @@ const jira = define({
       pointer: '/url',
       type: 'text',
       label: 'contacts.field.site',
-      hint: 'contacts.hint.site',
+      hint: (f) => (onDataCenter(f) ? 'contacts.hint.siteDataCenter' : 'contacts.hint.site'),
       rule: 'contacts.rule.site',
       required: true,
       url: 'any',
@@ -282,6 +284,7 @@ const jira = define({
       pointer: '/token',
       type: 'secret',
       label: 'contacts.field.apiToken',
+      hint: (f) => (onDataCenter(f) ? 'contacts.hint.accessToken' : undefined),
       rule: 'contacts.rule.sourceToken',
       required: true,
       test: /^[!-~]{1,1024}$/,
@@ -819,6 +822,11 @@ export function fieldRules(k: KindDef): ReadonlyMap<string, ContactsMessageId> {
     }
   }
   return out;
+}
+
+/** A field's hint, as the form is now. */
+export function hintOf(f: FieldDef, form: Form): ContactsMessageId | undefined {
+  return typeof f.hint === 'function' ? f.hint(form) : f.hint;
 }
 
 /** An empty header row. */

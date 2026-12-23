@@ -5132,10 +5132,10 @@ export interface components {
              */
             class?: "http_status" | "smtp_reply" | "oauth2_token" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
             /**
-             * @description egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value); ticket_field (#757, class http_status): the receiver refused a field of the new ticket, named by field; ticket_not_closed: it would not move the ticket to its resolved status, so the ticket is still open
+             * @description egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value); ticket_field (#757, class http_status): the receiver refused a field of the new ticket, named by field; ticket_not_closed: it would not move the ticket to its resolved status, so the ticket is still open; ticket_open: the test made its ticket, then failed for the reason that class and status give, so the ticket is still open
              * @enum {string}
              */
-            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address" | "ticket_field" | "ticket_not_closed";
+            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address" | "ticket_field" | "ticket_not_closed" | "ticket_open";
             /** @description The receiver's field of reason ticket_field: one of its own or a custom field's id, never its text */
             field?: string;
         };

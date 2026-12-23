@@ -797,6 +797,8 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 		ResponseLength: rc.Resp.Length, LatencyMs: rc.Latency.Milliseconds(), Error: o.Error, ErrorClass: string(o.Class), Refusal: o.Refusal}
 	if secrets.IsTicketReason(o.Reason) {
 		out.Refusal = o.Reason // why there is no ticket, or an open one (#757)
+	} else if t := rc.Ticket; r.j.Kind == "test" && o.Kind != KindOK && t != nil && t.ID != "" && !t.Closed {
+		out.Refusal = ReasonTicketOpen
 	}
 	if out.Answered && out.ContentType == "" {
 		out.ContentType = string(ContentNone)

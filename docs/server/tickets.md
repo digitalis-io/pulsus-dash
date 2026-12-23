@@ -64,8 +64,11 @@ half of the send's time left.
 
 ### News
 
-A message has news when one of its alerts is [new](alert-delivery.md#new-alerts), or its reason is `first` or
-`new_alerts`.
+| The message | It has news when |
+|---|---|
+| the history marked its alerts | one of them is [new](alert-delivery.md#new-alerts). **The reason does not count**: `new_alerts` also stands for a change between firing, NoData and Error, which is no new alert |
+| the history could not be read in time | an alert fires in it, whatever the reason. The new alert may be told by no other message. The comment then says only what fires. It can be a comment too many, or a new ticket after one that a person closed |
+| it is never marked (the pipeline watchdog's, or an alert without its key) | its reason is `first` or `new_alerts` |
 
 ## What can still make two
 

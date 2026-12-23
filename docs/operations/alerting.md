@@ -1029,7 +1029,7 @@ part of that fixed text.
 | Teams 401, 403, 404 | the Workflows URL is incomplete, its flow wants signed-in callers, or the flow was deleted: copy the URL again or create a new one, and replace it ([Teams](../server/teams.md#answers-and-errors)) | no |
 | incident.io 409 `(conflict)` | a concurrent update of the same alert there | yes |
 | incident.io 401, 402, 404 | the token is wrong, the account has no credits left, or the source was deleted ([incident.io](../server/incidentio.md#the-request)) | no |
-| Jira 401 | the token expired or was revoked, or the email is another account's: create a new token and replace it. Open tickets are kept and closed later, once a message goes through | no |
+| Jira 401 | the token expired or was revoked, or the email is another account's: create a new token and replace it. Tickets of groups that still fire are closed later as usual. **The end of a group that ended meanwhile failed for good: its ticket stays open. Close those by hand** | no |
 | Jira `(ticket_field:<field>)` | the project requires this field, or does not take it: correct it, or add it under Extra fields ([Jira](../server/jira.md#the-requests)) | no |
 | Jira `(ticket_not_closed)` | no transition leads to the resolved status from where the ticket is, or it needs fields, or the account may not move tickets. The ticket is still open | no |
 | Jira 409 `(conflict)` | an edit at the same moment | yes |

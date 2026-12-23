@@ -238,7 +238,9 @@ all the message's alerts in one statement. It has its own transaction, before th
 none of the organisation's locks; it gets 1 s in all, the wait for a connection included (900 ms for the
 statement). When it fails or runs out of time the message goes out unmarked, as if nothing were new:
 `alerting_new_lookup_failed` is logged and `dash_alerting_new_lookup_failed_total` counts it. It decides
-wording only. Whether a message is sent, retried or resolved never depends on it. A retry sends the
+wording only, but for a kind that keeps [tickets](tickets.md#news): there a new alert is a comment, and a new ticket after
+one that a person closed. So the payload records a failed lookup (`marksFailed`), and such a kind then takes a firing message as
+news. Whether a message is sent, retried or resolved never depends on the lookup. A retry sends the
 stored body and looks nothing up. The limit is per load: a contact point saved while the message loads
 makes the worker load it a second time, with a second lookup.
 

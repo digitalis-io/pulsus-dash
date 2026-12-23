@@ -4,7 +4,7 @@
  */
 import type { components } from '../../api/gen/schema';
 import { isApiError } from '../../api/types';
-import { kindLabel } from './kinds';
+import { kindLabel, kindOf } from './kinds';
 import { tc, type ContactsMessageId } from './t';
 
 export type TestResult = components['schemas']['ContactPointTestResult'];
@@ -23,6 +23,7 @@ const PER_KIND: Readonly<Record<string, Readonly<Record<number, ContactsMessageI
     201: 'contacts.test.jiraWorks',
     204: 'contacts.test.jiraWorks',
     401: 'contacts.test.jiraSignIn',
+    403: 'contacts.test.jiraDenied',
   },
   teams: { 202: 'contacts.test.teamsAccepted' },
 };
@@ -105,6 +106,17 @@ function ticketText(r: Failed, settings?: Settings): string | null {
     : tc('contacts.test.ticketField', v);
 }
 
+/** Whether a refused field is one that the user adds under Advanced, Extra fields (#757). */
+export function belongsToExtras(r: Failed, settings?: Settings): boolean {
+  const { field = '' } = r;
+  return (
+    r.reason === 'ticket_field' &&
+    !ON_SCREEN.has(field) &&
+    !['project', 'issuetype'].includes(field) &&
+    (field !== 'priority' || settings?.['priority'] === 'none')
+  );
+}
+
 export function failedText(r: Failed, settings?: Settings): string {
   const ticket = ticketText(r, settings);
   if (ticket !== null) return ticket;
@@ -132,6 +144,23 @@ const CONTENT: Readonly<Record<string, ContactsMessageId>> = {
   none: 'contacts.test.contentKind.none',
 };
 
+/** The failures after which a test's request may have done its work all the same. */
+const UNSURE = new Set(['timeout', 'connection_reset', 'canceled', 'unknown', 'body_too_large']);
+
+/** A test's failure, and what it left behind at a kind that makes tickets (#757). */
+function leftOpen(r: TestResult, text: string): string {
+  if (kindOf(r.kind)?.tickets !== true) return text;
+  const v = { text, kind: kindLabel(r.kind) };
+  if (r.reason === 'ticket_not_closed' || r.reason === 'ticket_open') {
+    return tc('contacts.test.ticketOpen', v);
+  }
+  const unsure =
+    r.outcome === 'pending' ||
+    UNSURE.has(r.class ?? '') ||
+    (r.class === 'http_status' && ((r.status ?? 0) >= 500 || r.status === 408));
+  return unsure ? tc('contacts.test.ticketMaybe', v) : text;
+}
+
 function detailsOf(r: TestResult): string | null {
   const content = r.contentKind === undefined ? undefined : CONTENT[r.contentKind];
   const parts = [
@@ -157,18 +186,14 @@ export function resultText(r: TestResult, timeoutSeconds: number, settings?: Set
     case 'pending':
       return {
         tone: 'unknown',
-        text: tc('contacts.test.pending', { s: timeoutSeconds }),
+        text: leftOpen(r, tc('contacts.test.pending', { s: timeoutSeconds })),
         details,
       };
     default: {
       const text = failedText(r, settings);
       return {
         tone: r.class === 'unknown' || r.reason === 'outcome_unknown' ? 'unknown' : 'failed',
-        // The test made a ticket all the same.
-        text:
-          r.reason === 'ticket_not_closed'
-            ? tc('contacts.test.ticketOpen', { text, kind: kindLabel(r.kind) })
-            : text,
+        text: leftOpen(r, text),
         details,
       };
     }

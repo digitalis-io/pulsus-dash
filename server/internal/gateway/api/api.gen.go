@@ -6486,7 +6486,7 @@ type ContactPointTestResult struct {
 	LatencyMs   *int64             `json:"latencyMs,omitempty"`
 	Outcome     string             `json:"outcome"`
 
-	// Reason egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value); ticket_field (#757, class http_status): the receiver refused a field of the new ticket, named by field; ticket_not_closed: it would not move the ticket to its resolved status, so the ticket is still open
+	// Reason egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value); ticket_field (#757, class http_status): the receiver refused a field of the new ticket, named by field; ticket_not_closed: it would not move the ticket to its resolved status, so the ticket is still open; ticket_open: the test made its ticket, then failed for the reason that class and status give, so the ticket is still open
 	Reason         *string `json:"reason,omitempty"`
 	ResponseLength *int64  `json:"responseLength,omitempty"`
 

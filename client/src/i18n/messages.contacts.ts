@@ -118,7 +118,7 @@ export const contactsMessages = {
   'contacts.kind.incidentio.what': 'An alert that can page whoever is on call',
   'contacts.kind.jira': 'Jira',
   'contacts.kind.jira.help':
-    'Create an API token for an account that can create, comment on and move tickets.',
+    'Use a token of an account that can create, comment on and move tickets.',
   'contacts.kind.jira.what': 'A ticket that closes when the alert ends',
   'contacts.kind.email': 'Email',
   'contacts.kind.email.help':
@@ -170,6 +170,8 @@ export const contactsMessages = {
   'contacts.option.dataCenter': 'Data Center',
   'contacts.field.site': 'Site URL',
   'contacts.hint.site': 'Starting with https, such as your-site.atlassian.net.',
+  'contacts.hint.siteDataCenter': 'Starting with https, with its path if it has one.',
+  'contacts.hint.accessToken': 'A personal access token of the account.',
   'contacts.rule.site': 'Enter the site’s URL, starting with https, without a ? or # part.',
   'contacts.field.account': 'Account email',
   'contacts.rule.account': 'Enter the email of the account that the token is for.',
@@ -187,7 +189,8 @@ export const contactsMessages = {
   'contacts.option.priorityAuto': 'From the severity (Highest to Low)',
   'contacts.option.priorityNone': 'Don’t set',
   'contacts.field.extraFields': 'Extra fields',
-  'contacts.hint.extraFields': 'Needed when Jira requires more. A choice is {"value": "Platform"}.',
+  'contacts.hint.extraFields':
+    'Needed when Jira requires more. A choice is {"value": "Platform"}. Sent as typed: no secrets.',
   'contacts.rule.extraFields': 'Enter at most 20 fields.',
   'contacts.rule.extraKey':
     'Enter a field’s ID, such as customfield_10042 or duedate, each once, and not one that is set above.',
@@ -476,15 +479,18 @@ export const contactsMessages = {
   'contacts.test.jiraWorks':
     'Jira works: a ticket marked TEST was made and moved to its resolved status.',
   'contacts.test.jiraSignIn':
-    'Jira refused the sign-in ({status}). Check the email and the token: tokens expire.',
+    'Jira refused the sign-in ({status}). Check the token, and with Jira Cloud its email: tokens expire.',
+  'contacts.test.jiraDenied':
+    'Jira did not allow it ({status}). Check the token’s scopes, read:jira-user too, and what the account may do in the project.',
   'contacts.test.ticketField':
-    '{kind} did not take the ticket: the field {field} is missing or not allowed. Correct it here, or add it under Extra fields.',
+    '{kind} did not take the ticket: the field {field} is missing or not allowed. Correct it here, or add it under Advanced, Extra fields.',
   'contacts.test.ticketScreen':
     'Ask a {kind} administrator to add {field} to the project’s create screen.',
   'contacts.test.ticketPriority':
     'This project does not take our priority. Set Priority to Don’t set.',
   'contacts.test.ticketNotClosed':
     '{kind} could not move the ticket to its resolved status. Check its name, and that the workflow allows it from every status without required fields, and that the account may move tickets.',
+  'contacts.test.ticketMaybe': '{text} A ticket marked TEST may be open in {kind}: look there.',
   'contacts.test.ticketOpen': '{text} The test ticket is still open: close it in {kind}.',
   'contacts.test.pending': 'No answer within {s} s. It may still have arrived.',
   'contacts.test.credential': '{kind} refused the credential ({status}).',

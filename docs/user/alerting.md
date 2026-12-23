@@ -1394,7 +1394,7 @@ status you name when all of them have ended.
 2. **Create a token** for it.
    - Jira Cloud: an API token, which is used with the account's email. **It expires**, after a year at most: note the date.
      With an expired token nothing is made or closed, and the contact point's [health](#is-a-contact-point-working) shows
-     401. Replace it in time.
+     401. Replace it in time. The tickets of alerts that ended before you did stay open: close them by hand.
    - A Cloud token *with scopes* needs `read:jira-work`, `write:jira-work` and `read:jira-user`, and another Site URL:
      `https://api.atlassian.com/ex/jira/<cloud ID>`.
    - Data Center: a personal access token, without an email.
@@ -1411,7 +1411,8 @@ status you name when all of them have ended.
 ```
 
 - **A field is missing.** When your project requires more, the test's answer names the field, such as
-  `customfield_10042`. Add it under **Advanced › Extra fields** with its ID and a value: text as it is, a choice as
+  `customfield_10042`. **Advanced** opens: add it under **Extra fields** with its ID and a value, which is
+  sent as you type it, without [redaction](#redaction-what-is-masked), so put no secret there: text as it is, a choice as
   `{"value": "Platform"}`, a number as `5`. A Jira administrator finds the ID in the field's settings; the address of that page
   has it too.
 - **Priority.** Critical (SEV1) is Highest, error (SEV2) High, warning (SEV3) Medium, info (SEV4) Low, set when the ticket is
@@ -1422,8 +1423,8 @@ status you name when all of them have ended.
   counts as failed.
 - **A group that fires again gets a new ticket.** A rule that flaps makes one each time: give it a `for` or a
   `keepFiringFor` ([timing](#timing)).
-- **If you close or delete the ticket while the alert fires**, it is left alone. When another alert joins the group, a new
-  ticket is made.
+- **If you close or delete the ticket while the alert fires**, it is left alone, also when the alert changes between firing,
+  NoData and Error. When another alert joins the group, a new ticket is made.
 - **You can edit the ticket**, assign it and move it to another project: nothing of yours is overwritten. Keep its label
   `pulsus-…`: it is how a ticket is found again after a lost answer.
 - **After a lost answer** nothing is sent for that ticket for 5 minutes; then we look for it before we make another. Jira
@@ -2241,7 +2242,9 @@ its length under it:
 | Jira works | nothing: the test's ticket was made and closed |
 | Jira did not take the ticket: a field is missing or not allowed | correct the field, or add it under **Extra fields** ([Jira](#jira)) |
 | Jira could not move the ticket to its resolved status | check the status's name, the workflow and the account's permissions, and close the test's ticket in Jira |
-| Jira refused the sign-in (401) | check the email and the token: tokens expire |
+| Jira refused the sign-in (401) | check the token, and with Jira Cloud its email: tokens expire |
+| Jira did not allow it (403) | check the token's scopes, `read:jira-user` too, and what the account may do in the project |
+| The test ticket is still open, or may be | look for a ticket marked TEST in Jira and close it |
 | Limiting requests (429) | wait a minute |
 | No answer within the timeout | it may still have arrived: look before you try again |
 | This server blocks this address, only allows listed hosts, needs https, or sending is off | the operator's network rules refused it: [when a test is refused](#when-a-test-is-refused) |

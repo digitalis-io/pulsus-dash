@@ -1147,8 +1147,8 @@ job, a job never frozen and a job of an older dispatcher or worker write no rows
 `outcome` (`retrying` while pending, then the job's final status), `attempts` and `finished_at`
 follow the job through an invoker trigger on `delivery_jobs`, so any binary that retries, finishes
 or prunes it keeps the log current ([T11](T11-postgres-schema.md) §4.13.6). The worker itself reads the
-membership for one thing, which alerts a message calls new (#783, §4.11): for its wording only, never
-to decide whether to send.
+membership for one thing, which alerts a message calls new (#783, §4.11): for its wording, and for a
+ticket's comment or successor (#757, §4.9), never to decide whether to send.
 
 **Virtual series, not stored series.** `ALERTS` and `ALERTS_FOR_STATE` are **not written
 anywhere**. The planner ([T07](T07-scene-query-planner.md)) resolves them, and the event streams,
@@ -1831,7 +1831,8 @@ type DeliveryError struct {
       holds the next message (`waiting to see whether the ticket exists`, no attempt, no send token); with an older one
       the send first searches for the ticket's mark. The stamp goes only with a certain answer.
     - *Flow (`ticket.Run`):* firing without a ticket makes one; with an open one, a comment only for a new alert; with a
-      closed or deleted one, a new one only for a new alert. The end closes an open one. "Not there" needs proof, in the same
+      closed or deleted one, a new one only for a new alert: one that the history marks (#783), never a change between firing,
+      NoData and Error. With the history unread, any firing message counts; a message that is never marked goes by its reason. The end closes an open one. "Not there" needs proof, in the same
       send, that the sign-in is valid.
   - *Jira (#757, as built).* Kind `jira`, one-way, to Jira Cloud or Data Center (JSM projects too), over REST API v2.
     - *Settings:* `deployment`, `url`, `email` (Cloud), `token` (a secret, bound to those three: `binding`), `project`,
@@ -1844,7 +1845,8 @@ type DeliveryError struct {
     - *Send:* one attempt is at most six requests within one timeout. A create's 400 keeps `ticket_field:<field>`, an end that
       cannot be moved to the resolved status `ticket_not_closed` (T18-030); a 409 is retried (T16-014).
     - *Test (T16-028):* proves the sign-in, makes a ticket marked TEST and closes it. The answer has `reason` `ticket_field`
-      with `field`, or `ticket_not_closed`; so has the 7-day record.
+      with `field`, or `ticket_not_closed`; so has the 7-day record. A test that made its ticket and then failed otherwise has
+      `ticket_open`, which the worker sets.
     - *Accepted:* a create that shows in a search only after 5 min can give a second ticket. An account that may no longer see
       the ticket takes it for deleted.
     - *Not verified against the service:* listed in `docs/server/jira.md`.
@@ -2192,8 +2194,9 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   then at most ten alerts with glyph, summary, times and `lensLink`, then `… and N more`; Slack
   text in chat markup with `<url|Open in Alert Lens>`; email HTML with the card and the alerts as
   tables. The push default (T16-027's 178 characters) is #630 part A, below.
-- **Wiki markup (#757).** Jira renders the text as its own markup: its mode puts `\` before `[`, `{` and, outside a bare URL,
-  `!` of a value, and writes a `\` that would undo that as `&#92;`, so no value makes a link, a mention, an image or a macro.
+- **Wiki markup (#757).** Jira renders the text as its own markup: its mode puts `\` before `[`, `{` and `!` of a
+  value, and writes `]`, `|` and a `\` that would undo that as entities; inside a bare URL all of them are percent-encoded. So no value
+  makes a link, a mention, an image or a macro, or changes the target of a link that a template writes around it.
 - **Markdown (#756).** incident.io renders the text as Markdown: its mode puts `\` before the bytes of a value that
   could start or close a link, an image, a tag, code or emphasis, or undo such an escape (`[`, `]`, `` ` ``, `*`; `<` before
   a letter, `/`, `!`, `?` or at the end; `_` unless inside a word; `\` before punctuation or at the end; `#` or `~~~` at the
