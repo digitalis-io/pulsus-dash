@@ -180,10 +180,12 @@ func TestContactPointWeek(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c, envOpts{})
 			e.create(t, cp{UID: "ops", Name: "Ops", Integrations: []map[string]any{slackHook("s1")}})
-			created := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT (extract(epoch FROM created_at) * 1000)::bigint FROM contact_points")
-			if w := weekOf(t, e.do(t, http.MethodGet, cpRoute+"/ops", "")); w.Since == nil || *w.Since/1000 != created/1000 || w.Sent != 0 || w.Failed != 0 ||
+			// The counts begin in the transaction that creates the contact point. floor, as the API cuts the milliseconds: a cast alone
+			// rounds them, up to the next second in the last half millisecond of one (#839).
+			created := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT floor(extract(epoch FROM created_at) * 1000)::bigint FROM contact_points")
+			if w := weekOf(t, e.do(t, http.MethodGet, cpRoute+"/ops", "")); w.Since == nil || *w.Since != created || w.Sent != 0 || w.Failed != 0 ||
 				w.LastFailure != nil || len(w.Integrations) != 1 || w.Integrations[0].UID != "s1" {
-				t.Errorf("a new contact point's week %+v, want 0 and 0 since its creation", w)
+				t.Errorf("a new contact point's week %+v, want 0 and 0 since its creation at %d", w, created)
 			}
 			storetest.Exec(t, e.tdb.SuperURL, "UPDATE contact_points SET counts_since = now() - interval '8 days'")
 			e.finish(t, e.org, "ops", finished{n: 211, uid: "s1", kind: "slack", status: "delivered", ago: 3 * time.Hour})
