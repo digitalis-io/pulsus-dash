@@ -84,6 +84,8 @@ const MARK_BOX = space['4'];
 /** A press so far under the lanes still counts, and one so far beside a span. */
 const STRIP = 7;
 const SLACK = 3;
+/** A finger reaches so much further, to a target of about 40 px. */
+const FINGER = 12;
 /** The most rules one question to the history takes. */
 const MAX_RULES = 50;
 /** Spans narrower than this carry their cue at their centre. */
@@ -235,7 +237,13 @@ function askOf(spans: readonly LaneSpan[]): EventAsk | null {
   if (shown.length === 0) return null;
   const ends = shown.map((s) => s.src.toMs);
   return {
-    rules: [...new Set(shown.map((s) => s.rule))],
+    rules: [...new Set(shown.map((s) => s.rule))].slice(0, MAX_RULES),
+    spans: shown.map((s) => ({
+      rule: s.rule,
+      from: s.src.fromMs,
+      to: s.src.toMs,
+      state: s.state === 'nodata' || s.state === 'error' ? s.state : 'firing',
+    })),
     from: Math.min(...shown.map((s) => s.src.fromMs)),
     to: ends.some((t) => t === null) ? null : Math.max(...ends.map(Number)),
     states: [...new Set(shown.flatMap((s) => eventStates(s.state) ?? []))],
@@ -579,16 +587,22 @@ function Lanes(p: AlertLayerProps): JSX.Element {
 
   /** What lies at the point: a group of marks, else the spans of a lane, the one hit first. */
   const hit = useCallback(
-    (xIn: number, yIn: number): { marks: MarkGroup } | { spans: readonly LaneSpan[] } | null => {
+    (
+      xIn: number,
+      yIn: number,
+      touch = false,
+    ): { marks: MarkGroup } | { spans: readonly LaneSpan[] } | null => {
       const { plot } = summary;
       const bottom = plot.y + plot.height;
-      if (yIn <= bottom && yIn >= bottom - MARK_BOX) {
-        const near = markGroups.current.filter((g) => Math.abs(g.x - xIn) <= MARK_BOX / 2);
+      const reach = touch ? FINGER : 0;
+      if (yIn <= bottom && yIn >= bottom - MARK_BOX - reach) {
+        const near = markGroups.current.filter((g) => Math.abs(g.x - xIn) <= MARK_BOX / 2 + reach);
         const [first] = near.sort((a, b) => Math.abs(a.x - xIn) - Math.abs(b.x - xIn));
-        return first === undefined ? null : { marks: first };
+        if (first !== undefined) return { marks: first };
+        if (yIn < bottom - reach || !touch) return null;
       }
-      const y0 = yIn - bottom - 1;
-      if (y0 < 0 || y0 >= rows * PITCH + STRIP || !(plot.width > 0)) return null;
+      const y0 = Math.max(yIn - bottom - 1, touch ? 0 : -1);
+      if (y0 < 0 || y0 >= rows * PITCH + STRIP + reach || !(plot.width > 0)) return null;
       const cue = cueBoxes.current.find(
         (c) =>
           xIn >= c.x0 && xIn <= c.x1 && Math.abs(y0 - (c.lane * PITCH + LANE / 2)) <= CUE_BOX / 2,
@@ -600,8 +614,8 @@ function Lanes(p: AlertLayerProps): JSX.Element {
           (s) =>
             (s.toMs ?? Infinity) > summary.fromMs &&
             s.fromMs < summary.toMs &&
-            x(s.fromMs) - SLACK <= xIn &&
-            x(s.toMs ?? summary.toMs) + SLACK > xIn,
+            x(s.fromMs) - SLACK - reach <= xIn &&
+            x(s.toMs ?? summary.toMs) + SLACK + reach > xIn,
         );
         // One that is wide enough to be meant; else all that lie under the pointer together.
         const own = seen.find((s) => {
@@ -610,6 +624,12 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         });
         return own === undefined ? seen : [own];
       };
+      // A finger covers every lane.
+      if (touch) {
+        const spans = model.lanes.flatMap((_, k) => at(k));
+        const known = spans.filter((s) => eventStates(s.state) !== null);
+        return spans.length === 0 ? null : { spans: known.length > 0 ? known : spans };
+      }
       // The strip under the lanes belongs to the nearest one with a span there.
       for (let k = Math.min(Math.floor(y0 / PITCH), rows - 1); k >= 0; k -= 1) {
         const spans = at(k);
@@ -631,8 +651,8 @@ function Lanes(p: AlertLayerProps): JSX.Element {
   );
   useLayoutEffect(() => {
     if (claimRef === undefined) return undefined;
-    claimRef.current = (x, y) => {
-      const at = hit(x, y);
+    claimRef.current = (x, y, touch) => {
+      const at = hit(x, y, touch);
       if (at === null) return false;
       if ('spans' in at) {
         openSpans(at.spans, x, y);

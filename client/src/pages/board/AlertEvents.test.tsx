@@ -122,13 +122,25 @@ const draw = (t: Board): void => {
   });
 };
 /** A press at the point, as the browser and then the engine tell it; `to`: where it is let go. */
-function press(t: Board, x: number, y: number, to: { x: number; y: number } = { x, y }): void {
+function press(
+  t: Board,
+  x: number,
+  y: number,
+  to: { x: number; y: number } = { x, y },
+  pointerType = 'mouse',
+): void {
   const frame = frameOf(t, 'Latency');
   if (frame === undefined) throw new Error('no frame');
   const { canvas } = frame;
-  fireEvent.pointerDown(canvas, { clientX: x, clientY: y, button: 0, pointerId: 1 });
+  fireEvent.pointerDown(canvas, { clientX: x, clientY: y, button: 0, pointerId: 1, pointerType });
   fireEvent.pointerMove(canvas, { clientX: to.x, clientY: to.y, pointerId: 1 });
-  fireEvent.pointerUp(canvas, { clientX: to.x, clientY: to.y, button: 0, pointerId: 1 });
+  fireEvent.pointerUp(canvas, {
+    clientX: to.x,
+    clientY: to.y,
+    button: 0,
+    pointerId: 1,
+    pointerType,
+  });
   if (y < 210 && to.x === x) {
     act(() => {
       frame.emit('select', { source: 'pointer', item: null });
@@ -282,6 +294,44 @@ describe('from a mark to its alert', () => {
     await waitFor(() => {
       expect(locationOf(t.router)).toContain('12%3A20%3A00.000Z&to=2026-11-19T12%3A40');
     });
+  });
+
+  it('spans that lie on one spot are offered together, without what lies between them', async () => {
+    // One minute is 6.7 px here: 20 s are 2 px.
+    const s = (m: number, sec: number): number => at(12, m) + sec * 1000;
+    const [a, gap, b] = [
+      ev(8, s(10, 0), s(10, 15)),
+      ev(9, s(10, 16), s(10, 18), { state: 'nodata', endedBy: 'normal' }),
+      ev(10, s(10, 25), s(10, 40)),
+    ];
+    const t = await open(
+      [a, gap, b],
+      [{ ...RULE, spans: [span(a.start, s(10, 15)), span(b.start, s(10, 40))], marks: [] }],
+    );
+    press(t, xOf(s(10, 20)), LANE_Y);
+    expect(await within(await chooser()).findAllByRole('link')).toHaveLength(2);
+    expect(t.stub.asked).toHaveLength(1);
+  });
+
+  it('a finger reaches further than a mouse, and over every lane', async () => {
+    const second = overlayRule({
+      uid: 'r-2',
+      title: 'errors',
+      state: 'firing',
+      spans: [span(at(12, 20), at(12, 30))],
+    });
+    const other = ev(11, at(12, 20), at(12, 30), {
+      rule: { ...rule, uid: 'r-2', title: 'errors' },
+    });
+    const t = await open([ONE, other], [RULE, second]);
+    const [x, y] = [xOf(at(12, 25)), LANE_Y + 18];
+    press(t, x, y);
+    await act(() => Promise.resolve());
+    expect(t.stub.asked).toHaveLength(0);
+    press(t, x, y, { x, y }, 'touch');
+    const list = await chooser();
+    expect(await within(list).findAllByRole('link')).toHaveLength(2);
+    expect(list.textContent).toContain('errors');
   });
 
   it('says when it ended and that a press opens it', async () => {

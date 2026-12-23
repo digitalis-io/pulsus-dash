@@ -182,11 +182,11 @@ export interface FrameSize {
 
 /**
  * What the overlay takes of the presses on the chart (#793): it is asked at the point, CSS px of the frame,
- * when a pointer goes up where it went down, and true ends the press there. No DOM target lies over the
+ * when a pointer goes up where it went down (`touch`: a finger, which hides what it points at), and true ends the press there. No DOM target lies over the
  * plot for it, as that would swallow a drag, which stays the chart's.
  */
 export interface PressClaim {
-  current: ((x: number, y: number) => boolean) | null;
+  current: ((x: number, y: number, touch: boolean) => boolean) | null;
 }
 /** A press that travels as far is a drag (the engines' own bound). */
 const PRESS_PX = 4;
@@ -1620,7 +1620,9 @@ function ChartFrameBody({
         if (p?.id !== e.pointerId) return;
         if (Math.hypot(e.clientX - p.x, e.clientY - p.y) >= PRESS_PX) return;
         const r = e.currentTarget.getBoundingClientRect();
-        claimed.current = claim.current?.(e.clientX - r.left, e.clientY - r.top) === true;
+        claimed.current =
+          claim.current?.(e.clientX - r.left, e.clientY - r.top, e.pointerType === 'touch') ===
+          true;
       }}
       className={cx(
         styles['frame'],

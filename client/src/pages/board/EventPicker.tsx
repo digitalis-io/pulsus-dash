@@ -30,6 +30,13 @@ export interface EventAsk {
   /** Null: until now. */
   readonly to: number | null;
   readonly states: readonly EventState[];
+  /** Only alerts that ran in one of these, in its state. */
+  readonly spans?: readonly {
+    readonly rule: string;
+    readonly from: number;
+    readonly to: number | null;
+    readonly state: AlertEvent['state'];
+  }[];
   /** Only alerts that begin (`onset`) or end at one of these. */
   readonly marks?: readonly {
     readonly rule: string;
@@ -43,14 +50,26 @@ const MOST = 50;
 /** An answer that is faster shows no word of the reading. */
 const QUICK_MS = 250;
 
-const at =
-  (marks: EventAsk['marks']) =>
-  (e: AlertEvent): boolean =>
-    marks?.some(
+/** Whether the mark stands for the alert: the question can cover what lies between two spans too. */
+function stands({ marks, spans }: EventAsk, e: AlertEvent): boolean {
+  const { uid } = e.rule;
+  if (marks !== undefined) {
+    return marks.some(
       (m) =>
-        m.rule === e.rule.uid &&
+        m.rule === uid &&
         (m.kind === 'onset' ? !e.startsBefore && e.start === m.atMs : e.end === m.atMs),
-    ) ?? true;
+    );
+  }
+  return (
+    spans?.some(
+      (s) =>
+        s.rule === uid &&
+        s.state === e.state &&
+        e.start < (s.to ?? Infinity) &&
+        (e.end ?? Infinity) > s.from,
+    ) ?? true
+  );
+}
 
 type Found = { readonly events: readonly AlertEvent[]; readonly more: boolean } | 'failed';
 
@@ -86,7 +105,7 @@ export default function EventPicker(p: {
     const wait = window.setTimeout(() => {
       setSlow(true);
     }, QUICK_MS);
-    const { rules, from, to, states: state, marks } = ask;
+    const { rules, from, to, states: state } = ask;
     api
       .listAlertEvents(
         {
@@ -103,7 +122,7 @@ export default function EventPicker(p: {
       .then(
         ({ items, nextCursor }) => {
           if (stop.signal.aborted) return;
-          const events = items.filter(at(marks));
+          const events = items.filter((e) => stands(ask, e));
           const more = nextCursor !== undefined;
           const [one] = events;
           if (one !== undefined && events.length === 1 && !more) {

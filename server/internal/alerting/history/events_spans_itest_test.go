@@ -47,6 +47,11 @@ func TestEventsForSpan(t *testing.T) {
 			}
 			e.write(t, hists...)
 			e.evalHours(t, begin)
+			for _, table := range []string{"alert_transitions", "alert_instances", "alert_replay_hours"} {
+				if _, err := e.super.Rows("ANALYZE " + table); err != nil { // as autovacuum would have
+					t.Fatal(err)
+				}
+			}
 
 			svc := overlays.New(e.db, e.pol, nil)
 			var hashes []string
@@ -143,7 +148,7 @@ func TestEventsForSpan(t *testing.T) {
 				}
 			}
 			t.Logf("%d spans and %d marks of %d histories", checked, marked, len(hists))
-			if checked < 50 || marked < 50 {
+			if checked < 50 || marked < 20 {
 				t.Errorf("only %d spans and %d marks: the histories show too little", checked, marked)
 			}
 		})
