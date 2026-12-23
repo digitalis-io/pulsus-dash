@@ -176,7 +176,7 @@ export interface ExpressionRefusal {
  * (#828): the two requests go out together and mostly answer together, so a refresh changes the
  * value and the comparison at once instead of blanking the comparison each time.
  */
-const COMPARE_GRACE_MS = 250;
+const COMPARE_GRACE_MS = 1_000;
 
 /** Settles when `p` does, or after `ms`. */
 async function within(p: Promise<unknown>, ms: number): Promise<void> {

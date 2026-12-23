@@ -363,6 +363,24 @@ describe('unit:value-first (#828)', () => {
     expect(m.shown).toEqual(['none', '1/pending', '1/1.5', '2/2.5']);
   });
 
+  it('a refresh whose comparison is slow shows the value without it after a second', async () => {
+    const m = mount(STAT);
+    await m.sent(2);
+    await m.answer(0, 1);
+    await m.answer(1, 1.5);
+    await m.refresh(60_000, true);
+    await m.sent(4);
+    await m.answer(2, 2);
+    await pause(500);
+    await m.shows('1/1.5');
+    await waitFor(() => {
+      expect(m.shown.at(-1)).toBe('2/pending');
+    }, SOON);
+    expect(m.run()?.fetching).toBe(false);
+    await m.answer(3, 2.5);
+    await m.shows('2/2.5');
+  });
+
   it('a new range while the comparison is out keeps the value on screen', async () => {
     const m = mount(STAT, ABS);
     await m.sent(2);

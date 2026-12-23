@@ -533,7 +533,8 @@ failing tile stands out from the healthy ones, and the panel header counts them 
   value, state, change and the earlier value (`100 /s 1 d ago`), or why there is no change (no
   earlier value, or an earlier value of 0). The value doesn't wait for the earlier one: when that
   takes longer, the change appears under the value once it is there, and until then the tile reads
-  "Comparing with 1 d ago…". If the earlier query fails, the values stay and the
+  "Comparing with 1 d ago…". On a refresh a new value waits up to a second for its own change, so that
+  both change together. If the earlier query fails, the values stay and the
   panel says `Baseline unavailable: the shifted query failed.`
 
 Click a tile, or press Enter on it, to open it in the Inspector. Tab reaches the grid once; the

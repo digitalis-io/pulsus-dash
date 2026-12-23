@@ -488,7 +488,7 @@ waiting; the whole outcome replaces it, with the same `result` object.
   (`usePanelTime`) and the baseline lands. Refresh now, a new key or an unmount abort it. So a
   value never shows with the baseline of another fetch.
 - When the panel already shows a value with its baseline (a refresh), the new value waits up to
-  250 ms (`COMPARE_GRACE_MS`) for its own, so that an ordinary refresh changes both at once and
+  1 s (`COMPARE_GRACE_MS`) for its own, so that an ordinary refresh changes both at once and
   doesn't blank the comparison each time.
 - Stat, gauge and bullet specs keep `baselineOffset` with `comparing: true`: the tiles
   [keep the delta's room](panels.md#stat-tiles-in-a-grid-modes-and-the-delta-174) and the readout says "Comparing with 1 d ago…". A bar chart draws
