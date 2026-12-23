@@ -57,6 +57,8 @@ const (
 	// msgStuck parks a job whose load or mark keeps failing, so that its lane goes on (#772). A newer job
 	// takes over nothing from one: its alerts may be what cannot be prepared.
 	msgStuck = "notification could not be prepared"
+	// msgTicketSettle holds a job of a ticket whose create may be under way or have lost its answer (#757).
+	msgTicketSettle = "waiting to see whether the ticket exists"
 	// msgTokenNotSent is the not_sent attempt's error (#602, ADR-0085 §4): the access token had
 	// less than the wire margin left when the request would have been written.
 	msgTokenNotSent = "not sent: access token expiring"
@@ -129,6 +131,8 @@ type job struct {
 	newChanged bool
 	// incidentKey is an IncidentKeyed notifier's dedup key (#754).
 	incidentKey string
+	// ticket is a Ticketed notifier's ticket at the mark (#757).
+	ticket ticketRun
 	// takenOver: the notification took over alerts of earlier messages, which the payload as claimed does
 	// not have (#772).
 	takenOver bool
@@ -291,7 +295,10 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	ph := sha256.Sum256(wire)
 	mark.PayloadHash = ph[:]
 	var attempt int64
-	var ok, held, waiting, superseded, newer bool
+	var ok, held, waiting, settling, superseded, newer bool
+	if tk, isTicketed := r.nt.(Ticketed); isTicketed && j.Kind != "test" {
+		r.ticket.key = ticketKey(j.ContactPointID, r.incidentKey, tk.TicketPlace(r.integ.Settings))
+	}
 	var laneHeld string // why the job waits for another of its lane, "" when it does not
 	var heldRows int64
 	// A strict job's mark runs under its expiry (#600 review r2, #645): the pool acquire, the lock
@@ -375,6 +382,19 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 				return err
 			}
 		}
+		// A ticket whose create may be under way, or lost its answer (#757, ADR-0088): held until it would
+		// show in a search. Before the send log: a held job spends no token.
+		if r.ticket.key != nil {
+			wait, mine, err := r.ticketMark(ctx, tx)
+			if err != nil || !mine {
+				return err
+			}
+			if wait > 0 {
+				settling = true
+				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, wait, msgTicketSettle)
+				return err
+			}
+		}
 		// The send log (#633 §4.4): every attempt of a limited job takes a token of its
 		// integration's and its host's logs, or is held until the next one.
 		if r.limited() {
@@ -410,6 +430,9 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 			}
 		}
 		attempt, ok, err = tx.MarkSendStarted(ctx, j.ID, j.ClaimToken, mark)
+		if err == nil && ok && r.ticket.key != nil {
+			err = r.stampTicket(ctx, tx)
+		}
 		if err == nil && ok {
 			w.at(hookInMark, r.info)
 		}
@@ -438,6 +461,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	if err == nil && held {
 		r.releasePlains()
 		r.holdPaused(ctx, heldRows)
+		return
+	}
+	if err == nil && settling {
+		r.releasePlains()
+		r.holdLane(ctx, heldRows, msgTicketSettle)
 		return
 	}
 	if err == nil && waiting {
@@ -689,6 +717,9 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool, 
 	w := r.w
 	dc := r.ctx(attempt)
 	dc.Token = r.token
+	if _, ok := r.nt.(Ticketed); ok {
+		dc.Ticket = &r.ticket.send
+	}
 	w.m.inFlight.Inc()
 	var rc Receipt
 	var start time.Time
@@ -707,8 +738,8 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool, 
 		// A laned job's send starts only when it ends inside the claim (#754, #772): a worker that
 		// stalled after its mark leaves the job to its claim's expiry (an unknown outcome, resent
 		// or superseded), so a reclaim never overlaps a request of this claim. Jobs without a lane
-		// keep ADR-0074's stale send (one row per HTTP attempt).
-		if r.j.OrderKey != nil && !r.strict() && time.Now().Add(r.T).After(r.claimDeadline()) {
+		// keep ADR-0074's stale send (one row per HTTP attempt), but for those of a ticket (#757).
+		if (r.j.OrderKey != nil || r.ticket.key != nil) && !r.strict() && time.Now().Add(r.T).After(r.claimDeadline()) {
 			notStarted, r.late = true, true
 			return nil
 		}
@@ -764,6 +795,9 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	}
 	out := store.AttemptOutcome{Status: status, Answered: rc.Status != 0, ResponseCode: rc.Status, ContentType: string(rc.Resp.ContentType),
 		ResponseLength: rc.Resp.Length, LatencyMs: rc.Latency.Milliseconds(), Error: o.Error, ErrorClass: string(o.Class), Refusal: o.Refusal}
+	if secrets.IsTicketReason(o.Reason) {
+		out.Refusal = o.Reason // why there is no ticket, or an open one (#757)
+	}
 	if out.Answered && out.ContentType == "" {
 		out.ContentType = string(ContentNone)
 	}
@@ -806,6 +840,12 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 			}
 			recorded = n > 0
 			w.at(hookFinalise, r.info)
+			// What the send learnt of its ticket (#757), with any outcome and whoever holds the claim now.
+			if r.ticket.key != nil && rc.Ticket != nil {
+				if err := tx.FinishTicket(ctx, r.ticket.key, r.ticket.was, r.ticket.stamp, *rc.Ticket); err != nil {
+					return err
+				}
+			}
 			// A push outcome (#662), recorded whether or not the attempt row was still this claim's.
 			if err := r.recordPush(ctx, tx, attempt, rc, o); err != nil {
 				return err
@@ -1038,7 +1078,7 @@ const (
 	laneHoldMin = 100 * time.Millisecond
 )
 
-// holdLane finishes the run of a job held, for reason, behind an in-flight job of its lane.
+// holdLane finishes the run of a job held, for reason, behind an in-flight job of its lane or for its ticket (#757).
 func (r *job) holdLane(ctx context.Context, rows int64, reason string) {
 	if rows == 0 {
 		r.expire(ctx, msgNotSent)

@@ -353,7 +353,7 @@ func (w *Worker) Prune(ctx context.Context, keep time.Duration) (int64, error) {
 }
 
 // PruneJobs deletes every organisation's delivery jobs finished more than keep ago, and its hourly
-// delivery counts older than 8 days (#765); it returns the jobs deleted. It needs no
+// delivery counts older than 8 days (#765), and its old tickets (#757); it returns the jobs deleted. It needs no
 // worker: serve runs it in the daily maintenance whether delivery is enabled or not (#601).
 func PruneJobs(ctx context.Context, db *store.Db, keep time.Duration) (int64, error) {
 	orgs, err := db.AlertingOrgIDs(ctx)
@@ -369,6 +369,9 @@ func PruneJobs(ctx context.Context, db *store.Db, keep time.Duration) (int64, er
 				return err
 			}
 			total += n
+			if _, err = tx.PruneTickets(ctx); err != nil {
+				return err
+			}
 			_, err = tx.PruneHourCounts(ctx)
 			return err
 		})

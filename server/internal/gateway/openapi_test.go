@@ -326,8 +326,8 @@ func TestOpenAPIContactPointSchemas(t *testing.T) {
 		t.Error("ContactPointTestResult is not closed")
 	}
 	props, _ := tr["properties"].(map[string]any)
-	if len(props) != 10 {
-		t.Errorf("ContactPointTestResult has %d properties, want 10", len(props))
+	if len(props) != 11 {
+		t.Errorf("ContactPointTestResult has %d properties, want 11", len(props))
 	}
 	ck, _ := props["contentKind"].(map[string]any)
 	if enum, _ := ck["enum"].([]any); len(enum) != 6 {

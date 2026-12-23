@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -130,7 +131,8 @@ const (
 )
 
 // ReceiverReason is a fixed token naming why a receiver refused a send (#574, T18-030): a Slack
-// error token or a local SMTP stop. classify keeps it only when it is one of receiverReasons.
+// error token or a local SMTP stop. classify keeps it only when it is one of receiverReasons or a
+// ticket's reason (IsTicketReason, #757).
 type ReceiverReason string
 
 // receiverReasons are the only reasons classify keeps: Slack's incoming-webhook error tokens, the
@@ -155,19 +157,35 @@ var receiverReasons = map[ReceiverReason]bool{
 // tokenTransport are the classes a token endpoint not reached keeps as token_<class> (#602).
 var tokenTransport = map[SendClass]bool{ClassTimeout: true, ClassDNS: true, ClassConnectRefused: true, ClassConnectionReset: true, ClassTLS: true}
 
-// keepReason is r when it is one of receiverReasons, else "".
+// keepReason is r when it is one of receiverReasons or a ticket's reason, else "".
 func keepReason(r ReceiverReason) ReceiverReason {
-	if receiverReasons[r] {
+	if receiverReasons[r] || IsTicketReason(string(r)) {
 		return r
 	}
 	return ""
 }
 
+// ReasonTicketNotClosed is the reason of a ticket that its receiver would not move to its closed state (#757).
+const ReasonTicketNotClosed = "ticket_not_closed"
+
+// ticketField is a field that a ticket_field reason may name: one of Jira's own or a custom field's id.
+var ticketField = regexp.MustCompile(`\A(?:customfield_[0-9]{1,10}|assignee|components|description|duedate|environment|fixVersions|issuetype|labels|parent|` +
+	`priority|project|reporter|security|summary|timetracking|versions)\z`)
+
 // TicketField is the field that a ticket_field reason names (#757), and whether r is one.
-func TicketField(r string) (string, bool) { return "", false }
+func TicketField(r string) (string, bool) {
+	f, ok := strings.CutPrefix(r, "ticket_field:")
+	if !ok || !ticketField.MatchString(f) {
+		return "", false
+	}
+	return f, true
+}
 
 // IsTicketReason reports whether r is a reason of a ticket (#757): ticket_not_closed or ticket_field:<f>.
-func IsTicketReason(r string) bool { return false }
+func IsTicketReason(r string) bool {
+	_, field := TicketField(r)
+	return field || r == ReasonTicketNotClosed
+}
 
 // details are the fixed texts of the classes (http_status adds the status number).
 var details = map[SendClass]string{

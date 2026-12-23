@@ -1871,6 +1871,51 @@ func (e InstanceState) Valid() bool {
 	}
 }
 
+// Defines values for JiraIntegrationKind.
+const (
+	JiraIntegrationKindJira JiraIntegrationKind = "jira"
+)
+
+// Valid indicates whether the value is a known member of the JiraIntegrationKind enum.
+func (e JiraIntegrationKind) Valid() bool {
+	switch e {
+	case JiraIntegrationKindJira:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for JiraIntegrationCreateKind.
+const (
+	JiraIntegrationCreateKindJira JiraIntegrationCreateKind = "jira"
+)
+
+// Valid indicates whether the value is a known member of the JiraIntegrationCreateKind enum.
+func (e JiraIntegrationCreateKind) Valid() bool {
+	switch e {
+	case JiraIntegrationCreateKindJira:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for JiraIntegrationWriteKind.
+const (
+	JiraIntegrationWriteKindJira JiraIntegrationWriteKind = "jira"
+)
+
+// Valid indicates whether the value is a known member of the JiraIntegrationWriteKind enum.
+func (e JiraIntegrationWriteKind) Valid() bool {
+	switch e {
+	case JiraIntegrationWriteKindJira:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LegendMode.
 const (
 	LegendModeHidden LegendMode = "hidden"
@@ -2420,6 +2465,7 @@ func (e PreviewIntegrationStatus) Valid() bool {
 // Defines values for PreviewPayload0Kind.
 const (
 	PreviewPayload0KindIncidentio PreviewPayload0Kind = "incidentio"
+	PreviewPayload0KindJira       PreviewPayload0Kind = "jira"
 	PreviewPayload0KindPagerduty  PreviewPayload0Kind = "pagerduty"
 	PreviewPayload0KindSlack      PreviewPayload0Kind = "slack"
 	PreviewPayload0KindTeams      PreviewPayload0Kind = "teams"
@@ -2430,6 +2476,8 @@ const (
 func (e PreviewPayload0Kind) Valid() bool {
 	switch e {
 	case PreviewPayload0KindIncidentio:
+		return true
+	case PreviewPayload0KindJira:
 		return true
 	case PreviewPayload0KindPagerduty:
 		return true
@@ -6427,15 +6475,18 @@ type ContactPointTemplates struct {
 // ContactPointTestResult The answer of a test send (T16-028); enums and numbers only, never receiver text or any part of the destination. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent, the outcome is unknown, or the egress policy refused the destination (class internal, reason egress_*,
 type ContactPointTestResult struct {
 	// Class oauth2_token (#602): the OAuth2 token request failed; nothing was sent to the receiver
-	Class       *string            `json:"class,omitempty"`
-	ContentKind *string            `json:"contentKind,omitempty"`
+	Class       *string `json:"class,omitempty"`
+	ContentKind *string `json:"contentKind,omitempty"`
+
+	// Field The receiver's field of reason ticket_field: one of its own or a custom field's id, never its text
+	Field       *string            `json:"field,omitempty"`
 	Integration IntegrationUid     `json:"integration"`
 	Job         openapi_types.UUID `json:"job"`
 	Kind        string             `json:"kind"`
 	LatencyMs   *int64             `json:"latencyMs,omitempty"`
 	Outcome     string             `json:"outcome"`
 
-	// Reason egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value)
+	// Reason egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value); ticket_field (#757, class http_status): the receiver refused a field of the new ticket, named by field; ticket_not_closed: it would not move the ticket to its resolved status, so the ticket is still open
 	Reason         *string `json:"reason,omitempty"`
 	ResponseLength *int64  `json:"responseLength,omitempty"`
 
@@ -6563,7 +6614,10 @@ type DeliveryFailure struct {
 	At int64 `json:"at"`
 
 	// Class As ContactPointTestResult
-	Class       string         `json:"class"`
+	Class string `json:"class"`
+
+	// Field As ContactPointTestResult
+	Field       *string        `json:"field,omitempty"`
 	Integration IntegrationUid `json:"integration"`
 
 	// Kind The integration's kind then
@@ -7157,6 +7211,141 @@ type IntegrationWeek struct {
 // IntegrationWrite One integration as written on update, by kind (#574). A stored uid keeps its kind: another kind under it is contact.integrations.kind.immutable (remove it and add one under a new uid).
 type IntegrationWrite struct {
 	union json.RawMessage
+}
+
+// JiraField One more field of the tickets (#757): key is its id in Jira, each once and none that the integration fills itself (contact.extraFields.key.invalid); a value that parses as JSON is sent as JSON, any other as text (contact.extraFields.value.invalid).
+type JiraField struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// JiraIntegration defines model for JiraIntegration.
+type JiraIntegration struct {
+	Disabled bool                `json:"disabled"`
+	Kind     JiraIntegrationKind `json:"kind"`
+
+	// Settings A Jira integration's settings as read (#757): one ticket per alert group. Only the token is a secret.
+	Settings JiraSettings   `json:"settings"`
+	Uid      IntegrationUid `json:"uid"`
+}
+
+// JiraIntegrationKind defines model for JiraIntegration.Kind.
+type JiraIntegrationKind string
+
+// JiraIntegrationCreate defines model for JiraIntegrationCreate.
+type JiraIntegrationCreate struct {
+	Disabled *bool                     `json:"disabled,omitempty"`
+	Kind     JiraIntegrationCreateKind `json:"kind"`
+
+	// Settings A Jira integration's settings on create, the token (1 to 1024 visible ASCII characters; contact.token.invalid) included.
+	Settings JiraSettingsCreate `json:"settings"`
+	Uid      *IntegrationUid    `json:"uid,omitempty"`
+}
+
+// JiraIntegrationCreateKind defines model for JiraIntegrationCreate.Kind.
+type JiraIntegrationCreateKind string
+
+// JiraIntegrationWrite defines model for JiraIntegrationWrite.
+type JiraIntegrationWrite struct {
+	Disabled *bool                    `json:"disabled,omitempty"`
+	Kind     JiraIntegrationWriteKind `json:"kind"`
+
+	// Settings A Jira integration's settings on update; an omitted token keeps the stored one while url, deployment and email stay the same.
+	Settings JiraSettingsWrite `json:"settings"`
+	Uid      *IntegrationUid   `json:"uid,omitempty"`
+}
+
+// JiraIntegrationWriteKind defines model for JiraIntegrationWrite.Kind.
+type JiraIntegrationWriteKind string
+
+// JiraSettings A Jira integration's settings as read (#757): one ticket per alert group. Only the token is a secret.
+type JiraSettings struct {
+	// Binding What the token was given for (written by the server); another url, deployment or email needs the token again (contact.secret.rebind_required at /token)
+	Binding *string `json:"binding,omitempty"`
+
+	// Deployment Jira Cloud (Basic authentication with the email and an API token) or Data Center (a personal access token)
+	Deployment *string `json:"deployment,omitempty"`
+
+	// Email The token's account: required for cloud, refused for datacenter (contact.email.invalid)
+	Email       *string      `json:"email,omitempty"`
+	ExtraFields *[]JiraField `json:"extraFields,omitempty"`
+
+	// IssueType The issue type's name
+	IssueType string `json:"issueType"`
+
+	// Priority auto: Highest, High, Medium or Low, from the worst severity when the ticket is made; none: not sent
+	Priority *string `json:"priority,omitempty"`
+
+	// Project The project's key, such as OPS (contact.project.invalid)
+	Project string `json:"project"`
+
+	// ResolvedStatus The name of the status that a ticket is moved to when every alert of its group has ended
+	ResolvedStatus string `json:"resolvedStatus"`
+
+	// Token The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
+	Token SecretStatus `json:"token"`
+
+	// Url The site's URL, https, with its context path if it has one, without a query (contact.url.invalid); for a Cloud token with scopes https://api.atlassian.com/ex/jira/<cloud ID>
+	Url string `json:"url"`
+}
+
+// JiraSettingsCreate A Jira integration's settings on create, the token (1 to 1024 visible ASCII characters; contact.token.invalid) included.
+type JiraSettingsCreate struct {
+	// Deployment Jira Cloud (Basic authentication with the email and an API token) or Data Center (a personal access token)
+	Deployment *string `json:"deployment,omitempty"`
+
+	// Email The token's account: required for cloud, refused for datacenter (contact.email.invalid)
+	Email       *string      `json:"email,omitempty"`
+	ExtraFields *[]JiraField `json:"extraFields,omitempty"`
+
+	// IssueType The issue type's name
+	IssueType string `json:"issueType"`
+
+	// Priority auto: Highest, High, Medium or Low, from the worst severity when the ticket is made; none: not sent
+	Priority *string `json:"priority,omitempty"`
+
+	// Project The project's key, such as OPS (contact.project.invalid)
+	Project string `json:"project"`
+
+	// ResolvedStatus The name of the status that a ticket is moved to when every alert of its group has ended
+	ResolvedStatus string `json:"resolvedStatus"`
+
+	// Token Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Token *SecretInput `json:"token"`
+
+	// Url The site's URL, https, with its context path if it has one, without a query (contact.url.invalid); for a Cloud token with scopes https://api.atlassian.com/ex/jira/<cloud ID>
+	Url string `json:"url"`
+}
+
+// JiraSettingsWrite A Jira integration's settings on update; an omitted token keeps the stored one while url, deployment and email stay the same.
+type JiraSettingsWrite struct {
+	// Binding What the token was given for (written by the server); another url, deployment or email needs the token again (contact.secret.rebind_required at /token)
+	Binding *string `json:"binding,omitempty"`
+
+	// Deployment Jira Cloud (Basic authentication with the email and an API token) or Data Center (a personal access token)
+	Deployment *string `json:"deployment,omitempty"`
+
+	// Email The token's account: required for cloud, refused for datacenter (contact.email.invalid)
+	Email       *string      `json:"email,omitempty"`
+	ExtraFields *[]JiraField `json:"extraFields,omitempty"`
+
+	// IssueType The issue type's name
+	IssueType *string `json:"issueType,omitempty"`
+
+	// Priority auto: Highest, High, Medium or Low, from the worst severity when the ticket is made; none: not sent
+	Priority *string `json:"priority,omitempty"`
+
+	// Project The project's key, such as OPS (contact.project.invalid)
+	Project *string `json:"project,omitempty"`
+
+	// ResolvedStatus The name of the status that a ticket is moved to when every alert of its group has ended
+	ResolvedStatus *string `json:"resolvedStatus,omitempty"`
+
+	// Token Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Token *SecretInput `json:"token,omitempty"`
+
+	// Url The site's URL, https, with its context path if it has one, without a query (contact.url.invalid); for a Cloud token with scopes https://api.atlassian.com/ex/jira/<cloud ID>
+	Url *string `json:"url,omitempty"`
 }
 
 // LabelFilter defines model for LabelFilter.
@@ -7870,7 +8059,7 @@ type PreviewPayload struct {
 type PreviewPayload0 struct {
 	Kind PreviewPayload0Kind `json:"kind"`
 
-	// Raw The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header)
+	// Raw The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header; jira: the tickets create request and the comment, one of which is sent)
 	Raw string `json:"raw"`
 }
 
@@ -10320,6 +10509,32 @@ func (t *Integration) MergeIncidentioIntegration(v IncidentioIntegration) error 
 	return err
 }
 
+// AsJiraIntegration returns the union data inside the Integration as a JiraIntegration
+func (t Integration) AsJiraIntegration() (JiraIntegration, error) {
+	var body JiraIntegration
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromJiraIntegration overwrites any union data inside the Integration as the provided JiraIntegration
+func (t *Integration) FromJiraIntegration(v JiraIntegration) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeJiraIntegration performs a merge with any union data inside the Integration, using the provided JiraIntegration
+func (t *Integration) MergeJiraIntegration(v JiraIntegration) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsUnsupportedIntegration returns the union data inside the Integration as a UnsupportedIntegration
 func (t Integration) AsUnsupportedIntegration() (UnsupportedIntegration, error) {
 	var body UnsupportedIntegration
@@ -10594,6 +10809,40 @@ func (t *IntegrationCreate) MergeIncidentioIntegrationCreate(v IncidentioIntegra
 	return err
 }
 
+// AsJiraIntegrationCreate returns the union data inside the IntegrationCreate as a JiraIntegrationCreate
+func (t IntegrationCreate) AsJiraIntegrationCreate() (JiraIntegrationCreate, error) {
+	var body JiraIntegrationCreate
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromJiraIntegrationCreate overwrites any union data inside the IntegrationCreate as the provided JiraIntegrationCreate
+func (t *IntegrationCreate) FromJiraIntegrationCreate(v JiraIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"jira"}`))
+	t.union = b
+	return err
+}
+
+// MergeJiraIntegrationCreate performs a merge with any union data inside the IntegrationCreate, using the provided JiraIntegrationCreate
+func (t *IntegrationCreate) MergeJiraIntegrationCreate(v JiraIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"jira"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t IntegrationCreate) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -10612,6 +10861,8 @@ func (t IntegrationCreate) ValueByDiscriminator() (interface{}, error) {
 		return t.AsEmailIntegrationCreate()
 	case "incidentio":
 		return t.AsIncidentioIntegrationCreate()
+	case "jira":
+		return t.AsJiraIntegrationCreate()
 	case "pagerduty":
 		return t.AsPagerDutyIntegrationCreate()
 	case "push":
@@ -10875,6 +11126,40 @@ func (t *IntegrationWrite) MergeIncidentioIntegrationWrite(v IncidentioIntegrati
 	return err
 }
 
+// AsJiraIntegrationWrite returns the union data inside the IntegrationWrite as a JiraIntegrationWrite
+func (t IntegrationWrite) AsJiraIntegrationWrite() (JiraIntegrationWrite, error) {
+	var body JiraIntegrationWrite
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromJiraIntegrationWrite overwrites any union data inside the IntegrationWrite as the provided JiraIntegrationWrite
+func (t *IntegrationWrite) FromJiraIntegrationWrite(v JiraIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"jira"}`))
+	t.union = b
+	return err
+}
+
+// MergeJiraIntegrationWrite performs a merge with any union data inside the IntegrationWrite, using the provided JiraIntegrationWrite
+func (t *IntegrationWrite) MergeJiraIntegrationWrite(v JiraIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"jira"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t IntegrationWrite) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -10893,6 +11178,8 @@ func (t IntegrationWrite) ValueByDiscriminator() (interface{}, error) {
 		return t.AsEmailIntegrationWrite()
 	case "incidentio":
 		return t.AsIncidentioIntegrationWrite()
+	case "jira":
+		return t.AsJiraIntegrationWrite()
 	case "pagerduty":
 		return t.AsPagerDutyIntegrationWrite()
 	case "push":

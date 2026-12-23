@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -35,7 +34,7 @@ func TestJiraContactPoint(t *testing.T) {
 				settings := s.Settings(token)
 				maps.Copy(settings, change)
 				maps.DeleteFunc(settings, func(_ string, v any) bool { return v == nil })
-				return []map[string]any{{"uid": "jira", "kind": "jira", "settings": settings}}
+				return []map[string]any{{"uid": "hook", "kind": "jira", "settings": settings}}
 			}
 			delivery := map[string]any{"timeoutSeconds": 5}
 			create := func(uid string, i []map[string]any) resp {
@@ -51,7 +50,7 @@ func TestJiraContactPoint(t *testing.T) {
 					t.Errorf("%s: %d %s, want 422 %s", what, r.status, r.raw, field)
 				}
 			}
-			test := func(uid string) resp { return e.test(t, uid, "jira") }
+			test := func(uid string) resp { return e.test(t, uid, "hook") }
 
 			r := create("oncall", integ(one, value(one.Token), nil))
 			slotsOnlyRefs(t, e.stored(t, "oncall"), "/token")
@@ -93,7 +92,6 @@ func TestJiraContactPoint(t *testing.T) {
 			fire := func(what string) {
 				t.Helper()
 				job, _ := notifytest.Enqueue(t, e.db, e.org, id, notifytest.Job{Notification: notifytest.Fixture(1), IntegrationKind: "jira"})
-				storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET integration_uid = 'jira' WHERE id = $1", job)
 				waitFor(t, 20*time.Second, what, func() bool {
 					return storetest.QueryString(t, e.tdb.SuperURL, "SELECT status FROM delivery_jobs WHERE id = $1", job) != "pending"
 				})
@@ -160,9 +158,6 @@ func TestJiraContactPoint(t *testing.T) {
 			refused("create a heartbeat", e.do(t, http.MethodPost, cpRoute, string(b)), "/isHeartbeat contact.isHeartbeat.jira")
 			for _, k := range []string{one.Token, two.Token, narrow.Token, strict.Token, fixed.Token} {
 				secretstest.AssertAbsent(t, []byte(k), e.dump(t)...)
-			}
-			if _, ok := notify.Lookup("jira"); !ok {
-				t.Error("the kind is not registered")
 			}
 		})
 	}

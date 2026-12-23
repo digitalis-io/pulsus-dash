@@ -723,7 +723,7 @@ paths:
         '400': { description: Not a ContactPointRoleMove, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: 'Contact point not found, or no such role', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'Another contact point holds the role than from (hint.reason holder_changed; hint.holder is its uid and name, null when none does), or one of the two is provisioned (contact_point_managed)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '422': { description: 'A save''s refusal of the role (contact.isHeartbeat.fallback, or contact.isHeartbeat.<kind> of a pagerduty or an incidentio integration, at /isHeartbeat)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'A save''s refusal of the role (contact.isHeartbeat.fallback, or contact.isHeartbeat.<kind> of a pagerduty, an incidentio or a jira integration, at /isHeartbeat)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test:
     post:
@@ -4417,6 +4417,87 @@ components:
         kind: { type: string, const: incidentio }
         disabled: { type: boolean }
         settings: { $ref: '#/components/schemas/IncidentioSettings' }
+    JiraField:
+      type: object
+      additionalProperties: false
+      required: [key, value]
+      description: 'One more field of the tickets (#757): key is its id in Jira, each once and none that the integration fills itself (contact.extraFields.key.invalid); a value that parses as JSON is sent as JSON, any other as text (contact.extraFields.value.invalid).'
+      properties:
+        key: { type: string, pattern: '^(customfield_[0-9]{1,10}|[A-Za-z]{1,64})$' }
+        value: { type: string, minLength: 1, maxLength: 1024 }
+    JiraSettings:
+      type: object
+      additionalProperties: false
+      required: [url, token, project, issueType, resolvedStatus]
+      description: 'A Jira integration''s settings as read (#757): one ticket per alert group. Only the token is a secret.'
+      properties:
+        deployment: { type: string, x-go-type: string, enum: [cloud, datacenter], description: 'Jira Cloud (Basic authentication with the email and an API token) or Data Center (a personal access token)' }
+        url: { type: string, description: 'The site''s URL, https, with its context path if it has one, without a query (contact.url.invalid); for a Cloud token with scopes https://api.atlassian.com/ex/jira/<cloud ID>' }
+        email: { type: string, maxLength: 254, description: 'The token''s account: required for cloud, refused for datacenter (contact.email.invalid)' }
+        token: { $ref: '#/components/schemas/SecretStatus' }
+        project: { type: string, description: 'The project''s key, such as OPS (contact.project.invalid)' }
+        issueType: { type: string, maxLength: 255, description: The issue type's name }
+        resolvedStatus: { type: string, maxLength: 255, description: The name of the status that a ticket is moved to when every alert of its group has ended }
+        priority: { type: string, x-go-type: string, enum: [auto, none], description: 'auto: Highest, High, Medium or Low, from the worst severity when the ticket is made; none: not sent' }
+        extraFields: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/JiraField' } }
+        binding: { type: string, readOnly: true, description: 'What the token was given for (written by the server); another url, deployment or email needs the token again (contact.secret.rebind_required at /token)' }
+    JiraSettingsWrite:
+      type: object
+      additionalProperties: false
+      description: 'A Jira integration''s settings on update; an omitted token keeps the stored one while url, deployment and email stay the same.'
+      properties:
+        deployment: { type: string, x-go-type: string, enum: [cloud, datacenter], default: cloud, description: 'Jira Cloud (Basic authentication with the email and an API token) or Data Center (a personal access token)' }
+        url: { type: string, description: 'The site''s URL, https, with its context path if it has one, without a query (contact.url.invalid); for a Cloud token with scopes https://api.atlassian.com/ex/jira/<cloud ID>' }
+        email: { type: string, maxLength: 254, description: 'The token''s account: required for cloud, refused for datacenter (contact.email.invalid)' }
+        token: { $ref: '#/components/schemas/SecretInput' }
+        project: { type: string, description: 'The project''s key, such as OPS (contact.project.invalid)' }
+        issueType: { type: string, maxLength: 255, description: The issue type's name }
+        resolvedStatus: { type: string, maxLength: 255, description: The name of the status that a ticket is moved to when every alert of its group has ended }
+        priority: { type: string, x-go-type: string, enum: [auto, none], default: auto, description: 'auto: Highest, High, Medium or Low, from the worst severity when the ticket is made; none: not sent' }
+        extraFields: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/JiraField' } }
+        binding: { type: string, readOnly: true, description: 'What the token was given for (written by the server); another url, deployment or email needs the token again (contact.secret.rebind_required at /token)' }
+    JiraSettingsCreate:
+      type: object
+      additionalProperties: false
+      required: [url, token, project, issueType, resolvedStatus]
+      description: 'A Jira integration''s settings on create, the token (1 to 1024 visible ASCII characters; contact.token.invalid) included.'
+      properties:
+        deployment: { type: string, x-go-type: string, enum: [cloud, datacenter], default: cloud, description: 'Jira Cloud (Basic authentication with the email and an API token) or Data Center (a personal access token)' }
+        url: { type: string, description: 'The site''s URL, https, with its context path if it has one, without a query (contact.url.invalid); for a Cloud token with scopes https://api.atlassian.com/ex/jira/<cloud ID>' }
+        email: { type: string, maxLength: 254, description: 'The token''s account: required for cloud, refused for datacenter (contact.email.invalid)' }
+        token: { $ref: '#/components/schemas/SecretInput' }
+        project: { type: string, description: 'The project''s key, such as OPS (contact.project.invalid)' }
+        issueType: { type: string, maxLength: 255, description: The issue type's name }
+        resolvedStatus: { type: string, maxLength: 255, description: The name of the status that a ticket is moved to when every alert of its group has ended }
+        priority: { type: string, x-go-type: string, enum: [auto, none], default: auto, description: 'auto: Highest, High, Medium or Low, from the worst severity when the ticket is made; none: not sent' }
+        extraFields: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/JiraField' } }
+    JiraIntegrationWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: jira }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/JiraSettingsWrite' }
+    JiraIntegrationCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: jira }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/JiraSettingsCreate' }
+    JiraIntegration:
+      type: object
+      additionalProperties: false
+      required: [uid, kind, disabled, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: jira }
+        disabled: { type: boolean }
+        settings: { $ref: '#/components/schemas/JiraSettings' }
     EmailAuth:
       type: object
       additionalProperties: false
@@ -4537,6 +4618,7 @@ components:
         - { $ref: '#/components/schemas/PushIntegrationWrite' }
         - { $ref: '#/components/schemas/PagerDutyIntegrationWrite' }
         - { $ref: '#/components/schemas/IncidentioIntegrationWrite' }
+        - { $ref: '#/components/schemas/JiraIntegrationWrite' }
       discriminator:
         propertyName: kind
         mapping:
@@ -4547,6 +4629,7 @@ components:
           push: '#/components/schemas/PushIntegrationWrite'
           pagerduty: '#/components/schemas/PagerDutyIntegrationWrite'
           incidentio: '#/components/schemas/IncidentioIntegrationWrite'
+          jira: '#/components/schemas/JiraIntegrationWrite'
     IntegrationCreate:
       description: 'One integration as created, by kind (#574), with its required secrets.'
       oneOf:
@@ -4557,6 +4640,7 @@ components:
         - { $ref: '#/components/schemas/PushIntegrationCreate' }
         - { $ref: '#/components/schemas/PagerDutyIntegrationCreate' }
         - { $ref: '#/components/schemas/IncidentioIntegrationCreate' }
+        - { $ref: '#/components/schemas/JiraIntegrationCreate' }
       discriminator:
         propertyName: kind
         mapping:
@@ -4567,6 +4651,7 @@ components:
           push: '#/components/schemas/PushIntegrationCreate'
           pagerduty: '#/components/schemas/PagerDutyIntegrationCreate'
           incidentio: '#/components/schemas/IncidentioIntegrationCreate'
+          jira: '#/components/schemas/JiraIntegrationCreate'
     Integration:
       description: 'One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration.'
       oneOf:
@@ -4577,6 +4662,7 @@ components:
         - { $ref: '#/components/schemas/PushIntegration' }
         - { $ref: '#/components/schemas/PagerDutyIntegration' }
         - { $ref: '#/components/schemas/IncidentioIntegration' }
+        - { $ref: '#/components/schemas/JiraIntegration' }
         - { $ref: '#/components/schemas/UnsupportedIntegration' }
     ContactPointTemplates:
       type: object
@@ -4776,7 +4862,7 @@ components:
         - type: object
           additionalProperties: false
           required: [kind, raw]
-          properties: { kind: { type: string, enum: [webhook, slack, teams, pagerduty, incidentio] }, raw: { type: string, description: 'The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header)' } }
+          properties: { kind: { type: string, enum: [webhook, slack, teams, pagerduty, incidentio, jira] }, raw: { type: string, description: 'The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header; jira: the tickets create request and the comment, one of which is sent)' } }
         - type: object
           additionalProperties: false
           required: [kind, raw, view]
@@ -4935,7 +5021,8 @@ components:
         kind: { type: string, description: The integration's kind then }
         class: { type: string, x-go-type: string, enum: [http_status, smtp_reply, oauth2_token, body_too_large, canceled, timeout, dns, connect_refused, connection_reset, tls, internal, not_sent, unknown], description: 'As ContactPointTestResult' }
         status: { type: integer, minimum: 100, maximum: 599, description: 'The HTTP status, or the SMTP reply code; absent without an answer' }
-        reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal, egress_mode, egress_scheme, egress_host, egress_address, secrets_unavailable, redaction_unavailable, subscription_gone], description: 'As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message''s lifetime ended; subscription_gone: the push service reported the browser''s subscription ended' }
+        reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal, egress_mode, egress_scheme, egress_host, egress_address, secrets_unavailable, redaction_unavailable, subscription_gone, ticket_field, ticket_not_closed], description: 'As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message''s lifetime ended; subscription_gone: the push service reported the browser''s subscription ended' }
+        field: { type: string, pattern: '^(customfield_[0-9]{1,10}|assignee|components|description|duedate|environment|fixVersions|issuetype|labels|parent|priority|project|reporter|security|summary|timetracking|versions)$', description: 'As ContactPointTestResult' }
     IntegrationSummary:
       type: object
       additionalProperties: false
@@ -4983,7 +5070,8 @@ components:
         contentKind: { type: string, x-go-type: string, enum: [json, text, html, xml, other, none] }
         responseLength: { type: integer, format: int64, minimum: 0 }
         class: { type: string, x-go-type: string, enum: [http_status, smtp_reply, oauth2_token, body_too_large, canceled, timeout, dns, connect_refused, connection_reset, tls, internal, not_sent, unknown], description: 'oauth2_token (#602): the OAuth2 token request failed; nothing was sent to the receiver' }
-        reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal, egress_mode, egress_scheme, egress_host, egress_address], description: 'egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value)' }
+        reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal, egress_mode, egress_scheme, egress_host, egress_address, ticket_field, ticket_not_closed], description: 'egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value); ticket_field (#757, class http_status): the receiver refused a field of the new ticket, named by field; ticket_not_closed: it would not move the ticket to its resolved status, so the ticket is still open' }
+        field: { type: string, pattern: '^(customfield_[0-9]{1,10}|assignee|components|description|duedate|environment|fixVersions|issuetype|labels|parent|priority|project|reporter|security|summary|timetracking|versions)$', description: 'The receiver''s field of reason ticket_field: one of its own or a custom field''s id, never its text' }
     AlertingStatus:
       type: object
       additionalProperties: false

@@ -107,8 +107,11 @@ func escapeTo(w sink, m Mode, s string) error {
 		_, err := w.WriteString(s)
 		return err
 	}
-	if m == ModeMarkdown {
+	switch m {
+	case ModeMarkdown:
 		return markdownEscapeTo(w, s)
+	case ModeWiki:
+		return wikiEscapeTo(w, s)
 	}
 	start := 0
 	for i := 0; i < len(s); i++ {
@@ -229,6 +232,66 @@ func markdownEscapeTo(w sink, s string) error {
 			return err
 		}
 		start = next
+	}
+	if start < len(s) {
+		_, err := w.WriteString(s[start:])
+		return err
+	}
+	return nil
+}
+
+// wikiEscape is what replaces byte i of the value s in Jira's text markup, or "" when it stays (#757): what
+// could start a link, an attachment, a mention, an image or a macro gets a backslash, and a backslash that
+// would undo that, or be one itself, becomes its entity. At the end of the value another value may follow.
+// url is whether i is in a bare URL (urlEnd), where ! stays. Emphasis and lists stay: they change only the
+// look, and names such as node_cpu_total are not emphasis.
+func wikiEscape(s string, i int, url bool) string {
+	switch s[i] {
+	case '\n', '\r', '\t':
+		return " " // inside a line of the template, a value cannot start a new one
+	case '{':
+		return `\{`
+	case '[':
+		return `\[`
+	case '!':
+		if !url {
+			return `\!`
+		}
+	case '\\':
+		if i == len(s)-1 || asciiPunct(s[i+1]) {
+			return "&#92;"
+		}
+	}
+	return ""
+}
+
+// EscapeWiki is s as ModeWiki writes a value, for a caller that adds one to a finished text.
+func EscapeWiki(s string) string {
+	var b strings.Builder
+	_ = wikiEscapeTo(&b, s) // a Builder never fails
+	return b.String()
+}
+
+// wikiEscapeTo streams s with wikiEscape's replacements.
+func wikiEscapeTo(w sink, s string) error {
+	start, url := 0, 0
+	for i := 0; i < len(s); i++ {
+		if i >= url && (s[i] == 'h' || s[i] == 'H') {
+			url = urlEnd(s, i)
+		}
+		e := wikiEscape(s, i, i < url)
+		if e == "" {
+			continue
+		}
+		if start < i {
+			if _, err := w.WriteString(s[start:i]); err != nil {
+				return err
+			}
+		}
+		if _, err := w.WriteString(e); err != nil {
+			return err
+		}
+		start = i + 1
 	}
 	if start < len(s) {
 		_, err := w.WriteString(s[start:])

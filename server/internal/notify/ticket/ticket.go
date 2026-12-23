@@ -5,8 +5,15 @@ package ticket
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"syscall"
+	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -41,10 +48,94 @@ type API interface {
 	Close(ctx context.Context, t Ticket, comment string) error
 }
 
-// Mark is the mark of an incident key.
-func Mark(incidentKey string) string { return "" }
+// Mark is the mark of an incident key: what the group's ticket carries, so that a lost one is found.
+func Mark(incidentKey string) string { return "pulsus-" + incidentKey[:min(len(incidentKey), 32)] }
 
-// Run brings the group's ticket to the state of b.
+// Run brings the group's ticket to the state of b (ADR-0088). It first looks for a create that an earlier
+// send may have made (in.Search); it makes a ticket only for a group without one, or for a new alert of a
+// group whose ticket is closed or gone. The error is that of the call that decided; what was learnt is
+// returned with it.
 func Run(ctx context.Context, api API, in notify.TicketSend, b Body) (store.TicketDone, error) {
-	return store.TicketDone{}, nil
+	started := time.Now()
+	out := store.TicketDone{Create: store.CreateSettled}
+	id := in.ID
+	if in.Search {
+		t, err := api.Find(ctx, b.Mark)
+		if err != nil {
+			// Nothing is known of the earlier create, and none is sent.
+			return store.TicketDone{Create: store.CreateUnsearched}, err
+		}
+		if t != nil {
+			id, out.ID, out.Key = t.ID, t.ID, t.Key
+		}
+	}
+	create := func() error {
+		if d, ok := ctx.Deadline(); ok && time.Until(d) < d.Sub(started)/2 {
+			return context.DeadlineExceeded // not sent: its answer might not come in time
+		}
+		t, err := api.Create(ctx, b.Create)
+		if err == nil && t.ID == "" {
+			err = io.ErrUnexpectedEOF
+		}
+		if err == nil {
+			out.ID, out.Key = t.ID, t.Key
+			return nil
+		}
+		if !settled(err) {
+			out.Create = store.CreateUnknown
+		}
+		// These also answer a caller who is not signed in: which one it was decides what is said.
+		var hs *secrets.HTTPStatus
+		if errors.As(err, &hs) && (hs.Code == http.StatusBadRequest || hs.Code == http.StatusForbidden || hs.Code == http.StatusNotFound) {
+			if perr := api.SignedIn(ctx); perr != nil {
+				return perr
+			}
+		}
+		return err
+	}
+	if b.Test {
+		if err := api.SignedIn(ctx); err != nil {
+			return out, err
+		}
+		if err := create(); err != nil {
+			return out, err
+		}
+		err := api.Close(ctx, Ticket{ID: out.ID, Key: out.Key}, b.Comment)
+		out.Closed = err == nil
+		return out, err
+	}
+	var t *Ticket
+	if id != "" {
+		var err error
+		if t, err = api.Get(ctx, id); err != nil {
+			return out, err
+		}
+	}
+	open := t != nil && !t.Done
+	switch {
+	case b.Resolved && open:
+		if err := api.Close(ctx, *t, b.Comment); err != nil {
+			return out, err
+		}
+		out.Closed = true
+	case b.Resolved:
+		out.Closed = true // none was made, or a person closed or deleted it
+	case open && b.News:
+		return out, api.Comment(ctx, id, b.Comment)
+	case !open && (id == "" || b.News):
+		return out, create()
+	}
+	return out, nil
+}
+
+// settled reports whether a failed create certainly made no ticket: the egress policy refused it, it never
+// reached the receiver, or the receiver refused it (300 to 499 but 408).
+func settled(err error) bool {
+	var hs *secrets.HTTPStatus
+	if errors.As(err, &hs) {
+		return hs.Code >= 300 && hs.Code <= 499 && hs.Code != http.StatusRequestTimeout
+	}
+	var rf secrets.Refuser
+	var dns *net.DNSError
+	return errors.As(err, &rf) || errors.As(err, &dns) || errors.Is(err, syscall.ECONNREFUSED)
 }

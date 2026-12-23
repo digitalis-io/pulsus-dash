@@ -82,15 +82,21 @@ var errRerun = errors.New("notify: contact point changed since the secrets were 
 // and the destination host, then the secrets' snapshot.
 func (r *job) loadStored(ctx context.Context) bool {
 	w := r.w
-	var permanent string
+	var permanent, retry string
 	err := w.o.DB.Tx(ctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
 		if perm, err := r.readIntegration(ctx, tx); perm != "" || err != nil {
 			permanent = perm
 			return err
 		}
+		// A ticket's row is under its incident key, which the body holds only in part (#757).
+		if tk, ok := r.nt.(Ticketed); ok {
+			if err := groupKeyOutcome(ctx, r.setIncidentKey(ctx, tx, tk), &permanent, &retry); err != nil {
+				return err
+			}
+		}
 		return r.lookupHost(ctx, tx)
 	})
-	if !r.loaded(ctx, err, permanent, "", false, false) {
+	if !r.loaded(ctx, err, permanent, retry, false, false) {
 		return false
 	}
 	r.body = r.j.Body
@@ -199,17 +205,9 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 		// An IncidentKeyed notifier's dedup key (#754) under the same key: one incident per
 		// integration and lineage.
 		if ik, ok := r.nt.(IncidentKeyed); ok && err == nil {
-			r.incidentKey, err = GroupID(ctx, w.o.Secrets, tx, incidentInternal(ik.IncidentKeyPrefix(), r.n.GroupKey, r.integ.UID, r.n.Thread))
+			err = r.setIncidentKey(ctx, tx, ik)
 		}
-		switch {
-		case errors.Is(err, errBadGroupKey), errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrBinding),
-			errors.Is(err, secrets.ErrDisabled), errors.Is(err, secrets.ErrKEKUnavailable):
-			permanent = msgSecret
-			return errStop
-		case err != nil && ctx.Err() == nil:
-			retry = msgSecretStore
-			return errStop
-		case err != nil:
+		if err := groupKeyOutcome(ctx, err, &permanent, &retry); err != nil {
 			return err
 		}
 		// The organisation's policy, at the version this transaction reads (#604 §4): an
@@ -303,6 +301,27 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 		w.logger.Info("alerting_digest_members_superseded", "org", r.org.String(), "job", r.j.ID.String(), "dropped", gate.dropped)
 	}
 	return loadOK
+}
+
+// setIncidentKey sets the job's dedup key (IncidentKeyed), under the organisation's group key.
+func (r *job) setIncidentKey(ctx context.Context, tx *store.OrgTx, ik IncidentKeyed) (err error) {
+	r.incidentKey, err = GroupID(ctx, r.w.o.Secrets, tx, incidentInternal(ik.IncidentKeyPrefix(), r.n.GroupKey, r.integ.UID, r.n.Thread))
+	return err
+}
+
+// groupKeyOutcome is what an error of the organisation's group key does to a load, as one of the
+// integration's secrets does: a key that is not usable fails the job, a store that did not answer retries it.
+func groupKeyOutcome(ctx context.Context, err error, permanent, retry *string) error {
+	switch {
+	case errors.Is(err, errBadGroupKey), errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrBinding),
+		errors.Is(err, secrets.ErrDisabled), errors.Is(err, secrets.ErrKEKUnavailable):
+		*permanent = msgSecret
+		return errStop
+	case err != nil && ctx.Err() == nil:
+		*retry = msgSecretStore
+		return errStop
+	}
+	return err
 }
 
 // readIntegration reads the contact point and the job's integration in tx: a permanent message

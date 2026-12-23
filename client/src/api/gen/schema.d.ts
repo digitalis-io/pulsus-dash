@@ -4413,6 +4413,123 @@ export interface components {
             disabled: boolean;
             settings: components["schemas"]["IncidentioSettings"];
         };
+        /** @description One more field of the tickets (#757): key is its id in Jira, each once and none that the integration fills itself (contact.extraFields.key.invalid); a value that parses as JSON is sent as JSON, any other as text (contact.extraFields.value.invalid). */
+        JiraField: {
+            key: string;
+            value: string;
+        };
+        /** @description A Jira integration's settings as read (#757): one ticket per alert group. Only the token is a secret. */
+        JiraSettings: {
+            /**
+             * @description Jira Cloud (Basic authentication with the email and an API token) or Data Center (a personal access token)
+             * @enum {string}
+             */
+            deployment?: "cloud" | "datacenter";
+            /** @description The site's URL, https, with its context path if it has one, without a query (contact.url.invalid); for a Cloud token with scopes https://api.atlassian.com/ex/jira/<cloud ID> */
+            url: string;
+            /** @description The token's account: required for cloud, refused for datacenter (contact.email.invalid) */
+            email?: string;
+            token: components["schemas"]["SecretStatus"];
+            /** @description The project's key, such as OPS (contact.project.invalid) */
+            project: string;
+            /** @description The issue type's name */
+            issueType: string;
+            /** @description The name of the status that a ticket is moved to when every alert of its group has ended */
+            resolvedStatus: string;
+            /**
+             * @description auto: Highest, High, Medium or Low, from the worst severity when the ticket is made; none: not sent
+             * @enum {string}
+             */
+            priority?: "auto" | "none";
+            extraFields?: components["schemas"]["JiraField"][];
+            /** @description What the token was given for (written by the server); another url, deployment or email needs the token again (contact.secret.rebind_required at /token) */
+            readonly binding?: string;
+        };
+        /** @description A Jira integration's settings on update; an omitted token keeps the stored one while url, deployment and email stay the same. */
+        JiraSettingsWrite: {
+            /**
+             * @description Jira Cloud (Basic authentication with the email and an API token) or Data Center (a personal access token)
+             * @default cloud
+             * @enum {string}
+             */
+            deployment: "cloud" | "datacenter";
+            /** @description The site's URL, https, with its context path if it has one, without a query (contact.url.invalid); for a Cloud token with scopes https://api.atlassian.com/ex/jira/<cloud ID> */
+            url?: string;
+            /** @description The token's account: required for cloud, refused for datacenter (contact.email.invalid) */
+            email?: string;
+            token?: components["schemas"]["SecretInput"];
+            /** @description The project's key, such as OPS (contact.project.invalid) */
+            project?: string;
+            /** @description The issue type's name */
+            issueType?: string;
+            /** @description The name of the status that a ticket is moved to when every alert of its group has ended */
+            resolvedStatus?: string;
+            /**
+             * @description auto: Highest, High, Medium or Low, from the worst severity when the ticket is made; none: not sent
+             * @default auto
+             * @enum {string}
+             */
+            priority: "auto" | "none";
+            extraFields?: components["schemas"]["JiraField"][];
+            /** @description What the token was given for (written by the server); another url, deployment or email needs the token again (contact.secret.rebind_required at /token) */
+            readonly binding?: string;
+        };
+        /** @description A Jira integration's settings on create, the token (1 to 1024 visible ASCII characters; contact.token.invalid) included. */
+        JiraSettingsCreate: {
+            /**
+             * @description Jira Cloud (Basic authentication with the email and an API token) or Data Center (a personal access token)
+             * @default cloud
+             * @enum {string}
+             */
+            deployment: "cloud" | "datacenter";
+            /** @description The site's URL, https, with its context path if it has one, without a query (contact.url.invalid); for a Cloud token with scopes https://api.atlassian.com/ex/jira/<cloud ID> */
+            url: string;
+            /** @description The token's account: required for cloud, refused for datacenter (contact.email.invalid) */
+            email?: string;
+            token: components["schemas"]["SecretInput"];
+            /** @description The project's key, such as OPS (contact.project.invalid) */
+            project: string;
+            /** @description The issue type's name */
+            issueType: string;
+            /** @description The name of the status that a ticket is moved to when every alert of its group has ended */
+            resolvedStatus: string;
+            /**
+             * @description auto: Highest, High, Medium or Low, from the worst severity when the ticket is made; none: not sent
+             * @default auto
+             * @enum {string}
+             */
+            priority: "auto" | "none";
+            extraFields?: components["schemas"]["JiraField"][];
+        };
+        JiraIntegrationWrite: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "jira";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["JiraSettingsWrite"];
+        };
+        JiraIntegrationCreate: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "jira";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["JiraSettingsCreate"];
+        };
+        JiraIntegration: {
+            uid: components["schemas"]["IntegrationUid"];
+            /** @constant */
+            kind: "jira";
+            disabled: boolean;
+            settings: components["schemas"]["JiraSettings"];
+        };
         EmailAuth: {
             username: string;
             password?: components["schemas"]["SecretStatus"];
@@ -4521,11 +4638,11 @@ export interface components {
             unsupported: true;
         };
         /** @description One integration as written on update, by kind (#574). A stored uid keeps its kind: another kind under it is contact.integrations.kind.immutable (remove it and add one under a new uid). */
-        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["TeamsIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"] | components["schemas"]["PushIntegrationWrite"] | components["schemas"]["PagerDutyIntegrationWrite"] | components["schemas"]["IncidentioIntegrationWrite"];
+        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["TeamsIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"] | components["schemas"]["PushIntegrationWrite"] | components["schemas"]["PagerDutyIntegrationWrite"] | components["schemas"]["IncidentioIntegrationWrite"] | components["schemas"]["JiraIntegrationWrite"];
         /** @description One integration as created, by kind (#574), with its required secrets. */
-        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["TeamsIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"] | components["schemas"]["PushIntegrationCreate"] | components["schemas"]["PagerDutyIntegrationCreate"] | components["schemas"]["IncidentioIntegrationCreate"];
+        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["TeamsIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"] | components["schemas"]["PushIntegrationCreate"] | components["schemas"]["PagerDutyIntegrationCreate"] | components["schemas"]["IncidentioIntegrationCreate"] | components["schemas"]["JiraIntegrationCreate"];
         /** @description One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration. */
-        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["TeamsIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["PushIntegration"] | components["schemas"]["PagerDutyIntegration"] | components["schemas"]["IncidentioIntegration"] | components["schemas"]["UnsupportedIntegration"];
+        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["TeamsIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["PushIntegration"] | components["schemas"]["PagerDutyIntegration"] | components["schemas"]["IncidentioIntegration"] | components["schemas"]["JiraIntegration"] | components["schemas"]["UnsupportedIntegration"];
         /** @description A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget. */
         ContactPointTemplates: {
             /** @description The title template (null = the default); finished to at most 250 characters */
@@ -4719,8 +4836,8 @@ export interface components {
         };
         PreviewPayload: {
             /** @enum {string} */
-            kind: "webhook" | "slack" | "teams" | "pagerduty" | "incidentio";
-            /** @description The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header) */
+            kind: "webhook" | "slack" | "teams" | "pagerduty" | "incidentio" | "jira";
+            /** @description The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header; jira: the tickets create request and the comment, one of which is sent) */
             raw: string;
         } | {
             /** @enum {string} */
@@ -4947,7 +5064,9 @@ export interface components {
              * @description As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message's lifetime ended; subscription_gone: the push service reported the browser's subscription ended
              * @enum {string}
              */
-            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address" | "secrets_unavailable" | "redaction_unavailable" | "subscription_gone";
+            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address" | "secrets_unavailable" | "redaction_unavailable" | "subscription_gone" | "ticket_field" | "ticket_not_closed";
+            /** @description As ContactPointTestResult */
+            field?: string;
         };
         IntegrationSummary: {
             uid: components["schemas"]["IntegrationUid"];
@@ -5013,10 +5132,12 @@ export interface components {
              */
             class?: "http_status" | "smtp_reply" | "oauth2_token" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
             /**
-             * @description egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value)
+             * @description egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value); ticket_field (#757, class http_status): the receiver refused a field of the new ticket, named by field; ticket_not_closed: it would not move the ticket to its resolved status, so the ticket is still open
              * @enum {string}
              */
-            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address";
+            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address" | "ticket_field" | "ticket_not_closed";
+            /** @description The receiver's field of reason ticket_field: one of its own or a custom field's id, never its text */
+            field?: string;
         };
         /** @description GET /api/dash/v1/alerting/status (T16-039). Times are ms since the epoch and ages ms on the Postgres clock. */
         AlertingStatus: {
@@ -8239,7 +8360,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description A save's refusal of the role (contact.isHeartbeat.fallback, or contact.isHeartbeat.<kind> of a pagerduty or an incidentio integration, at /isHeartbeat) */
+            /** @description A save's refusal of the role (contact.isHeartbeat.fallback, or contact.isHeartbeat.<kind> of a pagerduty, an incidentio or a jira integration, at /isHeartbeat) */
             422: {
                 headers: {
                     [name: string]: unknown;

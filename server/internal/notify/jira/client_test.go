@@ -288,8 +288,7 @@ func TestJiraClient(t *testing.T) {
 	if _, err := n.Send(context.Background(), &notify.RenderedNotification{}, dc); err == nil {
 		t.Error("sent a body without a mark")
 	}
-	s.script(fine(nil))
-	if _, err := send(cloud, notify.TicketSend{ID: "../10042"}, end); err != nil || len(s.calls) != 0 {
-		t.Errorf("a stored id that is not one: %v, %v; want no request", s.calls, err)
+	if rc, err := send(cloud, notify.TicketSend{ID: "../10042"}, end); err == nil || rc.Ticket.Closed {
+		t.Errorf("a stored id that is not one: %+v, %v; want a refusal", rc.Ticket, err)
 	}
 }

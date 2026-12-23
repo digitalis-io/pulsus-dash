@@ -232,10 +232,13 @@ func (r *testRun) enqueue(ctx context.Context, tx *store.OrgTx, row store.Contac
 		// A secret no longer bound to these settings (#574: email's password and another relay,
 		// after an edit outside the API) is never tested: supply it again first.
 		if b, ok := nt.(notify.SecretBinder); ok && !b.SecretsBound(raw) {
-			// The bound secret: email's password, a webhook's OAuth2 client secret (#602).
+			// The bound secret: email's password, a webhook's OAuth2 client secret (#602), jira's token (#757).
 			slot := "/auth/password"
-			if in.Kind == "webhook" {
+			switch in.Kind {
+			case "webhook":
 				slot = "/auth/clientSecret"
+			case "jira":
+				slot = "/token"
 			}
 			return &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/integrations/" + strconv.Itoa(idx) + "/settings" + slot,
 				Key: "contact.secret.rebind_required"}}}
@@ -346,6 +349,18 @@ func egressReason(class, reason string) string {
 	return ""
 }
 
+// ticketReason is a stored ticket reason as the API's reason and field (#757): ticket_field with the
+// receiver's field, or ticket_not_closed; "" for any other text.
+func ticketReason(stored string) (reason, field string) {
+	if f, ok := secrets.TicketField(stored); ok {
+		return "ticket_field", f
+	}
+	if secrets.IsTicketReason(stored) {
+		return stored, ""
+	}
+	return "", ""
+}
+
 func ptr[T any](v T) *T { return &v }
 
 // testOutcome maps a finished test job to its answer (#600 §4).
@@ -380,6 +395,12 @@ func testOutcome(o store.TestOutcome, integration, kind string, job uuid.UUID) c
 		}
 		answered()
 		refused()
+		if reason, field := ticketReason(a.Refusal); reason != "" {
+			out.Reason = &reason
+			if field != "" {
+				out.Field = &field
+			}
+		}
 	case o.Status == "failed" && a == nil && o.TokenClass != "":
 		// A failed credential request (#602, ADR-0085): no receiver attempt; its class.
 		out.Outcome, out.Class = "failed", ptr(o.TokenClass)
