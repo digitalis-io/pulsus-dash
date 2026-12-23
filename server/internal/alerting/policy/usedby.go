@@ -26,9 +26,11 @@ type UsedBy struct {
 	Groups        *int        `json:"groups,omitempty"`
 	// Complete is false when Scope is "readable", PossibleRules > 0 or RulesTotal > MaxUsedRules.
 	Complete bool `json:"complete"`
-	// Deletable: no policy version or group names it.
+	// Deletable: no policy version that can still send and no group names it (#771).
 	Deletable bool   `json:"deletable"`
 	Digest    string `json:"digest"`
+	// SendingOff: no dispatcher works, and the server's own setting is off (not in the digest).
+	SendingOff bool `json:"sendingOff,omitempty"`
 }
 
 // UsedRoute is a node whose placement reference is the contact point.
@@ -101,6 +103,8 @@ type UsedByInput struct {
 	ScopeAll  bool
 	Deletable bool
 	Groups    int
+	// SendingOff is copied to the answer.
+	SendingOff bool
 }
 
 // tri is a three-valued truth: no, unknown, yes (Kleene: and = min, or = max, not = 2 − x).
@@ -173,7 +177,8 @@ func usesRef(n *Node, uid string, isDefault bool) (explicit, viaDefault bool) {
 // labels, alertname, pulsus_rule_uid and alertstate=firing; any other (severity unless the spec
 // sets it, pulsus_state) is unknown.
 func UsedByOf(in UsedByInput) UsedBy {
-	ub := UsedBy{ContactPoint: in.ContactPoint, Routes: []UsedRoute{}, Rules: []UsedRule{}, Scope: "readable", Deletable: in.Deletable}
+	ub := UsedBy{ContactPoint: in.ContactPoint, Routes: []UsedRoute{}, Rules: []UsedRule{}, Scope: "readable", Deletable: in.Deletable,
+		SendingOff: in.SendingOff}
 	if in.ScopeAll {
 		ub.Scope = "all"
 		g := in.Groups

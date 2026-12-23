@@ -3684,8 +3684,10 @@ export interface components {
             /** @description The groups placed under the contact point, only for a caller who reads every rule */
             groups?: number;
             complete: boolean;
-            /** @description No policy version from the routed to the head and no group names it */
+            /** @description No policy version that can still send and no group names it */
             deletable: boolean;
+            /** @description No server sends notifications, so an older policy version and open notifications stay until sending is turned on. Absent: false */
+            sendingOff?: boolean;
             digest: string;
         };
         ContactPointUsedByRefusal: {
@@ -8102,7 +8104,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Changed since it was read (ContactPointConflict), or named by a notification policy version in [routed, head] or a group's receiver reference (#575: an ErrorEnvelope with hint.reason contact_point_in_use and hint.refs {versions, groups}), or a provisioned contact point other than the deployment heartbeat's (hint.reason contact_point_managed, #645: the deployment heartbeat's point may be deleted, the operator's removal step), or confirm is not the current used-by digest (#635: error.code used_by_changed with usedBy) */
+            /** @description Changed since it was read (ContactPointConflict), or held by a notification policy version that names it and can still send, or by a group's receiver reference (#575, #771: an ErrorEnvelope with hint.reason contact_point_in_use, hint.refs {versions, groups} and hint.sendingOff; error.message says what to do), or a provisioned contact point other than the deployment heartbeat's (hint.reason contact_point_managed, #645: the deployment heartbeat's point may be deleted, the operator's removal step), or confirm is not the current used-by digest (#635: error.code used_by_changed with usedBy) */
             409: {
                 headers: {
                     [name: string]: unknown;

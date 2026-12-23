@@ -290,6 +290,11 @@ func TestDeleteWhileWritten(t *testing.T) {
 				deleted := make(chan resp, 1)
 				go func() {
 					r, _ := o.del(t, o.srv, "x")
+					if r.status == http.StatusPreconditionRequired {
+						// Nothing used it when it was read, and now version 1 does: the user sees that and
+						// tries again.
+						r, _ = o.del(t, o.srv, "x")
+					}
 					deleted <- r
 				}()
 				time.Sleep(200 * time.Millisecond) // it waits for the open transaction, or gives up: both refuse

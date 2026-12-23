@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -295,6 +296,28 @@ func toFailureJSON(f *core.DeliveryFailure) *cpFailureJSON {
 	return &cpFailureJSON{At: f.At.UnixMilli(), Integration: f.Integration, Kind: f.Kind, Class: f.Class, Status: f.Status, Reason: f.Reason}
 }
 
+// inUseMessage says what holds a contact point and what can be done (#771).
+func inUseMessage(r core.ContactPointRefs) string {
+	if n := len(r.Versions); n > 0 {
+		switch old := r.Versions[n-1]; {
+		case old >= r.Newest:
+			return "the notification policy names the contact point: point its routes elsewhere first"
+		case r.SendingOff:
+			return fmt.Sprintf("sending is off, and alerts that wait or are open still go by policy version %d, which names the contact point: "+
+				"turn sending on, and delete it once version %d is in use", old, r.Newest)
+		default:
+			return fmt.Sprintf("alerts still go by policy version %d, which names the contact point: delete it once version %d is in use", old, r.Newest)
+		}
+	}
+	if r.Groups > 0 && r.SendingOff {
+		return "sending is off, and open notifications use the contact point: turn sending on, and wait until they are resolved"
+	}
+	if r.Groups > 0 {
+		return "open notifications use the contact point: wait until they are resolved"
+	}
+	return msgContactInUse
+}
+
 // fail answers a service error (§3.1). Only a stale save or delete carries the current contact
 // point; no answer carries the submitted body.
 func (a *contactRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error) {
@@ -325,8 +348,8 @@ func (a *contactRoutes) fail(ctx context.Context, w http.ResponseWriter, op stri
 		if versions == nil {
 			versions = []int64{}
 		}
-		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgContactInUse,
-			Hint: hint("reason", ce.Reason, "refs", map[string]any{"versions": versions, "groups": ce.Refs.Groups})})
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: inUseMessage(*ce.Refs),
+			Hint: hint("reason", ce.Reason, "sendingOff", ce.Refs.SendingOff, "refs", map[string]any{"versions": versions, "groups": ce.Refs.Groups})})
 	case errors.As(err, &ce) && ce.Reason == core.ConflictHolderChanged:
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: "another contact point holds the role",
 			Hint: hint("reason", ce.Reason, "holder", ce.Holder)})

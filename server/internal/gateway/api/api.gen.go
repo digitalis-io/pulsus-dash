@@ -6448,7 +6448,7 @@ type ContactPointUsedBy struct {
 	Complete     bool   `json:"complete"`
 	ContactPoint string `json:"contactPoint"`
 
-	// Deletable No policy version from the routed to the head and no group names it
+	// Deletable No policy version that can still send and no group names it
 	Deletable bool   `json:"deletable"`
 	Digest    string `json:"digest"`
 
@@ -6476,6 +6476,9 @@ type ContactPointUsedBy struct {
 	} `json:"rules"`
 	RulesTotal int                     `json:"rulesTotal"`
 	Scope      ContactPointUsedByScope `json:"scope"`
+
+	// SendingOff No server sends notifications, so an older policy version and open notifications stay until sending is turned on. Absent: false
+	SendingOff *bool `json:"sendingOff,omitempty"`
 }
 
 // ContactPointUsedByRulesBasis defines model for ContactPointUsedBy.Rules.Basis.

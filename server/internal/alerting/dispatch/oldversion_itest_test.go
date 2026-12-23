@@ -108,8 +108,11 @@ func TestFailedFirstPass(t *testing.T) {
 				}
 				return nil
 			}
-			if err := d.ingest(itestCtx(t), w, e.org, time.Minute, true); err == nil || !failed {
-				t.Fatalf("the first transaction did not fail (%v)", err)
+			// The event keeps the switch from coming in the same pass.
+			e.emit(t, e.org, e.ruleT(t, e.org, "a", "A"), 1, "firing", e.clock.Now(), time.Time{})
+			e.pass(t, d, w)
+			if n := e.n(t, "SELECT count(*) FROM dispatch_state WHERE org_id = $1", uuid.UUID(e.org)); !failed || n != 0 {
+				t.Fatalf("failed %v, %d dispatcher states after it, want none", failed, n)
 			}
 			e.put(t, e.org, `{"receiver":"y","groupWait":"1s","routes":[]}`)
 			if err := e.deleteCP(itestCtx(t), "x", func() {}); err != nil {

@@ -658,6 +658,11 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 		if row.Version != ifMatch {
 			return s.stale(ctx, tx, row)
 		}
+		// The newest policy version takes over from one that nothing goes by any more (#771), before
+		// what uses the contact point is judged.
+		if err := tx.TakeOverPolicy(ctx); err != nil {
+			return err
+		}
 		if err := s.confirmDelete(ctx, tx, rc.Org, row, set, confirm); err != nil {
 			return err
 		}
@@ -692,17 +697,25 @@ const sqlstateInUse = "PD409"
 // point (read after the refused transaction rolled back).
 func (s *Service) inUse(ctx context.Context, rc *core.RequestCtx, uid string) error {
 	var refs store.PolicyRefs
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	var use store.PolicyUse
+	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		refs, err = tx.PolicyRefsInUse(ctx, uid)
+		if refs, err = tx.PolicyRefsInUse(ctx, uid); err != nil {
+			return err
+		}
+		use, err = tx.PolicyUse(ctx)
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("contacts: policy references: %w", err)
 	}
+	if held := use.Holding(refs.Versions); len(held) > 0 || refs.Groups > 0 {
+		refs.Versions = held
+	} // else what held it is over by now, or a dispatcher was at work: every version that names it
 	s.logger.InfoContext(ctx, "contact point in use", "op", "delete", "contact_point", uid, "versions", len(refs.Versions), "groups", refs.Groups,
 		"request_id", rc.RequestID)
-	return &core.ContactPointConflictError{Reason: core.ConflictInUse, Refs: &core.ContactPointRefs{Versions: refs.Versions, Groups: refs.Groups}}
+	return &core.ContactPointConflictError{Reason: core.ConflictInUse, Refs: &core.ContactPointRefs{Versions: refs.Versions,
+		Groups: refs.Groups, Newest: use.Head, SendingOff: !s.delivery && !use.Dispatching}}
 }
 
 // fallbackFree takes the organisation's contact-point flag lock and refuses with fallback_taken

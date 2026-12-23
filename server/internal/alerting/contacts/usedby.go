@@ -45,7 +45,7 @@ func (s *Service) UsedBy(ctx context.Context, rc *core.RequestCtx, uid string) (
 		if err != nil {
 			return err
 		}
-		ub, err = s.usedBy(ctx, tx, rc.Org, row, set)
+		ub, err = s.usedBy(ctx, tx, rc.Org, row, set, true)
 		return err
 	})
 	if err != nil {
@@ -55,14 +55,15 @@ func (s *Service) UsedBy(ctx context.Context, rc *core.RequestCtx, uid string) (
 }
 
 // usedVersions are the policy versions used-by reads: the routed one, then the head when it
-// differs (version 0 is the built-in tree).
-func (s *Service) usedVersions(ctx context.Context, tx *store.OrgTx, org core.OrgID) ([]policy.UsedVersion, error) {
-	routed, head, err := tx.OrgPolicyState(ctx)
-	if err != nil {
-		return nil, err
+// differs (version 0 is the built-in tree). The head alone when a delete would first put it in use
+// (#771), which moves is false for once it has had its chance.
+func (s *Service) usedVersions(ctx context.Context, tx *store.OrgTx, org core.OrgID, use store.PolicyUse, moves bool) ([]policy.UsedVersion, error) {
+	versions := []int64{use.Routed, use.Head}
+	if moves && use.MovesOn() {
+		versions = versions[1:]
 	}
 	var out []policy.UsedVersion
-	for _, v := range []int64{routed, head} {
+	for _, v := range versions {
 		if len(out) > 0 && out[0].Version == v {
 			continue
 		}
@@ -82,8 +83,11 @@ func (s *Service) routeCounts(ctx context.Context, rc *core.RequestCtx, points [
 	}
 	var versions []policy.UsedVersion
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		var err error
-		versions, err = s.usedVersions(ctx, tx, rc.Org)
+		use, err := tx.PolicyUse(ctx)
+		if err != nil {
+			return err
+		}
+		versions, err = s.usedVersions(ctx, tx, rc.Org, use, true)
 		return err
 	})
 	if err != nil {
@@ -98,9 +102,13 @@ func (s *Service) routeCounts(ctx context.Context, rc *core.RequestCtx, points [
 
 // usedBy computes the answer in tx: the routed version and the head (version 0 the built-in tree),
 // the live rules the caller reads, their rule_routes at the routed version's nodes, whether a
-// policy version or a group names the contact point, and the groups placed under it.
-func (s *Service) usedBy(ctx context.Context, tx *store.OrgTx, org core.OrgID, cp store.ContactPointRow, set core.RuleSet) (policy.UsedBy, error) {
-	versions, err := s.usedVersions(ctx, tx, org)
+// policy version or a group holds the contact point, and the groups placed under it.
+func (s *Service) usedBy(ctx context.Context, tx *store.OrgTx, org core.OrgID, cp store.ContactPointRow, set core.RuleSet, moves bool) (policy.UsedBy, error) {
+	use, err := tx.PolicyUse(ctx)
+	if err != nil {
+		return policy.UsedBy{}, err
+	}
+	versions, err := s.usedVersions(ctx, tx, org, use, moves)
 	if err != nil {
 		return policy.UsedBy{}, err
 	}
@@ -127,7 +135,8 @@ func (s *Service) usedBy(ctx context.Context, tx *store.OrgTx, org core.OrgID, c
 	if err != nil {
 		return policy.UsedBy{}, err
 	}
-	in.Deletable = len(refs.Versions) == 0 && refs.Groups == 0
+	in.Deletable = len(use.Holding(refs.Versions)) == 0 && refs.Groups == 0
+	in.SendingOff = !s.delivery && !use.Dispatching
 	if set.All {
 		n, err := tx.UsedByGroups(ctx, cp.UID, cp.IsDefault)
 		if err != nil {
@@ -143,7 +152,7 @@ func (s *Service) usedBy(ctx context.Context, tx *store.OrgTx, org core.OrgID, c
 // the caller must read every rule (403 org_wide_required) and confirm the current digest (428
 // confirm_required without one, 409 used_by_changed with another).
 func (s *Service) confirmDelete(ctx context.Context, tx *store.OrgTx, org core.OrgID, cp store.ContactPointRow, set core.RuleSet, confirm string) error {
-	ub, err := s.usedBy(ctx, tx, org, cp, set)
+	ub, err := s.usedBy(ctx, tx, org, cp, set, false)
 	if err != nil {
 		return err
 	}

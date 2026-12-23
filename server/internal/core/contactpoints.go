@@ -233,8 +233,8 @@ const (
 	ConflictManaged             = "contact_point_managed"
 	ConflictTestRunning         = "test_running"
 	ConflictIntegrationDisabled = "integration_disabled"
-	// ConflictInUse: a notification policy version in [routed, head] or a group's receiver
-	// reference names the contact point (#575); Refs lists them.
+	// ConflictInUse: a notification policy version that can still send or a group's receiver
+	// reference names the contact point (#575, #771); Refs lists them.
 	ConflictInUse = "contact_point_in_use"
 	// ConflictHolderChanged: a role is held by another contact point than the one its move names
 	// (#764); Holder is that one, nil when none holds it.
@@ -257,11 +257,14 @@ type ContactPointName struct {
 	Name string `json:"name"`
 }
 
-// ContactPointRefs are what names a contact point being deleted (#575): the policy versions and
-// the number of notification groups.
+// ContactPointRefs are what holds a contact point being deleted (#575): the policy versions that name
+// it and can still send, and the number of notification groups. Newest is the newest policy version;
+// SendingOff, that no dispatcher works and the server's own setting is off (#771).
 type ContactPointRefs struct {
-	Versions []int64
-	Groups   int64
+	Versions   []int64
+	Groups     int64
+	Newest     int64
+	SendingOff bool
 }
 
 // ContactPointConflictError is a 409. Current is set only for ConflictStale (If-Match does not

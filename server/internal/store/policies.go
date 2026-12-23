@@ -121,6 +121,69 @@ func (t *OrgTx) LiveContactPoints(ctx context.Context) ([]LiveContactPoint, erro
 	return out, nil
 }
 
+// PolicyUse is the state of an organisation's policy versions (#771).
+type PolicyUse struct {
+	Routed int64 // in use; 0 before the first switch
+	Head   int64 // the newest; 0 none saved
+	Cut    int64 // the target of a switch that has begun; 0 none
+	// Begun: a dispatcher has worked for the organisation once. Dispatching: one does now, and may
+	// aim at any version since Routed. Waits: an event or a notification group goes by Routed.
+	Begun, Dispatching, Waits bool
+}
+
+// PolicyUse reads it.
+func (t *OrgTx) PolicyUse(ctx context.Context) (PolicyUse, error) {
+	r, err := t.q.PolicyUse(ctx, pgUUID(t.org))
+	if err != nil {
+		return PolicyUse{}, fmt.Errorf("store: policy use: %w", err)
+	}
+	return PolicyUse{Routed: r.Routed, Head: r.Head, Cut: r.Cut, Begun: r.Begun, Dispatching: r.Dispatching, Waits: r.Waits}, nil
+}
+
+// MovesOn reports whether TakeOverPolicy would now put the newest version in use.
+func (u PolicyUse) MovesOn() bool {
+	return u.Begun && !u.Dispatching && u.Cut == 0 && !u.Waits && u.Routed < u.Head
+}
+
+// Holding are the versions of naming, those since the one in use that name a contact point, that keep it
+// from being deleted: any of them can still send, or, without a dispatcher at work, the newest, a begun
+// switch's target and the one in use, unless the newest takes over from it. The trigger
+// contact_points_in_use has the same rule.
+func (u PolicyUse) Holding(naming []int64) []int64 {
+	var out []int64
+	for _, v := range naming {
+		if u.Dispatching || v == u.Head || v == u.Cut || (v == u.Routed && !u.MovesOn()) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// TakeOverPolicy puts the newest policy version in use when no dispatcher works and nothing goes by the
+// one in use any more (#771): the dispatcher's switch, with nothing to place. No event can come in
+// between: the leader's writes wait until COMMIT. It does nothing otherwise. The caller holds the
+// routing lock.
+func (t *OrgTx) TakeOverPolicy(ctx context.Context) error {
+	u, err := t.PolicyUse(ctx)
+	if err != nil || !u.MovesOn() {
+		return err
+	}
+	idle, err := t.q.DispatchIdle(ctx, pgUUID(t.org))
+	if err != nil {
+		return fmt.Errorf("store: dispatch idle: %w", err)
+	}
+	if !idle {
+		return nil
+	}
+	if err := t.MarkDispatcher(ctx); err != nil {
+		return err
+	}
+	if _, err := t.q.TakeOverPolicy(ctx, pgUUID(t.org)); err != nil {
+		return fmt.Errorf("store: take over policy: %w", err)
+	}
+	return nil
+}
+
 // PolicyRefs are what names a contact point: policy versions in [routed, head] and groups.
 type PolicyRefs struct {
 	Versions []int64
