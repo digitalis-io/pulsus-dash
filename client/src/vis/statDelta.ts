@@ -60,12 +60,12 @@ export function statDelta(v: number, b: number | null, q: Completeness | null): 
   return { text, reason: null, note: null };
 }
 
-/** A tile spec's comparison: its offset with a baseline run that has answered or is still out. */
+/** A tile spec's comparison: its offset and, without an answer, whether the run is out or failed. */
 export function baselineSpec(
   offset: NonNullable<StatSpec['baselineOffset']> | null,
   answered: boolean,
-  comparing: boolean,
+  comparison: StatSpec['comparison'],
 ): Pick<StatSpec, 'baselineOffset' | 'comparison'> {
-  if (offset === null || !(answered || comparing)) return {};
-  return comparing ? { baselineOffset: offset, comparison: 'out' } : { baselineOffset: offset };
+  if (offset === null || (!answered && comparison === undefined)) return {};
+  return { baselineOffset: offset, ...(comparison === undefined ? {} : { comparison }) };
 }

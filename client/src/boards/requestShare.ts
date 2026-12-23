@@ -13,14 +13,20 @@
 interface Entry {
   readonly promise: Promise<unknown>;
   readonly ctrl: AbortController;
-  /** The callers still waiting: whether each is on screen. */
-  readonly waiting: Set<{ readonly shown: () => boolean }>;
+  /** The callers still waiting: whether each is on screen, and what it does on a wait. */
+  readonly waiting: Set<{
+    readonly shown: () => boolean;
+    readonly onWait?: ((on: boolean) => void) | undefined;
+  }>;
+  /** The fetch was refused and waits to be sent again. */
+  waits: boolean;
 }
 
 export interface RequestShare {
   /**
    * `start(signal, shown)` once per `key` in flight; each caller's `signal` cancels its own wait.
-   * `start`'s `shown`: one of the callers still waiting is on screen (their own `shown`).
+   * `start`'s `shown`: one of the callers still waiting is on screen (their own `shown`); its
+   * `waits`: the fetch waits to be sent again, or no longer, which each caller hears (`onWait`).
    */
   run<T>(
     key: string,
@@ -43,6 +49,7 @@ export function createRequestShare(): RequestShare {
       signal: AbortSignal,
       start: (s: AbortSignal, shown: () => boolean, waits: (on: boolean) => void) => Promise<T>,
       shown: () => boolean = () => true,
+      onWait?: (on: boolean) => void,
     ): Promise<T> {
       if (signal.aborted) return Promise.reject(abortError());
       let found = live.get(key);
@@ -52,9 +59,14 @@ export function createRequestShare(): RequestShare {
         const promise: Promise<unknown> = start(
           ctrl.signal,
           () => [...waiting].some((c) => c.shown()),
-          () => undefined,
+          (on) => {
+            const e = live.get(key);
+            if (e?.ctrl !== ctrl || e.waits === on) return;
+            e.waits = on;
+            for (const c of [...waiting]) c.onWait?.(on);
+          },
         );
-        const created: Entry = { promise, ctrl, waiting };
+        const created: Entry = { promise, ctrl, waiting, waits: false };
         const forget = (): void => {
           if (live.get(key) === created) live.delete(key);
         };
@@ -63,8 +75,9 @@ export function createRequestShare(): RequestShare {
         found = created;
       }
       const entry = found;
-      const caller = { shown };
+      const caller = { shown, onWait };
       entry.waiting.add(caller);
+      if (entry.waits) onWait?.(true);
       let left = false;
       let onAbort = (): void => undefined;
       const leave = (): void => {

@@ -487,12 +487,19 @@ waiting; the whole outcome replaces it, with the same `result` object.
   shimmer shows. The query itself is still fetching: an auto-refresh tick skips the panel
   (`usePanelTime`) and the baseline lands. Refresh now, a new key or an unmount abort it. So a
   value never shows with the baseline of another fetch.
-- When the panel already shows a value with its baseline (a refresh), the new value waits up to
-  1 s (`COMPARE_GRACE_MS`) for its own, so that an ordinary refresh changes both at once and
-  doesn't blank the comparison each time.
-- Stat, gauge and bullet specs keep `baselineOffset` with `comparing: true`: the tiles
-  [keep the delta's room](panels.md#stat-tiles-in-a-grid-modes-and-the-delta-174) and the readout says "Comparing with 1 d ago…". A bar chart draws
-  its bars, and its ghosts when they land; the axis never depends on them.
+- `comparing` is `'waiting'` while a refused baseline waits to be sent again. That is not a request
+  in flight (`data/inFlight.ts`): the next tick aborts the wait and asks for both anew, so a busy
+  server doesn't leave an old value on screen.
+- On a refresh of a panel that shows a value with its baseline, the new value waits up to 5 s
+  (`COMPARE_HOLD_MS`) for its own, and the earlier pair stays, so that the pair changes at once. After that the
+  value shows and the comparison is blank until it lands: a comparison that always takes more than 5 s
+  longer than its value blanks at every refresh. The board's other charts glide with the panel, and
+  wait for it at most `FOLLOW_GATE_MS` (2.5 s). A new time range doesn't wait.
+- When the comparison shown last had failed, the new value shows at once with `baseline: 'failed'`,
+  so the note stays until a baseline answers.
+- Stat, gauge and bullet specs keep `baselineOffset` with `comparison: 'out'` or `'failed'`: the tiles
+  [keep the delta's room](panels.md#stat-tiles-in-a-grid-modes-and-the-delta-174) and, while it is out, the readout says
+  "Comparing with 1 d ago…". A bar chart draws its bars, and its ghosts when they land; the axis never depends on them.
 - With several queries the comparison is `pending` while one is out, and `failed` when one failed.
 
 | Case | Result |
@@ -500,7 +507,7 @@ waiting; the whole outcome replaces it, with the same `result` object.
 | the main request answers first | the outcome with `baseline: 'pending'`, then one of the two rows below |
 | both answer | the main outcome with `baseline` = the shifted result; the bars carry its values (tooltip `baseline <v>`, the ghost, the meter's baseline completeness) |
 | the baseline fails, or is still refused (429) after the last try | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
-| the baseline is refused and the panel has left the screen | it stays `pending`; the outcome is stale then (`staleTime` 0), so both are asked for again when the panel returns |
+| the baseline is refused and the panel has left the screen | it stays `pending`; the outcome is stale then (`staleTime` 0), so both are asked for again when the panel returns; back before the value is in, the baseline is asked for again in the same fetch |
 | the main request fails | the run controller aborts the baseline; the panel shows the main error as before |
 | the query's signal aborts (a new key, an unmount) | both requests abort; the run rejects with the main request's `AbortError` (no error view) |
 

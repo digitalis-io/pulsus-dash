@@ -120,6 +120,8 @@ export function tileLines(spec: TileSpec, x: StatTile, coverage: Coverage | null
     lines.push(`${StateEncoding[x.state].glyph} ${t(StateEncoding[x.state].label)}`);
   lines.push(...targetLines(spec, x));
   if (spec.baselineOffset === undefined) return lines;
+  // The panel's note says it.
+  if (spec.comparison === 'failed') return lines;
   if (spec.comparison === 'out') {
     lines.push(t('stat.comparing', { offset: t(`stat.offset.${spec.baselineOffset}`) }));
     return lines;

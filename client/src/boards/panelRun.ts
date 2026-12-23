@@ -68,6 +68,11 @@ export function baselineResult(b: Baseline | undefined): NonString | null {
   return b === undefined || typeof b === 'string' || b.kind === 'string' ? null : b;
 }
 
+/** A tile plan's `comparison` input: nothing when the baseline answered or none runs. */
+function comparisonOf(b: Baseline | undefined): { readonly comparison?: 'out' | 'failed' } {
+  return typeof b === 'string' ? { comparison: b === 'failed' ? 'failed' : 'out' } : {};
+}
+
 export interface PanelOutcome {
   /** The queryKey it was fetched under (§3.5). */
   readonly key: readonly unknown[];
@@ -80,8 +85,11 @@ export interface PanelOutcome {
   readonly volume?: VolumeResult;
   /** The baseline run (T22-012); absent: none. */
   readonly baseline?: Baseline;
-  /** With `'pending'`: the fetch in flight has this value and waits only for its baseline (#828). */
-  readonly comparing?: true;
+  /**
+   * The fetch in flight has this value and only its baseline is out (#828): `sent`, or refused and
+   * `waiting` to be sent again. `baseline` is `'pending'` then, or still the `'failed'` shown before.
+   */
+  readonly comparing?: 'sent' | 'waiting';
   /** Store-backed (#304 §4.1): the held span a line frame draws; `result` is the visible slice. */
   readonly held?: ExploreResult;
   /** Store-backed: the visible grid, the line's auto-fit window (§A.3). */
@@ -725,7 +733,7 @@ function statView(
       thresholds,
       legendFormat,
       base: baselineResult(b),
-      comparing: b === 'pending',
+      ...comparisonOf(b),
       ...(fields === undefined ? {} : { fields }),
     });
     byInput.set(k, plan);
@@ -812,7 +820,7 @@ function gaugeView(
       thresholds,
       legendFormat,
       base,
-      comparing: b === 'pending',
+      ...comparisonOf(b),
     };
     plan = kind === 'gauge' ? gaugePlan(r, input) : bulletPlan(r, input);
     byInput.set(k, plan);

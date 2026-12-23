@@ -184,8 +184,8 @@ interface PlanInput {
   readonly thresholds: Thresholds | null;
   readonly legendFormat: string | null;
   readonly base: NonString | null;
-  /** The baseline run is still out (#828). */
-  readonly comparing?: boolean;
+  /** Without `base`: the baseline run is still out, or failed (#828). */
+  readonly comparison?: GaugeSpecBase['comparison'];
 }
 
 interface Common {
@@ -241,7 +241,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     ...(steps === null
       ? {}
       : { thresholds: thresholdLines(steps, o.unit), direction: steps.direction }),
-    ...baselineSpec(c.baselineOffset, o.base !== null, o.comparing === true),
+    ...baselineSpec(c.baselineOffset, o.base !== null, o.comparison),
   });
   return {
     spec,
