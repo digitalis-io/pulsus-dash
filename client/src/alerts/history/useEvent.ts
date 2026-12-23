@@ -105,7 +105,10 @@ export function useEventMessages(ref: AlertEventRef, end: number | undefined): M
   const clock = useClock();
   const client = useQueryClient();
   const queryKey = [...keyOf(ref), 'messages'];
-  const known = (): Messages | null => client.getQueryData<Messages>(queryKey) ?? null;
+  const known = (): Messages | null => {
+    const l = client.getQueryData<Messages>(queryKey);
+    return l === undefined || l.over === true ? null : l;
+  };
   const q = useQuery({
     queryKey,
     queryFn: async ({ signal }): Promise<Messages> => {
@@ -155,9 +158,15 @@ export function useEventMessages(ref: AlertEventRef, end: number | undefined): M
   };
 }
 
+/** The last series, and the range that was picked for them. */
+interface LastSeries {
+  readonly range: string;
+  readonly series: RulePreview;
+}
+
 /**
  * The series over the window (null: it isn't known yet). The last ones stay while others are read, and
- * beside a failure, unless the question itself was refused.
+ * beside a failure when the same range had only moved on, unless the question itself was refused.
  */
 export function useEventSeries(
   ref: AlertEventRef,
@@ -165,6 +174,8 @@ export function useEventSeries(
 ): Read<RulePreview> {
   const api = useApi();
   const client = useQueryClient();
+  const { search } = useTimeContext();
+  const range = `${search.from} ${search.to}`;
   const last = [...keyOf(ref), 'series last'];
   const q = read<RulePreview>(
     useQuery({
@@ -172,7 +183,7 @@ export function useEventSeries(
       queryFn: async ({ signal }): Promise<RulePreview> => {
         const window = { from: w?.fromMs ?? 0, to: w?.toMs ?? 0 };
         const series = await api.getAlertEventSeries(ref, window, signal);
-        client.setQueryData(last, series);
+        client.setQueryData<LastSeries>(last, { range, series });
         return series;
       },
       enabled: w !== null,
@@ -183,7 +194,8 @@ export function useEventSeries(
   );
   if (q.error === null) return q;
   if (isApiError(q.error, 'invalid')) return { ...q, data: null };
-  return { ...q, data: q.data ?? client.getQueryData<RulePreview>(last) ?? null };
+  const before = client.getQueryData<LastSeries>(last);
+  return { ...q, data: q.data ?? (before?.range === range ? before.series : null) };
 }
 
 /** The header's Refresh reads all of it again, also of an alert that is over; the page stands meanwhile. */
@@ -194,6 +206,7 @@ export function useEventRefresh(ref: AlertEventRef | null): void {
   useEffect(() => {
     if (seen.current === manualEpoch) return;
     seen.current = manualEpoch;
+    client.setQueryData<Messages>([...keyOf(ref), 'messages'], (l) => l && { ...l, over: true });
     void client.invalidateQueries({
       queryKey: keyOf(ref),
       predicate: (q) => q.queryKey[4] !== 'series last',

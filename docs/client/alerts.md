@@ -1504,9 +1504,9 @@ Three reads, each with its own loading, error and Retry (`useEvent.ts`):
 |---|---|
 | The event | at once; every 5 s while it runs, with `If-None-Match` |
 | Its messages, the newest 20 | at once; every 5 s while it runs, for 10 min after its end and once more; then every 30 s while one of them is still being sent |
-| Its series | once the range is known; the time goes on every 30 s while it runs and the range ends now. A failed refresh leaves the chart, with the failure and Retry beside it |
+| Its series | once the range is known; the time goes on every 30 s while it runs and the range ends now. A failed refresh of the same range leaves the chart, with the failure and Retry beside it; another range that fails says so in its place |
 
-The header's Refresh reads all three again. **Older**, **Newer** and the other steps from one alert to another put the
+The header's Refresh reads all three again, and the list of messages starts afresh with the newest 20. **Older**, **Newer** and the other steps from one alert to another put the
 focus on the head of the next. **Back to the list** goes past the ranges picked since (`list` in the entry's state).
 
 - **The state** is lit by the health of its severity while it runs, and in green only after a recovery. After
@@ -1516,7 +1516,9 @@ focus on the head of the next. **Back to the list** goes past the ranges picked 
 - **The messages are bounded** (`eventMessages.ts`): the newest 20, then 50 more by **Show older**. Only the first page
   is polled; below it, messages that are still being sent are read again every 30 s, by at most 5 pages of 200.
   One that this didn't reach says *Was being sent when last read*. When 20 new ones no longer reach the known
-  list, it starts afresh, so it never has a hole.
+  list, it starts afresh. **One hole is possible:** a message is listed by when it was queued, but recorded only
+  when its body is made. One that is recorded late, below 20 newer ones, joins the list when that part is read
+  again, else with Refresh.
 - **An empty list of messages** is worded by the time of its own read, by the first that holds: *Last told at …*
   (`toldBefore`), *No notification yet* (it runs, or began under 10 min ago), *No notification names this
   alert. A message can leave alerts out.* A message has a ✖ only when it is known to have
