@@ -313,14 +313,22 @@ CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integratio
 LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
 ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC;
 
--- JobDecisions is the texts of the decisions that ended the given expired jobs, by job: the decision row
--- of the transaction that finished it. A digest writes one for a member that it drops too, but earlier.
--- name: JobDecisions :many
-SELECT DISTINCT ON (d.job_id) d.job_id, coalesce(d.error, '')::text AS error
-FROM ROWS FROM (unnest(sqlc.arg(job_ids)::uuid[]), unnest(sqlc.arg(finished_ats)::timestamptz[])) AS u(job_id, finished_at)
-JOIN notification_deliveries d ON d.job_id = u.job_id AND d.at = u.finished_at
-WHERE d.org_id = sqlc.arg(org_id) AND d.attempt = 0 AND d.status = 'expired' AND d.reason = 'superseded'
-ORDER BY d.job_id, d.id;
+-- JobEnds is what is known of the given jobs, made at the given times, beyond their outcome: the reason and
+-- text of the decision row that ended one (that of the transaction that finished it: a digest writes one
+-- for a member that it drops too, but earlier); whether a try of it has no known outcome; and whether it is
+-- held now, with nobody trying to send it (its last_error is held_for).
+-- name: JobEnds :many
+SELECT u.job_id::uuid AS job_id, coalesce(d.reason, '')::text AS reason, coalesce(d.error, '')::text AS error,
+       EXISTS (SELECT 1 FROM notification_deliveries t WHERE t.org_id = sqlc.arg(org_id) AND t.job_id = u.job_id AND t.at >= u.made_at
+         AND t.attempt > 0 AND t.status = 'unknown')::boolean AS unknown,
+       EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.id = u.job_id AND j.done_at IS NULL
+         AND j.last_error = sqlc.arg(held_for)::text)::boolean AS held
+FROM ROWS FROM (unnest(sqlc.arg(job_ids)::uuid[]), unnest(sqlc.arg(made_ats)::timestamptz[]), unnest(sqlc.arg(finished_ats)::timestamptz[]))
+  AS u(job_id, made_at, finished_at)
+LEFT JOIN LATERAL (
+  SELECT x.reason, x.error FROM notification_deliveries x
+  WHERE x.org_id = sqlc.arg(org_id) AND x.job_id = u.job_id AND x.at = u.finished_at AND x.attempt = 0 AND x.status = 'expired'
+  ORDER BY x.id LIMIT 1) d ON true;
 
 -- StatesBefore is an instance's state rows before a time, newest first.
 -- name: StatesBefore :many
@@ -330,9 +338,13 @@ WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels
 ORDER BY t.at DESC, t.id DESC LIMIT sqlc.arg(lim);
 
 -- LastTold is the last delivered message that carried an instance in a state as firing, sent in [from_at,
--- to_at) and naming a start in the same range.
+-- to_at) and naming a start in the same range; over: people were told after it, and before to_at, that the
+-- alert it names was over.
 -- name: LastTold :many
-SELECT x.starts_at, x.at, coalesce(j.finished_at, x.at)::timestamptz AS delivered_at
+SELECT x.starts_at, x.at, coalesce(j.finished_at, x.at)::timestamptz AS delivered_at,
+  EXISTS (SELECT 1 FROM alert_notifications r JOIN notification_job_log l ON l.org_id = r.org_id AND l.at = r.at AND l.job_id = r.job_id
+    WHERE r.org_id = x.org_id AND r.rule_id = x.rule_id AND r.labels_hash = x.labels_hash AND r.alert_state = x.alert_state AND r.starts_at = x.starts_at
+      AND r.sent_as = 'resolved' AND r.at > x.at AND r.at < sqlc.arg(to_at)::timestamptz AND l.outcome = 'delivered')::boolean AS over
 FROM alert_notifications x
 CROSS JOIN LATERAL (SELECT l.finished_at FROM notification_job_log l
   WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered' LIMIT 1) j

@@ -1503,21 +1503,32 @@ Three reads, each with its own loading, error and Retry (`useEvent.ts`):
 | Read | When |
 |---|---|
 | The event | at once; every 5 s while it runs, with `If-None-Match` |
-| Its messages, all pages | at once; every 5 s while it runs and for 10 min after its end. Half of them is no answer |
-| Its series | once the range is known; the time goes on every 30 s while it runs and the range ends now |
+| Its messages, the newest 20 | at once; every 5 s while it runs, for 10 min after its end and once more; then every 30 s while one of them is still being sent |
+| Its series | once the range is known; the time goes on every 30 s while it runs and the range ends now. A failed refresh leaves the chart, with the failure and Retry beside it |
+
+The header's Refresh reads all three again. **Older**, **Newer** and the other steps from one alert to another put the
+focus on the head of the next. **Back to the list** goes past the ranges picked since (`list` in the entry's state).
 
 - **The state** is lit by the health of its severity while it runs, and in green only after a recovery. After
   any other end it is named by its cause and keeps a trace of its health. *See what followed* leads to the
   next event only when that began as this one ended.
 - **Stale** only by the server's `stale`: *Firing when last checked, 12:03*, and it has lasted until then.
-- **An empty list of messages** is worded only from a complete read, by the first that holds: *Last told at …*
+- **The messages are bounded** (`eventMessages.ts`): the newest 20, then 50 more by **Show older**. Only the first page
+  is polled; below it, messages that are still being sent are read again every 30 s, by at most 5 pages of 200.
+  One that this didn't reach says *Was being sent when last read*. When 20 new ones no longer reach the known
+  list, it starts afresh, so it never has a hole.
+- **An empty list of messages** is worded by the time of its own read, by the first that holds: *Last told at …*
   (`toldBefore`), *No notification yet* (it runs, or began under 10 min ago), *No notification names this
-  alert. A message can leave alerts out.* A message has a ✖ only when it failed.
+  alert. A message can leave alerts out.* A message has a ✖ only when it is known to have
+  failed: *It isn't known whether it arrived*, *Waiting: the rule is paused*.
 - **Acknowledge** sends `since`, the start of this run. A 409 says *The alert has changed* and the event is
   read again. One button changes its word, so the focus stays. No button without `canAck`.
 - **The runbook** is a link only for `http(s)`, and when the redaction left it as it was; else text.
 - **The chart** is `framePlan` and `ChartFrame` with an `alertModel` of this event alone: its pending and its
-  own span in the lane, its line, its series set off, and marks for delivered messages and the ack. The data
+  own span in the lane, its line, its series set off, and marks for the ack and for delivered messages when they
+  got through: the newest 19 and the first, and it says so when there are more. Its own series is always among
+  the 500 that are drawn. A partial answer has the boards' **Partial data** badge. For a deleted rule nothing on it
+  is a control. The data
   told anew every 5 s draws it again only when something changed.
 
 Under 720 px it is one column, with the rule's name in the head, as the header has no room for it.

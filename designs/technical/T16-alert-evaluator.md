@@ -1186,7 +1186,9 @@ acknowledgement belongs to one of them (T16-026). No table of events is kept.
   one alert over several runs; the dispatcher's episode is not always one run). One sent as resolved
   counts only after this run's end, and not when it closes an earlier run that ended by itself. With
   damping one message can close several runs, which the rows can't tell apart. A run that nobody
-  was told about lists none, and names the last delivered message of the run it goes on from.
+  was told about lists none, and names the last delivered message of the run it goes on from, unless
+  people were told since that that one was over. A message that is held, was never sent, or may have
+  arrived says so beside its outcome, and the answer names the event it is for.
 - **Its series** is what the version at its start queries, planned as the preview plans it.
 - **An ack names its run** (`since`, T16-026): of another run, or of none, it is refused right after
   the row lock, before "already so".

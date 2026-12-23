@@ -72,6 +72,11 @@
   overflow-wrap: anywhere;
 }
 
+.head:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
 .top,
 .bottom,
 .actions {

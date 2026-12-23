@@ -1685,8 +1685,9 @@ release answers `404` to it, and the page shows **Retry**.
 **The page of one alert** reads the event and its messages every 5 s while the alert runs, and its series
 from PulsusDB every 30 s, in the interactive class, as the rule preview does. The messages count as read for
 10 minutes after the end. During a rolling upgrade a replica of the previous release answers `404`, and the
-page says that the alert doesn't exist, with **Retry**; it also ignores `since` and acknowledges what runs now. Both end with
-the upgrade.
+page says that the alert doesn't exist, with **Retry**. It also ignores `event`, which the page notices and says
+that the notifications could not be read, and `since`: it acknowledges what runs now. All three end with the
+upgrade.
 
 **Masking is display-only.** The history routes mask labels, annotations, titles, contact point
 names and attempt reasons with the organisation's redaction policy before showing them. A user who

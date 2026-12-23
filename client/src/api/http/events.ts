@@ -1,12 +1,13 @@
 /** The alert events (#792 §3.3, §3.4) for `HttpApi`. */
 import type { Client } from 'openapi-fetch';
 import type { paths } from '../gen/schema';
-import type {
-  AlertEventDetail,
-  AlertEventMessages,
-  AlertEventPage,
-  AlertEventQuery,
-  AlertEventRef,
+import {
+  ApiError,
+  type AlertEventDetail,
+  type AlertEventMessages,
+  type AlertEventPage,
+  type AlertEventQuery,
+  type AlertEventRef,
 } from '../types';
 import { call, sig } from './contacts';
 
@@ -86,7 +87,8 @@ export async function eventMessages(
       ...sig(signal),
     }),
   );
-  void event;
+  // A replica of an older release doesn't know `event`, and answers for the instance's last day.
+  if (event !== at) throw new ApiError('unavailable', 'the answer is not for this event');
   return {
     items,
     ...(nextCursor === undefined ? {} : { nextCursor }),

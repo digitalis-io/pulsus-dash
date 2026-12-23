@@ -134,6 +134,12 @@
   background: var(--surface-hover);
 }
 
+.chipText,
+.chipText:hover {
+  background: var(--surface-2);
+  cursor: default;
+}
+
 .chipButton:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: var(--size-focus-offset);

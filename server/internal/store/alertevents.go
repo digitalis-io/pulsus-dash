@@ -446,18 +446,29 @@ func (t *OrgTx) EventNotifications(ctx context.Context, f EventNotificationFilte
 	return out, nil
 }
 
-// JobDecisions reads the text of the superseding decision that ended each expired job, by job.
-func (t *OrgTx) JobDecisions(ctx context.Context, jobs []uuid.UUID, finished []time.Time) (map[uuid.UUID]string, error) {
-	if len(jobs) == 0 {
+// JobEnd is what is known of a notification job beyond its outcome: the reason and text of the decision
+// that ended it ("": none did), whether a try of it has no known outcome, and whether it is held now.
+type JobEnd struct {
+	Reason, Text  string
+	Unknown, Held bool
+}
+
+// JobEnds reads the jobs of rows, by job; heldFor is the last_error of a held one.
+func (t *OrgTx) JobEnds(ctx context.Context, rows []NotificationRecord, heldFor string) (map[uuid.UUID]JobEnd, error) {
+	if len(rows) == 0 {
 		return nil, nil
 	}
-	rows, err := t.q.JobDecisions(ctx, dbgen.JobDecisionsParams{OrgID: pgUUID(t.org), JobIds: pgUUIDs(jobs), FinishedAts: stamps(finished)})
-	if err != nil {
-		return nil, fmt.Errorf("store: job decisions: %w", err)
-	}
-	out := make(map[uuid.UUID]string, len(rows))
+	p := dbgen.JobEndsParams{OrgID: pgUUID(t.org), HeldFor: heldFor}
 	for _, r := range rows {
-		out[uuid.UUID(r.JobID.Bytes)] = r.Error
+		p.JobIds, p.MadeAts, p.FinishedAts = append(p.JobIds, pgUUID(r.Job)), append(p.MadeAts, stamp(r.At)), append(p.FinishedAts, nullStamp(r.FinishedAt))
+	}
+	got, err := t.q.JobEnds(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: job ends: %w", err)
+	}
+	out := make(map[uuid.UUID]JobEnd, len(got))
+	for _, r := range got {
+		out[uuid.UUID(r.JobID.Bytes)] = JobEnd{Reason: r.Reason, Text: r.Error, Unknown: r.Unknown, Held: r.Held}
 	}
 	return out, nil
 }
@@ -482,8 +493,12 @@ func (t *OrgTx) StatesBefore(ctx context.Context, key core.InstanceKey, at time.
 	return out, nil
 }
 
-// Told is a delivered message: when it was made and delivered, and the start it names.
-type Told struct{ At, Delivered, StartsAt time.Time }
+// Told is a delivered message: when it was made and delivered, and the start it names. Over: people were
+// told since that this alert was over.
+type Told struct {
+	At, Delivered, StartsAt time.Time
+	Over                    bool
+}
 
 // LastTold reads the last delivered message that carried the instance in state as firing, made in [from,
 // to) and naming a start in it; false: none.
@@ -496,5 +511,6 @@ func (t *OrgTx) LastTold(ctx context.Context, key core.InstanceKey, state string
 	if len(rows) == 0 {
 		return Told{}, false, nil
 	}
-	return Told{At: rows[0].At.Time.UTC(), Delivered: rows[0].DeliveredAt.Time.UTC(), StartsAt: rows[0].StartsAt.Time.UTC()}, true, nil
+	return Told{At: rows[0].At.Time.UTC(), Delivered: rows[0].DeliveredAt.Time.UTC(), StartsAt: rows[0].StartsAt.Time.UTC(),
+		Over: rows[0].Over}, true, nil
 }

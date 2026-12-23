@@ -318,7 +318,7 @@ func (s *Service) eventNotifications(ctx context.Context, rc *core.RequestCtx, q
 	limit := max(q.Limit, 1)
 	var out core.NotificationPage
 	err := s.read(ctx, rc, func(ctx context.Context, rd *reader) error {
-		out = core.NotificationPage{}
+		out = core.NotificationPage{Event: q.Event}
 		f, err := rd.openEvent(ctx, rc, core.EventLookup{RuleUID: q.RuleUID, Instance: q.Instance, At: *q.Event, ReadCheck: q.ReadCheck})
 		if err != nil {
 			return err
@@ -357,7 +357,7 @@ func (s *Service) eventNotifications(ctx context.Context, rc *core.RequestCtx, q
 		out.Authz = f.rule.Authz
 		more := len(rows) > limit
 		rows = rows[:min(len(rows), limit)]
-		skipped, err := rd.skipped(ctx, rows)
+		ends, err := rd.tx.JobEnds(ctx, rows, core.DeliveryHeldRulePaused)
 		if err != nil {
 			return err
 		}
@@ -368,7 +368,7 @@ func (s *Service) eventNotifications(ctx context.Context, rc *core.RequestCtx, q
 			if err != nil {
 				return err
 			}
-			it.Skipped = skipped[r.Job]
+			ended(&it, ends[r.Job])
 			enc, err := encodeNotification(it)
 			if err != nil {
 				return err
@@ -395,24 +395,18 @@ func (s *Service) eventNotifications(ctx context.Context, rc *core.RequestCtx, q
 	return out, err
 }
 
-// skipped is why the expired jobs among rows were never sent, by job, from the decision that ended each.
-func (rd *reader) skipped(ctx context.Context, rows []store.NotificationRecord) (map[uuid.UUID]string, error) {
-	var jobs []uuid.UUID
-	var finished []time.Time
-	for _, r := range rows {
-		if r.Outcome == "expired" && r.FinishedAt != nil {
-			jobs, finished = append(jobs, r.Job), append(finished, *r.FinishedAt)
-		}
+// ended says of a message what its outcome alone does not: why it was never sent, that it may have arrived,
+// that it is held.
+func ended(it *core.AlertNotification, end store.JobEnd) {
+	switch it.Outcome {
+	case "expired":
+		it.Skipped = notify.Skipped(end.Reason, end.Text)
+		it.MayHaveArrived = end.Unknown
+	case "failed":
+		it.MayHaveArrived = end.Unknown
+	case "retrying":
+		it.HeldForPause = end.Held
 	}
-	texts, err := rd.tx.JobDecisions(ctx, jobs, finished)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[uuid.UUID]string, len(texts))
-	for job, text := range texts {
-		out[job] = notify.Skipped("superseded", text)
-	}
-	return out, nil
 }
 
 // toldBefore is the last delivered message about an earlier run that this one goes on from, although it is
@@ -428,7 +422,8 @@ func (f *foundEvent) toldBefore(ctx context.Context, damping bool) (*core.ToldBe
 			return nil, nil
 		}
 		m, ok, err := tx.LastTold(ctx, f.key, f.run.State, starts[len(starts)-1].Truncate(time.Millisecond), f.run.start)
-		if err != nil || !ok {
+		// The last that people heard may be that it was over: then nobody was told of this one.
+		if err != nil || !ok || m.Over {
 			return nil, err
 		}
 		// The run it was sent in: the newest begun by then.

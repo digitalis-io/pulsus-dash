@@ -1809,14 +1809,16 @@ It says, from the top:
 - **Acknowledge** (and **Undo**) while it runs. When the alert has changed since the page was read, nothing is
   acknowledged and the page says so. It needs `alert.ack`.
 - **Its chart**: what the rule queried, by the version it had when the alert began, with the time of the
-  alert, its series set off, and when people were told. The page opens with the whole alert in view;
+  alert, its series set off, and when messages reached people. The page opens with the whole alert in view;
   zoom or pick another range as anywhere, and **Whole alert** brings it back.
 - **What happened**: pending, firing, acknowledged, silenced, flapping, and its end, to the second.
 - **Notifications**: every message that told somebody of this alert, and what became of it. *Replaced by a
   newer message* and *the receiver changed* are no failures: the message wasn't needed any more. *Sent for the
   alert since 11:40* means that people know this alert by an earlier start: the rule was paused and resumed,
   or its messages are damped. *Last told at 10:00, before the rule was paused* means that nobody was told
-  again. *No notification names this alert* doesn't prove that nobody knows: a message can leave alerts out.
+  again. *Waiting: the rule is paused* is sent after the rule goes on, or never. *It isn't known whether it
+  arrived* means that the connection was lost while it was sent. The newest 20 are listed; **Show older** brings
+  the rest. *No notification names this alert* doesn't prove that nobody knows: a message can leave alerts out.
 - **Charts and rule**: the panels the rule is linked to, on boards you can open, and the rule itself.
 
 A running alert goes on by itself. The address holds no range and no names, only which alert it is, so it can be

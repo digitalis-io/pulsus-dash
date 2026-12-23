@@ -1,12 +1,8 @@
 /** What the list and the page say of an alert event (#792 §4), from its data alone. */
-import type {
-  AlertEvent,
-  AlertEventDetail,
-  AlertEventMessages,
-  AlertRuleOverlay,
-} from '../../api/types';
+import type { AlertEvent, AlertEventDetail, AlertRuleOverlay } from '../../api/types';
 import type { State } from '../../theme/stateEncoding';
 import type { PanelRule } from '../boardAlerts';
+import type { Message } from './eventMessages';
 import { overlayCondition, ruleChip } from '../ruleChip';
 import { severityHealth, STATE_GLYPH } from '../stateMarks';
 import { th, type HistoryMessageId } from './t';
@@ -85,20 +81,31 @@ export function logText(e: AlertEventDetail, r: LogRow): string | null {
   return said.length === 0 ? null : said.join(', ');
 }
 
-type Message = AlertEventMessages['items'][number];
-
-/** What became of a message; only one that failed gets a cross. */
-export function outcomeOf(m: Message): {
+/**
+ * What became of a message; only one that is known to have failed gets a cross. `unread`: it was being sent
+ * and has not been read again since.
+ */
+export function outcomeOf(
+  m: Message,
+  unread = false,
+): {
   readonly text: string;
   readonly glyph: '✓' | '✖' | null;
   readonly health: State | null;
 } {
+  if (m.outcome !== 'delivered' && m.mayHaveArrived === true) {
+    return { text: th('event.outcome.unknown'), glyph: null, health: null };
+  }
   switch (m.outcome) {
     case 'delivered':
       return { text: th('event.outcome.delivered'), glyph: '✓', health: 'ok' };
     case 'failed':
       return { text: th('event.outcome.failed'), glyph: '✖', health: 'failing' };
     case 'retrying':
+      if (m.waitsFor !== undefined || unread) {
+        const text = th(m.waitsFor === undefined ? 'event.outcome.unread' : 'event.outcome.waits');
+        return { text, glyph: null, health: null };
+      }
       return { text: th('event.outcome.retrying'), glyph: null, health: 'watch' };
     case 'expired':
       return { text: th(`event.outcome.${m.skipped ?? 'expired'}`), glyph: null, health: null };

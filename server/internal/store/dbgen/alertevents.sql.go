@@ -1164,37 +1164,62 @@ func (q *Queries) EventsRunningAt(ctx context.Context, arg EventsRunningAtParams
 	return items, nil
 }
 
-const jobDecisions = `-- name: JobDecisions :many
-SELECT DISTINCT ON (d.job_id) d.job_id, coalesce(d.error, '')::text AS error
-FROM ROWS FROM (unnest($1::uuid[]), unnest($2::timestamptz[])) AS u(job_id, finished_at)
-JOIN notification_deliveries d ON d.job_id = u.job_id AND d.at = u.finished_at
-WHERE d.org_id = $3 AND d.attempt = 0 AND d.status = 'expired' AND d.reason = 'superseded'
-ORDER BY d.job_id, d.id
+const jobEnds = `-- name: JobEnds :many
+SELECT u.job_id::uuid AS job_id, coalesce(d.reason, '')::text AS reason, coalesce(d.error, '')::text AS error,
+       EXISTS (SELECT 1 FROM notification_deliveries t WHERE t.org_id = $1 AND t.job_id = u.job_id AND t.at >= u.made_at
+         AND t.attempt > 0 AND t.status = 'unknown')::boolean AS unknown,
+       EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = $1 AND j.id = u.job_id AND j.done_at IS NULL
+         AND j.last_error = $2::text)::boolean AS held
+FROM ROWS FROM (unnest($3::uuid[]), unnest($4::timestamptz[]), unnest($5::timestamptz[]))
+  AS u(job_id, made_at, finished_at)
+LEFT JOIN LATERAL (
+  SELECT x.reason, x.error FROM notification_deliveries x
+  WHERE x.org_id = $1 AND x.job_id = u.job_id AND x.at = u.finished_at AND x.attempt = 0 AND x.status = 'expired'
+  ORDER BY x.id LIMIT 1) d ON true
 `
 
-type JobDecisionsParams struct {
-	JobIds      []pgtype.UUID
-	FinishedAts []pgtype.Timestamptz
+type JobEndsParams struct {
 	OrgID       pgtype.UUID
+	HeldFor     string
+	JobIds      []pgtype.UUID
+	MadeAts     []pgtype.Timestamptz
+	FinishedAts []pgtype.Timestamptz
 }
 
-type JobDecisionsRow struct {
-	JobID pgtype.UUID
-	Error string
+type JobEndsRow struct {
+	JobID   pgtype.UUID
+	Reason  string
+	Error   string
+	Unknown bool
+	Held    bool
 }
 
-// JobDecisions is the texts of the decisions that ended the given expired jobs, by job: the decision row
-// of the transaction that finished it. A digest writes one for a member that it drops too, but earlier.
-func (q *Queries) JobDecisions(ctx context.Context, arg JobDecisionsParams) ([]JobDecisionsRow, error) {
-	rows, err := q.db.Query(ctx, jobDecisions, arg.JobIds, arg.FinishedAts, arg.OrgID)
+// JobEnds is what is known of the given jobs, made at the given times, beyond their outcome: the reason and
+// text of the decision row that ended one (that of the transaction that finished it: a digest writes one
+// for a member that it drops too, but earlier); whether a try of it has no known outcome; and whether it is
+// held now, with nobody trying to send it (its last_error is held_for).
+func (q *Queries) JobEnds(ctx context.Context, arg JobEndsParams) ([]JobEndsRow, error) {
+	rows, err := q.db.Query(ctx, jobEnds,
+		arg.OrgID,
+		arg.HeldFor,
+		arg.JobIds,
+		arg.MadeAts,
+		arg.FinishedAts,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []JobDecisionsRow
+	var items []JobEndsRow
 	for rows.Next() {
-		var i JobDecisionsRow
-		if err := rows.Scan(&i.JobID, &i.Error); err != nil {
+		var i JobEndsRow
+		if err := rows.Scan(
+			&i.JobID,
+			&i.Reason,
+			&i.Error,
+			&i.Unknown,
+			&i.Held,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1206,41 +1231,46 @@ func (q *Queries) JobDecisions(ctx context.Context, arg JobDecisionsParams) ([]J
 }
 
 const lastTold = `-- name: LastTold :many
-SELECT x.starts_at, x.at, coalesce(j.finished_at, x.at)::timestamptz AS delivered_at
+SELECT x.starts_at, x.at, coalesce(j.finished_at, x.at)::timestamptz AS delivered_at,
+  EXISTS (SELECT 1 FROM alert_notifications r JOIN notification_job_log l ON l.org_id = r.org_id AND l.at = r.at AND l.job_id = r.job_id
+    WHERE r.org_id = x.org_id AND r.rule_id = x.rule_id AND r.labels_hash = x.labels_hash AND r.alert_state = x.alert_state AND r.starts_at = x.starts_at
+      AND r.sent_as = 'resolved' AND r.at > x.at AND r.at < $1::timestamptz AND l.outcome = 'delivered')::boolean AS over
 FROM alert_notifications x
 CROSS JOIN LATERAL (SELECT l.finished_at FROM notification_job_log l
   WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered' LIMIT 1) j
-WHERE x.org_id = $1 AND x.rule_id = $2 AND x.labels_hash = $3 AND x.alert_state = $4::text
-  AND x.sent_as = 'firing' AND x.at >= $5::timestamptz AND x.at < $6::timestamptz
-  AND x.starts_at >= $5::timestamptz AND x.starts_at < $6::timestamptz
+WHERE x.org_id = $2 AND x.rule_id = $3 AND x.labels_hash = $4 AND x.alert_state = $5::text
+  AND x.sent_as = 'firing' AND x.at >= $6::timestamptz AND x.at < $1::timestamptz
+  AND x.starts_at >= $6::timestamptz AND x.starts_at < $1::timestamptz
 ORDER BY x.at DESC, x.job_id DESC LIMIT 1
 `
 
 type LastToldParams struct {
+	ToAt       pgtype.Timestamptz
 	OrgID      pgtype.UUID
 	RuleID     pgtype.UUID
 	LabelsHash []byte
 	State      string
 	FromAt     pgtype.Timestamptz
-	ToAt       pgtype.Timestamptz
 }
 
 type LastToldRow struct {
 	StartsAt    pgtype.Timestamptz
 	At          pgtype.Timestamptz
 	DeliveredAt pgtype.Timestamptz
+	Over        bool
 }
 
 // LastTold is the last delivered message that carried an instance in a state as firing, sent in [from_at,
-// to_at) and naming a start in the same range.
+// to_at) and naming a start in the same range; over: people were told after it, and before to_at, that the
+// alert it names was over.
 func (q *Queries) LastTold(ctx context.Context, arg LastToldParams) ([]LastToldRow, error) {
 	rows, err := q.db.Query(ctx, lastTold,
+		arg.ToAt,
 		arg.OrgID,
 		arg.RuleID,
 		arg.LabelsHash,
 		arg.State,
 		arg.FromAt,
-		arg.ToAt,
 	)
 	if err != nil {
 		return nil, err
@@ -1249,7 +1279,12 @@ func (q *Queries) LastTold(ctx context.Context, arg LastToldParams) ([]LastToldR
 	var items []LastToldRow
 	for rows.Next() {
 		var i LastToldRow
-		if err := rows.Scan(&i.StartsAt, &i.At, &i.DeliveredAt); err != nil {
+		if err := rows.Scan(
+			&i.StartsAt,
+			&i.At,
+			&i.DeliveredAt,
+			&i.Over,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

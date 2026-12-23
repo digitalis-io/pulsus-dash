@@ -293,9 +293,12 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
                     : {
                         y: c.y,
                         arrow: c.arrow,
-                        onPress: () => {
-                          onOpenRule?.(l.rule);
-                        },
+                        onPress:
+                          onOpenRule === null
+                            ? null
+                            : () => {
+                                onOpenRule(l.rule);
+                              },
                       }
                 }
               />
@@ -303,14 +306,14 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
           </div>
         );
       })}
-      {model.moreLines > 0 && (
+      {model.moreLines > 0 && onOpenRule !== null && (
         <button
           ref={moreRef}
           type="button"
           className={cx(styles['more'])}
           data-alert-more=""
           onClick={() => {
-            onOpenRule?.(null);
+            onOpenRule(null);
           }}
         >
           {ta('alerts.line.more', { n: model.moreLines })}
@@ -637,7 +640,7 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         </span>
       )}
       {/* Lanes with no span (and no fold) have nothing to list: no stop, no empty listbox. */}
-      {listed && (
+      {listed && onOpenRule !== null && (
         <div
           ref={boxRef}
           className={cx(styles['listbox'])}

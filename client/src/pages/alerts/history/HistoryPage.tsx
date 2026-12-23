@@ -351,10 +351,13 @@ export function HistoryPage(): JSX.Element {
     if (to === null) return;
     if (shown.current !== null) {
       const row = rowsIn(to)[0];
-      if (row === undefined) return;
-      (shown.current === 'row' ? row : grid())?.focus({ preventScroll: true });
+      const target = shown.current === 'row' ? row : grid();
+      // Without a row the search goes on: a row that it finds later doesn't take the focus.
       shown.current = null;
-      return;
+      if (row !== undefined) {
+        target?.focus({ preventScroll: true });
+        return;
+      }
     }
     const lost = document.activeElement === null || document.activeElement === document.body;
     if (!lost || pressed.current === null || pressed.current.isConnected) return;
@@ -374,6 +377,7 @@ export function HistoryPage(): JSX.Element {
     s.stop();
   };
   const onShow = (e: PressEvent): void => {
+    pressed.current = e.target;
     shown.current = e.pointerType === 'keyboard' || e.pointerType === 'virtual' ? 'row' : 'list';
     s.show();
     window.scrollTo(0, 0);

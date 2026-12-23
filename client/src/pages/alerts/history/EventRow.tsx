@@ -118,8 +118,8 @@ export interface EventRowProps {
   readonly onFocus: (key: string) => void;
 }
 
-/** Tells the event's page that Back leads to the list. */
-export const FROM_LIST = { list: true } as const;
+/** Tells the event's page how many entries back its list is; a change of the range counts on. */
+export const FROM_LIST = { list: 1 } as const;
 
 /** The labels shown; the rest is in "+n". */
 const LABELS = 3;

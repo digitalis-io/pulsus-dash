@@ -544,6 +544,9 @@ func (a *historyRoutes) notifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fields := []field{{"rule", toRuleRefJSON(page.Rule)}}
+	if page.Event != nil {
+		fields = append(fields, field{"event", page.Event.UnixMilli()})
+	}
 	if b := page.ToldBefore; b != nil {
 		fields = append(fields, field{"toldBefore", toldBeforeJSON{At: b.At.UnixMilli(), StartsAt: b.StartsAt.UnixMilli(), Cause: b.Cause, Event: b.Event.UnixMilli()}})
 	}

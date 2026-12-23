@@ -73,21 +73,23 @@ type (
 		Kind string `json:"kind"`
 	}
 	notificationJSON struct {
-		Job          uuid.UUID        `json:"job"`
-		At           int64            `json:"at"`
-		Instance     string           `json:"instance"`
-		SentAs       string           `json:"sentAs"`
-		AlertState   string           `json:"alertState"`
-		StartsAt     int64            `json:"startsAt"`
-		Skipped      *string          `json:"skipped,omitempty"`
-		Reason       string           `json:"reason"`
-		ContactPoint contactPointJSON `json:"contactPoint"`
-		Integration  integrationJSON  `json:"integration"`
-		RouteID      string           `json:"routeId"`
-		Outcome      string           `json:"outcome"`
-		Attempts     int64            `json:"attempts"`
-		FinishedAt   *int64           `json:"finishedAt,omitempty"`
-		Truncated    int64            `json:"truncated"`
+		Job            uuid.UUID        `json:"job"`
+		At             int64            `json:"at"`
+		Instance       string           `json:"instance"`
+		SentAs         string           `json:"sentAs"`
+		AlertState     string           `json:"alertState"`
+		StartsAt       int64            `json:"startsAt"`
+		Skipped        *string          `json:"skipped,omitempty"`
+		MayHaveArrived bool             `json:"mayHaveArrived,omitempty"`
+		WaitsFor       *string          `json:"waitsFor,omitempty"`
+		Reason         string           `json:"reason"`
+		ContactPoint   contactPointJSON `json:"contactPoint"`
+		Integration    integrationJSON  `json:"integration"`
+		RouteID        string           `json:"routeId"`
+		Outcome        string           `json:"outcome"`
+		Attempts       int64            `json:"attempts"`
+		FinishedAt     *int64           `json:"finishedAt,omitempty"`
+		Truncated      int64            `json:"truncated"`
 	}
 	attemptJSON struct {
 		Attempt      int64   `json:"attempt"`
@@ -132,9 +134,17 @@ func encode(v any) ([]byte, error) {
 	return b, nil
 }
 
+func waitsFor(n core.AlertNotification) *string {
+	if !n.HeldForPause {
+		return nil
+	}
+	s := core.SkippedPaused
+	return &s
+}
+
 func notificationImage(n core.AlertNotification) notificationJSON {
 	return notificationJSON{Job: n.Job, At: n.At.UnixMilli(), Instance: n.Instance, SentAs: n.SentAs, AlertState: n.AlertState,
-		StartsAt: n.StartsAt.UnixMilli(), Skipped: strPtr(n.Skipped),
+		StartsAt: n.StartsAt.UnixMilli(), Skipped: strPtr(n.Skipped), MayHaveArrived: n.MayHaveArrived, WaitsFor: waitsFor(n),
 		Reason: n.Reason, ContactPoint: contactPointJSON{UID: n.ContactPoint.UID, Name: n.ContactPoint.Name, Deleted: n.ContactPoint.Deleted},
 		Integration: integrationJSON{UID: n.IntegrationUID, Kind: n.IntegrationKind}, RouteID: n.RouteID, Outcome: n.Outcome,
 		Attempts: n.Attempts, FinishedAt: msPtr(n.FinishedAt), Truncated: n.Truncated}

@@ -175,10 +175,20 @@ rule is told a tick late, or once for several runs. So these are the messages in
   can close several runs, which the stored rows can't tell apart: a run can list the resolved message of an
   earlier one.
 
-Each message has its `startsAt`. An `expired` one that was never sent says why in `skipped`: `newer` (a newer
-message replaced it) or `receiverChanged`. When no message carries the event as firing, the first page has
+Each message has its `startsAt`; `at` is when it was made and `finishedAt` when it got through or was given up,
+which can be a day later. What its outcome alone doesn't say:
+
+| Member | Means |
+|---|---|
+| `skipped` | an `expired` message was never sent, as a newer one replaced it (`newer`), its receiver changed (`receiverChanged`), or it was held for a paused rule until its lifetime ended (`rulePaused`) |
+| `waitsFor: rulePaused` | a `retrying` one is held for a paused rule: nobody tries to send it |
+| `mayHaveArrived` | an `expired` or `failed` one had a try whose outcome nobody knows |
+
+The page has `event`, the event asked for. An answer without it comes from a replica of an older release, which
+ignores the parameter and answers for the instance's last 24 hours: don't use it. When no message carries the event as firing, the first page has
 `toldBefore` `{at, startsAt, cause, event}`: the last delivered one of the run that this one goes on from,
-because only pauses lie between them (`pause`), or damping without a quiet hour (`damping`).
+because only pauses lie between them (`pause`), or damping without a quiet hour (`damping`). There is none when
+a message since then said that that alert was over: nobody was told of this one.
 
 **Acknowledging it.** `POST …/ack?since=<start>` and `…/unack?since=<start>` name the run that is meant. When
 another one is under way by now, or none, they answer 409 `alerts.ack.moved` and write nothing, also

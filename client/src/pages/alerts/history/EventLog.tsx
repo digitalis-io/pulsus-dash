@@ -1,20 +1,21 @@
 /** Under an alert's chart (#792 §4.2): what happened, whom it was told to, and the charts and the rule. */
 import { useId, type JSX, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import type { AlertEventDetail, AlertEventMessages } from '../../../api/types';
+import type { AlertEventDetail } from '../../../api/types';
 import { eventPath, eventWindow, refOf, ruleOf } from '../../../alerts/history/address';
 import { healthOf, logText, outcomeOf, TOLD_LATE_MS } from '../../../alerts/history/eventText';
+import { idOf } from '../../../alerts/history/eventMessages';
 import { th } from '../../../alerts/history/t';
-import type { Read } from '../../../alerts/history/useEvent';
+import type { MessagesRead } from '../../../alerts/history/useEvent';
 import { formatDate, formatTime, formatValue } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { contextSearchString } from '../../../state/contextSearch';
-import { StateEncoding } from '../../../theme/stateEncoding';
+import { StateEncoding, type State } from '../../../theme/stateEncoding';
 import pages from '../../pages.module.css';
 import { KindIcon } from '../shared/KindIcon';
 import styles from './Event.module.css';
-import type { Moment } from './EventPage';
+import { STEP, type Moment } from './EventPage';
 
 function Card(p: { readonly title: string; readonly children: ReactNode }): JSX.Element {
   const id = useId();
@@ -28,6 +29,28 @@ function Card(p: { readonly title: string; readonly children: ReactNode }): JSX.
   );
 }
 
+interface LogRow {
+  readonly at: number;
+  readonly text: string;
+  readonly value?: string | undefined;
+  /** Lit where the state is the alert's own, or a recovery. */
+  readonly health: State | null;
+}
+
+/** What is listed: the run's rows that say something, below its rule's deletion, which writes none. */
+function rowsOf(e: AlertEventDetail): readonly LogRow[] {
+  const rows = e.log.flatMap((r): LogRow[] => {
+    const text = logText(e, r);
+    if (text === null) return [];
+    const over = r.at === e.end && (e.endedBy === 'resolved' || e.endedBy === 'normal');
+    const own = r.kind === 'state' && r.to === e.state && r.at !== e.end;
+    const health = over ? 'ok' : own ? healthOf(e) : null;
+    return [{ at: r.at, text, health, value: r.kind === 'state' ? r.value : undefined }];
+  });
+  if (e.end === undefined || e.endedBy !== 'ruleDeleted') return rows;
+  return [{ at: e.end, text: th('history.end.ruleDeleted'), health: null }, ...rows];
+}
+
 /** The rows of the run as a line in time, newest first; a day is named where it changes. */
 export function EventLog(p: {
   readonly e: AlertEventDetail;
@@ -35,39 +58,26 @@ export function EventLog(p: {
   readonly now: number;
 }): JSX.Element {
   const { e, timeZone } = p;
+  const rows = rowsOf(e);
   return (
     <Card title={th('event.log')}>
       <ol className={cx(styles['log'])}>
-        {e.end !== undefined && e.endedBy === 'ruleDeleted' && (
-          // A deletion writes no row of the run.
-          <li className={cx(styles['step'])}>
-            <time dateTime={new Date(e.end).toISOString()}>{formatTime(e.end, timeZone)}</time>
-            <span className={cx(styles['stepText'])}>{th('history.end.ruleDeleted')}</span>
-          </li>
-        )}
-        {e.log.map((r, i) => {
-          const text = logText(e, r);
-          if (text === null) return null;
-          const on = formatDate(r.at, timeZone);
-          const turned = on !== formatDate(e.log[i - 1]?.at ?? p.now, timeZone);
-          const own = r.kind === 'state' && r.to === e.state && r.at !== e.end;
-          const over = r.at === e.end && (e.endedBy === 'resolved' || e.endedBy === 'normal');
+        {rows.map((r, i) => {
+          const day = formatDate(r.at, timeZone);
           return (
             <li
               key={`${String(r.at)} ${String(i)}`}
-              className={cx(
-                styles['step'],
-                own && StateEncoding[healthOf(e)].className,
-                over && StateEncoding.ok.className,
-              )}
-              data-lit={own || over ? '' : undefined}
+              className={cx(styles['step'], r.health !== null && StateEncoding[r.health].className)}
+              data-lit={r.health === null ? undefined : ''}
             >
               <time dateTime={new Date(r.at).toISOString()}>
-                {turned && <span className={cx(styles['day'])}>{on} </span>}
+                {day !== formatDate(rows[i - 1]?.at ?? p.now, timeZone) && (
+                  <span className={cx(styles['day'])}>{day} </span>
+                )}
                 {formatTime(r.at, timeZone)}
               </time>
-              <span className={cx(styles['stepText'])}>{text}</span>
-              {r.kind === 'state' && r.value !== undefined && (
+              <span className={cx(styles['stepText'])}>{r.text}</span>
+              {r.value !== undefined && (
                 <span className={cx(styles['stepValue'])}>
                   {formatValue(Number(r.value), { kind: 'none' })}
                 </span>
@@ -81,7 +91,7 @@ export function EventLog(p: {
   );
 }
 
-/** Why there is no message to list, by the first that holds. */
+/** Why there is no message to list, by the first that holds at the time that they were read. */
 function none(p: {
   readonly e: AlertEventDetail;
   readonly now: number;
@@ -95,8 +105,7 @@ function none(p: {
 
 export function EventMessages(p: {
   readonly e: AlertEventDetail;
-  readonly now: number;
-  readonly read: Read<AlertEventMessages>;
+  readonly read: MessagesRead;
   readonly tenant: string;
   readonly moment: Moment;
 }): JSX.Element {
@@ -119,7 +128,7 @@ export function EventMessages(p: {
     );
   }
   const told = data.toldBefore;
-  const nobody = data.items.length > 0 ? null : none({ e, now: p.now, told: told !== undefined });
+  const nobody = data.items.length > 0 ? null : none({ e, now: data.at, told: told !== undefined });
   return (
     <Card title={th('event.messages')}>
       {read.error !== null && <p className={cx(styles['quiet'])}>{th('event.messages.failed')}</p>}
@@ -134,6 +143,7 @@ export function EventMessages(p: {
           <Link
             className={cx(pages['link'])}
             to={eventPath(p.tenant, { ...refOf(e), at: told.event })}
+            state={STEP}
           >
             {th('event.told.open')}
           </Link>
@@ -142,8 +152,8 @@ export function EventMessages(p: {
       {nobody !== null && <p className={cx(styles['quiet'])}>{nobody}</p>}
       {data.items.length > 0 && (
         <ul className={cx(styles['messages'])}>
-          {data.items.map((m, i) => {
-            const o = outcomeOf(m);
+          {data.items.map((m) => {
+            const o = outcomeOf(m, data.unread.includes(idOf(m)));
             const starts = m.startsAt ?? e.start;
             const earlier = starts < e.start;
             const sent = earlier
@@ -152,10 +162,7 @@ export function EventMessages(p: {
                 })
               : th(m.sentAs === 'firing' ? 'event.sent.firing' : 'event.sent.over');
             return (
-              <li
-                key={`${m.job} ${String(m.startsAt)} ${String(i)}`}
-                className={cx(styles['message'])}
-              >
+              <li key={idOf(m)} className={cx(styles['message'])}>
                 <KindIcon kind={m.integration.kind} small off={m.contactPoint.deleted} />
                 <span className={cx(styles['to'])}>
                   <span className={cx(styles['name'])}>{m.contactPoint.name}</span>
@@ -184,6 +191,14 @@ export function EventMessages(p: {
             );
           })}
         </ul>
+      )}
+      {read.older !== null && (
+        <div className={cx(styles['failed'])}>
+          <Button isPending={read.olderPending} onPress={read.older}>
+            {th('event.messages.older')}
+          </Button>
+          <p role="status">{read.olderFailed && th('event.messages.older.failed')}</p>
+        </div>
       )}
     </Card>
   );

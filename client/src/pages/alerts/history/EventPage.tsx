@@ -3,7 +3,7 @@
  * and what became of it, its chart, whom it was told to, what happened, and where to look next. It says
  * nothing that the stored data doesn't prove, and each of its three reads fails alone.
  */
-import { useCallback, type JSX, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type JSX, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { isApiError, type AlertEventDetail, type AlertEventRef } from '../../../api/types';
 import { eventPath, eventWindow, readEventPath } from '../../../alerts/history/address';
@@ -17,7 +17,12 @@ import {
   stateWord,
 } from '../../../alerts/history/eventText';
 import { th } from '../../../alerts/history/t';
-import { useAck, useEvent, useEventMessages } from '../../../alerts/history/useEvent';
+import {
+  useAck,
+  useEvent,
+  useEventMessages,
+  useEventRefresh,
+} from '../../../alerts/history/useEvent';
 import { formatDate, formatMoment, formatValue } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
@@ -32,6 +37,8 @@ import { EventChart } from './EventChart';
 import { EventLinks, EventLog, EventMessages } from './EventLog';
 
 export type Moment = (ms: number) => string;
+/** The state of a link from one alert to another: the focus goes with it, to the head. */
+export const STEP = { step: true } as const;
 const plain = (v: number): string => formatValue(v, { kind: 'none' });
 
 /** The page without an alert: why, and a way on. */
@@ -106,7 +113,14 @@ function Head(p: {
   const { e, now, moment } = p;
   const { state } = useLocation() as { state: unknown };
   const navigate = useNavigate();
-  const fromList = (state as { list?: unknown } | null)?.list === true;
+  const list = (state as { list?: unknown } | null)?.list;
+  const beside = { ...(typeof list === 'number' ? { list } : {}), ...STEP };
+  const head = useRef<HTMLElement>(null);
+  // The whole page is another alert's after a step: without this the keyboard would start from the top.
+  const stepped = (state as { step?: unknown } | null)?.step === true;
+  useEffect(() => {
+    if (stepped) head.current?.focus({ preventScroll: true });
+  }, [stepped]);
   const running = e.end === undefined;
   const word = stateWord(e);
   const cut = cutBy(e);
@@ -118,9 +132,11 @@ function Head(p: {
   const condition = conditionText(e, plain);
   const runbook = runbookLink(e);
   const value = e.value === undefined ? null : Number(e.value);
-  const beside = (at: number): string => eventPath(p.tenant, { ...p.at, at });
+  const pathAt = (at: number): string => eventPath(p.tenant, { ...p.at, at });
   return (
     <section
+      ref={head}
+      tabIndex={-1}
       aria-label={e.rule.title}
       className={cx(styles['head'], StateEncoding[recovered(e) ? 'ok' : healthOf(e)].className)}
       data-running={running ? '' : undefined}
@@ -148,23 +164,23 @@ function Head(p: {
         {e.rule.deleted && <span className={cx(styles['chip'])}>{th('history.deleted')}</span>}
         {e.silenced && <span className={cx(styles['chip'])}>{th('history.silenced')}</span>}
         <nav className={cx(styles['beside'])}>
-          {fromList && (
+          {typeof list === 'number' && (
             <Button
               variant="ghost"
               onPress={() => {
-                void navigate(-1);
+                void navigate(-list);
               }}
             >
               {th('event.back')}
             </Button>
           )}
           {e.previous !== undefined && (
-            <Link replace state={state} to={beside(e.previous.at)} className={cx(styles['step'])}>
+            <Link replace state={beside} to={pathAt(e.previous.at)} className={cx(styles['step'])}>
               {th('event.older')}
             </Link>
           )}
           {e.next !== undefined && (
-            <Link replace state={state} to={beside(e.next.at)} className={cx(styles['step'])}>
+            <Link replace state={beside} to={pathAt(e.next.at)} className={cx(styles['step'])}>
               {th('event.newer')}
             </Link>
           )}
@@ -224,7 +240,7 @@ function Head(p: {
             ))}
         </ul>
         {e.next !== undefined && e.next.at === e.end && (
-          <Link replace state={state} to={beside(e.next.at)} className={cx(pages['link'])}>
+          <Link replace state={beside} to={pathAt(e.next.at)} className={cx(pages['link'])}>
             {th('event.next')}
           </Link>
         )}
@@ -269,7 +285,7 @@ function Loaded(p: {
       />
       <div className={cx(styles['cards'])}>
         <EventLog e={e} timeZone={timeZone} now={now} />
-        <EventMessages e={e} now={now} read={messages} tenant={p.tenant} moment={moment} />
+        <EventMessages e={e} read={messages} tenant={p.tenant} moment={moment} />
         <EventLinks e={e} tenant={p.tenant} now={now} />
       </div>
     </>
@@ -281,6 +297,7 @@ export function EventPage(): JSX.Element {
   const { timeZone } = useTimeContext();
   const at = readEventPath(useParams());
   const read = useEvent(at);
+  useEventRefresh(at);
   const { data, error } = read;
   usePageTitle(data?.event.rule.title ?? th('event.title'));
   if (at === null) return <Nothing>{th('event.missing')}</Nothing>;

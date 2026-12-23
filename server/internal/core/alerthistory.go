@@ -224,6 +224,8 @@ type NotificationPage struct {
 	Authz RuleAuthzRef      // the rule as the authoriser sees it, in the page's snapshot (#530)
 	Items []json.RawMessage // encoded AlertNotification images
 	Page
+	// Event is the event asked for (nil: none): a client knows by it that the page is for the event.
+	Event *time.Time
 	// ToldBefore is set on an event's first page when no message carries it as firing (#792).
 	ToldBefore *ToldBefore
 }

@@ -5,14 +5,10 @@
  */
 import { useId, useMemo, useRef, type JSX } from 'react';
 import { useNavigate } from 'react-router';
-import {
-  isApiError,
-  type AlertEventDetail,
-  type AlertEventMessages,
-  type AlertEventRef,
-} from '../../../api/types';
+import { isApiError, type AlertEventDetail, type AlertEventRef } from '../../../api/types';
 import { ruleOf } from '../../../alerts/history/address';
 import { overlayOf } from '../../../alerts/history/eventText';
+import { idOf, type Message, type Messages } from '../../../alerts/history/eventMessages';
 import { th } from '../../../alerts/history/t';
 import { useEventSeries } from '../../../alerts/history/useEvent';
 import { alertModel } from '../../../alerts/overlays';
@@ -29,11 +25,45 @@ import { LINEAR } from '../../../vis/axes';
 import { framePlan } from '../../../vis/framePlan';
 import { panelUnits } from '../../../vis/units';
 import { AlertLayer, useUnitFormat } from '../../board/AlertLayer';
+import { PanelNotices } from '../../board/PanelNotices';
 import styles from './Event.module.css';
 
 const HOUR = 3_600_000;
-/** The most messages marked on the time axis. */
+/**
+ * The most messages marked on the time axis: the newest, and the first of those that the list holds, which
+ * is when people first knew once it holds them all. The page says when there are more.
+ */
 const MARKS = 20;
+
+/** The marks, and how many messages have one when not all do. */
+function marksOf(
+  items: readonly Message[],
+  whole: boolean,
+  ackedAt: number | undefined,
+): { readonly events: readonly EventMarker[]; readonly more: number | null } {
+  const delivered = items.filter((m) => m.outcome === 'delivered');
+  const all = delivered.length <= MARKS;
+  const marked = all ? delivered : [...delivered.slice(0, MARKS - 1), ...delivered.slice(-1)];
+  const mark = (id: string, atMs: number, title: string): EventMarker => ({
+    id,
+    atMs,
+    title,
+    endMs: null,
+    kind: 'annotation',
+  });
+  return {
+    events: [
+      // When people were told: a message can be made hours before it gets through.
+      ...marked.map((m) =>
+        mark(idOf(m), m.finishedAt ?? m.at, th('event.mark.sent', { name: m.contactPoint.name })),
+      ),
+      ...(ackedAt === undefined ? [] : [mark('ack', ackedAt, th('event.mark.acked'))]),
+    ],
+    more: marked.length > 0 && !(all && whole) ? marked.length : null,
+  };
+}
+
+const NO_MESSAGES: readonly Message[] = [];
 
 const tooLong = (e: unknown): boolean =>
   isApiError(e, 'invalid') && e.fields.some((f) => f.messageKey === 'range.too_long');
@@ -44,7 +74,7 @@ export function EventChart(p: {
   /** The page's range; null until it has one. */
   readonly window: { readonly fromMs: number; readonly toMs: number } | null;
   readonly tenant: string;
-  readonly messages: AlertEventMessages | null;
+  readonly messages: Messages | null;
   /** Shows the whole alert again; null when it does. */
   readonly onWhole: (() => void) | null;
 }): JSX.Element {
@@ -67,7 +97,10 @@ export function EventChart(p: {
   );
   const plan = useMemo(() => {
     if (data === null) return null;
-    const { series, stepMs, completeness } = data;
+    const { stepMs, completeness } = data;
+    // Only so many series are drawn: this alert's own is always one of them.
+    const own = data.series.filter((s) => s.key === e.seriesKey);
+    const series = [...own, ...data.series.filter((s) => s.key !== e.seriesKey)];
     const f = framePlan(
       'line',
       { kind: 'series', source: 'range', series, stepMs, completeness },
@@ -75,29 +108,12 @@ export function EventChart(p: {
     );
     if (f.spec?.kind !== 'line' || model === null) return f;
     return { ...f, spec: { ...f.spec, alerts: model.underlay } };
-  }, [data, units, model, e.rule.title]);
-  const marks = JSON.stringify([
-    ...(messages?.items ?? [])
-      .filter((m) => m.outcome === 'delivered')
-      .slice(-MARKS)
-      .map((m) => ({
-        id: `${m.job} ${String(m.startsAt)}`,
-        atMs: m.at,
-        title: th('event.mark.sent', { name: m.contactPoint.name }),
-      })),
-    ...(e.ackedAt === undefined
-      ? []
-      : [{ id: 'ack', atMs: e.ackedAt, title: th('event.mark.acked') }]),
-  ]);
-  const events = useMemo(
-    () =>
-      (JSON.parse(marks) as Pick<EventMarker, 'id' | 'atMs' | 'title'>[]).map((m): EventMarker => ({
-        ...m,
-        endMs: null,
-        kind: 'annotation',
-      })),
-    [marks],
-  );
+  }, [data, units, model, e.rule.title, e.seriesKey]);
+  // The query cache keeps what an answer didn't change: the marks are drawn again only when one did.
+  const items = messages?.items ?? NO_MESSAGES;
+  const whole = messages?.cursor === undefined;
+  const { ackedAt } = e;
+  const { events, more } = useMemo(() => marksOf(items, whole, ackedAt), [items, whole, ackedAt]);
   const page = ruleOf(p.tenant, e);
   const overlay = useMemo(
     () =>
@@ -109,9 +125,13 @@ export function EventChart(p: {
               summary={s}
               scale={LINEAR}
               panelId="event"
-              onOpenRule={() => {
-                if (page !== null) void navigate(page);
-              }}
+              onOpenRule={
+                page === null
+                  ? null
+                  : () => {
+                      void navigate(page);
+                    }
+              }
             />
           ),
     [model, page, navigate],
@@ -133,7 +153,7 @@ export function EventChart(p: {
         </Button>
       </>
     );
-  } else if (error !== null) {
+  } else if (error !== null && data === null) {
     status = (
       <>
         <p>{th('event.chart.failed')}</p>
@@ -148,6 +168,18 @@ export function EventChart(p: {
       <div className={cx(styles['cardHead'])}>
         <h2 id={id}>{th('event.chart')}</h2>
         <span className={cx(styles['actions'])}>
+          {status === null && error !== null && (
+            <span role="status" className={cx(styles['quiet'])}>
+              {th('event.chart.old')}{' '}
+              <Button variant="ghost" onPress={retry}>
+                {th('history.retry')}
+              </Button>
+            </span>
+          )}
+          {status === null && more !== null && (
+            <span className={cx(styles['quiet'])}>{th('event.chart.marks', { n: more })}</span>
+          )}
+          {data !== null && <PanelNotices title={e.rule.title} completeness={data.completeness} />}
           {p.onWhole !== null && (
             <Button variant="ghost" onPress={p.onWhole}>
               {th('event.whole')}
