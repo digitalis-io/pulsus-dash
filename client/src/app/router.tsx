@@ -16,6 +16,7 @@ import {
 } from 'react-router';
 import { alertRuleQuery } from '../alerts/ruleQuery';
 import type { Api } from '../api/Api';
+import { isApiError } from '../api/types';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { NotFoundPage, ShellNotFoundPage } from '../pages/NotFoundPage';
@@ -25,7 +26,15 @@ import type { Clock } from '../state/clock';
 import { contextSearchString, DEFAULT_CONTEXT, normalisedSearch } from '../state/contextSearch';
 import { normalisedExploreSearch } from '../state/exploreParams';
 import { normalisedLogsSearch } from '../state/logsParams';
-import { alertLinkList, alertLinkPage, compactLink, fullLink, type AlertLink } from './alertLinks';
+import { AlertLinkFailed } from './AlertLinkFailed';
+import {
+  alertLinkList,
+  alertLinkPage,
+  alertsOfLink,
+  compactLink,
+  fullLink,
+  type AlertLink,
+} from './alertLinks';
 import { RouteErrorPage } from './RouteErrorPage';
 import { routeModules } from './routeModules';
 import type { RangeStore } from '../data/rangeStore';
@@ -82,13 +91,21 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
   // Cached for the page's lifetime; `removeQueries` (Retry) and `clear()` (Sign out) drop it.
   const session = () => queryClient.query({ ...sessionQuery(api), staleTime: 'static' });
 
-  /** Replaces a message's link with its page. The rule is read for its tenant; its page reuses it. */
-  const openAlert = async (link: AlertLink | null): Promise<never> => {
+  /**
+   * Replaces a message's link with its page. The rule is read for its tenant; its page reuses it. When
+   * the alert can't be read, it answers with the rule's page, which `AlertLinkFailed` offers.
+   */
+  const openAlert = async (link: AlertLink | null, signal: AbortSignal): Promise<string> => {
     if (link === null) throw data(null, { status: 404 });
     // A rule that cannot be read has its page too: it says why.
     const read = queryClient.query(alertRuleQuery(api, link.uid)).catch(() => null);
-    const [s, rule] = await Promise.all([session(), read]);
-    throw replace(alertLinkPage(s, link, rule, env()));
+    // Whose data is restricted reads no history: the rule's page says so.
+    const find = alertsOfLink(api, link, clock.now(), signal).catch((e: unknown) =>
+      isApiError(e, 'scopeDenied') ? null : 'failed',
+    );
+    const [s, rule, alerts] = await Promise.all([session(), read, find]);
+    if (alerts === 'failed') return alertLinkPage(s, link, rule, null, env());
+    throw replace(alertLinkPage(s, link, rule, alerts, env()));
   };
 
   return [
@@ -112,15 +129,23 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
           id: 'alertLink',
           path: 'alerting/rules/:uid',
           loader: ({ request, params }: LoaderFunctionArgs) =>
-            openAlert(fullLink(params['uid'] ?? '', new URL(request.url).searchParams)),
+            openAlert(
+              fullLink(params['uid'] ?? '', new URL(request.url).searchParams),
+              request.signal,
+            ),
           HydrateFallback: OpeningLink,
+          Component: AlertLinkFailed,
         },
         {
           id: 'alertPushLink',
           path: 'a/:uid/:fp/:window',
-          loader: ({ params }: LoaderFunctionArgs) =>
-            openAlert(compactLink(params['uid'] ?? '', params['fp'] ?? '', params['window'] ?? '')),
+          loader: ({ request, params }: LoaderFunctionArgs) =>
+            openAlert(
+              compactLink(params['uid'] ?? '', params['fp'] ?? '', params['window'] ?? ''),
+              request.signal,
+            ),
           HydrateFallback: OpeningLink,
+          Component: AlertLinkFailed,
         },
         {
           id: 'alertListLink',

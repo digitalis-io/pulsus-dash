@@ -387,8 +387,8 @@ describe('a rule that cannot be opened explains itself', () => {
       expect(document.body.textContent).not.toContain('secret detail');
       cleanup();
     }
-    expect(seen[0]).toBe(
-      'The alert of this link wasn’t found. It is older than the history that is kept, or you don’t have access to it.',
+    expect(seen[0]).toContain(
+      'The alert of this link wasn’t found. It may be older than the history that is kept, or you may not have access to it.',
     );
   });
 

@@ -4,7 +4,7 @@
 
 .page {
   --columns: calc(var(--space-16) * 1.75) calc(var(--space-16) * 3) calc(var(--space-16) * 1.5)
-    minmax(0, 1fr) calc(var(--space-16) * 2) calc(var(--space-16) * 1.75);
+    minmax(0, 1fr) calc(var(--space-16) * 2) calc(var(--space-16) * 1.75) var(--size-control);
 
   gap: var(--space-2);
 }
@@ -376,6 +376,7 @@
 
 .started,
 .ack,
+.share,
 .labelLine {
   position: relative;
   z-index: 1;
@@ -597,11 +598,16 @@
   }
 
   .what {
-    grid-area: 2 / 1 / auto / span 3;
+    grid-area: 2 / 1 / auto / span 2;
   }
 
   .when {
     display: none;
+  }
+
+  .share {
+    grid-area: 2 / 3;
+    justify-self: end;
   }
 
   .ack {

@@ -1,0 +1,83 @@
+/* Share (#794): the answer is green, and lies beside the button in a row and in its word elsewhere. The
+   colour comes only from StateEncoding. Tokens only. */
+
+.share {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.button {
+  transition: color var(--motion-hover) var(--motion-easing-out);
+}
+
+.button[data-copied] {
+  color: var(--state-text);
+}
+
+.inRow {
+  width: var(--size-control);
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.inRow[data-hovered] {
+  color: var(--text);
+}
+
+.words {
+  display: grid;
+  justify-items: center;
+}
+
+.words > span {
+  grid-area: 1 / 1;
+}
+
+.words > span[data-off] {
+  visibility: hidden;
+}
+
+/* Over the cells before it, for as long as it stands. */
+.said {
+  position: absolute;
+  inset: 50% calc(100% + var(--space-1)) auto auto;
+  z-index: 2;
+  transform: translateY(-50%);
+  border-radius: var(--radius-tag);
+  color: var(--state-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.said:not(:empty) {
+  padding: var(--space-1) var(--space-2);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-2);
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.byHand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: calc(var(--space-16) * 6);
+  max-width: 100%;
+  padding: var(--space-3);
+}
+
+@media (forced-colors: active) {
+  .said:not(:empty) {
+    border: var(--border-hairline) solid CanvasText;
+  }
+}
