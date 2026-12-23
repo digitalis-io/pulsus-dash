@@ -61,7 +61,7 @@ pages before it finds none.
 | In the answer | Opens |
 |---|---|
 | one alert that began then | its page, `/t/<tenant>/alerts/history/<rule>/<instance>/<at>` |
-| none, but one that ran then | that one's page. A message can name a start inside the run: the dispatcher's episode begins anew where the rule was changed or taken up again |
+| none, but one that ran then | that one's page. A message can name a start inside the run, as what the dispatcher tells of is not always one run (T16-043) |
 | several that began then (in one minute) | the rule's history of that minute, filtered by the labels that they share, with "More than one alert began in the minute of this link. Choose one." |
 | none | the rule's history at the link's range, with "The alert of this link wasn’t found. It may be older than the history that is kept, or you may not have access to it." |
 | a failure | "The alert of this link could not be read", with **Retry** and **Open the rule** |
