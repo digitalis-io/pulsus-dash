@@ -393,6 +393,76 @@ describe('from a mark to its alert', () => {
     await goes(t, ONE);
   });
 
+  it.each([
+    ['over', at(12, 20), {}, 'checkout p99 · Firing 12:20–12:30'],
+    ['firing now', at(12, 48), {}, 'checkout p99 · Firing since 12:48'],
+    [
+      'ended by a pause, which has no ✓',
+      at(12, 20),
+      {
+        spans: [span(at(12, 20), at(12, 30))],
+        steps: [
+          { at: at(12, 20), n: 1 },
+          { at: at(12, 30), n: 0 },
+        ],
+        marks: [{ at: at(12, 20), kind: 'onset' as const }],
+      },
+      'checkout p99 · Firing 12:20–12:30',
+    ],
+    [
+      'silenced since',
+      at(12, 20),
+      {
+        spans: [span(at(12, 20), at(12, 30)), span(at(12, 30), null, 'silenced')],
+        marks: [{ at: at(12, 20), kind: 'onset' as const }],
+      },
+      'checkout p99 · Firing since 12:20',
+    ],
+    [
+      'with an end that is not known',
+      at(12, 20),
+      {
+        spans: [span(at(12, 20), at(13, 0))],
+        steps: [{ at: at(12, 20), n: 1 }],
+        marks: [{ at: at(12, 20), kind: 'onset' as const }],
+      },
+      'checkout p99 · Began to fire 12:20',
+    ],
+  ])(
+    'the ⚠ of an alert %s says what it proves (code review r2 finding 1)',
+    async (_, t, over, says) => {
+      await open([ONE, LIVE], [{ ...RULE, ...over }]);
+      hover(xOf(t), MARK_Y);
+      expect(tip()).toBe(`${says}Press for the alert`);
+    },
+  );
+
+  it('a span from before the window that is over says until when (code review r2 finding 1)', async () => {
+    const spans = [{ ...span(at(12, 0), at(12, 10)), clipped: true }];
+    await open([ONE], [{ ...RULE, spans, marks: [] }]);
+    hover(xOf(at(12, 5)), LANE_Y);
+    expect(tip()).toBe(
+      'checkout p99 · Firing · already firing at 12:00, until 12:10Press for the alert',
+    );
+  });
+
+  it('one alert silenced twice is not several (code review r2 finding 2)', async () => {
+    const e = ev(40, at(12, 20), at(12, 30));
+    const min = (m: number) => at(12, 0) + m * 60_000;
+    const spans = [
+      span(min(20), min(21), 'silenced'),
+      span(min(21), min(21.5)),
+      span(min(21.5), min(22.5), 'maintenance'),
+      span(min(22.5), min(30)),
+    ];
+    const t = await open([e], [{ ...RULE, spans, marks: [] }]);
+    const x = xOf(min(21));
+    hover(x, LANE_Y);
+    expect(tip()).toBe('checkout p99 · Firing·Silenced, In maintenancePress for the alert');
+    press(t, x, LANE_Y);
+    await goes(t, e);
+  });
+
   it('a grouped cue offers all its alerts (code review r1 finding 4)', async () => {
     // Three silenced for a minute, 6.7 px and a gap of 3 px each: one cue.
     const silenced = [20, 21.5, 23].map((m, i) =>
@@ -408,7 +478,7 @@ describe('from a mark to its alert', () => {
     expect(document.querySelector('[data-alert-cue]')?.textContent).toBe('🔇3');
     const x = xOf(at(12, 0) + 23.5 * 60_000);
     hover(x, LANE_Y);
-    expect(tip()).toBe('Several alerts at this timePress for the alerts');
+    expect(tip()).toBe('checkout p99 · Firing·SilencedPress for the alert');
     press(t, x, LANE_Y);
     expect(await within(await chooser()).findAllByRole('link')).toHaveLength(3);
   });
@@ -600,6 +670,11 @@ describe('from an alert to its chart', () => {
     expect(
       Number(document.querySelector('[data-alert-focus]')?.getAttribute('data-x1')),
     ).toBeCloseTo(xOf(at(12, 55)));
+  });
+
+  it('one that began before the kept history says so', async () => {
+    await open([{ ...ONE, startsBefore: true }], [RULE], { extra: KEYS });
+    expect((await chip()).textContent).toContain('checkout p99, before 12:20–12:30');
   });
 
   it('brackets the time of a folded rule that a worse one covers (code review r1 finding 11)', async () => {

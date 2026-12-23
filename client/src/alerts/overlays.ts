@@ -65,6 +65,8 @@ export interface LaneMark {
   readonly kind: 'onset' | 'resolved';
   readonly rule: string;
   readonly title: string;
+  /** An onset's: when the rule stopped firing; null: it fires still. Absent: not known. */
+  readonly untilMs?: number | null;
 }
 
 /** A lane: one rule's, or the fold of the rules past the third. */
@@ -190,10 +192,29 @@ function ownSpans(r: PanelRule, note: string | null): LaneSpan[] {
   }));
 }
 
+/**
+ * When the rule stopped firing after its mark `i`, an onset: its ✓, or the step to no firing instance (an
+ * end by a pause, an error or no data has no ✓); null: its last span is open and fires.
+ */
+function untilOf(rule: PanelRule['rule'], i: number): number | null | undefined {
+  const { marks, steps, spans } = rule;
+  const [from, next] = [marks[i]?.at ?? 0, marks[i + 1]];
+  if (next?.kind === 'resolved') return next.at;
+  const zero = steps.find((s) => s.at > from && s.n === 0);
+  if (zero !== undefined) return zero.at;
+  const last = spans.at(-1);
+  const fires = ['firing', 'silenced', 'maintenance'].includes(last?.state ?? '');
+  return next === undefined && last?.to === null && fires ? null : undefined;
+}
+
 const marksOf = (rules: readonly PanelRule[]): AlertLaneModel['marks'] =>
   rules
     .flatMap(({ rule }) =>
-      rule.marks.map((m) => ({ atMs: m.at, kind: m.kind, rule: rule.uid, title: rule.title })),
+      rule.marks.map((m, i): LaneMark => {
+        const mark = { atMs: m.at, kind: m.kind, rule: rule.uid, title: rule.title };
+        const untilMs = m.kind === 'onset' ? untilOf(rule, i) : undefined;
+        return untilMs === undefined ? mark : { ...mark, untilMs };
+      }),
     )
     .sort((a, b) => a.atMs - b.atMs);
 

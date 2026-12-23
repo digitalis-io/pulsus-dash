@@ -253,6 +253,23 @@ test.describe('e2e:alert-chart-link (fake)', () => {
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+    test('the alert’s page has the whole name of its rule when the header cuts it', async ({
+      page,
+    }) => {
+      const title = `${RULE.title}: the checkout is slower than its objective in every region`;
+      const e = event(1, A0, A1);
+      const long = { ...e, rule: { ...RULE, title } };
+      await serve(page, [e, { ...long, instance: id(2) }], board);
+      const name = page.locator('main section').first().locator('p', { hasText: RULE.title });
+      await page.goto(`/t/demo/alerts/history/r-1/${id(2)}/${String(A0)}`);
+      await expect(name).toBeVisible();
+      expect((await name.boundingBox())?.height).toBeGreaterThan(30);
+      // A short one is in the header, once.
+      await page.goto(`/t/demo/alerts/history/r-1/${id(1)}/${String(A0)}`);
+      await expect(page.getByRole('heading', { level: 1, name: RULE.title })).toBeVisible();
+      await expect(name).toBeHidden();
+    });
+
     test('a finger opens the alert beside its mark too; dragging the chart does not', async ({
       page,
     }) => {

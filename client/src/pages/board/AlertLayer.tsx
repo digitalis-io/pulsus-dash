@@ -288,8 +288,14 @@ function askOf(spans: readonly LaneSpan[]): EventAsk | null {
 function markText(marks: readonly LaneMark[], hm: (t: number) => string): string | null {
   const [one, two] = marks;
   if (one === undefined) return '';
-  const { title, kind, atMs } = one;
-  if (two === undefined) return ta(`alerts.mark.${kind}`, { title, time: hm(atMs) });
+  const { title, kind, atMs, untilMs } = one;
+  if (two === undefined) {
+    if (typeof untilMs === 'number') {
+      return ta('alerts.mark.span', { title, from: hm(atMs), to: hm(untilMs) });
+    }
+    const text = kind === 'onset' && untilMs === undefined ? 'began' : kind;
+    return ta(`alerts.mark.${text}`, { title, time: hm(atMs) });
+  }
   const whole =
     marks.length === 2 && two.rule === one.rule && kind === 'onset' && two.kind !== kind;
   return whole ? ta('alerts.mark.span', { title, from: hm(atMs), to: hm(two.atMs) }) : null;
@@ -300,7 +306,8 @@ function tipOf(s: LaneSpan, hm: (t: number) => string, truncated: boolean): stri
   const { src } = s;
   const state = stateName(s.state);
   const when = src.clipped
-    ? ta('alerts.lane.already', { state: state.toLowerCase(), from: hm(src.fromMs) })
+    ? ta('alerts.lane.already', { state: state.toLowerCase(), from: hm(src.fromMs) }) +
+      (src.toMs === null ? '' : ta('alerts.lane.until', { to: hm(src.toMs) }))
     : src.toMs === null
       ? ta('alerts.lane.since', { from: hm(src.fromMs) })
       : `${hm(src.fromMs)}–${hm(src.toMs)}`;
@@ -308,6 +315,22 @@ function tipOf(s: LaneSpan, hm: (t: number) => string, truncated: boolean): stri
   if (s.n !== null) parts.push(ta('alerts.overlay.firingCount', { n: s.n }));
   if (truncated) parts.push(ta('alerts.lane.incomplete'));
   return parts.join(' · ') + noteText(s);
+}
+
+/**
+ * What several spans that lie on one spot say; null: of several alerts. Those of one rule can be one alert,
+ * as when it was silenced twice, so they tell its states; the pieces of one span that a fold cut are that span.
+ */
+function spansText(
+  spans: readonly LaneSpan[],
+  hm: (t: number) => string,
+  truncated: boolean,
+): string | null {
+  const [one] = spans;
+  if (one === undefined) return '';
+  if (spans.some((s) => s.rule !== one.rule)) return null;
+  if (spans.every((s) => s.src === one.src)) return tipOf(one, hm, truncated);
+  return `${one.title} · ${[...new Set(spans.map((s) => stateName(s.state)))].join(', ')}`;
 }
 
 /** Where a rule's chip goes (§4.3), before the overlap push. */
@@ -795,8 +818,7 @@ function Lanes(p: AlertLayerProps): JSX.Element {
 
   // What the chart's card says: of the marks or the span under the pointer, else of the active option while
   // the timeline has the focus.
-  const known = hover.filter((s) => eventStates(s.state) !== null);
-  const several = known.length > 1;
+  const known = useMemo(() => hover.filter((s) => eventStates(s.state) !== null), [hover]);
   const tipSpan =
     over === null ? (known[0] ?? hover[0] ?? (focused ? activeOpt?.span : null) ?? null) : null;
   const note = useMemo((): OverlayNote | null => {
@@ -822,13 +844,14 @@ function Lanes(p: AlertLayerProps): JSX.Element {
     if (tipSpan === null) return null;
     const plain = tipSpan.state === 'pending' || tipSpan.state === 'unknown';
     const grey = plain || tipSpan.state === 'nodata' || tipSpan.state === 'error';
+    const text = spansText(known.length > 1 ? known : [tipSpan], hm, model.truncated);
     return {
-      text: several ? ta('alerts.mark.many') : tipOf(tipSpan, hm, model.truncated),
-      hint: plain ? null : hintOf(several),
+      text: text ?? ta('alerts.mark.many'),
+      hint: plain ? null : hintOf(text === null),
       pointed: hover.length > 0,
       ...place(tipSpan.fromMs, grey ? null : tipSpan.health),
     };
-  }, [over, tipSpan, several, hover, summary, toMs, tz, opens, model.truncated]);
+  }, [over, tipSpan, known, hover, summary, toMs, tz, opens, model.truncated]);
   useEffect(() => {
     claimRef?.say(note);
   }, [claimRef, note]);
