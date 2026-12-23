@@ -851,7 +851,8 @@ layer, and the legend in its own order.
 the same `alerts`, without the problem series, and the layer is the line's. With more than one series drawn they are a stack, whose axis has the
 sum: then `AlertLayer`'s `axis` is null (no line, the chips at the top) and the underlay has no areas. On a **`barchart`** the layer is
 `CategoryChart`'s `overlay`: only lines and chips, as there is no time axis (`summary.kind`). `axis` is `x` for bars that lie: `StaticValueLine`
-turns the line upright and the chips stand at the plot's lower end, where such bars are the shortest; off the axis they have → or ←.
+turns the line upright and the chips stand at the plot's lower end, where such bars are the shortest; off the axis they have → or ←. The chips
+of bars that stand are at the plot's top: at the line they would hide the bars' values.
 A model that is `summed` (the reducers `sum` and `count` over a range) has `axis` null. Over both kinds the line has an edge in the surface's colour (`cased`), to be seen on a filled bar. Every other kind has the badge only.
 
 **From a mark to its alert (#793).** The marks are drawn from the overlay read alone, one a board, whatever the number of its panels:

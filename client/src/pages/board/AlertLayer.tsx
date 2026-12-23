@@ -58,7 +58,7 @@ import { ta } from '../../alerts/t';
 import { CHIP_H, StaticValueLine, type StaticChip } from '../../charts/ValueHandle';
 import type { OverlayNote, PressClaim } from '../../charts/ChartFrame';
 import { px, timeToX, valueToY } from '../../charts/valueY';
-import type { AxisScale, FrameSummary, PlotRect, ThresholdState } from '../../engine/api';
+import type { AxisScale, FrameSummary, ThresholdState } from '../../engine/api';
 import { formatMoment, formatValue, type Unit } from '../../i18n/format';
 import { cx } from '../../kit/cx';
 import { useTimeZone } from '../../state/timeZone';
@@ -343,19 +343,20 @@ function chipAnchor(
 }
 
 /**
- * A chip's place by the value axis. Bars that lie are the shortest at the plot's lower end, so the chips
- * stand there; without a place on the axis they stand at the top.
+ * A chip's place by the value axis. On a bar chart it would hide bars and their values at the line: the
+ * chips of bars that lie stand at the plot's lower end, over the line's end mark, and those of bars that
+ * stand at the top, as the last bars are the shortest. Without a place on the axis they stand at the top too.
  */
 function chipOn(
   axis: 'x' | 'y' | null,
   at: ReturnType<typeof chipAnchor>,
-  plot: PlotRect,
+  { plot, kind }: FrameSummary,
 ): ReturnType<typeof chipAnchor> {
-  if (axis === 'y') return at;
+  if (axis === 'y') return kind === 'barchart' ? { ...at, y: plot.y } : at;
   if (axis === null) return { index: 0, y: plot.y, arrow: '' };
   const along = { '↑': '→', '↓': '←', '↑↓': '←→' } as const;
   const arrow = at.arrow === '↑' || at.arrow === '↓' || at.arrow === '↑↓' ? along[at.arrow] : '';
-  return { ...at, y: plot.y + plot.height - CHIP_H, arrow };
+  return { ...at, y: plot.y + plot.height - CHIP_H - space['2'], arrow };
 }
 
 export function AlertLayer(p: AlertLayerProps): JSX.Element {
@@ -387,7 +388,7 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
     const pitch = CHIP_H + space['0-5'];
     const placed = model.lines.slice(0, fit).map((l) => ({
       rule: l.rule,
-      ...chipOn(axis, chipAnchor(l.values, l.op, summary, scale), plot),
+      ...chipOn(axis, chipAnchor(l.values, l.op, summary, scale), summary),
     }));
     const order = [...placed].sort((a, b) => a.y - b.y);
     let prev = -Infinity;

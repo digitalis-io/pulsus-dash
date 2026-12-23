@@ -318,17 +318,23 @@ describe('AlertLayer on bars', () => {
   const chipOf = (c: HTMLElement): HTMLElement | null =>
     c.querySelector<HTMLElement>('[data-alert-chip]');
 
-  it('bars that lie: the line stands at its value, its chip at the plot’s lower end', () => {
+  it('bars that lie: the line stands at its value, its chip at the plot’s lower end, over its end mark', () => {
     const { container } = layer(one(1.5), 'x');
     expect(lineOf(container)?.style.transform).toBe('translate(240px, 10px) rotate(90deg)');
     expect(lineOf(container)?.style.width).toBe('200px');
     const h = px(chipOf(container)?.style.height);
-    expect(px(chipOf(container)?.style.top) + h).toBe(210);
+    expect(px(chipOf(container)?.style.top) + h).toBe(202);
     cleanup();
     // Off the axis: to the right, not upwards.
     const off = layer(one(5), 'x').container;
     expect(lineOf(off)).toBeNull();
     expect(chipOf(off)?.textContent).toMatch(/^→ /);
+  });
+
+  it('bars that stand: the chip is at the plot’s top, not on the bars’ values', () => {
+    const { container } = layer(one(1.5), 'y', { ...SUMMARY, kind: 'barchart' });
+    expect(translateY(lineOf(container))).toBe(110);
+    expect(px(chipOf(container)?.style.top)).toBe(10);
   });
 
   it('a stack or a sum: no line, and the chip without a place on the axis', () => {
