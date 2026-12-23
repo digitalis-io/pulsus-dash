@@ -193,6 +193,33 @@ describe('a backtest request that hangs (#814)', () => {
     });
   });
 
+  it('a Retry after an earlier "no data" loads too', async () => {
+    let mode: 'none' | 'late' | 'open' = 'none';
+    const h = hookOf((_r, _n, s) =>
+      mode === 'none'
+        ? Promise.resolve({ ticks: 0 })
+        : mode === 'late'
+          ? Promise.reject(new ApiError('timeout', 'late'))
+          : hang(s),
+    );
+    await waitFor(() => {
+      expect(h.result.current.status).toBe('noData');
+    });
+    mode = 'late';
+    await act(() => h.qc.refetchQueries());
+    await waitFor(() => {
+      expect(h.result.current.status).toBe('error');
+    });
+    mode = 'open';
+    act(() => {
+      h.result.current.retry();
+    });
+    await waitFor(() => {
+      expect(h.result.current.status).toBe('loading');
+    });
+    h.unmount();
+  });
+
   it('a longer burn window loads from the first moment', async () => {
     const h = hookOf((r) => Promise.resolve(ok(r)), '1h');
     await waitFor(() => {

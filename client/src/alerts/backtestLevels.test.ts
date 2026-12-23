@@ -18,6 +18,7 @@ import {
   chunksOf,
   fetchBacktest,
   useBacktest,
+  withPast,
   type BacktestQuery,
   type BacktestWindow,
 } from './backtest';
@@ -210,6 +211,22 @@ describe('one level per simulation (#814)', () => {
       Array.from({ length: 300 }, (_, i) => 300 + i),
     );
     expect(d.truncated).toBe(false);
+  });
+
+  it('a cut past is said, as a cut window is', async () => {
+    const { api } = apiOf((r) => {
+      const a = averaged(r);
+      if ('ticks' in a) return Promise.resolve(a);
+      const truncated = r.pastMs !== undefined;
+      return Promise.resolve({ ...a, completeness: { ...a.completeness, truncated } });
+    });
+    const over = 90 * MIN;
+    const d = await fetchBacktest(api, query(spanOf(7), '1m'));
+    const past = await fetchBacktest(api, query(spanOf(7), '1m', { pastMs: over }));
+    if (d === 'noData') throw new Error('noData');
+    expect(d.truncated).toBe(false);
+    expect(withPast(d, past, over).truncated).toBe(true);
+    expect(withPast(d, 'noData', over).truncated).toBe(false);
   });
 
   it('30 days, past and lead: one level each window', async () => {
