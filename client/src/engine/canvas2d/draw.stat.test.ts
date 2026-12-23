@@ -445,4 +445,15 @@ describe('unit:value-first (stat, #828)', () => {
     expect(at(0, there)).toEqual(at(null, out));
     expect(at(null, there)).toEqual(at(null, out));
   });
+
+  it('a small tile keeps its name when the room of a delta would push it out', () => {
+    const named = { textMode: 'valueAndName', graphMode: 'none' } as const;
+    const at = (spec: VisSpec, baseline: number | null) =>
+      show(stats([tile(s, { name: 'api', baseline })]), w, 120, 60, { ...spec, ...named });
+    const value = (h: Harness) => rest(h).find((x) => x[0] === '129');
+    for (const h of [at(out, null), at(there, null)]) {
+      expect(texts(h)).toContain('api');
+      expect(value(h)).toEqual(value(at(there, 104)));
+    }
+  });
 });

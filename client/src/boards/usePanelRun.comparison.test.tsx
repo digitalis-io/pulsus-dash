@@ -5,7 +5,7 @@
  */
 import { act, render, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
@@ -92,14 +92,24 @@ function mount(vis: DataPanelSpec['vis'], url = REL, prepare?: (api: StubApi) =>
     ctx: null,
   };
   let show: (on: boolean) => void = () => undefined;
+  let compareWith: (offset: '1d' | '7d') => void = () => undefined;
   function Run() {
     const [on, setOn] = useState(true);
     show = setOn;
+    const [offset, setOffset] = useState<'1d' | '7d' | null>(null);
+    compareWith = setOffset;
+    const shownPanel = useMemo<DataPanelSpec>(
+      () =>
+        offset === null
+          ? panel
+          : { ...panel, vis: { kind: 'stat', options: { baselineOffset: offset } } },
+      [offset],
+    );
     at.ctx = useTimeContext();
     const time = usePanelTime('p');
     const run = usePanelRun({
       tenant: 'demo',
-      panel,
+      panel: shownPanel,
       text: BY_VERSION_Q,
       enabled: on,
       widthPx: 600,
@@ -142,10 +152,10 @@ function mount(vis: DataPanelSpec['vis'], url = REL, prepare?: (api: StubApi) =>
     shown,
     run: () => at.run,
     /** The panel shows `value/comparison` (`shownAs`). */
-    shows: (as: string) =>
+    shows: (as: string, o?: { timeout: number }) =>
       waitFor(() => {
         expect(shownAs(at.run?.outcome)).toBe(as);
-      }),
+      }, o),
     /** The requests still to be answered. */
     sent: async (n: number, o?: { timeout: number }) => {
       await waitFor(() => {
@@ -161,6 +171,12 @@ function mount(vis: DataPanelSpec['vis'], url = REL, prepare?: (api: StubApi) =>
     show: (on: boolean) => {
       act(() => {
         show(on);
+      });
+    },
+    /** The editor's Baseline: another offset. */
+    compareWith: (offset: '1d' | '7d') => {
+      act(() => {
+        compareWith(offset);
       });
     },
     /** A refresh `ms` later: the user's (Refresh now) or an auto-refresh tick. */
@@ -484,6 +500,86 @@ describe('unit:value-first (#828)', () => {
     await m.shows('2/pending');
     await m.answer(3, 2.5);
     await m.shows('2/2.5');
+  });
+
+  it('another offset shows the value at once, and not that its comparison failed', async () => {
+    const m = mount(STAT);
+    await m.sent(2);
+    await m.answer(0, 1);
+    await m.shows('1/pending');
+    await m.answer(1, 1.5);
+    await m.shows('1/1.5');
+    m.compareWith('7d');
+    await m.sent(4);
+    expect(m.calls[3]?.req.toMs).toBe(NOW - 7 * DAY);
+    await m.answer(2, 2);
+    await m.shows('2/pending', SOON);
+    await m.answer(3, new ApiError('unavailable', 'down'));
+    await m.shows('2/failed');
+    m.compareWith('1d');
+    await m.sent(6);
+    await m.answer(4, 3);
+    await m.shows('3/pending', SOON);
+  });
+
+  it('a new range does not say that its comparison failed before it has', async () => {
+    const m = mount(STAT, ABS);
+    await m.sent(2);
+    await m.answer(0, 1);
+    await m.answer(1, new ApiError('unavailable', 'down'));
+    await m.shows('1/failed');
+    await m.go(ABS2);
+    await m.sent(4);
+    await m.answer(2, 2);
+    await m.shows('2/pending', SOON);
+  });
+
+  it.each(['before', 'after'])(
+    'a refresh whose comparison is refused %s the value shows the value at once',
+    async (when) => {
+      const m = mount(STAT);
+      await m.sent(2);
+      await m.answer(0, 1);
+      await m.shows('1/pending');
+      await m.answer(1, 1.5);
+      await m.shows('1/1.5');
+      await m.refresh(60_000, true);
+      await m.sent(4);
+      const refused = new ApiError('busy', 'busy', { detail: { hint: { retryAfter: '5' } } });
+      if (when === 'before') await m.answer(3, refused);
+      await m.answer(2, 2);
+      if (when === 'after') {
+        await pause(50);
+        await m.shows('1/1.5');
+        await m.answer(3, refused);
+      }
+      await m.shows('2/pending', SOON);
+    },
+  );
+
+  it('a value left from a dropped fetch is stale until one has finished', async () => {
+    const m = mount(STAT, ABS);
+    const down = new ApiError('unavailable', 'down');
+    await m.sent(2);
+    await m.answer(0, 1);
+    await m.answer(1, down);
+    await m.shows('1/failed');
+    await m.refresh(60_000, true);
+    await m.sent(4);
+    await m.answer(2, 2);
+    await m.shows('2/failed');
+    // Dropped with its comparison out, and the next one before its value.
+    await m.refresh(60_000, true);
+    await m.sent(6);
+    expect(m.run()?.fetching).toBe(true);
+    await m.shows('2/failed');
+    m.compareWith('7d');
+    await m.sent(8);
+    m.compareWith('1d');
+    await m.sent(10);
+    await m.answer(8, 5);
+    await m.answer(9, 5.5);
+    await m.shows('5/5.5');
   });
 
   it('a new range while the comparison is out keeps the value on screen', async () => {
