@@ -346,6 +346,29 @@ describe('delete (#763 §4.7)', () => {
     expect(await within(d).findByText('Not deleted: the reason')).toBeTruthy();
   });
 
+  it('can be tried again at once when the server was busy (#771 review r2 #2)', async () => {
+    const s = await open({});
+    s.del.mockRejectedValueOnce(
+      new ApiError('conflict', 'alerts are being processed right now: try again in a moment', {
+        detail: { hint: { reason: 'contact_point_busy' } },
+      }),
+    );
+    const d = await s.press();
+    await s.user.click(await confirm(d));
+    expect(
+      await within(d).findByText(
+        'Not deleted: alerts are being processed right now: try again in a moment',
+      ),
+    ).toBeTruthy();
+    const again = await confirm(d);
+    expect(again.disabled).toBe(false);
+    await s.user.click(again);
+    await waitFor(() => {
+      expect(locationOf(s.router)).toMatch(/\/alerts\/contact-points(\?|$)/);
+    });
+    expect(s.del).toHaveBeenCalledTimes(2);
+  });
+
   it('offers Retry, not delete, when what uses it cannot be read', async () => {
     const s = await open({});
     await screen.findByRole('button', { name: 'Delete' });
