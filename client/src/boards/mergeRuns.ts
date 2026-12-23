@@ -130,7 +130,7 @@ export function mergeOutcomes(
   const baselines = parts.map((p) => p.outcome.baseline);
   const baseline = baselines.every((b) => b === undefined)
     ? undefined
-    : baselines.some((b) => b === undefined || b === 'failed')
+    : baselines.some((b) => b === undefined || typeof b === 'string')
       ? ('failed' as const)
       : mergeResults(
           parts.map((p) => ({
@@ -213,7 +213,7 @@ function relabelOutcome(o: PanelOutcome, format: string): PanelOutcome {
       ...o,
       result: relabel(o.result, format),
       ...(o.held === undefined ? {} : { held: relabel(o.held, format) }),
-      ...(b === undefined || b === 'failed' ? {} : { baseline: relabel(b, format) }),
+      ...(b === undefined || typeof b === 'string' ? {} : { baseline: relabel(b, format) }),
     };
     byFormat.set(format, n);
   }

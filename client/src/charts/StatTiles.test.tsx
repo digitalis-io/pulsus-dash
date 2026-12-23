@@ -117,6 +117,12 @@ describe('unit:stat-tiles-dom', () => {
       '120 /s',
       'No delta: the baseline is 0',
     ]);
+    // The comparison is still out (#828).
+    expect(tileLines({ ...SPEC, comparing: true }, tile(1, 'api', 120), cov)).toEqual([
+      'api',
+      '120 /s',
+      'Comparing with 1 d ago…',
+    ]);
     const plain: StatSpec = { kind: 'stat', title: 'Rate', unit: SPEC.unit };
     expect(tileLines(plain, tile(1, 'api', 120), cov)).toEqual(['api', '120 /s']);
   });

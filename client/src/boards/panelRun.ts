@@ -57,6 +57,17 @@ type StreamSeries = NonNullable<LogPagerState['series']>;
 /** What a panel key runs: PromQL's two routes, or a LogQL frame (plan #67 §3.1). */
 export type PanelRunKind = 'range' | 'instant' | 'logs-bars' | 'logs-frame';
 
+/**
+ * A baseline run's result, `'pending'` while it is still out (the value shows without it, #828), or
+ * `'failed'`.
+ */
+export type Baseline = ExploreResult | 'pending' | 'failed';
+
+/** The baseline's result, once it has answered with values; else null. */
+export function baselineResult(b: Baseline | undefined): NonString | null {
+  return b === undefined || typeof b === 'string' || b.kind === 'string' ? null : b;
+}
+
 export interface PanelOutcome {
   /** The queryKey it was fetched under (§3.5). */
   readonly key: readonly unknown[];
@@ -67,8 +78,8 @@ export interface PanelOutcome {
   readonly logKind?: 'streams' | 'series';
   /** `bars` on a log query. */
   readonly volume?: VolumeResult;
-  /** The baseline run's result, or `'failed'`; absent: no baseline run (T22-012). */
-  readonly baseline?: ExploreResult | 'failed';
+  /** The baseline run (T22-012); absent: none. */
+  readonly baseline?: Baseline;
   /** Store-backed (#304 §4.1): the held span a line frame draws; `result` is the visible slice. */
   readonly held?: ExploreResult;
   /** Store-backed: the visible grid, the line's auto-fit window (§A.3). */
@@ -602,7 +613,7 @@ function frameView(
   rateApplied: boolean,
   panelVis: DataPanelSpec['vis'],
   title: string,
-  baseline?: ExploreResult | 'failed',
+  baseline?: Baseline,
   sources: FieldSources = defaultSources(rateApplied),
 ): PanelView {
   const units = panelUnits(panelVis, chosen, rateApplied);
@@ -673,7 +684,7 @@ function statView(
   units: PanelUnits,
   panelVis: DataPanelSpec['vis'],
   title: string,
-  b: ExploreResult | 'failed' | undefined,
+  b: Baseline | undefined,
   sources: FieldSources,
 ): PanelView {
   let of = statPlans.get(r);
@@ -683,7 +694,7 @@ function statView(
   }
   let byInput: Map<string, StatPlan> | undefined;
   if (b === undefined) byInput = of.none;
-  else if (b === 'failed') byInput = of.failed;
+  else if (typeof b === 'string') byInput = of.failed;
   else {
     byInput = of.byBase.get(b);
     if (byInput === undefined) {
@@ -710,7 +721,7 @@ function statView(
       options: panelVis.options,
       thresholds,
       legendFormat,
-      base: b === undefined || b === 'failed' || b.kind === 'string' ? null : b,
+      base: baselineResult(b),
       ...(fields === undefined ? {} : { fields }),
     });
     byInput.set(k, plan);
@@ -756,9 +767,9 @@ function gaugeView(
   units: PanelUnits,
   panelVis: DataPanelSpec['vis'],
   title: string,
-  b: ExploreResult | 'failed' | undefined,
+  b: Baseline | undefined,
 ): PanelView {
-  const base = b === undefined || b === 'failed' || b.kind === 'string' ? null : b;
+  const base = baselineResult(b);
   let byInput: Map<string, GaugePlan | BulletPlan> | undefined;
   if (base === null) {
     byInput = gaugePlans.get(r);
@@ -894,7 +905,7 @@ export function categoryView(
     readonly rateApplied: boolean;
     readonly panelVis: DataPanelSpec['vis'];
     readonly lang: 'promql' | 'logql';
-    readonly baseline: ExploreResult | 'failed' | undefined;
+    readonly baseline: Baseline | undefined;
   },
 ): PanelView {
   let of = models.get(r);
@@ -905,7 +916,7 @@ export function categoryView(
   const b = o.baseline;
   let byInput: Map<string, BarchartModel> | undefined;
   if (b === undefined) byInput = of.none;
-  else if (b === 'failed') byInput = of.failed;
+  else if (typeof b === 'string') byInput = of.failed;
   else {
     byInput = of.byBase.get(b);
     if (byInput === undefined) {
@@ -925,7 +936,7 @@ export function categoryView(
       options: o.panelVis.options,
       thresholds,
       legendFormat,
-      base: b === undefined || b === 'failed' || b.kind === 'string' ? null : b,
+      base: baselineResult(b),
     });
     byInput.set(k, model);
   }
