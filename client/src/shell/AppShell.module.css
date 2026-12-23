@@ -18,6 +18,13 @@
   min-width: 0;
 }
 
+/* The header's two lines on a phone; what sticks under it goes by the same height. */
+@media (width < 480px) {
+  .column {
+    --size-header: calc(var(--space-16) + var(--space-6));
+  }
+}
+
 .main {
   flex: 1 1 auto;
   min-width: 0;

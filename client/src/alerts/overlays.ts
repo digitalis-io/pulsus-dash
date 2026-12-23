@@ -74,6 +74,8 @@ export interface AlertLaneModel {
   /** The rules the fold holds, active or not; 0 for a rule's lane. */
   readonly folded: number;
   readonly foldTitles: readonly string[];
+  /** The uids of its rules. */
+  readonly rules: readonly string[];
   readonly spans: readonly LaneSpan[];
   readonly marks: readonly LaneMark[];
 }
@@ -107,7 +109,7 @@ const SPAN_ORDER: readonly AlertOverlaySpan['state'][] = [
   'maintenance',
   'unknown',
 ];
-const HEALTH_RANK: Readonly<Record<ThresholdState, number>> = {
+export const HEALTH_RANK: Readonly<Record<ThresholdState, number>> = {
   watch: 1,
   degraded: 2,
   failing: 3,
@@ -201,6 +203,7 @@ function ruleLane(r: PanelRule, noteOf: NoteOf | null): AlertLaneModel {
     id: r.rule.uid,
     folded: 0,
     foldTitles: [],
+    rules: [r.rule.uid],
     spans: ownSpans(r, noteOf?.(r) ?? null),
     marks: marksOf([r]),
   };
@@ -279,6 +282,7 @@ export function foldLane(
     id: 'fold',
     folded: ordered.length,
     foldTitles: ordered.map((r) => r.rule.title),
+    rules: ordered.map((r) => r.rule.uid),
     spans: runs.map(({ from, to, item }) => ({
       ...item.span,
       fromMs: from,

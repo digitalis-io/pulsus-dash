@@ -106,7 +106,7 @@ function layer(model: PanelAlertModel | null) {
           scale={LINEAR}
           panelId="p-1"
           onOpenRule={onOpenRule}
-          claimRef={{ current: null, say }}
+          claimRef={{ current: null, say, open: () => undefined }}
           opens={false}
         />
       </div>

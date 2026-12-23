@@ -202,6 +202,11 @@ export interface PressClaim {
   current: ((x: number, y: number, touch: boolean) => boolean) | null;
   /** Says it in the chart's own card, over its values if it has any: never a second card. Null: nothing. */
   readonly say: (note: OverlayNote | null) => void;
+  /**
+   * Shows what a press opened over the chart, in the overlay's box; null: closes it. The frame holds it, as the
+   * overlay itself goes while a refresh is read. A new press on the chart closes it.
+   */
+  readonly open: (popup: ReactNode) => void;
 }
 /** A press that travels as far is a drag (the engines' own bound). */
 const PRESS_PX = 4;
@@ -957,10 +962,15 @@ function ChartFrameBody({
   });
   // Not a ref: the overlay is handed it while it renders.
   const [said, setSaid] = useState<OverlayNote | null>(null);
-  const [claim] = useState<PressClaim>(() => ({ current: null, say: setSaid }));
-  const press = useRef<{ readonly id: number; readonly x: number; readonly y: number } | null>(
-    null,
-  );
+  const [popup, setPopup] = useState<ReactNode>(null);
+  const [claim] = useState<PressClaim>(() => ({ current: null, say: setSaid, open: setPopup }));
+  const press = useRef<{
+    readonly id: number;
+    readonly x: number;
+    readonly y: number;
+    /** The farthest that it went: a drag that comes back is one still. */
+    far: number;
+  } | null>(null);
   /** The overlay took this press: the engine's word of it is not another one. */
   const claimed = useRef(false);
   const [mark, setMark] = useState<MarkEvent | null>(null);
@@ -1464,7 +1474,7 @@ function ChartFrameBody({
   // The alert lanes lie between the plot and the time axis: the hovered time and the card go below them.
   const laneRows = at2d && spec.kind === 'line' ? (spec.alerts?.laneRows ?? 0) : 0;
   const lanesH = laneRows === 0 ? 0 : laneRows * (size['alert-lane'] + 1) + 1;
-  const note = said !== null && at2d && (said.pointed || !card) ? said : null;
+  const note = said !== null && popup === null && at2d && (said.pointed || !card) ? said : null;
   useReadout(
     tooltipRef,
     hostRef,
@@ -1632,13 +1642,21 @@ function ChartFrameBody({
         const at = e.target as Element;
         // Not a control over the chart, nor one that its overlay opened elsewhere.
         const own = e.currentTarget.contains(at) && at.closest('button, a') === null;
-        press.current = plain && own ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+        if (own) setPopup(null);
+        press.current =
+          plain && own ? { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0 } : null;
+      }}
+      onPointerMoveCapture={(e) => {
+        const p = press.current;
+        if (p?.id === e.pointerId) {
+          p.far = Math.max(p.far, Math.hypot(e.clientX - p.x, e.clientY - p.y));
+        }
       }}
       onPointerUpCapture={(e) => {
         const p = press.current;
         press.current = null;
         if (p?.id !== e.pointerId) return;
-        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) >= PRESS_PX) return;
+        if (Math.max(p.far, Math.hypot(e.clientX - p.x, e.clientY - p.y)) >= PRESS_PX) return;
         const r = e.currentTarget.getBoundingClientRect();
         claimed.current =
           claim.current?.(e.clientX - r.left, e.clientY - r.top, e.pointerType === 'touch') ===
@@ -1851,6 +1869,7 @@ function ChartFrameBody({
         at2d &&
         (spec.kind === 'line' || spec.kind === 'bars') &&
         overlay(summary, claim)}
+      {popup}
       {spec.kind === 'line' &&
         staleBoxes(summary, shownStale).map((b) => (
           <StaleSpan key={`${String(b.x)}:${String(b.width)}`} box={b} />
