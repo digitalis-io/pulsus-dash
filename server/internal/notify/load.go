@@ -33,7 +33,7 @@ func (r *job) load(ctx context.Context) bool {
 	if !r.ensureOrgSecrets(ctx) {
 		return false
 	}
-	if r.n.Digest != nil && r.n.Digest.Short != "" && !r.freshShort(ctx) {
+	if r.short() && !r.freshShort(ctx) {
 		return false
 	}
 	if r.j.Body != nil {
@@ -272,8 +272,8 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 		}
 		// The alerts the frozen body carries, and the job's log row (#576 §4.3), in the
 		// transaction that froze it: a test job, or a payload without alert keys (an older
-		// dispatcher), records none.
-		if fj, ok := frozenJob(fn, kept, r.integ.Kind); ok && r.j.Kind == "notification" {
+		// dispatcher), records none. A short form's are recorded at its end: its body may be made anew (#806).
+		if fj, ok := frozenJob(fn, kept, r.integ.Kind); ok && r.j.Kind == "notification" && !r.short() {
 			if err := tx.FreezeMembership(ctx, r.j.ID, fj); err != nil {
 				return err
 			}

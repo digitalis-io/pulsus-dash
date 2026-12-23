@@ -169,8 +169,7 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg
 -- name: SetDeliveryJobBody :execrows
 UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash), template_fallback = sqlc.narg(template_fallback),
   payload = coalesce(sqlc.narg(payload)::text::jsonb, payload)
-WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
-  AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL);
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL);
 
 -- BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
 -- A test job and a parked heartbeat job are never marked at or after their expires_at (#600,

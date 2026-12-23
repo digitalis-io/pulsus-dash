@@ -1219,8 +1219,7 @@ func (q *Queries) SetContactPointHeartbeat(ctx context.Context, arg SetContactPo
 const setDeliveryJobBody = `-- name: SetDeliveryJobBody :execrows
 UPDATE delivery_jobs SET body = $1, body_hash = $2, template_fallback = $3,
   payload = coalesce($4::text::jsonb, payload)
-WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND done_at IS NULL
-  AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL)
+WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND done_at IS NULL AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL)
 `
 
 type SetDeliveryJobBodyParams struct {

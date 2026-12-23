@@ -827,6 +827,9 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 					again, err = r.sendAgain(ctx, tx, o)
 				}
 			}
+			if err == nil && rows > 0 && final && r.short() {
+				err = r.recordShort(ctx, tx)
+			}
 			return err
 		})
 	})

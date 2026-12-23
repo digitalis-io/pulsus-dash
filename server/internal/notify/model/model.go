@@ -5,6 +5,7 @@ package model
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -59,6 +60,8 @@ type Digest struct {
 	// Sent is how many of Members the frozen body has (#806). Short is set on a refused digest's short form: the refusal.
 	Sent  int    `json:"sent,omitempty"`
 	Short string `json:"short,omitempty"`
+	// Says is what a short form's stored body says, as the history records it at the job's end.
+	Says json.RawMessage `json:"says,omitempty"`
 }
 
 // Notification is the payload of a delivery job (delivery_jobs.payload, written by #601): one
