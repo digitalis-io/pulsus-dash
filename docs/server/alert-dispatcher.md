@@ -602,7 +602,6 @@ Each job carries a `notify.Notification` v1:
 | `runStart` | a firing alert's only, when it is earlier than `startsAt` (#783): the start of its unbroken run of firing, NoData and Error, found through the group's earlier episodes that end where the next one starts. The delivery worker reads it to tell a new alert from one that changed its state ([new alerts](alert-delivery.md#new-alerts)); no integration emits it |
 | `carried` | the notification's, a routed one only, when not empty (#772): the alerts of the latest row that still fire but are inhibited, and so are not in `alerts`, each with `key`, `state` and `startsAt`. The worker lists one when the message that told it was passed before its delivery ([order](alert-delivery.md#order)); no integration emits it |
 | `took`, `alone` | never the dispatcher's: the delivery worker's own (#790), in the payload it stores with the body. `took` names the alerts of `alerts` that it took over from messages this one passed (`key`, `state`, `startsAt`); `alone: true` marks a refused message's own part, sent again without them ([order](alert-delivery.md#order)); no integration emits either |
-| `orderSeq` | a digest member's only (#789): its place in its group's order, as `delivery_jobs.order_seq` ([leaving a digest](#a-group-leaves-a-digest)); no integration emits it |
 | `generatorURL` | `server.public_url` + `/alerting/rules/<uid>`, empty without a public URL |
 | `fingerprint` | 16 hex of the `labels_hash` |
 | `commonLabels`, `commonAnnotations` | the pairs every alert shares |
@@ -661,30 +660,6 @@ a token of every `a:` log (else `MoveDigest` to the tokens' return); then its jo
 lifetime), key `notify.JobKey(DigestKey(org, digest), idx)`, and the digest is marked `sending`,
 pending until the worker freezes the job's body. Failures are `stage=digest`;
 `alerting_digest_flushed` logs each job.
-
-#### A group leaves a digest
-
-A digest has no place in a group's [order](alert-delivery.md#order), so a group leaves it when one of its single
-messages would arrive out of order (#789, `leaveOpen`, `leaveBehindEarlier` in `digest.go`). When a notification is
-collected, it takes a place in its group's order (`orderSeq` in its payload), under the group's lock.
-
-| When | Which news leaves | It is due |
-|---|---|---|
-| a single message of the group is queued (`enqueue`; also while the limits are off) | all of the group in the integration's open digests | at the digest's time, at least 1 minute from now: the new message passes it, tells its ends, and it is then skipped |
-| a due digest is built, before its token is taken | that of each group with an earlier single message under way: unfinished, and not followed by a delivered one | now, after that message |
-
-A group leaves as **one** message, however many notifications of it were collected: the last one. The earlier ones
-are stored as already superseded, at their places, so they are never sent, and the last one takes over their ends
-like those of any [skipped message](alert-delivery.md#order). Each keeps its key, lineage and payload; attempts and
-timeout are the contact point's now. A message that leaves takes no admission token (its group's news was
-already held once), but takes a send token as any. The last gets a second `coalesced` row, reason `digest_left`,
-which names its own job; the earlier ones get the decision row of a skipped message (`expired`, `superseded`),
-which the health leaves out. A digest that every group left is deleted: no job and no token. Each step commits with
-its flush, under the fence.
-
-A digest that is retried or put off is never taken apart, and there is no order between an integration's two digests
-(`schedule` and `rate_limit`). A member that a dispatcher of the release before collected has no place, and its group
-stays in the digest.
 
 The digest payload is a `Notification` with group key `@digest|<contact point>|<integration>`,
 route and reason `digest`, the union of the members' pause rules in `pauseCheckRules`, no

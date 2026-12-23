@@ -652,12 +652,6 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 				continue
 			}
 		}
-		if !ordered {
-			// Older news of the group that waits in a digest goes before this message (#789).
-			if err := f.leaveOpen(rt, idx, n.GroupKey); err != nil {
-				return nil, err
-			}
-		}
 		id, err := core.NewID()
 		if err != nil {
 			return nil, fmt.Errorf("dispatch: job id: %w", err)

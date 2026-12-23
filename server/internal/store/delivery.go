@@ -782,13 +782,9 @@ type LaneJob struct {
 	Seq            int64 // its order_seq
 	// CreatedAt is its created_at, by which the history sorts.
 	CreatedAt time.Time
-	// Wait puts the job's due time and expiry off (#789). Superseded inserts it as already superseded by a newer
-	// one: never sent, and read by PreviousInLane.
-	Wait       time.Duration
-	Superseded bool
 }
 
-// EnqueueInLane inserts jobs, due after their Wait, each at its place Seq of its lane, ON CONFLICT (org_id, idem_key) DO
+// EnqueueInLane inserts jobs, due now, each at its place Seq of its lane, ON CONFLICT (org_id, idem_key) DO
 // NOTHING, and notifies dash_delivery_jobs; it returns the number inserted.
 func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error) {
 	var n int64
@@ -800,7 +796,7 @@ func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error
 			ContactPointID: pgUUID(j.ContactPointID), IntegrationUid: j.IntegrationUID, IntegrationIdx: j.IntegrationIdx, IntegrationKind: j.IntegrationKind,
 			Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, ExpiresAt: pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()},
 			LifetimeMs: j.Lifetime.Milliseconds(), Fencing: j.Fencing, Payload: string(j.Payload), LineageID: optUUID(j.LineageID), OrderKey: j.OrderKey,
-			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt), WaitMs: max(j.Wait, 0).Milliseconds(), Superseded: j.Superseded})
+			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt)})
 		if err != nil {
 			return 0, fmt.Errorf("store: enqueue in lane: %w", err)
 		}

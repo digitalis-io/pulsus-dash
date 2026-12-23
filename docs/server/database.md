@@ -815,7 +815,7 @@ limits and digests. Metadata only (T11-012): one constant-default column, two nu
 | `notify_rate_buckets` | `(org_id, bucket)`: a limit's spent tokens (`sent_at`, ascending, at most 1000), `updated_at`, `fencing` |
 | `notify_integration_hosts` | `(org_id, contact_point_id, integration_uid)`: the destination `host` at `cp_version` |
 | `notify_digests` | `(org_id, id)`, unique `job_id`: an integration's digest, `cause` (`rate_limit`, `schedule`), `state` (`open`, `sending`), `opened_at`, `due_at`, `members` (0 to 100), `sealed`, `host`; one unsealed digest per integration and cause (`notify_digests_open`); `notify_digests_due`, `notify_digests_host` |
-| `notify_digest_members` | `(org_id, digest_id, seq)`, unique `(org_id, idem_key)`: each member's payload and delivery key, cascading with its digest. A group can leave an open digest (#789), so `notify_digests.members` is the last `seq` given, not the number of rows |
+| `notify_digest_members` | `(org_id, digest_id, seq)`, unique `(org_id, idem_key)`: each member's payload and delivery key, cascading with its digest |
 
 The four organisation tables carry the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE,
 DELETE`. A schema-21 binary serves schema 22: its heartbeat writes no capability (so it keeps the
@@ -1239,7 +1239,7 @@ timeout.
 | Object | Columns and checks |
 |---|---|
 | `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty, incidentio); of the contact point, the integration uid and the group key for every other kind's notification job (#772); NULL for a digest, a test, a heartbeat, a pipeline notification and an older writer's job |
-| `delivery_jobs.order_seq` | `bigint`, nullable: `nextval('delivery_order_seq')` at the insert, under the dispatcher's group lock. Not unique in a lane: a refused message's own part has the refused job's (#790). A digest's member takes its place when it is collected (`NextOrderSeq`, #789), and its job has it if the group leaves the digest |
+| `delivery_jobs.order_seq` | `bigint`, nullable: `nextval('delivery_order_seq')` at the insert, under the dispatcher's group lock. Not unique in a lane: a refused message's own part has the refused job's (#790) |
 | `delivery_order_seq` | a `bigint` sequence; no tenant data, never reset; `USAGE` for `pulsus_app` |
 | `delivery_jobs_order` | `(org_id, order_key, order_seq) WHERE order_key IS NOT NULL` |
 | `pulsus_integration_outcome()` | migration 37's, and no outcome for `superseded: newer notification` either unless the job had a known failed attempt (`attempt − lost_resends − not_sent_attempts > 0`) and no newer job of its lane is `delivered`, which counts as failed |
@@ -1252,10 +1252,7 @@ delivered, the latest claim expiry of an earlier and of a newer in-flight one), 
 a place, whose alerts a newer one's freeze may take over, #772; never a refused job that has an own part, #790), `SupersedeByNewer`,
 `EnqueueInLane` (a job at a given place and `created_at`, #790), `ShareContactPoint` (the contact point `FOR SHARE`
 before a job's row, in a transaction that then inserts a job: the order of a contact point's save, #790) and `WakeEarlierInLane` (the jobs before a place that wait for a
-retry are due now, #790). For digests (#789, `server/queries/digest.sql`): `TakeOpenMembers` (a group's members leave the open digests),
-`EarlierInLane` (which lanes have an earlier job under way) and `DeleteDigestMembers`; `EnqueueInLane` then also
-inserts jobs that wait, and jobs stored as superseded. For a job stored as superseded, `done_at` is the time from
-which pruning counts, so it can lie in the future. #772, #789 and #790 needed no migration: [order](alert-delivery.md#order). A schema-40 binary serves schema 41: it never writes
+retry are due now, #790). #772 and #790 needed no migration: [order](alert-delivery.md#order). A schema-40 binary serves schema 41: it never writes
 the columns. There is no Down section (T11-012); the reverse drops the index, the columns and the
 sequence and restores migration 37's function.
 

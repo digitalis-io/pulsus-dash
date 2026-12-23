@@ -577,15 +577,12 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 
 const enqueueInLane = `-- name: EnqueueInLane :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at,
-  status, last_error, done_at)
+  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at)
 VALUES ($1, $2, $3, $4, $5, $6,
-  $7, $8, now() + make_interval(secs => $9::bigint / 1000.0), $10, $11,
-  COALESCE($12::timestamptz, now() + make_interval(secs => ($9::bigint + $13::bigint) / 1000.0)), $14,
-  $15::text::jsonb, $16, $17::bytea, $18::bigint,
-  least($19::timestamptz, now()), CASE WHEN $20::boolean THEN 'expired' ELSE 'pending' END,
-  CASE WHEN $20::boolean THEN 'superseded: newer notification' END,
-  CASE WHEN $20::boolean THEN now() + make_interval(secs => $9::bigint / 1000.0) END)
+  $7, $8, now(), $9, $10,
+  COALESCE($11::timestamptz, now() + make_interval(secs => $12::bigint / 1000.0)), $13,
+  $14::text::jsonb, $15, $16::bytea, $17::bigint,
+  $18::timestamptz)
 ON CONFLICT (org_id, idem_key) DO NOTHING
 `
 
@@ -598,7 +595,6 @@ type EnqueueInLaneParams struct {
 	IntegrationIdx  int16
 	IntegrationKind string
 	Kind            string
-	WaitMs          int64
 	MaxAttempts     int64
 	TimeoutMs       int64
 	ExpiresAt       pgtype.Timestamptz
@@ -609,15 +605,12 @@ type EnqueueInLaneParams struct {
 	OrderKey        []byte
 	OrderSeq        int64
 	CreatedAt       pgtype.Timestamptz
-	Superseded      bool
 }
 
 // EnqueueInLane enqueues a job due now at a given place of its order lane (#790): a refused message's own part
 // takes the refused job's place, so the later jobs of the lane go on waiting. created_at is given, because the
-// history sorts by it: the own part comes after the refused job and before the later ones. It is never later
-// than now. wait_ms puts the due time and the expiry off. superseded (#789) inserts the job as one that a newer
-// one superseded: never sent, only read by PreviousInLane; its done_at, from which the prune counts, is then
-// its due time. The outcome and job log triggers run on UPDATE only. Otherwise as EnqueueDeliveryJobs.
+// history sorts by it: the own part comes after the refused job and before the later ones. Otherwise as
+// EnqueueDeliveryJobs.
 func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueInLane,
 		arg.OrgID,
@@ -628,7 +621,6 @@ func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (i
 		arg.IntegrationIdx,
 		arg.IntegrationKind,
 		arg.Kind,
-		arg.WaitMs,
 		arg.MaxAttempts,
 		arg.TimeoutMs,
 		arg.ExpiresAt,
@@ -639,7 +631,6 @@ func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (i
 		arg.OrderKey,
 		arg.OrderSeq,
 		arg.CreatedAt,
-		arg.Superseded,
 	)
 	if err != nil {
 		return 0, err

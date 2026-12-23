@@ -41,21 +41,16 @@ ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- EnqueueInLane enqueues a job due now at a given place of its order lane (#790): a refused message's own part
 -- takes the refused job's place, so the later jobs of the lane go on waiting. created_at is given, because the
--- history sorts by it: the own part comes after the refused job and before the later ones. It is never later
--- than now. wait_ms puts the due time and the expiry off. superseded (#789) inserts the job as one that a newer
--- one superseded: never sent, only read by PreviousInLane; its done_at, from which the prune counts, is then
--- its due time. The outcome and job log triggers run on UPDATE only. Otherwise as EnqueueDeliveryJobs.
+-- history sorts by it: the own part comes after the refused job and before the later ones. Otherwise as
+-- EnqueueDeliveryJobs.
 -- name: EnqueueInLane :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at,
-  status, last_error, done_at)
+  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at)
 VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(idem_key), sqlc.arg(contact_point_id), sqlc.arg(integration_uid), sqlc.arg(integration_idx),
-  sqlc.arg(integration_kind), sqlc.arg(kind), now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0), sqlc.arg(max_attempts), sqlc.arg(timeout_ms),
-  COALESCE(sqlc.narg(expires_at)::timestamptz, now() + make_interval(secs => (sqlc.arg(wait_ms)::bigint + sqlc.arg(lifetime_ms)::bigint) / 1000.0)), sqlc.arg(fencing),
+  sqlc.arg(integration_kind), sqlc.arg(kind), now(), sqlc.arg(max_attempts), sqlc.arg(timeout_ms),
+  COALESCE(sqlc.narg(expires_at)::timestamptz, now() + make_interval(secs => sqlc.arg(lifetime_ms)::bigint / 1000.0)), sqlc.arg(fencing),
   sqlc.arg(payload)::text::jsonb, sqlc.narg(lineage_id), sqlc.arg(order_key)::bytea, sqlc.arg(order_seq)::bigint,
-  least(sqlc.arg(created_at)::timestamptz, now()), CASE WHEN sqlc.arg(superseded)::boolean THEN 'expired' ELSE 'pending' END,
-  CASE WHEN sqlc.arg(superseded)::boolean THEN 'superseded: newer notification' END,
-  CASE WHEN sqlc.arg(superseded)::boolean THEN now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) END)
+  sqlc.arg(created_at)::timestamptz)
 ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- WakeEarlierInLane makes the unfinished, unclaimed jobs before order_seq in the lane due now (#790), but

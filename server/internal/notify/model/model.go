@@ -89,9 +89,6 @@ type Notification struct {
 	// nothing (ADR-0086 §7). Neither is ever emitted by an integration.
 	Took  []AlertRef `json:"took,omitempty"`
 	Alone bool       `json:"alone,omitempty"`
-	// OrderSeq is a digest member's place in its group's order (delivery_jobs.order_seq), taken by the
-	// dispatcher when it collected the member (#789). Never emitted by an integration.
-	OrderSeq int64 `json:"orderSeq,omitempty"`
 	// Digest is set on a digest job (#633): its members; Alerts is then empty.
 	Digest *Digest `json:"digest,omitempty"`
 	// Incident is set on an incident group's notification (#694): its incident's number only.

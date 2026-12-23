@@ -2,7 +2,6 @@ package dispatch
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -123,17 +122,6 @@ func (f *flusher) coalesce(rt route, idx int, key [32]byte, n *notify.Notificati
 		if err := tx.CreateDigest(ctx, dg, f.fence.Token); err != nil {
 			return err
 		}
-	}
-	// Its place in the group's order, under the group's lock (#789). The payload has more than n: the thread.
-	var placed notify.Notification
-	if err := json.Unmarshal(payload, &placed); err != nil {
-		return fmt.Errorf("dispatch: digest member: %w", err)
-	}
-	if placed.OrderSeq, err = tx.NextOrderSeq(ctx); err != nil {
-		return err
-	}
-	if payload, err = json.Marshal(placed); err != nil {
-		return fmt.Errorf("dispatch: digest member: %w", err)
 	}
 	jk := notify.JobKey(key[:], idx)
 	seq, err := tx.AddDigestMemberOf(ctx, dg.ID, jk[:], payload, f.now, f.lin)
@@ -276,8 +264,10 @@ func (d *Dispatcher) flushDigests(ctx context.Context, w writer, order []core.Or
 	return nil
 }
 
-// flushDigest is one digest's flush transaction (§4.3). Once it is due, the groups with an earlier single message
-// under way leave it (#789), and a digest without members is deleted. While the limits are active a digest with
+// errNoDigestMember is an open digest without members (never written by this release).
+var errNoDigestMember = errors.New("dispatch: a digest without members")
+
+// flushDigest is one digest's flush transaction (§4.3): while the limits are active a digest with
 // limits waits for its due time and for a token of every admission log (else it moves to the
 // tokens' return); then its job is enqueued (invisible to a schema-21 claim) with the members'
 // payload, and the digest is marked sending: pending until the job's body is frozen.
@@ -324,22 +314,19 @@ func (d *Dispatcher) flushDigest(ctx context.Context, tx *store.OrgTx, org core.
 			return nil
 		}
 	}
-	ms, err := tx.DigestMembers(ctx, dg.ID)
-	if err != nil {
-		return err
-	}
-	if ms, err = d.leaveBehindEarlier(ctx, tx, dg, rt, ms, fence.Token); err != nil {
-		return err
-	}
-	if len(ms) == 0 {
-		return tx.DeleteDigest(ctx, dg.ID) // every group left it
-	}
 	ok, due, err := notify.TakeAll(ctx, tx, lim, now, fence.Token, false)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return tx.MoveDigest(ctx, dg.ID, due, fence.Token)
+	}
+	ms, err := tx.DigestMembers(ctx, dg.ID)
+	if err != nil {
+		return err
+	}
+	if len(ms) == 0 {
+		return errNoDigestMember
 	}
 	n, err := buildDigest(dg, ms)
 	if err != nil {
@@ -361,140 +348,4 @@ func (d *Dispatcher) flushDigest(ctx context.Context, tx *store.OrgTx, org core.
 	}
 	*out = flushedDigest{enqueued: true, cause: dg.Cause, members: len(ms), dg: dg}
 	return nil
-}
-
-// The order of a digest and the single messages of its groups (#789, ADR-0086 §8): a group leaves an open digest
-// when a single message of it is queued (leaveOpen), and when the digest is built while an earlier one is
-// under way (leaveBehindEarlier). It leaves as one message, whatever the number of its members.
-const (
-	// leaveWait is the shortest wait of the news that a new single message overtakes: longer than the 20 s
-	// for which a message waits for an earlier one (#772), so the new one passes it.
-	leaveWait  = time.Minute
-	reasonLeft = "digest_left"
-)
-
-// leaveOpen takes the group's collected news out of the integration's open digests, before a newer single message
-// of the group is queued: it waits as a single message until its digest's time. The newer one passes it and
-// tells its ends (#772), and it is then skipped; if the newer one fails for good, it is sent.
-func (f *flusher) leaveOpen(rt route, idx int, groupKey string) error {
-	cp, uid := rt.snap.Receiver, rt.uids[idx]
-	open, err := f.tx.TakeOpenMembers(f.ctx(), cp, uid, groupKey)
-	if err != nil || len(open) == 0 {
-		return err
-	}
-	ms, due := make([]store.DigestMember, 0, len(open)), f.now
-	for _, m := range open {
-		ms, due = append(ms, m.DigestMember), maxTime(due, m.DueAt)
-	}
-	ix := int16(min(idx, 1<<15-1)) // #nosec G115 -- bounded above
-	dg := store.Digest{ContactPointID: cp, IntegrationUID: uid, IntegrationIdx: ix, IntegrationKind: rt.kinds[idx]}
-	return leave(f.ctx(), f.tx, dg, rt, ms, max(due.Sub(f.now), leaveWait), f.d.o.JobLifetime, f.fence.Token)
-}
-
-// leaveBehindEarlier takes each group that has an earlier single message under way out of the locked, due digest, and
-// returns the members that stay. A group with a member that has no place (an older dispatcher's) stays.
-func (d *Dispatcher) leaveBehindEarlier(ctx context.Context, tx *store.OrgTx, dg store.Digest, rt route, ms []store.DigestMember,
-	fence int64) ([]store.DigestMember, error) {
-	type group struct {
-		first int64 // its first place, 0 when a member has none
-		ms    []store.DigestMember
-	}
-	var groups []*group
-	var lanes [][]byte
-	byLane := map[string]*group{}
-	for _, m := range ms {
-		n, lane, err := memberLane(dg, m)
-		if err != nil {
-			return nil, err
-		}
-		g := byLane[string(lane)]
-		if g == nil {
-			g = &group{first: n.OrderSeq}
-			byLane[string(lane)], groups, lanes = g, append(groups, g), append(lanes, lane)
-		}
-		g.first, g.ms = min(g.first, n.OrderSeq), append(g.ms, m)
-	}
-	seqs := make([]int64, 0, len(groups))
-	for _, g := range groups {
-		seqs = append(seqs, g.first)
-	}
-	earlier, err := tx.EarlierInLane(ctx, lanes, seqs)
-	if err != nil {
-		return nil, err
-	}
-	var gone []int64
-	for i, g := range groups {
-		if !earlier[i] {
-			continue
-		}
-		if err := leave(ctx, tx, dg, rt, g.ms, 0, d.o.JobLifetime, fence); err != nil {
-			return nil, err
-		}
-		for _, m := range g.ms {
-			gone = append(gone, m.Seq)
-		}
-	}
-	if len(gone) == 0 {
-		return ms, nil
-	}
-	if err := tx.DeleteDigestMembers(ctx, dg.ID, gone); err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(ms, func(m store.DigestMember) bool { return slices.Contains(gone, m.Seq) }), nil
-}
-
-// memberLane is a digest member's notification and its group's order lane.
-func memberLane(dg store.Digest, m store.DigestMember) (notify.Notification, []byte, error) {
-	var n notify.Notification
-	if err := json.Unmarshal(m.Payload, &n); err != nil {
-		return n, nil, fmt.Errorf("dispatch: digest member %d: %w", m.Seq, err)
-	}
-	return n, notify.JobOrderKey(dg.IntegrationKind, dg.ContactPointID, dg.IntegrationUID, n.GroupKey, n.Thread), nil
-}
-
-// leave queues one group's members, all with a place, as single messages in the group's lane, each at its place and
-// under its own key. The last is due after wait. The earlier ones are stored as superseded, so they are never
-// sent: the last, or a newer message that passes it, takes over their ends. The last gets a digest_left row,
-// the earlier ones the decision row of a skipped message.
-func leave(ctx context.Context, tx *store.OrgTx, dg store.Digest, rt route, ms []store.DigestMember, wait, lifetime time.Duration, fence int64) error {
-	type placed struct {
-		store.DigestMember
-		n    notify.Notification
-		lane []byte
-	}
-	all := make([]placed, 0, len(ms))
-	for _, m := range ms {
-		n, lane, err := memberLane(dg, m)
-		if err != nil {
-			return err
-		}
-		if len(m.IdemKey) != 32 {
-			return fmt.Errorf("dispatch: digest member %d: a key of %d bytes", m.Seq, len(m.IdemKey))
-		}
-		all = append(all, placed{m, n, lane})
-	}
-	slices.SortFunc(all, func(a, b placed) int { return cmp.Compare(a.n.OrderSeq, b.n.OrderSeq) })
-	jobs := make([]store.LaneJob, 0, len(all))
-	for i, m := range all {
-		id, err := core.NewID()
-		if err != nil {
-			return fmt.Errorf("dispatch: job id: %w", err)
-		}
-		last := i == len(all)-1
-		jobs = append(jobs, store.LaneJob{Seq: m.n.OrderSeq, CreatedAt: m.CoalescedAt, Wait: wait, Superseded: !last, NewDeliveryJob: store.NewDeliveryJob{ID: id,
-			IdemKey: [32]byte(m.IdemKey), ContactPointID: dg.ContactPointID, IntegrationUID: dg.IntegrationUID, IntegrationIdx: dg.IntegrationIdx,
-			IntegrationKind: dg.IntegrationKind, Kind: "notification", MaxAttempts: rt.maxAttempts, TimeoutMs: rt.timeoutMs, Lifetime: lifetime,
-			Fencing: fence, Payload: m.Payload, LineageID: m.Lineage, OrderKey: m.lane}})
-		gk := sha256.Sum256([]byte(m.n.GroupKey))
-		row := store.DeliveryAttempt{JobID: id, Status: "coalesced", Reason: reasonLeft, ContactPointID: dg.ContactPointID, IntegrationIdx: dg.IntegrationIdx,
-			IntegrationKind: dg.IntegrationKind, GroupKey: gk[:], RouteID: m.n.RouteID, RoutePath: m.n.RoutePath, Fencing: fence}
-		if !last {
-			row.Status, row.Reason, row.Error = "expired", "superseded", "superseded: newer notification"
-		}
-		if err := tx.InsertDeliveryDecision(ctx, row); err != nil {
-			return err
-		}
-	}
-	_, err := tx.EnqueueInLane(ctx, jobs)
-	return err
 }

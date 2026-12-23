@@ -260,21 +260,6 @@ func (q *Queries) DeleteDigestByJob(ctx context.Context, arg DeleteDigestByJobPa
 	return err
 }
 
-const deleteDigestMembers = `-- name: DeleteDigestMembers :exec
-DELETE FROM notify_digest_members WHERE org_id = $1 AND digest_id = $2 AND seq = ANY($3::bigint[])
-`
-
-type DeleteDigestMembersParams struct {
-	OrgID    pgtype.UUID
-	DigestID pgtype.UUID
-	Seqs     []int64
-}
-
-func (q *Queries) DeleteDigestMembers(ctx context.Context, arg DeleteDigestMembersParams) error {
-	_, err := q.db.Exec(ctx, deleteDigestMembers, arg.OrgID, arg.DigestID, arg.Seqs)
-	return err
-}
-
 const deleteIntegrationHosts = `-- name: DeleteIntegrationHosts :exec
 DELETE FROM notify_integration_hosts WHERE org_id = $1 AND contact_point_id = $2
   AND NOT (integration_uid = ANY($3::text[]))
@@ -418,43 +403,6 @@ func (q *Queries) DueDigests(ctx context.Context, arg DueDigestsParams) ([]pgtyp
 			return nil, err
 		}
 		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const earlierInLane = `-- name: EarlierInLane :many
-SELECT u.ord::bigint AS ord
-FROM ROWS FROM (unnest($1::bytea[]), unnest($2::bigint[])) WITH ORDINALITY AS u(lane, seq, ord)
-WHERE (SELECT true FROM delivery_jobs p WHERE p.org_id = $3 AND p.order_key = u.lane AND p.order_seq < u.seq AND p.done_at IS NULL
-    AND (SELECT true FROM delivery_jobs n WHERE n.org_id = p.org_id AND n.order_key = p.order_key AND n.order_seq > p.order_seq
-      AND n.status = 'delivered' LIMIT 1) IS NULL
-  LIMIT 1) IS NOT NULL
-`
-
-type EarlierInLaneParams struct {
-	Lanes [][]byte
-	Seqs  []int64
-	OrgID pgtype.UUID
-}
-
-// EarlierInLane is, by position (from 1), the lanes with an unfinished job before the place seqs[i] that no
-// delivered job follows (#789): one that a delivered job follows is skipped. (Not as EXISTS: see PreviousInLane.)
-func (q *Queries) EarlierInLane(ctx context.Context, arg EarlierInLaneParams) ([]int64, error) {
-	rows, err := q.db.Query(ctx, earlierInLane, arg.Lanes, arg.Seqs, arg.OrgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var ord int64
-		if err := rows.Scan(&ord); err != nil {
-			return nil, err
-		}
-		items = append(items, ord)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -665,19 +613,6 @@ func (q *Queries) MoveDigest(ctx context.Context, arg MoveDigestParams) error {
 		arg.ID,
 	)
 	return err
-}
-
-const nextOrderSeq = `-- name: NextOrderSeq :one
-SELECT nextval('delivery_order_seq')::bigint AS seq
-`
-
-// NextOrderSeq is a digest member's place in its group's order lane (#789), taken when it is collected, under the
-// dispatcher's group lock, as EnqueueDeliveryJobs takes a job's.
-func (q *Queries) NextOrderSeq(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, nextOrderSeq)
-	var seq int64
-	err := row.Scan(&seq)
-	return seq, err
 }
 
 const openDigest = `-- name: OpenDigest :one
@@ -949,65 +884,4 @@ func (q *Queries) SealedDigestsDue(ctx context.Context, arg SealedDigestsDuePara
 	var due pgtype.Timestamptz
 	err := row.Scan(&due)
 	return due, err
-}
-
-const takeOpenMembers = `-- name: TakeOpenMembers :many
-WITH d AS (SELECT g.id, g.due_at FROM notify_digests g WHERE g.org_id = $1 AND g.contact_point_id = $2
-    AND g.integration_uid = $3 AND g.state = 'open' ORDER BY g.id FOR UPDATE),
-x AS (DELETE FROM notify_digest_members m WHERE m.org_id = $1 AND m.digest_id IN (SELECT d.id FROM d)
-    AND m.payload->>'groupKey' = $4::text AND m.payload->'orderSeq' IS NOT NULL
-  RETURNING m.digest_id, m.seq, m.idem_key, m.payload, m.coalesced_at, m.lineage_id)
-SELECT x.seq, x.idem_key, x.payload::text AS payload, x.coalesced_at, x.lineage_id, d.due_at FROM x JOIN d ON d.id = x.digest_id
-ORDER BY (x.payload->>'orderSeq')::bigint
-`
-
-type TakeOpenMembersParams struct {
-	OrgID          pgtype.UUID
-	ContactPointID pgtype.UUID
-	IntegrationUid string
-	GroupKey       string
-}
-
-type TakeOpenMembersRow struct {
-	Seq         int64
-	IdemKey     []byte
-	Payload     string
-	CoalescedAt pgtype.Timestamptz
-	LineageID   pgtype.UUID
-	DueAt       pgtype.Timestamptz
-}
-
-// TakeOpenMembers deletes the group's members of the integration's open digests and returns them (#789), with
-// their digest's due time. A member without orderSeq (collected by an older dispatcher) stays. The digest
-// keeps its members count: it is the last seq given.
-func (q *Queries) TakeOpenMembers(ctx context.Context, arg TakeOpenMembersParams) ([]TakeOpenMembersRow, error) {
-	rows, err := q.db.Query(ctx, takeOpenMembers,
-		arg.OrgID,
-		arg.ContactPointID,
-		arg.IntegrationUid,
-		arg.GroupKey,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []TakeOpenMembersRow
-	for rows.Next() {
-		var i TakeOpenMembersRow
-		if err := rows.Scan(
-			&i.Seq,
-			&i.IdemKey,
-			&i.Payload,
-			&i.CoalescedAt,
-			&i.LineageID,
-			&i.DueAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
