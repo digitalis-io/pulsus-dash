@@ -9,6 +9,7 @@
  */
 import type { QueryClient } from '@tanstack/react-query';
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { inFlight } from '../data/inFlight';
 import { useTimeContext } from '../state/useTimeContext';
 import { BoardRunContext, type BusyPanels } from './boardRunContext';
 
@@ -51,9 +52,7 @@ export function createBusyPanels(
   let unsubscribe: (() => void) | null = null;
   const compute = (id: string): boolean =>
     (external.get(id)?.size ?? 0) > 0 ||
-    cache
-      .findAll({ queryKey: ['data', 'panel', tenant, id] })
-      .some((q) => q.state.fetchStatus === 'fetching');
+    cache.findAll({ queryKey: ['data', 'panel', tenant, id] }).some(inFlight);
   const update = (id: string): void => {
     const ls = listeners.get(id);
     if (ls === undefined) return;

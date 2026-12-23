@@ -17,6 +17,7 @@ import { keyHash } from '../dev/keyHash';
 import { valueText } from '../engine/canvas2d/barLayout';
 import { formatValue } from '../i18n/format';
 import {
+  type Baseline,
   categoryView,
   legendRows,
   panelFrame,
@@ -508,7 +509,7 @@ const rangeByVersion = (scale = 1): ExploreResult =>
     BY_VERSION.map((v) => ({ labels: v.labels, values: [1, 2, 3].map(() => v.value * scale) })),
   );
 
-function catOutcome(result: ExploreResult, baseline?: ExploreResult | 'failed') {
+function catOutcome(result: ExploreResult, baseline?: Baseline) {
   return {
     key: [],
     planned: { ...R_A.planned, rateApplied: false, histogram: false },
@@ -557,6 +558,31 @@ describe('unit:panel-view-category', () => {
     expect(failed).toMatchObject({ kind: 'category', baselineFailed: true });
     if (failed.kind !== 'category') throw new Error('not a category view');
     expect(failed.model.all.every((x) => x.baseline === null)).toBe(true);
+  });
+
+  it('a value whose comparison is still out says neither that it failed nor that there is none', () => {
+    const r = rangeByVersion();
+    const o = { ...BASE, outcome: catOutcome(r, 'pending') };
+    const bars = panelView(o, { kind: 'barchart' }, 'T');
+    expect(bars).toMatchObject({ kind: 'category', baselineFailed: false });
+    for (const kind of ['stat', 'gauge', 'bullet'] as const) {
+      const vis = { kind, options: { baselineOffset: '1d' } } as const;
+      const v = panelView(o, vis, 'T');
+      expect(v).toMatchObject({
+        kind: 'frame',
+        spec: { baselineOffset: '1d', comparison: 'out' },
+        stat: { baselineFailed: false },
+      });
+      const landed = panelView({ ...BASE, outcome: catOutcome(r, rangeByVersion(0.5)) }, vis, 'T');
+      expect(landed).toMatchObject({ kind: 'frame', spec: { baselineOffset: '1d' } });
+      expect(landed).not.toHaveProperty('spec.comparison');
+      const failed = panelView({ ...BASE, outcome: catOutcome(r, 'failed') }, vis, 'T');
+      expect(failed).toMatchObject({
+        kind: 'frame',
+        spec: { baselineOffset: '1d', comparison: 'failed' },
+        stat: { baselineFailed: true },
+      });
+    }
   });
 
   it('LogQL: the series phase and a series answer are category views', () => {

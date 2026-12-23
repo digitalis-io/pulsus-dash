@@ -132,14 +132,16 @@ export function mergeOutcomes(
     ? undefined
     : baselines.some((b) => b === undefined || b === 'failed')
       ? ('failed' as const)
-      : mergeResults(
-          parts.map((p) => ({
-            ref: p.ref,
-            legendFormat: p.legendFormat,
-            result: p.outcome.baseline as ExploreResult,
-          })),
-          panelLegend,
-        );
+      : baselines.includes('pending')
+        ? ('pending' as const)
+        : mergeResults(
+            parts.map((p) => ({
+              ref: p.ref,
+              legendFormat: p.legendFormat,
+              result: p.outcome.baseline as ExploreResult,
+            })),
+            panelLegend,
+          );
   // Each merged series' producing ref and rate (#421; T28-002, T22-017): its own part's.
   const byKey = new Map<string, FieldSource>();
   for (const p of parts) {
@@ -213,7 +215,7 @@ function relabelOutcome(o: PanelOutcome, format: string): PanelOutcome {
       ...o,
       result: relabel(o.result, format),
       ...(o.held === undefined ? {} : { held: relabel(o.held, format) }),
-      ...(b === undefined || b === 'failed' ? {} : { baseline: relabel(b, format) }),
+      ...(b === undefined || typeof b === 'string' ? {} : { baseline: relabel(b, format) }),
     };
     byFormat.set(format, n);
   }
