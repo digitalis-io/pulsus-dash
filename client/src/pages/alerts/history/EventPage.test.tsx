@@ -512,6 +512,30 @@ describe('the notifications', () => {
     expect(within(l).queryByRole('button', { name: 'Show older' })).toBeNull();
   });
 
+  it('Refresh starts the list afresh, with one that was recorded late (code review r2 finding 1)', async () => {
+    const all = Array.from({ length: 25 }, (_, i) =>
+      message({ job: `job-${String(i)}`, at: ago(2 * i), finishedAt: ago(2 * i) }),
+    );
+    const s = await open([one(120, { end: ago(60), endedBy: 'resolved' })], (e) => {
+      e.told = { items: all };
+    });
+    const l = await list();
+    const n = () => within(l).getAllByRole('listitem').length;
+    await s.user.click(await within(l).findByRole('button', { name: 'Show older' }));
+    await waitFor(() => {
+      expect(n()).toBe(25);
+    });
+    const late = message({ job: 'late', at: ago(45), contactPoint: { uid: 'l', name: 'Late one', deleted: false } }); // prettier-ignore
+    s.stub.told = { items: [...all.slice(0, 23), late, ...all.slice(23)] };
+    await s.user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(n()).toBe(20);
+    });
+    await s.user.click(within(l).getByRole('button', { name: 'Show older' }));
+    expect(await within(l).findByText(/Late one/)).toBeTruthy();
+    expect(n()).toBe(26);
+  });
+
   it('No notification yet becomes the last word on an open page (code review r1 finding 13)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await open([one(6, { end: ago(5), endedBy: 'resolved' })]);
@@ -732,6 +756,24 @@ describe('the chart', () => {
     await s.user.click(within(c).getByRole('button', { name: 'Retry' }));
     await waitFor(() => {
       expect(within(c).queryByText('The newest series could not be read.')).toBeNull();
+    });
+  });
+
+  it('another range that fails says so, and never shows the one before (code review r2 finding 2)', async () => {
+    const s = await open([one(40, { end: ago(30), endedBy: 'resolved' })]);
+    const c = await region('Chart');
+    const drawn = () => c.querySelector('[data-chart-frame]');
+    await waitFor(() => {
+      expect(drawn()).not.toBeNull();
+    });
+    s.stub.failures.series = new ApiError('unavailable', 'x');
+    await s.user.click(screen.getByRole('radio', { name: /1h|Last 1 hour/ }));
+    expect(await within(c).findByText('The chart could not be read.')).toBeTruthy();
+    expect(drawn()).toBeNull();
+    delete s.stub.failures.series;
+    await s.user.click(within(c).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(drawn()).not.toBeNull();
     });
   });
 
