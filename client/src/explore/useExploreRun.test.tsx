@@ -1,7 +1,7 @@
 import { act, render, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ApiError, type RangeRequest } from '../api/types';
+import type { RangeRequest } from '../api/types';
 import type { VisParam } from '../vis/autovis';
 import { describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
@@ -10,6 +10,7 @@ import { createScheduler } from '../data/rangeScheduler';
 import { createRangeStore } from '../data/rangeStore';
 import { promql } from '../editor/lang/promql/promql';
 import { createClock } from '../state/clock';
+import { refuseFirst } from '../test/refuseFirst';
 import { DEFAULT_ROLLUPS, ONE_BUCKET, drain, fn, leveled, scriptedRange } from '../test/rangeApi';
 import { exploreRunKey, refusalOf, runKind, runnable, useExploreRun } from './useExploreRun';
 
@@ -481,10 +482,7 @@ describe('explore: a refused request is asked for again (#813)', () => {
     ['a ranked query', 'topk(3, up)', 'line', 'queryRange'],
   ] as const)('%s', async (_name, q, vis, method) => {
     const stub = new StubApi();
-    const real = stub[method].bind(stub) as (...a: unknown[]) => Promise<unknown>;
-    const sent = vi.spyOn(stub, method) as unknown as ReturnType<typeof vi.fn>;
-    sent.mockImplementationOnce(() => Promise.reject(new ApiError('busy', 'too many queries')));
-    sent.mockImplementation((...a: unknown[]) => real(...a));
+    const sent = refuseFirst(stub, method, 1);
     let run: ReturnType<typeof useExploreRun> | null = null;
     function Run() {
       run = useExploreRun({

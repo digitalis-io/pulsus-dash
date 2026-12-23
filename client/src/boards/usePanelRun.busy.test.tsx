@@ -12,6 +12,7 @@ import { ApiError, type DataPanelSpec } from '../api/types';
 import { Providers } from '../app/providers';
 import { createClock } from '../state/clock';
 import { installResizeObserver } from '../test/fakeResizeObserver';
+import { refuseFirst } from '../test/refuseFirst';
 import { scriptedLogsApi } from '../test/scriptedLogsApi';
 import { logFrame, pageRows, seriesResult, streamsResult } from '../test/logFrames';
 import { BoardRunProvider } from './boardRun';
@@ -34,16 +35,6 @@ const panel = (id: string, vis: DataPanelSpec['vis'], lang: 'promql' | 'logql' =
     query: { lang, text: lang === 'promql' ? 'topk(3, up)' : '{app="a"}' },
     vis,
   }) satisfies DataPanelSpec;
-
-type Method = 'queryRange' | 'queryInstant';
-/** The first `n` calls of `method` are refused; the others reach the stub. */
-function refuse(api: StubApi, method: Method, n: number) {
-  const real = api[method].bind(api) as (...a: unknown[]) => Promise<unknown>;
-  let left = n;
-  const spy = vi.spyOn(api, method) as unknown as ReturnType<typeof vi.fn>;
-  spy.mockImplementation((...a: unknown[]) => (left-- > 0 ? Promise.reject(busy()) : real(...a)));
-  return spy;
-}
 
 function mount(api: StubApi, panels: readonly DataPanelSpec[]) {
   installResizeObserver();
@@ -121,8 +112,8 @@ describe('unit:busy-retry (panels, #813)', () => {
     ['an instant table', 'queryInstant', { kind: 'table', options: { queryType: 'instant' } }],
   ] as const)('%s shows its value without a refresh', async (_name, method, vis) => {
     const api = new StubApi();
-    const sent = refuse(api, method, 1);
-    const m = mount(api, [panel('p', vis as DataPanelSpec['vis'])]);
+    const sent = refuseFirst(api, method, 1);
+    const m = mount(api, [panel('p', vis)]);
     await waitFor(() => {
       expect(sent).toHaveBeenCalledTimes(1);
     });
@@ -140,7 +131,7 @@ describe('unit:busy-retry (panels, #813)', () => {
 
   it('a panel that left the screen is not asked for again, and is when it returns', async () => {
     const api = new StubApi();
-    const sent = refuse(api, 'queryRange', 1);
+    const sent = refuseFirst(api, 'queryRange', 1);
     const m = mount(api, [panel('p', { kind: 'stat' })]);
     await waitFor(() => {
       expect(sent).toHaveBeenCalledTimes(1);
@@ -159,7 +150,7 @@ describe('unit:busy-retry (panels, #813)', () => {
 
   it('panels that share a request share its retry, while one of them is on screen', async () => {
     const api = new StubApi();
-    const sent = refuse(api, 'queryRange', 1);
+    const sent = refuseFirst(api, 'queryRange', 1);
     const m = mount(api, [panel('p', { kind: 'stat' }), panel('q', { kind: 'stat' })]);
     await waitFor(() => {
       expect(sent).toHaveBeenCalledTimes(1);
@@ -175,7 +166,7 @@ describe('unit:busy-retry (panels, #813)', () => {
 
   it('a board that is left ends the wait', async () => {
     const api = new StubApi();
-    const sent = refuse(api, 'queryInstant', 1);
+    const sent = refuseFirst(api, 'queryInstant', 1);
     const m = mount(api, [panel('p', { kind: 'stat', options: { queryType: 'instant' } })]);
     await waitFor(() => {
       expect(sent).toHaveBeenCalledTimes(1);

@@ -16,7 +16,7 @@
  * (#298, #370, #372, #376) and follow it when a save changes it. The
  * language is loaded only for the diagnostics of an error. Main thread; no timers.
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   useCallback,
   useContext,
@@ -29,7 +29,9 @@ import {
 } from 'react';
 import { useApi } from '../app/providers';
 import { useRangeStore } from '../data/useRangeStore';
+import { isShown } from '../data/isShown';
 import { withTimeout } from '../data/requestTimeout';
+import { whenFree } from '../data/whenFree';
 import { isApiError } from '../api/types';
 import { logGrid } from '../data/step';
 import type { Diagnostic } from '../editor/lang/types';
@@ -62,17 +64,22 @@ const NO_RETRY = (): void => undefined;
 
 export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const api = useApi();
-  // The LogQL frame and its volume run through the page's one range scheduler (#304 §4.6).
+  const queryClient = useQueryClient();
+  // The LogQL frame and its volume run through the page's one range scheduler (#304 §4.6). Each try
+  // is bounded (`withTimeout`) from its start, and a refused one is asked for again while `shown`
+  // (`whenFree`, #813).
   const scheduler = useRangeStore().scheduler;
-  const scheduled = useMemo(
-    () => ({
-      queryLogs: (t: string, r: Parameters<typeof api.queryLogs>[1], s?: AbortSignal) =>
-        scheduler.exec(s, (sig) => api.queryLogs(t, r, sig)),
-      queryVolume: (t: string, r: Parameters<typeof api.queryVolume>[1], s?: AbortSignal) =>
-        scheduler.exec(s, (sig) => api.queryVolume(t, r, sig)),
-    }),
-    [api, scheduler],
-  );
+  const scheduled = useMemo(() => {
+    const send = <T>(
+      s: AbortSignal | undefined,
+      shown: () => boolean,
+      one: (s: AbortSignal) => Promise<T>,
+    ): Promise<T> => scheduler.exec(s, (sig) => whenFree(sig, shown, () => withTimeout(sig, one)));
+    return (shown: () => boolean): Pick<typeof api, 'queryLogs' | 'queryVolume'> => ({
+      queryLogs: (t, r, s) => send(s, shown, (sig) => api.queryLogs(t, r, sig)),
+      queryVolume: (t, r, s) => send(s, shown, (sig) => api.queryVolume(t, r, sig)),
+    });
+  }, [api, scheduler]);
   const { vars, states, labels, timeReady } = useContext(BoardRunContext);
   // The panel's time: the board's, held across a tick while its request is in flight.
   const board = useTimeContext();
@@ -172,7 +179,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const [held, setHeld] = useState<StreamRun | null>(null);
   const run = editing ? null : streamInput(enabled, held, next);
   if (run !== held) setHeld(run);
-  const pager = useLogPager(run?.input ?? null, api, run?.generation ?? '');
+  const pager = useLogPager(run?.input ?? null, api, run?.generation ?? '', enabled);
   const state = useLogPagerState(pager);
   // A stream page in flight makes the panel busy, so a tick keeps its time (and its pager).
   const { busy: busyPanels } = useContext(BoardRunContext);
@@ -232,19 +239,18 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       sameExceptWindow(prevQuery.queryKey, key)
         ? prev
         : undefined,
-    // Bounded (`withTimeout`): a stalled request settles as a `timeout` error.
-    queryFn: ({ signal: outer, queryKey }): Promise<PanelOutcome> =>
-      withTimeout(outer, async (signal) => {
-        if (path === 'stream') throw new Error('panel: a frame run on the stream path');
-        const o = await fetchLogFrame(
-          scheduled,
-          tenant,
-          { query: text, fromMs, toMs, widthPx: widthRef.current ?? 0, vars: sent },
-          path === 'logs-bars',
-          signal,
-        );
-        return { key: queryKey, ...o };
-      }),
+    // Each request is bounded (`scheduled`): a stalled one settles as a `timeout` error.
+    queryFn: async ({ signal, queryKey }): Promise<PanelOutcome> => {
+      if (path === 'stream') throw new Error('panel: a frame run on the stream path');
+      const o = await fetchLogFrame(
+        scheduled(() => isShown(queryClient, queryKey)),
+        tenant,
+        { query: text, fromMs, toMs, widthPx: widthRef.current ?? 0, vars: sent },
+        path === 'logs-bars',
+        signal,
+      );
+      return { key: queryKey, ...o };
+    },
   });
 
   const frameRejection =

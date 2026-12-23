@@ -2,7 +2,9 @@
  * One fetch per identical board request in flight (the refresh churn): panels that send the same
  * request (the same tenant, scope, text, variables, window, step, width and rank, or the same
  * instant) at the same time share one fetch, keyed by the full request and the refresh epoch. A
- * caller's abort rejects its own promise only; the fetch is aborted when every caller has gone.
+ * caller's abort rejects its own promise only; the fetch is aborted when every caller has gone. The
+ * fetch asks again when it is refused (`whenFree`, #813) while a waiting caller is on screen: once
+ * for all of them.
  * Only requests in flight are shared: a settled answer is never kept, so a Retry, the editor's Run
  * again or a scope change always reaches the server. Store-backed runs are shared by the range
  * store and do not come here.
@@ -11,12 +13,15 @@
 interface Entry {
   readonly promise: Promise<unknown>;
   readonly ctrl: AbortController;
-  /** Callers still waiting. */
-  waiting: number;
+  /** The callers still waiting: whether each is on screen. */
+  readonly waiting: Set<{ readonly shown: () => boolean }>;
 }
 
 export interface RequestShare {
-  /** `start(signal)` once per `key` in flight; each caller's `signal` cancels its own wait. */
+  /**
+   * `start(signal, shown)` once per `key` in flight; each caller's `signal` cancels its own wait.
+   * `start`'s `shown`: one of the callers still waiting is on screen (their own `shown`).
+   */
   run<T>(
     key: string,
     signal: AbortSignal,
@@ -42,8 +47,11 @@ export function createRequestShare(): RequestShare {
       let found = live.get(key);
       if (found === undefined) {
         const ctrl = new AbortController();
-        const promise: Promise<unknown> = start(ctrl.signal, shown);
-        const created: Entry = { promise, ctrl, waiting: 0 };
+        const waiting: Entry['waiting'] = new Set();
+        const promise: Promise<unknown> = start(ctrl.signal, () =>
+          [...waiting].some((c) => c.shown()),
+        );
+        const created: Entry = { promise, ctrl, waiting };
         const forget = (): void => {
           if (live.get(key) === created) live.delete(key);
         };
@@ -52,21 +60,22 @@ export function createRequestShare(): RequestShare {
         found = created;
       }
       const entry = found;
-      entry.waiting += 1;
+      const caller = { shown };
+      entry.waiting.add(caller);
       let left = false;
       let onAbort = (): void => undefined;
       const leave = (): void => {
         if (left) return;
         left = true;
         signal.removeEventListener('abort', onAbort);
-        entry.waiting -= 1;
+        entry.waiting.delete(caller);
       };
       const aborted = new Promise<never>((_resolve, reject) => {
         onAbort = (): void => {
           if (left) return;
           leave();
           reject(abortError());
-          if (entry.waiting > 0) return;
+          if (entry.waiting.size > 0) return;
           // The last caller has gone: the fetch goes, and a later caller starts a new one.
           if (live.get(key) === entry) live.delete(key);
           entry.ctrl.abort();

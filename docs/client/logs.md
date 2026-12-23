@@ -119,7 +119,7 @@ page, or a matching re-fetch at the tail), `prepended` (a matching re-fetch befo
 | End states | `idle`, `loading`, `error` (the rejection is kept; `retry(end)`), `drift` (no further loads at that end; the caller offers Run again). An `AbortError` is never an error. A later page that answers a metric result is `ApiError('badResponse')` at that end |
 | Completeness | page 0's, then for each new page `truncated` is OR-ed and `warnings`/`infos` are unioned in first-seen order; `queryId`, `dataAgeMs` and the read-cache fields stay page 0's. Re-fetched pages do not merge. `planned` is page 0's |
 | Cancellation | `dispose()` aborts both ends; later answers change nothing and notify no one |
-| Errors | no automatic retry; every rejection other than an abort is kept on its end and shown with Retry (`cursor.mismatch` and `cursor.invalid` too, which cannot happen while the input is fixed) |
+| Errors | a page refused with 429 is [asked for again](boards.md#a-refused-request-is-asked-for-again-813) while the lines are on screen, its end `loading` meanwhile, and once more when they come back (`returned()`); no other automatic retry; every other rejection other than an abort is kept on its end and shown with Retry (`cursor.mismatch` and `cursor.invalid` too, which cannot happen while the input is fixed) |
 
 **Ties are the server's.** The BFF delivers whole timestamp groups and a `(ts, skip)` cursor inside a
 group, so the client concatenates pages in arrival order and never sorts, merges or deduplicates
