@@ -106,12 +106,28 @@ func (t *OrgTx) EventRules(ctx context.Context) ([]EventRule, error) {
 	}
 	out := make([]EventRule, len(rows))
 	for i, r := range rows {
-		id := uuid.UUID(r.ID.Bytes)
-		out[i] = EventRule{ID: id, UID: r.Uid, Title: r.Title, Paused: r.Paused, DeletedAt: tsPtr(r.DeletedAt), LastEvalAt: tsPtr(r.LastEvalAt),
-			CreatedAt: r.CreatedAt.Time.UTC(), ResumedAt: tsPtr(r.ResumedAt), HeadVersion: r.HeadVersion, Interval: r.Interval, Severity: r.Severity,
-			Authz: core.RuleAuthzRef{ID: id, UID: r.Uid, OwnerTeam: r.OwnerTeam, Deleted: r.DeletedAt.Valid}}
+		out[i] = eventRule(r)
 	}
 	return out, nil
+}
+
+// EventRuleByUID is the rule with the uid, deleted or not, or core.ErrNotFound.
+func (t *OrgTx) EventRuleByUID(ctx context.Context, uid string) (EventRule, error) {
+	rows, err := t.q.EventRuleByUID(ctx, dbgen.EventRuleByUIDParams{OrgID: pgUUID(t.org), Uid: uid})
+	if err != nil {
+		return EventRule{}, fmt.Errorf("store: event rule: %w", err)
+	}
+	if len(rows) == 0 {
+		return EventRule{}, core.ErrNotFound
+	}
+	return eventRule(dbgen.EventRulesRow(rows[0])), nil
+}
+
+func eventRule(r dbgen.EventRulesRow) EventRule {
+	id := uuid.UUID(r.ID.Bytes)
+	return EventRule{ID: id, UID: r.Uid, Title: r.Title, Paused: r.Paused, DeletedAt: tsPtr(r.DeletedAt), LastEvalAt: tsPtr(r.LastEvalAt),
+		CreatedAt: r.CreatedAt.Time.UTC(), ResumedAt: tsPtr(r.ResumedAt), HeadVersion: r.HeadVersion, Interval: r.Interval, Severity: r.Severity,
+		Authz: core.RuleAuthzRef{ID: id, UID: r.Uid, OwnerTeam: r.OwnerTeam, Deleted: r.DeletedAt.Valid}}
 }
 
 // EventDeletions reads the past deletions of every rule.
@@ -313,4 +329,188 @@ func (t *OrgTx) EvalGaps(ctx context.Context, lo, hi time.Time, lim int) ([]core
 		out[i] = core.EventGap{From: r.FromAt.Time.UTC(), To: r.ToAt.Time.UTC()}
 	}
 	return out, nil
+}
+
+// EventAt is what the stored rows say of an instance at a time: Row began its state (zero At: no visible
+// row at or before the time), else Next is the first state row after it and From the state before that,
+// else Since and State are the instance's own row (nil: it has none).
+type EventAt struct {
+	Row   EventRow
+	Next  *time.Time
+	From  string
+	Since *time.Time
+	State string
+}
+
+// EventAt reads the instance's state at at.
+func (t *OrgTx) EventAt(ctx context.Context, key core.InstanceKey, at time.Time) (EventAt, error) {
+	r, err := t.q.EventAt(ctx, dbgen.EventAtParams{OrgID: pgUUID(t.org), RuleID: pgUUID(key.Rule), LabelsHash: key.LabelsHash[:], At: stamp(at)})
+	if err != nil {
+		return EventAt{}, fmt.Errorf("store: event at: %w", err)
+	}
+	out := EventAt{Row: EventRow{Key: key, State: r.StartState, Severity: r.Severity, Value: f8Ptr(r.Value), Threshold: f8Ptr(r.Threshold),
+		RuleVersion: r.RuleVersion, Labels: []byte(r.Labels)}, Next: tsPtr(r.NextAt), From: r.NextFrom, Since: tsPtr(r.Since), State: r.State}
+	if r.StartAt.Valid {
+		out.Row.At, out.Row.ID = r.StartAt.Time.UTC(), uuid.UUID(r.StartID.Bytes)
+	}
+	return out, nil
+}
+
+// EventBeside is an instance's rows around a run: the state row before it, the active one before it, the
+// oldest visible state row up to it, the active one after it and the next in its own state.
+type EventBeside struct {
+	Before                           *time.Time
+	BeforeState                      string
+	Previous, Oldest, Next, NextSame *time.Time
+}
+
+// EventBeside reads the rows around the run in state that began at start.
+func (t *OrgTx) EventBeside(ctx context.Context, key core.InstanceKey, state string, start time.Time) (EventBeside, error) {
+	r, err := t.q.EventBeside(ctx, dbgen.EventBesideParams{OrgID: pgUUID(t.org), RuleID: pgUUID(key.Rule), LabelsHash: key.LabelsHash[:],
+		StartAt: stamp(start), State: state})
+	if err != nil {
+		return EventBeside{}, fmt.Errorf("store: beside an event: %w", err)
+	}
+	return EventBeside{Before: tsPtr(r.BeforeAt), BeforeState: r.BeforeState, Previous: tsPtr(r.PreviousAt), Oldest: tsPtr(r.OldestAt),
+		Next: tsPtr(r.NextAt), NextSame: tsPtr(r.NextSameAt)}, nil
+}
+
+// EventLogFilter is the rows of a run: the evaluator's in [From, End] and the acks that name a start in
+// [SinceFrom, SinceTo], at most Limit.
+type EventLogFilter struct {
+	Key                core.InstanceKey
+	From               time.Time
+	End                *time.Time
+	SinceFrom, SinceTo time.Time
+	Limit              int
+}
+
+// EventLog reads a run's rows, newest first.
+func (t *OrgTx) EventLog(ctx context.Context, f EventLogFilter) ([]TransitionRecord, error) {
+	rows, err := t.q.EventLog(ctx, dbgen.EventLogParams{OrgID: pgUUID(t.org), RuleID: pgUUID(f.Key.Rule), LabelsHash: f.Key.LabelsHash[:],
+		LogFrom: stamp(f.From), SinceFrom: stamp(f.SinceFrom), SinceTo: stamp(f.SinceTo), EndAt: nullStamp(f.End), Lim: limit32(f.Limit)})
+	if err != nil {
+		return nil, fmt.Errorf("store: event log: %w", err)
+	}
+	out := make([]TransitionRecord, len(rows))
+	for i, r := range rows {
+		out[i] = transitionRecord(dbgen.RuleTransitionsRow(r))
+	}
+	return out, nil
+}
+
+// EventPanel is a panel that a rule is linked to.
+type EventPanel struct{ BoardUID, BoardTitle, PanelID, PanelTitle string }
+
+// EventPanels reads the linked panels of a rule that are still there.
+func (t *OrgTx) EventPanels(ctx context.Context, rule uuid.UUID) ([]EventPanel, error) {
+	rows, err := t.q.EventPanels(ctx, dbgen.EventPanelsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule)})
+	if err != nil {
+		return nil, fmt.Errorf("store: event panels: %w", err)
+	}
+	out := make([]EventPanel, len(rows))
+	for i, r := range rows {
+		out[i] = EventPanel{BoardUID: r.BoardUid, BoardTitle: r.BoardTitle, PanelID: r.PanelID, PanelTitle: r.PanelTitle}
+	}
+	return out, nil
+}
+
+// EventNotificationFilter selects a page of a run's messages: the run is in State from Start (to End, nil
+// while it runs), and the instance's next run in State began at Next (nil: none has).
+type EventNotificationFilter struct {
+	Key       core.InstanceKey
+	State     string
+	Start     time.Time
+	End, Next *time.Time
+	Damping   bool
+	Before    NotificationPos
+	Limit     int
+}
+
+// EventNotifications reads a page of a run's messages, newest first.
+func (t *OrgTx) EventNotifications(ctx context.Context, f EventNotificationFilter) ([]NotificationRecord, error) {
+	before := f.Before.LabelsHash
+	if before == nil {
+		before = []byte{}
+	}
+	rows, err := t.q.EventNotifications(ctx, dbgen.EventNotificationsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(f.Key.Rule),
+		LabelsHash: f.Key.LabelsHash[:], State: f.State, StartAt: stamp(f.Start), EndAt: nullStamp(f.End), NextAt: nullStamp(f.Next), Damping: f.Damping,
+		BeforeAt: ts(f.Before.At), BeforeJob: pgUUID(f.Before.Job), BeforeHash: before, BeforeStarts: ts(f.Before.StartsAt), Lim: limit32(f.Limit)})
+	if err != nil {
+		return nil, fmt.Errorf("store: event notifications: %w", err)
+	}
+	out := make([]NotificationRecord, len(rows))
+	for i, r := range rows {
+		out[i] = notificationRecord(dbgen.RuleNotificationsRow(r))
+	}
+	return out, nil
+}
+
+// JobEnd is what is known of a notification job beyond its outcome: the reason and text of the decision
+// that ended it ("": none did), whether a try of it has no known outcome, and whether it is held now.
+type JobEnd struct {
+	Reason, Text  string
+	Unknown, Held bool
+}
+
+// JobEnds reads the jobs of rows, by job; heldFor is the last_error of a held one.
+func (t *OrgTx) JobEnds(ctx context.Context, rows []NotificationRecord, heldFor string) (map[uuid.UUID]JobEnd, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	p := dbgen.JobEndsParams{OrgID: pgUUID(t.org), HeldFor: heldFor}
+	for _, r := range rows {
+		p.JobIds, p.MadeAts, p.FinishedAts = append(p.JobIds, pgUUID(r.Job)), append(p.MadeAts, stamp(r.At)), append(p.FinishedAts, nullStamp(r.FinishedAt))
+	}
+	got, err := t.q.JobEnds(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: job ends: %w", err)
+	}
+	out := make(map[uuid.UUID]JobEnd, len(got))
+	for _, r := range got {
+		out[uuid.UUID(r.JobID.Bytes)] = JobEnd{Reason: r.Reason, Text: r.Error, Unknown: r.Unknown, Held: r.Held}
+	}
+	return out, nil
+}
+
+// StateRow is a state row's time and state.
+type StateRow struct {
+	At time.Time
+	To string
+}
+
+// StatesBefore reads an instance's last state rows before at, newest first.
+func (t *OrgTx) StatesBefore(ctx context.Context, key core.InstanceKey, at time.Time, lim int) ([]StateRow, error) {
+	rows, err := t.q.StatesBefore(ctx, dbgen.StatesBeforeParams{OrgID: pgUUID(t.org), RuleID: pgUUID(key.Rule), LabelsHash: key.LabelsHash[:],
+		BeforeAt: stamp(at), Lim: limit32(lim)})
+	if err != nil {
+		return nil, fmt.Errorf("store: states before: %w", err)
+	}
+	out := make([]StateRow, len(rows))
+	for i, r := range rows {
+		out[i] = StateRow{At: r.At.Time.UTC(), To: r.ToState}
+	}
+	return out, nil
+}
+
+// Told is a delivered message: when it was made and delivered, and the start it names. Over: people were
+// told since that this alert was over.
+type Told struct {
+	At, Delivered, StartsAt time.Time
+	Over                    bool
+}
+
+// LastTold reads the last delivered message that carried the instance in state as firing, made in [from,
+// to) and naming a start in it; false: none.
+func (t *OrgTx) LastTold(ctx context.Context, key core.InstanceKey, state string, from, to time.Time) (Told, bool, error) {
+	rows, err := t.q.LastTold(ctx, dbgen.LastToldParams{OrgID: pgUUID(t.org), RuleID: pgUUID(key.Rule), LabelsHash: key.LabelsHash[:], State: state,
+		FromAt: stamp(from), ToAt: stamp(to)})
+	if err != nil {
+		return Told{}, false, fmt.Errorf("store: last told: %w", err)
+	}
+	if len(rows) == 0 {
+		return Told{}, false, nil
+	}
+	return Told{At: rows[0].At.Time.UTC(), Delivered: rows[0].DeliveredAt.Time.UTC(), StartsAt: rows[0].StartsAt.Time.UTC(),
+		Over: rows[0].Over}, true, nil
 }

@@ -168,6 +168,7 @@ describe('HttpApi queries (A.10)', () => {
       () => a.queryLogs('demo', L),
       () => a.queryVolume('demo', L),
       () => a.queryPatterns('demo', { query: 'q', fromMs: 1, toMs: 2, baseline: '7d' }),
+      () => a.variableValues('demo', { lang: 'promql', query: 'q', fromMs: 1, toMs: 2 }),
     ]) {
       await expect(ask()).rejects.toMatchObject({
         kind: 'busy',

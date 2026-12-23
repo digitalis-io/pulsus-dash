@@ -196,6 +196,7 @@ use this one function:
 | a log list's page | the page in flight at its end | the panel is in the viewport |
 | Explore's single range and instant requests, the log volume | its scheduler slot; an instant or the volume has none | while the page is open |
 | the 3D comparison layers | their scheduler slot | the panel or Explore shows its run |
+| a board variable's values (#826) | none: the lists load in spec order, one request per variable | the board (or the editor's preview) uses the list |
 
 - So there are never more requests at a time. A new key or leaving the page aborts the wait.
 - While it waits the query is still fetching: the panel shows what it showed before, or "Loading",
@@ -203,9 +204,8 @@ use this one function:
 - `onScreen` is read at the refusal, every 100 ms of the wait (`SCREEN_MS`) and at its end. When a panel
   leaves the screen its wait ends and its slot is free; when it returns, its query runs again, and a log list calls `LogPager.returned()`.
 - Each try has its own 60 s limit; the waits don't count.
-- A refused baseline is asked for again only until the panel's value has answered: then the value shows,
-  with `baseline: 'failed'`.
-- Not asked again: log patterns (one call per baseline, T26-041, with their own Retry), variables' values, completion, and alert rule tests and previews.
+- A baseline is asked for again like the value, also once the value [shows](#the-baseline-run) (#828).
+- Not asked again: log patterns (one call per baseline, T26-041, with their own Retry), completion, and alert rule tests and previews.
 
 ## The board's time on first open (IA-002)
 
@@ -477,12 +477,41 @@ never saved, shared with full screen):
 `baselineMs = OFFSET_MS[offset]`, the key's last element; any other kind has none. With an offset
 the panel's one query function sends the main request and the same body on the window moved back
 by `baselineMs` (range: both ends, the same `widthPx`; instant: `atMs`), under one run controller
-linked to the query's signal:
+linked to the query's signal.
+
+**The value first (#828).** When the main request answers before the baseline, the query function
+puts the outcome in the query's cache with `baseline: 'pending'` and `comparing`, and goes on
+waiting; the whole outcome replaces it, with the same `result` object.
+
+- `run.fetching` is false meanwhile, so a chart that follows a refresh draws the value and no
+  shimmer shows. The query itself is still fetching: an auto-refresh tick skips the panel
+  (`usePanelTime`) and the baseline lands. Refresh now, a new key or an unmount abort it. So a
+  value never shows with the baseline of another fetch.
+- `comparing` is `'waiting'` while a refused baseline waits to be sent again. That is not a request
+  in flight (`data/inFlight.ts`): the next tick aborts the wait and asks for both anew, so a busy
+  server doesn't leave an old value on screen.
+- On a refresh of a panel that shows a value with its baseline, the new value waits up to 5 s
+  (`COMPARE_HOLD_MS`) for its own, and the earlier pair stays, so that the pair changes at once. After that the
+  value shows and the comparison is blank until it lands: a comparison that always takes more than 5 s
+  longer than its value blanks at every refresh. The board's other charts glide with the panel, and
+  wait for it at most `FOLLOW_GATE_MS` (2.5 s). A new time range or offset doesn't wait, and the wait ends when the
+  baseline is refused.
+- Known: each tick starts the tries anew, so when the server refuses every baseline and asks for waits
+  that are longer in all than the refresh interval, the comparison stays `pending`: there is no note, and only the
+  readout says "Comparing with 1 d ago…". Showing the note then would make the panel jump whenever a busy server answers again.
+- When the comparison shown last had failed (the same range and offset), the new value shows at once with `baseline: 'failed'`,
+  so the note stays until a baseline answers.
+- Stat, gauge and bullet specs keep `baselineOffset` with `comparison: 'out'` or `'failed'`: the tiles
+  [keep the delta's room](panels.md#stat-tiles-in-a-grid-modes-and-the-delta-174) and, while it is out, the readout says
+  "Comparing with 1 d ago…". A bar chart draws its bars, and its ghosts when they land; the axis never depends on them.
+- With several queries the comparison is `pending` while one is out, and `failed` when one failed.
 
 | Case | Result |
 |---|---|
+| the main request answers first | the outcome with `baseline: 'pending'`, then one of the two rows below |
 | both answer | the main outcome with `baseline` = the shifted result; the bars carry its values (tooltip `baseline <v>`, the ghost, the meter's baseline completeness) |
-| the baseline fails, or is refused (429) when the main request has answered | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
+| the baseline fails, or is still refused (429) after the last try | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
+| the baseline is refused and the panel has left the screen | it stays `pending`; the outcome is stale then (`staleTime` 0), so both are asked for again when the panel returns; back before the value is in, the baseline is asked for again in the same fetch |
 | the main request fails | the run controller aborts the baseline; the panel shows the main error as before |
 | the query's signal aborts (a new key, an unmount) | both requests abort; the run rejects with the main request's `AbortError` (no error view) |
 
@@ -754,8 +783,10 @@ order; `none` as served.
 **Lists** (`useVariableLists`): a custom variable's values, sorted, with no request. A query
 variable's list is `api.variableValues(tenant, {lang, query, fromMs, toMs, vars, limit: 1000})`
 under `['varValues', tenant, uid, name, lang, text, varsJson, range, fromMs, toMs]` (`range`: `load`, or
-the time range's generation with its expressions and zone; `staleTime: Infinity`, no
-retry; the fallback list below stands in for a placeholder). The request's `vars` are the earlier variables' values and, for a name the board does not define,
+the time range's generation with its expressions and zone; `staleTime: Infinity`;
+the fallback list below stands in for a placeholder). A list refused with a 429 is
+[asked for again](#a-refused-request-is-asked-for-again-813) and is `loading` until then, so the variables and panels that
+need it load too; after the last try, or on any other error, it is `failed` and the picker offers Retry. The request's `vars` are the earlier variables' values and, for a name the board does not define,
 its URL value (such a name also has the legacy text chip). The key exists only once the variables
 its query references are ready (a variable on its address value or default is ready while its own
 list loads), so lists load in spec order and a dependent fetches again when a value it uses changes. `refresh:

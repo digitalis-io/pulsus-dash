@@ -749,6 +749,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/events/{rule}/{instance}/{at}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One alert event by its address (#792, ALR-105, T16-043): the run of the instance that holds the time at, of a live or deleted rule. A link to a run that is past retention never opens a later one of the same instance. Texts are redacted for display (T16-019). A weak ETag; If-None-Match answers 304. Hand-written handler; excluded from server generation. */
+        get: operations["getAlertEvent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/events/{rule}/{instance}/{at}/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The series of the event's rule over [from, to), as the version it began under queries them (#792): planned and run as the rule preview (previewAlertRule) plans and runs a draft, with its body and errors, from the stored rule. Hand-written handler; excluded from server generation. */
+        get: operations["getAlertEventSeries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/rules/{uid}/instances/{instance}": {
         parameters: {
             query?: never;
@@ -2821,6 +2855,87 @@ export interface components {
             /** Format: uuid */
             ackedBy?: string;
         };
+        /** @description An alert event with what its page shows (#792, T16-043). headVersion is absent for a deleted rule. log is the rows of the run, newest first: a pending row before its start, its state and flag rows, its acks, and the row that ended it. */
+        AlertEventDetail: {
+            rule: {
+                uid: string;
+                title: string;
+                deleted: boolean;
+            };
+            instance: string;
+            at: components["schemas"]["EpochMs"];
+            start: components["schemas"]["EpochMs"];
+            startsBefore: boolean;
+            /** @enum {string} */
+            state: "firing" | "nodata" | "error";
+            /** @description Absent while it runs */
+            end?: components["schemas"]["EpochMs"];
+            /**
+             * @description The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+             * @enum {string}
+             */
+            endedBy?: "resolved" | "normal" | "pending" | "firing" | "nodata" | "error" | "paused" | "ruleDeleted";
+            /** @description At the start */
+            severity: string;
+            /** @description The sample at the start (shortest decimal) */
+            value?: string;
+            threshold?: string;
+            /** Format: int64 */
+            ruleVersion: number;
+            /** @description Now, or at the end */
+            silenced: boolean;
+            /** @description The rule-level event of an error or no-series answer */
+            isPlaceholder: boolean;
+            /** @description Redacted, without the rule's own */
+            labels: {
+                [key: string]: string;
+            };
+            ackedAt?: components["schemas"]["EpochMs"];
+            /** Format: uuid */
+            ackedBy?: string;
+            /** @description The rule's newest evaluation */
+            lastEvalAt?: components["schemas"]["EpochMs"];
+            /** @description The rule should run and is overdue for an evaluation: what is said here is as of lastEvalAt */
+            stale: boolean;
+            /** @description The caller may acknowledge this rule's alerts (alert.ack) */
+            canAck: boolean;
+            /** Format: int64 */
+            headVersion?: number;
+            /** @description The instance's series in the answer of its series route */
+            seriesKey: string;
+            /** @description The annotations summary, description and runbook_url of the rule as it is now, redacted */
+            summary?: string;
+            description?: string;
+            runbookUrl?: string;
+            /** @description The redaction changed runbookUrl: it is no link any more */
+            runbookRedacted?: boolean;
+            /** @description The condition of the version that the event began under, as stored */
+            condition?: {
+                [key: string]: unknown;
+            };
+            for?: string;
+            log: components["schemas"]["AlertTransition"][];
+            /** @description More than 500 rows: the oldest are left out */
+            logTruncated: boolean;
+            /** @description The panels the rule is linked to, on boards the caller can read */
+            panels: {
+                board: {
+                    uid: string;
+                    title: string;
+                };
+                panel: {
+                    id: string;
+                    title: string;
+                };
+            }[];
+            /** @description The instance's event before this one */
+            previous?: {
+                at: components["schemas"]["EpochMs"];
+            };
+            next?: {
+                at: components["schemas"]["EpochMs"];
+            };
+        };
         /** @description A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince, overdue and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, overdue, noRules and beforeCapped. */
         AlertEventPage: {
             items: components["schemas"]["AlertEvent"][];
@@ -3277,6 +3392,20 @@ export interface components {
             sentAs: "firing" | "resolved";
             /** @enum {string} */
             alertState: "firing" | "nodata" | "error";
+            /** @description The start of the alert as the message gives it; with a pause or damping it can lie in an earlier run */
+            startsAt?: components["schemas"]["EpochMs"];
+            /**
+             * @description With event, why an expired message was never sent: a newer one replaced it, its receiver changed, or it was held for a paused rule until its lifetime ended
+             * @enum {string}
+             */
+            skipped?: "newer" | "receiverChanged" | "rulePaused";
+            /** @description With event: it ended without a delivery, but a try of it has no known outcome */
+            mayHaveArrived?: boolean;
+            /**
+             * @description With event: it is held, and nobody tries to send it
+             * @enum {string}
+             */
+            waitsFor?: "rulePaused";
             /** @description The notification reason (first, new_alerts, some_resolved, all_resolved, repeat, reset) */
             reason: string;
             contactPoint: {
@@ -3305,6 +3434,21 @@ export interface components {
             rule: components["schemas"]["AlertRuleRef"];
             items: components["schemas"]["AlertNotification"][];
             nextCursor?: string;
+            /** @description With event: the event asked for. An answer without it is not for an event (a replica of an older release) */
+            event?: components["schemas"]["EpochMs"];
+            /** @description With event, on the first page, when no message carries this event as firing: the last delivered one of the earlier run that it goes on from */
+            toldBefore?: {
+                /** @description When it was delivered */
+                at: components["schemas"]["EpochMs"];
+                startsAt: components["schemas"]["EpochMs"];
+                /**
+                 * @description Why nobody was told again: the rule was paused in between, or its messages are damped
+                 * @enum {string}
+                 */
+                cause: "pause" | "damping";
+                /** @description The address (at) of that run, of the same instance */
+                event: components["schemas"]["EpochMs"];
+            };
         };
         Attempt: {
             /** Format: int64 */
@@ -8653,6 +8797,142 @@ export interface operations {
             };
         };
     };
+    getAlertEvent: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                rule: string;
+                instance: string;
+                /** @description A time inside the run, ms */
+                at: components["schemas"]["EpochMs"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event */
+            200: {
+                headers: {
+                    /** @description Weak entity tag of the response */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertEventDetail"];
+                };
+            };
+            /** @description Not modified (If-None-Match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A restricted data scope (scope_denied, hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such event, or a rule the caller cannot read, or another organisation's: one same answer. With at before the kept history each of them has hint.reason history.event.outOfRetention and hint.oldest, where the history begins */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAlertEventSeries: {
+        parameters: {
+            query: {
+                from: components["schemas"]["EpochMs"];
+                to: components["schemas"]["EpochMs"];
+            };
+            header?: never;
+            path: {
+                rule: string;
+                instance: string;
+                /** @description A time inside the run, ms */
+                at: components["schemas"]["EpochMs"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The planned query and its frames on the rule's step grid */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulePreview"];
+                };
+            };
+            /** @description An invalid body, draft, window, step or tenant (fields: body pointers, or /draft pointers relative to the draft) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The data scope does not cover the draft's queries */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such event, or a rule the caller cannot read, or another organisation's: one same answer. With at before the kept history each of them has hint.reason history.event.outOfRetention and hint.oldest, where the history begins */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The tenant's interactive queries are at their limit (Retry-After) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The configuration store */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     getAlertInstance: {
         parameters: {
             query?: never;
@@ -8714,7 +8994,10 @@ export interface operations {
     };
     ackAlertInstance: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The start of the run that is meant: another one under way, or none, is refused (#792) */
+                since?: components["schemas"]["EpochMs"];
+            };
             header?: never;
             path: {
                 uid: string;
@@ -8733,7 +9016,7 @@ export interface operations {
                     "application/json": components["schemas"]["AlertInstance"];
                 };
             };
-            /** @description A body (alerts.ack.body.invalid) */
+            /** @description A body (alerts.ack.body.invalid), or an invalid since (alerts.query.since.invalid) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8760,7 +9043,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The instance is not firing, nodata or error (hint.reason alerts.ack.notActive) */
+            /** @description The instance is not firing, nodata or error (hint.reason alerts.ack.notActive), or is in another run than since (alerts.ack.moved) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8782,7 +9065,10 @@ export interface operations {
     };
     unackAlertInstance: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The start of the run that is meant: another one under way, or none, is refused (#792) */
+                since?: components["schemas"]["EpochMs"];
+            };
             header?: never;
             path: {
                 uid: string;
@@ -8801,7 +9087,7 @@ export interface operations {
                     "application/json": components["schemas"]["AlertInstance"];
                 };
             };
-            /** @description A body (alerts.ack.body.invalid) */
+            /** @description A body (alerts.ack.body.invalid), or an invalid since (alerts.query.since.invalid) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8821,6 +9107,15 @@ export interface operations {
             };
             /** @description Unknown rule or instance */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The instance is in another run than since, or in none (hint.reason alerts.ack.moved) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9252,6 +9547,8 @@ export interface operations {
                 from?: components["schemas"]["EpochMs"];
                 to?: components["schemas"]["EpochMs"];
                 instance?: string;
+                /** @description With instance: the messages of the event at this time (#792), those that carried it on from an earlier run and those sent since too; from, to and their default then do not apply */
+                event?: components["schemas"]["EpochMs"];
                 limit?: number;
                 cursor?: string;
             };

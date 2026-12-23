@@ -59,7 +59,7 @@ const HISTORY: NavItem = {
   icon: 'history',
   path: 'alerts/history',
   module: 'alertHistory',
-  ids: ['alertHistory'],
+  ids: ['alertHistory', 'alertEvent'],
 };
 const RULES: NavItem = {
   label: 'nav.rules',

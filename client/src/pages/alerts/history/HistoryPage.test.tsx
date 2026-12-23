@@ -131,26 +131,25 @@ describe('the page', () => {
     expect(c?.textContent).toMatch(/Before 10 Oct 2026.*over/);
   });
 
-  it('leads to the rule at the range of the event, and nowhere for a deleted one', async () => {
-    await open([
+  it('leads to the page of each alert, of a deleted rule too, and back to its row', async () => {
+    const gone = { uid: 'x', title: 'Gone', deleted: true };
+    const s = await open([
       ev(1, 19),
-      ev(2, 40, { end: ago(30), endedBy: 'resolved' }),
-      ev(3, 50, {
-        end: ago(45),
-        endedBy: 'ruleDeleted',
-        rule: { uid: 'x', title: 'Gone', deleted: true },
-      }),
+      ev(2, 50, { end: ago(45), endedBy: 'ruleDeleted', rule: gone }),
     ]);
     const href = async (n: number) =>
       within(await row(n))
         .getByRole('link')
         .getAttribute('href');
-    expect(decodeURIComponent((await href(1)) ?? '')).toBe(
-      '/t/demo/alerts/rules/checkout-p99?from=2026-11-19T12:34:00.000Z&to=now&refresh=off',
-    );
-    expect(decodeURIComponent((await href(2)) ?? '')).toContain('to=2026-11-19T12:43:00.000Z');
-    expect(within(await row(3)).queryByRole('link')).toBeNull();
-    expect((await row(3)).textContent).toContain('Deleted rule');
+    expect(await href(1)).toBe(`/t/demo/alerts/history/checkout-p99/${id(1)}/${String(ago(19))}`);
+    expect(await href(2)).toBe(`/t/demo/alerts/history/x/${id(2)}/${String(ago(50))}`);
+    expect((await row(2)).textContent).toContain('Deleted rule');
+    (await row(2)).focus();
+    await s.user.keyboard('{Enter}');
+    await s.user.click(await screen.findByRole('button', { name: 'Back to the list' }));
+    await waitFor(async () => {
+      expect(document.activeElement).toBe(await row(2));
+    });
   });
 
   it('sets off what began before the range, and the hours without alerting', async () => {
@@ -591,6 +590,65 @@ describe('live', () => {
   });
 });
 
+describe('after a deep search (code review r2 findings 1 and 2)', () => {
+  const many = Array.from({ length: 60 }, (_, i) => ev(i + 1, i + 5));
+  const deep = async () => {
+    const s = await open(many, {}, `${RANGE}&q=pod-60`, (e) => {
+      e.budget = 5;
+    });
+    await s.user.click(await screen.findByRole('button', { name: 'Keep searching' }));
+    expect(await order()).toEqual(['pod-60']);
+    return s;
+  };
+
+  it('a new match joins the one that was found', async () => {
+    const s = await deep();
+    s.stub.events = [ev(600, 0.2), ...s.stub.events];
+    comeBack();
+    await waitFor(async () => {
+      expect(await order()).toEqual(['pod-600', 'pod-60']);
+    });
+    expect(main().textContent).not.toContain('Newer alerts may match');
+  });
+
+  it('says that newer alerts may match when more came than were looked at', async () => {
+    const s = await deep();
+    s.stub.events = [
+      ...Array.from({ length: 6 }, (_, i) => ev(100 + i, 0.1 + i / 100)),
+      ...s.stub.events,
+    ];
+    comeBack();
+    expect(await screen.findByText('Newer alerts may match')).toBeTruthy();
+    expect(await order()).toEqual(['pod-60']);
+    await s.user.click(screen.getByRole('button', { name: 'Show' }));
+    await waitFor(() => {
+      expect(main().textContent).not.toContain('Newer alerts may match');
+    });
+  });
+});
+
+it('Show without a row to show leaves the focus alone later (code review r1 of part 2, finding 15)', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => ev(i + 1, i + 5));
+  const s = await open(many, {}, `${RANGE}&q=pod-60`, (e) => {
+    e.budget = 5;
+  });
+  await s.user.click(await screen.findByRole('button', { name: 'Keep searching' }));
+  expect(await order()).toEqual(['pod-60']);
+  s.stub.events = [
+    ...Array.from({ length: 40 }, (_, i) => ev(100 + i, 0.1 + i / 100)),
+    ...s.stub.events,
+  ];
+  comeBack();
+  await s.user.click(await screen.findByRole('button', { name: 'Show' }));
+  await screen.findByRole('button', { name: 'Keep searching' });
+  const box = screen.getByRole('searchbox', { name: 'Search alerts' });
+  await s.user.click(box);
+  s.stub.events = [ev(60, 0.05), ...s.stub.events];
+  comeBack();
+  await grid();
+  expect(document.activeElement).toBe(box);
+});
+
 describe('the labels behind +n (code review r1 finding 9)', () => {
   const labels = { a: '1', b: '2', c: '3', d: '4', e: '5' };
 
@@ -608,11 +666,28 @@ describe('the labels behind +n (code review r1 finding 9)', () => {
     expect(r?.querySelector('[data-labels]')?.textContent).not.toContain('d=4');
   });
 
-  it('a click beside the title still opens the rule', async () => {
+  it('the arrows go on from the row whose button has the focus (code review r2 finding 3)', async () => {
+    const s = await open([alertEvent(ago(5), { instance: id(1), labels }), ev(2, 6)]);
+    await grid();
+    await s.user.click(screen.getByRole('button', { name: 'Show 2 more labels' }));
+    await s.user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe((await rows())[1]);
+  });
+
+  it('selecting text opens nothing (code review r2 finding 4)', async () => {
+    const s = await open([ev(1, 5)]);
+    const cell = (await row(1)).querySelector('[data-labels]') as HTMLElement;
+    vi.spyOn(window, 'getSelection').mockReturnValue({ isCollapsed: false } as Selection);
+    await s.user.click(cell);
+    await new Promise((go) => setTimeout(go, 300));
+    expect(locationOf(s.router)).toContain('/alerts/history?');
+  });
+
+  it('a click beside the title still opens the alert', async () => {
     const s = await open([ev(1, 5)]);
     await s.user.click((await row(1)).querySelector('[data-labels]') as HTMLElement);
     await waitFor(() => {
-      expect(locationOf(s.router)).toContain('/alerts/rules/checkout-p99');
+      expect(locationOf(s.router)).toContain('/alerts/history/checkout-p99/');
     });
   });
 });
@@ -656,7 +731,7 @@ describe('the keyboard', () => {
     expect(document.activeElement).toBe(await row(1));
     await s.user.keyboard('{ArrowDown}{Enter}');
     await waitFor(() => {
-      expect(locationOf(s.router)).toContain('/alerts/rules/checkout-p99');
+      expect(locationOf(s.router)).toContain('/alerts/history/checkout-p99/');
     });
   });
 
@@ -671,7 +746,7 @@ describe('the keyboard', () => {
     (await row(57)).focus();
     await s.user.keyboard('{Enter}');
     await waitFor(() => {
-      expect(locationOf(s.router)).toContain('/alerts/rules/');
+      expect(locationOf(s.router)).toContain('/alerts/history/checkout-p99/');
     });
     const n = s.stub.asked.length;
     await s.router.navigate(-1);

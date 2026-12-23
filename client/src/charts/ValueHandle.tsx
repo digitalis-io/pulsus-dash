@@ -243,7 +243,8 @@ export interface StaticChip {
   readonly y: number;
   /** The edge the value is off: up, down, both (a range straddling the plot), or none. */
   readonly arrow: '' | '↑' | '↓' | '↑↓';
-  readonly onPress: () => void;
+  /** Null: the chip is text, not a button. */
+  readonly onPress: (() => void) | null;
 }
 
 /**
@@ -265,7 +266,7 @@ export function StaticValueLine(p: {
   readonly chip?: StaticChip | null;
 }): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
-  const chipRef = useRef<HTMLButtonElement>(null);
+  const chipRef = useRef<HTMLButtonElement & HTMLSpanElement>(null);
   const { summary, scale, value } = p;
   const onAxis = valueToY(value, summary, scale);
   const hidden = onAxis === null && p.off === 'hide';
@@ -304,18 +305,20 @@ export function StaticValueLine(p: {
   );
   if (p.chip === undefined || p.chip === null) return line ?? <></>;
   const { arrow, onPress } = p.chip;
+  const chip = {
+    ref: chipRef,
+    className: cx(
+      styles['chipButton'],
+      onPress === null && styles['chipText'],
+      StateEncoding[p.health].className,
+    ),
+    'data-alert-chip': '',
+    children: arrow === '' ? p.text : `${arrow} ${p.text}`,
+  };
   return (
     <>
       {line}
-      <button
-        ref={chipRef}
-        type="button"
-        className={cx(styles['chipButton'], StateEncoding[p.health].className)}
-        data-alert-chip=""
-        onClick={onPress}
-      >
-        {arrow === '' ? p.text : `${arrow} ${p.text}`}
-      </button>
+      {onPress === null ? <span {...chip} /> : <button type="button" onClick={onPress} {...chip} />}
     </>
   );
 }

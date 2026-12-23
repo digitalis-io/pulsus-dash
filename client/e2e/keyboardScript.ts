@@ -280,8 +280,15 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
     ) {
       // Menus and list boxes move focus with the arrow keys; Tab leaves them. The Logs panel's
       // Display menu holds checkbox items (Minimap) and radio items (Dedupe, #372).
-      await press('Home');
-      for (let i = 0; i < 40 && (await h.focusName()) !== key; i++) await press('ArrowDown');
+      // The chart's alert lanes (T27-013) are a list on the page itself, in time: Tab, then →.
+      const lanes = page.locator('[data-alert-layer] [role="listbox"]');
+      const inLanes = role === 'option' && (await lanes.count()) > 0;
+      if (inLanes) {
+        const at = () => lanes.first().evaluate((e) => e === document.activeElement);
+        for (let i = 0; i < 120 && !(await at()); i++) await press('Tab');
+      } else await press('Home');
+      const next = inLanes ? 'ArrowRight' : 'ArrowDown';
+      for (let i = 0; i < 40 && (await h.focusName()) !== key; i++) await press(next);
       if ((await h.focusName()) !== key) throw new Error(`drain ${name}: cannot reach ${key}`);
     } else {
       await reach(name, key);

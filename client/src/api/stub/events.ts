@@ -2,7 +2,18 @@
  * The stub's alert events (#792), in memory: listed, filtered and paged as the server does, without
  * its scan budget unless `budget` sets one. `head` is what the first page says beside its events.
  */
-import { ApiError, type AlertEvent, type AlertEventPage, type AlertEventQuery } from '../types';
+import { keyHash } from '../../dev/keyHash';
+import {
+  ApiError,
+  type AlertEvent,
+  type AlertEventDetail,
+  type AlertEventMessages,
+  type AlertEventPage,
+  type AlertEventQuery,
+  type AlertEventRef,
+  type PreviewDraft,
+  type RulePreview,
+} from '../types';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -126,8 +137,18 @@ export class StubEvents {
   budget = Infinity;
   /** Every question asked, oldest first. */
   readonly asked: AlertEventQuery[] = [];
-  /** Thrown instead of an answer while set. */
+  /** Thrown instead of an answer while set; the event's page's reads have their own. */
   failure: ApiError | null = null;
+  readonly failures: Partial<Record<'event' | 'messages' | 'series' | 'ack', ApiError>> = {};
+  /** What an event's page says beyond what the event does; its messages. */
+  extra: Partial<AlertEventDetail> = {};
+  told: AlertEventMessages = { items: [] };
+  /** Changes what the series route answers. */
+  series: ((p: RulePreview) => Partial<RulePreview>) | null = null;
+  /** Each page of messages asked for. */
+  readonly pages: string[] = [];
+  /** Each read of an event's page and each ack, oldest first. */
+  readonly read: string[] = [];
 
   constructor(private readonly now: () => number) {
     this.events = seeded(now());
@@ -136,6 +157,112 @@ export class StubEvents {
   reset(events: AlertEvent[], head: Head = {}): void {
     this.events = events;
     this.head = head;
+  }
+
+  private find(ref: AlertEventRef, what: 'event' | 'messages' | 'series'): AlertEvent {
+    this.read.push(what);
+    const failure = this.failures[what];
+    if (failure !== undefined) throw failure;
+    const e = this.events.find(
+      (x) =>
+        x.rule.uid === ref.rule &&
+        x.instance === ref.instance &&
+        (x.at === ref.at || (x.start <= ref.at && (x.end === undefined || ref.at < x.end))),
+    );
+    if (e === undefined) throw new ApiError('notFound', 'not found');
+    return e;
+  }
+
+  detail(ref: AlertEventRef): AlertEventDetail {
+    const e = this.find(ref, 'event');
+    const row = (at: number, to: string, value?: string) => ({
+      at,
+      kind: 'state' as const,
+      to: to as AlertEventDetail['log'][number]['to'],
+      flagsBefore: [],
+      flagsAfter: [],
+      instance: e.instance,
+      ruleVersion: e.ruleVersion,
+      severity: e.severity,
+      dataStatus: 'ok',
+      labels: {},
+      ...(value === undefined ? {} : { value }),
+    });
+    return structuredClone({
+      ...e,
+      lastEvalAt: this.now(),
+      stale: false,
+      canAck: !e.rule.deleted,
+      ...(e.rule.deleted ? {} : { headVersion: 3 }),
+      seriesKey: keyHash({ __name__: 'stub_metric', series: '0' }),
+      summary: 'Checkout is slow for customers in the EU.',
+      description: 'The payment pool is often the cause: look at its waiting requests first.',
+      runbookUrl: new URL('/runbooks/checkout', window.location.href).href,
+      condition: { type: 'threshold', ref: 'A', op: 'above', value: 75 },
+      for: '5m',
+      log: [
+        ...(e.end === undefined || e.endedBy === 'ruleDeleted'
+          ? []
+          : [row(e.end, e.endedBy ?? 'normal', '1.21')]),
+        ...(e.ackedAt === undefined
+          ? []
+          : [{ ...row(e.ackedAt, e.state), kind: 'flag' as const, flagsAfter: ['acked'] }]),
+        row(e.start, e.state, e.value),
+        row(e.start - 5 * MIN, 'pending', '1.61'),
+      ],
+      logTruncated: false,
+      panels: [
+        {
+          board: { uid: 'svc-overview', title: 'Service overview' },
+          panel: { id: 'p1', title: 'Latency' },
+        },
+      ],
+      ...this.extra,
+      etag: null,
+    } as AlertEventDetail);
+  }
+
+  messages(
+    ref: AlertEventRef,
+    { limit, cursor }: { readonly limit: number; readonly cursor?: string },
+  ): AlertEventMessages {
+    this.find(ref, 'messages');
+    const { items, ...rest } = this.told;
+    // The cursor is the job of the last message before.
+    const from = cursor === undefined ? 0 : items.findIndex((m) => m.job === cursor) + 1;
+    const page = items.slice(from, from + limit);
+    const more = from + limit < items.length ? page.at(-1)?.job : undefined;
+    this.pages.push(`${String(limit)}${cursor === undefined ? '' : ` after ${cursor}`}`);
+    return structuredClone({
+      items: page,
+      ...(more === undefined ? {} : { nextCursor: more }),
+      ...(cursor === undefined ? rest : {}),
+    });
+  }
+
+  draft(ref: AlertEventRef): PreviewDraft {
+    this.find(ref, 'series');
+    return {
+      kind: 'threshold',
+      queries: [{ ref: 'A', lang: 'promql', text: 'checkout_latency_p99' }],
+      condition: { ref: 'A' },
+      interval: '1m',
+    };
+  }
+
+  setAck(ref: Pick<AlertEventRef, 'rule' | 'instance'>, since: number, acked: boolean): void {
+    this.read.push(acked ? 'ack' : 'unack');
+    if (this.failures.ack !== undefined) throw this.failures.ack;
+    const e = this.events.find(
+      (x) => x.rule.uid === ref.rule && x.instance === ref.instance && x.end === undefined,
+    );
+    if (e?.start !== since) throw new ApiError('conflict', 'the instance is in another run');
+    this.events = this.events.map((x) => {
+      if (x !== e) return x;
+      const next = { ...x, ackedAt: this.now() };
+      if (!acked) delete (next as AlertEvent).ackedAt;
+      return next;
+    });
   }
 
   list(q: AlertEventQuery, prior?: AlertEventPage): AlertEventPage {

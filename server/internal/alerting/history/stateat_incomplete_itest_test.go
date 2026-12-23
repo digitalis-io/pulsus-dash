@@ -326,7 +326,7 @@ func TestCarryAckSnapshot(t *testing.T) {
 			}
 			ackErr := make(chan error, 1)
 			go func() {
-				_, err := h.e.svc.SetAck(context.Background(), h.e.rc(), uid, inst, true)
+				_, err := h.e.svc.SetAck(context.Background(), h.e.rc(), uid, inst, true, nil)
 				ackErr <- err
 			}()
 			h.e.waitLockWaiter(t)

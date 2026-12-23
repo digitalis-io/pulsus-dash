@@ -121,8 +121,11 @@ import type {
   LinkDrift,
   ResyncExpect,
   AlertRuleOverlay,
+  AlertEventDetail,
+  AlertEventMessages,
   AlertEventPage,
   AlertEventQuery,
+  AlertEventRef,
   BoardAlertOverlays,
   ExploreAlertOverlays,
   AlertingStatus,
@@ -1392,6 +1395,47 @@ export class StubApi implements Api {
   ): Promise<AlertEventPage> {
     const e = await this.events();
     return settle(() => e.list(q, prior), signal);
+  }
+
+  async getAlertEvent(
+    ref: AlertEventRef,
+    _prior?: AlertEventDetail,
+    signal?: AbortSignal,
+  ): Promise<AlertEventDetail> {
+    const e = await this.events();
+    return settle(() => e.detail(ref), signal);
+  }
+
+  async listAlertEventMessages(
+    ref: AlertEventRef,
+    page: { readonly limit: number; readonly cursor?: string },
+    signal?: AbortSignal,
+  ): Promise<AlertEventMessages> {
+    const e = await this.events();
+    return settle(() => e.messages(ref, page), signal);
+  }
+
+  async getAlertEventSeries(
+    ref: AlertEventRef,
+    w: { readonly from: number; readonly to: number },
+    signal?: AbortSignal,
+  ): Promise<RulePreview> {
+    const [e, r] = await Promise.all([this.events(), this.rules()]);
+    return settle(() => {
+      const p = r.preview({ draft: e.draft(ref), ...w }, stubSeries, completeness(false));
+      return e.series === null ? p : { ...p, ...e.series(p) };
+    }, signal);
+  }
+
+  async setAlertAck(
+    ref: Pick<AlertEventRef, 'rule' | 'instance'>,
+    since: number,
+    acked: boolean,
+  ): Promise<void> {
+    const e = await this.events();
+    return settle(() => {
+      e.setAck(ref, since, acked);
+    });
   }
 
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {

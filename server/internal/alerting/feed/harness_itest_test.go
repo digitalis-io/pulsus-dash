@@ -248,7 +248,7 @@ func (e *fenv) instID(t *testing.T, uid string, n uint64) string {
 // ack acks (or unacks) rule uid's instance n through svc.
 func (e *fenv) ack(t *testing.T, svc *history.Service, uid string, n uint64, ack bool) {
 	t.Helper()
-	if _, err := svc.SetAck(itestCtx(t), e.rc(), uid, e.instID(t, uid, n), ack); err != nil {
+	if _, err := svc.SetAck(itestCtx(t), e.rc(), uid, e.instID(t, uid, n), ack, nil); err != nil {
 		t.Fatalf("set ack %v of %s/%d: %v", ack, uid, n, err)
 	}
 }

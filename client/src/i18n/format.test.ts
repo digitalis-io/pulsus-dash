@@ -45,6 +45,10 @@ describe('format', () => {
     expect(describeRange({ from: 'now-90m', to: 'now', refresh: 'off' }, T, TZ)).toBe(
       'now-90m to now',
     );
+    // From a time until now: the day only when it is another.
+    const since = (from: string) => describeRange({ from, to: 'now', refresh: 'off' }, T, TZ);
+    expect(since('2026-11-19T12:03:00.000Z')).toBe('12:03 to now');
+    expect(since('2026-11-18T12:03:00.000Z')).toBe('18 Nov 12:03 to now');
     expect(
       describeRange(
         { from: '2026-11-19T12:03:00.000Z', to: '2026-11-19T13:03:00.000Z', refresh: 'off' },

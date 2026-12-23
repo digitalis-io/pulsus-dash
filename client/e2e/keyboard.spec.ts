@@ -796,8 +796,18 @@ async function shellLoops(s: Script): Promise<void> {
     await press('Home');
     await expect(row(0)).toBeFocused();
     await press('Enter');
-    await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/error-rate');
+    await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/alerts\/history\/error-rate\//);
+    const event = s.path();
+    await expect(page.getByRole('button', { name: 'Acknowledge' })).toBeVisible();
+    await s.on('button "Back to the list"');
+    await expect(row(0)).toBeFocused();
     await s.drain('alert history', () => s.goto(url));
+    // Its page, part 2: the ack keeps the focus while its button changes.
+    const range = '?from=now-1h&to=now&refresh=off';
+    await s.goto(event + range);
+    await s.on('button "Acknowledge"');
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeFocused();
+    await s.drain('alert event', () => s.goto(event + range));
   });
 
   await test.step('L22 Chart frames: the crosshair slider of every chart', async () => {

@@ -914,6 +914,25 @@ export interface AlertEventPage extends Readonly<S['AlertEventPage']> {
   readonly etag: string | null;
 }
 
+/** What names one event: its rule, its instance's opaque id and a time inside it. */
+export interface AlertEventRef {
+  readonly rule: string;
+  readonly instance: string;
+  readonly at: number;
+}
+
+/** One event with what its page shows, and the answer's weak ETag. */
+export interface AlertEventDetail extends Readonly<S['AlertEventDetail']> {
+  readonly etag: string | null;
+}
+
+/** A page of the messages about an event, newest first. */
+export interface AlertEventMessages {
+  readonly items: readonly S['AlertNotification'][];
+  readonly nextCursor?: string;
+  readonly toldBefore?: S['AlertNotificationPage']['toldBefore'];
+}
+
 export interface AlertEventQuery {
   readonly from: number;
   /** Absent: now. */
