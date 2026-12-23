@@ -92,7 +92,7 @@ describe('errors map (#763 §4.5)', () => {
         [{ pointer: '/isHeartbeat', messageKey }],
         kinds.map((kind, i) => ({ uid: `i${String(i)}`, kind })),
       )[0]?.text;
-    const only = (name: string) => `A heartbeat can’t go to ${name}: it would stay open and page.`;
+    const only = (name: string) => `A heartbeat can’t go to ${name}: it would stay open.`;
     expect(text('contact.isHeartbeat.pagerduty', 'slack', 'pagerduty')).toBe(only('PagerDuty'));
     expect(text('contact.isHeartbeat.incidentio', 'incidentio')).toBe(only('incident.io'));
     expect(text('contact.isHeartbeat.incidentio')).toBe(only('incident.io'));

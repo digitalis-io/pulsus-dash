@@ -309,3 +309,45 @@ func TestControlHook(t *testing.T) {
 		t.Errorf("%d records after a reset", n)
 	}
 }
+
+// ci:go-test control Jira (#757): a site under /__fake/jira/{field}/{id} refuses a new ticket without that
+// field, naming it, and walks one with it to Done; the creates are listed, their bodies are not.
+func TestControlJira(t *testing.T) {
+	_, srv := newControlServer(t, pulsusfake.Options{MaxRecords: controlRecords}, true)
+	const site = "/__fake/jira/customfield_1/x1/rest/api/2"
+	do := func(method, path, body string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(context.Background(), method, srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	for _, c := range []struct {
+		method, path, body string
+		want               int
+		has                string
+	}{
+		{"GET", site + "/myself", "", 200, `"accountId"`},
+		{"POST", site + "/issue", `{"fields":{"summary":"[TEST] sk-canary"}}`, 400, `"customfield_1":`},
+		{"POST", site + "/issue", `{"fields":{"summary":"[TEST] a","customfield_1":"x"}}`, 201, `"id":"10001"`},
+		{"GET", site + "/issue/10001?fields=status", "", 200, `"statusCategory"`},
+		{"GET", site + "/issue/10001/transitions", "", 200, `"Done"`},
+		{"POST", site + "/issue/10001/transitions", `{}`, 204, ""},
+		{"POST", site + "/issue/10001/comment", `{}`, 201, `"id"`},
+		{"GET", site + "/other", "", 404, ""},
+	} {
+		if code, body := do(c.method, c.path, c.body); code != c.want || !strings.Contains(body, c.has) {
+			t.Errorf("%s %s = %d %s, want %d with %s", c.method, c.path, code, body, c.want, c.has)
+		}
+	}
+	if _, raw := call(t, http.MethodGet, srv.URL+"/__fake/requests"); strings.Count(raw, `"test":true`) != 2 || strings.Contains(raw, "sk-canary") {
+		t.Errorf("listed %s, want both creates as tests and no body", raw)
+	}
+}

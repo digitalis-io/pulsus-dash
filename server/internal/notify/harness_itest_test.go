@@ -34,6 +34,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/incidentio"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/jira"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
@@ -123,6 +124,8 @@ func registerAll() {
 	notify.Register(pagerduty.New(pagerduty.Options{AllowHTTP: true, URLs: map[string]string{"us": ev, "eu": ev}}))
 	// incident.io's host is the process-wide stand-in (#756).
 	notify.Register(incidentio.New(incidentio.Options{AllowHTTP: true, Base: notifytest.IncidentSources().URL}))
+	// Jira takes http URLs here for the plain stand-in (#757).
+	notify.Register(jira.New(jira.Options{AllowHTTP: true}))
 }
 
 // newEnvAt is newEnv with the migrations of fsys (nil: this binary's).
@@ -212,6 +215,7 @@ type wopts struct {
 	publicURL    string        // "" = https://dash.example.test
 	db           *store.Db     // nil = the env's pool
 	pauseRecheck time.Duration // 0 = the worker's default
+	ticketSettle time.Duration // 0 = the worker's default (#757)
 	poll         time.Duration // 0 = 200 ms
 	hostLimits   map[string]notify.RateLimit
 	now          func() time.Time  // nil = time.Now
@@ -263,6 +267,9 @@ func (e *env) start(t *testing.T, o wopts) *running {
 	notify.SetHooks(&opts, o.at, o.finalised)
 	if o.pauseRecheck > 0 {
 		notify.SetPauseRecheck(&opts, o.pauseRecheck)
+	}
+	if o.ticketSettle > 0 {
+		notify.SetTicketSettle(&opts, o.ticketSettle)
 	}
 	w, err := notify.NewWorker(opts)
 	if err != nil {

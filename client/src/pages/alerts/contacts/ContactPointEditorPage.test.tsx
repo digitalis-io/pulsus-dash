@@ -802,12 +802,18 @@ describe('review r1 (#763)', () => {
 
 const SOURCE = 'https://api.incident.io/v2/alert_events/http/01J8Z3K4M5';
 
-/** The kinds that page: what the editor says and refuses is the same, with their name. */
+const PAGE_GROUPED = 'One alert per alert group: another problem that joins it may not page again.';
+const pageTest = (name: string): string =>
+  `A test is real and can page whoever is on call. It is marked TEST: resolve it in ${name} after.`;
+
+/** The kinds that keep something open: what the editor says and refuses is the same, with their name. */
 const PAGING = [
   {
     kind: 'pagerduty',
     name: 'PagerDuty',
     title: /^PagerDuty/,
+    grouped: PAGE_GROUPED,
+    test: pageTest('PagerDuty'),
     fill: async (user: User, c: HTMLElement) => {
       await user.type(within(c).getByLabelText('Integration key'), 'R'.repeat(32));
     },
@@ -816,9 +822,24 @@ const PAGING = [
     kind: 'incidentio',
     name: 'incident.io',
     title: /^incident\.io/,
+    grouped: PAGE_GROUPED,
+    test: pageTest('incident.io'),
     fill: async (user: User, c: HTMLElement) => {
       await user.type(within(c).getByLabelText('Alert source URL'), SOURCE);
       await user.type(within(c).getByLabelText('Token'), 'tok_1');
+    },
+  },
+  {
+    kind: 'jira',
+    name: 'Jira',
+    title: /^Jira/,
+    grouped: 'One ticket per alert group: another problem that joins it becomes a comment.',
+    test: 'A test makes a real ticket marked TEST and moves it to the resolved status. Its watchers may be notified.',
+    fill: async (user: User, c: HTMLElement) => {
+      await user.type(within(c).getByLabelText('Site URL'), 'https://your-site.example.test');
+      await user.type(within(c).getByLabelText('Account email'), 'a@example.test');
+      await user.type(within(c).getByLabelText('API token'), 'tok_1');
+      await user.type(within(c).getByLabelText('Project key'), 'OPS');
     },
   },
 ];
@@ -834,10 +855,10 @@ const addKind = async (user: User, name: RegExp) => {
   await user.click(await screen.findByRole('menuitem', { name }));
 };
 
-describe.each(PAGING)('$name (#763, #754, #756)', ({ kind, name, title, fill }) => {
+describe.each(PAGING)('$name (#763, #754, #756, #757)', ({ kind, name, title, fill, grouped, test }) => {
   const saved1 = () => point({ integrations: [integration('p1', kind)] });
   const left = `If something is still open in ${name}, resolve it there: it stays open.`;
-  const noBeat = `A heartbeat can’t go to ${name}: it would stay open and page.`;
+  const noBeat = `A heartbeat can’t go to ${name}: it would stay open.`;
 
   it('locks send resolved on and the heartbeat off, and says why', async () => {
     const delivery = { retries: 5, timeoutSeconds: 10, sendResolved: false };
@@ -885,7 +906,6 @@ describe.each(PAGING)('$name (#763, #754, #756)', ({ kind, name, title, fill }) 
   });
 
   it('says on its open card that a group is one alert, before it is saved too', async () => {
-    const grouped = 'One alert per alert group: another problem that joins it may not page again.';
     const s = await open('payments', [point()]);
     expect(screen.queryByText(grouped)).toBeNull();
     await addKind(s.user, title);
@@ -902,12 +922,10 @@ describe.each(PAGING)('$name (#763, #754, #756)', ({ kind, name, title, fill }) 
     await open('payments', [
       point({ integrations: [integration('p1', kind), integration('s1', 'slack')] }),
     ]);
-    const test = async (c: RegExp) =>
+    const button = async (c: RegExp) =>
       within(await card(c)).getByRole('button', { name: 'Send test' });
-    expect(described(await test(title))).toContain(
-      `A test is real and can page whoever is on call. It is marked TEST: resolve it in ${name} after.`,
-    );
-    expect(described(await test(/^Slack/))).not.toMatch(/TEST/);
+    expect(described(await button(title))).toContain(test);
+    expect(described(await button(/^Slack/))).not.toMatch(/TEST/);
   });
 
   it('says that what is open stays when the integration is disabled', async () => {
@@ -1005,9 +1023,42 @@ describe('several paging kinds, and what is theirs alone (#756)', () => {
     await s.user.click(save());
     expect(
       await within(c).findByText(
-        'Enter it again: the saved one was set for a different server, token URL or source.',
+        'Enter it again: the saved one was set for a different server, account, token URL or source.',
       ),
     ).toBeTruthy();
+  });
+
+  it('asks for the email of a Jira Cloud account only, and writes the extra fields (#757)', async () => {
+    const s = await open('payments', [point({ integrations: [integration('j1', 'jira')] })]);
+    const c = await card(/^Jira/);
+    expect(within(c).getByLabelText<HTMLInputElement>('Account email').value).toBe(
+      'alerts@example.test',
+    );
+    await s.user.click(within(c).getByRole('button', { name: 'Advanced' }));
+    expect(within(c).getByText(/^Needed when Jira requires more\. A choice is \{"value"/)).toBeTruthy();
+    await s.user.click(within(c).getByRole('button', { name: 'Add field' }));
+    await s.user.type(within(c).getByLabelText('Field 3 ID'), 'components');
+    await s.user.type(within(c).getByLabelText('Field 3 value'), 'x');
+    await s.user.click(within(c).getByRole('button', { name: /Hosted$/ }));
+    await s.user.click(await screen.findByRole('option', { name: 'Data Center' }));
+    expect(within(c).queryByLabelText('Account email')).toBeNull();
+    await s.user.click(within(c).getByRole('button', { name: 'Replace API token' }));
+    await s.user.type(within(c).getByLabelText('API token'), 'tok_2');
+    await s.user.click(save());
+    await waitFor(() => {
+      expect(s.save).toHaveBeenCalledTimes(1);
+    });
+    const sent = settingsOf(s.save.mock.calls[0], 0);
+    expect(sent).toMatchObject({
+      deployment: 'datacenter',
+      token: { value: 'tok_2' },
+      extraFields: [
+        { key: 'customfield_10042', value: '{"value": "Platform"}' },
+        { key: 'duedate', value: '2027-01-31' },
+        { key: 'components', value: 'x' },
+      ],
+    });
+    expect(sent).not.toHaveProperty('email');
   });
 
   it('edits custom details without a secret box', async () => {

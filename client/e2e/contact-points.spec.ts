@@ -10,8 +10,11 @@ import {
   createPoint,
   getPoint,
   hookUrl,
+  jiraPath,
+  jiraUrl,
   randomId,
   removePoint,
+  testPosts,
 } from './contactPointApi.ts';
 
 const ROOM = '/t/demo/alerts/contact-points';
@@ -62,6 +65,11 @@ test.describe('e2e:contact-points (fake)', () => {
       'https://api.incident.io/v2/alert_events/http/01J8Z3K4M5N6P7Q8R9S0T1V2W3',
     );
     await field(/^incident\.io/, 'Token', 'source-token-0123456789');
+    await add('Jira');
+    await field(/^Jira/, 'Site URL', 'https://your-site.example.test');
+    await field(/^Jira/, 'Account email', 'alerts@example.test');
+    await field(/^Jira/, 'API token', 'jira-token-0123456789');
+    await field(/^Jira/, 'Project key', 'OPS');
     await add('Email');
     await field(/^Email/, 'To', 'oncall@example.test, lead@example.test');
     await field(/^Email/, 'From', 'alerts@example.test');
@@ -100,31 +108,34 @@ test.describe('e2e:contact-points (fake)', () => {
       [/^Microsoft Teams/, /Workflows webhook/],
       [/^PagerDuty/, /US region · severity auto/],
       [/^incident\.io/, /HTTP alert source · ends 6789/],
+      [/^Jira/, /OPS · Task · ends 6789/],
       [/^Email/, /oncall@example\.test \+1/],
       [/^Webhook/, /POST · Bearer/],
       [/^Web push/, /Browser subscription/],
     ] as const) {
       await expect(card(page, kind)).toContainText(summary);
     }
-    // Every secret is saved: 11 of them, and none is readable.
+    // Every secret is saved: 12 of them, and none is readable.
     for (const kind of [
       /^Slack/,
       /^Microsoft Teams/,
       /^PagerDuty/,
       /^incident\.io/,
+      /^Jira/,
       /^Email/,
       /^Webhook/,
       /^Web push/,
     ]) {
       await card(page, kind).getByRole('button', { name: kind, expanded: false }).click();
     }
-    await expect(page.getByText(/^Saved(, ends .{4})?$/)).toHaveCount(11);
+    await expect(page.getByText(/^Saved(, ends .{4})?$/)).toHaveCount(12);
     const stored = JSON.stringify(await getPoint(request, made ?? ''));
     for (const s of [
       'sig=secret',
       'mail-password',
       'token-0123',
       'source-token',
+      'jira-token',
       'header-secret',
       'R0123456789',
       AUTH,
@@ -145,6 +156,41 @@ test.describe('e2e:contact-points (fake)', () => {
     await page.goto(ROOM);
     await page.getByRole('searchbox', { name: 'Search contact points' }).fill(id);
     await expect(page.getByRole('link', { name: `All kinds ${id}` })).toBeVisible();
+  });
+
+  // #757: the project wants a field that the form does not have; the answer names it.
+  test('Jira names the field it misses; with it the test makes a ticket', async ({
+    page,
+    request,
+  }) => {
+    const id = randomId();
+    await page.goto(`${ROOM}/new`);
+    await page.getByRole('textbox', { name: 'Name' }).fill(`Tickets ${id}`);
+    await page.getByRole('button', { name: /^Jira/ }).click();
+    const isDefault = page.getByRole('checkbox', { name: /^Default/ });
+    if (await isDefault.isChecked()) await page.getByText('Default', { exact: true }).click();
+    const jira = card(page, /^Jira/);
+    // The warning is there before the press.
+    await expect(jira.getByText(/^A test makes a real ticket marked TEST/)).toBeVisible();
+    await jira.getByLabel('Site URL', { exact: true }).fill(jiraUrl('customfield_10042', id));
+    await jira.getByLabel('Account email', { exact: true }).fill('alerts@example.test');
+    await jira.getByLabel('API token', { exact: true }).fill('jira-token-0123456789');
+    await jira.getByLabel('Project key', { exact: true }).fill('OPS');
+    await jira.getByRole('button', { name: 'Save and send test' }).click();
+    await expect(
+      jira.getByText(/^Jira did not take the ticket: the field customfield_10042 is missing/),
+    ).toBeVisible({ timeout: 20_000 });
+    made = new URL(page.url()).pathname.split('/').at(-1) ?? null;
+
+    await jira.getByRole('button', { name: 'Advanced' }).click();
+    await jira.getByRole('button', { name: 'Add field' }).click();
+    await jira.getByLabel('Field 1 ID').fill('customfield_10042');
+    await jira.getByLabel('Field 1 value').fill('{"value": "Platform"}');
+    await jira.getByRole('button', { name: 'Save and send test' }).click();
+    await expect(
+      jira.getByText(/^Jira works: a ticket marked TEST was made and moved/),
+    ).toBeVisible({ timeout: 20_000 });
+    expect(await testPosts(request, jiraPath('customfield_10042', id))).toBe(2);
   });
 
   test('server errors land on their fields; another save is a conflict', async ({

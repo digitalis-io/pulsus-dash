@@ -822,3 +822,46 @@ func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, ex
 	}
 	return n, nil
 }
+
+// Ticket is the ticket of one alert group at a receiver that makes its own ids (notify_tickets, #757,
+// ADR-0088): its id and key ("" when none is known), since when a create may be under way or have lost
+// its answer (nil: none), and the database clock.
+type Ticket struct {
+	ID, Key  string
+	CreateAt *time.Time
+	Now      time.Time
+}
+
+// CreateState is what a send knows of its create.
+type CreateState int
+
+// The states.
+const (
+	CreateUnknown    CreateState = iota // it may have made a ticket: the stamp stays
+	CreateSettled                       // none was written, or its answer is certain: the stamp goes
+	CreateUnsearched                    // nothing was written, and an earlier one is still unknown: its stamp is put back
+)
+
+// TicketDone is what a send learnt: the id and key it found or made ("" none), its create's state, and
+// whether the group's ticket has reached its end.
+type TicketDone struct {
+	ID, Key string
+	Create  CreateState
+	Closed  bool
+}
+
+// TicketForMark reads a ticket FOR UPDATE.
+func (t *OrgTx) TicketForMark(ctx context.Context, key []byte) (Ticket, error) { return Ticket{}, nil }
+
+// StampTicket records that a create is about to be sent.
+func (t *OrgTx) StampTicket(ctx context.Context, key []byte, cp uuid.UUID, uid string) (time.Time, error) {
+	return time.Time{}, nil
+}
+
+// FinishTicket records what a send learnt.
+func (t *OrgTx) FinishTicket(ctx context.Context, key []byte, was, stamp *time.Time, r TicketDone) error {
+	return nil
+}
+
+// PruneTickets deletes the organisation's old tickets.
+func (t *OrgTx) PruneTickets(ctx context.Context) (int64, error) { return 0, nil }

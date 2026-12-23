@@ -44,6 +44,7 @@ type Options struct {
 
 	hooks        hooks
 	pauseRecheck time.Duration // how long a paused rule's job is deferred (tests; 0 = 30 s)
+	ticketSettle time.Duration // how long a create without an answer holds its ticket's messages (tests; 0 = 5 min)
 }
 
 // hookPoint is a point of a run where a test hook is called.

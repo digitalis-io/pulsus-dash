@@ -163,6 +163,12 @@ func keepReason(r ReceiverReason) ReceiverReason {
 	return ""
 }
 
+// TicketField is the field that a ticket_field reason names (#757), and whether r is one.
+func TicketField(r string) (string, bool) { return "", false }
+
+// IsTicketReason reports whether r is a reason of a ticket (#757): ticket_not_closed or ticket_field:<f>.
+func IsTicketReason(r string) bool { return false }
+
 // details are the fixed texts of the classes (http_status adds the status number).
 var details = map[SendClass]string{
 	ClassBodyTooLarge:    "response body too large",

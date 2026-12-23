@@ -246,3 +246,17 @@ func TestBodyRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestHasNews (#757 §3.2): a new alert, or a reason that says so, whatever the marks say.
+func TestHasNews(t *testing.T) {
+	for _, c := range []struct {
+		reason string
+		marked bool
+		want   bool
+	}{{"first", false, true}, {"new_alerts", false, true}, {"repeat", false, false}, {"some_resolved", false, false}, {"repeat", true, true}, {"all_resolved", false, false}} {
+		n := Notification{Reason: c.reason, Alerts: []Alert{{Status: "firing"}, {Status: "firing", New: c.marked}}}
+		if got := HasNews(&n); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}

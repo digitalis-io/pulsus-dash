@@ -123,3 +123,34 @@ func TestMarkdownValueStart(t *testing.T) {
 		t.Errorf("a fence from two values = %q, %v", got, err)
 	}
 }
+
+// TestWikiMode (#757 §3.5): in Jira's text markup no value makes a link, an image or a macro, and nothing
+// else changes: names, paths, sentences and bare addresses read as they are. The template's own markup stays.
+func TestWikiMode(t *testing.T) {
+	for _, c := range [][2]string{
+		{"", ""}, {"node_cpu_seconds_total", "node_cpu_seconds_total"}, {`C:\data`, `C:\data`}, {"p99 < 300 ms", "p99 < 300 ms"},
+		{"https://dash.example.test/alerting/rules/r?fp=0a&from=1&to=now", "https://dash.example.test/alerting/rules/r?fp=0a&from=1&to=now"},
+		{"[x|https://a.test]", `\[x|https://a.test]`}, {"{html}", `\{html}`}, {"!u!", `\!u\!`}, {`\[x]`, `&#92;\[x]`}, {`\`, `&#92;`}, {`a\\`, `a&#92;&#92;`},
+		{`\{code}`, `&#92;\{code}`}, {"a\nb\r\nc\td", "a b  c d"}, {"see https://a.test/x!y! now!", `see https://a.test/x!y! now\!`},
+		{"https://a.test/[x|https://b.test]{html}", `https://a.test/\[x|https://b.test]\{html}`}, {"[~admin]", `\[~admin]`}, {"[^file.txt]", `\[^file.txt]`},
+	} {
+		got, err := run(t, "{{ . }}", c[0], gotmpl.Options{Mode: gotmpl.ModeWiki})
+		if err != nil || got != c[1] {
+			t.Errorf("%q = %q, %v; want %q", c[0], got, err, c[1])
+		}
+	}
+	// Two values side by side do not undo an escape.
+	got, err := run(t, "{{ .a }}{{ .b }}", map[string]any{"a": `\`, "b": "{html}"}, gotmpl.Options{Mode: gotmpl.ModeWiki})
+	if err != nil || got != `&#92;\{html}` {
+		t.Errorf(`\ beside {html} = %q, %v`, got, err)
+	}
+	if got, err = run(t, "{code}{{ . }}{code} [a|https://a.test]", "x{y", gotmpl.Options{Mode: gotmpl.ModeWiki}); err != nil || got != `{code}x\{y{code} [a|https://a.test]` {
+		t.Errorf("the template's own markup changed: %q, %v", got, err)
+	}
+	lim := gotmpl.DefaultLimits
+	lim.Output = 5
+	var ge *gotmpl.Error
+	if _, err := run(t, "{{ . }}", "{{{", gotmpl.Options{Mode: gotmpl.ModeWiki, Limits: lim}); !errors.As(err, &ge) || ge.Code != gotmpl.CodeOutput {
+		t.Errorf("an output over its budget: %v, want %s", err, gotmpl.CodeOutput)
+	}
+}

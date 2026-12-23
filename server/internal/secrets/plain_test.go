@@ -498,3 +498,26 @@ func TestClassifyTokenEndpoint(t *testing.T) {
 		})
 	}
 }
+
+// TestKeepReason (T18-030, #757 §3.6): a ticket's reasons are a closed grammar: the field is one of Jira's
+// own or a custom field's id, never a receiver's text.
+func TestKeepReason(t *testing.T) {
+	for r, field := range map[string]string{"ticket_not_closed": "", "ticket_field:customfield_1": "customfield_1", "ticket_field:customfield_0123456789": "customfield_0123456789",
+		"ticket_field:project": "project", "ticket_field:priority": "priority", "ticket_field:fixVersions": "fixVersions"} {
+		if keepReason(ReceiverReason(r)) != ReceiverReason(r) || !IsTicketReason(r) {
+			t.Errorf("%s is dropped, want it kept", r)
+		}
+		if f, ok := TicketField(r); f != field || ok != (field != "") {
+			t.Errorf("TicketField(%s) = %q, %v; want %q", r, f, ok, field)
+		}
+	}
+	for _, r := range []string{"ticket_field:x y", "ticket_field:other", "ticket_field:", "ticket_field", "ticket_field:customfield_", "ticket_field:customfield_12345678901",
+		"ticket_field:customfield_1\n", "ticket_field:PROJECT", "xticket_field:project", "conflict", ""} {
+		if r != "conflict" && keepReason(ReceiverReason(r)) != "" || IsTicketReason(r) {
+			t.Errorf("%q is kept", r)
+		}
+		if f, ok := TicketField(r); ok {
+			t.Errorf("TicketField(%q) = %q", r, f)
+		}
+	}
+}

@@ -58,3 +58,28 @@ func TestTestOutcomeEgressRefusal(t *testing.T) {
 		t.Errorf("a cluster address answers %+v, another blocked one %+v; want the same", b, a)
 	}
 }
+
+// TestTicketReasons (#757 §3.6): a test and the 7-day record tell a refused field and a ticket that could
+// not be closed, as a reason and a field; any other stored text gives neither.
+func TestTicketReasons(t *testing.T) {
+	for stored, want := range map[string][2]string{"ticket_field:customfield_10042": {"ticket_field", "customfield_10042"}, "ticket_field:labels": {"ticket_field", "labels"},
+		"ticket_not_closed": {"ticket_not_closed", ""}, "ticket_field:x y": {}, "conflict": {}, "": {}} {
+		class := "http_status"
+		got := testOutcome(store.TestOutcome{Status: "failed", Done: true, Attempt: &store.TestAttempt{Status: "test", ErrorClass: &class, LatencyMs: ptr(int64(1)),
+			ResponseCode: ptr(int64(400)), Refusal: stored}}, "a1", "jira", uuid.New())
+		var reason, field string
+		if got.Reason != nil {
+			reason = *got.Reason
+		}
+		if got.Field != nil {
+			field = *got.Field
+		}
+		if reason != want[0] || field != want[1] {
+			t.Errorf("a test with %q: reason %q field %q, want %v", stored, reason, field, want)
+		}
+		w := week(store.WeekRecord{Failures: []store.LastFailure{{Integration: "a1", Kind: "jira", Class: class, Reason: stored}}}, nil)
+		if w.LastFailure == nil || w.LastFailure.Reason != want[0] || w.LastFailure.Field != want[1] {
+			t.Errorf("the record with %q: %+v, want %v", stored, w.LastFailure, want)
+		}
+	}
+}

@@ -61,6 +61,34 @@ const FILLED: Readonly<Record<string, { form: Form; body: unknown }>> = {
       token: { value: 'tok_1+/=' },
     },
   },
+  jira: {
+    form: {
+      '/url': ' https://your-site.example.test ',
+      '/email': 'alerts@example.test',
+      '/token': secret('tok_1+/='),
+      '/project': 'OPS',
+      '/extraFields': [
+        {
+          id: 'a',
+          base: null,
+          name: 'customfield_10042',
+          secret: false,
+          value: '{"value": "Platform"}',
+          slot: { op: 'none' },
+        },
+      ],
+    },
+    // The issue type and the status are filled in, and sent: the server has no default for them.
+    body: {
+      url: 'https://your-site.example.test',
+      email: 'alerts@example.test',
+      token: { value: 'tok_1+/=' },
+      project: 'OPS',
+      issueType: 'Task',
+      resolvedStatus: 'Done',
+      extraFields: [{ key: 'customfield_10042', value: '{"value": "Platform"}' }],
+    },
+  },
   email: {
     form: {
       '/to': 'a@example.test, b@example.test',
@@ -155,7 +183,9 @@ describe('kind registry (#763 §3.4)', () => {
     for (const d of KINDS) {
       const empty = d.create();
       const want = d.fields
-        .filter((f) => f.required === true && (f.when?.(empty) ?? true))
+        .filter(
+          (f) => f.required === true && f.default === undefined && (f.when?.(empty) ?? true),
+        )
         .map((f) => ({ pointer: f.pointer, key: invalidKey(f.pointer) }));
       expect(want.length).toBeGreaterThan(0);
       expect(d.check(empty)).toEqual(want);
@@ -278,6 +308,83 @@ describe('kind registry (#763 §3.4)', () => {
     expect(d.fields.find((f) => f.pointer === '/url')).toMatchObject({ binds: '/token' });
   });
 
+  it('has the fields of a Jira site, by where it is hosted (#757)', () => {
+    const d = kind('jira');
+    const fields = (form: Form): string[] =>
+      d.fields.filter((f) => f.when?.({ ...d.create(), ...form }) ?? true).map((f) => f.pointer);
+    expect(fields({})).toEqual([
+      '/deployment',
+      '/url',
+      '/email',
+      '/token',
+      '/project',
+      '/issueType',
+      '/resolvedStatus',
+      '/priority',
+      '/extraFields',
+    ]);
+    expect(fields({ '/deployment': 'datacenter' })).not.toContain('/email');
+    expect(d.create()).toMatchObject({
+      '/deployment': 'cloud',
+      '/issueType': 'Task',
+      '/resolvedStatus': 'Done',
+      '/priority': 'auto',
+    });
+    // Moved to Data Center: the email goes with the choice.
+    const moved = { ...d.read(FULL['jira'] ?? {}), '/deployment': 'datacenter' };
+    expect(d.write(moved, FULL['jira'] ?? {})).not.toHaveProperty('email');
+    for (const p of ['/deployment', '/url', '/email']) {
+      expect(d.fields.find((f) => f.pointer === p)).toMatchObject({ binds: '/token' });
+    }
+  });
+
+  it('checks a Jira site, project and extra fields (#757)', () => {
+    const d = kind('jira');
+    const good: Form = {
+      ...d.create(),
+      '/url': 'https://your-site.example.test',
+      '/email': 'a@example.test',
+      '/token': secret('t'),
+      '/project': 'OPS',
+    };
+    const errors = (form: Form): string[] =>
+      d.check({ ...good, ...form }).map((e) => `${e.pointer} ${e.key}`);
+    expect(errors({})).toEqual([]);
+    expect(errors({ '/url': 'https://jira.example.test/jira' })).toEqual([]);
+    for (const url of ['your-site.example.test', 'https://a.test/?x=1', 'https://a.test/#x']) {
+      expect(errors({ '/url': url }), url).toEqual(['/url contact.url.invalid']);
+    }
+    for (const project of ['ops', 'OPS-12', '1OPS', 'O']) {
+      expect(errors({ '/project': project }), project).toEqual(['/project contact.project.invalid']);
+    }
+    expect(errors({ '/email': 'nobody' })).toEqual(['/email contact.email.invalid']);
+    expect(errors({ '/issueType': ' ' })).toEqual(['/issueType contact.issueType.invalid']);
+    const row = (name: string, value = 'x'): HeaderRow => ({
+      id: name,
+      base: null,
+      name,
+      secret: false,
+      value,
+      slot: { op: 'none' },
+    });
+    const rows = [
+      row('customfield_10042'),
+      row('customfield_10042'),
+      row('Team name'),
+      row('labels'),
+      row('duedate', ''),
+    ];
+    expect(errors({ '/extraFields': rows })).toEqual([
+      '/extraFields/1/key contact.extraFields.key.invalid',
+      '/extraFields/2/key contact.extraFields.key.invalid',
+      '/extraFields/3/key contact.extraFields.key.invalid',
+      '/extraFields/4/value contact.extraFields.value.invalid',
+    ]);
+    const rule = (key: string): string => tc(fieldRules(d).get(key) ?? 'contacts.error.other');
+    expect(rule('contact.extraFields.key.invalid')).toMatch(/^Enter a field’s ID, such as customfield_/);
+    expect(rule('contact.extraFields.value.invalid')).toMatch(/1024 bytes/);
+  });
+
   it('gives every kind an icon and a colour of its own', () => {
     expect(new Set(KINDS.map((k) => k.icon)).size).toBe(KINDS.length);
     expect(new Set(KINDS.map((k) => k.hue)).size).toBe(KINDS.length);
@@ -304,6 +411,7 @@ describe('kind registry (#763 §3.4)', () => {
     expect(of('teams')).toBe('Workflows webhook');
     expect(of('pagerduty')).toBe('EU region · severity critical');
     expect(of('incidentio')).toBe('HTTP alert source · ends 3f9a');
+    expect(of('jira')).toBe('OPS · Task · ends 3f9a');
     expect(of('email')).toBe('"Lee, Sam" <sam@example.test> +1');
     expect(of('webhook')).toBe('PUT · OAuth2 · signed · client certificate');
     expect(of('push')).toBe('Browser subscription');

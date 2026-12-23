@@ -16,6 +16,8 @@ const (
 	// ModeMarkdown puts a backslash before what could start markup or hide a link's target
 	// (markdownEscape), for receivers that render Markdown.
 	ModeMarkdown
+	// ModeWiki escapes what could make a link, an image or a macro in Jira's text markup (wikiEscape).
+	ModeWiki
 )
 
 // output is the result under construction: every write charges ⌈len/1024⌉ steps and the output

@@ -20,6 +20,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
 // Caps are what an integration can do (T16 §4.9).
@@ -212,6 +213,9 @@ type Receipt struct {
 	Resp    ResponseMeta
 	Latency time.Duration
 	Data    json.RawMessage
+	// Ticket is what a Ticketed notifier's send learnt of the group's ticket (#757), with any error; nil:
+	// nothing is known, and a create may be under way.
+	Ticket *store.TicketDone
 }
 
 // DeliveryCtx is one delivery's context. Secrets (key → plaintext) is valid only during Send,
@@ -234,7 +238,9 @@ type DeliveryCtx struct {
 	Body        []byte
 	Secrets     map[string][]byte
 	// Token is a TokenSource's credential for this send (#602), set by the worker; Send only.
-	Token     any
+	Token any
+	// Ticket is the group's ticket at a Ticketed receiver (#757), set by the worker; Send only.
+	Ticket    *TicketSend
 	Egress    *egress.Client
 	PublicURL string
 	Version   string

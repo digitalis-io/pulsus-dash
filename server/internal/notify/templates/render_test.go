@@ -295,3 +295,38 @@ func TestMarkdownText(t *testing.T) {
 		t.Errorf("override text %q", out.Text)
 	}
 }
+
+// TestTicketTitle (#757 §3.5): a Jira ticket's default title names what fires and has no state, which would
+// soon be wrong; a test's has its marker. Its text is Jira's markup. An override still has its own words.
+func TestTicketTitle(t *testing.T) {
+	render := func(n *model.Notification, test bool, o model.TemplateOverrides) model.RenderOutput {
+		t.Helper()
+		out, err := New().Render(context.Background(), model.RenderInput{Kind: "jira", N: n, Receiver: "r", ExternalURL: SampleURL, Test: test, Overrides: o}, redact.Default())
+		if err != nil || out.Fallback != "" {
+			t.Fatalf("Render: %v (fallback %q)", err, out.Fallback)
+		}
+		return out
+	}
+	alert := func(name string) model.Alert {
+		return model.Alert{Status: "firing", Labels: map[string]string{"alertname": name, "severity": "SEV2"}, Annotations: map[string]string{"summary": "see [x|https://a.test]"},
+			StartsAt: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC), Fingerprint: "00000000000000a1", GeneratorURL: SampleURL + "/alerting/rules/api"}
+	}
+	n := &model.Notification{V: 1, Status: "firing", Reason: "first", CommonLabels: map[string]string{"severity": "SEV2"}, Alerts: []model.Alert{alert("API errors"), alert("Disk full")}}
+	out := render(n, false, model.TemplateOverrides{})
+	if out.Title != "API errors + 1 more · SEV2" {
+		t.Errorf("title %q, want API errors + 1 more · SEV2", out.Title)
+	}
+	if !strings.Contains(out.Text, `see \[x|https://a.test]`) || !strings.Contains(out.Text, "\n  "+SampleURL+"/alerting/rules/api?fp=00000000000000a1&from=") {
+		t.Errorf("text %q, want the value escaped and the chart's link as it is", out.Text)
+	}
+	if out = render(n, true, model.TemplateOverrides{}); out.Title != TestPrefix+"API errors + 1 more · SEV2" {
+		t.Errorf("a test's title %q", out.Title)
+	}
+	bare := &model.Notification{V: 1, Status: "firing", CommonLabels: map[string]string{}, Alerts: []model.Alert{}}
+	if out = render(bare, false, model.TemplateOverrides{}); out.Title != "Alert" {
+		t.Errorf("title without a name %q, want Alert", out.Title)
+	}
+	if out = render(n, false, model.TemplateOverrides{Title: ptr("{{ .Status }}!")}); out.Title != "firing!" {
+		t.Errorf("an override's title %q", out.Title)
+	}
+}
