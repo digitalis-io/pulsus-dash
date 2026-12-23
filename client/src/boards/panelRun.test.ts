@@ -570,15 +570,18 @@ describe('unit:panel-view-category', () => {
       const v = panelView(o, vis, 'T');
       expect(v).toMatchObject({
         kind: 'frame',
-        spec: { baselineOffset: '1d', comparing: true },
+        spec: { baselineOffset: '1d', comparison: 'out' },
         stat: { baselineFailed: false },
       });
       const landed = panelView({ ...BASE, outcome: catOutcome(r, rangeByVersion(0.5)) }, vis, 'T');
       expect(landed).toMatchObject({ kind: 'frame', spec: { baselineOffset: '1d' } });
-      expect(landed).not.toHaveProperty('spec.comparing');
+      expect(landed).not.toHaveProperty('spec.comparison');
       const failed = panelView({ ...BASE, outcome: catOutcome(r, 'failed') }, vis, 'T');
-      expect(failed).toMatchObject({ kind: 'frame', stat: { baselineFailed: true } });
-      expect(failed).not.toHaveProperty('spec.comparing');
+      expect(failed).toMatchObject({
+        kind: 'frame',
+        spec: { baselineOffset: '1d', comparison: 'failed' },
+        stat: { baselineFailed: true },
+      });
     }
   });
 

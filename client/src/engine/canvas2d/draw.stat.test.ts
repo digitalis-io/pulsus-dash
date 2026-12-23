@@ -373,7 +373,7 @@ describe('unit:value-first (stat, #828)', () => {
     ts.map((_, i) => 100 + i),
   );
   const w = { fromMs: 0, toMs: 29 * MIN };
-  const out: VisSpec = { ...SPEC, baselineOffset: '1d', comparing: true };
+  const out: VisSpec = { ...SPEC, baselineOffset: '1d', comparison: 'out' };
   const there: VisSpec = { ...SPEC, baselineOffset: '1d' };
   /** Every text but the delta: what it says, where and how. */
   const rest = (h: Harness) =>
@@ -401,6 +401,9 @@ describe('unit:value-first (stat, #828)', () => {
         }),
       );
     const before = show(stats(tiles(() => null)), w, cssW, cssH, { ...out, ...o });
+    // Failed: the tiles keep the room too.
+    const failed: VisSpec = { ...there, ...o, comparison: 'failed' };
+    expect(rest(show(stats(tiles(() => null)), w, cssW, cssH, failed))).toEqual(rest(before));
     // The last of a grid had no value then: it keeps the size of the others.
     const landed = tiles((i) => (n > 1 && i === n - 1 ? null : 104));
     const after = show(stats(landed), w, cssW, cssH, { ...there, ...o });
@@ -420,5 +423,26 @@ describe('unit:value-first (stat, #828)', () => {
       return Number(c?.args[1]) + 7 * String(c?.args[0]).indexOf('s0');
     };
     expect(Math.abs(nameAt(after) - nameAt(before))).toBeLessThanOrEqual(14);
+  });
+
+  it.each([90, 100, 110])('a grid %i px high shows its values, whatever its deltas', (cssH) => {
+    const grid = (baseline: number | null) =>
+      stats(
+        Array.from({ length: 4 }, (_, i) =>
+          tile(s, { key: `${KEY.slice(1)}${String(i)}`, name: `s${String(i)}`, baseline }),
+        ),
+      );
+    const o = { graphMode: 'none' } as const;
+    const values = (h: Harness) => texts(h).filter((x) => x === '129');
+    expect(values(show(grid(null), w, 600, cssH, { ...out, ...o }))).toHaveLength(4);
+    expect(values(show(grid(null), w, 600, cssH, { ...there, ...o }))).toHaveLength(4);
+    expect(values(show(grid(104), w, 600, cssH, { ...there, ...o }))).toHaveLength(4);
+  });
+
+  it('a short tile whose comparison lands without a delta keeps its value in place', () => {
+    const at = (baseline: number | null, spec: VisSpec) =>
+      rest(show(stats([tile(s, { baseline })]), w, 300, 60, spec));
+    expect(at(0, there)).toEqual(at(null, out));
+    expect(at(null, there)).toEqual(at(null, out));
   });
 });

@@ -276,8 +276,8 @@ export interface StatSpec {
   readonly valueRange?: ValueRange;
   /** The baseline run's offset (T22-012), for the tile tooltip's `<b> 1 d ago`; absent = no run. */
   readonly baselineOffset?: '1h' | '1d' | '7d' | '28d';
-  /** The baseline run is still out (#828): the tiles keep the room of their deltas. */
-  readonly comparing?: true;
+  /** The baseline run is still out, or failed (#828): the tiles keep the room of their deltas. */
+  readonly comparison?: 'out' | 'failed';
   /** Each tile's format by key (ADR-0071, #421); absent, or a key absent, = `unit`, 3 digits. */
   readonly fieldFormat?: FieldFormats;
   /** A tile's sparkline axis by key where a field sets min or max (#421); else `valueRange`. */
@@ -355,8 +355,8 @@ interface TileGaugeSpec {
   readonly direction?: 'above' | 'below';
   /** The baseline run's offset (T22-012): the ghost tick and the delta; absent = no run. */
   readonly baselineOffset?: '1h' | '1d' | '7d' | '28d';
-  /** The baseline run is still out (#828). */
-  readonly comparing?: true;
+  /** The baseline run is still out, or failed (#828). */
+  readonly comparison?: 'out' | 'failed';
 }
 
 /**

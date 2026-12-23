@@ -338,7 +338,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   // The room of a delta that is still out, before the name: nothing moves when it comes (#828).
   ctx.font = BAR_FONT;
   const lead =
-    d === null && spec.comparing === true
+    d === null && spec.comparison === 'out'
       ? ctx.measureText(name === null ? DELTA_ROOM : `${DELTA_ROOM} · `).width
       : 0;
   const slack =

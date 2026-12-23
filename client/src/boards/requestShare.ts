@@ -25,8 +25,9 @@ export interface RequestShare {
   run<T>(
     key: string,
     signal: AbortSignal,
-    start: (signal: AbortSignal, shown: () => boolean) => Promise<T>,
+    start: (signal: AbortSignal, shown: () => boolean, waits: (on: boolean) => void) => Promise<T>,
     shown?: () => boolean,
+    onWait?: (on: boolean) => void,
   ): Promise<T>;
   /** Requests in flight. */
   size(): number;
@@ -40,7 +41,7 @@ export function createRequestShare(): RequestShare {
     run<T>(
       key: string,
       signal: AbortSignal,
-      start: (s: AbortSignal, shown: () => boolean) => Promise<T>,
+      start: (s: AbortSignal, shown: () => boolean, waits: (on: boolean) => void) => Promise<T>,
       shown: () => boolean = () => true,
     ): Promise<T> {
       if (signal.aborted) return Promise.reject(abortError());
@@ -48,8 +49,10 @@ export function createRequestShare(): RequestShare {
       if (found === undefined) {
         const ctrl = new AbortController();
         const waiting: Entry['waiting'] = new Set();
-        const promise: Promise<unknown> = start(ctrl.signal, () =>
-          [...waiting].some((c) => c.shown()),
+        const promise: Promise<unknown> = start(
+          ctrl.signal,
+          () => [...waiting].some((c) => c.shown()),
+          () => undefined,
         );
         const created: Entry = { promise, ctrl, waiting };
         const forget = (): void => {

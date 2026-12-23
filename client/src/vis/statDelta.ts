@@ -65,7 +65,7 @@ export function baselineSpec(
   offset: NonNullable<StatSpec['baselineOffset']> | null,
   answered: boolean,
   comparing: boolean,
-): Pick<StatSpec, 'baselineOffset' | 'comparing'> {
+): Pick<StatSpec, 'baselineOffset' | 'comparison'> {
   if (offset === null || !(answered || comparing)) return {};
-  return comparing ? { baselineOffset: offset, comparing: true } : { baselineOffset: offset };
+  return comparing ? { baselineOffset: offset, comparison: 'out' } : { baselineOffset: offset };
 }

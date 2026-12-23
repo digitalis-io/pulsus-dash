@@ -294,6 +294,76 @@ describe('unit:value-first (#828)', () => {
     expect(m.shown).not.toContain('2/0.5');
   });
 
+  it('refused off screen, it is asked for again when the panel is back before its value', async () => {
+    const m = mount(STAT);
+    await m.sent(2);
+    await m.answer(1, busy());
+    m.show(false);
+    await pause(200);
+    m.show(true);
+    await m.answer(0, 1);
+    await m.shows('1/pending');
+    await m.sent(3, SOON);
+    expect(m.calls[2]?.shifted).toBe(true);
+    await m.answer(2, 0.5);
+    await m.shows('1/0.5');
+    expect(m.calls).toHaveLength(3);
+  });
+
+  it('a comparison that keeps failing: its note stays through the refreshes', async () => {
+    const m = mount(STAT);
+    const down = new ApiError('unavailable', 'down');
+    for (let i = 0; i < 3; i++) {
+      if (i > 0) await m.refresh(60_000, false);
+      await m.sent(2 * i + 2);
+      await m.answer(2 * i, i + 1);
+      await pause(30);
+      await m.answer(2 * i + 1, down);
+      await m.shows(`${String(i + 1)}/failed`);
+    }
+    // The value never waits for it, and nothing but the value changes.
+    expect(m.shown).toEqual(['none', '1/pending', '1/failed', '2/failed', '3/failed']);
+    // It answers again: the comparison shows.
+    await m.refresh(60_000, false);
+    await m.sent(8);
+    await m.answer(6, 4);
+    await m.shows('4/failed');
+    await m.answer(7, 4.5);
+    await m.shows('4/4.5');
+  });
+
+  it('a tick supersedes a comparison that only waits to be asked for again', async () => {
+    const m = mount(STAT);
+    await m.sent(2);
+    await m.answer(0, 1);
+    await m.answer(1, new ApiError('busy', 'busy', { detail: { hint: { retryAfter: '5' } } }));
+    await m.refresh(30_000, false);
+    await m.sent(4);
+    expect(m.calls[3]?.req.toMs).toBe(NOW + 30_000 - DAY);
+    await m.answer(2, 2);
+    await m.shows('2/pending');
+    await m.answer(3, 2.5);
+    await m.shows('2/2.5');
+    expect(m.shown).toEqual(['none', '1/pending', '2/pending', '2/2.5']);
+  });
+
+  it('a tick over a fixed range does too, and lets one that is sent land', async () => {
+    const m = mount(STAT, ABS);
+    await m.sent(2);
+    await m.answer(0, 1);
+    await m.refresh(30_000, false);
+    await pause(50);
+    expect(m.calls).toHaveLength(2);
+    await m.answer(1, busy());
+    await m.refresh(30_000, false);
+    await m.sent(4);
+    await m.answer(2, 2);
+    await m.answer(3, 2.5);
+    await m.shows('2/2.5');
+    await pause(700);
+    expect(m.calls).toHaveLength(4);
+  });
+
   it('leaving the board ends the wait of the comparison', async () => {
     const m = mount(STAT);
     await m.sent(2);
@@ -363,7 +433,7 @@ describe('unit:value-first (#828)', () => {
     expect(m.shown).toEqual(['none', '1/pending', '1/1.5', '2/2.5']);
   });
 
-  it('a refresh whose comparison is slow shows the value without it after a second', async () => {
+  it('a refresh whose comparison is slow keeps the earlier pair, for 5 s at most', async () => {
     const m = mount(STAT);
     await m.sent(2);
     await m.answer(0, 1);
@@ -371,12 +441,29 @@ describe('unit:value-first (#828)', () => {
     await m.refresh(60_000, true);
     await m.sent(4);
     await m.answer(2, 2);
-    await pause(500);
+    await pause(4_000);
     await m.shows('1/1.5');
-    await waitFor(() => {
-      expect(m.shown.at(-1)).toBe('2/pending');
-    }, SOON);
+    expect(m.run()?.fetching).toBe(true);
+    await waitFor(
+      () => {
+        expect(m.shown.at(-1)).toBe('2/pending');
+      },
+      { timeout: 2_500 },
+    );
     expect(m.run()?.fetching).toBe(false);
+    await m.answer(3, 2.5);
+    await m.shows('2/2.5');
+  }, 12_000);
+
+  it('a new range shows its value at once, over a value with its comparison too', async () => {
+    const m = mount(STAT, ABS);
+    await m.sent(2);
+    await m.answer(0, 1);
+    await m.answer(1, 1.5);
+    await m.go(ABS2);
+    await m.sent(4);
+    await m.answer(2, 2);
+    await m.shows('2/pending');
     await m.answer(3, 2.5);
     await m.shows('2/2.5');
   });
