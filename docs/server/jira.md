@@ -129,6 +129,6 @@ the answer has the `reason` `ticket_open` beside its class and status: the ticke
   - what a create answers to a dead token (the stand-in answers 401, or 400 naming the project; both are handled);
   - that a dead token gets 404 on a ticket, as users report (the proof is right either way);
   - how long the search takes to show a new ticket;
-  - whether `&#92;`, `&#93;`, `&#124;` and `\` read well in Cloud's editor;
+  - whether `&#92;`, `&#93;`, `&#124;` and `\` read well in Cloud's editor, and directly behind an address;
   - Jira's length limits, and status names in another language;
   - whether JSM shows our comments to customers.

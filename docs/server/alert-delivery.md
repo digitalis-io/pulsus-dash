@@ -225,7 +225,7 @@ integration has carried it as firing in its current run.**
   maintenance window does too. A change between firing, NoData and Error does not: the payload's
   [`runStart`](alert-dispatcher.md#the-payload) says when the run began.
 - The answer is **per integration**, by its uid, not per group: an alert that a policy change moved to
-  another group is still known; an integration that was added has been told nothing; editing one changes
+  another group is still known (but for a kind that keeps [tickets](tickets.md#news), which asks for the group); an integration that was added has been told nothing; editing one changes
   nothing.
 - Never marked: an alert of a paused rule that is still listed as firing, a test send, a heartbeat, a
   pipeline notification, and a notification with an alert that has no `key`.

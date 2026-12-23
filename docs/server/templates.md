@@ -135,7 +135,10 @@ changes; the template's own markup is kept, in an override too.
 | `\` before ASCII punctuation or at the end of the value | `&#92;`. `C:\data` stays | `%5C` |
 | a line break or a tab | a space | ends the URL |
 
-A percent-encoded URL leads to the same place, but for a page address behind `#!`, which few sites still use.
+A percent-encoded URL leads to the same place, but for a page address behind `#!`, which few sites still use, and an address
+whose host is an IPv6 number (`http://[2001:db8::1]:9090/`): its brackets cannot be told from a link's, so it does not open. Use a
+host name there, in `server.public_url` too. A `!`, `]` or `|` at the end of an address, before any `.`, `,`, `;`, `:`, `)` or `}`, is
+text and not part of it.
 
 Emphasis and lists stay as they are: they change only the look. `TestWikiMode` has the cases.
 

@@ -1847,8 +1847,8 @@ type DeliveryError struct {
       holds the next message (`waiting to see whether the ticket exists`, no attempt, no send token); with an older one
       the send first searches for the ticket's mark. The stamp goes only with a certain answer.
     - *Flow (`ticket.Run`):* firing without a ticket makes one; with an open one, a comment only for a new alert; with a
-      closed or deleted one, a new one only for a new alert: one that the history marks (#783), never a change between firing,
-      NoData and Error. With the history unread, any firing message counts; a message that is never marked goes by its reason. The end closes an open one. "Not there" needs proof, in the same
+      closed or deleted one, a new one only for a new alert: one that no delivered message of this group carried in its run
+      (#783's marks, asked for the group), never a change between firing, NoData and Error. With the history unread, any firing message counts; a message that is never marked goes by its reason. The end closes an open one. "Not there" needs proof, in the same
       send, that the sign-in is valid.
   - *Jira (#757, as built).* Kind `jira`, one-way, to Jira Cloud or Data Center (JSM projects too), over REST API v2.
     - *Settings:* `deployment`, `url`, `email` (Cloud), `token` (a secret, bound to those three: `binding`), `project`,
@@ -2212,7 +2212,7 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   tables. The push default (T16-027's 178 characters) is #630 part A, below.
 - **Wiki markup (#757).** Jira renders the text as its own markup: its mode puts `\` before `[`, `{` and `!` of a
   value, and writes `]`, `|` and a `\` that would undo that as entities; inside a bare URL all of them are percent-encoded. So no value
-  makes a link, a mention, an image or a macro, or changes the target of a link that a template writes around it.
+  makes a link, a mention, an image or a macro, or changes the target of a link that a template writes around it. Punctuation at an address's end is text; an IPv6 host does not survive.
 - **Markdown (#756).** incident.io renders the text as Markdown: its mode puts `\` before the bytes of a value that
   could start or close a link, an image, a tag, code or emphasis, or undo such an escape (`[`, `]`, `` ` ``, `*`; `<` before
   a letter, `/`, `!`, `?` or at the end; `_` unless inside a word; `\` before punctuation or at the end; `#` or `~~~` at the

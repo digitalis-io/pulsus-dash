@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"slices"
 	"time"
@@ -23,7 +24,9 @@ const (
 
 // markNew sets Alert.New on every alert of the job's notification, a digest's members included: true on a
 // firing alert that no delivered message to the integration has carried as firing in its current run (the
-// alert history, #576, says which did). A held alert is never new. A test job, a watchdog notification
+// alert history, #576, says which did). For a kind that keeps tickets only the messages of the
+// notification's own group count (#757): each group has a ticket of its own, and an alert that joins from
+// another group is new to it. A held alert is never new. A test job, a watchdog notification
 // and a heartbeat have no marks, nor has a notification with an alert the history does not record (an
 // older dispatcher's, without its key).
 //
@@ -178,6 +181,10 @@ func (r *job) toldAlerts(ctx context.Context, as []store.ToldAlert) ([]bool, boo
 		}
 		r.w.at(hookNewLookup, r.info)
 		var err error
+		if nt, _ := Lookup(r.j.IntegrationKind); isTicketed(nt) {
+			told, err = tx.ToldInGroup(ctx, r.j.ContactPointID, r.j.IntegrationUID, sha256.Sum256([]byte(r.n.GroupKey)), as)
+			return err
+		}
 		told, err = tx.ToldAlerts(ctx, r.j.ContactPointID, r.j.IntegrationUID, as)
 		return err
 	})

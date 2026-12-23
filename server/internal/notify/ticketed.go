@@ -21,6 +21,12 @@ type Ticketed interface {
 	TicketPlace(settings json.RawMessage) string
 }
 
+// isTicketed reports whether nt keeps tickets.
+func isTicketed(nt Notifier) bool {
+	_, ok := nt.(Ticketed)
+	return ok
+}
+
 // TicketSend is what the worker knows of the group's ticket at a send: its id and key ("" none), and
 // Search: an earlier create may have succeeded, so the notifier looks for its ticket before it makes
 // another.
@@ -34,7 +40,8 @@ type TicketSend struct {
 const ticketSettleDefault = 5 * time.Minute
 
 // HasNews reports whether the firing message n tells of an alert that its receiver was not told about, once
-// markNew has run. Where the history marks the alerts, only a mark counts: the reason new_alerts also stands
+// markNew has run. Where the history marks the alerts, only a mark counts, which for these kinds
+// means new to the group's ticket: the reason new_alerts also stands
 // for a change between firing, NoData and Error, which is no new alert (#783). When the history could not be
 // read, a message with a firing alert is news: its new alert may be told by no other. A message that is never
 // marked (the watchdog's, or one with an alert without its key) goes by its reason.

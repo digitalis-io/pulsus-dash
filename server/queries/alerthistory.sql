@@ -233,6 +233,26 @@ CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
     AND x.at >= u.run_start - interval '1 hour' AND x.starts_at >= u.run_start AND x.sent_as = 'firing'
   ORDER BY x.at DESC LIMIT 1) t;
 
+-- ToldInGroup is ToldAlerts for one group (#757): only messages with a delivered attempt under the group's key (its
+-- SHA-256) count. The group's messages are read first, once, from the contact point's attempts since the earliest
+-- run began, and each alert's rows are then matched against them in memory: an alert that has just joined was
+-- often told many times elsewhere, and probing the attempts for each of those rows takes seconds at 2,000 alerts.
+-- name: ToldInGroup :many
+WITH g AS MATERIALIZED (SELECT DISTINCT d.job_id FROM notification_deliveries d
+  WHERE d.org_id = sqlc.arg(org_id) AND d.contact_point_id = sqlc.arg(contact_point_id) AND d.group_key = sqlc.arg(group_key)
+    AND d.status = 'delivered' AND d.at >= sqlc.arg(since)::timestamptz - interval '1 hour')
+SELECT u.ord::bigint AS ord
+FROM ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[]),
+    unnest(sqlc.arg(run_starts)::timestamptz[])) WITH ORDINALITY AS u(rule_id, labels_hash, run_start, ord)
+CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
+  WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = u.rule_id AND x.labels_hash = u.labels_hash
+    AND x.at >= u.run_start - interval '1 hour' AND x.starts_at >= u.run_start AND x.sent_as = 'firing'
+    AND x.job_id IN (SELECT g.job_id FROM g)
+    AND EXISTS (SELECT 1 FROM notification_job_log l
+      WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered'
+        AND l.contact_point_id = sqlc.arg(contact_point_id) AND l.integration_uid = sqlc.arg(integration_uid))
+  LIMIT 1) t;
+
 -- ToldSince is, by position (from 1) in the arrays, the alerts of a digest's members that a later message told (#789):
 -- one to the same integration and group, delivered, queued after since, that carried the alert in the same state
 -- and says something at least as new about it. An alert that fires is told by the same or a later start; one

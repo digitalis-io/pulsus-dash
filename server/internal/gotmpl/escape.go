@@ -245,7 +245,7 @@ func markdownEscapeTo(w sink, s string) error {
 // could start, split or end a link, an attachment, a mention, an image or a macro, the template's own
 // included ([label|url]: a value in the label must not bring a target of its own). ] and | become entities,
 // so that no parser finds them; a backslash that would undo an escape, or be one itself, does too. At the end
-// of the value another value may follow. url is whether i is in a bare URL (urlEnd): there each is
+// of the value another value may follow. url is whether i is in a bare URL (wikiURLEnd): there each is
 // percent-encoded, which leads to the same place. Emphasis and lists stay: they change only the look, and
 // names such as node_cpu_total are not emphasis.
 func wikiEscape(s string, i int, url bool) string {
@@ -283,12 +283,18 @@ func EscapeWiki(s string) string {
 	return b.String()
 }
 
+// wikiURLEnd is urlEnd without the punctuation that ends a sentence or a bracket around the address: a !, ] or |
+// there is text, and percent-encoded it would lead to another page.
+func wikiURLEnd(s string, i int) int {
+	return i + len(strings.TrimRight(s[i:urlEnd(s, i)], "!]|.,;:)}"))
+}
+
 // wikiEscapeTo streams s with wikiEscape's replacements.
 func wikiEscapeTo(w sink, s string) error {
 	start, url := 0, 0
 	for i := 0; i < len(s); i++ {
 		if i >= url && (s[i] == 'h' || s[i] == 'H') {
-			url = urlEnd(s, i)
+			url = wikiURLEnd(s, i)
 		}
 		e := wikiEscape(s, i, i < url)
 		if e == "" {

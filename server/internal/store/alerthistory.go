@@ -533,7 +533,28 @@ func (t *OrgTx) ToldAlerts(ctx context.Context, cp uuid.UUID, integration string
 
 // ToldInGroup is ToldAlerts for one group (#757): only delivered messages of the group whose key's SHA-256 is group count.
 func (t *OrgTx) ToldInGroup(ctx context.Context, cp uuid.UUID, integration string, group [32]byte, as []ToldAlert) ([]bool, error) {
-	return make([]bool, len(as)), nil
+	told := make([]bool, len(as))
+	if len(as) == 0 {
+		return told, nil
+	}
+	p := dbgen.ToldInGroupParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: integration, GroupKey: group[:]}
+	since := as[0].RunStart
+	for i := range as {
+		if as[i].RunStart.Before(since) {
+			since = as[i].RunStart
+		}
+		p.RuleIds, p.LabelsHashes = append(p.RuleIds, pgUUID(as[i].Rule)), append(p.LabelsHashes, as[i].LabelsHash[:])
+		p.RunStarts = append(p.RunStarts, ts(as[i].RunStart))
+	}
+	p.Since = ts(since)
+	ords, err := t.q.ToldInGroup(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: told in group: %w", err)
+	}
+	for _, o := range ords {
+		told[o-1] = true
+	}
+	return told, nil
 }
 
 // CollectedAlert is an alert as a digest's member has it (#789): its rule and labels_hash, the state it is or was

@@ -34,8 +34,10 @@ the stamp stands, no other create is sent until a search that is known to be sig
 5. **"Not there" needs proof.** A missing ticket, an empty search and a missing transition count only when a call that is
    never anonymous succeeded in the same send. Without it the message fails and the id stays.
 6. **One flow** (`ticket.Run`) decides over five calls of a vendor: make, comment, close, or nothing. A person's
-   closing or deleting is respected until a new alert joins the group. **A new alert is one that the history marks as new
-   (#783)**, not the reason `new_alerts`: that one also stands for a change between firing, NoData and Error, and would make a
+   closing or deleting is respected until a new alert joins the group. **A new alert is one that no delivered message
+   of this group has carried as firing in its run**: the marks of #783, asked for the group and not for the integration, since each
+   group has a ticket of its own. An alert that joins from another group, or goes to two groups, is new to each ticket. What counts is
+   not the reason `new_alerts`: that one also stands for a change between firing, NoData and Error, and would make a
    second ticket for an alert that never stopped. When the history could not be read, a firing message counts as new, since its alert
    may be told by no other. A message that is never marked (the watchdog's) goes by its reason.
 
