@@ -93,13 +93,17 @@ func TestTitleOfRenamedRule(t *testing.T) {
 	}
 }
 
-// TestTitleWithPausedRule (#776): A fires, is sent and is paused; then B fires in the same group. The
-// second message, which B caused, is named after B and its push opens B, though A started first and is
+// TestTitleWithPausedRule (#776): A fires, has its message and is paused; then B fires in the same group.
+// The second message, which B caused, is named after B and its push opens B, though A started first and is
 // still listed as firing. Once A is resumed and both resolve, A leads again (documented).
+//
+// It reads the messages as the dispatcher queues them, so no worker runs: one would mark B as new in the
+// stored payload (#783), at a moment of its own, and a new alert leads whether or not A is held.
+// TestNewPausedAndInhibited has the message as it is delivered.
 func TestTitleWithPausedRule(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
-			e := newEnv(t, c)
+			e := newEnv(t, c, noWorker)
 			e.cp(t, e.org, "cp-a", true)
 			a, b := e.ruleT(t, e.org, "a", "Disk full"), e.ruleT(t, e.org, "b", "API errors")
 			d, _ := e.dispatcher(t, tt)

@@ -171,7 +171,8 @@ job can be pruned ([alert state and history API](alert-history-api.md#tables)).
 
 **Stored bodies.** The body is rendered once and stored in `delivery_jobs.body` (at most 4 MiB).
 Every retry and resend sends those bytes, even if the contact point or its templates change
-meanwhile. One key therefore always carries one body. A body stored by a schema-14 binary (no
+meanwhile. One key therefore always carries one body, except for the
+[short form of a refused digest](#rate-limits-and-digests), which is made anew when newer messages made a part of it old. A body stored by a schema-14 binary (no
 `title` or `message`) is sent as stored too.
 
 **Templates (#573).** The title and text are rendered once, from the alerts actually sent, into
@@ -446,6 +447,40 @@ remainder under the admission log. The log row's reason is `digest`, and an aler
 (firing, then resolved in a later member) is recorded once, as the later member sent it. A paused
 member rule holds the digest job like any job (its `pauseCheckRules` are the members' union), and
 a resume wakes it (`WakeHeldDigestJobs`).
+
+**A refused digest's short form (#806).** When a digest with two or more notifications in its body ends in a refusal of its content
+(`bodyRefused`, as for an [own part](#order)), `sendAgain` queues one new job in the transaction that ends it (`sendShort`,
+`internal/notify/short.go`): its id and key derive from the refused job's (`ds1`, `short1`), it has its expiry and limits, and its
+payload has only the members that were in the body, with `digest.short` set to the refusal's text. A repeat of the transaction adds nothing. The
+freeze of every digest stores how many members the body has (`digest.sent`), because the refusal can come in a later run. A short form that is refused
+ends `failed`. Not sent again: a digest frozen by an older worker (no `sent`), and one with owner-of-origin work (`gate_due_at`), because
+the members' lineages are deleted when the body is stored.
+
+- **The body** (`renderShort`) is a fixed text with a line for each member. `plainText` redacts a value, replaces every character but letters,
+  marks and digits up to U+FFFF, the space and `-_./:()%` with `?`, and cuts it: a name at 60 bytes, a severity at 16, the values of the
+  group's labels at 40 together. A webhook's `alerts` are at most 140 (`shortAlerts`) and at most `maxAlerts`, the ended ones first, with two labels and no
+  annotations. With 100 groups of 20 alerts and the longest names the bodies measured 63 KiB (webhook), 14 KiB (Slack), 23 KiB (Teams) and
+  76 KiB (email), so no kind cuts a line. The status is that of the alerts in it. The history records the alerts that the body identifies: a
+  webhook's `alerts`, elsewhere those of members with one alert. They are noted in the payload with the body (`digest.says`) and written
+  when the job ends (`recordShort`), not at the freeze, so the history has what was sent last. A short form that still waits is not
+  in it. The public URL passes the redaction policy; without one the text has no link.
+- **The guard** (`freshShort`, `ToldNewer`) runs before each send, in a transaction of its own of at most 1 s. It reads the
+  integration's messages that are delivered or still wait and are newer than a member's `collectedAt`, by the database's clock: a single message by
+  its `created_at`, a digest's member by its own `collectedAt`. An alert that fires is left out when its group has any newer
+  message, since that one lists what fires; an ended one when a newer message names it. Unlike what the dispatcher
+  [leaves out of a digest](alert-dispatcher.md#what-a-digest-leaves-out), a doubt drops the alert here: without the short form nobody
+  would hear of it, and an old "it fires" must not come after the end.
+- **A stored body is made anew** when the guard finds something, also on a retry, from what is left and under the same key. This is
+  the one exception to *stored bodies* above. Without a find the stored body is sent.
+- **What holds it:** a pause of the rules of the members that are left (`memberRules`), as at a digest's send gate.
+- With nothing left the job ends as a message that a newer one of its group replaced: `expired`, `superseded: newer notification`, with a decision row. If it
+  had a failed attempt before, the outcome trigger still counts it as a failed message: it looks for the newer one in the job's lane, and
+  a short form has none.
+- When the messages can't be read, the job is looked at again after 30 s (`stuckPark`, `alerting_digest_short_failed`), never sent
+  unchecked.
+- **A resume** does not wake a held short form (`WakeHeldJobs` looks at `alerts`, `WakeHeldDigestJobs` at `digest_due_at`): it is looked at within 30 s.
+- **Cost:** `ToldNewer` took 0.25 s with 5,000 messages of the integration among 25,000 jobs of 10 KB.
+- **Rolling upgrade:** an older worker that takes a short job sends the full digest again, unchecked. It is mostly refused.
 
 ## The send gate
 

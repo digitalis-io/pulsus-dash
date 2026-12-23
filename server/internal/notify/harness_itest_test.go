@@ -213,6 +213,7 @@ type wopts struct {
 	finalised    func(*notify.HookInfo, int64)
 	redaction    redact.Loader
 	publicURL    string        // "" = https://dash.example.test
+	noPublicURL  bool          // server.public_url isn't set
 	db           *store.Db     // nil = the env's pool
 	pauseRecheck time.Duration // 0 = the worker's default
 	ticketSettle time.Duration // 0 = the worker's default (#757)
@@ -249,7 +250,7 @@ func (e *env) start(t *testing.T, o wopts) *running {
 		o.workers = 4
 	}
 	reg := prometheus.NewRegistry()
-	if o.publicURL == "" {
+	if o.publicURL == "" && !o.noPublicURL {
 		o.publicURL = "https://dash.example.test"
 	}
 	db := e.db

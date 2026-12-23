@@ -386,6 +386,33 @@ func TestPreviewAsSentNoBody(t *testing.T) {
 	})
 }
 
+// TestPreviewDigestShort (#806): a refused digest's short form renders as it was sent, every group of it. When only some
+// of its alerts are recorded, as after newer news, the preview doesn't show those groups as the message: as_sent.
+func TestPreviewDigestShort(t *testing.T) {
+	each(t, func(t *testing.T, c storetest.Cluster) {
+		e := newEnv(t, c, envOpts{})
+		d := newD(t, e, nil)
+		short := uuid.New()
+		e.waitDelivered(t, d.job)
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET status = 'failed' WHERE id = $1", d.job) // refused: it told nothing
+		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind,
+			kind, due_at, max_attempts, timeout_ms, expires_at, fencing, payload) SELECT org_id, $2, sha256(id::text::bytea), contact_point_id, integration_uid,
+			integration_idx, integration_kind, kind, now(), 1, 2000, now() + interval '1 hour', 1, jsonb_set(payload, '{digest,short}', '"receiver answered HTTP 413"')
+			FROM delivery_jobs WHERE id = $1`, d.job, short)
+		e.waitFrozen(t, short)
+		e.waitDelivered(t, short)
+		w1 := e.post(t, savedJob(d.R.UID, short)).ok(t).integration(t, "p", "w1")
+		_, stored := e.storedHash(t, short)
+		if w1.Payload == nil || w1.Payload.Raw != string(stored) || !strings.Contains(w1.Payload.Raw, "Digest: 5 notifications (short)") {
+			t.Errorf("w1 %+v, want the short form as sent: %.300s", w1, stored)
+		}
+		storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM alert_notifications WHERE job_id = $1 AND starts_at > $2", short, d.members[2].Alerts[0].StartsAt)
+		if w1 := e.post(t, savedJob(d.R.UID, short)).ok(t).integration(t, "p", "w1"); w1.Status != "as_sent" {
+			t.Errorf("w1 %+v, want as_sent", w1)
+		}
+	})
+}
+
 // TestPreviewAsSentPolicyError (r2 #3): with an unusable policy an as_sent digest is 503.
 func TestPreviewAsSentPolicyError(t *testing.T) {
 	each(t, func(t *testing.T, c storetest.Cluster) {

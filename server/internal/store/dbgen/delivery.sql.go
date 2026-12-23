@@ -1289,7 +1289,7 @@ func (q *Queries) SetContactPointHeartbeat(ctx context.Context, arg SetContactPo
 const setDeliveryJobBody = `-- name: SetDeliveryJobBody :execrows
 UPDATE delivery_jobs SET body = $1, body_hash = $2, template_fallback = $3,
   payload = coalesce($4::text::jsonb, payload)
-WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND body IS NULL AND done_at IS NULL
+WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND done_at IS NULL AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL)
 `
 
 type SetDeliveryJobBodyParams struct {
@@ -1304,6 +1304,7 @@ type SetDeliveryJobBodyParams struct {
 
 // SetDeliveryJobBody stores the body; a payload, when given, replaces the stored one (a digest's
 // freeze persists its filtered members for the retries, #703).
+// A digest's short form (#806) may be stored again: its body is made anew from what is still news.
 func (q *Queries) SetDeliveryJobBody(ctx context.Context, arg SetDeliveryJobBodyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setDeliveryJobBody,
 		arg.Body,

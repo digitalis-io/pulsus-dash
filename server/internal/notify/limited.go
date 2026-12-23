@@ -197,6 +197,9 @@ func (r *job) renderDigest(ctx context.Context, policy redact.Policy, groupID st
 		return RenderResult{}, nil, renderPolicy
 	}
 	d := r.n.Digest
+	if d.Short != "" {
+		return r.renderShort(ctx, policy, groupID)
+	}
 	if len(d.Members) == 0 || len(d.Keys) != len(d.Members) {
 		return RenderResult{}, nil, renderFailed
 	}
@@ -259,7 +262,7 @@ func (r *job) renderDigest(ctx context.Context, policy redact.Policy, groupID st
 		r.oversize = pk.res.Body
 		return RenderResult{}, nil, renderTooLarge
 	}
-	r.digestP = pk.p
+	r.digestP, r.n.Digest.Sent = pk.p, pk.p
 	r.digestAll = digestTop(r.n, ms[:pk.p]).Alerts
 	if !pk.single && pk.res.Fallback == "" {
 		for _, m := range ms[:pk.p] {
