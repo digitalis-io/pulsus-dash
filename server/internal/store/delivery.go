@@ -197,7 +197,7 @@ type AttemptOutcome struct {
 	LatencyMs      int64
 	Error          string
 	ErrorClass     string
-	Refusal        string // the refusal reason, kept in the row's reason (#615); "" for none
+	Refusal        string // the refusal reason, kept in the row's reason (#615), or a ticket's (#757); "" for none
 }
 
 // ContactPointRow is a contact_points row. Integrations and Delivery are JSON.
@@ -850,18 +850,56 @@ type TicketDone struct {
 	Closed  bool
 }
 
-// TicketForMark reads a ticket FOR UPDATE.
-func (t *OrgTx) TicketForMark(ctx context.Context, key []byte) (Ticket, error) { return Ticket{}, nil }
-
-// StampTicket records that a create is about to be sent.
-func (t *OrgTx) StampTicket(ctx context.Context, key []byte, cp uuid.UUID, uid string) (time.Time, error) {
-	return time.Time{}, nil
+// TicketForMark reads a ticket under its lock, held until COMMIT (LockTicket, then FOR UPDATE); without a
+// row only Now is set.
+func (t *OrgTx) TicketForMark(ctx context.Context, key []byte) (Ticket, error) {
+	if err := t.q.LockTicket(ctx, dbgen.LockTicketParams{OrgID: pgUUID(t.org), TicketKey: key}); err != nil {
+		return Ticket{}, fmt.Errorf("store: lock ticket: %w", err)
+	}
+	r, err := t.q.TicketForMark(ctx, dbgen.TicketForMarkParams{OrgID: pgUUID(t.org), TicketKey: key})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return Ticket{}, fmt.Errorf("store: ticket: %w", err)
+	}
+	now, err := t.q.TicketClock(ctx)
+	if err != nil {
+		return Ticket{}, fmt.Errorf("store: ticket clock: %w", err)
+	}
+	return Ticket{ID: r.ExternalID.String, Key: r.ExternalKey.String, CreateAt: optTime(r.CreateAt), Now: now.Time}, nil
 }
 
-// FinishTicket records what a send learnt.
+// StampTicket records, before a create is sent, that one is under way: the ticket's row has the stamp and is
+// open again.
+func (t *OrgTx) StampTicket(ctx context.Context, key []byte, cp uuid.UUID, uid string) (time.Time, error) {
+	at, err := t.q.StampTicket(ctx, dbgen.StampTicketParams{OrgID: pgUUID(t.org), TicketKey: key, ContactPointID: pgUUID(cp), IntegrationUid: uid})
+	if err != nil {
+		return time.Time{}, fmt.Errorf("store: stamp ticket: %w", err)
+	}
+	return at.Time, nil
+}
+
+// FinishTicket records what a send learnt. was and stamp are the row's create_at before and after the send's
+// mark (equal when it wrote no stamp): the stamp and the end change only while the row still has stamp; an id
+// always replaces the one before.
 func (t *OrgTx) FinishTicket(ctx context.Context, key []byte, was, stamp *time.Time, r TicketDone) error {
+	opt := func(at *time.Time) pgtype.Timestamptz {
+		if at == nil {
+			return pgtype.Timestamptz{}
+		}
+		return ts(*at)
+	}
+	if err := t.q.FinishTicket(ctx, dbgen.FinishTicketParams{ExternalID: optText(r.ID), ExternalKey: optText(r.Key), Was: opt(was), Stamp: opt(stamp),
+		Settled: r.Create == CreateSettled, Unsearched: r.Create == CreateUnsearched, Closed: r.Closed, OrgID: pgUUID(t.org), TicketKey: key}); err != nil {
+		return fmt.Errorf("store: finish ticket: %w", err)
+	}
 	return nil
 }
 
-// PruneTickets deletes the organisation's old tickets.
-func (t *OrgTx) PruneTickets(ctx context.Context) (int64, error) { return 0, nil }
+// PruneTickets deletes the organisation's tickets that ended more than 30 days ago, and those that no message
+// has touched for 400.
+func (t *OrgTx) PruneTickets(ctx context.Context) (int64, error) {
+	n, err := t.q.PruneTickets(ctx, pgUUID(t.org))
+	if err != nil {
+		return 0, fmt.Errorf("store: prune tickets: %w", err)
+	}
+	return n, nil
+}

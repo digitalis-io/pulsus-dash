@@ -708,6 +708,48 @@ func (q *Queries) FinishDeliveryJob(ctx context.Context, arg FinishDeliveryJobPa
 	return result.RowsAffected(), nil
 }
 
+const finishTicket = `-- name: FinishTicket :exec
+UPDATE notify_tickets SET
+  external_id = coalesce($1, external_id),
+  external_key = CASE WHEN $1::text IS NULL THEN external_key ELSE $2 END,
+  create_at = CASE WHEN create_at IS DISTINCT FROM $3::timestamptz THEN create_at
+    WHEN $4::boolean THEN NULL
+    WHEN $5::boolean THEN $6::timestamptz ELSE create_at END,
+  closed_at = CASE WHEN $7::boolean AND create_at IS NOT DISTINCT FROM $3::timestamptz THEN now() ELSE closed_at END,
+  updated_at = now()
+WHERE org_id = $8 AND ticket_key = $9
+`
+
+type FinishTicketParams struct {
+	ExternalID  pgtype.Text
+	ExternalKey pgtype.Text
+	Stamp       pgtype.Timestamptz
+	Settled     bool
+	Unsearched  bool
+	Was         pgtype.Timestamptz
+	Closed      bool
+	OrgID       pgtype.UUID
+	TicketKey   []byte
+}
+
+// FinishTicket records what a send learnt. was and stamp are create_at before and after its mark: only
+// while the row still has stamp does the send decide about the create and the end; a newer stamp is
+// another send's. An id always replaces the one before.
+func (q *Queries) FinishTicket(ctx context.Context, arg FinishTicketParams) error {
+	_, err := q.db.Exec(ctx, finishTicket,
+		arg.ExternalID,
+		arg.ExternalKey,
+		arg.Stamp,
+		arg.Settled,
+		arg.Unsearched,
+		arg.Was,
+		arg.Closed,
+		arg.OrgID,
+		arg.TicketKey,
+	)
+	return err
+}
+
 const holdDeliveryJob = `-- name: HoldDeliveryJob :execrows
 UPDATE delivery_jobs SET
   due_at = CASE WHEN digest_due_at IS NULL AND gate_due_at IS NULL
@@ -925,6 +967,22 @@ func (q *Queries) LockOrderLane(ctx context.Context, arg LockOrderLaneParams) er
 	return err
 }
 
+const lockTicket = `-- name: LockTicket :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.ticket:' || $1::uuid::text || ':' || encode($2::bytea, 'hex'), 0))
+`
+
+type LockTicketParams struct {
+	OrgID     pgtype.UUID
+	TicketKey []byte
+}
+
+// The ticket of an alert group (#757, ADR-0088). LockTicket serialises the marks of one ticket until
+// COMMIT, whether or not it has a row: messages without an order lane may be marked at the same moment.
+func (q *Queries) LockTicket(ctx context.Context, arg LockTicketParams) error {
+	_, err := q.db.Exec(ctx, lockTicket, arg.OrgID, arg.TicketKey)
+	return err
+}
+
 const markLostUnknown = `-- name: MarkLostUnknown :execrows
 UPDATE notification_deliveries SET status = 'unknown', error_class = 'lost', error = 'claim expired; outcome unknown'
 WHERE org_id = $1 AND job_id = $2 AND status = 'in_flight'
@@ -1102,6 +1160,18 @@ func (q *Queries) PruneDeliveryJobs(ctx context.Context, arg PruneDeliveryJobsPa
 	return result.RowsAffected(), nil
 }
 
+const pruneTickets = `-- name: PruneTickets :execrows
+DELETE FROM notify_tickets WHERE org_id = $1 AND (closed_at < now() - interval '30 days' OR updated_at < now() - interval '400 days')
+`
+
+func (q *Queries) PruneTickets(ctx context.Context, orgID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneTickets, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const recoverDeliveryDeferral = `-- name: RecoverDeliveryDeferral :execrows
 UPDATE notification_deliveries SET error = $1
 WHERE org_id = $2 AND job_id = $3 AND attempt = 0 AND status = 'retrying'
@@ -1269,6 +1339,33 @@ func (q *Queries) ShareContactPoint(ctx context.Context, arg ShareContactPointPa
 	return result.RowsAffected(), nil
 }
 
+const stampTicket = `-- name: StampTicket :one
+INSERT INTO notify_tickets AS n (org_id, ticket_key, contact_point_id, integration_uid, create_at)
+VALUES ($1, $2, $3, $4, clock_timestamp())
+ON CONFLICT (org_id, ticket_key) DO UPDATE SET create_at = clock_timestamp(), closed_at = NULL, updated_at = now()
+RETURNING create_at::timestamptz AS create_at
+`
+
+type StampTicketParams struct {
+	OrgID          pgtype.UUID
+	TicketKey      []byte
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+}
+
+// StampTicket records that a create is about to be sent; it opens a closed ticket again.
+func (q *Queries) StampTicket(ctx context.Context, arg StampTicketParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, stampTicket,
+		arg.OrgID,
+		arg.TicketKey,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+	)
+	var create_at pgtype.Timestamptz
+	err := row.Scan(&create_at)
+	return create_at, err
+}
+
 const supersedeByNewer = `-- name: SupersedeByNewer :execrows
 UPDATE delivery_jobs SET status = 'expired', done_at = now(), claim_expires_at = NULL, unknown_pending = false,
   last_error = 'superseded: newer notification'
@@ -1312,6 +1409,40 @@ func (q *Queries) SupersedeJob(ctx context.Context, arg SupersedeJobParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const ticketClock = `-- name: TicketClock :one
+SELECT clock_timestamp()::timestamptz AS t
+`
+
+// TicketClock is the clock that a stamp is compared with, read after the locks.
+func (q *Queries) TicketClock(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, ticketClock)
+	var t pgtype.Timestamptz
+	err := row.Scan(&t)
+	return t, err
+}
+
+const ticketForMark = `-- name: TicketForMark :one
+SELECT external_id, external_key, create_at FROM notify_tickets WHERE org_id = $1 AND ticket_key = $2 FOR UPDATE
+`
+
+type TicketForMarkParams struct {
+	OrgID     pgtype.UUID
+	TicketKey []byte
+}
+
+type TicketForMarkRow struct {
+	ExternalID  pgtype.Text
+	ExternalKey pgtype.Text
+	CreateAt    pgtype.Timestamptz
+}
+
+func (q *Queries) TicketForMark(ctx context.Context, arg TicketForMarkParams) (TicketForMarkRow, error) {
+	row := q.db.QueryRow(ctx, ticketForMark, arg.OrgID, arg.TicketKey)
+	var i TicketForMarkRow
+	err := row.Scan(&i.ExternalID, &i.ExternalKey, &i.CreateAt)
+	return i, err
 }
 
 const tokenFail = `-- name: TokenFail :execrows

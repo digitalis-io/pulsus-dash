@@ -413,3 +413,39 @@ FROM (SELECT p.*, coalesce((p.done_at IS NULL AND p.last_error IS DISTINCT FROM 
 UPDATE delivery_jobs SET status = 'expired', done_at = now(), claim_expires_at = NULL, unknown_pending = false,
   last_error = 'superseded: newer notification'
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
+
+-- The ticket of an alert group (#757, ADR-0088). LockTicket serialises the marks of one ticket until
+-- COMMIT, whether or not it has a row: messages without an order lane may be marked at the same moment.
+-- name: LockTicket :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.ticket:' || sqlc.arg(org_id)::uuid::text || ':' || encode(sqlc.arg(ticket_key)::bytea, 'hex'), 0));
+
+-- name: TicketForMark :one
+SELECT external_id, external_key, create_at FROM notify_tickets WHERE org_id = $1 AND ticket_key = $2 FOR UPDATE;
+
+-- TicketClock is the clock that a stamp is compared with, read after the locks.
+-- name: TicketClock :one
+SELECT clock_timestamp()::timestamptz AS t;
+
+-- StampTicket records that a create is about to be sent; it opens a closed ticket again.
+-- name: StampTicket :one
+INSERT INTO notify_tickets AS n (org_id, ticket_key, contact_point_id, integration_uid, create_at)
+VALUES ($1, $2, $3, $4, clock_timestamp())
+ON CONFLICT (org_id, ticket_key) DO UPDATE SET create_at = clock_timestamp(), closed_at = NULL, updated_at = now()
+RETURNING create_at::timestamptz AS create_at;
+
+-- FinishTicket records what a send learnt. was and stamp are create_at before and after its mark: only
+-- while the row still has stamp does the send decide about the create and the end; a newer stamp is
+-- another send's. An id always replaces the one before.
+-- name: FinishTicket :exec
+UPDATE notify_tickets SET
+  external_id = coalesce(sqlc.narg(external_id), external_id),
+  external_key = CASE WHEN sqlc.narg(external_id)::text IS NULL THEN external_key ELSE sqlc.narg(external_key) END,
+  create_at = CASE WHEN create_at IS DISTINCT FROM sqlc.narg(stamp)::timestamptz THEN create_at
+    WHEN sqlc.arg(settled)::boolean THEN NULL
+    WHEN sqlc.arg(unsearched)::boolean THEN sqlc.narg(was)::timestamptz ELSE create_at END,
+  closed_at = CASE WHEN sqlc.arg(closed)::boolean AND create_at IS NOT DISTINCT FROM sqlc.narg(stamp)::timestamptz THEN now() ELSE closed_at END,
+  updated_at = now()
+WHERE org_id = sqlc.arg(org_id) AND ticket_key = sqlc.arg(ticket_key);
+
+-- name: PruneTickets :execrows
+DELETE FROM notify_tickets WHERE org_id = $1 AND (closed_at < now() - interval '30 days' OR updated_at < now() - interval '400 days');

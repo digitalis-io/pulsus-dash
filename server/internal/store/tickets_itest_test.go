@@ -99,7 +99,7 @@ func TestTicketRows(t *testing.T) {
 			for _, org := range []core.OrgID{a, b} {
 				for i, r := range [][2]string{{"'31 days'", "'31 days'"}, {"'29 days'", "'29 days'"}, {"NULL", "'399 days'"}, {"NULL", "'401 days'"}} {
 					storetest.Exec(t, db.SuperURL, `INSERT INTO notify_tickets (org_id, ticket_key, contact_point_id, integration_uid, external_id, closed_at, updated_at)
-						VALUES ($1, sha256(convert_to($2, 'UTF8')), gen_random_uuid(), 'jira', $2, now() - interval `+r[0]+`, now() - interval `+r[1]+`)`, uuid.UUID(org), string(rune('0'+i)))
+						VALUES ($1, sha256(convert_to($2, 'UTF8')), gen_random_uuid(), 'jira', $2, now() - `+r[0]+`::interval, now() - `+r[1]+`::interval)`, uuid.UUID(org), string(rune('0'+i)))
 				}
 			}
 			in(a, func(ctx context.Context, tx *OrgTx) error {
