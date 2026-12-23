@@ -617,3 +617,29 @@ describe('unit:barchart-keys (review r1)', () => {
     expect(h.pick.at(-1)).toEqual({ keys: [rows[1]?.key], gesture: 'click', source: 'keyboard' });
   });
 });
+
+// #646: what lies over a chart is placed where its bars and their values leave room.
+describe('how far the bars reach', () => {
+  it('along: each bar’s end and its value, 7 px a character', () => {
+    const h = harness(Canvas2DEngine);
+    const a = show(h, spec(), cats(versions()));
+    const axis = a.valueAxis ?? { min: 0, max: 0 };
+    const x = (v: number): number =>
+      a.plot.x + ((v - axis.min) / (axis.max - axis.min)) * a.plot.width;
+    expect(a.bars?.along).toBe(true);
+    expect(a.bars?.ends).toHaveLength(5);
+    expect(a.bars?.ends[0]).toBeCloseTo(x(120) + 4 + 21);
+    expect(a.bars?.ends[4]).toBeCloseTo(x(3) + 4 + 7);
+  });
+
+  it('upright: its top and the value over it; without values the bar alone', () => {
+    const h = harness(Canvas2DEngine);
+    const tall = show(h, spec({ orientation: 'vertical' }), cats(versions()));
+    const bare = show(h, spec({ orientation: 'vertical', valueLabels: false }), cats(versions()));
+    expect(tall.bars?.along).toBe(false);
+    const ends = bare.bars?.ends ?? [];
+    expect([...ends].sort((p, q) => p - q)).toEqual(ends);
+    expect(ends[0]).toBeGreaterThanOrEqual(bare.plot.y);
+    expect(ends.at(-1)).toBeLessThan(bare.plot.y + bare.plot.height);
+  });
+});

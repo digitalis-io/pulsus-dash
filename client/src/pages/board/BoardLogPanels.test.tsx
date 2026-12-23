@@ -50,6 +50,7 @@ import {
 import { F } from '../../test/fakePromSource';
 import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
 import { EMPTY_COMPLETENESS } from '../../test/histogramFixtures';
+import { boardOverlays, overlayRule } from '../../test/overlayFixtures';
 import { patternsR, scriptedPatternsApi } from '../../test/patternsFixture';
 import { focusBack } from '../../test/focusIn';
 
@@ -198,6 +199,49 @@ describe('unit:board-log-panels', () => {
     await waitFor(() => {
       expect(panelOf('V')).toHaveAttribute('data-panel-vis', 'bars');
     });
+  });
+
+  it('a volume counts lines, which no condition compares: a linked rule has no line there (#646)', async () => {
+    const t = await open([V]);
+    vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(
+      boardOverlays([
+        overlayRule({
+          state: 'firing',
+          panels: [{ panel: 'p-2', refs: ['A'], link: { state: 'inSync' } }],
+        }),
+      ]),
+    );
+    show('V');
+    await waitFor(() => {
+      expect(t.volume).toHaveLength(1);
+    });
+    await t.logs[0]?.resolve(lines(1));
+    const one = vol();
+    await t.volume[0]?.resolve({ ...one, series: one.series.slice(0, 1) });
+    await waitFor(() => {
+      expect(frameOf(t, 'V')).toBeDefined();
+    });
+    act(() => {
+      frameOf(t, 'V')?.emit('a11y', {
+        kind: 'bars',
+        geo: null,
+        seriesTotal: 1,
+        seriesShown: 1,
+        fromMs: T12,
+        toMs: T13,
+        min: 0,
+        max: 3,
+        last: 1,
+        plot: { x: 40, y: 10, width: 400, height: 200 },
+        valueAxis: { min: 0, max: 3, manual: false },
+        thresholdLabels: [],
+        eventLabels: [],
+      });
+    });
+    await waitFor(() => {
+      expect(panelOf('V').querySelector('[data-alert-chip]')).not.toBeNull();
+    });
+    expect(panelOf('V').querySelector('[data-alert-line]')).toBeNull();
   });
 
   it('BL5 a bars panel on a metric query: the volume aborts; bars of the series', async () => {

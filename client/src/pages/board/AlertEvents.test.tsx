@@ -562,6 +562,23 @@ describe('on bars (#646)', () => {
     press(t, xOf(at(12, 25)), LANE_Y);
     await goes(t, ONE);
   });
+
+  it('have the alert line while each is one bucket, not when they are sums (code review r1 finding 1)', async () => {
+    const t = await open([ONE], [RULE], {}, 'bars');
+    const lines = () => document.querySelectorAll('[data-alert-line]').length;
+    const summary = (binned: boolean) => {
+      act(() => {
+        const s: FrameSummary = { ...SUMMARY, kind: 'bars', ...(binned ? { binned: true } : {}) };
+        frameOf(t, 'Latency')?.emit('a11y', s);
+      });
+    };
+    summary(false);
+    expect(lines()).toBe(1);
+    summary(true);
+    expect(lines()).toBe(0);
+    expect(document.querySelector('[data-alert-chip]')).not.toBeNull();
+    expect(document.querySelector('[data-alert-lanes]')).not.toBeNull();
+  });
 });
 
 describe('from the rules of a panel to the history', () => {

@@ -292,6 +292,7 @@ describe('the alert line of a bar chart', () => {
     valueAxis: { min: 0, max: 3, manual: false },
     thresholdLabels: [],
     eventLabels: [],
+    bars: { along: false, ends: [200, 200] },
   };
   const open = async (options: DataPanelSpec['vis']['options']) => {
     const p = bar('p-1', 'Versions');
@@ -344,9 +345,20 @@ describe('the alert line of a bar chart', () => {
     expect(up.line?.style.transform).toBe('translateY(110px)');
   });
 
-  it('isn’t drawn for a sum, which the condition doesn’t compare', async () => {
-    const { chip, line } = await open({ reducer: 'sum' });
-    expect(line).toBeNull();
-    expect(chip.textContent).toContain('⚠ SEV2 > 1.5');
-  });
+  it.each([
+    ['last', true],
+    ['first', true],
+    ['min', true],
+    ['max', true],
+    ['mean', false],
+    ['sum', false],
+    ['count', false],
+  ] as const)(
+    '%s: a line only over values that the condition compared: %s',
+    async (reducer, has) => {
+      const { chip, line } = await open({ reducer });
+      expect(line !== null).toBe(has);
+      expect(chip.textContent).toContain('⚠ SEV2 > 1.5');
+    },
+  );
 });
