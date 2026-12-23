@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.55-rc · 2026-12-23 |
+| **Version** | 1.57-rc · 2026-12-23 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1366,8 +1366,10 @@ release's).
 **MUST** — Every state write made under a lease (alert instance upsert, outbox row, transition,
 delivery claim, catalogue snapshot, partition maintenance) MUST carry the lease's fencing token and
 be conditional on it: the transaction's first statement reads the lease row by key, holder, token
-and `expires_at > now()` and locks it `FOR SHARE` ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §2), so a takeover waits for writes
-in flight and a deposed holder's late write is rejected. Renewal MUST NOT change the token.
+and expiry and locks it `FOR SHARE` ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §2), so a takeover waits for writes
+in flight and a deposed holder's late write is rejected. The expiry MUST be judged by the database's
+current time once the row is locked, not by the start of the transaction (#832). Renewal MUST NOT
+change the token, nor bring back a lease that has run out.
 
 ### 4.7 Preferences, AI, secrets, audit
 
@@ -2464,6 +2466,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.57-rc | 2026-12-23 | #832: T11-011's guard judges the lease's expiry by the current time once it holds the row, not by the start of the transaction; the renewal likewise |
 | 1.55-rc | 2026-12-23 | #771 (migration 44): §4.6 the in-use check by the policy versions that can still send; `pulsus_dispatching`, `pulsus_dispatch_idle`, `pulsus_policy_waits` |
 | 1.54-rc | 2026-12-22 | #765 (migration 43): §4.6 `notification_hour_counts`, `pipeline_integration_health.last_failed*`, `contact_points.counts_since`, the outcome trigger's delivery record |
 | 1.53-rc | 2026-12-22 | #790: §4.6 `EnqueueInLane`, `WakeEarlierInLane`; two jobs can share an `order_seq`; no migration |

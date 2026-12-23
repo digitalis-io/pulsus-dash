@@ -23,14 +23,22 @@ SELECT (a.fencing IS NOT NULL OR (l.holder = sqlc.arg(holder) AND l.expires_at >
        now()::timestamptz AS pg_now
   FROM job_leases l LEFT JOIN acq a ON true WHERE l.job_key = sqlc.arg(job_key);
 
+-- RenewLease does not bring back a lease that has run out since BEGIN (#832): meanwhile others may have
+-- taken the leader for gone (pulsus_dispatching). The new expiry counts from BEGIN, as the holder's own deadline.
 -- name: RenewLease :one
 UPDATE job_leases SET renewed_at = now(), expires_at = now() + sqlc.arg(ttl_ms)::bigint * interval '1 millisecond'
- WHERE job_key = sqlc.arg(job_key) AND holder = sqlc.arg(holder) AND fencing = sqlc.arg(fencing) AND expires_at > now()
+ WHERE job_key = sqlc.arg(job_key) AND holder = sqlc.arg(holder) AND fencing = sqlc.arg(fencing) AND expires_at > clock_timestamp()
 RETURNING expires_at, now()::timestamptz AS pg_now;
 
+-- GuardLease judges the lease by the time at which it holds the row, not by now(), the start of the
+-- transaction (#832): a process can be paused in between, and the lock can wait past the expiry. The
+-- outer query reads the clock after the lock. In the inner one it would run before the wait: Postgres
+-- checks a condition again only when the row has changed, and would refuse a leader whose renewal is
+-- about to commit.
 -- name: GuardLease :one
-SELECT 1::int FROM job_leases WHERE job_key = @job_key AND holder = @holder AND fencing = @fencing
-   AND expires_at > now() FOR SHARE;
+WITH l AS MATERIALIZED (SELECT expires_at FROM job_leases WHERE job_key = @job_key AND holder = @holder AND fencing = @fencing
+   AND expires_at > now() FOR SHARE)
+SELECT 1::int FROM l WHERE expires_at > clock_timestamp();
 
 -- ReleaseLease is by holder, not token: a holder id is unique per process, so this releases
 -- whatever this process holds, including a lease whose acquire response was lost. It stamps the

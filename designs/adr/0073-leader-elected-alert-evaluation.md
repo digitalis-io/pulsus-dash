@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (owner, 2026-12-02). Amended by [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery guarantee, claim length) and by [ADR-0076](0076-notification-episodes-and-lineages.md) (the notification decision's durable record, keys and takeover); §11 amended by [T16](../technical/T16-alert-evaluator.md) 1.15-rc (#580: the `refused` change reason; the status route's statistics are the requesting organisation's, T16-039); §8 clarified by [T16](../technical/T16-alert-evaluator.md) 1.51-rc (#593: the yield's parameters and its targeted handoff; §8's text unchanged); §2 liveness amended by [ADR-0084](0084-leader-liveness-is-scheduler-progress.md) (#737); Context and §12 figures updated by [T16](../technical/T16-alert-evaluator.md) 1.56-rc (#744: T16 §7's capacity is 2,000 rules and 50,000 instances, owner 2026-12-17) |
+| **Status** | Accepted (owner, 2026-12-02). Amended by [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery guarantee, claim length) and by [ADR-0076](0076-notification-episodes-and-lineages.md) (the notification decision's durable record, keys and takeover); §11 amended by [T16](../technical/T16-alert-evaluator.md) 1.15-rc (#580: the `refused` change reason; the status route's statistics are the requesting organisation's, T16-039); §8 clarified by [T16](../technical/T16-alert-evaluator.md) 1.51-rc (#593: the yield's parameters and its targeted handoff; §8's text unchanged); §2 liveness amended by [ADR-0084](0084-leader-liveness-is-scheduler-progress.md) (#737); Context and §12 figures updated by [T16](../technical/T16-alert-evaluator.md) 1.56-rc (#744: T16 §7's capacity is 2,000 rules and 50,000 instances, owner 2026-12-17); §2's renewal and guard corrected (#832: they judge the expiry by the current time, the guard once it holds the row; before, by the start of their transaction) |
 | **Amends** | [T16](../technical/T16-alert-evaluator.md) §4.2 (sharded leases from the first release become one leader lease; T16-006 revised), §4.8 (the dispatcher runs on the leader; `dispatch_leases` removed); [T06](../technical/T06-bff-architecture.md) §4.6 (the fencing token increments on acquisition only, not on renewal); [T11](../technical/T11-postgres-schema.md) §4.6 (coordination tables, T11-011 row lock, outbox idempotency keys) |
 | **Applies** | [ADR-0008](0008-dash-alert-evaluator.md) (Dash evaluates first), [ADR-0012](0012-derived-state-in-postgres.md) (state in Postgres) |
 | **Source** | Owner direction (2026-12-02): alerting moves to build; in a clustered deployment one leader is selected to do the evaluations and the alerts |
@@ -56,9 +56,10 @@ RETURNING fencing, expires_at, now();
 -- acquire (an attempt failed since the last recorded outcome, the token is newer than any term
 -- it ran, more than the deadline margin is left); otherwise it is released by holder
 
--- renew (holder): the token is unchanged, so writes in flight across a renewal stay valid
+-- renew (holder): the token is unchanged, so writes in flight across a renewal stay valid. A lease that
+-- ran out after BEGIN is not brought back
 UPDATE job_leases SET renewed_at = now(), expires_at = now() + $ttl
- WHERE job_key = $key AND holder = $me AND fencing = $f AND expires_at > now()
+ WHERE job_key = $key AND holder = $me AND fencing = $f AND expires_at > clock_timestamp()
 RETURNING expires_at, now();
 
 -- release (SIGTERM): immediately acquirable; wakes the candidates. By holder, not token: holder ids
@@ -66,10 +67,13 @@ RETURNING expires_at, now();
 UPDATE job_leases SET expires_at = '-infinity' WHERE job_key = $key AND holder = $me AND expires_at > now();
 NOTIFY dash_alerting_lease, 'alerting/leader';
 
--- guard: the first statement of every leader write transaction
-SELECT 1 FROM job_leases
- WHERE job_key = $key AND holder = $me AND fencing = $f AND expires_at > now()
-   FOR SHARE;
+-- guard: the first statement of every leader write transaction. The clock is read after the lock: a
+-- process can be paused after BEGIN, and the lock can wait past the expiry or for a renewal
+WITH l AS MATERIALIZED (
+  SELECT expires_at FROM job_leases
+   WHERE job_key = $key AND holder = $me AND fencing = $f AND expires_at > now()
+     FOR SHARE)
+SELECT 1 FROM l WHERE expires_at > clock_timestamp();
 ```
 
 | Parameter | Value | Bound checked by `config check` |
@@ -169,7 +173,7 @@ ticks and the watchdog (3 intervals) make the gap visible.
 
 ### 7. Clocks and skew
 
-- **Lease expiry** uses Postgres `now()` only. Replica clocks never decide who leads.
+- **Lease expiry** uses the Postgres clock only. Replica clocks never decide who leads.
 - **Tick times** use Postgres time on every replica: `pg_offset = pg_clock − (sent + received)/2`,
   where `pg_clock` is `clock_timestamp()` from a separate one-statement sample taken with every
   renewal and poll (three samples, the one with the lowest round trip kept; none kept above
@@ -187,6 +191,7 @@ ticks and the watchdog (3 intervals) make the gap visible.
 | Scenario | Behaviour |
 |---|---|
 | Leader paused (GC, VM freeze) beyond the TTL | A standby acquires token f + 1. When the old leader resumes, its next guard fails: rollback, step down. It wrote nothing and queued nothing |
+| Leader paused beyond the TTL, no standby | Its next guard fails too, also when the pause began after `BEGIN` (#832): rollback, step down. It acquires token f + 1, loads the committed state and does the work again |
 | Leader cut off from Postgres | It cannot renew and stops at its local deadline. Its writes would fail anyway |
 | Leader cut off from PulsusDB only, standby not | Rules go Error per policy. The leader **yields** (releases) when every query of its last 60 s failed on connection and a live candidate's `members.stats` reports PulsusDB reachable (every member probes each binding every 15 s); at most once per 5 min |
 | Postgres failover (≈ 30 s, writes paused) | The leader misses renewals and steps down at its deadline. Uncommitted transitions are discarded and nothing is notified for them. After failover any candidate, possibly the same process, acquires f + 1, reloads and applies §6. Delivery claims expire and are retried with the same key |

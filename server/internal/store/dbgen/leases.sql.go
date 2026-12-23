@@ -33,8 +33,9 @@ func (q *Queries) DeleteMember(ctx context.Context, instance pgtype.UUID) error 
 }
 
 const guardLease = `-- name: GuardLease :one
-SELECT 1::int FROM job_leases WHERE job_key = $1 AND holder = $2 AND fencing = $3
-   AND expires_at > now() FOR SHARE
+WITH l AS MATERIALIZED (SELECT expires_at FROM job_leases WHERE job_key = $1 AND holder = $2 AND fencing = $3
+   AND expires_at > now() FOR SHARE)
+SELECT 1::int FROM l WHERE expires_at > clock_timestamp()
 `
 
 type GuardLeaseParams struct {
@@ -43,6 +44,11 @@ type GuardLeaseParams struct {
 	Fencing int64
 }
 
+// GuardLease judges the lease by the time at which it holds the row, not by now(), the start of the
+// transaction (#832): a process can be paused in between, and the lock can wait past the expiry. The
+// outer query reads the clock after the lock. In the inner one it would run before the wait: Postgres
+// checks a condition again only when the row has changed, and would refuse a leader whose renewal is
+// about to commit.
 func (q *Queries) GuardLease(ctx context.Context, arg GuardLeaseParams) (int32, error) {
 	row := q.db.QueryRow(ctx, guardLease, arg.JobKey, arg.Holder, arg.Fencing)
 	var column_1 int32
@@ -133,7 +139,7 @@ func (q *Queries) ReleaseLease(ctx context.Context, arg ReleaseLeaseParams) (int
 
 const renewLease = `-- name: RenewLease :one
 UPDATE job_leases SET renewed_at = now(), expires_at = now() + $1::bigint * interval '1 millisecond'
- WHERE job_key = $2 AND holder = $3 AND fencing = $4 AND expires_at > now()
+ WHERE job_key = $2 AND holder = $3 AND fencing = $4 AND expires_at > clock_timestamp()
 RETURNING expires_at, now()::timestamptz AS pg_now
 `
 
@@ -149,6 +155,8 @@ type RenewLeaseRow struct {
 	PgNow     pgtype.Timestamptz
 }
 
+// RenewLease does not bring back a lease that has run out since BEGIN (#832): meanwhile others may have
+// taken the leader for gone (pulsus_dispatching). The new expiry counts from BEGIN, as the holder's own deadline.
 func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (RenewLeaseRow, error) {
 	row := q.db.QueryRow(ctx, renewLease,
 		arg.TtlMs,
