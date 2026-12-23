@@ -99,13 +99,31 @@ func (e *guardEnv) hold(t *testing.T, sql string) pgx.Tx {
 	return tx
 }
 
-// untilWaiting waits until a backend of the database waits for a lock, at most 1 s: a guard that is
-// refused at once never does.
-func (e *guardEnv) untilWaiting() {
-	for end := time.Now().Add(time.Second); time.Now().Before(end) && e.super.String("SELECT count(*)::text FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") == "0"; {
-		time.Sleep(5 * time.Millisecond)
+// untilWaiting waits until a backend of the database waits for a lock, at most 1 s, and reports whether
+// one did: a guard that is refused at once never does.
+func (e *guardEnv) untilWaiting() bool {
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if e.super.String("SELECT count(*)::text FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") != "0" {
+			return true
+		}
 	}
+	return false
 }
+
+// endWhen ends the other transaction in the background: once a statement waits for its lock, and then
+// has returned. The channel reports whether a statement waited.
+func (e *guardEnv) endWhen(then func(), end func(context.Context) error) <-chan bool {
+	waited := make(chan bool, 1)
+	go func() {
+		w := e.untilWaiting()
+		then()
+		_ = end(context.Background())
+		waited <- w
+	}()
+	return waited
+}
+
+const lockLease = "SELECT 1 FROM job_leases WHERE job_key = 'alerting/leader' "
 
 func eachGuard(t *testing.T, statement string, f func(t *testing.T, e *guardEnv, conn *LeaseConn)) {
 	for _, c := range storetest.Clusters(t) {
@@ -144,16 +162,11 @@ func TestGuardAfterPause(t *testing.T) {
 func TestGuardWaitsPastExpiry(t *testing.T) {
 	eachGuard(t, "GuardLease", func(t *testing.T, e *guardEnv, conn *LeaseConn) {
 		f := e.acquire(t, conn, 1200*time.Millisecond)
-		other := e.hold(t, "SELECT 1 FROM job_leases WHERE job_key = 'alerting/leader' FOR NO KEY UPDATE")
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			e.untilWaiting()
-			e.untilExpired()
-			_ = other.Rollback(context.Background())
-		}()
+		waited := e.endWhen(e.untilExpired, e.hold(t, lockLease+"FOR NO KEY UPDATE").Rollback)
 		ran, err := e.write(t, f)
-		<-done
+		if !<-waited {
+			t.Fatal("the guard did not wait for the row")
+		}
 		if !errors.Is(err, core.ErrFenced) || ran {
 			t.Errorf("a write whose guard waited past the expiry: %v, its work ran %v; want ErrFenced and no work", err, ran)
 		}
@@ -169,15 +182,17 @@ func TestGuardWaitsForRenewal(t *testing.T) {
 		// The committed expiry passes first: the guard runs after it, and waits.
 		expired := make(chan struct{})
 		e.pause = func() { e.untilExpired(); close(expired) }
-		done := make(chan struct{})
+		waited := make(chan bool, 1)
 		go func() {
-			defer close(done)
 			<-expired
-			e.untilWaiting()
+			w := e.untilWaiting()
 			_ = renewal.Commit(context.Background())
+			waited <- w
 		}()
 		ran, err := e.write(t, f)
-		<-done
+		if !<-waited {
+			t.Error("the guard did not wait for the renewal")
+		}
 		if err != nil || !ran || e.rows() != "1" {
 			t.Errorf("a write whose guard waited for the renewal: %v, its work ran %v, %s rows; want it written", err, ran, e.rows())
 		}
@@ -197,6 +212,65 @@ func TestRenewAfterPause(t *testing.T) {
 		e.pause = func() { time.Sleep(500 * time.Millisecond) }
 		if _, _, ok, err := conn.Renew(itestCtx(t), f, 15*time.Second); !ok || err != nil {
 			t.Errorf("a renewal paused within the lease: %v, %v; want it renewed", ok, err)
+		}
+	})
+}
+
+// TestRenewWaitsForRow: a renewal waits for the lease's row, behind a fenced write (FOR SHARE) or the
+// delete of a contact point (FOR NO KEY UPDATE). When the lease has run out by then, it stays so, and
+// the old token's next write is refused. Within the lease it is renewed, also when the other
+// transaction changed the row.
+func TestRenewWaitsForRow(t *testing.T) {
+	eachGuard(t, "RenewLease", func(t *testing.T, e *guardEnv, conn *LeaseConn) {
+		renew := func(f core.Fence, waited <-chan bool) bool {
+			t.Helper()
+			_, _, ok, err := conn.Renew(itestCtx(t), f, 15*time.Second)
+			if err != nil {
+				t.Fatalf("renew: %v", err)
+			}
+			if !<-waited {
+				t.Fatal("the renewal did not wait for the row")
+			}
+			return ok
+		}
+		for _, lock := range []string{"FOR SHARE", "FOR NO KEY UPDATE"} {
+			f := e.acquire(t, conn, 1200*time.Millisecond)
+			if renew(f, e.endWhen(e.untilExpired, e.hold(t, lockLease+lock).Rollback)) {
+				t.Errorf("behind %s: a renewal that waited past the expiry brought the lease back", lock)
+				storetest.Exec(t, e.db.SuperURL, "UPDATE job_leases SET expires_at = '-infinity' WHERE job_key = 'alerting/leader'")
+				continue
+			}
+			if ran, err := e.write(t, f); !errors.Is(err, core.ErrFenced) || ran {
+				t.Errorf("behind %s: the old token's next write: %v, its work ran %v; want ErrFenced", lock, err, ran)
+			}
+		}
+		short := func() { time.Sleep(200 * time.Millisecond) }
+		for _, sql := range []string{lockLease + "FOR SHARE", "UPDATE job_leases SET vacant_since = vacant_since WHERE job_key = 'alerting/leader'"} {
+			f := e.acquire(t, conn, 10*time.Second)
+			if !renew(f, e.endWhen(short, e.hold(t, sql).Commit)) {
+				t.Errorf("%s: a renewal that waited within the lease was refused", sql)
+			}
+			storetest.Exec(t, e.db.SuperURL, "UPDATE job_leases SET expires_at = '-infinity' WHERE job_key = 'alerting/leader'")
+		}
+	})
+}
+
+// TestStalledGuardLetsGo: a process that stands still right after its guard holds the lease's row for
+// about 2 s and no longer: the guard itself sets the server's limits.
+func TestStalledGuardLetsGo(t *testing.T) {
+	eachGuard(t, "GuardLease", func(t *testing.T, e *guardEnv, conn *LeaseConn) {
+		f := e.acquire(t, conn, time.Minute)
+		free := false
+		ctx := PauseAfterForTest(itestCtx(t), func() {
+			for end := time.Now().Add(5 * time.Second); !free && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+				free = storetest.ExecCode(t, e.db.SuperURL, lockLease+"FOR NO KEY UPDATE NOWAIT") == ""
+			}
+		})
+		if err := e.d.FencedTx(ctx, e.org, f, func(context.Context, *OrgTx) error { return nil }); err == nil {
+			t.Error("the stalled write committed")
+		}
+		if !free {
+			t.Error("the stalled guard still held the row after 5 s")
 		}
 	})
 }

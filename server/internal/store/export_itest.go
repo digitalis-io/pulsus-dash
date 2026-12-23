@@ -58,11 +58,29 @@ type beforeStatement struct {
 func (b beforeStatement) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	if strings.HasPrefix(data.SQL, b.prefix) {
 		b.h()
+		if h, ok := ctx.Value(pausedKey{}).(func()); ok {
+			return context.WithValue(ctx, afterKey{}, h)
+		}
 	}
 	return ctx
 }
 
-func (beforeStatement) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (b beforeStatement) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	if h, ok := ctx.Value(afterKey{}).(func()); ok {
+		h()
+	}
+}
+
+// afterKey is the context's hook that runs when the paused statement has ended.
+type afterKey struct{}
+
+// PauseAfterForTest makes h run right after the statement that OpenPausingForTest names, in calls with
+// the returned context.
+func PauseAfterForTest(ctx context.Context, h func()) context.Context {
+	return context.WithValue(ctx, pausedKey{}, h)
+}
+
+type pausedKey struct{}
 
 // QueryIntForTest runs one single-integer query in the transaction (itests only: the secret
 // store's lock-order test reads pg_backend_pid through it).
