@@ -70,6 +70,11 @@ half of the send's time left.
 | the history could not be read in time | an alert fires in it, whatever the reason. The new alert may be told by no other message. The comment then says only what fires. It can be a comment too many, or a new ticket after one that a person closed |
 | it is never marked (the pipeline watchdog's, or an alert without its key) | its reason is `first` or `new_alerts` |
 
+"This group" is its key, which outlives a ticket. An alert that this group told, that then left it, and that joins it again in
+the same unbroken run counts as told, even when the group ended meanwhile and has a new ticket: that ticket gets no
+comment about it, and may never have named it. It takes two policy edits or more while the alert fires, and other alerts that
+started the new ticket first. When all come back together, the new ticket lists them.
+
 ## What can still make two
 
 - A create that the receiver finishes, or its search shows, more than 5 minutes later. If the group has ended by
