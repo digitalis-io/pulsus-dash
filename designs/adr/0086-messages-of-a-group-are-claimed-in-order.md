@@ -5,7 +5,7 @@
 | **Status** | Proposed |
 | **Amends** | [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) §1 (a message that a newer delivered one overtook is not sent), §2 (the claim), §3 (a job with a lane is sent only inside its claim), §4 (a freeze takes over the ends of waiting messages) and §5 (a refusal can cut an older message's `Retry-After` short, #790); [T16](../technical/T16-alert-evaluator.md) §4.9, T16-014, T16-015, T16-038; [T11](../technical/T11-postgres-schema.md) §4.6 |
 | **Applies** | [ADR-0012](0012-derived-state-in-postgres.md) (delivery state in Postgres) |
-| **Source** | #772; its plan reviews r1 to r3 (lost alert ends, one refused end that stops every later page, the cost of the claim); #790 (point 7) |
+| **Source** | #772; its plan reviews r1 to r3 (lost alert ends, one refused end that stops every later page, the cost of the claim); #790 (point 7); #789 (point 8) |
 | **See** | [07](../product/07-alerting.md) ALR-055, ALR-060, ALR-068; [T05](../technical/T05-testing-and-performance.md) §7.1 `itest:delivery-order` |
 
 ## Context
@@ -25,7 +25,7 @@ leave an alert open at the receiver for good.
 **Each integration gets the messages of one alert group in the order they were decided, each after the one
 before it has finished. A message that must wait more than 20 seconds lets newer ones pass. The newer one
 then also reports what only the older one told: every alert end it carried, and an alert that still fires but is
-inhibited. The older one is skipped once the newer is delivered.** Digests are the exception: a digest and a single message can arrive in either order (#789).
+inhibited. The older one is skipped once the newer is delivered.** Digests have no place in that order; a digest leaves out what a later message of the group told (point 8).
 
 1. **The lane.** Every job of the dispatcher has an order lane (`delivery_jobs.order_key`, migration 41): the
    contact point, the integration and the **group key**, so that a group that ends and fires again stays in
@@ -59,6 +59,13 @@ inhibited. The older one is skipped once the newer is delivered.** Digests are t
    that commit. An own part takes nothing over, so it is never sent again: a message adds at most one request.
    Its `created_at` is just after the refused job's, so the history keeps the lane's order.
    The freeze stores what it took over (`took`) with the payload, so any worker knows it at the refusal.
+8. **A digest leaves out what its groups were told since** (#789). A digest covers many groups, so it has no lane. When a
+   due digest is built, each of its alerts is dropped that a later message of its group told: delivered to the same
+   integration, queued after the alert was collected and after the contact point's last change, naming that alert, and
+   with something at least as new about it. A notification with nothing left goes, and so does a digest. The alert
+   history answers, in at most a second; if it does not, the digest goes out whole. Any doubt keeps the alert: a
+   wrong guess repeats something, and never leaves out what nobody told. Nothing is queued that would not have been
+   queued before, so neither a page nor another group waits for this.
 
 No migration and no setting.
 
@@ -106,6 +113,17 @@ unless that was its last attempt: it then ends `failed`.
   one lists the alert as held: it never leads, is never marked new, and is the first firing one that `maxAlerts`
   cuts. The page of its own is then skipped, also after the resume. A pause after the freeze of the message that
   took the alert over does not hold that message: it is about other rules' alerts too.
+- **Limits: digests.** A digest that is retried, put off or split can arrive after newer news of one of its groups. A single
+  message that is retried can arrive after a newer digest and bring back an alert that the digest ended (#823). The two digests of a mail integration with both a digest mode and a rate limit have no order. One paused rule holds the
+  whole digest. With a rate limit alone point 8 changes little, because later news joins the waiting digest.
+- **Limits: a contact point that is changed while its digest is retried or held.** The digest's body is stored, but goes to the
+  address of the moment. A new address gets it without the alerts that the old address was already told about, until the
+  group's next message or repeat lists them. Asking again would need the digest's members, which are deleted when
+  the body is stored.
+- **Limits: what a digest repeats.** A message with more alerts than its text names (10), and one with the contact point's own text
+  template and more than one alert, does not count as having told them.
+- **Limits: an end between two runs.** When a digest has the end of an alert, and a later message says that the alert fired
+  again, that end is not told: after the newer news it would close a live alert.
 - **Limits: `keep_done`.** The skip needs the newer message's row. With `alerting.delivery.keep_done` shorter than
   `job_lifetime`, a message that a `Retry-After` parks for longer than that can be sent after its resolved one.
 - **Limits: a page that is lost.** The waiting message can also hold the only page of an alert that still fires but is
@@ -133,5 +151,9 @@ unless that was its last attempt: it then ends `failed`.
 | The lineage as the lane | A group that ends and fires again has a new lineage, so an old *resolved* could follow the new *firing* |
 | Send the refused job again with a second body (#790) | A receiver may drop a second body under one `Idempotency-Key` ([ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md)) |
 | Send the own part and leave the older message waiting (#790) | The own part's delivery would skip it, and what only it told would be lost |
+| Let a group leave the digest and send its news as a message (#789) | Each such message takes a send token. After one retry under a low rate limit the queue grew with every window, and the old news could go before a page |
+| Take apart a digest that is put off (#789) | Up to 100 messages to a receiver in trouble |
+| Hold a single message until the digest with its group is out (#789) | A digest that cannot be prepared would hold back the pages of all its groups |
+| Decide by the jobs instead of the history (#789) | A finished job goes after `keep_done`, which can be shorter than a digest's wait |
 | Send the refused alerts as a third message (#790) | It could arrive after the alert fired again |
 | Read past every failed message | One refused end would be copied into every later page (above) |

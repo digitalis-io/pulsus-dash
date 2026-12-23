@@ -1698,7 +1698,13 @@ export class HttpApi implements Api {
         ...(signal === undefined ? {} : { signal }),
       }),
     );
-    if (r.data === undefined || r.data === null) throw ruleError(r.response, r.error);
+    if (r.data === undefined || r.data === null) {
+      // A read's 504 is a timeout; for a save (`ruleError`) it leaves the outcome unknown.
+      if (r.response.status === 504) {
+        throw new ApiError('timeout', messageOf(r.error, r.response.status));
+      }
+      throw ruleError(r.response, r.error);
+    }
     const stream = r.data as unknown as ReadableStream<Uint8Array>;
     if (r.response.headers.get('X-Pulsus-Ticks') === '0') {
       await stream.cancel().catch(() => undefined);

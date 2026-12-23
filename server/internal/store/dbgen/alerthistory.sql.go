@@ -1463,3 +1463,73 @@ func (q *Queries) ToldAlerts(ctx context.Context, arg ToldAlertsParams) ([]int64
 	}
 	return items, nil
 }
+
+const toldSince = `-- name: ToldSince :many
+SELECT u.ord::bigint AS ord
+FROM ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[]), unnest($3::text[]),
+    unnest($4::timestamptz[]), unnest($5::boolean[]), unnest($6::bytea[]),
+    unnest($7::timestamptz[])) WITH ORDINALITY AS u(rule_id, labels_hash, state, starts_at, ended, group_key, since, ord)
+CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
+  CROSS JOIN LATERAL (SELECT 1 FROM notification_job_log l
+    WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered'
+      AND l.contact_point_id = $8 AND l.integration_uid = $9 AND l.alerts <= $10::bigint
+    LIMIT 1) j
+  CROSS JOIN LATERAL (SELECT 1 FROM notification_deliveries d
+    WHERE d.org_id = x.org_id AND d.job_id = x.job_id AND d.status = 'delivered' AND d.group_key = u.group_key
+    LIMIT 1) g
+  WHERE x.org_id = $11 AND x.rule_id = u.rule_id AND x.labels_hash = u.labels_hash AND x.at > u.since AND x.alert_state = u.state
+    AND (x.starts_at > u.starts_at OR (x.starts_at = u.starts_at AND (x.sent_as = 'resolved' OR NOT u.ended)))
+  LIMIT 1) t
+`
+
+type ToldSinceParams struct {
+	RuleIds        []pgtype.UUID
+	LabelsHashes   [][]byte
+	States         []string
+	StartsAts      []pgtype.Timestamptz
+	Ended          []bool
+	GroupKeys      [][]byte
+	Sinces         []pgtype.Timestamptz
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	Named          int64
+	OrgID          pgtype.UUID
+}
+
+// ToldSince is, by position (from 1) in the arrays, the alerts of a digest's members that a later message told (#789):
+// one to the same integration and group, delivered, queued after since, that carried the alert in the same state
+// and says something at least as new about it. An alert that fires is told by the same or a later start; one
+// that ended by its end, or by a later start. named is how many alerts a message can have for its text to name each: with
+// more, the history says that it carried them, but not that it named them. As ToldAlerts, it walks
+// alert_notifications_instance per alert, here from since on only.
+func (q *Queries) ToldSince(ctx context.Context, arg ToldSinceParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, toldSince,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.States,
+		arg.StartsAts,
+		arg.Ended,
+		arg.GroupKeys,
+		arg.Sinces,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.Named,
+		arg.OrgID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var ord int64
+		if err := rows.Scan(&ord); err != nil {
+			return nil, err
+		}
+		items = append(items, ord)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

@@ -618,7 +618,7 @@ func (q *Queries) PruneHourCounts(ctx context.Context, orgID pgtype.UUID) (int64
 
 const restoreContactPoint = `-- name: RestoreContactPoint :execrows
 UPDATE contact_points SET deleted_at = NULL, is_heartbeat = true, integrations = $1::jsonb, version = version + 1,
-  updated_at = now()
+  updated_at = clock_timestamp()
 WHERE org_id = $2 AND id = $3 AND deleted_at IS NOT NULL
 `
 
@@ -629,7 +629,7 @@ type RestoreContactPointParams struct {
 }
 
 // RestoreContactPoint brings a deleted contact point back as the heartbeat point with its
-// integrations (#645): its uid and id are kept.
+// integrations (#645): its uid and id are kept, and updated_at is as UpdateContactPoint's.
 func (q *Queries) RestoreContactPoint(ctx context.Context, arg RestoreContactPointParams) (int64, error) {
 	result, err := q.db.Exec(ctx, restoreContactPoint, arg.Integrations, arg.OrgID, arg.ID)
 	if err != nil {
@@ -672,7 +672,7 @@ func (q *Queries) SoftDeleteContactPoint(ctx context.Context, arg SoftDeleteCont
 const updateContactPoint = `-- name: UpdateContactPoint :exec
 UPDATE contact_points SET name = $1, integrations = $2::jsonb,
   delivery = $3::jsonb, is_default = $4, is_fallback = $5,
-  is_heartbeat = $6, templates = $7::jsonb, version = version + 1, updated_at = now()
+  is_heartbeat = $6, templates = $7::jsonb, version = version + 1, updated_at = clock_timestamp()
 WHERE org_id = $8 AND id = $9 AND deleted_at IS NULL
 `
 
@@ -688,6 +688,8 @@ type UpdateContactPointParams struct {
 	ID           pgtype.UUID
 }
 
+// UpdateContactPoint: updated_at is the time of the write, when the save has the row, not now(), its start: a job
+// queued in between is older than the change (#789, ToldSince).
 func (q *Queries) UpdateContactPoint(ctx context.Context, arg UpdateContactPointParams) error {
 	_, err := q.db.Exec(ctx, updateContactPoint,
 		arg.Name,

@@ -383,7 +383,8 @@ SELECT EXISTS (SELECT 1 FROM delivery_jobs n WHERE n.org_id = sqlc.arg(org_id) A
 -- A refused job and its own part (#790, payload alone) share an order_seq. The refused one is never read: its
 -- own part stands for it, so when that is read past, the job before both is next. An own part is never
 -- frozen here: it took over nothing, so the walk goes on to the jobs before it. (Not as NOT EXISTS: the
--- planner may hash that, and then reads the payload of every job of the organisation.)
+-- planner may hash that, and then reads the payload of every job of the organisation.) An older worker may have
+-- stored an own part without alone: created_at then says that it is read, not the refused one.
 -- name: PreviousInLane :one
 SELECT q.order_seq, q.carries, (q.body IS NOT NULL AND q.payload->'alone' IS DISTINCT FROM 'true'::jsonb)::boolean AS frozen,
   CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts,
@@ -404,7 +405,7 @@ FROM (SELECT p.*, coalesce((p.done_at IS NULL AND p.last_error IS DISTINCT FROM 
             OR (a.error_class = 'smtp_reply' AND a.response_code BETWEEN 400 AND 499))))))
     AND (p.status <> 'failed' OR (SELECT true FROM delivery_jobs o WHERE o.org_id = p.org_id AND o.order_key = p.order_key
       AND o.order_seq = p.order_seq AND o.id <> p.id AND o.payload->'alone' = 'true'::jsonb LIMIT 1) IS NULL)
-  ORDER BY p.order_seq DESC LIMIT 1) q;
+  ORDER BY p.order_seq DESC, p.created_at DESC LIMIT 1) q;
 
 -- SupersedeByNewer ends a claimed job a newer notification of its order lane supersedes (#754):
 -- expired, never sent, with its own last_error, which the outcome trigger does not count for

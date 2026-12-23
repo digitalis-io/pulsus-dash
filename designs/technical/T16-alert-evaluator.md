@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.75-rc · 2026-12-23 |
+| **Version** | 1.77-rc · 2026-12-23 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -646,9 +646,9 @@ worst over its firing instances.
 The authoring UI needs live numbers while the threshold is dragged (ALR-011).
 
 1. **Fetch once.** The BFF evaluates the rule's expression **without the condition** as range
-   queries over the backtest window (default 30 days, adjustable) with `step = rule.interval`.
-   30 days at 1 min is 43 200 steps, above the usual 11 000-point limit, so the window is split into
-   ≤ 10 000-step chunks executed in parallel through T07 and streamed as Arrow. Entity-relative
+   queries over the backtest window (default 7 days; 1 and 30 beside it) with `step = rule.interval`.
+   The window is split into chunks of one length (§4.5.1, #814), at most three at a time, and
+   streamed as Arrow. 30 days is the least exact window, so it is chosen, never the default. Entity-relative
    templates fetch the vectorised form (all instances in one series set, capped at 500 instances for
    interactive backtest, noted in coverage).
 2. **Simulate in the browser.** The TS state machine (T16-001) runs over the series
@@ -697,12 +697,36 @@ reads, the metric types read and their retries run as `PriorityBacktest`: the in
 budget, never alerting (T16-010). Every refusal before the read makes no PulsusDB call; the route
 needs `alert.rule.write` on the owner team.
 
-**Client join.** The browser cuts the window by time into `[from + k·10 000·iv, min(from +
-(k+1)·10 000·iv − 1 ms, to)]`, at most 10 000 ticks for any offset, so it never needs the offset; at
-most 3 in flight; a 429 retried once after min(Retry-After, 5 s); at most 50 000 ticks per window.
-After every chunk it joins by series key in first-seen order (at most 500) on one index
+**Client join.** The browser cuts the window by time into requests of one length (next paragraph),
+so it never needs the offset; at most 3 in flight for the window, the past, the lead and the
+comparison together; at most 50 000 ticks per window. A request is sent again once: a 429 after
+min(Retry-After, 5 s), one over 10 s (given up in the browser, or 504 at the same deadline, which
+PulsusDB gets as its `timeout`) at once. The second failure fails the backtest; Retry asks only for
+what is missing. After the last chunk, and never over a part of the window, it joins by series key in first-seen order (at most 500) on one index
 `(t − startMs) / interval`, `startMs` the first non-empty chunk's start; a zero-tick chunk is a no-op,
 and all zero-tick is no data. A change condition fetches the same chunks with `pastMs = over`.
+
+**One level (#814, [ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)).** PulsusDB picks
+the rollup level by a request's length, while the evaluator's instant queries read raw samples.
+Averaged data hides firings and adds them: a 12 min block above the line is 12 equal ticks at 1 min,
+which always satisfies `for: 5m`. A request keeps 6 h of ticks for a window up to 7 d and 23 h above
+(5, 29 and 32 requests for 1, 7 and 30 d at 1 min), both 60 s blocks by the documented defaults. It
+has at least 12 min of points after them, dropped because its end cuts a block; where fewer than two
+ticks fit it asks for one tick, which is raw. Requests are laid from the window's start and the
+newest reaches past its end, so a series that ended before the window takes no place among the 500;
+a series is joined at its first value in the window. The past and
+the lead use their window's length. Firings over 24 h, 1 min, `for: 5m`, on the dev PulsusDB:
+
+| Query, threshold | Raw (3 h requests) | 6 h (1 d, 7 d) | 23 h (30 d) | 166.7 h (before) |
+|---|---|---|---|---|
+| Memory gauge, p90 | 1 | 1 | 1 | 8 |
+| Memory gauge, p95 | 0 | 0 | 0 | 6 |
+| `max(rate(x[5m]))`, p90 | 2 | 2 | 40 | 24 |
+| `max(rate(x[5m]))`, p95 | 2 | 2 | 21 | 36 |
+
+The answer doesn't name its level, so the backtest says when it may be wrong: always over 7 d; up to
+7 d when one more read of 50 min (raw by the defaults, after the data) has another value at a tick.
+That read is not sent again and never fails the backtest. It can miss a difference in older data.
 
 **Context.** `POST …/alerting/backtest/context` routes each series' labels, merged with the rule's
 labels (the rule's win) and given `severity` unless set, `alertname` = title and
@@ -781,13 +805,12 @@ points are decimated per shard (each finite run's minimum and maximum per bucket
 ⌈n / 2 000⌉ ticks, a NaN point at each NaN run, so no line joins across missing data).
 
 **SLO burn lead (#684 part 2).** A burn draft reads its lead as one more query beside the window's
-chunks, over [from − lead, from − 1] (one chunk: at most 10 000 ticks, outside the window's 50 000),
+chunks, over [from − lead, from − 1] (chunks of the window's length: at most 10 000 ticks, outside the window's 50 000),
 keyed by the window's data key and the lead. The lead per data key only grows: the key's first lead
 is read at once, a longer one after the windows have been unchanged for 400 ms, and a shorter need
 keeps the lead held. The lead is joined in front of the window (a series only the lead answers is
 dropped; one the lead lacks has NaN there). Until the lead covers the longest window (not read
-yet, failed or too short) the backtest answers *unsupported* ("No backtest for this condition
-yet"): it never simulates a burn rule over less history than the evaluator's buffer holds. Each
+yet, failed or too short) the backtest has no rule ("Running the backtest…" while it is read): it never simulates a burn rule over less history than the evaluator's buffer holds. Each
 shard scores a burn rule's series once per policy (objective and windows) into one reused score
 buffer per series and prepares the window's scores; every other rule reads the window prepared
 once. The figures and the chart read the window only; shard 0's placeholder steps on the OR of
@@ -1806,8 +1829,8 @@ type DeliveryError struct {
     a stored uid under another kind (`contact.integrations.kind.immutable`).
   - *Order of a group's messages (#772, as built, [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md)).*
     Webhook, Slack, Teams, email and push get the messages of one alert group in the order they were
-    decided, each after the one before it has finished. Digests are the exception (#789), and PagerDuty
-    and incident.io keep their latest-wins order, above.
+    decided, each after the one before it has finished. A digest has no place in that order and leaves out
+    what a later message told (T16-015, #789). PagerDuty and incident.io keep their latest-wins order, above.
     - *Lane:* `order_key` is SHA-256 of the contact point, the integration uid and the **group key**
       (`notify.JobOrderKey`), so it goes on when the group ends and fires again. Tests, heartbeats and
       the watchdog's meta jobs have none.
@@ -1925,8 +1948,15 @@ coalesced notification gets a `coalesced` decision row.
   resends): an attempt without a token is held until the next one, unmarked.
 - **No overtaking.** A digest stays pending, and later notifications of its integration (or of its
   host) join it rather than overtake it, until its job's body is frozen. A digest has no order lane
-  (#772, §4.9): while one of the two retries, a digest and a single message of a group can arrive in
-  either order (#789).
+  (#772, §4.9).
+- **Told since (#789, [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §8).** When a due digest is built,
+  it MUST leave out each alert that a later message of its group told: `delivered` to the same integration, queued after the
+  member's `collectedAt` and the contact point's `updated_at`, with at most as many alerts as its text names (webhook any, email, Slack
+  and Teams 10, push 1, an own text template 1), and at least as new about the alert (its start, then its end). Any doubt keeps
+  the alert. The rest is a notification of its own right (status, common labels, `pauseCheckRules`); an empty digest is
+  deleted without a job or a token. The history read (`ToldSince`) has 1 s, then the digest goes out whole
+  (`alerting_digest_told_failed`). Not covered: a digest that is retried, put off or split; a single message that is retried after a
+  newer digest; the two digests of one mail integration.
 - **Lossless splits.** The worker sends the largest prefix of members that fit untrimmed (the
   integration's alert selection, the text and HTML limits, the notifier's own encoding, at most 8
   renders); the rest stay pending as a sealed remainder with their original keys (`digest_split`
@@ -2646,7 +2676,7 @@ never the old spec. *As built (#627):* the standalone rule editor pins, to an ex
 new one, through `…/links` only: the link's state is the route's answer, so a pin to a panel of
 another query reads `drifted · rule` from its first answer; a pin whose answer is lost is never
 sent again (the rule is read again). It still detaches by saving `links`. Its backtest is the
-alert drawer's (§4.5, one client hook for both): 30 d by default (else 7 d or 1 d within the tick
+alert drawer's (§4.5, one client hook for both): 7 d by default (else 1 d within the tick
 limit), its handle committing the Condition's value with no new read, a Fired lane only for a
 linked rule (its first link's board), and a condition the core cannot simulate shown with the
 preview instead. Save paused is one create with `?paused=true` (§5.3). Re-sync (`…/resync`) replaces the language and text of each rule query whose
@@ -3082,7 +3112,7 @@ The rule paths above take `{uid}`, like boards; the §5.1 rows that say `{id}` m
 | Ack propagation | p95 ≤ 1 s to every feed and the chat message (T16-026) |
 | Inbound two-way sync | ≤ 10 s from provider event to Dash state |
 | Heartbeat | One delivery per ≤ 60 s while healthy |
-| Backtest | Fetch 30 d ≤ 3 s for a single series, ≤ 8 s for 500; re-simulate ≤ 16 ms per drag frame |
+| Backtest | Fetch 30 d ≤ 4 s for a single series (was 3 s: #814 reads 32 requests of 23 h instead of 5, for data near the evaluator's; measured 3.5 s on the dev PulsusDB, whose data covers about 16 of the 30 days), ≤ 8 s for 500 (not measured since); 7 d of a rate read cold about 7 s (estimated from the times of single requests), with a count of the requests answered; re-simulate ≤ 16 ms per drag frame |
 | Alert feed | Snapshot of 100k instances ≤ 500 ms server time; deltas ≤ 250 ms after commit |
 | `ALERTS` over 24 h for 5k instances | ≤ 150 ms BFF time (T11 §7 + step conversion) |
 | Chart image | p95 ≤ 300 ms |
@@ -3351,6 +3381,8 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.77-rc | 2026-12-23 | #814: §4.5 the default window is 7 d; §4.5.1 requests of one length (6 h up to 7 d, 23 h above) with dropped points, three at a time for all reads, a timed-out request sent again once, Retry for what is missing, when a backtest says that its data is averaged; the route's deadline 10 s; the fetch targets |
+| 1.76-rc | 2026-12-23 | #789 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §8, Proposed): T16-015 a digest leaves out what a later message of the group told; §4.9 |
 | 1.75-rc | 2026-12-23 | #771: §4.8.3 a policy version holds a contact point only while it can still send; the delete makes the switch when nothing goes by the routed version |
 | 1.74-rc | 2026-12-22 | #765: T16-016 the 7-day counts and the latest failure from the outcome trigger, the mark "Last message failed", a message without a try counts once, as unsent, and never for a paused rule |
 | 1.73-rc | 2026-12-22 | #790 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §7, Proposed): §4.9 a refused message that took alerts over is sent again without them, after the older message; T16-014 that refusal can cut the older one's `Retry-After` short |

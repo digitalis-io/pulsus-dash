@@ -1095,7 +1095,7 @@ FROM (SELECT p.org_id, p.id, p.idem_key, p.contact_point_id, p.integration_uid, 
             OR (a.error_class = 'smtp_reply' AND a.response_code BETWEEN 400 AND 499))))))
     AND (p.status <> 'failed' OR (SELECT true FROM delivery_jobs o WHERE o.org_id = p.org_id AND o.order_key = p.order_key
       AND o.order_seq = p.order_seq AND o.id <> p.id AND o.payload->'alone' = 'true'::jsonb LIMIT 1) IS NULL)
-  ORDER BY p.order_seq DESC LIMIT 1) q
+  ORDER BY p.order_seq DESC, p.created_at DESC LIMIT 1) q
 `
 
 type PreviousInLaneParams struct {
@@ -1122,7 +1122,8 @@ type PreviousInLaneRow struct {
 // A refused job and its own part (#790, payload alone) share an order_seq. The refused one is never read: its
 // own part stands for it, so when that is read past, the job before both is next. An own part is never
 // frozen here: it took over nothing, so the walk goes on to the jobs before it. (Not as NOT EXISTS: the
-// planner may hash that, and then reads the payload of every job of the organisation.)
+// planner may hash that, and then reads the payload of every job of the organisation.) An older worker may have
+// stored an own part without alone: created_at then says that it is read, not the refused one.
 func (q *Queries) PreviousInLane(ctx context.Context, arg PreviousInLaneParams) (PreviousInLaneRow, error) {
 	row := q.db.QueryRow(ctx, previousInLane,
 		arg.OrderSeq,

@@ -143,13 +143,42 @@ describe('the editor backtest (#627 §4.1; ALR-099, ALR-011, VIZ-059)', () => {
       expect(document.querySelector('[data-backtest-chart]')).not.toBeNull();
     });
     expect(document.querySelector('[data-rule-preview]')).toBeNull();
-    expect(screen.getByRole('radio', { name: '30 d' })).toBeChecked();
+    // 7 d by default: 30 d is the least exact (#814).
+    expect(screen.getByRole('radio', { name: '7 d' })).toBeChecked();
     await drawn(engine, 0, 0.05);
     await waitFor(() => {
       expect(figure(/^Would have fired/)).toHaveTextContent('Would have fired · 3');
     });
-    expect(chunks).toHaveBeenCalledTimes(chunksOf(spanWindow('30d', T, MIN), MIN).length);
-    expect(chunks).toHaveBeenCalledTimes(5);
+    // The window's reads, then the one it is compared with.
+    const want = chunksOf(spanWindow('7d', T, MIN), MIN).length;
+    expect(want).toBe(29);
+    await waitFor(() => {
+      expect(chunks).toHaveBeenCalledTimes(want + 1);
+    });
+    expect(screen.queryByText(/averaged data/)).toBeNull();
+  });
+
+  it('says when its data is averaged (#814)', async () => {
+    const { api, chunks } = kit();
+    // The short read has another value than the window's.
+    chunks.mockImplementation((req) =>
+      Promise.resolve(
+        stubBacktestChunk(req, 0, [{ pod: 'a' }], (_s, t) =>
+          req.to - req.from < 60 * MIN ? 0.04 : ratioAt(t),
+        ),
+      ),
+    );
+    const r = await api.createAlertRule(SPEC);
+    const { user } = open(`/t/demo/alerts/rules/${r.uid}${QS}`, api);
+    await loaded();
+    const short =
+      'Simulated on averaged data: the rule itself can fire more or less often than shown.';
+    const long =
+      'Over 30 days this may use averaged data: the rule itself can fire more or less often than shown.';
+    expect(await screen.findByText(short)).toBeVisible();
+    await user.click(screen.getByRole('radio', { name: '30 d' }));
+    expect(await screen.findByText(long)).toBeVisible();
+    expect(screen.queryByText(short)).toBeNull();
   });
 
   it('editor handle commits the value', async () => {
