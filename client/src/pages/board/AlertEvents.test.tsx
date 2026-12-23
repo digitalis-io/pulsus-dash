@@ -15,6 +15,7 @@ import {
   installIntersectionObserver,
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
+import { focusBack } from '../../test/focusIn';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { boardOverlays, overlayRule } from '../../test/overlayFixtures';
 import { locationOf } from '../../test/renderApp';
@@ -216,6 +217,7 @@ describe('from a mark to its alert', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    await focusBack();
     press(t, xOf(at(12, 25)), LANE_Y);
     await within(await chooser()).findAllByRole('link');
     await waitFor(() => {
@@ -414,8 +416,10 @@ describe('from an alert to its chart', () => {
     await waitFor(() => {
       expect(locationOf(t.router)).not.toMatch(/alert=|panel=/);
     });
-    expect(document.querySelector('[data-alert-focus]')).toBeNull();
-    expect(screen.queryByRole('status', { name: 'Alert shown on this board' })).toBeNull();
+    await waitFor(() => {
+      expect(document.querySelector('[data-alert-focus]')).toBeNull();
+      expect(screen.queryByRole('status', { name: 'Alert shown on this board' })).toBeNull();
+    });
   });
 
   it('opens the collapsed section that its panel is in', async () => {
