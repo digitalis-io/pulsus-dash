@@ -849,19 +849,20 @@ layer, and the legend in its own order.
 
 **From a mark to its alert (#793).** The marks are drawn from the overlay read alone, one a board, whatever the number of its panels:
 nothing else is read until a mark is pressed. `ChartFrame` hands its `overlay` a `PressClaim`. When a pointer goes up
-where it went down (under 4 px, no key held, not on a button), the frame asks it at that point, and `true` keeps the
+where it went down (never farther than 4 px in between, no key held, not on a button), the frame asks it at that point, and `true` keeps the
 engine's `select` of the same press from inspecting. So no DOM target lies over the plot and a drag from a mark is
 the chart's. `AlertLayer`'s `hit` finds a group of marks (16 px box) or the spans of a lane (± 3 px, and 7 px under
-the lanes); a touch reaches 12 px further, over all lanes. A span wide enough to be meant stands alone, else all under the
+the lanes); a touch reaches 12 px further, over all lanes, and above that the plot is the chart's. A grouped cue stands for all its spans. A span wide enough to be meant stands alone, else all under the
 pointer count together. `askOf` makes the question, and `EventPicker.tsx`, a chunk of its own, reads the event list
 once: at most 50 events, of the spans' rules, range and states, of which it keeps those that ran in one of the spans, or that begin or
-end at one of the marks. One navigates; several, none and a failure open a popover. The page of one alert passes no claim, so
+end at one of the marks. One navigates; several, none and a failure open a popover. `ChartFrame` holds it (`PressClaim.open`), so it stays while a refresh
+reads the next overlays and the lanes are gone; a new press on the chart closes it. The page of one alert passes no claim, so
 there the marks are a picture.
 
 **From an alert to its chart (#793).** `boardAt` writes the board's address with `alert=<rule>.<instance>.<at>` and `panel=<id>`.
-`AlertShown.tsx` reads the event, expands the panel's section (an `expand` override), scrolls to the panel and focuses it, once for an
-address, and gives `AlertShownContext` to the layer, which draws a bracket (`[data-alert-focus]`) round the time in the rule's
-lane. Its line over the board leads back; × removes both keys. An event that can't be read marks nothing; a panel that is gone is said.
+`AlertShown.tsx` reads the event, expands the panel's section (an `expand` override), scrolls to the panel, or to its placeholder far from the view (#652), and focuses it once it has mounted, once for an
+address, reads an alert that runs again every 15 s and with Refresh, and gives `AlertShownContext` to the layer, which draws a bracket (`[data-alert-focus]`) round the time in the rule's
+lane. Its line over the board leads back; × removes both keys. An event that can't be read marks nothing; a panel that is gone is said, and so is a kind of chart that marks no alerts.
 
 **Opening the list at a rule.** A chip, Enter on a pending or unknown span, or **+n more** calls `onOpenRule(uid |
 null)`. On the board the panel remembers the focused element and opens the header's list with

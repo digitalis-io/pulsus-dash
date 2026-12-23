@@ -43,12 +43,12 @@ import {
   useState,
   type JSX,
   type KeyboardEvent,
-  type PointerEvent,
 } from 'react';
 import { AlertShownContext, type PanelRule } from '../../alerts/boardAlerts';
 import { exploreNote } from '../../alerts/exploreAlerts';
 import {
   alertModel,
+  HEALTH_RANK,
   type LaneMark,
   type LaneSpan,
   type PanelAlertModel,
@@ -237,6 +237,25 @@ function noteText(s: LaneSpan): string {
   return ta('alerts.lane.note', { note: s.note.charAt(0).toLowerCase() + s.note.slice(1) });
 }
 
+const NO_SPANS: readonly LaneSpan[] = [];
+
+/** The alerts of `ask`, to go to or to choose from. */
+function pickerOf(ask: EventAsk, x: number, y: number, claim: PressClaim): JSX.Element {
+  return (
+    <Suspense fallback={null}>
+      <EventPicker
+        key={`${String(x)} ${String(ask.from)}`}
+        ask={ask}
+        x={x}
+        y={y}
+        onClose={() => {
+          claim.open(null);
+        }}
+      />
+    </Suspense>
+  );
+}
+
 /** The states of an event that a span of the lane shows; null: it shows none. */
 function eventStates(s: LaneSpan['state']): EventAsk['states'] | null {
   if (s === 'pending' || s === 'unknown') return null;
@@ -262,13 +281,18 @@ function askOf(spans: readonly LaneSpan[]): EventAsk | null {
   };
 }
 
-/** The tooltip of a mark, or of several that are drawn as one. */
-function markText(marks: readonly LaneMark[], hm: (t: number) => string): string {
-  const [one] = marks;
+/**
+ * What the marks that are drawn as one say; null: of several alerts. A mark is its rule's, whatever the
+ * number of its alerts, so none is told.
+ */
+function markText(marks: readonly LaneMark[], hm: (t: number) => string): string | null {
+  const [one, two] = marks;
   if (one === undefined) return '';
-  return marks.length > 1
-    ? ta('alerts.mark.many', { n: marks.length })
-    : ta(`alerts.mark.${one.kind}`, { title: one.title, time: hm(one.atMs) });
+  const { title, kind, atMs } = one;
+  if (two === undefined) return ta(`alerts.mark.${kind}`, { title, time: hm(atMs) });
+  const whole =
+    marks.length === 2 && two.rule === one.rule && kind === 'onset' && two.kind !== kind;
+  return whole ? ta('alerts.mark.span', { title, from: hm(atMs), to: hm(two.atMs) }) : null;
 }
 
 /** The tooltip of a span: "checkout p99 · Firing · since 12:40 · 3 firing". */
@@ -460,7 +484,8 @@ interface CueBox {
   readonly x0: number;
   readonly x1: number;
   readonly lane: number;
-  readonly span: LaneSpan;
+  /** All that it stands for. */
+  readonly spans: readonly LaneSpan[];
 }
 
 /** The lanes, their marks, cues and fold label, and the listbox over them. */
@@ -516,16 +541,12 @@ function Lanes(p: AlertLayerProps): JSX.Element {
     readonly key: number;
     readonly t: number;
   } | null>(null);
-  const [hover, setHover] = useState<LaneSpan | null>(null);
+  /** The spans under the pointer. */
+  const [hover, setHover] = useState<readonly LaneSpan[]>(NO_SPANS);
   /** The timeline has the focus. */
   const [focused, setFocused] = useState(false);
   /** The marks drawn as one under the pointer. */
   const [over, setOver] = useState<MarkGroup | null>(null);
-  const [asked, setAsked] = useState<{
-    readonly ask: EventAsk;
-    readonly x: number;
-    readonly y: number;
-  } | null>(null);
   const markGroups = useRef<readonly MarkGroup[]>([]);
   const focusMark = useRef<SVGPathElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -615,7 +636,7 @@ function Lanes(p: AlertLayerProps): JSX.Element {
     // The alert that the board was opened for: a bracket round its time in its rule's lane.
     const bracket = focusMark.current;
     if (bracket !== null) {
-      const k = model.lanes.findIndex((l) => l.spans.some((s) => s.rule === shown?.rule));
+      const k = model.lanes.findIndex((l) => l.rules.includes(shown?.rule ?? ''));
       const mine = shown?.panel === panelId && k >= 0;
       const [a, b] = mine ? [x(shown.fromMs), x(shown.toMs ?? summary.toMs)] : [0, 0];
       const seen = mine && b >= plot.x && a <= right;
@@ -662,15 +683,16 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         const near = markGroups.current.filter((g) => Math.abs(g.x - xIn) <= MARK_BOX / 2 + reach);
         const [first] = near.sort((a, b) => Math.abs(a.x - xIn) - Math.abs(b.x - xIn));
         if (first !== undefined) return { marks: first };
-        if (yIn < bottom - reach || !touch) return null;
       }
-      const y0 = Math.max(yIn - bottom - 1, touch ? 0 : -1);
-      if (y0 < 0 || y0 >= rows * PITCH + STRIP + reach || !(plot.width > 0)) return null;
+      // Above the lanes the plot is the chart's, but for a finger that is meant for them.
+      if (yIn < bottom + 1 - reach || !(plot.width > 0)) return null;
+      const y0 = Math.max(yIn - bottom - 1, 0);
+      if (y0 >= rows * PITCH + STRIP + reach) return null;
       const cue = cueBoxes.current.find(
         (c) =>
           xIn >= c.x0 && xIn <= c.x1 && Math.abs(y0 - (c.lane * PITCH + LANE / 2)) <= CUE_BOX / 2,
       );
-      if (cue !== undefined) return { spans: [cue.span] };
+      if (cue !== undefined) return { spans: cue.spans };
       const x = (t: number): number => timeToX(summary, t);
       const at = (lane: number): LaneSpan[] => {
         const seen = (model.lanes[lane]?.spans ?? []).filter(
@@ -708,9 +730,9 @@ function Lanes(p: AlertLayerProps): JSX.Element {
     (spans: readonly LaneSpan[], x: number, y: number): void => {
       const ask = opens ? askOf(spans) : null;
       if (ask === null) onOpenRule?.(spans[0]?.rule ?? null);
-      else setAsked({ ask, x, y });
+      else claimRef?.open(pickerOf(ask, x, y, claimRef));
     },
-    [opens, onOpenRule, setAsked],
+    [opens, onOpenRule, claimRef],
   );
   useLayoutEffect(() => {
     if (claimRef === undefined || !opens) return undefined;
@@ -731,7 +753,7 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         states: ['firing', 'resolved', 'interrupted'],
         marks,
       };
-      setAsked({ ask, x: at.marks.x, y });
+      claimRef.open(pickerOf(ask, at.marks.x, y, claimRef));
       return true;
     };
     return () => {
@@ -741,18 +763,24 @@ function Lanes(p: AlertLayerProps): JSX.Element {
   // Over the plot the pointer is the chart's: the marks only listen to it.
   useEffect(() => {
     const host = svgRef.current?.closest<HTMLElement>('[data-chart-frame]');
-    if (!opens || host == null) return undefined;
-    const say = (g: MarkGroup | null, spot: boolean): void => {
-      setOver((was) => (was === g ? was : g));
-      host.toggleAttribute('data-over-alert', spot);
+    if (host == null) return undefined;
+    const say = (g: MarkGroup | null, spans: readonly LaneSpan[]): void => {
+      setOver(g);
+      setHover((was) =>
+        was.length === spans.length && was.every((x, k) => x === spans[k]) ? was : spans,
+      );
+      host.toggleAttribute('data-over-alert', opens && (g !== null || spans.length > 0));
     };
     const onMove = (e: globalThis.PointerEvent): void => {
       const r = host.getBoundingClientRect();
       const at = e.buttons === 0 ? hit(e.clientX - r.left, e.clientY - r.top) : null;
-      say(at !== null && 'marks' in at ? at.marks : null, at !== null);
+      say(
+        at !== null && 'marks' in at ? at.marks : null,
+        at !== null && 'spans' in at ? at.spans : NO_SPANS,
+      );
     };
     const onLeave = (): void => {
-      say(null, false);
+      say(null, NO_SPANS);
     };
     host.addEventListener('pointermove', onMove);
     host.addEventListener('pointerleave', onLeave);
@@ -765,7 +793,10 @@ function Lanes(p: AlertLayerProps): JSX.Element {
 
   // What the chart's card says: of the marks or the span under the pointer, else of the active option while
   // the timeline has the focus.
-  const tipSpan = over === null ? (hover ?? (focused ? activeOpt?.span : null) ?? null) : null;
+  const known = hover.filter((s) => eventStates(s.state) !== null);
+  const several = known.length > 1;
+  const tipSpan =
+    over === null ? (known[0] ?? hover[0] ?? (focused ? activeOpt?.span : null) ?? null) : null;
   const note = useMemo((): OverlayNote | null => {
     const hm = (t: number): string => formatMoment(t, toMs, tz);
     const { plot } = summary;
@@ -774,26 +805,31 @@ function Lanes(p: AlertLayerProps): JSX.Element {
       xCss: Math.min(Math.max(timeToX(summary, t), plot.x), plot.x + plot.width),
       yCss: plot.y + plot.height,
     });
-    const hint = opens ? ta('alerts.lane.press') : null;
+    const hintOf = (many: boolean) =>
+      opens ? ta(many ? 'alerts.lane.pressMany' : 'alerts.lane.press') : null;
     const mark = over?.marks[0];
     if (over !== null && mark !== undefined) {
       const text = markText(over.marks, hm);
-      return { text, hint, pointed: true, ...place(mark.atMs, over.health) };
+      return {
+        text: text ?? ta('alerts.mark.many'),
+        hint: hintOf(text === null),
+        pointed: true,
+        ...place(mark.atMs, over.health),
+      };
     }
     if (tipSpan === null) return null;
     const plain = tipSpan.state === 'pending' || tipSpan.state === 'unknown';
     const grey = plain || tipSpan.state === 'nodata' || tipSpan.state === 'error';
     return {
-      text: tipOf(tipSpan, hm, model.truncated),
-      hint: plain ? null : hint,
-      pointed: hover !== null,
+      text: several ? ta('alerts.mark.many') : tipOf(tipSpan, hm, model.truncated),
+      hint: plain ? null : hintOf(several),
+      pointed: hover.length > 0,
       ...place(tipSpan.fromMs, grey ? null : tipSpan.health),
     };
-  }, [over, tipSpan, hover, summary, toMs, tz, opens, model.truncated]);
-  const quiet = asked !== null;
+  }, [over, tipSpan, several, hover, summary, toMs, tz, opens, model.truncated]);
   useEffect(() => {
-    claimRef?.say(quiet ? null : note);
-  }, [claimRef, note, quiet]);
+    claimRef?.say(note);
+  }, [claimRef, note]);
   useEffect(
     () => () => {
       claimRef?.say(null);
@@ -850,32 +886,6 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         return;
       }
     }
-  };
-
-  const onPointerMove = (e: PointerEvent<HTMLDivElement>): void => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const { plot } = summary;
-    const xIn = e.clientX - r.left + plot.x;
-    const yIn = e.clientY - r.top;
-    const cue = cueBoxes.current.find(
-      (c) =>
-        xIn >= c.x0 && xIn <= c.x1 && Math.abs(yIn - (c.lane * PITCH + LANE / 2)) <= CUE_BOX / 2,
-    );
-    if (cue !== undefined) {
-      setHover(cue.span);
-      return;
-    }
-    const lane = model.lanes[Math.floor(yIn / PITCH)];
-    if (lane === undefined || !(plot.width > 0)) {
-      setHover(null);
-      return;
-    }
-    const span = summary.toMs - summary.fromMs;
-    const t = summary.fromMs + ((xIn - plot.x) / plot.width) * span;
-    const slack = (2 / plot.width) * span;
-    setHover(
-      lane.spans.find((s) => s.fromMs - slack <= t && (s.toMs ?? Infinity) + slack > t) ?? null,
-    );
   };
 
   const hatch = (id: string, cls: string) => (
@@ -974,10 +984,6 @@ function Lanes(p: AlertLayerProps): JSX.Element {
             if (f !== null) choose(f.lane, f.i);
           }}
           onKeyDown={onKeyDown}
-          onPointerMove={onPointerMove}
-          onPointerLeave={() => {
-            setHover(null);
-          }}
         >
           {options.flat().map((o) => (
             <span
@@ -991,17 +997,6 @@ function Lanes(p: AlertLayerProps): JSX.Element {
             </span>
           ))}
         </div>
-      )}
-      {asked !== null && (
-        <Suspense fallback={null}>
-          <EventPicker
-            key={`${String(asked.x)} ${String(asked.ask.from)}`}
-            {...asked}
-            onClose={() => {
-              setAsked(null);
-            }}
-          />
-        </Suspense>
       )}
     </>
   );
@@ -1040,7 +1035,8 @@ function placeMarks(
       const g = groups.at(-1);
       if (g !== undefined && m.x - g.x < gap) {
         g.marks.push(...m.marks);
-        if (m.kind === 'onset' && g.kind !== 'onset') {
+        const worse = HEALTH_RANK[m.health] > HEALTH_RANK[g.health];
+        if (m.kind === 'onset' && (g.kind !== 'onset' || worse)) {
           g.kind = 'onset';
           g.health = m.health;
         }
@@ -1129,14 +1125,12 @@ function placeCues(
       el.setAttribute('data-alert-cue', '');
       el.style.left = px(x0);
       el.style.top = px(g.lane * PITCH + LANE / 2 - CUE_BOX / 2);
-      if (first !== undefined) {
-        boxes.push({
-          x0,
-          x1: Math.max(...xs) + CUE_BOX / 2,
-          lane: g.lane,
-          span: first.span,
-        });
-      }
+      boxes.push({
+        x0,
+        x1: Math.max(...xs) + CUE_BOX / 2,
+        lane: g.lane,
+        spans: g.items.map((c) => c.span),
+      });
       return el;
     }),
   );

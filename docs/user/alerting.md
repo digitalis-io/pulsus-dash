@@ -2064,7 +2064,7 @@ the board is in **Edit** mode; full screen shows the same as the panel.
 - **From a mark to its alert.** Press a span (a little under it counts too), its ⚠ or its ✓: the
   [alert's page](#the-page-of-an-alert) opens. When several alerts lie there, choose one from the list (↑ ↓, Enter,
   Esc); a long list ends with **All in History**. A pending or unknown time opens the panel's rules. A finger reaches a little
-  further than a mouse, over all lanes at once. Dragging the chart zooms and pans as ever, also when it begins on a
+  further than a mouse, over all lanes at once; a tap higher in the plot is the chart's as ever. Dragging the chart zooms and pans as ever, also when it begins on a
   mark. *The history has no alert at this time* can follow a mark at the edge of the history that is kept.
 - **From an alert to its chart.** On an alert's page, **Charts and rule** opens the board at the alert's time, goes to
   the panel (and opens its section) and marks the alert there with a bracket. A line over the board names the

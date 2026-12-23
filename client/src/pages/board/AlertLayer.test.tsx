@@ -15,6 +15,7 @@ import { formatValue } from '../../i18n/format';
 import { TimeZoneContext } from '../../state/timeZone';
 import { panelRule } from '../../test/overlayFixtures';
 import { LINEAR } from '../../vis/axes';
+import { StateEncoding } from '../../theme/stateEncoding';
 import { AlertLayer } from './AlertLayer';
 
 afterEach(cleanup);
@@ -110,7 +111,7 @@ function layer(
           {...(axis === undefined ? {} : { axis })}
           panelId="p-1"
           onOpenRule={onOpenRule}
-          claimRef={{ current: null, say }}
+          claimRef={{ current: null, say, open: () => undefined }}
           opens={false}
         />
       </div>
@@ -247,6 +248,25 @@ describe('AlertLayer', () => {
     const cues = [...container.querySelectorAll('[data-alert-cue]')].map((c) => c.textContent);
     expect(cues).toEqual(['🔇1 🛠1']);
     expect(container.querySelector('[data-alert-fold]')?.textContent).toBe('+2');
+  });
+
+  it('a group’s ⚠ has the colour of its worst (#793, code review r1 finding 10)', () => {
+    const at20 = (sev: 'SEV1' | 'SEV3' | 'SEV4', uid: string, s: number) =>
+      panelRule({
+        uid,
+        title: uid,
+        severity: sev,
+        spans: [span(at(12, 20, s), at(12, 40), 'firing')],
+        marks: [{ at: at(12, 20, s), kind: 'onset' }],
+      });
+    const { container } = layer(
+      alertModel([at20('SEV4', 'a', 0), at20('SEV1', 'b', 20), at20('SEV3', 'c', 40)], secs, null),
+    );
+    const marks = [...container.querySelectorAll('[data-alert-mark="onset"]')];
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.parentElement?.getAttribute('class')).toContain(
+      StateEncoding.failing.className,
+    );
   });
 
   it('the listbox: ←/→ through the spans, named from each span; Enter opens its rule', () => {

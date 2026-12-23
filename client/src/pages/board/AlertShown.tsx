@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, type JSX, type RefObject } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { BoardSpec } from '../../api/types';
-import type { AlertShown } from '../../alerts/boardAlerts';
+import { ALERTS_POLL_MS, type AlertShown } from '../../alerts/boardAlerts';
 import { ALERT_KEY, eventPath, PANEL_KEY, readAlertKey, refOf } from '../../alerts/history/address';
 import { ta } from '../../alerts/t';
 import { useApi } from '../../app/providers';
@@ -19,6 +19,10 @@ import { IconButton } from '../../kit/IconButton';
 import { contextSearchString } from '../../state/contextSearch';
 import { useTimeContext } from '../../state/useTimeContext';
 import styles from './AlertShown.module.css';
+import { panelCard } from './panelCard';
+
+/** The kinds that can mark an alert; `auto` may become one of them. */
+const MARKING: readonly string[] = ['line', 'bars', 'auto'];
 
 export function useAlertShown(p: {
   readonly tenant: string;
@@ -32,17 +36,26 @@ export function useAlertShown(p: {
   const api = useApi();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { search, rest, timeZone, anchorMs } = useTimeContext();
+  const { search, rest, timeZone, anchorMs, manualEpoch } = useTimeContext();
   const get = (key: string): string | undefined => rest.find(([k]) => k === key)?.[1];
   const [key, panel] = [get(ALERT_KEY), get(PANEL_KEY)];
   const ref = readAlertKey(key);
-  const { data: e } = useQuery({
+  const { data: e, refetch } = useQuery({
     queryKey: ['alertShown', key],
     queryFn: ({ signal }) => (ref === null ? null : api.getAlertEvent(ref, undefined, signal)),
     enabled: ref !== null,
     retry: false,
-    staleTime: Infinity,
+    // One that is over stays as it is; one that runs is read again with the board's overlays.
+    staleTime: ({ state }) => (state.data?.end === undefined ? 0 : Infinity),
+    refetchInterval: ({ state }) =>
+      state.data != null && state.data.end === undefined ? ALERTS_POLL_MS : false,
   });
+  const refreshed = useRef(manualEpoch);
+  useEffect(() => {
+    if (refreshed.current === manualEpoch) return;
+    refreshed.current = manualEpoch;
+    void refetch();
+  }, [manualEpoch, refetch]);
   const event = ref === null ? undefined : (e ?? undefined);
   const place = allPanels(spec).find((x) => x.panel.id === panel);
   const section = typeof place?.grid === 'number' ? spec.sections[place.grid]?.id : undefined;
@@ -60,11 +73,15 @@ export function useAlertShown(p: {
       expand(section);
       return undefined;
     }
+    let seen: HTMLElement | null = null;
     const go = (): boolean => {
-      const el = root.querySelector<HTMLElement>(`[data-panel-id="${CSS.escape(target)}"]`);
+      const el = panelCard(root, target);
       if (el === null) return false;
+      // A panel far from the view is a card without its chart (#652), which mounts as it comes near.
+      if (el !== seen) el.scrollIntoView({ block: 'center' });
+      seen = el;
+      if (el.dataset['panelId'] === undefined) return false;
       done.current = once;
-      el.scrollIntoView({ block: 'center' });
       el.focus({ preventScroll: true });
       return true;
     };
@@ -79,18 +96,17 @@ export function useAlertShown(p: {
     };
   }, [page, target, key, section, isCollapsed, expand]);
 
-  const shown = useMemo(
-    (): AlertShown | null =>
-      event === undefined || target === null
-        ? null
-        : {
-            panel: target,
-            rule: event.rule.uid,
-            fromMs: event.start,
-            toMs: event.end ?? null,
-          },
-    [event, target],
-  );
+  // By its content: the lanes are drawn again only when that changes.
+  const said =
+    event === undefined || target === null
+      ? ''
+      : JSON.stringify({
+          panel: target,
+          rule: event.rule.uid,
+          fromMs: event.start,
+          toMs: event.end ?? null,
+        } satisfies AlertShown);
+  const shown = useMemo(() => (said === '' ? null : (JSON.parse(said) as AlertShown)), [said]);
   if (event === undefined) return { shown: null, line: null };
   const moment = (ms: number): string => formatMoment(ms, anchorMs, timeZone);
   const { title } = event.rule;
@@ -106,7 +122,11 @@ export function useAlertShown(p: {
               to: formatMoment(event.end, event.start, timeZone),
             })}
       </span>
-      {target === null && <span>{ta('alerts.shown.gone')}</span>}
+      {place === undefined ? (
+        <span>{ta('alerts.shown.gone')}</span>
+      ) : (
+        !MARKING.includes(place.panel.vis.kind) && <span>{ta('alerts.shown.unmarked')}</span>
+      )}
       <Link to={eventPath(tenant, refOf(event))} className={cx(styles['back'])}>
         {ta('alerts.shown.back')}
       </Link>

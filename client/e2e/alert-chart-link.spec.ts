@@ -198,6 +198,23 @@ test.describe('e2e:alert-chart-link (fake)', () => {
     }
   });
 
+  test('from an alert to a panel far down the board', async ({ page, request }) => {
+    const long = await createBoard(request, `Alert far ${crypto.randomUUID()}`, [
+      { ...LINE, id: 'p0', title: 'top' },
+      { ...LINE, grid: [0, 80, 12, 8] },
+    ]);
+    try {
+      await serve(page, [event(1, A0, A1)], long);
+      const keys = `&alert=r-1.${id(1)}.${String(A0)}&panel=p1`;
+      await page.goto(boardUrl(long, K_FROM, K_TO, keys));
+      await expect(panel(page, 'p1')).toBeFocused({ timeout: 15_000 });
+      await expect(panel(page, 'p1')).toBeInViewport();
+      await expect(page.locator('[data-alert-focus]')).toHaveAttribute('visibility', 'visible');
+    } finally {
+      await deleteBoard(request, long);
+    }
+  });
+
   test('by keyboard, one of two at once', async ({ page }) => {
     await serve(page, [event(2, A0 + MIN, A1), event(1, A0, A1)], board);
     await page.goto(boardUrl(board, K_FROM, K_TO));
@@ -256,6 +273,12 @@ test.describe('e2e:alert-chart-link (fake)', () => {
       expect(pathOf(page)).toBe(`/t/demo/board/${board}`);
 
       await page.goto(boardUrl(board, K_FROM, K_TO));
+      // High in the plot a tap is the chart's, though the alert covers that time.
+      const high = await pointOf(page, MIDDLE, -80);
+      await page.touchscreen.tap(high.x, high.y);
+      await page.waitForTimeout(300);
+      expect(asked).toHaveLength(0);
+      expect(pathOf(page)).toBe(`/t/demo/board/${board}`);
       const p = await pointOf(page, MIDDLE, LANE + 16);
       await page.touchscreen.tap(p.x, p.y);
       await expect.poll(() => pathOf(page)).toContain(`/alerts/history/r-1/${id(1)}/`);

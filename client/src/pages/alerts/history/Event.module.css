@@ -550,3 +550,10 @@
     margin-inline-start: 0;
   }
 }
+
+/* The header has the rule's name in a line of its own. */
+@media (width < 480px) {
+  .rule {
+    display: none;
+  }
+}
