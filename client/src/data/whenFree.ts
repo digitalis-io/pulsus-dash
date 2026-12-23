@@ -12,6 +12,8 @@ import { isApiError, type ApiError } from '../api/types';
 
 export const BUSY_WAITS_MS: readonly number[] = [500, 1_000, 2_000];
 export const BUSY_MAX_MS = 5_000;
+/** How often a wait looks whether what it serves is still on screen. */
+export const SCREEN_MS = 100;
 
 /** The store's injected clock and chance (its tests); default the page's. */
 export interface WhenFreeDeps {
@@ -35,7 +37,8 @@ const PAGE_TIMERS = {
 
 /**
  * `send`, again after each of `BUSY_WAITS_MS` while it is refused and `onScreen()`, which is read
- * at the refusal and after the wait. `signal` ends the wait with an `AbortError`; each try is
+ * at the refusal, every `SCREEN_MS` of the wait and at its end: once it is false the wait ends with
+ * the refusal, and the place is free. `signal` ends the wait with an `AbortError`; each try is
  * bounded by `send` itself, so the waits don't count towards a request's timeout.
  */
 export async function whenFree<T>(
@@ -59,20 +62,36 @@ export async function whenFree<T>(
     const asked = Number(refusal.detail.hint?.['retryAfter'] ?? 0) * 1_000;
     const ms = Math.max(least, Math.min(BUSY_MAX_MS, Number.isFinite(asked) ? asked : 0));
     await new Promise<void>((resolve, reject) => {
+      const stop = (): void => {
+        timers.clear(end);
+        timers.clear(look);
+        signal.removeEventListener('abort', onAbort);
+      };
       const onAbort = (): void => {
-        timers.clear(h);
+        stop();
         reject(abortError());
       };
-      const h = timers.set(
+      // The look has its own timer: a hidden tab slows a chain of timers down, not the wait's end.
+      const watch = (): unknown =>
+        timers.set(() => {
+          if (onScreen()) {
+            look = watch();
+            return;
+          }
+          stop();
+          reject(refusal);
+        }, SCREEN_MS);
+      const end = timers.set(
         () => {
-          signal.removeEventListener('abort', onAbort);
-          resolve();
+          stop();
+          if (onScreen()) resolve();
+          else reject(refusal);
         },
         ms * (1 + 0.2 * random()),
       );
+      let look = watch();
       signal.addEventListener('abort', onAbort, { once: true });
     });
-    if (!onScreen()) throw refusal;
   }
   return send();
 }

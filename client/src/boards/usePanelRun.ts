@@ -408,7 +408,11 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       const shown = (): boolean => isShown(qc, queryKey);
       // One request: the panel's window, or that window moved back by `shift` (the baseline).
       // Every board range request runs through the page's one scheduler (§4.6).
-      const request = async (shift: number, s: AbortSignal): Promise<PanelOutcome> => {
+      const request = async (
+        shift: number,
+        s: AbortSignal,
+        shown: () => boolean,
+      ): Promise<PanelOutcome> => {
         if (kind === 'range') {
           const req = {
             query: text,
@@ -456,7 +460,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
         );
         return { key: queryKey, planned: r.planned, result: fromInstant(r) };
       };
-      if (baselineMs === null) return request(0, signal);
+      if (baselineMs === null) return request(0, signal, shown);
       // One run controller linked to the query's signal (§4.2): the query's abort (a new key, an
       // unmount) aborts both requests; a failed main request aborts the baseline. A failed
       // baseline never fails the panel.
@@ -466,11 +470,24 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       };
       signal.addEventListener('abort', onAbort, { once: true });
       try {
-        const main = request(0, run.signal).catch((e: unknown) => {
-          run.abort();
-          throw e;
-        });
-        const base: Promise<ExploreResult | 'failed'> = request(baselineMs, run.signal).then(
+        // The value doesn't wait for a baseline to be asked for again: once it is there, a refused
+        // baseline has failed (#813).
+        let answered = false;
+        const main = request(0, run.signal, shown).then(
+          (o) => {
+            answered = true;
+            return o;
+          },
+          (e: unknown) => {
+            run.abort();
+            throw e;
+          },
+        );
+        const base: Promise<ExploreResult | 'failed'> = request(
+          baselineMs,
+          run.signal,
+          () => !answered && shown(),
+        ).then(
           (o) => o.result,
           () => 'failed' as const,
         );

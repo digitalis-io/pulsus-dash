@@ -197,14 +197,14 @@ use this one function:
 | Explore's single range and instant requests, the log volume | its scheduler slot; an instant or the volume has none | while the page is open |
 | the 3D comparison layers | their scheduler slot | the panel or Explore shows its run |
 
-- So there are never more requests at a time. A new key, a refresh or leaving the page aborts the wait.
+- So there are never more requests at a time. A new key or leaving the page aborts the wait.
 - While it waits the query is still fetching: the panel shows what it showed before, or "Loading",
   and a tick skips it. After the last try the refusal is the panel's error.
-- `onScreen` is read at the refusal and after the wait. A panel that left the screen isn't asked for
-  again; when it returns, its query runs again, and a log list calls `LogPager.returned()`.
+- `onScreen` is read at the refusal, every 100 ms of the wait (`SCREEN_MS`) and at its end. When a panel
+  leaves the screen its wait ends and its slot is free; when it returns, its query runs again, and a log list calls `LogPager.returned()`.
 - Each try has its own 60 s limit; the waits don't count.
-- A baseline that is refused is asked for again too, and the panel's value waits for it, as it does
-  for a slow one.
+- A refused baseline is asked for again only until the panel's value has answered: then the value shows,
+  with `baseline: 'failed'`.
 - Not asked again: log patterns (one call per baseline, T26-041, with their own Retry), variables' values, completion, and alert rule tests and previews.
 
 ## The board's time on first open (IA-002)
@@ -482,7 +482,7 @@ linked to the query's signal:
 | Case | Result |
 |---|---|
 | both answer | the main outcome with `baseline` = the shifted result; the bars carry its values (tooltip `baseline <v>`, the ghost, the meter's baseline completeness) |
-| the baseline fails | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
+| the baseline fails, or is refused (429) when the main request has answered | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
 | the main request fails | the run controller aborts the baseline; the panel shows the main error as before |
 | the query's signal aborts (a new key, an unmount) | both requests abort; the run rejects with the main request's `AbortError` (no error view) |
 

@@ -896,6 +896,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         // `gen` is taken when the job starts (§4.2).
         const g = ++gen;
         let res: RangeResult;
+        let refusal: unknown = null;
         try {
           // Bounded: a stalled job settles as a `timeout` error, so it never covers its
           // buckets for good.
@@ -931,6 +932,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
               random,
               timers,
               onRefused: (e) => {
+                refusal = e;
                 // The refusal's headers are not the start of an answer (#562).
                 j.answering = false;
                 if (e.scope !== null) observeScope(id.tenant, e.scope, now());
@@ -941,7 +943,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
           // Cancelled: settled already. Preempted: the scheduler runs it again.
           if (j.cancelled || signal.aborted) return;
           jobs.delete(key);
-          if (isApiError(e) && e.scope !== null) observeScope(id.tenant, e.scope, now());
+          // A refusal whose wait ended was observed when it came.
+          if (isApiError(e) && e !== refusal && e.scope !== null) {
+            observeScope(id.tenant, e.scope, now());
+          }
           if (isApiError(e, 'scopeDenied')) store.dropTenant(id.tenant);
           if (refusedForCost(e)) i.heavyUntil = now() + REFUSED_MS;
           j.settle({ kind: 'error', error: e });

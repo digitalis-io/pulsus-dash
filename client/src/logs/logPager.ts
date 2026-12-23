@@ -4,8 +4,8 @@
  * nothing is planned in the browser), and the cursor of the buffer's chain. At most one request
  * is in flight per end (tail: the next page; head: an evicted page); `dispose()` aborts both and
  * later answers change nothing. A page that is refused (429) is asked for again while the lines are
- * on screen (`whenFree`, #813), its end `loading` meanwhile. The buffer is mutated only in the answer handler, then `version`
- * is bumped and the listeners are called.
+ * on screen (`whenFree`, #813), its end `loading` meanwhile. The buffer is mutated only in the
+ * answer handler, then `version` is bumped and the listeners are called.
  */
 import type { Api } from '../api/Api';
 import {

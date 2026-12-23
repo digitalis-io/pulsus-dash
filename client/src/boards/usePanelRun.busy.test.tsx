@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
 import { ApiError, type DataPanelSpec, type RangeRequest } from '../api/types';
 import { Providers } from '../app/providers';
+import type { RangeResult } from '../data/decode';
 import { createScheduler, fixedLimits } from '../data/rangeScheduler';
 import { createRangeStore, type RangeStore } from '../data/rangeStore';
 import { requestTimeout } from '../data/requestTimeout';
@@ -240,14 +241,18 @@ describe('unit:busy-retry (panels, #813)', () => {
     expect(sent).toHaveBeenCalledTimes(2);
   });
 
-  it('a baseline refused with its value is asked for again with it', async () => {
+  it('a refused baseline is asked for again while the value is still out', async () => {
     const api = new StubApi();
-    const sent = refuseFirst(api, 'queryRange', 2);
+    const sent = refuseFirst(api, 'queryRange', 1, { which: shifted });
+    api.queryRange = async (t, r, s) => {
+      if (!shifted(r)) await new Promise((done) => setTimeout(done, 1_000));
+      return (await sent(t, r, s)) as RangeResult;
+    };
     const m = mount(api, [panel('p', { kind: 'stat', options: { baselineOffset: '1d' } })]);
     await waitFor(() => {
       expect(m.run()?.outcome?.baseline).toMatchObject({ kind: 'series' });
     }, SOON);
-    expect(sent).toHaveBeenCalledTimes(4);
+    expect(sent).toHaveBeenCalledTimes(3);
   });
 
   it('a comparison layer asks again', async () => {
