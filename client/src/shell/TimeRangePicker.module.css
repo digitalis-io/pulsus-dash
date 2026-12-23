@@ -79,3 +79,17 @@
   width: var(--size-sidebar-expanded);
   height: var(--size-sidebar-expanded);
 }
+
+/* A phone: the range is cut where the header has no more room; its length stays. */
+@media (width < 480px) {
+  .group,
+  .trigger {
+    min-width: 0;
+  }
+
+  .range {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

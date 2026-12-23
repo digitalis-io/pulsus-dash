@@ -153,3 +153,19 @@
   font-size: var(--font-size-sm);
   color: var(--text);
 }
+
+/* A phone: a long range gives way (the picker shortens it), so the page is never wider than the screen. */
+@media (width < 480px) {
+  .left {
+    flex-shrink: 9999;
+  }
+
+  .right {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .timeGroup {
+    min-width: 0;
+  }
+}

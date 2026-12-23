@@ -151,7 +151,7 @@ function Head(p: {
           <span className={cx(styles['againText'])}>
             {th('event.again', { time: moment(e.next.at) })}
           </span>
-          <Link replace state={beside} to={pathAt(e.next.at)} className={cx(styles['go'])}>
+          <Link replace state={beside} to={pathAt(e.next.at)} className={cx(pages['link'])}>
             {th('event.told.open')}
           </Link>
         </p>
