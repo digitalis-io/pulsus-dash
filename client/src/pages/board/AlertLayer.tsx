@@ -104,6 +104,11 @@ export interface AlertLayerProps {
   readonly model: PanelAlertModel;
   readonly summary: FrameSummary;
   readonly scale: AxisScale;
+  /**
+   * The value axis: up (`y`, the default) or, of bars that lie, along (`x`). Null: the chart's values are not
+   * what the conditions compare (a stack, a sum), so no line is drawn and no chip has a place on the axis.
+   */
+  readonly axis?: 'x' | 'y' | null;
   readonly panelId: string;
   /**
    * Opens the panel's Alerts list at the rule (null: the whole list). Without it (a deleted rule's own

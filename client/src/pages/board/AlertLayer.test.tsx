@@ -91,7 +91,11 @@ function rules(over: Partial<AlertRuleOverlay> = {}) {
   ];
 }
 
-function layer(model: PanelAlertModel | null) {
+function layer(
+  model: PanelAlertModel | null,
+  axis?: 'x' | 'y' | null,
+  summary: FrameSummary = SUMMARY,
+) {
   expect(model).not.toBeNull();
   if (model === null) throw new Error('no model');
   const onOpenRule = vi.fn<(uid: string | null) => void>();
@@ -101,8 +105,9 @@ function layer(model: PanelAlertModel | null) {
       <div>
         <AlertLayer
           model={model}
-          summary={SUMMARY}
+          summary={summary}
           scale={LINEAR}
+          {...(axis === undefined ? {} : { axis })}
           panelId="p-1"
           onOpenRule={onOpenRule}
           claimRef={{ current: null, say }}
@@ -277,6 +282,52 @@ describe('AlertLayer', () => {
     // It is of the timeline's focus: without that no card stands over the page.
     fireEvent.blur(box);
     expect(say.mock.lastCall).toEqual([null]);
+  });
+});
+
+// #793, #646: a chart that shows something else than what the condition compares says it by the chip alone.
+describe('AlertLayer on bars', () => {
+  const one = (value: number) =>
+    alertModel(
+      [panelRule({ condition: { type: 'threshold', ref: 'A', op: 'above', value } })],
+      secs,
+      null,
+    );
+  const lineOf = (c: HTMLElement): HTMLElement | null =>
+    c.querySelector<HTMLElement>('[data-value-line]');
+  const chipOf = (c: HTMLElement): HTMLElement | null =>
+    c.querySelector<HTMLElement>('[data-alert-chip]');
+
+  it('bars that lie: the line stands at its value, its chip at the plot’s lower end', () => {
+    const { container } = layer(one(1.5), 'x');
+    expect(lineOf(container)?.style.transform).toBe('translate(240px, 10px) rotate(90deg)');
+    expect(lineOf(container)?.style.width).toBe('200px');
+    const h = px(chipOf(container)?.style.height);
+    expect(px(chipOf(container)?.style.top) + h).toBe(210);
+    cleanup();
+    // Off the axis: to the right, not upwards.
+    const off = layer(one(5), 'x').container;
+    expect(lineOf(off)).toBeNull();
+    expect(chipOf(off)?.textContent).toMatch(/^→ /);
+  });
+
+  it('a stack or a sum: no line, and the chip without a place on the axis', () => {
+    const { container } = layer(one(1.5), null);
+    expect(lineOf(container)).toBeNull();
+    expect(chipOf(container)?.textContent).toBe('⚠ SEV2 > 1.5 s · 5m');
+    expect(px(chipOf(container)?.style.top)).toBe(10);
+    fireEvent.focus(chipOf(container) as Element);
+    expect(lineOf(container)).toBeNull();
+  });
+
+  it('bars by category have no time axis, and so no lane and no mark', () => {
+    const { container } = layer(alertModel(rules(), secs, null), 'y', {
+      ...SUMMARY,
+      kind: 'barchart',
+    });
+    expect(container.querySelector('[data-alert-line]')).not.toBeNull();
+    expect(container.querySelector('[data-alert-lanes], [data-alert-mark]')).toBeNull();
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 });
 

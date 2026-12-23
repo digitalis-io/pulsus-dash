@@ -645,6 +645,8 @@ export type VisSpec =
       readonly valueRange?: ValueRange;
       /** Absent = none; at most 8 are drawn, in order, on the stacked value axis (ADR-0022). */
       readonly thresholds?: readonly ThresholdLine[];
+      /** A board panel's alerts (#646): the tint and the lanes, as a line's, on the same time axis. */
+      readonly alerts?: AlertPaint;
     }
   | {
       readonly kind: 'heatmap';

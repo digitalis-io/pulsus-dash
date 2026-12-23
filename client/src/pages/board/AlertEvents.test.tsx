@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { alertEvent } from '../../api/stub/events';
 import { ApiError, type AlertEvent, type AlertRuleOverlay } from '../../api/types';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
-import type { FrameSummary } from '../../engine/api';
+import type { FrameSummary, VisSpec } from '../../engine/api';
 import { frameOf, openBoard, ready, settled, show, type Board } from '../../test/boardPanelKit';
 import { boardWith, panel, panelOf } from '../../test/boardTestKit';
 import {
@@ -102,8 +102,9 @@ async function open(
   events: AlertEvent[],
   rules: AlertRuleOverlay[] = [RULE],
   o: Parameters<typeof openBoard>[1] = {},
+  kind: 'line' | 'bars' = 'line',
 ) {
-  const t = openBoard([panel('p-1', 'Latency', 'up', 'line')], o);
+  const t = openBoard([panel('p-1', 'Latency', 'up', kind)], o);
   const overlays = vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(boardOverlays(rules));
   const stub = await t.api.events();
   stub.reset(events);
@@ -374,6 +375,21 @@ describe('from a mark to its alert', () => {
     });
     expect(overlays).toHaveBeenCalledTimes(1);
     expect(list).not.toHaveBeenCalled();
+  });
+});
+
+describe('on bars (#646)', () => {
+  /** The panel's spec as it was given to the engine. */
+  const specOf = (t: Board) =>
+    frameOf(t, 'Latency')?.last('setSpec')?.[0] as Extract<VisSpec, { kind: 'bars' }>;
+
+  it('time buckets have the tint and the lanes, and a press opens the alert', async () => {
+    const t = await open([ONE, LIVE], [RULE], {}, 'bars');
+    expect(specOf(t).kind).toBe('bars');
+    expect(specOf(t).alerts).toMatchObject({ laneRows: 1, problem: [], areas: [] });
+    expect(specOf(t).alerts?.tint).toHaveLength(2);
+    press(t, xOf(at(12, 25)), LANE_Y);
+    await goes(t, ONE);
   });
 });
 
