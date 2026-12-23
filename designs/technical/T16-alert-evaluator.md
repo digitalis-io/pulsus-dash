@@ -1475,8 +1475,9 @@ fallback) until part 2 (#723) maps teams to contact points.
   the contact point holds it only while it can still send (#771): with a dispatcher at work, every
   version from the routed one; else the routed one, a begun switch's target and the head. With no
   dispatcher at work, no alert's event waiting and no group, the delete first makes the head the
-  routed version, a switch with nothing to place, under the leader's lease row, so that no event
-  falls in between.
+  routed version if the routed one can send to the contact point: a switch with nothing to place,
+  under the leader's lease row, so that no event falls in between. The lock comes last, and each
+  step under it has the 2 s of a fenced write.
 - **YAML import** (T16-025): a route block (`route` with `inhibit_rules`, or a bare block) from one
   plain YAML document; receivers by uid or unique name, the root's default stored as `@default`;
   timings as written, an omitted root `group_by` is `[]`, omitted root timings stay unset; a commit
