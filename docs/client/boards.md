@@ -196,6 +196,7 @@ use this one function:
 | a log list's page | the page in flight at its end | the panel is in the viewport |
 | Explore's single range and instant requests, the log volume | its scheduler slot; an instant or the volume has none | while the page is open |
 | the 3D comparison layers | their scheduler slot | the panel or Explore shows its run |
+| a board variable's values (#826) | none: the lists load in spec order, one request per variable | the board (or the editor's preview) uses the list |
 
 - So there are never more requests at a time. A new key or leaving the page aborts the wait.
 - While it waits the query is still fetching: the panel shows what it showed before, or "Loading",
@@ -205,7 +206,7 @@ use this one function:
 - Each try has its own 60 s limit; the waits don't count.
 - A refused baseline is asked for again only until the panel's value has answered: then the value shows,
   with `baseline: 'failed'`.
-- Not asked again: log patterns (one call per baseline, T26-041, with their own Retry), variables' values, completion, and alert rule tests and previews.
+- Not asked again: log patterns (one call per baseline, T26-041, with their own Retry), completion, and alert rule tests and previews.
 
 ## The board's time on first open (IA-002)
 
@@ -754,8 +755,10 @@ order; `none` as served.
 **Lists** (`useVariableLists`): a custom variable's values, sorted, with no request. A query
 variable's list is `api.variableValues(tenant, {lang, query, fromMs, toMs, vars, limit: 1000})`
 under `['varValues', tenant, uid, name, lang, text, varsJson, range, fromMs, toMs]` (`range`: `load`, or
-the time range's generation with its expressions and zone; `staleTime: Infinity`, no
-retry; the fallback list below stands in for a placeholder). The request's `vars` are the earlier variables' values and, for a name the board does not define,
+the time range's generation with its expressions and zone; `staleTime: Infinity`;
+the fallback list below stands in for a placeholder). A list refused with a 429 is
+[asked for again](#a-refused-request-is-asked-for-again-813) and is `loading` until then, so the variables and panels that
+need it load too; after the last try, or on any other error, it is `failed` and the picker offers Retry. The request's `vars` are the earlier variables' values and, for a name the board does not define,
 its URL value (such a name also has the legacy text chip). The key exists only once the variables
 its query references are ready (a variable on its address value or default is ready while its own
 list loads), so lists load in spec order and a dependent fetches again when a value it uses changes. `refresh:

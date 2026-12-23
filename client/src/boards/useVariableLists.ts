@@ -13,12 +13,17 @@
  * While a list loads again for a new window only, the variable keeps the list it had (the newest
  * settled list of the same query and inputs), so its value, and every panel that sends it, stay as
  * they are; when the new list comes in with the same content, the states keep their identity.
+ *
+ * A list that is refused because the tenant's queries are at their limit (429) is asked for again
+ * (`whenFree`, #826) and is loading until then, so what needs it shows Loading.
  */
 import { useQueries, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import type { BoardVariable, VariableValues, VarValue } from '../api/types';
 import { useApi } from '../app/providers';
+import { isShown } from '../data/isShown';
 import { withTimeout } from '../data/requestTimeout';
+import { whenFree } from '../data/whenFree';
 import { useTimeContext } from '../state/useTimeContext';
 import {
   customList,
@@ -154,21 +159,27 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
       keys.set(def.name, queryKey);
       configs.push({
         queryKey,
-        // Bounded (`withTimeout`): a stalled request settles as a `timeout` error.
+        // Each try is bounded (`withTimeout`): a stalled request settles as a `timeout` error. A
+        // refused one is sent again while the board shows this list (#826).
         queryFn: ({ signal }) =>
-          withTimeout(signal, (s) =>
-            api.variableValues(
-              tenant,
-              {
-                lang,
-                query: text,
-                fromMs: w.fromMs,
-                toMs: w.toMs,
-                vars: Object.fromEntries(sent),
-                limit: LIST_LIMIT,
-              },
-              s,
-            ),
+          whenFree(
+            signal,
+            () => isShown(queryClient, queryKey),
+            () =>
+              withTimeout(signal, (s) =>
+                api.variableValues(
+                  tenant,
+                  {
+                    lang,
+                    query: text,
+                    fromMs: w.fromMs,
+                    toMs: w.toMs,
+                    vars: Object.fromEntries(sent),
+                    limit: LIST_LIMIT,
+                  },
+                  s,
+                ),
+              ),
           ),
       });
       const st = queryClient.getQueryState<VariableValues>(queryKey);

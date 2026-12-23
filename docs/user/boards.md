@@ -232,7 +232,7 @@ What a panel shows:
 |---|---|
 | no query | "Add a query" |
 | a variable it uses has no value | "Set a value for `$name` to run this panel" (no request is made) |
-| waiting for its first result | "Loading" |
+| waiting for its first result, or for the values of a variable it uses | "Loading" |
 | fetching again (new time range, refresh, a resize) | the previous chart stays, and a thin bar moves along the top of the panel after 300 ms |
 | an error | "Something went wrong" and the error; a query error adds where it is, "(line 1, column 7)"; when the time range is too wide, **Narrow the time range** halves it around its centre |
 | the server is busy | the panel's request is sent again up to three times while the panel is on screen, usually within a few seconds; only then is it an error. On a board with many panels, or when the server asks for longer waits, it can take a minute or more. A comparison with an earlier time isn't waited for: the panel shows its value and says that the baseline is unavailable |
@@ -903,7 +903,8 @@ The filter bar (**Board filters**) sits left of the toolbar, in both modes:
   characters: values that would break a limit, typed ones too, are greyed out with "Selection too
   large; use All or narrow the search". **Reset to default** goes back to the
   board's saved choice, Escape closes without changing anything, and **Retry** asks again when the
-  values could not be loaded ("Values unavailable"). A variable whose values depend on another one
+  values could not be loaded ("Values unavailable"). When the server is busy the values are asked for
+  again by themselves first, up to three times, and the panels that need them say "Loading". A variable whose values depend on another one
   reads "Waiting for ‹label›" until that one has a value. Panels do not wait for the value lists
   when they do not need them: a variable on **All**, on its default or on a value from the address
   is used at once while its list loads for the picker; only a variable with no default and no
