@@ -475,7 +475,7 @@ A template that failed is listed as, for example, "text · exec · 1:12 · templ
 (the template, the error code, the line and column, and the message). Other notes on a card:
 
 - "Re-render unavailable for this split digest" is a digest whose members cannot be told apart
-  again.
+  again, or the short form of a refused digest that did not name each alert.
 - Alerts of rules you cannot read are withheld (counted, not shown).
 - A body over 4 MiB says "Too large to show".
 - A card past the preview's size limit has **Load**, which renders it on its own ("Rendered
@@ -882,7 +882,8 @@ retried, and a firing message is never sent once its resolved one was delivered.
 - **A [digest](#rate-limits-and-digests) leaves out what you were told since.** An alert that a later message of its
   group told is not in it, so it does not say that an alert fires after its end arrived. A digest and a single message
   can still arrive in either order in some cases:
-  - a digest that is retried, put off or split can arrive after newer news of one of its groups;
+  - a digest that is retried, put off or split can arrive after newer news of one of its groups (the
+    [short form](#rate-limits-and-digests) of a refused digest leaves such a group out);
   - a single message that is retried can arrive after a newer digest, and name an alert that the digest ended;
   - the two digests of a mail integration with both a digest mode and a rate limit have no order.
 - **PagerDuty and incident.io** get the latest state only: an older event is dropped when a newer one is waiting.
@@ -1425,6 +1426,34 @@ arrive in either order.
 `maxAlerts`, Slack's ten sections, the message size limits) carries as many notifications as fit
 whole, and the rest follow in the next digest. A single notification that does not fit even alone
 is sent on its own, as it would have been without the limit.
+
+**A digest that the receiver refuses is sent once more, in a short form.** A receiver can refuse a digest for its content or its
+size (HTTP 400, 413 or 422, or a mail server's 552 or 554). One value in it, or a body that is too long, would then cost the news of
+every group in it. So you get one short message instead: why the full one was refused, a link to the alerts, and a line for
+each group with how many of its alerts fire and have ended, the alert's name, its severity and the values of the group's labels:
+
+```text
+Digest: 3 notifications (short)
+The receiver refused the full digest (receiver answered HTTP 413), so this is a short one. Details: https://dash.example.test/alerting
+
+[1] 3 firing, 1 ended: HighLatency SEV3 eu-west-1 checkout
+```
+
+- It has no annotations, no other labels, and never your own text template. In names, a character that isn't a letter, a digit, a
+  space or one of `-_./:()%` is shown as `?`, because it may be what the receiver refused. Long names are cut.
+- A webhook also gets the alerts, each with its status, fingerprint, times, link, `alertname` and `severity`: at most 140, the ended
+  ones first, and never more than `maxAlerts`. The rest is counted in `truncatedAlerts`. Other integrations get the counts only, so in a group
+  of several alerts you see that one ended, but not which.
+- It takes one token of the rate limit, so a later message waits for one token more. If the receiver refuses it too,
+  nothing more is sent. The contact point's card then shows two failed messages, otherwise one failed and one sent.
+- It leaves out a group that has newer news, so it does not say that an alert fires after its end was told. If that newer message
+  then fails, or no longer names an alert because it is inhibited or silenced by then, you are not told of that alert until the
+  group's repeat. A message that is sent while the short one is under way can still arrive before it.
+- A digest with a group that [pages the owning team](#page-the-owning-team) is not sent again: it fails, and so does everything in it.
+  A digest of a single notification fails as that notification would.
+
+If your receiver limits the size of a request, set the webhook's `maxAlerts`: a digest then carries only as many notifications as fit,
+and the rest follow in the next one.
 
 **Retries count too.** Every attempt takes a token, retries and resends included, so a receiver
 never gets more than the limit; a retry may wait for a token, and a notification that cannot be

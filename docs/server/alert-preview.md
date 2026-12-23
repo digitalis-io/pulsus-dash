@@ -142,7 +142,9 @@ The prefix renders with `packDigest(…, fixed = k)`:
   most 256 KiB and the HTML 1 MiB) and the notifier's render of all `k`. Either failing is `failed`
   `digest_no_longer_fits`: a preview never re-packs fewer members.
 
-Members after the prefix are never rendered.
+Members after the prefix are never rendered. The short form of a refused digest (#806, `digest.short`) renders only when `F` is the
+set of all its members, through `renderShort`; otherwise it is `as_sent`. Its body names a part of the alerts, so a shorter prefix
+that matches `F` is not what was sent.
 
 ### Template errors
 

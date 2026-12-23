@@ -1179,6 +1179,10 @@ ordinary jobs, invisible to older replicas (their `due_at` is `infinity`; the re
 `digest_due_at`). Nothing is dropped: a held notification waits in a digest or in the queue, and
 ends `expired` only past `job_lifetime` like any job.
 
+**A refused digest.** A receiver that refuses a digest for its content or size gets one short message instead (one more send
+token). If a contact point often fails with 413, set its webhook's `maxAlerts` or raise the receiver's limit. The
+short form needs 64 KiB for a webhook at most, with a public URL of usual length.
+
 **Activation.** Limits, host limits and email digest mode are enforced only while **every** live
 replica advertises the capability `rate_limits_v1` (the members' `capabilities` in the status) and
 the last replica without it was last seen more than 115 s ago (the 15 s heartbeat TTL plus the
@@ -1206,7 +1210,9 @@ dispatcher and worker applies its own map.
 **Logs.** `alerting_digest_flushed` (org, contact point, integration, cause, members),
 `alerting_digest_told_failed` (warn: org, digest, error; the alert history could not be read in a second, so the digest goes out
 whole and can repeat what a later message told, #789),
-`alerting_digest_split` (a digest that did not fit whole), `alerting_delivery_send_held`,
+`alerting_digest_split` (a digest that did not fit whole), `alerting_delivery_sent_again` (also for a digest that was refused for its
+content or size and is sent once more in a short form, #806: org, job, new job), `alerting_digest_short_failed` (warn: org, job, error; the
+newer messages could not be read in a second, so the short form is put off), `alerting_delivery_send_held`,
 `alerting_host_repaired`, `alerting_host_unknown`, `alerting_rate_limits_state`.
 
 **Prune.** The daily retention run deletes logs not written for 24 hours and digests already sent
