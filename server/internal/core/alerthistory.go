@@ -166,17 +166,20 @@ type AlertNotification struct {
 	SentAs, AlertState string
 	// StartsAt is the start of the alert as the message gives it: not always this event's (#792).
 	StartsAt time.Time
-	// Skipped says why an expired job was never sent (SkippedNewer, SkippedReceiver); "" otherwise.
-	Skipped         string
-	Reason          string
-	ContactPoint    ContactPointRef
-	IntegrationUID  string
-	IntegrationKind string
-	RouteID         string
-	Outcome         string
-	Attempts        int64
-	FinishedAt      *time.Time
-	Truncated       int64
+	// Skipped says why an expired job was never sent (SkippedNewer, SkippedReceiver, SkippedPaused); ""
+	// otherwise. MayHaveArrived is set on one that ended without a delivery while a try of it has no known
+	// outcome; HeldForPause on one that waits for a paused rule. All three only in an event's messages.
+	Skipped                      string
+	MayHaveArrived, HeldForPause bool
+	Reason                       string
+	ContactPoint                 ContactPointRef
+	IntegrationUID               string
+	IntegrationKind              string
+	RouteID                      string
+	Outcome                      string
+	Attempts                     int64
+	FinishedAt                   *time.Time
+	Truncated                    int64
 }
 
 // Attempt is one send of a notification job (notification_deliveries, attempt ≥ 1); Reason is

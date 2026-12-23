@@ -627,6 +627,28 @@ describe('after a deep search (code review r2 findings 1 and 2)', () => {
   });
 });
 
+it('Show without a row to show leaves the focus alone later (code review r1 of part 2, finding 15)', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => ev(i + 1, i + 5));
+  const s = await open(many, {}, `${RANGE}&q=pod-60`, (e) => {
+    e.budget = 5;
+  });
+  await s.user.click(await screen.findByRole('button', { name: 'Keep searching' }));
+  expect(await order()).toEqual(['pod-60']);
+  s.stub.events = [
+    ...Array.from({ length: 40 }, (_, i) => ev(100 + i, 0.1 + i / 100)),
+    ...s.stub.events,
+  ];
+  comeBack();
+  await s.user.click(await screen.findByRole('button', { name: 'Show' }));
+  await screen.findByRole('button', { name: 'Keep searching' });
+  const box = screen.getByRole('searchbox', { name: 'Search alerts' });
+  await s.user.click(box);
+  s.stub.events = [ev(60, 0.05), ...s.stub.events];
+  comeBack();
+  await grid();
+  expect(document.activeElement).toBe(box);
+});
+
 describe('the labels behind +n (code review r1 finding 9)', () => {
   const labels = { a: '1', b: '2', c: '3', d: '4', e: '5' };
 

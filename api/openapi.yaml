@@ -3457,7 +3457,9 @@ components:
         sentAs: { type: string, enum: [firing, resolved] }
         alertState: { type: string, enum: [firing, nodata, error] }
         startsAt: { $ref: '#/components/schemas/EpochMs', description: 'The start of the alert as the message gives it; with a pause or damping it can lie in an earlier run' }
-        skipped: { type: string, enum: [newer, receiverChanged], description: 'Why an expired message was never sent: a newer one replaced it, or its receiver changed' }
+        skipped: { type: string, enum: [newer, receiverChanged, rulePaused], description: 'With event, why an expired message was never sent: a newer one replaced it, its receiver changed, or it was held for a paused rule until its lifetime ended' }
+        mayHaveArrived: { type: boolean, description: 'With event: it ended without a delivery, but a try of it has no known outcome' }
+        waitsFor: { type: string, enum: [rulePaused], description: 'With event: it is held, and nobody tries to send it' }
         reason: { type: string, description: 'The notification reason (first, new_alerts, some_resolved, all_resolved, repeat, reset)' }
         contactPoint: { type: object, additionalProperties: false, required: [uid, name, deleted], properties: { uid: { type: string }, name: { type: string, description: Redacted for display }, deleted: { type: boolean } } }
         integration: { type: object, additionalProperties: false, required: [uid, kind], properties: { uid: { type: string }, kind: { type: string } } }
@@ -3474,6 +3476,7 @@ components:
         rule: { $ref: '#/components/schemas/AlertRuleRef' }
         items: { type: array, items: { $ref: '#/components/schemas/AlertNotification' } }
         nextCursor: { type: string }
+        event: { $ref: '#/components/schemas/EpochMs', description: 'With event: the event asked for. An answer without it is not for an event (a replica of an older release)' }
         toldBefore:
           type: object
           additionalProperties: false

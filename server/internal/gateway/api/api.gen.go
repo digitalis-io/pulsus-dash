@@ -478,16 +478,34 @@ func (e AlertNotificationSentAs) Valid() bool {
 
 // Defines values for AlertNotificationSkipped.
 const (
-	Newer           AlertNotificationSkipped = "newer"
-	ReceiverChanged AlertNotificationSkipped = "receiverChanged"
+	AlertNotificationSkippedNewer           AlertNotificationSkipped = "newer"
+	AlertNotificationSkippedReceiverChanged AlertNotificationSkipped = "receiverChanged"
+	AlertNotificationSkippedRulePaused      AlertNotificationSkipped = "rulePaused"
 )
 
 // Valid indicates whether the value is a known member of the AlertNotificationSkipped enum.
 func (e AlertNotificationSkipped) Valid() bool {
 	switch e {
-	case Newer:
+	case AlertNotificationSkippedNewer:
 		return true
-	case ReceiverChanged:
+	case AlertNotificationSkippedReceiverChanged:
+		return true
+	case AlertNotificationSkippedRulePaused:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertNotificationWaitsFor.
+const (
+	AlertNotificationWaitsForRulePaused AlertNotificationWaitsFor = "rulePaused"
+)
+
+// Valid indicates whether the value is a known member of the AlertNotificationWaitsFor enum.
+func (e AlertNotificationWaitsFor) Valid() bool {
+	switch e {
+	case AlertNotificationWaitsForRulePaused:
 		return true
 	default:
 		return false
@@ -5289,15 +5307,18 @@ type AlertNotification struct {
 		Kind string `json:"kind"`
 		Uid  string `json:"uid"`
 	} `json:"integration"`
-	Job     openapi_types.UUID       `json:"job"`
-	Outcome AlertNotificationOutcome `json:"outcome"`
+	Job openapi_types.UUID `json:"job"`
+
+	// MayHaveArrived With event: it ended without a delivery, but a try of it has no known outcome
+	MayHaveArrived *bool                    `json:"mayHaveArrived,omitempty"`
+	Outcome        AlertNotificationOutcome `json:"outcome"`
 
 	// Reason The notification reason (first, new_alerts, some_resolved, all_resolved, repeat, reset)
 	Reason  string                  `json:"reason"`
 	RouteId string                  `json:"routeId"`
 	SentAs  AlertNotificationSentAs `json:"sentAs"`
 
-	// Skipped Why an expired message was never sent: a newer one replaced it, or its receiver changed
+	// Skipped With event, why an expired message was never sent: a newer one replaced it, its receiver changed, or it was held for a paused rule until its lifetime ended
 	Skipped *AlertNotificationSkipped `json:"skipped,omitempty"`
 
 	// StartsAt The start of the alert as the message gives it; with a pause or damping it can lie in an earlier run
@@ -5305,6 +5326,9 @@ type AlertNotification struct {
 
 	// Truncated The job's alerts its body dropped (maxAlerts or the size limit)
 	Truncated int64 `json:"truncated"`
+
+	// WaitsFor With event: it is held, and nobody tries to send it
+	WaitsFor *AlertNotificationWaitsFor `json:"waitsFor,omitempty"`
 }
 
 // AlertNotificationAlertState defines model for AlertNotification.AlertState.
@@ -5316,11 +5340,16 @@ type AlertNotificationOutcome string
 // AlertNotificationSentAs defines model for AlertNotification.SentAs.
 type AlertNotificationSentAs string
 
-// AlertNotificationSkipped Why an expired message was never sent: a newer one replaced it, or its receiver changed
+// AlertNotificationSkipped With event, why an expired message was never sent: a newer one replaced it, its receiver changed, or it was held for a paused rule until its lifetime ended
 type AlertNotificationSkipped string
+
+// AlertNotificationWaitsFor With event: it is held, and nobody tries to send it
+type AlertNotificationWaitsFor string
 
 // AlertNotificationPage defines model for AlertNotificationPage.
 type AlertNotificationPage struct {
+	// Event With event: the event asked for. An answer without it is not for an event (a replica of an older release)
+	Event      *EpochMs            `json:"event,omitempty"`
 	Items      []AlertNotification `json:"items"`
 	NextCursor *string             `json:"nextCursor,omitempty"`
 	Rule       AlertRuleRef        `json:"rule"`

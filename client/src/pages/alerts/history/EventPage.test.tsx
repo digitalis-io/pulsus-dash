@@ -139,6 +139,50 @@ describe('the address', () => {
     expect(s.stub.read).toEqual([]);
   });
 
+  it('Older and Newer keep the keyboard in the head (code review r1 finding 9)', async () => {
+    const s = await open([one(19)], (e) => {
+      e.extra = { previous: { at: ago(90) } };
+      e.events.push(one(90, { end: ago(80), endedBy: 'resolved' }));
+    });
+    within(await head())
+      .getByRole('link', { name: 'Older' })
+      .focus();
+    await s.user.keyboard('{Enter}');
+    await waitFor(async () => {
+      expect((await head()).querySelector('[data-state]')?.textContent).toBe('✓Resolved');
+    });
+    await waitFor(async () => {
+      expect(document.activeElement).toBe(await head());
+    });
+  });
+
+  it('Refresh reads it all again, also when it is over (code review r1 finding 10)', async () => {
+    const s = await open([one(40, { end: ago(30), endedBy: 'resolved' })]);
+    const count = (w: string) => s.stub.read.filter((x) => x === w).length;
+    await waitFor(() => {
+      expect([count('event'), count('messages'), count('series')]).toEqual([1, 1, 1]);
+    });
+    await s.user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect([count('event'), count('messages'), count('series')]).toEqual([2, 2, 2]);
+    });
+    // The page stood all the while.
+    expect((await head()).textContent).toContain('Resolved');
+  });
+
+  it('Back to the list goes past the ranges picked since (code review r1 finding 16)', async () => {
+    const e = one(40, { end: ago(30), endedBy: 'resolved' });
+    const s = await open([e], undefined, '/t/demo/alerts/history?from=now-6h&to=now&refresh=off');
+    const list = () => screen.findByRole('grid', { name: 'Alert history' });
+    await s.user.click(within(await list()).getByRole('link'));
+    await head();
+    await s.user.click(screen.getByRole('radio', { name: /1h|Last 1 hour/ }));
+    await s.user.click(await screen.findByRole('button', { name: 'Whole alert' }));
+    await s.user.click(within(await head()).getByRole('button', { name: 'Back to the list' }));
+    await list();
+    expect(locationOf(s.router)).toContain('/alerts/history?from=now-6h');
+  });
+
   it('leads to the alerts of the series beside it, and back to the list', async () => {
     const s = await open([one(19)], (e) => {
       e.extra = { previous: { at: ago(90) } };
@@ -387,7 +431,11 @@ describe('the notifications', () => {
           message({ contactPoint: { uid: 'x', name: 'Old pager', deleted: true } }),
           message({ startsAt: ago(80) }),
           message({ startsAt: ago(80), sentAs: 'resolved' }),
-        ],
+          message({ outcome: 'expired', skipped: 'rulePaused' }),
+          message({ outcome: 'retrying', attempts: 0, waitsFor: 'rulePaused' }),
+          message({ outcome: 'expired', attempts: 1, mayHaveArrived: true }),
+          message({ outcome: 'failed', attempts: 2, mayHaveArrived: true }),
+        ].map((m, i) => ({ ...m, job: `job-${String(i)}` })),
       };
     });
     const l = await list();
@@ -404,17 +452,72 @@ describe('the notifications', () => {
     expect(items[6]).toMatch(/Old pager.*Deleted contact point/);
     expect(items[7]).toContain('Sent for the alert since 11:43');
     expect(items[8]).toContain('Resolved message for the alert since 11:43');
-    expect(items.map((x) => x.includes('✖'))).toEqual([
-      false,
-      false,
-      false,
-      false,
-      true,
-      false,
-      false,
-      false,
-      false,
-    ]);
+    // Held for a paused rule, nobody tries; and a try without a known outcome may have arrived
+    // (code review r1 finding 7).
+    expect(items[9]).toContain('Not sent: the rule stayed paused');
+    expect(items[10]).toContain('Waiting: the rule is paused');
+    for (const n of [11, 12]) {
+      expect(items[n]).toContain('It isn’t known whether it arrived');
+      expect(items[n]).not.toMatch(/Given up|Failed/);
+    }
+    expect(items.flatMap((x, n) => (x.includes('✖') ? [n] : []))).toEqual([4]);
+  });
+
+  it('one that is still being sent is followed to its end (code review r1 finding 4)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const s = await open([one(60, { end: ago(25), endedBy: 'resolved' })], (e) => {
+      e.told = { items: [message({ outcome: 'retrying', attempts: 2 })] };
+    });
+    const l = await list();
+    expect(await within(l).findByText('Trying to send')).toBeTruthy();
+    s.stub.told = { items: [message({ finishedAt: ago(0) })] };
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(await within(l).findByText('Delivered')).toBeTruthy();
+    const reads = s.stub.pages.length;
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(s.stub.pages).toHaveLength(reads);
+  });
+
+  it('the newest 20, then older ones by Show older, and only those that can change are read again (code review r1 finding 5)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const all = Array.from({ length: 95 }, (_, i) =>
+      message({ job: `job-${String(i)}`, at: ago(i), finishedAt: ago(i) }),
+    );
+    const s = await open([one(120)], (e) => {
+      e.told = { items: all };
+    });
+    const l = await list();
+    const n = () => within(l).getAllByRole('listitem').length;
+    await waitFor(() => {
+      expect(n()).toBe(20);
+    });
+    await s.user.click(within(l).getByRole('button', { name: 'Show older' }));
+    await waitFor(() => {
+      expect(n()).toBe(70);
+    });
+    expect(s.stub.pages).toEqual(['20', '50 after job-19']);
+    // A new one: the first page alone is asked for, and none of the others goes.
+    s.stub.told = { items: [message({ job: 'new', at: ago(0) }), ...all] };
+    await act(() => vi.advanceTimersByTimeAsync(5_100));
+    await waitFor(() => {
+      expect(n()).toBe(71);
+    });
+    expect(s.stub.pages.slice(2)).toEqual(['20']);
+    await s.user.click(within(l).getByRole('button', { name: 'Show older' }));
+    await waitFor(() => {
+      expect(n()).toBe(96);
+    });
+    expect(within(l).queryByRole('button', { name: 'Show older' })).toBeNull();
+  });
+
+  it('No notification yet becomes the last word on an open page (code review r1 finding 13)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open([one(6, { end: ago(5), endedBy: 'resolved' })]);
+    const l = await list();
+    expect(await within(l).findByText('No notification yet.')).toBeTruthy();
+    now = T + 6 * MIN;
+    await act(() => vi.advanceTimersByTimeAsync(5_100));
+    expect(await within(l).findByText(/^No notification names this alert/)).toBeTruthy();
   });
 
   it('are read again with the alert while it runs and for ten minutes after', async () => {
@@ -437,6 +540,7 @@ describe('the notifications', () => {
     await act(() => vi.advanceTimersByTimeAsync(5_100));
     expect([count('event'), count('messages')]).toEqual([events, 4]);
     now = T + 11 * MIN;
+    // One read after them.
     await act(() => vi.advanceTimersByTimeAsync(5_100));
     const last = count('messages');
     await act(() => vi.advanceTimersByTimeAsync(15_000));
@@ -481,6 +585,39 @@ describe('what happened', () => {
     expect(items[4]).toMatch(/12:18:00.*Pending.*1.61/);
     expect(l.textContent).not.toContain('newest 500');
   });
+
+  it('names the day of every row that needs it (code review r1 finding 8)', async () => {
+    const day = 24 * 60;
+    const at = (min: number, over: object) => ({
+      at: ago(min),
+      kind: 'state' as const,
+      to: 'firing' as const,
+      flagsBefore: [],
+      flagsAfter: [],
+      instance: ID,
+      ruleVersion: 1,
+      severity: 'SEV2',
+      dataStatus: 'ok' as const,
+      labels: {},
+      ...over,
+    });
+    await open([one(5 * day, { end: ago(4 * day), endedBy: 'ruleDeleted' })], (s) => {
+      s.extra = {
+        log: [
+          // Only its data changed: it isn't listed, and takes no day with it.
+          at(4 * day + 60, { kind: 'flag' }),
+          at(5 * day, {}),
+          at(5 * day + 5, { to: 'pending' }),
+        ],
+      };
+    });
+    const items = within(await region('What happened')).getAllByRole('listitem');
+    expect(items.map((x) => x.textContent)).toEqual([
+      '15 Nov 2026 13:03:00Rule deleted',
+      '14 Nov 2026 13:03:00Firing',
+      '12:58:00Pending',
+    ]);
+  });
 });
 
 describe('the chart', () => {
@@ -501,6 +638,98 @@ describe('the chart', () => {
     expect(spec(s)?.alerts).toMatchObject({
       laneRows: 1,
       tint: [{ fromMs: ago(40), toMs: ago(30) }],
+    });
+  });
+
+  const markers = (s: Awaited<ReturnType<typeof open>>) =>
+    (s.engine.frames.at(-1)?.last('setEvents')?.[0] ?? []) as { atMs: number; title: string }[];
+
+  it('marks a message when it arrived, not when it was made (code review r1 finding 2)', async () => {
+    const s = await open([one(120)], (e) => {
+      e.told = { items: [message({ at: ago(110), finishedAt: ago(20), attempts: 4 })] };
+    });
+    await region('Chart');
+    await waitFor(() => {
+      expect(markers(s).map((m) => m.atMs)).toEqual([ago(20)]);
+    });
+  });
+
+  it('marks the first message and the newest, and says that there are more (code review r1 finding 6)', async () => {
+    const s = await open([one(120)], (e) => {
+      e.told = {
+        items: Array.from({ length: 60 }, (_, i) =>
+          message({ job: `job-${String(i)}`, at: ago(i), finishedAt: ago(i) }),
+        ),
+      };
+    });
+    const c = await region('Chart');
+    await waitFor(() => {
+      expect(markers(s)).toHaveLength(20);
+    });
+    expect(c.textContent).toContain('Marked: 20 of the delivered messages.');
+    await s.user.click(
+      within(await region('Notifications')).getByRole('button', { name: 'Show older' }),
+    );
+    await waitFor(() => {
+      expect(markers(s).map((m) => m.atMs)).toEqual([
+        ...Array.from({ length: 19 }, (_, i) => ago(i)),
+        ago(59),
+      ]);
+    });
+    expect(c.textContent).toContain('Marked: 20 of the delivered messages.');
+  });
+
+  it('says that its data is partial (code review r1 finding 3)', async () => {
+    const s = await open([one(40, { end: ago(30), endedBy: 'resolved' })], (e) => {
+      e.series = (p) => ({
+        completeness: { ...p.completeness, truncated: true, warnings: ['at most 1 000 series'] },
+      });
+    });
+    const c = await region('Chart');
+    await s.user.click(await within(c).findByRole('button', { name: /^Partial data/ }));
+    expect(await screen.findByText('at most 1 000 series')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Narrow' })).toBeNull();
+  });
+
+  it('draws the alert’s own series among too many, whatever its place (code review r1 finding 3)', async () => {
+    const key = 'f'.repeat(16);
+    const s = await open([one(40, { end: ago(30), endedBy: 'resolved' })], (e) => {
+      e.extra = { seriesKey: key };
+      e.series = (p) => {
+        const [first] = p.series;
+        if (first === undefined) return {};
+        return {
+          series: Array.from({ length: 800 }, (_, i) => ({
+            ...first,
+            key: i === 777 ? key : i.toString(16).padStart(16, '0'),
+          })),
+        };
+      };
+    });
+    await region('Chart');
+    await waitFor(() => {
+      const d = s.engine.frames.at(-1)?.last('setData')?.[0] as { series: { key: string }[] };
+      expect(d.series.slice(0, 500).some((x) => x.key === key)).toBe(true);
+    });
+  });
+
+  it('one failed refresh leaves it, with the failure beside it (code review r1 finding 14)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const s = await open([one(19)]);
+    const c = await region('Chart');
+    const drawn = () => c.querySelector('[data-chart-frame]');
+    await waitFor(() => {
+      expect(drawn()).not.toBeNull();
+    });
+    s.stub.failures.series = new ApiError('unavailable', 'x');
+    now = T + MIN;
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(await within(c).findByText('The newest series could not be read.')).toBeTruthy();
+    expect(drawn()).not.toBeNull();
+    delete s.stub.failures.series;
+    await s.user.click(within(c).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(within(c).queryByText('The newest series could not be read.')).toBeNull();
     });
   });
 

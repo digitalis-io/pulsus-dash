@@ -410,7 +410,7 @@ func (rd *reader) skipped(ctx context.Context, rows []store.NotificationRecord) 
 	}
 	out := make(map[uuid.UUID]string, len(texts))
 	for job, text := range texts {
-		out[job] = notify.Skipped(text)
+		out[job] = notify.Skipped("superseded", text)
 	}
 	return out, nil
 }

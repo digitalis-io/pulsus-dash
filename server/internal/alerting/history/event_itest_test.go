@@ -370,6 +370,8 @@ type msg struct {
 	text       string // that row's error
 	memberDrop bool   // a digest dropped another member first, a while before its end
 	attempts   int
+	unknown    bool // a try whose outcome nobody knows
+	held       bool // its job waits for a paused rule
 }
 
 func (e *henv) send(t *testing.T, rule, cp uuid.UUID, hash [8]byte, m msg) {
@@ -393,6 +395,17 @@ func (e *henv) send(t *testing.T, rule, cp uuid.UUID, hash [8]byte, m msg) {
 	if m.reason != "" {
 		decision(done, m.reason, m.text)
 	}
+	if m.unknown {
+		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, attempt, status, error_class, job_id, fencing)
+			SELECT bootstrap_org_id, 13, $1, gen_random_uuid(), '\x00', 'default', '{}', 1, 'unknown', 'lost', $2, 1 FROM install_state`, m.at.Add(time.Second), job)
+	}
+	if m.held {
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE notification_job_log SET outcome = 'retrying', finished_at = NULL WHERE job_id = $1", job)
+		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, kind, contact_point_id, integration_uid, integration_idx, payload, status, attempt, max_attempts,
+			  timeout_ms, due_at, expires_at, last_error, created_at, fencing)
+			SELECT bootstrap_org_id, $1::uuid, sha256($2::text::bytea), 'notification', $3, 'hook', 0, '{}', 'pending', 0, 3, 5000, now() + interval '1 day', now() + interval '1 day', 'rule paused', $4, 1
+			FROM install_state`, job, job.String(), cp, m.at)
+	}
 }
 
 // messages is what the event's list of messages says, oldest first: minutes before base of the send
@@ -406,6 +419,10 @@ func (e *henv) messages(t *testing.T, uid, inst string, at time.Time) (string, m
 		r := get(t, e.h, p)
 		if r.status != http.StatusOK {
 			t.Fatalf("messages: %d %s", r.status, r.raw)
+		}
+		// So that a client knows that it was answered for the event (code review r1 finding 11).
+		if eventMs(r.body, "event") != at.UnixMilli() {
+			t.Errorf("the page is for event %v, want %d", r.body["event"], at.UnixMilli())
 		}
 		if b, ok := r.body["toldBefore"].(map[string]any); ok {
 			told = b
@@ -477,6 +494,16 @@ func TestEventMessages(t *testing.T) {
 				},
 					[]msg{{at: ago(98), starts: ago(99), as: "firing"}, {at: ago(58), starts: ago(99), as: "resolved"}},
 					[]want{{100, "98 firing 99, 58 resolved 99", ""}, {94, "58 resolved 99", "98 99 damping 100"}}},
+				{"damped: told that it was over, then a short run", true, func(b *histBuilder) {
+					b.to(ago(100), core.StateFiring).to(ago(95), core.StateNormal).to(ago(60), core.StateFiring).to(ago(59), core.StateNormal)
+				},
+					[]msg{{at: ago(98), starts: ago(99), as: "firing"}, {at: ago(93), starts: ago(99), as: "resolved"}},
+					[]want{{100, "98 firing 99, 93 resolved 99", ""}, {60, "", ""}}},
+				{"damped: that it was over reached nobody", true, func(b *histBuilder) {
+					b.to(ago(100), core.StateFiring).to(ago(95), core.StateNormal).to(ago(60), core.StateFiring)
+				},
+					[]msg{{at: ago(98), starts: ago(99), as: "firing"}, {at: ago(93), starts: ago(99), as: "resolved", outcome: "failed"}},
+					[]want{{60, "", "98 99 damping 100"}}},
 				{"damped: told of its own", true, func(b *histBuilder) {
 					b.to(ago(100), core.StateFiring).to(ago(95), core.StateNormal).to(ago(94), core.StateFiring)
 				},
@@ -541,16 +568,29 @@ func TestEventNotificationsSkipped(t *testing.T) {
 				{reason: "expired", text: "not sent before it expired", outcome: "expired"},
 				{memberDrop: true, outcome: "expired", attempts: 4},
 				{memberDrop: true},
+				{reason: "rule paused", outcome: "expired"},
+				{reason: "not sent within delivery lifetime", outcome: "expired", attempts: 1, unknown: true},
+				{outcome: "failed", attempts: 2, unknown: true},
+				{attempts: 2, unknown: true},
+				{held: true},
 			} {
 				m.at, m.starts, m.as = start.Add(time.Duration(i+1)*time.Minute), start, "firing"
 				e.send(t, id, cp, lh(1), m)
 			}
 			var got []string
 			for _, m := range get(t, e.h, rulesPath(uid)+"/notifications?instance="+e.instOf(t, uid)+"&event="+ms(start)).items() {
-				got = append(got, fmt.Sprintf("%v %v %v", m["outcome"], m["skipped"], m["attempts"]))
+				w := fmt.Sprintf("%v %v %v", m["outcome"], m["skipped"], m["attempts"])
+				if m["mayHaveArrived"] == true {
+					w += " may have arrived"
+				}
+				if m["waitsFor"] != nil {
+					w += fmt.Sprintf(" waits for %v", m["waitsFor"])
+				}
+				got = append(got, w)
 			}
 			slices.Reverse(got)
-			if s := strings.Join(got, ", "); s != "expired newer 0, expired receiverChanged 0, expired <nil> 0, expired <nil> 4, delivered <nil> 0" {
+			if s := strings.Join(got, ", "); s != "expired newer 0, expired receiverChanged 0, expired <nil> 0, expired <nil> 4, delivered <nil> 0, "+
+				"expired rulePaused 0, expired <nil> 1 may have arrived, failed <nil> 2 may have arrived, delivered <nil> 2, retrying <nil> 0 waits for rulePaused" {
 				t.Errorf("skipped: %s", s)
 			}
 		})

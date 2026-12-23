@@ -1611,8 +1611,12 @@ export class HttpApi implements Api {
     return getEvent(this.client, ref, prior, signal);
   }
 
-  listAlertEventMessages(ref: AlertEventRef, signal?: AbortSignal): Promise<AlertEventMessages> {
-    return eventMessages(this.client, ref, signal);
+  listAlertEventMessages(
+    ref: AlertEventRef,
+    page: { readonly limit: number; readonly cursor?: string },
+    signal?: AbortSignal,
+  ): Promise<AlertEventMessages> {
+    return eventMessages(this.client, ref, page, signal);
   }
 
   async getAlertEventSeries(

@@ -3395,10 +3395,17 @@ export interface components {
             /** @description The start of the alert as the message gives it; with a pause or damping it can lie in an earlier run */
             startsAt?: components["schemas"]["EpochMs"];
             /**
-             * @description Why an expired message was never sent: a newer one replaced it, or its receiver changed
+             * @description With event, why an expired message was never sent: a newer one replaced it, its receiver changed, or it was held for a paused rule until its lifetime ended
              * @enum {string}
              */
-            skipped?: "newer" | "receiverChanged";
+            skipped?: "newer" | "receiverChanged" | "rulePaused";
+            /** @description With event: it ended without a delivery, but a try of it has no known outcome */
+            mayHaveArrived?: boolean;
+            /**
+             * @description With event: it is held, and nobody tries to send it
+             * @enum {string}
+             */
+            waitsFor?: "rulePaused";
             /** @description The notification reason (first, new_alerts, some_resolved, all_resolved, repeat, reset) */
             reason: string;
             contactPoint: {
@@ -3427,6 +3434,8 @@ export interface components {
             rule: components["schemas"]["AlertRuleRef"];
             items: components["schemas"]["AlertNotification"][];
             nextCursor?: string;
+            /** @description With event: the event asked for. An answer without it is not for an event (a replica of an older release) */
+            event?: components["schemas"]["EpochMs"];
             /** @description With event, on the first page, when no message carries this event as firing: the last delivered one of the earlier run that it goes on from */
             toldBefore?: {
                 /** @description When it was delivered */

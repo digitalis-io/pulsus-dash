@@ -926,9 +926,10 @@ export interface AlertEventDetail extends Readonly<S['AlertEventDetail']> {
   readonly etag: string | null;
 }
 
-/** Every message about an event, newest first, read to the end. */
+/** A page of the messages about an event, newest first. */
 export interface AlertEventMessages {
   readonly items: readonly S['AlertNotification'][];
+  readonly nextCursor?: string;
   readonly toldBefore?: S['AlertNotificationPage']['toldBefore'];
 }
 

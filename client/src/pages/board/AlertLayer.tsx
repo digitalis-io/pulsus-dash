@@ -75,8 +75,11 @@ export interface AlertLayerProps {
   readonly summary: FrameSummary;
   readonly scale: AxisScale;
   readonly panelId: string;
-  /** Opens the panel's Alerts list at the rule (null: the whole list). */
-  readonly onOpenRule: (uid: string | null) => void;
+  /**
+   * Opens the panel's Alerts list at the rule (null: the whole list). Without it (a deleted rule's own
+   * page, #792) the layer is a picture: nothing in it is a control.
+   */
+  readonly onOpenRule: ((uid: string | null) => void) | null;
 }
 
 /** What a board panel's chart takes of its alerts (#526 part B §4.1): the model and the list opener. */
@@ -291,7 +294,7 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
                         y: c.y,
                         arrow: c.arrow,
                         onPress: () => {
-                          onOpenRule(l.rule);
+                          onOpenRule?.(l.rule);
                         },
                       }
                 }
@@ -307,7 +310,7 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
           className={cx(styles['more'])}
           data-alert-more=""
           onClick={() => {
-            onOpenRule(null);
+            onOpenRule?.(null);
           }}
         >
           {ta('alerts.line.more', { n: model.moreLines })}
@@ -532,7 +535,7 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         if (o === undefined) return;
         e.preventDefault();
         choose(at.lane, at.i);
-        onOpenRule(o.span?.rule ?? null);
+        onOpenRule?.(o.span?.rule ?? null);
         return;
       }
     }

@@ -395,8 +395,15 @@ export interface Api {
     prior?: AlertEventDetail,
     signal?: AbortSignal,
   ): Promise<AlertEventDetail>;
-  /** Every message about an event, its pages followed to the end. */
-  listAlertEventMessages(ref: AlertEventRef, signal?: AbortSignal): Promise<AlertEventMessages>;
+  /**
+   * A page of the messages about an event, newest first. `unavailable` too for an answer that is not for
+   * the event: a replica of an older release answers for the instance's last day.
+   */
+  listAlertEventMessages(
+    ref: AlertEventRef,
+    page: { readonly limit: number; readonly cursor?: string },
+    signal?: AbortSignal,
+  ): Promise<AlertEventMessages>;
   /** What the event's rule queried, over [from, to): as `previewAlertRule` answers. */
   getAlertEventSeries(
     ref: AlertEventRef,

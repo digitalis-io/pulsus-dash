@@ -1408,10 +1408,11 @@ export class StubApi implements Api {
 
   async listAlertEventMessages(
     ref: AlertEventRef,
+    page: { readonly limit: number; readonly cursor?: string },
     signal?: AbortSignal,
   ): Promise<AlertEventMessages> {
     const e = await this.events();
-    return settle(() => e.messages(ref), signal);
+    return settle(() => e.messages(ref, page), signal);
   }
 
   async getAlertEventSeries(
@@ -1420,10 +1421,10 @@ export class StubApi implements Api {
     signal?: AbortSignal,
   ): Promise<RulePreview> {
     const [e, r] = await Promise.all([this.events(), this.rules()]);
-    return settle(
-      () => r.preview({ draft: e.draft(ref), ...w }, stubSeries, completeness(false)),
-      signal,
-    );
+    return settle(() => {
+      const p = r.preview({ draft: e.draft(ref), ...w }, stubSeries, completeness(false));
+      return e.series === null ? p : { ...p, ...e.series(p) };
+    }, signal);
   }
 
   async setAlertAck(

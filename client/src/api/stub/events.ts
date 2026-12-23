@@ -12,6 +12,7 @@ import {
   type AlertEventQuery,
   type AlertEventRef,
   type PreviewDraft,
+  type RulePreview,
 } from '../types';
 
 const MIN = 60_000;
@@ -142,6 +143,10 @@ export class StubEvents {
   /** What an event's page says beyond what the event does; its messages. */
   extra: Partial<AlertEventDetail> = {};
   told: AlertEventMessages = { items: [] };
+  /** Changes what the series route answers. */
+  series: ((p: RulePreview) => Partial<RulePreview>) | null = null;
+  /** Each page of messages asked for. */
+  readonly pages: string[] = [];
   /** Each read of an event's page and each ack, oldest first. */
   readonly read: string[] = [];
 
@@ -217,9 +222,22 @@ export class StubEvents {
     } as AlertEventDetail);
   }
 
-  messages(ref: AlertEventRef): AlertEventMessages {
+  messages(
+    ref: AlertEventRef,
+    { limit, cursor }: { readonly limit: number; readonly cursor?: string },
+  ): AlertEventMessages {
     this.find(ref, 'messages');
-    return structuredClone(this.told);
+    const { items, ...rest } = this.told;
+    // The cursor is the job of the last message before.
+    const from = cursor === undefined ? 0 : items.findIndex((m) => m.job === cursor) + 1;
+    const page = items.slice(from, from + limit);
+    const more = from + limit < items.length ? page.at(-1)?.job : undefined;
+    this.pages.push(`${String(limit)}${cursor === undefined ? '' : ` after ${cursor}`}`);
+    return structuredClone({
+      items: page,
+      ...(more === undefined ? {} : { nextCursor: more }),
+      ...(cursor === undefined ? rest : {}),
+    });
   }
 
   draft(ref: AlertEventRef): PreviewDraft {

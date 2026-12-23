@@ -77,24 +77,21 @@ export function getEvent(
 export async function eventMessages(
   client: Client<paths>,
   { rule: uid, instance, at }: AlertEventRef,
+  page: { readonly limit: number; readonly cursor?: string },
   signal?: AbortSignal,
 ): Promise<AlertEventMessages> {
-  const items: AlertEventMessages['items'][number][] = [];
-  let toldBefore: AlertEventMessages['toldBefore'];
-  let cursor: string | undefined;
-  do {
-    const query = { instance, event: at, limit: 200, ...(cursor === undefined ? {} : { cursor }) };
-    const page = await call(() =>
-      client.GET('/api/dash/v1/alerting/rules/{uid}/notifications', {
-        params: { path: { uid }, query },
-        ...sig(signal),
-      }),
-    );
-    items.push(...page.items);
-    toldBefore ??= page.toldBefore;
-    cursor = page.nextCursor;
-  } while (cursor !== undefined);
-  return { items, ...(toldBefore === undefined ? {} : { toldBefore }) };
+  const { event, items, nextCursor, toldBefore } = await call(() =>
+    client.GET('/api/dash/v1/alerting/rules/{uid}/notifications', {
+      params: { path: { uid }, query: { instance, event: at, ...page } },
+      ...sig(signal),
+    }),
+  );
+  void event;
+  return {
+    items,
+    ...(nextCursor === undefined ? {} : { nextCursor }),
+    ...(toldBefore === undefined ? {} : { toldBefore }),
+  };
 }
 
 export function eventSeries(

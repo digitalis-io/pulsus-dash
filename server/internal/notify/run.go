@@ -1119,9 +1119,9 @@ func (r *job) releasePlains() {
 	}
 }
 
-// Skipped is why a job whose newest decision says text was never sent (#792): core.SkippedNewer,
-// core.SkippedReceiver, or "" for any other end.
-func Skipped(text string) string {
+// Skipped is why a job that a decision with this reason and text ended was never sent (#792):
+// core.SkippedNewer, core.SkippedReceiver, core.SkippedPaused, or "" for any other end.
+func Skipped(_, text string) string {
 	switch text {
 	case msgNewer:
 		return core.SkippedNewer

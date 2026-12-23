@@ -92,25 +92,33 @@ describe('an event’s page (#792 §3.4)', () => {
     });
   });
 
-  it('reads the messages to the end', async () => {
+  it('reads a page of the messages, and refuses one that isn’t for the event', async () => {
     const told = { at: 1, startsAt: 1, cause: 'pause', event: 1 };
+    const item = { job: 'a', startsAt: 1 };
     const s = api(
-      json(200, { items: [{ job: 'a' }], nextCursor: 'c' }),
-      json(200, { items: [{ job: 'b' }] }),
-      json(200, { items: [], toldBefore: told }),
-      json(200, { items: [{ job: 'a' }], nextCursor: 'c' }),
-      json(503, {}),
+      json(200, { event: REF.at, items: [item], nextCursor: 'c' }),
+      json(200, { event: REF.at, items: [], toldBefore: told }),
+      // An older replica: the instance's last day, whatever the event.
+      json(200, { items: [{ job: 'other' }] }),
+      json(200, { items: [] }),
     );
-    expect(await s.api.listAlertEventMessages(REF)).toEqual({
-      items: [{ job: 'a' }, { job: 'b' }],
+    expect(await s.api.listAlertEventMessages(REF, { limit: 20 })).toEqual({
+      items: [item],
+      nextCursor: 'c',
+    });
+    expect(await s.api.listAlertEventMessages(REF, { limit: 50, cursor: 'c' })).toEqual({
+      items: [],
+      toldBefore: told,
     });
     const [first, second] = s.requests.map((r) => new URL(r.url));
     expect(first?.pathname).toBe('/api/dash/v1/alerting/rules/checkout/notifications');
-    expect(first?.search).toBe(`?instance=${REF.instance}&event=${String(REF.at)}&limit=200`);
+    expect(first?.search).toBe(`?instance=${REF.instance}&event=${String(REF.at)}&limit=20`);
     expect(second?.searchParams.get('cursor')).toBe('c');
-    expect(await s.api.listAlertEventMessages(REF)).toEqual({ items: [], toldBefore: told });
-    // Half of them is no answer.
-    await expect(s.api.listAlertEventMessages(REF)).rejects.toMatchObject({ kind: 'unavailable' });
+    for (let i = 0; i < 2; i += 1) {
+      await expect(s.api.listAlertEventMessages(REF, { limit: 20 })).rejects.toMatchObject({
+        kind: 'unavailable',
+      });
+    }
   });
 
   it('acknowledges the run that is meant', async () => {

@@ -81,7 +81,7 @@ export function useEventMessages(
   return read(
     useQuery({
       queryKey: [...keyOf(ref), 'messages'],
-      queryFn: ({ signal }) => api.listAlertEventMessages(ref, signal),
+      queryFn: ({ signal }) => api.listAlertEventMessages(ref, { limit: 200 }, signal),
       retry: false,
       staleTime: 0,
       refetchInterval: () =>

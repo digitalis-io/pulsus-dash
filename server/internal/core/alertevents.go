@@ -117,10 +117,12 @@ type EventOutOfRetention struct{ Oldest time.Time }
 
 func (*EventOutOfRetention) Error() string { return "history: the time is before the kept history" }
 
-// Why an expired notification was never sent: a newer one replaced it, or its receiver changed.
+// Why an expired notification was never sent: a newer one replaced it, its receiver changed, or it was
+// held for a paused rule until its lifetime ended.
 const (
 	SkippedNewer    = "newer"
 	SkippedReceiver = "receiverChanged"
+	SkippedPaused   = "rulePaused"
 )
 
 // Why people were told of a running alert before this event began, and not again.
