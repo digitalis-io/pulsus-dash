@@ -800,7 +800,7 @@ rule's single query ref) there is none. Part B draws them.
 
 ## The chart layer (#526 part B)
 
-A board line panel draws its linked rules on its chart: the alert lines and chips, the alert lanes
+A board line or bars panel draws its linked rules on its chart (a bar chart its lines and chips, [below](#bars-646)): the alert lines and chips, the alert lanes
 with their ⚠/✓ marks and 🔇/🛠 cues, the firing tint and range areas behind the series, and the
 problem series stroked last. How to use it is in
 [Alerting](../user/alerting.md#on-the-chart); the renderers' part is in
@@ -846,6 +846,13 @@ names with `⚠`.
 **Fail closed.** The model is built from `usePanelAlerts`, which is `[]` after a failed read: no
 model, so no `alerts` in the spec (no tint, areas or lane band; the plot takes its full height), no
 layer, and the legend in its own order.
+
+<a id="bars-646"></a>**Bars (#646).** `usePanelAlertModel` makes the model for `line`, `bars` and `barchart`. On **`bars`** (time buckets) the spec gets
+the same `alerts`, without the problem series, and the layer is the line's. With more than one series drawn they are a stack, whose axis has the
+sum: then `AlertLayer`'s `axis` is null (no line, the chips at the top) and the underlay has no areas. On a **`barchart`** the layer is
+`CategoryChart`'s `overlay`: only lines and chips, as there is no time axis (`summary.kind`). `axis` is `x` for bars that lie: `StaticValueLine`
+turns the line upright and the chips stand at the plot's lower end, where such bars are the shortest; off the axis they have → or ←.
+A model that is `summed` (the reducers `sum` and `count` over a range) has `axis` null. Every other kind has the badge only.
 
 **From a mark to its alert (#793).** The marks are drawn from the overlay read alone, one a board, whatever the number of its panels:
 nothing else is read until a mark is pressed. `ChartFrame` hands its `overlay` a `PressClaim`. When a pointer goes up
