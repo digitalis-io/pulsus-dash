@@ -6,6 +6,7 @@
 import { useEffect } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { contextSearchString } from './contextSearch';
+import { useIsLeaving } from './useLeaving';
 import { useClock, useTimeContext } from './useTimeContext';
 
 const FOLLOW_MS = 30_000;
@@ -20,13 +21,15 @@ export function useRangeOf(
   const navigate = useNavigate();
   const { pathname, state } = useLocation() as { pathname: string; state: unknown };
   const clock = useClock();
+  const isLeaving = useIsLeaving();
   const ready = params.has('from') && params.has('to');
   const next = range === null ? null : contextSearchString({ ...search, ...range }, rest);
   useEffect(() => {
-    if (ready || next === null) return;
+    // A Back under way would end here: its place in the history would become this page.
+    if (ready || next === null || isLeaving(pathname)) return;
     clock.tick();
     void navigate({ pathname, search: next }, { replace: true, state });
-  }, [ready, next, clock, navigate, pathname, state]);
+  }, [ready, next, clock, isLeaving, navigate, pathname, state]);
   // The header's own refresh, when it is on, does it already.
   const on = follow && ready && search.to === 'now' && search.refresh === 'off';
   useEffect(() => {

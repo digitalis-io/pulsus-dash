@@ -93,6 +93,46 @@ describe('the address', () => {
     });
   });
 
+  it('Back, pressed before the alert has its range, leads to the list all the same', async () => {
+    const e = one(40, { end: ago(30), endedBy: 'resolved' });
+    const s = await open([e], undefined, '/t/demo/alerts/history?from=now-6h&to=now&refresh=off');
+    const list = () => screen.findByRole('grid', { name: 'Alert history' });
+    const detail = await s.api.getAlertEvent({ rule: 'checkout-p99', instance: ID, at: e.at });
+    let answer: () => void = () => undefined;
+    vi.spyOn(s.api, 'getAlertEvent').mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => {
+          resolve(detail);
+        };
+      }),
+    );
+    await s.user.click(within(await list()).getByRole('link'));
+    await screen.findByText('Reading the alert…');
+    // Back is under way, and takes a moment, when the alert arrives.
+    const session = await s.api.getSession();
+    let go: () => void = () => undefined;
+    vi.spyOn(s.queryClient, 'query').mockReturnValueOnce(
+      new Promise((resolve) => {
+        go = () => {
+          resolve(session);
+        };
+      }),
+    );
+    act(() => {
+      void s.router.navigate(-1);
+    });
+    expect(s.router.state.navigation.state).toBe('loading');
+    act(() => {
+      answer();
+    });
+    await head();
+    act(() => {
+      go();
+    });
+    await list();
+    expect(locationOf(s.router)).toContain('/alerts/history?from=now-6h');
+  });
+
   it('a running alert is followed until now', async () => {
     const s = await open([one(19)]);
     await head();
