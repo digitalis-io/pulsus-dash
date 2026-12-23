@@ -188,6 +188,7 @@ func TestHeartbeatSchedule(t *testing.T) {
 			w := e.leader(t)
 			step := func(age time.Duration) time.Time {
 				t.Helper()
+				time.Sleep(150 * time.Millisecond) // a busy machine: the schedule must not depend on it (#816)
 				tick := e.pgNow(t).Add(-age).Truncate(time.Millisecond)
 				e.emitHB(t, e.org, tick)
 				e.pass(t, d, w)
