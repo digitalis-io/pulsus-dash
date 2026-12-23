@@ -245,6 +245,8 @@ export interface StaticChip {
   readonly arrow: '' | '↑' | '↓' | '↑↓';
   /** Null: the chip is text, not a button. */
   readonly onPress: (() => void) | null;
+  /** The pointer or the focus came to the chip (true) or left it. */
+  readonly onOver?: (on: boolean) => void;
 }
 
 /**
@@ -263,13 +265,15 @@ export function StaticValueLine(p: {
   readonly text: string;
   readonly off?: 'pin' | 'hide';
   readonly notch?: boolean;
+  /** False: only the chip (#793: one of many lines). Absent: the line too. */
+  readonly line?: boolean;
   readonly chip?: StaticChip | null;
 }): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const chipRef = useRef<HTMLButtonElement & HTMLSpanElement>(null);
   const { summary, scale, value } = p;
   const onAxis = valueToY(value, summary, scale);
-  const hidden = onAxis === null && p.off === 'hide';
+  const hidden = p.line === false || (onAxis === null && p.off === 'hide');
   const chipY = p.chip?.y ?? null;
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -304,7 +308,10 @@ export function StaticValueLine(p: {
     </div>
   );
   if (p.chip === undefined || p.chip === null) return line ?? <></>;
-  const { arrow, onPress } = p.chip;
+  const { arrow, onPress, onOver } = p.chip;
+  const over = (on: boolean) => () => {
+    onOver?.(on);
+  };
   const chip = {
     ref: chipRef,
     className: cx(
@@ -313,6 +320,10 @@ export function StaticValueLine(p: {
       StateEncoding[p.health].className,
     ),
     'data-alert-chip': '',
+    onPointerEnter: over(true),
+    onPointerLeave: over(false),
+    onFocus: over(true),
+    onBlur: over(false),
     children: arrow === '' ? p.text : `${arrow} ${p.text}`,
   };
   return (

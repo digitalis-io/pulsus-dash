@@ -185,8 +185,23 @@ export interface FrameSize {
  * when a pointer goes up where it went down (`touch`: a finger, which hides what it points at), and true ends the press there. No DOM target lies over the
  * plot for it, as that would swallow a drag, which stays the chart's.
  */
+export interface OverlayNote {
+  readonly text: string;
+  /** What a press does; null: nothing. */
+  readonly hint: string | null;
+  /** The class of its state's colour. */
+  readonly className: string;
+  /** Where its thing lies, CSS px of the frame. */
+  readonly xCss: number;
+  readonly yCss: number;
+  /** The pointer is on it: else, when a key chose it, the pointer's values elsewhere come first. */
+  readonly pointed: boolean;
+}
+
 export interface PressClaim {
   current: ((x: number, y: number, touch: boolean) => boolean) | null;
+  /** Says it in the chart's own card, over its values if it has any: never a second card. Null: nothing. */
+  readonly say: (note: OverlayNote | null) => void;
 }
 /** A press that travels as far is a drag (the engines' own bound). */
 const PRESS_PX = 4;
@@ -941,7 +956,8 @@ function ChartFrameBody({
     onEmphasisRef.current = onEmphasis;
   });
   // Not a ref: the overlay is handed it while it renders.
-  const [claim] = useState<PressClaim>(() => ({ current: null }));
+  const [said, setSaid] = useState<OverlayNote | null>(null);
+  const [claim] = useState<PressClaim>(() => ({ current: null, say: setSaid }));
   const press = useRef<{ readonly id: number; readonly x: number; readonly y: number } | null>(
     null,
   );
@@ -1445,14 +1461,18 @@ function ChartFrameBody({
   // A tooltip with no card (`hidden`, or `single` without its row; T27-016) has no anchor.
   const lanes3d = in3d && spec.kind === 'line';
   const card = hasCard(hover, tip.mode, tip.sort, selected, lanes3d);
+  // The alert lanes lie between the plot and the time axis: the hovered time and the card go below them.
+  const laneRows = at2d && spec.kind === 'line' ? (spec.alerts?.laneRows ?? 0) : 0;
+  const lanesH = laneRows === 0 ? 0 : laneRows * (size['alert-lane'] + 1) + 1;
+  const note = said !== null && at2d && (said.pointed || !card) ? said : null;
   useReadout(
     tooltipRef,
     hostRef,
-    isGeo || !card ? null : hover,
+    isGeo ? null : card ? hover : note,
     summary?.plot ?? null,
-    [hover, summary, selected, isGeo, in3d, card],
+    [hover, summary, selected, isGeo, in3d, card, note],
     // The card follows the pointer itself, and leaves the time under the plot readable.
-    { near: in3d, track: !isGeo, foot: noCrosshair ? 0 : BOTTOM },
+    { near: in3d, track: !isGeo, foot: noCrosshair ? 0 : BOTTOM + lanesH },
   );
 
   // The hovered time's pill on the time axis under the crosshair, kept inside the plot's width.
@@ -1462,8 +1482,8 @@ function ChartFrameBody({
     const p = summary.plot;
     const half = pill.offsetWidth / 2;
     const x = Math.min(Math.max(hover.xCss, p.x + half), p.x + Math.max(half, p.width - half));
-    glideTo(pill, x - half, p.y + p.height + space['0-5']);
-  }, [hover, summary]);
+    glideTo(pill, x - half, p.y + p.height + lanesH + space['0-5']);
+  }, [hover, summary, lanesH]);
 
   // The geomap's tooltip beside the hovered mark, flipped at the edges (CSSOM, T18-004).
   useLayoutEffect(() => {
@@ -1778,6 +1798,7 @@ function ChartFrameBody({
         <ChartTooltip
           ref={tooltipRef}
           title={spec.title}
+          note={note}
           hover={hover}
           selected={selected}
           plot={plot}

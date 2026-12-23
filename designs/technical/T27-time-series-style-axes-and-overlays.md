@@ -222,7 +222,10 @@ series through the line `VisSpec`'s `alerts` (§5), in the under-series pass wit
 (b) *presses, as built (#793, line panels and Explore):* a press on a span, up to 7 px under the lanes, or on a ⚠ or ✓ opens the
 alert it shows (T16-043); of several the reader chooses; Enter in the listbox does the same. The overlay
 claims a press that didn't travel, by its point, before the chart selects; it has no DOM target over the plot, so a drag from a mark
-stays the chart's. Drawing the marks reads nothing beside the board's one overlay read. A board that was opened for an alert brackets
+stays the chart's. ⚠ is a badge filled in its rule's health and ✓ one outlined in Ok, so that they are seen over the series; at most 16 are
+drawn, each for all that lie there. What the pointer or the keyboard is on is said in the chart's own card. With more than
+three line rules only the lines of those that fire now (at most three) and of the chip in use are drawn, and the chips take at
+most half the plot. Drawing the marks reads nothing beside the board's one overlay read. A board that was opened for an alert brackets
 that alert's time in its rule's lane.
 T27-009 (c) as built: each problem series is stroked again, on its drawn geometry (stack tops) with
 its own style, after every other series, unless a selection or a hover emphasis is active.

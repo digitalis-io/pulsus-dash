@@ -422,7 +422,8 @@ solid line in its severity's health colour, with a chip at the plot's right edge
 severity, operator, value and `for` (e.g. "⚠ SEV2 > 1.5 s · 5m"). A range rule MUST draw two such
 lines with a band between (inside) or outside them. Alert lines MUST be distinguishable from display
 thresholds (dashed lines or areas, T27-007) by line style and chip, also in greyscale and in forced
-colours. Change, absence, anomaly and SLO burn rules draw no line; their chip sits in the badge's
+colours. With more than three such rules on a panel only the lines of those that fire now (at most three) and that of the chip in use are
+drawn, so that they don't cover the series (#793). Change, absence, anomaly and SLO burn rules draw no line; their chip sits in the badge's
 list (ALR-094). Other data kinds (stat, gauge, table and the rest) show the badge only.
 
 *Acceptance:* Given a line panel with display thresholds 1.2 s (watch) and 2 s (failing) and a linked

@@ -9,6 +9,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AlertRuleOverlay } from '../../api/types';
 import { alertModel, type PanelAlertModel } from '../../alerts/overlays';
+import type { PressClaim } from '../../charts/ChartFrame';
 import type { FrameSummary } from '../../engine/api';
 import { formatValue } from '../../i18n/format';
 import { TimeZoneContext } from '../../state/timeZone';
@@ -94,6 +95,7 @@ function layer(model: PanelAlertModel | null) {
   expect(model).not.toBeNull();
   if (model === null) throw new Error('no model');
   const onOpenRule = vi.fn<(uid: string | null) => void>();
+  const say = vi.fn<PressClaim['say']>();
   const r = render(
     <TimeZoneContext.Provider value="UTC">
       <div>
@@ -103,11 +105,13 @@ function layer(model: PanelAlertModel | null) {
           scale={LINEAR}
           panelId="p-1"
           onOpenRule={onOpenRule}
+          claimRef={{ current: null, say }}
+          opens={false}
         />
       </div>
     </TimeZoneContext.Provider>,
   );
-  return { onOpenRule, container: r.container };
+  return { onOpenRule, say, container: r.container };
 }
 
 const translateY = (el: Element | null): number => {
@@ -178,6 +182,7 @@ describe('AlertLayer', () => {
       panelRule({
         uid: `r-${String(i)}`,
         title: `rule ${String(i)}`,
+        state: i === 0 ? 'firing' : 'normal',
         condition: { type: 'threshold', ref: 'A', op: 'above', value: 0.01 * i },
       }),
     );
@@ -191,8 +196,17 @@ describe('AlertLayer', () => {
     const more = container.querySelector<HTMLElement>('[data-alert-more]');
     expect(more?.textContent).toBe(`+${String(8 - chips.length)} more`);
     expect(px(more?.style.top) + h).toBeLessThanOrEqual(210);
-    // Every line is there still.
-    expect(container.querySelectorAll('[data-alert-line]')).toHaveLength(8);
+    // Of many lines only that of the rule that fires now is drawn, and that of the chip in use.
+    const lines = (): string[] =>
+      [...container.querySelectorAll('[data-alert-line]')].map(
+        (x) => x.closest('[data-alert-rule-line]')?.getAttribute('data-alert-rule-line') ?? '',
+      );
+    expect(lines()).toEqual(['r-0']);
+    const other = container.querySelector('[data-alert-rule-line="r-1"] [data-alert-chip]');
+    fireEvent.focus(other as Element);
+    expect(lines()).toEqual(['r-0', 'r-1']);
+    fireEvent.blur(other as Element);
+    expect(lines()).toEqual(['r-0']);
   });
 
   it('200 marks are drawn as at most 16, each for all that lie there', () => {
@@ -253,14 +267,16 @@ describe('AlertLayer', () => {
 
   it('the tooltip of a span says when the history is incomplete', () => {
     const model = alertModel(rules({ truncated: true }), secs, null);
-    const { container } = layer(model);
+    const { say } = layer(model);
     const box = screen.getByRole('listbox', { name: 'Alert timeline' });
     fireEvent.focus(box);
     fireEvent.keyDown(box, { key: 'ArrowRight' });
-    const tip = container.querySelector<HTMLElement>('[data-alert-tip]');
-    expect(tip?.hidden).toBe(false);
-    expect(tip?.textContent).toContain('checkout p99 · Firing · since 12:40 · 3 firing');
-    expect(tip?.textContent).toContain('History incomplete');
+    const note = say.mock.lastCall?.[0];
+    expect(note?.text).toContain('checkout p99 · Firing · since 12:40 · 3 firing');
+    expect(note?.text).toContain('History incomplete');
+    // It is of the timeline's focus: without that no card stands over the page.
+    fireEvent.blur(box);
+    expect(say.mock.lastCall).toEqual([null]);
   });
 });
 
@@ -269,7 +285,7 @@ describe('AlertLayer noted spans (#647)', () => {
     const model = alertModel(rules(), secs, null, (r) =>
       r.rule.uid === 'r-1' ? 'Threshold on query C' : null,
     );
-    const { container } = layer(model);
+    const { container, say } = layer(model);
     expect(container.querySelectorAll('[data-alert-line]')).toHaveLength(0);
     const box = screen.getByRole('listbox', { name: 'Alert timeline' });
     fireEvent.focus(box);
@@ -278,7 +294,7 @@ describe('AlertLayer noted spans (#647)', () => {
     expect(document.getElementById(id)?.textContent).toBe(
       'checkout p99, Firing, since 12:40, 3 firing, threshold on query C',
     );
-    expect(container.querySelector('[data-alert-tip]')?.textContent).toBe(
+    expect(say.mock.lastCall?.[0]?.text).toBe(
       'checkout p99 · Firing · since 12:40 · 3 firing, threshold on query C',
     );
     // Another lane's span says nothing more.

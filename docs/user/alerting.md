@@ -2010,7 +2010,8 @@ the board is in **Edit** mode; full screen shows the same as the panel.
 - **Alert lines.** A threshold rule is a solid line at its value on the left axis, in its severity's
   colour (SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch), with a small notch at the plot's right
   edge; a range rule draws a line at each bound. A value off the axis draws no line, and the axis is
-  never widened to show it. At most 8 rules draw lines; **+n more** under the last chip lists the
+  never widened to show it. With more than three such rules only the lines of those that fire now are drawn (at most three), and
+  the line of a chip while you point at it. At most 8 rules have a line and a chip; **+n more** under the last chip lists the
   rest.
 - **The chip.** Each rule has one chip at the right edge, for example `⚠ SEV2 > 1.5 s · 5m`: at its
   line, or at the edge its value is off with **↑** or **↓** (a range around the whole plot shows
@@ -2024,7 +2025,7 @@ the board is in **Edit** mode; full screen shows the same as the panel.
   Firing solid, Firing·Silenced paler with 🔇, In maintenance paler with a top edge and 🛠, Pending
   hatched grey, NoData and Error hatched, Unknown dotted. Three rules have a lane each; from four
   rules the fourth lane, labelled **+n**, shows the worst state of all the others at each moment.
-  ⚠ marks each start of firing and ✓ each resolution, along the bottom of the plot. Cues and marks
+  ⚠, a badge in the severity's colour, marks each start of firing and ✓ each resolution, along the bottom of the plot. Cues and marks
   too close together are grouped (`🔇3 🛠1`), never dropped: a chart with hundreds of alerts shows at most 16 marks, each for all
   that lie there.
 - **From a mark to its alert.** Press a span (a little under it counts too), its ⚠ or its ✓: the
@@ -2035,7 +2036,7 @@ the board is in **Edit** mode; full screen shows the same as the panel.
 - **From an alert to its chart.** On an alert's page, **Charts and rule** opens the board at the alert's time, goes to
   the panel (and opens its section) and marks the alert there with a bracket. A line over the board names the
   alert, leads back to it, and closes with **×**. **Back** returns to the alert as well.
-- **Details.** Hovering a lane span shows a tip such as "checkout p99 · Firing · since 12:40 · 3
+- **Details.** Hovering a lane span or a mark shows in the chart's tooltip a line such as "checkout p99 · Firing · since 12:40 · 3
   firing" ("12:22–12:31" when it ended, "already firing at 12:00" when it started before the
   window; a time on another day has its date), "Press for the alert", and "History incomplete" when the history was cut short.
 - **Problem series.** The series a firing, silenced or in-maintenance rule found a problem on are

@@ -218,7 +218,7 @@ export default function EventPicker(p: {
                       <span className={cx(styles['when'])}>
                         {e.end === undefined
                           ? th('event.since', { time: start })
-                          : `${start}–${moment(e.end)} · ${lasted(e.end - e.start)}`}
+                          : `${start}–${formatMoment(e.end, e.start, tz)} · ${lasted(e.end - e.start)}`}
                       </span>
                       <span className={cx(styles['what'])}>
                         {ask.rules.length > 1 && <b>{e.rule.title} </b>}

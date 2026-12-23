@@ -340,8 +340,11 @@ describe('from a mark to its alert', () => {
       clientX: xOf(at(12, 25)) - 40,
       clientY: 2,
     });
-    expect(document.querySelector('[data-alert-tip]')?.textContent).toBe(
-      'checkout p99 · Firing · 12:20–12:30 · Press for the alert',
+    // In the chart's own card, the only one.
+    const card = document.querySelector<HTMLElement>('[data-chart-tooltip]');
+    expect(card?.hidden).toBe(false);
+    expect(card?.querySelector('[data-alert-tip]')?.textContent).toBe(
+      'checkout p99 · Firing · 12:20–12:30Press for the alert',
     );
   });
 

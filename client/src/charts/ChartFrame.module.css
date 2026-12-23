@@ -288,6 +288,22 @@
   display: none;
 }
 
+/* What the overlay says of the spot, with its state's rail. */
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  padding-inline-start: var(--space-2);
+  border-inline-start: calc(var(--border-hairline) * 3) solid var(--state-colour);
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.noteHint {
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+}
+
 /* The hover readout card: a manual popover in the top layer, placed outside the panel (never over
    the plot) by `readout.ts`. It follows the cursor by translate only and fades in; no motion under
    reduced motion. */

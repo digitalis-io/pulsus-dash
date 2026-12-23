@@ -100,7 +100,11 @@ export function useAlertShown(p: {
       <span className={cx(styles['what'])}>
         {event.end === undefined
           ? ta('alerts.shown.open', { title, from })
-          : ta('alerts.shown.span', { title, from, to: moment(event.end) })}
+          : ta('alerts.shown.span', {
+              title,
+              from,
+              to: formatMoment(event.end, event.start, timeZone),
+            })}
       </span>
       {target === null && <span>{ta('alerts.shown.gone')}</span>}
       <Link to={eventPath(tenant, refOf(event))} className={cx(styles['back'])}>

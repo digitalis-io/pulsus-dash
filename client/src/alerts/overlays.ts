@@ -30,6 +30,8 @@ export interface AlertLineModel {
   /** A threshold's value; a range's low and high. */
   readonly values: readonly number[];
   readonly chip: string;
+  /** It fires now. */
+  readonly now: boolean;
 }
 
 /** A span of a lane: a rule's own, or the piece of one a fold shows. */
@@ -136,6 +138,7 @@ function lineOf(r: PanelRule, fmt: (v: number) => string): AlertLineModel | null
     rule: rule.uid,
     health: severityHealth(rule.severity),
     chip: ruleChip(c, rule.severity, rule.for, fmt),
+    now: rule.state === 'firing',
   };
   if (c.type === 'threshold' && (c.op === 'above' || c.op === 'below') && isNum(c.value)) {
     return { ...base, op: c.op, values: [c.value] };

@@ -164,23 +164,6 @@
   white-space: nowrap;
 }
 
-.tip {
-  position: absolute;
-  z-index: 1;
-  padding: var(--space-0-5) var(--space-1);
-  border-radius: var(--radius-xs);
-  background: var(--surface-float);
-  box-shadow: var(--elevation-1);
-  color: var(--text);
-  font-size: var(--font-size-xs);
-  pointer-events: none;
-  white-space: nowrap;
-}
-
-.tip[hidden] {
-  display: none;
-}
-
 @media (forced-colors: active) {
   .track {
     fill: Canvas;

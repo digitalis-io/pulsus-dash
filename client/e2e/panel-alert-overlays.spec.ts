@@ -566,12 +566,13 @@ test.describe('e2e:panel-alert-overlays part B (fake)', () => {
             return document.getElementById(id)?.textContent ?? '';
           });
         expect(await active()).toBe('checkout p99, Firing, since 12:40, 3 firing');
+        // Enter asks the history for the alert of the span (#793); this rule is made up, so it has none.
         await page.keyboard.press('Enter');
-        const list = page.getByRole('dialog', { name: 'Alerts: p99 latency' });
-        await expect(list).toBeVisible();
-        await expect(list.locator('[data-alert-rule="r-1"]')).toBeFocused();
+        const asked = page.getByRole('dialog', { name: 'Alerts at this time' });
+        await expect(asked).toContainText('The history has no alert at this time.');
         await page.keyboard.press('Escape');
-        await expect(list).toBeHidden();
+        await expect(asked).toBeHidden();
+        const list = page.getByRole('dialog', { name: 'Alerts: p99 latency' });
         await expect(box).toBeFocused();
         expect(await active()).toBe('checkout p99, Firing, since 12:40, 3 firing');
 
@@ -619,8 +620,8 @@ test.describe('e2e:panel-alert-overlays part B (fake)', () => {
           text: 'checkout p99, Firing, since 12:40, 3 firing',
         });
         await page.keyboard.press('Enter');
-        const fullList = page.getByRole('dialog', { name: 'Alerts: p99 latency' });
-        await expect(fullList.locator('[data-alert-rule="r-1"]')).toBeFocused();
+        const fullList = page.getByRole('dialog', { name: 'Alerts at this time' });
+        await expect(fullList).toContainText('The history has no alert at this time.');
         await page.keyboard.press('Escape');
         await expect(fullList).toBeHidden();
         await expect(full).toBeVisible();
