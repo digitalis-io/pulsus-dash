@@ -2112,7 +2112,9 @@ opens the alert window with a threshold at that value in the thresholds' directi
 drops it. The board itself is never changed. Where Add alert is refused (unsaved board, a log list,
 variables loading), Create is disabled with the reason. Not in Edit mode.
 
-**Limits.** At most 50 000 steps and 500 series per backtest. Large backtests (over 500 000 series ×
+**Limits.** At most 50 000 steps and 500 series per backtest. For a change or an SLO burn rule the 500
+also apply to the history before the window: with many short-lived series, firings can be missing.
+The chart then says "The first 500 series are simulated". Large backtests (over 500 000 series ×
 steps) run in up to four background workers; the page then needs its normal security headers (a
 copy of the data is kept per worker without them, using about twice the memory).
 

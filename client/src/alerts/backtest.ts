@@ -188,7 +188,8 @@ export function joinChunks(
 
 /**
  * `d` with each series' past: the past read's series of the same key, at the same index (its grid
- * is d's shifted back by pastMs); NaN where it has none.
+ * is d's shifted back by pastMs); NaN where it has none. `truncated` when either read was: a series
+ * whose past was cut never changes, so its firings are missing.
  */
 export function withPast(
   d: BacktestData,
@@ -210,6 +211,7 @@ export function withPast(
       }
       return { ...s, past: p };
     }),
+    truncated: d.truncated || (past !== 'noData' && past.truncated),
   };
 }
 
@@ -783,7 +785,7 @@ export function useBacktestData(
   if (tooMany) status = 'tooManyTicks';
   else if (!enabled) status = 'idle';
   else if (dataError !== null) status = 'error';
-  else if (joined === 'noData') status = 'noData';
+  else if (joined === 'noData' && !retrying) status = 'noData';
   else if (
     data === null ||
     leadDue ||

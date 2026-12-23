@@ -301,10 +301,17 @@ under the chart's header and in the Re-sync cards:
 | `differs` | up to 7 d: one more read of 50 min (`probeOf`, raw by the defaults), sent after the data and ending 20 min before the window's end, has another value than the join at some tick (over 1e-6 relatively) |
 | null | they are equal, or the comparison failed, was refused (it is not sent again) or isn't in yet |
 
-Limits: the server cuts each answer at 500 series by itself, so where a window ends in the past
-(a change condition's past), series that start after its end can still take places in the newest
-answer; so can past series that the window itself no longer has. One short range can miss a difference in older data; the past and the lead aren't
-compared; by the defaults 6 h requests read 60 s blocks, so a rate can differ (the note says so).
+Limits:
+
+- **Series that only the past or the lead has.** The server cuts each answer at 500 series, whatever
+  the window shows. A change condition's past and a burn rule's lead are read apart from the window,
+  and their newest request reaches past their end. So with many short-lived series, some that the
+  window doesn't show can take places there. A series that is cut from the past never changes, so it
+  doesn't fire; one cut from the lead starts its burn windows at the window's first tick. Either cut
+  shows "The first 500 series are simulated".
+- **The comparison** covers one short range, so it can miss a difference in older data. The past and
+  the lead aren't compared.
+- **60 s blocks.** By the defaults 6 h requests read them, so a rate can differ (the note says so).
 
 A failed read that is asked again is `loading`, also when it was a refetch with an earlier answer;
 so is a burn rule from the moment its longest window needs a longer lead.
