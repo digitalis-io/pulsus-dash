@@ -25,6 +25,13 @@ const json = (status: number, body: unknown, etag?: string) => (): Response =>
   });
 
 describe('listAlertEvents', () => {
+  it('tells a restricted data scope from another refusal', async () => {
+    const no = (code: string) => json(403, { error: { code, message: 'no' } });
+    const s = api(no('scope_denied'), no('forbidden'));
+    await expect(s.api.listAlertEvents({ from: 1 })).rejects.toMatchObject({ kind: 'scopeDenied' });
+    await expect(s.api.listAlertEvents({ from: 1 })).rejects.toMatchObject({ kind: 'forbidden' });
+  });
+
   it('asks with every filter, and with the ETag of the last answer', async () => {
     const s = api(json(200, EMPTY, 'W/"a"'), () => new Response(null, { status: 304 }));
     const q = {

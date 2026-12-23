@@ -192,6 +192,24 @@ describe('Share view', () => {
     });
   });
 
+  it('before there is an answer it ends now, not when the range was picked (code review r1 finding 5)', async () => {
+    const s = await open('/t/demo/alerts/history?from=now-15m&to=now&refresh=off');
+    await row();
+    now = T + 20 * MIN;
+    vi.spyOn(s.api, 'listAlertEvents').mockReturnValue(new Promise(() => undefined));
+    await s.user.click(screen.getByRole('radio', { name: 'Firing' }));
+    await waitFor(() => {
+      expect(locationOf(s.router)).toContain('state=firing');
+    });
+    await s.user.click(screen.getByRole('button', { name: 'Share view' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    const url = new URL(copied());
+    expect(url.searchParams.get('from')).toBe('2026-11-19T13:08:00.000Z');
+    expect(url.searchParams.get('to')).toBe('2026-11-19T13:23:00.000Z');
+  });
+
   it('keeps fixed times, and leaves out what a message’s link said', async () => {
     const fixed = 'from=2026-11-19T12:00:00.000Z&to=2026-11-19T23:59:00.000Z&refresh=off';
     const s = await open(`/t/demo/alerts/history?${fixed}&link=missing&rule=pay-1`);
