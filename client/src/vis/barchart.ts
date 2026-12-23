@@ -86,6 +86,8 @@ export interface GroupedFit {
 }
 
 export interface BarchartModel {
+  /** The values are sums or counts over the range, not values that the series had. */
+  readonly summed: boolean;
   /** `valueRange` unset here; the title is set per call. */
   readonly spec: BarchartSpec;
   /** `categoryRows(…).rows`, sorted. */
@@ -186,6 +188,10 @@ export function barchartModel(
     exclude: b.groupBy,
   });
   return {
+    // An instant answer isn't reduced.
+    summed:
+      (b.reducer === 'sum' || b.reducer === 'count') &&
+      !(r.kind === 'series' && r.source === 'instant'),
     spec,
     all: c.rows,
     label: c.label,

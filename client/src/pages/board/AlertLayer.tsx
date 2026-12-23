@@ -58,7 +58,7 @@ import { ta } from '../../alerts/t';
 import { CHIP_H, StaticValueLine, type StaticChip } from '../../charts/ValueHandle';
 import type { OverlayNote, PressClaim } from '../../charts/ChartFrame';
 import { px, timeToX, valueToY } from '../../charts/valueY';
-import type { AxisScale, FrameSummary, ThresholdState } from '../../engine/api';
+import type { AxisScale, FrameSummary, PlotRect, ThresholdState } from '../../engine/api';
 import { formatMoment, formatValue, type Unit } from '../../i18n/format';
 import { cx } from '../../kit/cx';
 import { useTimeZone } from '../../state/timeZone';
@@ -318,8 +318,24 @@ function chipAnchor(
   return { index: 0, y: top, arrow: '↑↓' };
 }
 
+/**
+ * A chip's place by the value axis. Bars that lie are the shortest at the plot's lower end, so the chips
+ * stand there; without a place on the axis they stand at the top.
+ */
+function chipOn(
+  axis: 'x' | 'y' | null,
+  at: ReturnType<typeof chipAnchor>,
+  plot: PlotRect,
+): ReturnType<typeof chipAnchor> {
+  if (axis === 'y') return at;
+  if (axis === null) return { index: 0, y: plot.y, arrow: '' };
+  const along = { '↑': '→', '↓': '←', '↑↓': '←→' } as const;
+  const arrow = at.arrow === '↑' || at.arrow === '↓' || at.arrow === '↑↓' ? along[at.arrow] : '';
+  return { ...at, y: plot.y + plot.height - CHIP_H, arrow };
+}
+
 export function AlertLayer(p: AlertLayerProps): JSX.Element {
-  const { model, summary, scale, onOpenRule } = p;
+  const { model, summary, scale, onOpenRule, axis = 'y' } = p;
   const { plot } = summary;
   // Many lines lie close together over the series: past a few, only those of what fires now are drawn, and
   // that of the chip in use.
@@ -347,7 +363,7 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
     const pitch = CHIP_H + space['0-5'];
     const placed = model.lines.slice(0, fit).map((l) => ({
       rule: l.rule,
-      ...chipAnchor(l.values, l.op, summary, scale),
+      ...chipOn(axis, chipAnchor(l.values, l.op, summary, scale), plot),
     }));
     const order = [...placed].sort((a, b) => a.y - b.y);
     let prev = -Infinity;
@@ -362,7 +378,7 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
       lowest = c.y - pitch;
     }
     return new Map(placed.map((c) => [c.rule, c]));
-  }, [model.lines, summary, scale, plot, fit, more]);
+  }, [model.lines, summary, scale, plot, fit, more, axis]);
   const lastChip = Math.max(-Infinity, ...[...chips.values()].map((c) => c.y));
   const moreRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -388,7 +404,8 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
                 text={l.chip}
                 off="hide"
                 notch
-                line={drawn.has(l.rule) || raised === l.rule}
+                line={axis !== null && (drawn.has(l.rule) || raised === l.rule)}
+                axis={axis ?? 'y'}
                 chip={
                   c?.index !== k
                     ? null
@@ -424,7 +441,8 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
           {ta('alerts.line.more', { n: more })}
         </button>
       )}
-      {model.lanes.length > 0 && <Lanes {...p} />}
+      {/* Bars by category have no time axis: nothing there could lie at a time. */}
+      {model.lanes.length > 0 && summary.kind !== 'barchart' && <Lanes {...p} />}
     </div>
   );
 }

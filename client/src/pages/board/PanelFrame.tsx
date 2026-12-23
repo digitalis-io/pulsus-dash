@@ -492,16 +492,19 @@ const PanelChart = memo(function PanelChart({
   // Drag-to-create over a line's or bars' display thresholds (#673 §4.5); a board line panel's
   // linked rules (#526 part B §4.1), none in Edit mode.
   const mode = useContext(BoardModeContext);
-  const alerted = mode === 'edit' || frame.spec.kind !== 'line' ? undefined : alerts;
+  const { kind } = frame.spec;
+  const alerted = mode === 'edit' || (kind !== 'line' && kind !== 'bars') ? undefined : alerts;
+  // Bars of several series are stacked: the axis has their sum, which no condition compares.
+  const stacked = kind === 'bars' && frame.data.kind === 'series' && frame.data.series.length > 1;
   const underlay = alerted?.model.underlay;
   // The renderer's part of the alerts (tint, areas, the lanes' band, the problem pass).
-  const spec = useMemo(
-    () =>
-      frame.spec.kind === 'line' && underlay !== undefined
-        ? { ...frame.spec, title, alerts: underlay }
-        : { ...frame.spec, title },
-    [frame.spec, title, underlay],
-  );
+  const spec = useMemo(() => {
+    const own = { ...frame.spec, title };
+    if (underlay === undefined) return own;
+    if (own.kind === 'line') return { ...own, alerts: underlay };
+    if (own.kind !== 'bars') return own;
+    return { ...own, alerts: { ...underlay, problem: [], ...(stacked ? { areas: [] } : {}) } };
+  }, [frame.spec, title, underlay, stacked]);
   // #69 Part 1 §4.5: a single series in 3D runs the panel query at −1d and −7d.
   const [v3, setV3] = useState<View3dState | null>(null);
   // T30-007: the frame's colour scale: the legend's swatches at each series' Last value.
@@ -522,7 +525,7 @@ const PanelChart = memo(function PanelChart({
     [frame.data, layers],
   );
   // T27-009 (c): the problem series lead the legend's ties and show ⚠.
-  const problem = alerted?.model.problemKeys;
+  const problem = kind === 'line' ? alerted?.model.problemKeys : undefined;
   const sorted = useMemo(() => problemRows(rows, sort, problem), [rows, sort, problem]);
   // A stat's value target carries its chip's state (plan #192 §3).
   const baseInspect = inspect?.onInspect;
@@ -565,6 +568,7 @@ const PanelChart = memo(function PanelChart({
             model={alerted.model}
             summary={s}
             scale={scale}
+            axis={stacked ? null : 'y'}
             panelId={alerted.panelId}
             onOpenRule={alerted.onOpenRule}
             claimRef={claim}
@@ -575,7 +579,7 @@ const PanelChart = memo(function PanelChart({
         )}
       </>
     );
-  }, [thresholdPanel, alerted, scale, mode]);
+  }, [thresholdPanel, alerted, scale, mode, stacked]);
   const chart = (
     <ChartFrame
       fill
@@ -712,14 +716,27 @@ const CategoryPanel = memo(function CategoryPanel({
   sizeMemo,
   onNarrow,
   category,
+  alerts,
 }: {
   title: string;
   view: CategoryView;
   sizeMemo: SizeMemo | undefined;
   onNarrow: () => void;
   category: PanelCategory | undefined;
+  alerts: PanelChartAlerts | undefined;
 }) {
   const board = useContext(BoardFiltersContext);
+  const mode = useContext(BoardModeContext);
+  const { summed, spec } = view.model;
+  // The alert line across the bars (#646): a condition compares single values, not a sum or a count.
+  const axis = summed ? null : spec.orientation === 'horizontal' ? 'x' : 'y';
+  const overlay = useMemo(
+    () =>
+      alerts === undefined || mode === 'edit'
+        ? undefined
+        : (s: FrameSummary) => <AlertLayer {...alerts} summary={s} scale={LINEAR} axis={axis} />,
+    [alerts, mode, axis],
+  );
   const filters = board?.filters ?? NO_FILTERS;
   const { window: win } = useTimeContext();
   const { fromMs, toMs } = win;
@@ -756,6 +773,7 @@ const CategoryPanel = memo(function CategoryPanel({
       {...(category?.onTable === undefined ? {} : { onTable: category.onTable })}
       baselineFailed={view.baselineFailed}
       notice={view.notice ?? null}
+      {...(overlay === undefined ? {} : { overlay })}
     />
   );
 });
@@ -917,6 +935,7 @@ export function PanelBody({
           sizeMemo={sizeMemo}
           onNarrow={onNarrow}
           category={category}
+          alerts={alerts}
         />
       );
     case 'pie':
@@ -1333,9 +1352,10 @@ const DataPanelFrame = forwardRef<
   } = useAlertsList();
   const alertModel = usePanelAlertModel(
     alertRules,
-    view.kind === 'frame' ? view.spec.unit : null,
+    view.kind === 'frame' ? view.spec.unit : view.kind === 'category' ? view.model.spec.unit : null,
     run.outcome,
-    view.kind === 'frame' && view.spec.kind === 'line',
+    view.kind === 'category' ||
+      (view.kind === 'frame' && (view.spec.kind === 'line' || view.spec.kind === 'bars')),
   );
   const chartAlerts = useMemo(
     () => (alertModel === null ? undefined : { model: alertModel, panelId: panel.id, onOpenRule }),

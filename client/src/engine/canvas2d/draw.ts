@@ -1320,6 +1320,10 @@ function drawBars(
   });
   if (isPlotEmpty(plot)) return model(base);
   const plain = i.plain === true;
+  // As a line's (#646): the firing tint behind everything.
+  if (spec.alerts !== undefined) {
+    drawAlertUnder(i.ctx, i.colours.state, plot, i.window, y, spec.alerts);
+  }
   drawAxes(i, plot, labels, true);
   // The plot's bottom baseline over the guides (#282 Part 2b §4.2).
   i.ctx.fillStyle = i.colours.axis;

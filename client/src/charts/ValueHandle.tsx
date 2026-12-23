@@ -242,7 +242,7 @@ export interface StaticChip {
   /** Its top, CSS px in the overlay's box. */
   readonly y: number;
   /** The edge the value is off: up, down, both (a range straddling the plot), or none. */
-  readonly arrow: '' | '↑' | '↓' | '↑↓';
+  readonly arrow: '' | '↑' | '↓' | '↑↓' | '→' | '←' | '←→';
   /** Null: the chip is text, not a button. */
   readonly onPress: (() => void) | null;
   /** The pointer or the focus came to the chip (true) or left it. */
@@ -267,11 +267,13 @@ export function StaticValueLine(p: {
   readonly notch?: boolean;
   /** False: only the chip (#793: one of many lines). Absent: the line too. */
   readonly line?: boolean;
+  /** The value axis goes along (`x`), as of bars that lie: the line stands. Absent: up. */
+  readonly axis?: 'x' | 'y';
   readonly chip?: StaticChip | null;
 }): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const chipRef = useRef<HTMLButtonElement & HTMLSpanElement>(null);
-  const { summary, scale, value } = p;
+  const { summary, scale, value, axis } = p;
   const onAxis = valueToY(value, summary, scale);
   const hidden = p.line === false || (onAxis === null && p.off === 'hide');
   const chipY = p.chip?.y ?? null;
@@ -283,9 +285,18 @@ export function StaticValueLine(p: {
         (value > (summary.valueAxis?.max ?? 0)
           ? summary.plot.y
           : summary.plot.y + summary.plot.height);
-      root.style.left = px(summary.plot.x);
-      root.style.width = px(summary.plot.width);
-      root.style.transform = `translateY(${px(y)})`;
+      const { plot } = summary;
+      if (axis === 'x') {
+        const x = plot.x + (1 - (y - plot.y) / plot.height) * plot.width;
+        root.style.left = px(0);
+        root.style.width = px(plot.height);
+        root.style.transformOrigin = '0 0';
+        root.style.transform = `translate(${px(x)}, ${px(plot.y)}) rotate(90deg)`;
+      } else {
+        root.style.left = px(plot.x);
+        root.style.width = px(plot.width);
+        root.style.transform = `translateY(${px(y)})`;
+      }
     }
     const chip = chipRef.current;
     if (chip !== null && chipY !== null) {
@@ -293,7 +304,7 @@ export function StaticValueLine(p: {
       chip.style.top = px(chipY);
       chip.style.height = px(CHIP_H);
     }
-  }, [summary, scale, value, chipY, hidden]);
+  }, [summary, scale, value, chipY, hidden, axis]);
   const line = hidden ? null : (
     <div
       ref={rootRef}
