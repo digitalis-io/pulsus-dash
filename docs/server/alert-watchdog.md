@@ -39,6 +39,7 @@ organisations to the next replica's pass. The visit then:
 
 | Step | What it does |
 |---|---|
+| Lock the fallback | the fallback contact point, `FOR SHARE`, when a lane has a pending job (#817) |
 | Lock the lanes' jobs | the pending delivery jobs of the lanes, `FOR UPDATE SKIP LOCKED` (a worker finishing one is skipped) |
 | Expire overdue jobs | `ExpireOverdue`: an unclaimed job past its `expires_at` is recovered exactly as a worker recovers it: taken as a claim (`claim_token + 1`), a send mark a dead worker left `in_flight` becomes `unknown` (class `lost`) with a lost resend counted, and the job ends `expired` with the worker's attempt-0 decision row, "retry-after beyond delivery lifetime" after a possible send, else "not sent within delivery lifetime"; a live claim is left alone |
 | Settle | each lane whose job has an outcome (`job_outcome`) is settled ([lanes](#lanes)) |
@@ -48,9 +49,18 @@ organisations to the next replica's pass. The visit then:
 | Clean up | resolved rows no receiver is owed are deleted 24 h after they resolved; outcomes older than 16 min are pruned |
 | Finish | `checked_at = now()`, the fallback uid and `blocked` are written |
 
-The lock order is: the organisation row, the lanes' pending jobs, the lanes, then the fallback
-contact point `FOR SHARE`. A worker finishing a job takes the job row and then, through the
-outcome trigger, its lane: the same order, so the two never deadlock.
+The lock order is: the organisation row, the fallback contact point `FOR SHARE`, the lanes' pending
+jobs, then the lanes. A worker finishing a job takes the job row and then, through the outcome
+trigger, its lane. A save of a contact point with OAuth2 or a client certificate takes the contact
+point and then its waiting jobs ([contact points](contact-points.md)). All three take their rows in
+the same order, so they never deadlock (#817).
+
+- A visit that begins during a save waits for it and then uses the saved settings. A save that begins
+  during a visit waits for the visit.
+- Without a pending job in a lane the visit holds no job, so it locks the fallback only at the enqueue.
+- When the fallback changes just as a visit begins, the visit may hold jobs without having locked the
+  new fallback. It then rolls back and starts again at once, at most 3 times, so the new fallback does
+  not wait for the next pass.
 
 ## Detection
 
@@ -262,7 +272,7 @@ See [Server database](database.md#schema-migration-19).
 | `TestDecideLane`, `TestDecideLaneOutstanding`, `TestDecideTruncation`, `TestDecideRefire`, `TestDecideMaxMembers`, `TestSettleUnknown`, `TestSettleShortBody` | cadence, reasons, outstanding jobs, truncation, refires, integration caps, unknown outcomes, a short delivered body |
 | `TestIntegrationHealthTrigger` (`internal/store`) | the trigger's counts and log, across pruning |
 | `TestMetaAlertFallback` (`itest:meta-alert-fallback`) | a failing contact point pages the fallback once |
-| `TestMetaBackoffOrder`, `TestMetaWorkerStopped`, `TestLaneFirstFails`, `TestResolvedOwed`, `TestLaneOutcomePruned`, `TestLaneCloseReopen`, `TestFallbackABA`, `TestOverdueExpiry`, `TestMetaFallbackReplaced`, `TestMetaNoDestination` | the lane rules under backoff, stopped workers, failures, pruning, fallback changes and disabled destinations |
+| `TestMetaBackoffOrder`, `TestMetaWorkerStopped`, `TestLaneFirstFails`, `TestResolvedOwed`, `TestLaneOutcomePruned`, `TestLaneCloseReopen`, `TestFallbackABA`, `TestOverdueExpiry`, `TestMetaFallbackReplaced`, `TestMetaNoDestination`, `TestWatchdogAndSave`, `TestWatchdogFallbackMoved` | the lane rules under backoff, stopped workers, failures, pruning, fallback changes, disabled destinations and a save at the same time |
 | `TestMetaMaxAlerts`, `TestRefireOwed`, `TestOverdueExpiryAfterMark`, `TestUnknownOutcomeOwed`, `TestFallbackABABetweenVisits`, `TestWatchdogVisitOrder`, `TestStatusFallbackReplaced`, `TestMetaShortBody`, `TestWatchdogVisitOrderStuckFirst`, `TestMetaUnreadableBody` | maxAlerts 1, a refire inside one window, expiry after a send mark equal to the worker's recovery, an accepted firing with its outcome lost, reselection between visits, visit order under overrun, the status after a replacement, a short body from an older worker marked unknown, a first organisation that times out every pass, malformed or alert-less bodies marked unknown |
 | `TestLeaderVacancy` | the vacancy stamps |
 | `TestContactFallbackFlag` (`internal/alerting/contacts`) | the flag on the API |
