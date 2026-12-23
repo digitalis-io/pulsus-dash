@@ -138,7 +138,7 @@ changes; the template's own markup is kept, in an override too.
 A percent-encoded URL leads to the same place, but for a page address behind `#!`, which few sites still use, and an address
 whose host is an IPv6 number (`http://[2001:db8::1]:9090/`): its brackets cannot be told from a link's, so it does not open. Use a
 host name there, in `server.public_url` too. A `!`, `]` or `|` at the end of an address, before any `.`, `,`, `;`, `:`, `)` or `}`, is
-text and not part of it.
+text and not part of it; but a `]` whose `[` is in the address belongs to it, as in `…?g0.expr=rate(x[5m])`.
 
 Emphasis and lists stay as they are: they change only the look. `TestWikiMode` has the cases.
 

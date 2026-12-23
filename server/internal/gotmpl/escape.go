@@ -284,9 +284,25 @@ func EscapeWiki(s string) string {
 }
 
 // wikiURLEnd is urlEnd without the punctuation that ends a sentence or a bracket around the address: a !, ] or |
-// there is text, and percent-encoded it would lead to another page.
+// there is text, and percent-encoded it would lead to another page. A ] whose [ is in the address belongs to it,
+// as in a PromQL link's rate(x[5m]).
 func wikiURLEnd(s string, i int) int {
-	return i + len(strings.TrimRight(s[i:urlEnd(s, i)], "!]|.,;:)}"))
+	end, open := i, 0
+	for j := range urlEnd(s, i) - i {
+		switch s[i+j] {
+		case '!', '|', '.', ',', ';', ':', ')', '}':
+			continue
+		case '[':
+			open++
+		case ']':
+			if open == 0 {
+				continue
+			}
+			open--
+		}
+		end = i + j + 1
+	}
+	return end
 }
 
 // wikiEscapeTo streams s with wikiEscape's replacements.
