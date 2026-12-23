@@ -516,6 +516,46 @@ func TestBacktestPriority(t *testing.T) {
 	}
 }
 
+// TestBacktestLogQL (#814): a LogQL rule's read is on the rule's ticks in [from, to], wherever the
+// bounds lie: off a tick, one tick, a saved rule's offset, shifted back by pastMs.
+func TestBacktestLogQL(t *testing.T) {
+	const draft = `{"kind":"threshold","queries":[{"ref":"A","lang":"logql","text":"sum(count_over_time({app=\"x\"}[1m]))"}],"condition":{"ref":"A"},"interval":"1m"}`
+	saved := ruleWithOffset(t, 17_000)
+	for _, c := range []struct {
+		name       string
+		from, to   int64
+		extra      string
+		start, end int64
+	}{
+		{"on ticks", btT0, btT0 + 10*minute, "", btT0, btT0 + 10*minute},
+		{"from off a tick", btT0 + 1, btT0 + 10*minute, "", btT0 + minute, btT0 + 10*minute},
+		{"to off a tick", btT0, btT0 + 10*minute - 1, "", btT0, btT0 + 9*minute},
+		{"both off", btT0 + 1, btT0 + 10*minute + 1, "", btT0 + minute, btT0 + 10*minute},
+		{"one tick", btT0 - 5, btT0 + 5, "", btT0, btT0},
+		{"a saved rule's offset", btT0, btT0 + 10*minute, `,"ruleUid":"` + saved.UID + `"`, btT0 + 17_000, btT0 + 9*minute + 17_000},
+		{"pastMs", btT0 + 1, btT0 + 10*minute, `,"pastMs":90000`, btT0 + minute - 90_000, btT0 + 10*minute - 90_000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			u := newBtUpstream(t, 1, func(ms int64) float64 { return float64(ms % 1000) })
+			h := btGateway(u, btDeps{rules: &fakeRules{rule: saved}})
+			res := decodeBt(t, c.name, postAccept(h, backtestPath, btBody(draft, c.from, c.to, c.extra), ""))
+			if res.Start != c.start || res.End != c.end || res.Step != minute || len(res.Frames) != 1 {
+				t.Errorf("grid %d..%d step %d, %d frames; want %d..%d", res.Start, res.End, res.Step, len(res.Frames), c.start, c.end)
+			}
+			if r := u.reads(); len(r) != 1 || !strings.HasPrefix(r[0].path, "/api/logs/") || r[0].start != c.start || r[0].end != c.end {
+				t.Errorf("upstream reads %+v, want one of the logs over %d..%d", r, c.start, c.end)
+			}
+		})
+	}
+	// Log lines at one tick are still refused as no metric, not as a protocol error.
+	up := newPreviewUpstream(t)
+	lines := strings.Replace(draft, `sum(count_over_time({app=\"x\"}[1m]))`, `{app=\"x\"}`, 1)
+	rec := postAccept(btGateway(&btUpstream{Server: up.Server}, btDeps{}), backtestPath, btBody(lines, btT0, btT0, ""), "")
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "rule.preview.notMetric") {
+		t.Errorf("log lines at one tick: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // TestBacktestCancel (#814): a browser that gives a read up ends it at PulsusDB at once, and a read
 // nobody gives up tells PulsusDB to end it after 10 s.
 func TestBacktestCancel(t *testing.T) {

@@ -126,6 +126,8 @@ describe('one level per simulation (#814)', () => {
           for (const c of cs) expect(c.askToMs - c.toMs).toBeGreaterThanOrEqual(12 * MIN);
         } else expect(ls[0]).toBe(0);
       }
+      // Nothing before the window is asked for: its series would take places of the 500.
+      expect(cs.map((c) => c.askFromMs)).toEqual(cs.map((c) => c.fromMs));
       // The kept parts are the window, each tick once.
       expect(cs[0]?.fromMs).toBe(w.fromMs);
       expect(cs.at(-1)?.toMs).toBe(w.toMs);
@@ -173,6 +175,41 @@ describe('one level per simulation (#814)', () => {
     expect([past.startMs, past.n]).toEqual([w.fromMs - over, 7 * 1_440 + 1]);
     const v = past.series[0]?.values ?? new Float64Array();
     expect(v.findIndex((x, i) => x !== spike(past.startMs + i * MIN))).toBe(-1);
+  });
+
+  it('series from outside the window take no place among the 500', async () => {
+    const w = spanOf(7);
+    const pods = Array.from({ length: 700 }, (_, i) => ({ pod: String(i) }));
+    // 300 ended an hour before the window, 300 are in it, 100 start in the dropped points after it.
+    const alive = (i: number, t: number): boolean =>
+      i < 300 ? t < w.fromMs - HOUR : i < 600 ? t >= w.fromMs && t <= w.toMs : t > w.toMs + MIN;
+    const { api } = apiOf((r) => {
+      const a = stubBacktestChunk(r, 0, pods, () => 1);
+      if ('ticks' in a) return Promise.resolve(a);
+      // As the server: only series with a point in the read, at most 500.
+      const held = a.series
+        .map((s, i) => {
+          const k = [...s.timestamps.keys()].filter((j) => alive(i, s.timestamps[j] ?? 0));
+          return {
+            ...s,
+            timestamps: Float64Array.from(k, (j) => s.timestamps[j] ?? NaN),
+            values: Float64Array.from(k, () => 1),
+          };
+        })
+        .filter((s) => s.values.length > 0);
+      const cut = held.length > 500;
+      return Promise.resolve({
+        ...a,
+        series: held.slice(0, 500),
+        completeness: { ...a.completeness, truncated: cut },
+      });
+    });
+    const d = await fetchBacktest(api, query(w, '1m'));
+    if (d === 'noData') throw new Error('noData');
+    expect(d.series.map((s) => Number(s.labels['pod']))).toEqual(
+      Array.from({ length: 300 }, (_, i) => 300 + i),
+    );
+    expect(d.truncated).toBe(false);
   });
 
   it('30 days, past and lead: one level each window', async () => {
@@ -318,6 +355,29 @@ describe('the reads of a simulation (#814)', () => {
   });
 });
 
+describe('a lead before 30 days (#814)', () => {
+  it("is read at its window's length", async () => {
+    const base = draftOf('ratio');
+    const draft: RuleDraft = {
+      ...base,
+      condition: {
+        ...base.condition,
+        type: 'sloBurn',
+        objective: '99.9',
+        windows: [{ long: '1h', short: '5m', factor: '14.4' }],
+      },
+    };
+    const w = spanOf(30);
+    const h = hook((r) => Promise.resolve(averaged(r)), draft, w);
+    await waitFor(() => {
+      expect(h.result.current.figures).not.toBeNull();
+    });
+    expect(h.calls.filter((c) => c.from < w.fromMs)).toHaveLength(1);
+    expect(new Set(h.calls.map((c) => lengthOf(c)))).toEqual(new Set([23 * HOUR + 11 * MIN]));
+    h.unmount();
+  });
+});
+
 describe('the backtest says when its data is averaged (#814)', () => {
   const short = (c: BacktestChunkRequest): boolean => c.to - c.from < HOUR;
 
@@ -328,7 +388,10 @@ describe('the backtest says when its data is averaged (#814)', () => {
         expect(off.result.current.averaged).toBe('differs');
       });
       expect(off.calls.filter(short)).toHaveLength(1);
-      expect(lengthOf(off.calls.find(short) as BacktestChunkRequest)).toBeLessThan(HOUR);
+      const probe = off.calls.find(short) as BacktestChunkRequest;
+      expect(lengthOf(probe)).toBeLessThan(HOUR);
+      // Before the newest blocks, which are not complete yet.
+      expect(probe.to).toBe(spanOf(days).toMs - 20 * MIN);
       off.unmount();
       // 60 s blocks of 1 min samples are the samples.
       const same = hook((r) => Promise.resolve(averaged(r)), draftOf(), spanOf(days));

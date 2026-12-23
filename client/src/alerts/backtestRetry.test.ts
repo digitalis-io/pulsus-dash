@@ -60,8 +60,8 @@ function apiOf(
   return { api, calls };
 }
 
-/** The first of the 5 chunks that ends at least 3 d before the window's end. */
-const STUCK = TO - 3 * DAY - 6 * HOUR + 1;
+/** The start of a request in the middle of the window. */
+const STUCK = TO - 3 * DAY;
 
 describe('a backtest request that hangs (#814)', () => {
   it('is cancelled after 10 s and sent again once', async () => {
@@ -102,6 +102,109 @@ describe('a backtest request that hangs (#814)', () => {
     expect(calls).toHaveLength(6);
     expect(calls.every((c) => c.signal?.aborted)).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  function hookOf(
+    answer: (r: BacktestChunkRequest, n: number, s?: AbortSignal) => Promise<BacktestChunk>,
+    windows = '',
+  ) {
+    const { api, calls } = apiOf(answer);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ApiContext.Provider,
+        { value: api },
+        createElement(QueryClientProvider, { client: qc }, children),
+      );
+    const base = emptyDraft('demo', 'demo', 'payments');
+    const draft = (text: string, long: string): RuleDraft => ({
+      ...base,
+      queries: [{ ref: 'A', kind: 'query', text }],
+      condition:
+        long === ''
+          ? { ...base.condition, type: 'threshold', op: 'above', value: '5' }
+          : {
+              ...base.condition,
+              type: 'sloBurn',
+              objective: '99.9',
+              windows: [{ long, short: '5m', factor: '6' }],
+            },
+    });
+    const h = renderHook(
+      (p: { text: string; long: string }) =>
+        useBacktestData(draft(p.text, p.long), 'payments', null, WEEK),
+      { wrapper, initialProps: { text: 'up', long: windows } },
+    );
+    return { ...h, calls, qc };
+  }
+
+  it("another query never gets the failed one's answers", async () => {
+    let value = 1;
+    const h = hookOf((r) =>
+      r.from === STUCK && value === 1
+        ? Promise.reject(new ApiError('timeout', 'late'))
+        : Promise.resolve(stubBacktestChunk(r, 0, [{ job: 'x' }], () => value)),
+    );
+    await waitFor(() => {
+      expect(h.result.current.status).toBe('error');
+    });
+    value = 2;
+    h.rerender({ text: 'down', long: '' });
+    await waitFor(() => {
+      expect(h.result.current.data).not.toBeNull();
+    });
+    expect(new Set(h.result.current.data?.series[0]?.values)).toEqual(new Set([2]));
+  });
+
+  it('a Retry of a refetch that failed loads, and says so', async () => {
+    let mode: 'ok' | 'late' | 'open' = 'ok';
+    const free: (() => void)[] = [];
+    const h = hookOf((r) => {
+      if (mode === 'late') return Promise.reject(new ApiError('timeout', 'late'));
+      if (mode === 'ok') return Promise.resolve(ok(r));
+      return new Promise((resolve) => {
+        free.push(() => {
+          resolve(ok(r));
+        });
+      });
+    });
+    await waitFor(() => {
+      expect(h.result.current.data).not.toBeNull();
+    });
+    mode = 'late';
+    await act(() => h.qc.refetchQueries({ predicate: (q) => !q.queryKey.includes('probe') }));
+    await waitFor(() => {
+      expect(h.result.current.status).toBe('error');
+    });
+    mode = 'open';
+    act(() => {
+      h.result.current.retry();
+    });
+    await waitFor(() => {
+      expect(h.result.current.status).toBe('loading');
+    });
+    expect(h.result.current.data).toBeNull();
+    mode = 'ok';
+    act(() => {
+      for (const f of free.splice(0)) f();
+    });
+    await waitFor(() => {
+      expect(h.result.current.data).not.toBeNull();
+    });
+  });
+
+  it('a longer burn window loads from the first moment', async () => {
+    const h = hookOf((r) => Promise.resolve(ok(r)), '1h');
+    await waitFor(() => {
+      expect(h.result.current.status).toBe('ready');
+    });
+    h.rerender({ text: 'up', long: '1d' });
+    // Before the 0.4 s after which its lead is read.
+    expect(h.result.current.rule).toBeNull();
+    expect(h.result.current.status).toBe('loading');
+    await waitFor(() => {
+      expect(h.result.current.rule).not.toBeNull();
+    });
   });
 
   it('counts what is answered, and Retry asks only for what is missing', async () => {
@@ -147,7 +250,7 @@ describe('a backtest request that hangs (#814)', () => {
       expect(result.current.data).not.toBeNull();
     });
     const again = calls.slice(before).filter((c) => c.from > WEEK.fromMs - DAY);
-    const chunks = again.filter((c) => (TO - c.from + 1) % (6 * HOUR) === 0);
+    const chunks = again.filter((c) => (c.from - WEEK.fromMs) % (6 * HOUR) === 0);
     expect(chunks.some((c) => c.from === STUCK)).toBe(true);
     // What was in flight when it failed may be asked again, nothing that was joined.
     expect(chunks.length).toBeLessThanOrEqual(29 - answered.size + 2);
