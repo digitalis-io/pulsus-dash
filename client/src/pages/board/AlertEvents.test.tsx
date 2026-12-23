@@ -9,15 +9,7 @@ import { alertEvent } from '../../api/stub/events';
 import { ApiError, type AlertEvent, type AlertRuleOverlay } from '../../api/types';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import type { FrameSummary } from '../../engine/api';
-import {
-  flush,
-  frameOf,
-  openBoard,
-  ready,
-  settled,
-  show,
-  type Board,
-} from '../../test/boardPanelKit';
+import { frameOf, openBoard, ready, settled, show, type Board } from '../../test/boardPanelKit';
 import { boardWith, panel, panelOf } from '../../test/boardTestKit';
 import {
   installIntersectionObserver,
@@ -224,11 +216,11 @@ describe('from a mark to its alert', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    // The list gives the focus up a frame after it closed; one opened before that loses it again.
-    await flush();
     press(t, xOf(at(12, 25)), LANE_Y);
     await within(await chooser()).findAllByRole('link');
     await waitFor(() => {
+      // The link, not the dialog that has the focus a frame before.
+      expect(document.activeElement?.tagName).toBe('A');
       expect(document.activeElement?.textContent).toContain('pod-4');
     });
     await t.user.keyboard('{Enter}');
