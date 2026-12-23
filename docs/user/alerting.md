@@ -1766,19 +1766,24 @@ upgrade), the part that calls it falls back to the default and the delivery hist
 
 ### Links in messages
 
-The links in a message open the alert's rule in PulsusIX, on any device, also when you have never opened it
-there before.
+The links in a message open [the page of the alert](#the-page-of-an-alert) in PulsusIX, on any device, also when
+you have never opened it there before.
 
 - **Open in Alert Lens** (Slack, email), **Chart** (Teams, PagerDuty), the links of incident.io and Jira and the link of a push open the
-  rule with the time range around the alert: from one hour before it started to 15 minutes after it
-  ended. While the alert was still firing, the range of a push ends 15 minutes after the push was
-  sent, and that of the other links ends now.
-- **Rule** (Teams, PagerDuty) opens the rule at the usual time range.
+  alert that the message was about. When a paused rule was resumed, or messages are damped, a message can be about an
+  alert that has begun again since: the link then opens the one that fires now. They hold after the alert has ended, after it fired again, and after
+  the rule was changed or deleted. In a digest each link opens its own alert.
+- **More than one alert began in the minute of this link** can follow a push, whose link has room for whole minutes only.
+  The alerts of that minute are listed: choose one.
+- **The alert of this link wasn't found** means that it is older than the history that is kept, or that you
+  don't have access to its rule. The page doesn't say which. It shows what else you can see of the rule at that time.
+- **The alert of this link could not be read**: **Retry**, or **Open the rule**.
+- **Rule** (Teams, PagerDuty) opens the rule at the usual time range, and so does the link of a webhook's
+  `generatorURL`. **This alert rule can’t be opened** means that it was deleted, or that you don't have
+  access to it.
 - The link of a test push, or of a push about the alerting pipeline itself, opens the rule list.
-- If the organisation has several tenants, the rule opens in the tenant that it queries, or in your
+- If the organisation has several tenants, the page opens in the tenant that the rule queries, or in your
   default one if you don't have that tenant.
-- **This alert rule can’t be opened** means that the rule was deleted, or that you don't have access to
-  it. The page doesn't say which. **All alert rules** leads to the rules that you can see.
 
 Links in messages that you received earlier work in the same way.
 
@@ -1802,10 +1807,8 @@ A push is at most **178 characters**:
   origin, then the change, the impact, the sentence and last the title. A part that does not fit
   keeps its beginning and its end around `…` (`deploy 4512 (c…etry budget 0)`), so both a service
   name's prefix and an ID's tail stay readable. The link is never cut.
-- **Where the link goes.** It opens the alert's rule in the Alert Lens, on the alert's own window:
-  from one hour before the alert started to 15 minutes after it resolved, or, while it was still
-  firing, 15 minutes after the push was sent. The window is fixed in the link, so an old push
-  still opens the moment it was about, even after the alert resolved and fired again. Opening it
+- **Where the link goes.** It opens [the alert's own page](#the-page-of-an-alert). An old push still opens the
+  alert it was about, even after that resolved and fired again. Opening it
   needs access to the rule ([links in messages](#links-in-messages)).
 - **Masking.** Every part is masked by your redaction policy before it is measured. If your policy
   would change the link itself (for example a rule that masks your server's host name or a rule
@@ -1897,8 +1900,10 @@ range. A click on a row, or Enter, opens [the alert's own page](#the-page-of-an-
   means that all you see is as of then. *1 rule is overdue for a check, so its alerts may be
   missing* means that the others run and this one doesn't. *No alerts from … to …* is said only when nothing is
   unknown.
-- **Keyboard**: ↑ ↓ Home End move from row to row, Enter opens one, Space shows all its labels, and Back brings you to the row you
-  left.
+- **Share** at the end of a row copies a link to that alert ([sharing](#share-an-alert)). **Share view** beside the
+  search copies one to the list as you see it: its filters, and its times as fixed times.
+- **Keyboard**: ↑ ↓ Home End move from row to row, Enter opens one, → goes to its Share and ← back, Space shows
+  all its labels, and Back brings you to the row you left.
 
 ### The page of an alert
 
@@ -1907,7 +1912,8 @@ It says, from the top:
 - **What it is**: firing and for how long, or what ended it. It is green only when the alert ended by
   itself; any other end is named, and **See what followed** opens the alert that came of it. Below that the
   value when it began, the rule's condition then, its summary and runbook as they are now, and the labels.
-  **Older** and **Newer** are the alerts of the same series.
+  **Older** and **Newer** are the alerts of the same series. **It alerted again at 12:43**, at the top, means that this one is
+  over and a newer one came after it: **Open that alert** leads there.
 - **Acknowledge** (and **Undo**) while it runs. When the alert has changed since the page was read, nothing is
   acknowledged and the page says so. It needs `alert.ack`.
 - **Its chart**: what the rule queried, by the version it had when the alert began, with the time of the
@@ -1923,9 +1929,20 @@ It says, from the top:
   the rest. *No notification names this alert* doesn't prove that nobody knows: a message can leave alerts out.
 - **Charts and rule**: the panels the rule is linked to, on boards you can open, and the rule itself.
 
-A running alert goes on by itself. The address holds no range and no names, only which alert it is, so it can be
-sent to a colleague: they see it if they may read the rule. An alert older than the history that is kept says
-so. A link to an alert that began before the kept history stops working once the alert is over.
+A running alert goes on by itself.
+
+### Share an alert
+
+**Share**, on the page of an alert and on each row of the History page, copies a link to that alert and says **Copied**.
+Both copy the same link.
+
+- It opens that very alert with the whole of it in view, tomorrow too, after it has fired again, and after the
+  rule was renamed or deleted.
+- It holds no title, label or value, only which alert it is. A colleague who opens it needs access to the rule; without
+  it they learn nothing.
+- When the browser refuses to copy, as on a page without https, the link is shown, selected: copy it by hand.
+- An alert older than the history that is kept says so. A link to one that began before the kept history stops
+  working once the alert is over.
 
 ### Through the API
 
@@ -2410,7 +2427,7 @@ here.
 | A webhook proxy with destination pinning | coming, [#750](https://github.com/digitalis-io/pulsus-dash/issues/750) |
 | Inhibition, a contact point's used-by and confirmed delete, YAML import and export of the policy (API) | available ([inhibition](#inhibition-one-root-cause-one-page), [importing a route block](#importing-a-route-block), [what uses a contact point](#what-uses-a-contact-point)) |
 | The policy editor screen, the used-by screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
-| The alert history in the app: what alerted, with filters, live | available ([the History page](#the-history-page)); a page per alert, links from charts and a share link are coming, [#792](https://github.com/digitalis-io/pulsus-dash/issues/792) |
+| The alert history in the app: what alerted, with filters, live | available ([the History page](#the-history-page)); a page per alert, a link to share and the links in messages that open it; links from charts are coming, [#792](https://github.com/digitalis-io/pulsus-dash/issues/792) |
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
 | Acknowledgement per episode, the live alert feed (API) and MTTA | available ([acknowledging an alert](#acknowledging-an-alert)) |
 | Historical replay: the state of every alert at a past time (API) | available ([the state at a past time](#the-state-at-a-past-time)); the replay view in the app is coming |

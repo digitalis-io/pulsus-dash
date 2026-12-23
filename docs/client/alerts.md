@@ -1497,12 +1497,13 @@ page: it never says what the stored data doesn't prove.
 |---|---|
 | `alerts/history/eventList.ts` | `EventList` and what an answer changes in it: `takeFirst`, `takeMore`, `takeAgain`, `showHeld`. Pure |
 | `alerts/history/useEventList.ts` | the reads: the poll, what runs further down, the search, and what is kept for Back |
-| `alerts/history/address.ts` | `eventPath` and `readEventPath`, `eventWindow` (an event's range), `ruleOf` |
+| `alerts/history/address.ts` | `eventPath` and `readEventPath`, `eventUrl` (what Share copies), `eventWindow` (an event's range), `ruleOf` |
 | `alerts/history/eventText.ts` | what an event says: its state in a word, how long, its condition, its log, what became of a message, and `overlayOf` for its chart. Pure |
 | `alerts/history/useEvent.ts` | the page of one alert: its three reads and the ack |
 | `state/useRangeOf.ts` | the range of a page about one thing with a time of its own |
 | `state/useHistoryParams.ts` | the URL keys; a value that isn't one reads as none |
 | `EventPage.tsx`, `EventChart.tsx`, `EventLog.tsx` | the page of one alert |
+| `ShareButton.tsx` | Share (#794): `shell/useCopyLink.ts` copies, `shell/CopyResult.tsx` shows the link where the browser refuses; both are the board's Share too |
 | `HistoryPage.tsx`, `EventRow.tsx`, `Filters.tsx` | the list; the strings are `i18n/messages.history.ts` (`th`) |
 
 **The question** is the filters and the range. `from` is resolved when the question is made and stays;
@@ -1548,6 +1549,15 @@ min), and read again at once.
 
 The rows lead to the page of their alert, those of a deleted rule too.
 
+**Share (#794).** A row's Share and the one in the head of an alert's page copy `eventUrl`: ids and a time, no range, title or
+label. **Share view** copies the list's filters with the times that it was read for: `from` as it was resolved,
+`to` the time of the last answer. The answer is a green *Link copied* beside a row's button for 2.5 s, *Copied* in the
+others', and is announced; a refused clipboard opens a popover with the link selected. The time range dialog has
+no Copy link on these pages.
+
+**From a message's link (#795).** `alertLink=missing` or `alertLink=several` in the address is a notice above the list
+([links in alert messages](../server/alert-links.md#the-alert-that-a-link-opens)). Any filter and any new range drops it.
+
 Under 720 px the filters are in one popover and a row is three lines, by the style sheet alone.
 
 ### The page of one alert
@@ -1570,7 +1580,8 @@ focus on the head of the next. **Back to the list** goes past the ranges picked 
 
 - **The state** is lit by the health of its severity while it runs, and in green only after a recovery. After
   any other end it is named by its cause and keeps a trace of its health. *See what followed* leads to the
-  next event only when that began as this one ended.
+  next event when that began as this one ended; one that began later is said in a strip above all else, *It alerted
+  again at 12:43*, with a link, as whoever comes from a message must not take the alert for over.
 - **Stale** only by the server's `stale`: *Firing when last checked, 12:03*, and it has lasted until then.
 - **The messages are bounded** (`eventMessages.ts`): the newest 20, then 50 more by **Show older**. Only the first page
   is polled; below it, messages that are still being sent are read again every 30 s, by at most 5 pages of 200.
@@ -1597,7 +1608,7 @@ Under 720 px it is one column, with the rule's name in the head, as the header h
 ## Keyboard and accessibility
 
 The history's list is a `grid` with one tab stop: ↑ ↓ Home End move between its rows, Enter opens,
-Space shows the labels behind **2 more**. **Back to the list** on an alert's page, or the browser's Back,
+→ goes to the row's Share and ← back, Space shows the labels behind **2 more**. **Back to the list** on an alert's page, or the browser's Back,
 puts the focus on its row again.
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
@@ -1619,7 +1630,7 @@ summary floats on `--surface-float` with `--elevation-state`; the footer is stic
 ## Tests
 
 History (#792): `alerts/history/*.test.ts`, `useHistoryParams.test.ts`, `HistoryPage.test.tsx`,
-`HttpApiEvents.test.ts`; `e2e:alert-history`, `e2e:a11y-rooms`, `e2e:keyboard-only-rooms`.
+`HttpApiEvents.test.ts`, `ShareButton.test.tsx`; `e2e:alert-history`, `e2e:alert-share`, `e2e:a11y-rooms`, `e2e:keyboard-only-rooms`.
 
 Routing (#764): `alerts/routing/*.test.ts`, `RoutingPage.test.tsx`, `ImportPolicy.test.tsx`, `TryIt.test.tsx`,
 `RuleSideCards.test.tsx`, `HttpApiContacts.test.ts`; `e2e:routing`, `e2e:a11y-rooms`,

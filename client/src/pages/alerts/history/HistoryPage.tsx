@@ -29,18 +29,21 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
-import { resolveTimeString } from '../../../state/timeExpr';
+import { contextSearchString, LINK_NOTICE_KEY } from '../../../state/contextSearch';
+import { printTimeExpr, resolveTimeString } from '../../../state/timeExpr';
 import {
   NO_HISTORY_FILTER,
   useHistoryParams,
+  writeHistoryParams,
   type HistoryParams,
 } from '../../../state/useHistoryParams';
-import { useTimeContext } from '../../../state/useTimeContext';
+import { useClock, useTimeContext } from '../../../state/useTimeContext';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import pages from '../../pages.module.css';
 import { EventRow } from './EventRow';
 import { Filters } from './Filters';
 import styles from './History.module.css';
+import { ShareButton } from './ShareButton';
 
 /** What is open over the page: new events wait while it is. */
 const OPEN = '[role="dialog"], [role="listbox"], [role="menu"]';
@@ -154,6 +157,12 @@ function List(p: {
       rows[at].querySelector<HTMLElement>(e.key === 'Enter' ? 'a' : '[data-more]')?.click();
       return;
     }
+    if (at >= 0 && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      const row = rows[at];
+      (e.key === 'ArrowLeft' ? row : row?.querySelector<HTMLElement>('[data-share]'))?.focus();
+      return;
+    }
     const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
     if (next === undefined) return;
     e.preventDefault();
@@ -198,6 +207,9 @@ function List(p: {
             {th(`history.col.${c}`)}
           </span>
         ))}
+        <span role="columnheader">
+          <span className={cx(styles['srOnly'])}>{th('share.one')}</span>
+        </span>
       </div>
       {linesOf(list, asked.from).map((l) => {
         if (l.kind === 'row') {
@@ -229,7 +241,7 @@ function List(p: {
               gap !== null && StateEncoding.unknown.className,
             )}
           >
-            <span role="gridcell" aria-colspan={6}>
+            <span role="gridcell" aria-colspan={7}>
               {gap === null ? (
                 th(list.head?.historyFrom === undefined ? 'history.began' : 'history.beganKept')
               ) : (
@@ -290,7 +302,8 @@ const tooLong = (e: unknown): boolean =>
 
 export function HistoryPage(): JSX.Element {
   usePageTitle(th('history.title'));
-  const { search, timeZone, manualEpoch, dispatch } = useTimeContext();
+  const { search, rest, timeZone, manualEpoch, dispatch } = useTimeContext();
+  const clock = useClock();
   const { params, set } = useHistoryParams();
   const location = useLocation();
   const page = useRef<HTMLDivElement>(null);
@@ -334,6 +347,16 @@ export function HistoryPage(): JSX.Element {
   const { list } = view;
   const now = view.at ?? 0;
   const moment = useCallback<Moment>((ms) => formatMoment(ms, now, timeZone), [now, timeZone]);
+  /** The list as it is shown: its filters, and the times that it was read for. */
+  const viewUrl = (): string => {
+    const { asked, at } = s.view;
+    const iso = (ms: number): string => printTimeExpr({ kind: 'absolute', ms });
+    const range = { ...search, from: iso(asked.from), to: iso(asked.to ?? at ?? clock.now()) };
+    const filters = writeHistoryParams(rest, params);
+    return window.location.origin + location.pathname + contextSearchString(range, filters);
+  };
+  /** What a message's link has to say (`app/alertLinks.ts`). */
+  const fromLink = rest.find(([k]) => k === LINK_NOTICE_KEY)?.[1];
   // The end of today, picked in the calendar, is still to come.
   const to = Math.min(view.asked.to ?? now, now);
   const head = list.head;
@@ -473,7 +496,18 @@ export function HistoryPage(): JSX.Element {
 
   return (
     <div ref={page} className={cx(pages['page'], styles['page'])}>
-      <Filters params={params} set={set} events={list.rows.map((r) => r.event)} />
+      <Filters params={params} set={set} events={list.rows.map((r) => r.event)}>
+        <ShareButton label={th('share.view')} text={th('share.view')} url={viewUrl} />
+      </Filters>
+      {(fromLink === 'missing' || fromLink === 'several') && (
+        <p
+          role="status"
+          className={cx(styles['notice'], styles['stale'], StateEncoding.unknown.className)}
+        >
+          <span aria-hidden="true">{fromLink === 'missing' ? '⊘' : '●'}</span>
+          {th(`history.link.${fromLink}`)}
+        </p>
+      )}
       {head?.staleSince !== undefined && (
         <p
           role="status"

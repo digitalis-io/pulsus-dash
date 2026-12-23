@@ -11,6 +11,23 @@ import {
 } from '../types';
 import { call, sig } from './contacts';
 
+/** `call`, which tells a data scope that is too narrow for the history from any other refusal. */
+async function ask<T>(
+  request: () => Promise<{ data?: T; error?: unknown; response: Response }>,
+): Promise<T> {
+  let scope = false as boolean;
+  try {
+    return await call(async () => {
+      const r = await request();
+      const refusal = r.error as { error?: { code?: unknown } } | undefined;
+      scope = r.response.status === 403 && refusal?.error?.code === 'scope_denied';
+      return r;
+    });
+  } catch (e) {
+    throw scope ? new ApiError('scopeDenied', 'data scope denied') : e;
+  }
+}
+
 /** A 304 answers `prior` itself. */
 export function listEvents(
   client: Client<paths>,
@@ -20,7 +37,7 @@ export function listEvents(
 ): Promise<AlertEventPage> {
   const { state, severity, rule, labels, ...rest } = q;
   const etag = prior?.etag ?? null;
-  return call<AlertEventPage>(async () => {
+  return ask<AlertEventPage>(async () => {
     const r = await client.GET('/api/dash/v1/alerting/events', {
       params: {
         query: {
@@ -61,7 +78,7 @@ export function getEvent(
   signal?: AbortSignal,
 ): Promise<AlertEventDetail> {
   const etag = prior?.etag ?? null;
-  return call<AlertEventDetail>(async () =>
+  return ask<AlertEventDetail>(async () =>
     tagged(
       await client.GET(EVENT, {
         params: {
@@ -81,7 +98,7 @@ export async function eventMessages(
   page: { readonly limit: number; readonly cursor?: string },
   signal?: AbortSignal,
 ): Promise<AlertEventMessages> {
-  const { event, items, nextCursor, toldBefore } = await call(() =>
+  const { event, items, nextCursor, toldBefore } = await ask(() =>
     client.GET('/api/dash/v1/alerting/rules/{uid}/notifications', {
       params: { path: { uid }, query: { instance, event: at, ...page } },
       ...sig(signal),
@@ -102,7 +119,7 @@ export function eventSeries(
   query: { readonly from: number; readonly to: number },
   signal?: AbortSignal,
 ): Promise<unknown> {
-  return call(() =>
+  return ask(() =>
     client.GET(`${EVENT}/series`, { params: { path: { ...ref }, query }, ...sig(signal) }),
   );
 }

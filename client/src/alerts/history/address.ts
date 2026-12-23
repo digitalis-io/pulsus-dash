@@ -34,6 +34,10 @@ export function eventPath(tenant: string, e: AlertEventRef): string {
   return `/t/${tenant}/alerts/history/${e.rule}/${e.instance}/${String(e.at)}`;
 }
 
+/** The link that Share copies: ids and a time, from wherever it is shared (#792 §4.6). */
+export const eventUrl = (tenant: string, e: AlertEvent): string =>
+  window.location.origin + eventPath(tenant, refOf(e));
+
 /** The event that a page's path names; null for one that names none. */
 export function readEventPath(
   p: Readonly<Record<string, string | undefined>>,

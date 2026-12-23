@@ -6,6 +6,9 @@ export const messages = {
   'app.documentTitle': '{title} · Pulsus Dash',
   'app.loading': 'Loading',
   'alertLink.opening': 'Opening the link…',
+  'alertLink.title': 'Alert',
+  'alertLink.failed': 'The alert of this link could not be read',
+  'alertLink.rule': 'Open the rule',
 
   'skip.main': 'Skip to main content',
 

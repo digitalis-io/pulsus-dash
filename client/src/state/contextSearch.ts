@@ -33,6 +33,12 @@ export const DEFAULT_CONTEXT: ContextSearch = Object.freeze({
   refresh: 'off',
 });
 
+/**
+ * What a message's link has to say on the History page (`app/alertLinks.ts`), about the range that came with
+ * it: a new range drops it. No page has a filter of that name (the Rules room's `link` is one of its own).
+ */
+export const LINK_NOTICE_KEY = 'alertLink';
+
 export type SearchParamPair = readonly [key: string, value: string];
 
 export type SearchIssue =

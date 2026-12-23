@@ -4,7 +4,7 @@
 
 .page {
   --columns: calc(var(--space-16) * 1.75) calc(var(--space-16) * 3) calc(var(--space-16) * 1.5)
-    minmax(0, 1fr) calc(var(--space-16) * 2) calc(var(--space-16) * 1.75);
+    minmax(0, 1fr) calc(var(--space-16) * 2) calc(var(--space-16) * 1.75) var(--size-control);
 
   gap: var(--space-2);
 }
@@ -136,7 +136,7 @@
   gap: var(--space-2);
   min-height: var(--space-8);
   margin: 0;
-  padding: 0 var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-md);
   background: var(--material-card), var(--surface-1);
   box-shadow: var(--elevation-card);
@@ -376,6 +376,7 @@
 
 .started,
 .ack,
+.share,
 .labelLine {
   position: relative;
   z-index: 1;
@@ -576,7 +577,7 @@
   }
 
   .row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: fit-content(55%) minmax(0, 1fr) auto;
     gap: var(--space-0-5) var(--space-2);
     padding-block: var(--space-2);
   }
@@ -585,6 +586,10 @@
     flex-flow: row wrap;
     grid-area: 1 / 1;
     align-items: center;
+  }
+
+  .over {
+    flex-wrap: wrap;
   }
 
   .lasted {
@@ -597,11 +602,16 @@
   }
 
   .what {
-    grid-area: 2 / 1 / auto / span 3;
+    grid-area: 2 / 1 / auto / span 2;
   }
 
   .when {
     display: none;
+  }
+
+  .share {
+    grid-area: 2 / 3;
+    justify-self: end;
   }
 
   .ack {
