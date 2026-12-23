@@ -183,6 +183,21 @@ test.describe('e2e:alert-chart-link (fake)', () => {
     await expect.poll(() => pathOf(page)).toBe(path);
   });
 
+  test('on time bars too', async ({ page, request }) => {
+    const bars = await createBoard(request, `Alert bars ${crypto.randomUUID()}`, [
+      { ...LINE, vis: { kind: 'bars' } },
+    ]);
+    try {
+      await serve(page, [event(1, A0, A1)], bars);
+      await page.goto(boardUrl(bars, K_FROM, K_TO));
+      const p = await pointOf(page, MIDDLE, LANE);
+      await page.mouse.click(p.x, p.y);
+      await expect.poll(() => pathOf(page)).toContain(`/alerts/history/r-1/${id(1)}/`);
+    } finally {
+      await deleteBoard(request, bars);
+    }
+  });
+
   test('by keyboard, one of two at once', async ({ page }) => {
     await serve(page, [event(2, A0 + MIN, A1), event(1, A0, A1)], board);
     await page.goto(boardUrl(board, K_FROM, K_TO));
