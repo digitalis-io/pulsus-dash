@@ -6,7 +6,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertOverlaySpan, DataPanelSpec } from '../../api/types';
 import { burnData, windowOf } from '../../alerts/core/burn';
@@ -24,7 +25,7 @@ import { coreRule } from '../../test/backtestSynth';
 import { FakeSim, summaryOf } from '../../test/backtestKit';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { fakeEngine, type FakeEngine } from '../../test/fakeEngine';
-import { BacktestChart, type BacktestEdit } from './BacktestChart';
+import { BacktestChart, type BacktestChartProps, type BacktestEdit } from './BacktestChart';
 import { BacktestFigures } from './BacktestFigures';
 import styles from './Backtest.module.css';
 import { motion, opacity } from '../../styles/tokens';
@@ -182,6 +183,54 @@ async function mount(
 const specOf = (engine: FakeEngine): VisSpec => lastFrame(engine).last('setSpec')?.[0] as VisSpec;
 
 const lane = () => document.querySelector<HTMLElement>('[data-backtest-lanes]');
+
+describe('the notice of a backtest that reads or failed (#814)', () => {
+  const show = (o: Partial<BacktestChartProps>) =>
+    render(
+      <BacktestChart
+        panel={panel({ kind: 'line' })}
+        resolved={null}
+        live={null}
+        edits={[]}
+        window={{ fromMs: FROM, toMs: TO }}
+        span="7d"
+        onSpan={() => undefined}
+        tooMany={[]}
+        notice="Running the backtest…"
+        truncated={false}
+        averaged={null}
+        {...o}
+      />,
+    );
+
+  it('counts the requests beside the notice, outside the live region', () => {
+    let done = 11;
+    const subs = new Set<() => void>();
+    show({
+      progress: {
+        counts: () => ({ done, total: 29 }),
+        subscribe: (cb) => {
+          subs.add(cb);
+          return () => subs.delete(cb);
+        },
+      },
+    });
+    expect(screen.getByText('11 of 29')).toBeVisible();
+    act(() => {
+      done = 12;
+      for (const cb of subs) cb();
+    });
+    expect(screen.getByText('12 of 29')).toBeVisible();
+    expect(screen.getByRole('status').textContent).toBe('Running the backtest…');
+  });
+
+  it('a failed backtest has Retry', async () => {
+    const onRetry = vi.fn();
+    show({ notice: 'The backtest could not run', onRetry });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('BacktestChart (#673 §4.2)', () => {
   beforeEach(() => {

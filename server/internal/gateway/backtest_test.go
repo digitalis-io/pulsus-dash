@@ -516,6 +516,46 @@ func TestBacktestPriority(t *testing.T) {
 	}
 }
 
+// TestBacktestCancel (#814): a browser that gives a read up ends it at PulsusDB at once, and a read
+// nobody gives up tells PulsusDB to end it after 10 s.
+func TestBacktestCancel(t *testing.T) {
+	arrived, ended := make(chan string, 1), make(chan struct{})
+	u := &btUpstream{}
+	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/query_range") {
+			_, _ = w.Write([]byte(`{"status":"success","data":{}}`))
+			return
+		}
+		_ = r.ParseForm()
+		arrived <- r.Form.Get("timeout")
+		<-r.Context().Done()
+		close(ended)
+	}))
+	t.Cleanup(u.Close)
+	h := btGateway(u, btDeps{})
+	ctx, giveUp := context.WithCancel(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, backtestPath,
+		strings.NewReader(btBody(promDraft("x", "1m", ""), btT0, btT0+10*minute, "")))
+	req.Header.Set("Content-Type", "application/json")
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	timeout, err := time.ParseDuration(<-arrived)
+	if err != nil || timeout <= 0 || timeout > 10*time.Second {
+		t.Errorf("PulsusDB's timeout %v (%v), want at most 10 s", timeout, err)
+	}
+	giveUp()
+	for what, done := range map[string]chan struct{}{"PulsusDB's request": ended, "the route": served} {
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s did not end 2 s after the browser gave up", what)
+		}
+	}
+}
+
 // TestBacktestContext (review r1 #1): the routing groups of every series and the incident
 // history in each of its states.
 func TestBacktestContext(t *testing.T) {

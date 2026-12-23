@@ -29,7 +29,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { AlertOverlaySpan, DataPanelSpec } from '../../api/types';
-import { averagedNote, MAX_SERIES, type Averaged } from '../../alerts/backtest';
+import { averagedNote, MAX_SERIES, type Averaged, type ReadProgress } from '../../alerts/backtest';
 import type { Figures } from '../../alerts/core/figures';
 import type { CoreRule } from '../../alerts/core/types';
 import { ta } from '../../alerts/t';
@@ -97,6 +97,8 @@ export interface BacktestChartProps {
   readonly truncated: boolean;
   /** The data may be coarser than what the evaluator reads (#814). */
   readonly averaged: Averaged;
+  readonly progress?: ReadProgress;
+  readonly onRetry?: () => void;
   /** Shown while the data loads (the panel's chart). */
   readonly loading?: ReactNode;
   /**

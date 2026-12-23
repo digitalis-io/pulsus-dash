@@ -472,6 +472,12 @@ export type BacktestStatus =
 /** Why a draft has no core rule: its condition is incomplete, or the core cannot simulate it. */
 export type RuleProblem = 'invalid' | 'unsupported';
 
+export interface ReadProgress {
+  counts(): { readonly done: number; readonly total: number } | null;
+  subscribe(cb: () => void): () => void;
+}
+const NO_PROGRESS: ReadProgress = { counts: () => null, subscribe: () => () => undefined };
+
 /**
  * Whether the data may be coarser than what the evaluator reads (#814): `always` over 7 days;
  * `differs` when the short read had another value; null when it had none, failed or isn't in yet.
@@ -505,6 +511,8 @@ export interface BacktestDataRun {
   readonly rule: CoreRule | null;
   readonly problem: RuleProblem | null;
   readonly averaged: Averaged;
+  readonly retry: () => void;
+  readonly progress: ReadProgress;
 }
 
 /** A backtest's state, simulated (`useBacktest`). */
@@ -736,6 +744,8 @@ export function useBacktestData(
     status,
     data,
     error,
+    retry: () => undefined,
+    progress: NO_PROGRESS,
     averaged: data === null ? null : isLong(window) ? 'always' : differ ? 'differs' : null,
     context: ctx,
     figuresContext,

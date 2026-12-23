@@ -1193,6 +1193,24 @@ describe('backtest chunk (#578 §3.3)', () => {
   });
 });
 
+it('a backtest chunk that timed out at the server is a timeout (#814)', async () => {
+  const late = envelope(504, { code: 'unavailable', message: 'the query timed out' });
+  const e = await rejection(
+    api(late).api.backtestChunk({
+      draft: {
+        kind: 'threshold',
+        queries: [{ ref: 'A', lang: 'promql', text: 'up' }],
+        condition: { ref: 'A' },
+        interval: '1m',
+      },
+      ownerTeam: 'payments',
+      from: 0,
+      to: 60_000,
+    }),
+  );
+  expect((e as ApiError).kind).toBe('timeout');
+});
+
 describe('query range dsf (plan #68 D2 §4.1, §4.4)', () => {
   afterEach(() => {
     setRangeDecoder(null);
