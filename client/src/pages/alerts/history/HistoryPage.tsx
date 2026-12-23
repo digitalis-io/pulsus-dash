@@ -135,7 +135,6 @@ function List(p: {
   readonly onCurrent: (key: string) => void;
 }): JSX.Element {
   const { list, asked } = p.view;
-  const { search } = useTimeContext();
   const { tenant } = useShellRoute();
   const grid = useRef<HTMLDivElement>(null);
   const names = namesByRule(list);
@@ -145,12 +144,14 @@ function List(p: {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const rows = rowsIn(grid.current);
-    const at = rows.findIndex((r) => r === document.activeElement);
+    const focus = document.activeElement;
+    // A button in a row counts as the row.
+    const at = rows.findIndex((r) => r.contains(focus));
     // The list itself has the focus after a button in or beside it went.
-    if (at < 0 && document.activeElement !== grid.current) return;
-    if (at >= 0 && (e.key === 'Enter' || e.key === ' ')) {
+    if (at < 0 && focus !== grid.current) return;
+    if (rows[at] === focus && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
-      rows[at]?.querySelector<HTMLElement>(e.key === 'Enter' ? 'a' : '[data-more]')?.click();
+      rows[at].querySelector<HTMLElement>(e.key === 'Enter' ? 'a' : '[data-more]')?.click();
       return;
     }
     const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
@@ -164,6 +165,8 @@ function List(p: {
   const onClick = (e: MouseEvent<HTMLDivElement>): void => {
     const at = e.target as Element;
     if (at.closest('a, button') !== null) return;
+    // It was the end of selecting text.
+    if (window.getSelection()?.isCollapsed === false) return;
     const { ctrlKey, metaKey, shiftKey } = e;
     at.closest('[data-event]')
       ?.querySelector('a')
@@ -204,7 +207,6 @@ function List(p: {
               key={key}
               row={l.row}
               tenant={tenant}
-              search={search}
               from={asked.from}
               to={p.to}
               now={p.now}
@@ -349,10 +351,13 @@ export function HistoryPage(): JSX.Element {
     if (to === null) return;
     if (shown.current !== null) {
       const row = rowsIn(to)[0];
-      if (row === undefined) return;
-      (shown.current === 'row' ? row : grid())?.focus({ preventScroll: true });
+      const target = shown.current === 'row' ? row : grid();
+      // Without a row the search goes on: a row that it finds later doesn't take the focus.
       shown.current = null;
-      return;
+      if (row !== undefined) {
+        target?.focus({ preventScroll: true });
+        return;
+      }
     }
     const lost = document.activeElement === null || document.activeElement === document.body;
     if (!lost || pressed.current === null || pressed.current.isConnected) return;
@@ -372,6 +377,7 @@ export function HistoryPage(): JSX.Element {
     s.stop();
   };
   const onShow = (e: PressEvent): void => {
+    pressed.current = e.target;
     shown.current = e.pointerType === 'keyboard' || e.pointerType === 'virtual' ? 'row' : 'list';
     s.show();
     window.scrollTo(0, 0);
@@ -379,7 +385,9 @@ export function HistoryPage(): JSX.Element {
   const n = list.fresh === null ? list.held.length : list.fresh.page.items.length;
   const news =
     n === 0
-      ? null
+      ? list.fresh !== null
+        ? th('history.new.unread')
+        : null
       : list.fresh !== null
         ? th('history.new.many', { n })
         : n === 1

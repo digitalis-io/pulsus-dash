@@ -30,8 +30,8 @@ import { RouteErrorPage } from './RouteErrorPage';
 import { routeModules } from './routeModules';
 import type { RangeStore } from '../data/rangeStore';
 
-/** A board page: its first open sets the time (plan #64 §4.6). */
-const BOARD_PATH = /^\/t\/[^/]+\/board\/[^/]+$/;
+/** A board page and an alert event's (#792): their first open sets the time (plan #64 §4.6). */
+const OWN_TIME_PATH = /^\/t\/[^/]+\/(?:board\/[^/]+|alerts\/history\/[^/]+\/[^/]+\/[^/]+)$/;
 
 export interface RouterDeps {
   api: Api;
@@ -149,10 +149,11 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               throw data(null, { status: 404 });
             }
             const url = new URL(request.url);
-            // A board link without a time is left to the board, which opens on its saved time
+            // A board link without a time is left to the board, which opens on its saved time, and an
+            // alert event's to its page, which shows the event whole
             // (plan #64 §4.6, A.8): normalising here would set the default window first.
             const p = url.searchParams;
-            if (BOARD_PATH.test(url.pathname) && !p.has('from') && !p.has('to')) return null;
+            if (OWN_TIME_PATH.test(url.pathname) && !p.has('from') && !p.has('to')) return null;
             const n = normalisedSearch(url.search, env());
             if (n !== null) throw replace(url.pathname + n);
             return null;
@@ -237,6 +238,11 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               id: 'alertHistory',
               path: 'alerts/history',
               lazy: () => routeModules.alertHistory().then((m) => ({ Component: m.HistoryPage })),
+            },
+            {
+              id: 'alertEvent',
+              path: 'alerts/history/:rule/:instance/:at',
+              lazy: () => routeModules.alertEvent().then((m) => ({ Component: m.EventPage })),
             },
             // Alerts › Contact points and their editor (#763 §4.1). `new` is a create.
             {

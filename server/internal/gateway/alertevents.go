@@ -1,11 +1,14 @@
 package gateway
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"regexp"
 	"time"
 	"unicode/utf8"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -15,6 +18,7 @@ import (
 // api/openapi.yaml and excluded from the generated server; x-permission alert.rule.read.
 const (
 	eventsRoute  = "/api/dash/v1/alerting/events"
+	eventRoute   = eventsRoute + "/{rule}/{instance}/{at}"
 	maxEventText = 100
 )
 
@@ -147,4 +151,42 @@ func (a *historyRoutes) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.writePage(ctx, w, r, page.Items, page.Page, eventFields(page)...)
+}
+
+// eventLookup is the event that the path names. A malformed uid or instance id names nothing, and the
+// service answers it as any other that isn't there; false: at isn't a time.
+func (a *historyRoutes) eventLookup(r *http.Request) (core.EventLookup, bool) {
+	at, ok := epochParam(chi.URLParam(r, "at"))
+	q := core.EventLookup{At: time.UnixMilli(at).UTC(), ReadCheck: authz.ReadFilter(a.d.Authz)}
+	if s := chi.URLParam(r, "rule"); uidPattern.MatchString(s) {
+		q.RuleUID = s
+	}
+	if s := chi.URLParam(r, "instance"); instanceIDPattern.MatchString(s) {
+		q.Instance = s
+	}
+	q.AckCheck = func(ctx context.Context, rc *core.RequestCtx, ref core.RuleAuthzRef) (bool, error) {
+		return authz.Or(a.d.Authz).RuleAllowed(ctx, rc, core.PermAlertAck, ref)
+	}
+	q.BoardCheck = func(ctx context.Context, rc *core.RequestCtx, uid string) (bool, error) {
+		return authz.Or(a.d.Authz).BoardAllowed(ctx, rc, core.PermBoardRead, uid)
+	}
+	return q, ok
+}
+
+func (a *historyRoutes) event(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	ctx := r.Context()
+	q, ok := a.eventLookup(r)
+	if !ok {
+		a.fail(ctx, w, "event", core.ErrNotFound)
+		return
+	}
+	b, err := a.d.AlertHistory.Event(ctx, ruleRC(ctx), q)
+	if err != nil {
+		a.fail(ctx, w, "event", err)
+		return
+	}
+	a.writeOne(w, r, b)
 }

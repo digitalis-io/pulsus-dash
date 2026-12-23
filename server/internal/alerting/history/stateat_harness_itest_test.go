@@ -142,7 +142,7 @@ func (e *henv) seedStats(t *testing.T, rule uuid.UUID, from, to time.Time) {
 func (e *henv) ackAt(t *testing.T, uid, host string, ack bool, at time.Time) {
 	t.Helper()
 	inst := e.hostInstance(t, uid, host)
-	if _, err := e.svc.SetAck(itestCtx(t), e.rc(), uid, inst, ack); err != nil {
+	if _, err := e.svc.SetAck(itestCtx(t), e.rc(), uid, inst, ack, nil); err != nil {
 		t.Fatalf("ack %s/%s %v: %v", uid, host, ack, err)
 	}
 	e.dateAck(t, uid, host, ack, at)

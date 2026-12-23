@@ -296,6 +296,22 @@ func TestEventsMatchReference(t *testing.T) {
 
 			oldest := now.Add(-399 * 24 * time.Hour)
 			check("everything", oldest, time.Time{}, nil, 200)
+			// Every listed event opens by its own address, and says the same (review 1 finding 5).
+			listed, _, _ := eventPages(t, e.h, eventsQ(oldest, time.Time{}, "limit", "200"))
+			rnd.Shuffle(len(listed), func(i, j int) { listed[i], listed[j] = listed[j], listed[i] })
+			slices.SortStableFunc(listed, func(a, b map[string]any) int { // those with a pruned start first
+				return strings.Compare(fmt.Sprint(b["startsBefore"]), fmt.Sprint(a["startsBefore"]))
+			})
+			for _, it := range listed[:min(len(listed), 600)] {
+				rule, _ := it["rule"].(map[string]any)
+				path := fmt.Sprintf("%s/%v/%v/%d", eventsRoute, rule["uid"], it["instance"], eventMs(it, "at"))
+				r := get(t, e.h, path)
+				for k, v := range it {
+					if fmt.Sprint(r.body[k]) != fmt.Sprint(v) {
+						t.Fatalf("%s: %d: %s %v, listed as %v", path, r.status, k, r.body[k], v)
+					}
+				}
+			}
 			check("firing", oldest, time.Time{}, []string{core.EventFiring}, 7)
 			for i := range 60 {
 				from := oldest.Add(time.Duration(rnd.Int64N(int64(now.Sub(oldest) - time.Hour)))).Truncate(time.Millisecond)

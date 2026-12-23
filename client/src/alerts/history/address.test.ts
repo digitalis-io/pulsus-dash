@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { alertEvent } from '../../api/stub/events';
-import { eventWindow, ruleOf } from './address';
+import { eventPath, eventWindow, readEventPath, refOf, ruleOf } from './address';
 
 const at = (iso: string): number => Date.parse(iso);
 const NOW = at('2026-12-22T13:00:00Z');
@@ -39,4 +39,16 @@ it('a deleted rule has no page', () => {
   expect(
     ruleOf('demo', alertEvent(NOW, { rule: { uid: 'x', title: 'X', deleted: true } })),
   ).toBeNull();
+});
+
+it('an event’s path carries no range, and reads back', () => {
+  const e = alertEvent(NOW, { instance: 'ab'.repeat(16) });
+  const path = eventPath('demo', refOf(e));
+  expect(path).toBe(`/t/demo/alerts/history/checkout-p99/${'ab'.repeat(16)}/${String(NOW)}`);
+  const [rule, instance, at] = path.split('/').slice(-3);
+  expect(readEventPath({ rule, instance, at })).toEqual(refOf(e));
+  for (const bad of ['', 'now', '-1', '1.5', '1e3', '12345678901234567']) {
+    expect(readEventPath({ rule, instance, at: bad })).toBeNull();
+  }
+  expect(readEventPath({ rule, at })).toBeNull();
 });

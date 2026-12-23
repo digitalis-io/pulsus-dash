@@ -236,19 +236,11 @@ func (l *eventLister) head(ctx context.Context, sub store.RuleSubset, readable [
 			continue
 		}
 		running++
-		last := r.CreatedAt
-		if r.LastEvalAt != nil {
-			last = *r.LastEvalAt
-		}
+		last := lastEval(r)
 		if last.After(newest) {
 			newest = last
 		}
-		// A resumed rule is due from its resume on.
-		since := last
-		if r.ResumedAt != nil && r.ResumedAt.After(since) {
-			since = *r.ResumedAt
-		}
-		if now.Sub(since) > max(staleAfter, 3*time.Duration(rulespec.DurationSeconds(r.Interval))*time.Second) {
+		if isOverdue(r, now) {
 			overdue++
 			if last.Before(l.to) && asked(id) {
 				h.Overdue++
@@ -290,6 +282,24 @@ func (l *eventLister) head(ctx context.Context, sub store.RuleSubset, readable [
 		h.Gaps, h.GapsKnownFrom = h.Gaps[:eventGaps], &at
 	}
 	return h, nil
+}
+
+// lastEval is a rule's last evaluation, or its creation when it has had none.
+func lastEval(r *store.EventRule) time.Time {
+	if r.LastEvalAt != nil {
+		return *r.LastEvalAt
+	}
+	return r.CreatedAt
+}
+
+// isOverdue reports whether a rule that should run was last evaluated too long ago. A resumed rule is due
+// from its resume on.
+func isOverdue(r *store.EventRule, now time.Time) bool {
+	since := lastEval(r)
+	if r.ResumedAt != nil && r.ResumedAt.After(since) {
+		since = *r.ResumedAt
+	}
+	return now.Sub(since) > max(staleAfter, 3*time.Duration(rulespec.DurationSeconds(r.Interval))*time.Second)
 }
 
 func ceilHour(t time.Time) time.Time {
@@ -722,11 +732,29 @@ func (l *eventLister) inState(r *eventRun) bool {
 	return slices.Contains(l.q.States, core.EventInterrupted)
 }
 
-// show reads the acks and the rules' own label names of the runs and puts them in the page; it stops
-// before the one that would take the page over its byte budget.
+// show puts the runs in the page; it stops before the one that would take it over its byte budget.
 func (l *eventLister) show(ctx context.Context, runs []*eventRun) (bool, error) {
+	events, err := l.events(ctx, runs)
+	if err != nil {
+		return false, err
+	}
+	for i, e := range events {
+		b, err := encodeEvent(e)
+		if err != nil {
+			return false, err
+		}
+		if !l.page.add(b) {
+			return true, nil
+		}
+		l.last = runs[i].place
+	}
+	return false, nil
+}
+
+// events is the API's image of the runs, with their acks and without their rules' own labels.
+func (l *eventLister) events(ctx context.Context, runs []*eventRun) ([]core.AlertEvent, error) {
 	if len(runs) == 0 {
-		return false, nil
+		return nil, nil
 	}
 	keys := make([]core.InstanceKey, len(runs))
 	from, to := make([]time.Time, len(runs)), make([]time.Time, len(runs))
@@ -745,7 +773,7 @@ func (l *eventLister) show(ctx context.Context, runs []*eventRun) (bool, error) 
 	if len(refs) > 0 {
 		names, err := l.rd.tx.EventRuleLabels(ctx, refs)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		for ref, n := range names {
 			l.names[ref] = n
@@ -753,12 +781,13 @@ func (l *eventLister) show(ctx context.Context, runs []*eventRun) (bool, error) 
 	}
 	acks, err := l.rd.tx.EventAcks(ctx, keys, from, to)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
+	out := make([]core.AlertEvent, 0, len(runs))
 	for i, r := range runs {
 		e, err := l.event(r)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		if r.inst != nil {
 			if alertcore.EffectiveAck(r.inst.State, r.inst.Flags, r.inst.AckedEpisode, r.inst.Episode) {
@@ -767,16 +796,9 @@ func (l *eventLister) show(ctx context.Context, runs []*eventRun) (bool, error) 
 		} else if a, ok := acks[i]; ok && a.Acked {
 			e.AckedAt, e.AckedBy = &a.At, idText(a.By)
 		}
-		b, err := encodeEvent(e)
-		if err != nil {
-			return false, err
-		}
-		if !l.page.add(b) {
-			return true, nil
-		}
-		l.last = r.place
+		out = append(out, e)
 	}
-	return false, nil
+	return out, nil
 }
 
 func idText(id *uuid.UUID) string {

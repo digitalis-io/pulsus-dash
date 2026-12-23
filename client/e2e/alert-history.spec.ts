@@ -107,9 +107,11 @@ test.describe('e2e:alert-history (fake)', () => {
     await page.reload();
     await expect(rows(page).first()).toContainText(`History ${team}`);
     await expect(page.getByRole('searchbox', { name: 'Search alerts' })).toHaveValue(team);
-    // The row leads to its rule at the event's time.
+    // The row leads to the alert's own page.
     await rows(page).first().getByRole('link').click();
-    await expect(page).toHaveURL(new RegExp(`/alerts/rules/${made.uid}\\?from=20`));
+    await expect(page).toHaveURL(
+      new RegExp(`/alerts/history/${made.uid}/[0-9a-f]{32}/\\d+\\?from=20`),
+    );
   });
 });
 
@@ -126,7 +128,7 @@ test.describe('e2e:alert-history (stub)', () => {
     const at = await page.evaluate(() => window.scrollY);
     expect(at).toBeGreaterThan(100);
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/alerts\/rules\//);
+    await expect(page).toHaveURL(/\/alerts\/history\/[^/]+\//);
     await page.goBack();
     await expect(rows(page).nth(5)).toBeFocused();
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(at);

@@ -12,6 +12,7 @@ import { cx } from '../kit/cx';
 
 /** The editors under Alerts: their list's path and name. */
 const ALERT_EDITORS: Readonly<Record<string, readonly [string, MessageId]>> = {
+  alertEvent: ['history', 'nav.alertHistory'],
   alertRuleNew: ['rules', 'nav.rules'],
   alertRule: ['rules', 'nav.rules'],
   contactPointNew: ['contact-points', 'nav.contactPoints'],

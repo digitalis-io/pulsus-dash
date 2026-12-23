@@ -83,8 +83,9 @@ func finite(v *float64) *float64 {
 }
 
 // SetAck implements core.AlertHistory: the ack write (#640 §4.1). An ack that is already effective,
-// or an unack of an instance that is not acked, writes nothing and answers the instance.
-func (s *Service) SetAck(ctx context.Context, rc *core.RequestCtx, ruleUID, instance string, ack bool) (core.AlertInstance, error) {
+// or an unack of an instance that is not acked, writes nothing and answers the instance. since names the
+// run that is meant (#792).
+func (s *Service) SetAck(ctx context.Context, rc *core.RequestCtx, ruleUID, instance string, ack bool, since *time.Time) (core.AlertInstance, error) {
 	if err := fullScope(rc); err != nil {
 		return core.AlertInstance{}, err
 	}
@@ -97,7 +98,7 @@ func (s *Service) SetAck(ctx context.Context, rc *core.RequestCtx, ruleUID, inst
 		return tx.SetLockTimeout(ctx, ackLockTimeout)
 	}, func(ctx context.Context, rd *reader) error {
 		var err error
-		out, seq, err = s.ack(ctx, rc, rd, ruleUID, instance, ack)
+		out, seq, err = s.ack(ctx, rc, rd, ruleUID, instance, ack, since)
 		return err
 	})
 	if err != nil {
@@ -118,7 +119,7 @@ func ackAction(ack bool) string {
 
 // ack runs steps 2 to 8 of §4.1 in rd's transaction and returns the answer and the ack seq (0 when
 // nothing was written).
-func (s *Service) ack(ctx context.Context, rc *core.RequestCtx, rd *reader, ruleUID, instance string, ack bool) (core.AlertInstance, int64, error) {
+func (s *Service) ack(ctx context.Context, rc *core.RequestCtx, rd *reader, ruleUID, instance string, ack bool, since *time.Time) (core.AlertInstance, int64, error) {
 	tx := rd.tx
 	rule, err := tx.RuleID(ctx, ruleUID)
 	if err != nil {
@@ -131,6 +132,10 @@ func (s *Service) ack(ctx context.Context, rc *core.RequestCtx, rd *reader, rule
 	row, err := tx.LockInstanceForAck(ctx, rule, lh)
 	if err != nil {
 		return core.AlertInstance{}, 0, err
+	}
+	// Before anything else is answered: "already so" would be about another run (#792).
+	if since != nil && (!alertcore.Ackable(row.State) || row.StateSince.UnixMilli() != since.UnixMilli()) {
+		return core.AlertInstance{}, 0, core.ErrAckMoved
 	}
 	acked := alertcore.EffectiveAck(row.State, row.Flags, row.AckedEpisode, row.Episode)
 	if ack == acked {

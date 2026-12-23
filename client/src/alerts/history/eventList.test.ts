@@ -7,10 +7,15 @@ import {
   keyOf,
   showHeld,
   takeAgain,
-  takeFirst,
+  takeFirst as take,
   takeMore,
+  type Answer,
   type EventList,
 } from './eventList';
+
+/** `take` of a page asked for at minute `sent`; before every event unless a test says when. */
+const takeFirst = (l: EventList, a: Answer, follow: boolean, sent = 0): EventList =>
+  take(l, { ...a, sent: sent * 60_000 }, follow);
 
 /** The event that began at minute `n`. */
 const ev = (n: number, over: Partial<AlertEvent> = {}): AlertEvent =>
@@ -289,6 +294,69 @@ describe('no hole in the list (code review r1 finding 2)', () => {
     );
     expect(minutes(next)).toEqual([40, 30]);
     expect(next.fresh?.page.items).toEqual([]);
+  });
+});
+
+describe('from when on the list isn’t known (code review r2)', () => {
+  const searchedTo = (n: number) => ({ nextCursor: 'n', searchedTo: n * 60_000 });
+  /** Nothing down to 100; a search found 30. */
+  const deep = takeMore(
+    takeFirst(emptyList('q'), { id: 'q', seq: 1, page: page([], searchedTo(100)) }, true, 150),
+    { id: 'q', seq: 2, page: page([ev(30)], { nextCursor: 'deep' }) },
+    'n',
+  );
+
+  it('a new match is put in above one that a deep search found (finding 1)', () => {
+    const next = takeFirst(
+      deep,
+      { id: 'q', seq: 3, page: page([ev(151)], searchedTo(101)) },
+      true,
+      152,
+    );
+    expect([minutes(next), next.fresh, next.cursor]).toEqual([[151, 30], null, 'deep']);
+  });
+
+  it('a page without a match says so only when it ends after what is known (finding 2)', () => {
+    const same = { id: 'q', seq: 3, page: page([], searchedTo(140)) };
+    expect(takeFirst(deep, same, true, 152).fresh).toBeNull();
+    const far = takeFirst(deep, { id: 'q', seq: 3, page: page([], searchedTo(160)) }, true, 200);
+    expect(far.fresh?.page.items).toEqual([]);
+    // Until Show, what lies between stays unknown, whatever the next pages say.
+    const later = takeFirst(
+      far,
+      { id: 'q', seq: 4, page: page([ev(201)], searchedTo(170)) },
+      true,
+      205,
+    );
+    expect([minutes(later), later.fresh?.page.items.length]).toEqual([[30], 1]);
+    const shown = showHeld(later);
+    expect(
+      takeFirst(shown, { id: 'q', seq: 5, page: page([], searchedTo(180)) }, true, 210).fresh,
+    ).toBeNull();
+  });
+
+  it('nor is a list without a row known past it', () => {
+    const none = takeFirst(
+      emptyList('q'),
+      { id: 'q', seq: 1, page: page([], searchedTo(100)) },
+      true,
+      150,
+    );
+    const next = { id: 'q', seq: 2, page: page([], searchedTo(160)) };
+    expect(takeFirst(none, next, true, 200).fresh?.page.items).toEqual([]);
+  });
+
+  it('a full page of older events that match now leaves the rest unknown', () => {
+    const l = takeFirst(emptyList('q'), { id: 'q', seq: 1, page: page([ev(9)]) }, true, 100);
+    const many = page(down(90, 41), { nextCursor: 'n' });
+    expect(takeFirst(l, { id: 'q', seq: 2, page: many }, true, 101).fresh).not.toBeNull();
+  });
+
+  it('leaves room for a tick that commits late and for clocks that differ', () => {
+    const l = takeFirst(emptyList('q'), { id: 'q', seq: 1, page: page([ev(9)]) }, true, 100);
+    const next = (n: number) => ({ id: 'q', seq: 2, page: page([ev(120)], searchedTo(n)) });
+    expect(takeFirst(l, next(99.5), true, 121).fresh).not.toBeNull();
+    expect(takeFirst(l, next(98), true, 121).fresh).toBeNull();
   });
 });
 

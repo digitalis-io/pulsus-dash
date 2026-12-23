@@ -1,0 +1,534 @@
+/* The page of one alert (#792 §4.2; VL-003, VL-004, VL-007). The head is lit by the alert's state: in its
+   severity's health while it runs, in green only after a recovery, and with a trace of its health after any other end. The
+   colour comes only from StateEncoding. Tokens only. */
+
+.page {
+  gap: var(--space-3);
+}
+
+/* ---- The head ---- */
+
+.head {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  overflow: hidden;
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.head::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--space-1);
+  background: var(--hairline);
+  content: '';
+}
+
+.head[data-running]::before,
+.head[data-recovered]::before,
+.head[data-cut]::before {
+  background: var(--state-colour);
+}
+
+/* The light of what runs: from its rail over the head, and a glow at its corner. */
+.head[data-running]::after,
+.head[data-recovered]::after,
+.head[data-cut]::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(circle at 0 0, var(--state-colour), transparent 38%),
+    linear-gradient(90deg, var(--state-colour), transparent 60%);
+  content: '';
+  opacity: var(--opacity-tag);
+  pointer-events: none;
+}
+
+.head[data-running][data-severity='SEV1']::after {
+  opacity: var(--opacity-area);
+}
+
+.head[data-running]:not([data-severity])::after,
+.head[data-recovered]::after {
+  opacity: var(--opacity-threshold-area);
+}
+
+/* It ended, but not by itself: a trace of what it was is left. */
+.head[data-cut]::after {
+  opacity: var(--opacity-section-tint);
+}
+
+.rule {
+  display: none;
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.head:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.top,
+.bottom,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.state {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--space-8);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: inset 0 var(--border-hairline) 0 var(--highlight);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.head[data-running] .state::before,
+.head[data-recovered] .state::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--state-colour);
+  content: '';
+  opacity: var(--opacity-area);
+}
+
+.state > span[aria-hidden] {
+  color: var(--state-text);
+}
+
+.long {
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.when,
+.condition,
+.description,
+.quiet,
+.sent {
+  color: var(--text-muted);
+}
+
+.when {
+  font-variant-numeric: tabular-nums;
+}
+
+.severity {
+  color: var(--state-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.head:not([data-running]) .severity {
+  color: var(--text-muted);
+}
+
+.cause {
+  font-weight: var(--font-weight-medium);
+}
+
+.chip {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-tag);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.beside {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-inline-start: auto;
+}
+
+.beside .step {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control);
+  padding: 0 var(--space-3);
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--control);
+  box-shadow: var(--elevation-1);
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+}
+
+.beside .step:hover {
+  background: var(--control-hover);
+}
+
+.beside .step:focus-visible,
+.go:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.stale {
+  margin: 0;
+}
+
+.stale > span {
+  color: var(--state-text);
+}
+
+.middle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3) var(--space-6);
+  align-items: start;
+}
+
+.reading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.value {
+  font-size: var(--font-size-display);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-tight);
+}
+
+.value small {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.says {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: flex-start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.summary,
+.description,
+.quiet,
+.told,
+.nothingText {
+  margin: 0;
+}
+
+.summary {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-medium);
+}
+
+.ack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.ackText {
+  color: var(--text-muted);
+}
+
+.ack[data-acked='true'] .ackText {
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+.ackNote {
+  flex-basis: 100%;
+  text-align: end;
+}
+
+.ackNote:empty {
+  display: none;
+}
+
+.labels {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.label {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-tag);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.label > span {
+  color: var(--text-muted);
+}
+
+/* ---- The cards ---- */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--size-control);
+}
+
+.cardHead h2 {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.plot {
+  position: relative;
+  height: calc(var(--space-16) * 4);
+}
+
+.plotSays {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  margin: 0;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.plotSays p {
+  margin: 0;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+/* What happened: points on a line in time, lit where the state is the alert's own or a recovery. */
+.log,
+.messages,
+.links {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.log .step {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-1) 0 var(--space-1) var(--space-5);
+  font-variant-numeric: tabular-nums;
+}
+
+.log .step::before {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--space-1) + var(--border-hairline));
+  width: var(--border-hairline);
+  background: var(--hairline);
+  content: '';
+}
+
+.log .step::after {
+  position: absolute;
+  inset: calc(var(--space-2) + var(--border-hairline)) auto auto 0;
+  width: calc(var(--space-2) + var(--border-hairline));
+  height: calc(var(--space-2) + var(--border-hairline));
+  border-radius: 50%;
+  background: var(--text-muted);
+  box-shadow: 0 0 0 calc(var(--border-hairline) * 3) var(--surface-1);
+  content: '';
+}
+
+.log .step[data-lit]::after {
+  background: var(--state-colour);
+}
+
+.log time {
+  color: var(--text-muted);
+}
+
+.stepText {
+  font-weight: var(--font-weight-medium);
+}
+
+.stepValue {
+  color: var(--text-muted);
+}
+
+.message {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) 0;
+}
+
+.message + .message,
+.links li + li {
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.to,
+.outcome,
+.go {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.outcome {
+  align-items: flex-end;
+  text-align: end;
+}
+
+.name {
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-medium);
+}
+
+.sent {
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.became {
+  font-weight: var(--font-weight-medium);
+}
+
+.became[data-lit] {
+  color: var(--state-text);
+}
+
+.go {
+  min-height: var(--size-target-min);
+  padding: var(--space-2) 0;
+  border-radius: var(--radius-xs);
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.go:hover .name {
+  text-decoration: underline;
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.failed p {
+  margin: 0;
+}
+
+.old,
+.nothing {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.nothing {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--space-6);
+}
+
+.nothingText {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* ---- Narrow: one column, whom it was told to before what happened ---- */
+
+@media (width < 1100px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width < 720px) {
+  .rule {
+    display: block;
+  }
+
+  .middle,
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cards > :first-child {
+    order: 1;
+  }
+
+  .cards > :last-child {
+    order: 2;
+  }
+
+  .ack {
+    justify-content: flex-start;
+  }
+
+  .ackNote {
+    text-align: start;
+  }
+
+  .beside {
+    margin-inline-start: 0;
+  }
+}
