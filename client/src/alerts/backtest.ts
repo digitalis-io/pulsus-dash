@@ -85,6 +85,8 @@ export interface BacktestWindow {
 export interface Chunk {
   readonly fromMs: number;
   readonly toMs: number;
+  readonly askFromMs: number;
+  readonly askToMs: number;
 }
 
 /** The window's tick count bound: ceil((to − from + 1) / interval). */
@@ -100,7 +102,8 @@ export function chunksOf(w: BacktestWindow, intervalMs: number): Chunk[] {
   const span = CHUNK_TICKS * intervalMs;
   const out: Chunk[] = [];
   for (let from = w.fromMs; from <= w.toMs; from += span) {
-    out.push({ fromMs: from, toMs: Math.min(from + span - 1, w.toMs) });
+    const toMs = Math.min(from + span - 1, w.toMs);
+    out.push({ fromMs: from, toMs, askFromMs: from, askToMs: toMs });
   }
   return out;
 }
@@ -248,6 +251,7 @@ export interface BacktestQuery {
   readonly window: BacktestWindow;
   readonly intervalMs: number;
   readonly pastMs?: number;
+  readonly levelOf?: BacktestWindow;
 }
 
 /** The wait before a 429's retry: Retry-After (seconds), at most 5 s. */
@@ -469,6 +473,7 @@ export interface BacktestDataRun {
    */
   readonly rule: CoreRule | null;
   readonly problem: RuleProblem | null;
+  readonly averaged: 'always' | 'differs' | null;
 }
 
 /** A backtest's state, simulated (`useBacktest`). */
@@ -681,6 +686,7 @@ export function useBacktestData(
     status,
     data,
     error,
+    averaged: null,
     context: ctx,
     figuresContext,
     rule: covered ? rule : null,

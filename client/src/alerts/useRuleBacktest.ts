@@ -47,7 +47,7 @@ export interface RuleBacktestInput {
   /** The data's draft; null: the queries have not run, nothing is read; absent: the draft's. */
   readonly preview?: PreviewDraft | null;
   /** The first span; `widest`: the first of 30 d, 7 d, 1 d within `MAX_TICKS`. */
-  readonly defaultSpan: BacktestSpan | 'widest';
+  readonly defaultSpan?: BacktestSpan | 'widest';
   /** Read the data of a condition the core cannot simulate (the drawer, #673); the editor does not. */
   readonly fetchUnsupported: boolean;
 }
@@ -109,7 +109,7 @@ export function boundsOf(d: RuleDraft): BacktestEdit['bounds'] {
 }
 
 export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
-  const { draft, head, update, unit, preview, defaultSpan, fetchUnsupported } = i;
+  const { draft, head, update, unit, preview, defaultSpan = 'widest', fetchUnsupported } = i;
   const uid = head?.uid ?? null;
   // A saved rule of a kind or condition the core cannot simulate (anomaly, composite…): the draft
   // shows it as a threshold, so the head says so. SLO burn simulates over its lead (#684 §4.4).

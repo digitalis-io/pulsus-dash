@@ -1,6 +1,6 @@
 /**
  * The shared backtest hook (#627 §3.3): the notice's order, the fetch gate, the drawer's read of a
- * condition the core cannot simulate (#673 as it was) and the editor's widest span.
+ * condition the core cannot simulate (#673 as it was) and the default span (#814).
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -61,7 +61,6 @@ function input(draft: RuleDraft, o: Partial<RuleBacktestInput> = {}): RuleBackte
     unit: undefined,
     fired: null,
     preview: previewDraft(draft),
-    defaultSpan: 'widest',
     fetchUnsupported: false,
     ...o,
   };
@@ -119,13 +118,13 @@ describe('useRuleBacktest (#627 §3.3)', () => {
           input(draft, {
             head,
             fired: { board: 'b-1' },
-            defaultSpan: '7d',
             fetchUnsupported: true,
           }),
         ),
       { wrapper: s.wrapper },
     );
-    const want = chunksOf(spanWindow('7d', T, MIN), MIN).length;
+    // The window's reads, then the one it is compared with (#814).
+    const want = chunksOf(spanWindow('7d', T, MIN), MIN).length + 1;
     await waitFor(() => {
       expect(s.chunks).toHaveBeenCalledTimes(want);
     });
@@ -134,9 +133,9 @@ describe('useRuleBacktest (#627 §3.3)', () => {
     expect(result.current.edits).toEqual([]);
   });
 
-  it('hook: widest span', () => {
+  it('hook: default span', () => {
     const cases: [string, string, readonly string[]][] = [
-      ['1m', '30d', []],
+      ['1m', '7d', []],
       ['30s', '7d', ['30d']],
       ['10s', '1d', ['7d', '30d']],
     ];

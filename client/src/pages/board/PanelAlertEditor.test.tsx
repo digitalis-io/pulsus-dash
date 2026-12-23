@@ -732,7 +732,7 @@ describe('the backtest in the drawer (#673 §4.1–§4.3; ALR-095, ALR-011, T16 
       );
     const u = await renderEditor({ kind: 'edit', panelId: 'p-1', uid: r.uid }, { api, src: SRC_S });
     expect(await within(u.dialog).findByText('No backtest for this condition yet')).toBeTruthy();
-    const want = chunksOf({ fromMs: NOW - 7 * 1_440 * MIN, toMs: NOW }, MIN).length;
+    const want = chunksOf({ fromMs: NOW - 7 * 1_440 * MIN, toMs: NOW }, MIN).length + 1;
     await waitFor(() => {
       expect(chunks).toHaveBeenCalledTimes(want);
     });
