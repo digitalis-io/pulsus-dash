@@ -795,6 +795,12 @@ async function shellLoops(s: Script): Promise<void> {
     await expect(row(9)).toBeFocused();
     await press('Home');
     await expect(row(0)).toBeFocused();
+    // Right to the row's Share, and back (#794).
+    await press('ArrowRight');
+    await press('Enter');
+    await expect(row(0).getByRole('status')).toHaveText('Link copied');
+    await press('ArrowLeft');
+    await expect(row(0)).toBeFocused();
     await press('Enter');
     await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/alerts\/history\/error-rate\//);
     const event = s.path();
