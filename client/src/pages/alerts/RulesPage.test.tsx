@@ -300,6 +300,49 @@ describe('Rules room state (#576 §4.6, ALR-102, ALR-005)', () => {
   });
 });
 
+describe('when each rule was evaluated and updated (#820)', () => {
+  it('is by the time of the answer, not by the time bar, and stays so while a filter loads', async () => {
+    // The time bar's anchor is 19 Nov 2026 13:03; the list is read now.
+    const api = new StubApi();
+    const { uid } = await api.createAlertRule({ ...SPEC, title: 'Checkout errors' });
+    api.setStubRuleState(uid, {
+      state: 'normal',
+      counts: {},
+      lastEvalAt: Date.now() - 65_000,
+      lastEvalStatus: 'ok',
+    });
+    const list = api.listAlertRules.bind(api);
+    let hold: Promise<void> | null = null;
+    let release = (): void => undefined;
+    vi.spyOn(api, 'listAlertRules').mockImplementation(async (...args) => {
+      await hold;
+      const page = await list(...args);
+      const updatedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+      return { ...page, items: page.items.map((r) => ({ ...r, updatedAt })) };
+    });
+    const { user, router } = renderApp('/t/demo/alerts/rules', { api });
+    const times = (): (string | null | undefined)[] => {
+      const row = screen.getByRole('link', { name: 'Checkout errors' }).closest('tr');
+      return ['[data-last-eval]', '[data-relative-time]'].map(
+        (cell) => row?.querySelector(cell)?.textContent,
+      );
+    };
+    await screen.findByRole('link', { name: 'Checkout errors' });
+    expect(times()).toEqual(['1 min ago', '5 min ago']);
+    // The last list stays until the filtered one answers, with its times.
+    hold = new Promise((resolve) => {
+      release = resolve;
+    });
+    await user.click(screen.getByRole('button', { name: /State/ }));
+    await user.click(await screen.findByRole('option', { name: 'Normal' }));
+    await waitFor(() => {
+      expect(locationOf(router)).toContain('state=normal');
+    });
+    expect(times()).toEqual(['1 min ago', '5 min ago']);
+    release();
+  });
+});
+
 describe('Rules room during a rolling upgrade (#576 review r1 #3)', () => {
   it('shows the previous release list items with the state unavailable', async () => {
     const recorded = JSON.parse(
