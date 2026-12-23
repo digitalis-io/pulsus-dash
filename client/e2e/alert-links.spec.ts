@@ -2,9 +2,10 @@
  * `e2e:alert-links` (#795; ALR-065, T16-036): the links of alert messages, followed in a browser
  * that has never opened the app. The push and the Slack message are rendered by the http-mode
  * BFF's own delivery code (the notification preview of a saved rule), so their links are the ones
- * that are sent: the push's through the server's `/a/…` redirect, the full link as it is. Each opens
- * the rule at the alert's time range. A test push opens the rule list, and a link to a deleted rule
- * says so. Chromium only (`chromiumOnly`).
+ * that are sent: the push's through the server's `/a/…` redirect, the full link as it is. The alert of a
+ * preview never was: each link says so over the rule's history at its time range, and once the rule is
+ * deleted too. The links of an alert that was sent open its page: `e2e:alert-event` in `routing.spec.ts`.
+ * A test push opens the rule list. Chromium only (`chromiumOnly`).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -86,11 +87,12 @@ async function rendered(
   };
 }
 
-async function opensRule(page: Page, link: string, rule: string, title: string): Promise<void> {
+async function findsNone(page: Page, link: string, rule: string): Promise<void> {
   await page.goto(link);
   await waitReady(page, '/t/');
-  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe(`/t/demo/alerts/rules/${rule}`);
+  await expect(page.getByText(/The alert of this link wasn’t found/)).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/t/demo/alerts/history');
+  expect(searchOf(page)['rule']).toBe(rule);
   expect(searchOf(page)['from']).toBe(iso(START - 60 * MIN));
   await expect(timeTrigger(page)).not.toHaveText(/^Last/);
 }
@@ -108,7 +110,7 @@ test.describe('e2e:alert-links (fake)', () => {
     points = [];
   });
 
-  test('a push and a full link open the rule at the alert’s time range; once deleted they say so', async ({
+  test('a push and a full link say that there is no such alert, at its time range, also of a deleted rule', async ({
     page,
     request,
   }) => {
@@ -128,19 +130,16 @@ test.describe('e2e:alert-links (fake)', () => {
     expect(links.push).toContain(`/a/${rule}/`);
     expect(links.slack).toContain(`/alerting/rules/${rule}?fp=`);
 
-    await opensRule(page, links.push, rule, title);
+    await findsNone(page, links.push, rule);
     // The push's window ends 15 minutes after it was rendered, not "now".
     expect(Date.parse(searchOf(page)['to'] ?? '')).toBeGreaterThan(START);
-    await opensRule(page, links.slack, rule, title);
+    await findsNone(page, links.slack, rule);
     expect(searchOf(page)['to']).toBe('now');
 
     await deleteRules(request, rules);
     for (const link of [links.push, links.slack]) {
-      await page.goto(link);
-      await expect(page.getByText('This alert rule can’t be opened')).toBeVisible();
+      await findsNone(page, link, rule);
       await expect(page.locator('body')).not.toContainText(title);
-      await page.getByRole('link', { name: 'All alert rules' }).click();
-      await expect(page.getByRole('heading', { level: 1, name: 'Rules' })).toBeVisible();
     }
   });
 

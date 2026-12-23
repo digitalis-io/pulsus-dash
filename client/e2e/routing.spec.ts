@@ -211,10 +211,13 @@ test.describe('e2e:routing (fake)', () => {
     await expect(row(page, team).locator('[data-nobody="no_integration"]')).toBeVisible();
   });
 
-  // `e2e:alert-event` (#792 §4.2), here as this file alone writes the policy: a delivered alert has its page.
-  test('e2e:alert-event: a delivered alert has its page, from the list', async ({
+  // `e2e:alert-event` (#792 §4.2, §4.6, §4.7), here as this file alone writes the policy: a delivered alert has
+  // its page, to which the list, the message that was sent and the link that Share copies lead.
+  test('e2e:alert-event: a delivered alert has its page, from the list, its message and a shared link', async ({
     page,
     request,
+    browser,
+    context,
   }) => {
     test.setTimeout(300_000);
     const team = `t${randomId()}`;
@@ -232,7 +235,7 @@ test.describe('e2e:routing (fake)', () => {
     await expect(event.locator('[data-state]')).toContainText(/Firing|Error/, { timeout: 150_000 });
     await event.getByRole('link').click();
     await expect(page).toHaveURL(/\/alerts\/history\/[^/]+\/[0-9a-f]{32}\/\d+\?from=20.*&to=now/);
-    const head = page.getByRole('region', { name: `Routed ${team}` });
+    let head = page.getByRole('region', { name: `Routed ${team}` });
     await expect(head.locator('[data-state]')).toHaveText(/^(●Firing|✖Error)$/);
     await expect(head).toContainText('SEV3');
     await expect(head).toContainText('Alerts when > 0');
@@ -253,8 +256,64 @@ test.describe('e2e:routing (fake)', () => {
     await head.getByRole('button', { name: 'Acknowledge' }).click();
     await expect(head).toContainText(/Acknowledged \d\d:\d\d/);
     await expect(page.getByRole('region', { name: 'What happened' })).toContainText('Acknowledged');
+    const path = new URL(page.url()).pathname;
+    // The message as it was sent, rendered from its stored payload: its link, and a push's of the same alert.
+    // Either of the rig's two servers may have sent it, each with its own port.
+    const [, instance = '', began = ''] = /\/([0-9a-f]{32})\/(\d+)$/.exec(path) ?? [];
+    const { items } = (await (
+      await request.get(
+        `${RULES_API}/${made.uid}/notifications?instance=${instance}&event=${began}`,
+      )
+    ).json()) as { items: { job: string; outcome: string }[] };
+    const sent = await request.post('/api/dash/v1/alerting/preview', {
+      data: {
+        rule: { uid: made.uid },
+        firing: { job: items.find((m) => m.outcome === 'delivered')?.job },
+      },
+    });
+    expect(sent.status(), await sent.text()).toBe(200);
+    const text = (await sent.text()).replaceAll(/\\+u0026/g, '&').replaceAll('&amp;', '&');
+    const full = new URL(/http:\/\/localhost:\d+(\/alerting\/rules\/[^\s"|>\\]*fp=[^\s"|>\\]*)/.exec(text)?.[1] ?? '', HTTP_BFF); // prettier-ignore
+    const minute = (ms: number): string => Math.floor(ms / 60_000).toString(36);
+    const from = Number(full.searchParams.get('from'));
+    expect(from).toBe(Number(began) - 3_600_000);
+    const push = `/a/${made.uid}/${full.searchParams.get('fp') ?? ''}/${minute(from)}.${minute(Date.now() + 900_000)}`;
+    const opens = async (link: string, title: string): Promise<void> => {
+      await page.goto(link);
+      await expect(page.getByRole('region', { name: title })).toBeVisible();
+      expect(new URL(page.url()).pathname).toBe(path);
+    };
+    await opens(full.pathname + full.search, `Routed ${team}`);
+    await opens(push, `Routed ${team}`);
+
+    // Shared: the same link from the page and from the row, for a colleague after the rule was renamed.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    await head.getByRole('button', { name: 'Share', exact: true }).click();
+    await expect.poll(copied).toBe(new URL(path, HTTP_BFF).href);
+    await page.goto(`/t/demo/alerts/history?q=${team}`);
+    await page.evaluate(() => navigator.clipboard.writeText('-'));
+    await event.getByRole('button', { name: `Share Routed ${team}` }).click();
+    await expect.poll(copied).toBe(new URL(path, HTTP_BFF).href);
+    const now = (await (await request.get(`${RULES_API}/${made.uid}`)).json()) as WireRule & {
+      spec: Json;
+    };
+    const renamed = await request.put(`${RULES_API}/${made.uid}`, {
+      headers: { 'If-Match': `"${now.etag}"` },
+      data: { spec: { ...now.spec, title: `Renamed ${team}` } },
+    });
+    expect(renamed.status(), await renamed.text()).toBe(200);
+    const colleague = await browser.newContext();
+    const theirs = await colleague.newPage();
+    await theirs.goto(await copied());
+    await expect(theirs.getByRole('region', { name: `Renamed ${team}` })).toBeVisible();
+    expect(new URL(theirs.url()).pathname).toBe(path);
+    expect(new URL(theirs.url()).searchParams.get('from')).toMatch(/^20\d\d-/);
+    await colleague.close();
+    head = page.getByRole('region', { name: `Renamed ${team}` });
+
     // The same for whoever opens its address.
-    await page.reload();
+    await page.goto(path);
     await expect(head).toContainText(/Acknowledged \d\d:\d\d/);
     await head.getByRole('button', { name: 'Undo' }).click();
     await expect(head).toContainText('Not acknowledged');
@@ -267,6 +326,11 @@ test.describe('e2e:routing (fake)', () => {
     await expect(head.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
     await page.goto(at);
     await expect(head).toContainText('Deleted rule');
+    // The server doesn't redirect the push of a deleted rule: the app opens its alert all the same.
+    for (const link of [push, full.pathname + full.search]) {
+      await opens(link, `Renamed ${team}`);
+      await expect(head).toContainText('Deleted rule');
+    }
     const other = at.replace(/\/\d+\?/, '/1000000000000?');
     await page.goto(other);
     await expect(

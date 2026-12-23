@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, type JSX, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { isApiError, type AlertEventDetail, type AlertEventRef } from '../../../api/types';
-import { eventPath, eventWindow, readEventPath } from '../../../alerts/history/address';
+import { eventPath, eventUrl, eventWindow, readEventPath } from '../../../alerts/history/address';
 import {
   conditionText,
   cutBy,
@@ -35,6 +35,7 @@ import pages from '../../pages.module.css';
 import styles from './Event.module.css';
 import { EventChart } from './EventChart';
 import { EventLinks, EventLog, EventMessages } from './EventLog';
+import { ShareButton } from './ShareButton';
 
 export type Moment = (ms: number) => string;
 /** The state of a link from one alert to another: the focus goes with it, to the head. */
@@ -144,6 +145,17 @@ function Head(p: {
       data-cut={!running && !recovered(e) ? '' : undefined}
       data-severity={e.state === 'firing' ? e.severity : undefined}
     >
+      {/* First of all: whoever comes from a message must not take it for over. */}
+      {e.next !== undefined && e.next.at !== e.end && (
+        <p className={cx(styles['again'])}>
+          <span className={cx(styles['againText'])}>
+            {th('event.again', { time: moment(e.next.at) })}
+          </span>
+          <Link replace state={beside} to={pathAt(e.next.at)} className={cx(pages['link'])}>
+            {th('event.told.open')}
+          </Link>
+        </p>
+      )}
       {/* The header names the rule where it has the room. */}
       <p className={cx(styles['rule'])}>{e.rule.title}</p>
       <div className={cx(styles['top'])}>
@@ -184,6 +196,11 @@ function Head(p: {
               {th('event.newer')}
             </Link>
           )}
+          <ShareButton
+            label={th('share.one')}
+            text={th('share.one')}
+            url={() => eventUrl(p.tenant, e)}
+          />
         </nav>
       </div>
       {running && e.stale && e.lastEvalAt !== undefined && (

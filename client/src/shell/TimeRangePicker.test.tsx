@@ -83,6 +83,29 @@ describe('unit:quick-presets', () => {
   });
 });
 
+// On a phone the style sheet shows it in the range's place (#792, code review r2 finding 2).
+describe('the start of a range, for a narrow header', () => {
+  const start = async (range: string): Promise<string | null | undefined> => {
+    renderApp(`/t/demo/boards?${range}&refresh=off`);
+    const group = await screen.findByRole('group', { name: 'Time range' });
+    return group.querySelector('[data-start]')?.getAttribute('data-start');
+  };
+
+  it.each([
+    ['today', 'from=2026-11-19T12:06:30.000Z&to=2026-11-19T12:43:00.000Z', '12:06'],
+    ['until now', 'from=2026-11-19T12:06:30.000Z&to=now', '12:06'],
+    ['another day', 'from=2026-11-17T12:06:30.000Z&to=2026-11-19T12:43:00.000Z', '17 Nov 12:06'],
+  ])('%s: without the date of today, and without seconds', async (_, range, want) => {
+    expect(await start(range)).toBe(want);
+    // The whole of it is the button's name still.
+    expect(screen.getByRole('button', { name: /(12:06:30|12:06 to now)/ })).toBeTruthy();
+  });
+
+  it('a quick range is short as it is', async () => {
+    expect(await start('from=now-6h&to=now')).toBeUndefined();
+  });
+});
+
 describe('picker validation', () => {
   it('marks From invalid with the unit named, keeps the URL and focuses From', async () => {
     const { router, user } = renderApp('/t/demo/boards');
