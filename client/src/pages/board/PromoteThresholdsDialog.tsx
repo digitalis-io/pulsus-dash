@@ -259,6 +259,7 @@ export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.El
             tooMany={[]}
             notice={bt.notice}
             truncated={bt.truncated}
+            averaged={bt.averaged}
           />
         </div>
         <ul className={cx(styles['rows'])} data-promote-rows="">
@@ -408,6 +409,7 @@ function usePromoteBacktest(
     setSpan,
     notice,
     truncated: run.data?.truncated ?? false,
+    averaged: run.averaged,
     /** Row i's would-fire count, once computed for its value; null before. */
     fired: (i: number): number | null => {
       const f = result?.figures.get(`step:${String(i)}`);

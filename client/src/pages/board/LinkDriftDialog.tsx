@@ -19,7 +19,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
 import { FigureCells } from './BacktestFigures';
-import { useBacktest } from '../../alerts/backtest';
+import { averagedNote, useBacktest } from '../../alerts/backtest';
 import { draftFromSpec } from '../../alerts/draft';
 import { severityHealth } from '../../alerts/states';
 import { errorMessage } from '../../alerts/fieldErrors';
@@ -244,6 +244,11 @@ function Previews(p: {
               health={severityHealth(p.head.spec.severity)}
               contextLoading={c.bt.status === 'contextLoading'}
             />
+          )}
+          {c.bt !== null && averagedNote(c.bt.averaged) !== null && (
+            <p className={cx(styles['explain'])} data-backtest-averaged="">
+              {averagedNote(c.bt.averaged)}
+            </p>
           )}
         </section>
       ))}

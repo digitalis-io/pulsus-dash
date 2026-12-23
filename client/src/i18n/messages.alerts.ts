@@ -712,6 +712,10 @@ export const alertsMessages = {
   'alerts.backtest.unsupported': 'No backtest for this condition yet',
   'alerts.backtest.historyOff': 'No incident history to match against',
   'alerts.backtest.seriesCap': 'The first {n} series are simulated',
+  'alerts.backtest.averaged':
+    'Simulated on averaged data: the rule itself can fire more or less often than shown.',
+  'alerts.backtest.averagedLong':
+    'Over 30 days this may use averaged data: the rule itself can fire more or less often than shown.',
   'alerts.backtest.firedRow': 'Fired',
   'alerts.backtest.wouldRow': 'Would fire',
   'alerts.backtest.firedOff': 'The rule’s firing history could not be read',

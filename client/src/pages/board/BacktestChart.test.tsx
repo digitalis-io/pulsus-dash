@@ -165,6 +165,7 @@ async function mount(
         tooMany={[]}
         notice={null}
         truncated={false}
+        averaged={null}
       />
       <BacktestFigures live={live} id="draft" health="degraded" contextLoading={false} />
     </>,
@@ -383,6 +384,7 @@ describe('BacktestChart (#673 §4.2)', () => {
           tooMany={[]}
           notice={null}
           truncated={false}
+          averaged={null}
         />
         <BacktestFigures live={live} id="draft" health="failing" contextLoading={false} />
       </>,

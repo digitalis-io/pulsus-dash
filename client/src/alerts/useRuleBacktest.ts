@@ -46,8 +46,6 @@ export interface RuleBacktestInput {
   readonly fired: FiredSource;
   /** The data's draft; null: the queries have not run, nothing is read; absent: the draft's. */
   readonly preview?: PreviewDraft | null;
-  /** The first span; `widest`: the first of 30 d, 7 d, 1 d within `MAX_TICKS`. */
-  readonly defaultSpan?: BacktestSpan | 'widest';
   /** Read the data of a condition the core cannot simulate (the drawer, #673); the editor does not. */
   readonly fetchUnsupported: boolean;
 }
@@ -74,7 +72,8 @@ const SIMULATED_KINDS: ReadonlySet<string> = new Set(['threshold', 'absence', 's
 const UNSIMULATED: ReadonlySet<string> = new Set(['anomaly']);
 const SPAN_DAYS: Readonly<Record<BacktestSpan, number>> = { '1d': 1, '7d': 7, '30d': 30 };
 const SPANS: readonly BacktestSpan[] = ['1d', '7d', '30d'];
-const WIDEST_FIRST: readonly BacktestSpan[] = ['30d', '7d', '1d'];
+/** The first span: 30 d is the least exact (#814), so it is chosen, never the default. */
+const DEFAULT_SPAN: BacktestSpan = '7d';
 
 /** The backtest window of `span` ending at `nowMs` floored to the interval. */
 export function spanWindow(span: BacktestSpan, nowMs: number, intervalMs: number): BacktestWindow {
@@ -109,7 +108,7 @@ export function boundsOf(d: RuleDraft): BacktestEdit['bounds'] {
 }
 
 export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
-  const { draft, head, update, unit, preview, defaultSpan = 'widest', fetchUnsupported } = i;
+  const { draft, head, update, unit, preview, fetchUnsupported } = i;
   const uid = head?.uid ?? null;
   // A saved rule of a kind or condition the core cannot simulate (anomaly, composite…): the draft
   // shows it as a threshold, so the head says so. SLO burn simulates over its lead (#684 §4.4).
@@ -123,11 +122,9 @@ export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
   const tooMany = SPANS.filter(
     (s) => tickCount(spanWindow(s, openedAt, intervalMs), intervalMs) > MAX_TICKS,
   );
-  // The span the caller chose; until then the default (the widest that fits the interval).
-  const [chosen, setSpan] = useState<BacktestSpan | null>(
-    defaultSpan === 'widest' ? null : defaultSpan,
-  );
-  const span = chosen ?? WIDEST_FIRST.find((s) => !tooMany.includes(s)) ?? '1d';
+  // The span the author chose; until then 7 d, or 1 d at an interval too short for it.
+  const [chosen, setSpan] = useState<BacktestSpan | null>(null);
+  const span = chosen ?? (tooMany.includes(DEFAULT_SPAN) ? '1d' : DEFAULT_SPAN);
   const window = spanWindow(span, openedAt, intervalMs);
   const enabled = preview !== null && (fetchUnsupported || !unsupported);
   const run = useBacktestData(draft, draft.ownerTeam, uid, window, {

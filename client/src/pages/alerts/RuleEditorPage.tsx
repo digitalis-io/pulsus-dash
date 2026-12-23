@@ -295,7 +295,6 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     unit: undefined,
     fired: firstLink === undefined ? null : { board: firstLink.board },
     preview: backtestDraft,
-    defaultSpan: 'widest',
     fetchUnsupported: false,
   });
   // The preview, only for a saved condition the backtest cannot simulate: on the page's window.

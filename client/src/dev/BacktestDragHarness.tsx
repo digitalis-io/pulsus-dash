@@ -234,6 +234,7 @@ export function BacktestDragHarness(): JSX.Element {
               tooMany={[]}
               notice={null}
               truncated={false}
+              averaged={null}
             />
           </div>
           <BacktestFigures live={live} id="draft" health="degraded" contextLoading={false} />

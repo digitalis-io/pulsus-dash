@@ -164,6 +164,17 @@ describe('one level per simulation (#814)', () => {
     }
   });
 
+  it('the past is joined tick for tick, without its cut-off points', async () => {
+    const { api } = apiOf((r) => Promise.resolve(averaged(r)));
+    const w = spanOf(7);
+    const over = 90 * MIN;
+    const past = await fetchBacktest(api, query(w, '1m', { pastMs: over }));
+    if (past === 'noData') throw new Error('noData');
+    expect([past.startMs, past.n]).toEqual([w.fromMs - over, 7 * 1_440 + 1]);
+    const v = past.series[0]?.values ?? new Float64Array();
+    expect(v.findIndex((x, i) => x !== spike(past.startMs + i * MIN))).toBe(-1);
+  });
+
   it('30 days, past and lead: one level each window', async () => {
     const { api, calls } = apiOf((r) => Promise.resolve(leveled(r)));
     const w = spanOf(30);

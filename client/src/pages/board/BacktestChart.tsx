@@ -29,7 +29,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { AlertOverlaySpan, DataPanelSpec } from '../../api/types';
-import { MAX_SERIES } from '../../alerts/backtest';
+import { averagedNote, MAX_SERIES, type Averaged } from '../../alerts/backtest';
 import type { Figures } from '../../alerts/core/figures';
 import type { CoreRule } from '../../alerts/core/types';
 import { ta } from '../../alerts/t';
@@ -95,6 +95,8 @@ export interface BacktestChartProps {
   /** What the backtest says instead of its figures (loading, failed…); null for none. */
   readonly notice: string | null;
   readonly truncated: boolean;
+  /** The data may be coarser than what the evaluator reads (#814). */
+  readonly averaged: Averaged;
   /** Shown while the data loads (the panel's chart). */
   readonly loading?: ReactNode;
   /**
@@ -229,6 +231,11 @@ export function BacktestChart(p: BacktestChartProps): JSX.Element {
       {frame?.overTime === true && (
         <p className={cx(styles['caption'])} data-backtest-caption="">
           {ta('alerts.backtest.overTime')}
+        </p>
+      )}
+      {p.notice === null && averagedNote(p.averaged) !== null && (
+        <p className={cx(styles['note'], styles['averaged'])} data-backtest-averaged="">
+          {averagedNote(p.averaged)}
         </p>
       )}
       {p.notice !== null && (

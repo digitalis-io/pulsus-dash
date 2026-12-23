@@ -66,6 +66,7 @@ export function RuleBacktest({ bt, title, severity, readOnly }: RuleBacktestProp
             tooMany={bt.tooMany}
             notice={bt.notice}
             truncated={bt.run.data?.truncated ?? false}
+            averaged={bt.run.averaged}
             readOnly={readOnly}
           />
         </div>

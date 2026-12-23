@@ -394,7 +394,6 @@ function AlertWindow(
     update,
     unit: src.panel.vis.unit,
     fired: { board: src.board.uid },
-    defaultSpan: '7d',
     fetchUnsupported: true,
   });
   const sentTitle = 'body' in sub.state ? sub.state.body.title : draft.title;
@@ -414,6 +413,7 @@ function AlertWindow(
           tooMany={bt.tooMany}
           notice={bt.notice}
           truncated={bt.run.data?.truncated ?? false}
+          averaged={bt.run.averaged}
           loading={p.body}
         />
       </div>
