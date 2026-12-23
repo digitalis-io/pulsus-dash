@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -71,6 +73,13 @@ func (s *site) script(m map[string]answer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.answers, s.calls, s.headers, s.bodies = m, nil, nil, map[string]string{}
+}
+
+// seen are the requests so far, with the bodies and headers of each.
+func (s *site) seen() (calls []string, bodies map[string]string, headers []http.Header) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.calls), maps.Clone(s.bodies), slices.Clone(s.headers)
 }
 
 const (
@@ -204,7 +213,8 @@ func TestJiraClient(t *testing.T) {
 	} {
 		s.script(fine(c.answers))
 		rc, err := send(cloud, c.in, c.body)
-		if got := strings.Join(s.calls, "\n"); got != strings.Join(c.calls, "\n") {
+		calls, _, _ := s.seen()
+		if got := strings.Join(calls, "\n"); got != strings.Join(c.calls, "\n") {
 			t.Errorf("%s: requests\n%s\nwant\n%s", c.name, got, strings.Join(c.calls, "\n"))
 		}
 		if rc.Ticket == nil || *rc.Ticket != c.want || rc.Status != c.status {
@@ -249,21 +259,24 @@ func TestJiraClient(t *testing.T) {
 			"POST " + p + find:                        `{"jql":"labels = \"` + testMark + `\" AND statusCategory != Done ORDER BY created DESC","fields":["labels","status"],"maxResults":10}`,
 			"GET " + p + "/issue/10042?fields=status": "", "GET " + p + "/issue/10042/transitions": "",
 			"POST " + p + "/issue/10042/transitions": `{"transition":{"id":"31"}}`, "POST " + p + "/issue/10042/comment": `{"body":"text"}`}
-		if len(s.calls) != len(want) {
-			t.Errorf("%s: %d requests, want %d: %v", prefix, len(s.calls), len(want), s.calls)
+		calls, bodies, _ := s.seen()
+		if len(calls) != len(want) {
+			t.Errorf("%s: %d requests, want %d: %v", prefix, len(calls), len(want), calls)
 		}
 		for k, b := range want {
-			if got, ok := s.bodies[k]; !ok || got != b {
+			if got, ok := bodies[k]; !ok || got != b {
 				t.Errorf("%s: body of %s: %q, want %q", prefix, k, got, b)
 			}
 		}
-		if _, err := send(settings, notify.TicketSend{}, fire); err != nil || s.bodies["POST "+p+"/issue"] != `{"fields":{"summary":"s"}}` {
-			t.Errorf("%s: create %q, %v; want the stored request", prefix, s.bodies["POST "+p+"/issue"], err)
+		_, err := send(settings, notify.TicketSend{}, fire)
+		calls, bodies, headers := s.seen()
+		if err != nil || bodies["POST "+p+"/issue"] != `{"fields":{"summary":"s"}}` {
+			t.Errorf("%s: create %q, %v; want the stored request", prefix, bodies["POST "+p+"/issue"], err)
 		}
-		for i, h := range s.headers {
+		for i, h := range headers {
 			if h.Get("Authorization") != auth || h.Get("User-Agent") != "pulsus-dash/1.2.3" || h.Get("Accept") != "application/json" ||
-				(h.Get("Content-Type") == "application/json") != strings.HasPrefix(s.calls[i], "POST") {
-				t.Errorf("%s: headers of %s: %v", prefix, s.calls[i], h)
+				(h.Get("Content-Type") == "application/json") != strings.HasPrefix(calls[i], "POST") {
+				t.Errorf("%s: headers of %s: %v", prefix, calls[i], h)
 			}
 		}
 	}
