@@ -364,3 +364,96 @@ describe('stat tile field formats', () => {
     expect(texts.join('')).toContain('n/a');
   });
 });
+
+describe('unit:value-first (stat, #828)', () => {
+  const ts = Array.from({ length: 30 }, (_, i) => i * MIN);
+  const s = seriesFrame(
+    KEY,
+    ts,
+    ts.map((_, i) => 100 + i),
+  );
+  const w = { fromMs: 0, toMs: 29 * MIN };
+  const out: VisSpec = { ...SPEC, baselineOffset: '1d', comparison: 'out' };
+  const there: VisSpec = { ...SPEC, baselineOffset: '1d' };
+  /** Every text but the delta: what it says, where and how. */
+  const rest = (h: Harness) =>
+    h
+      .layer()
+      .calls('fillText')
+      .filter((o) => !/[▲▼=]/.test(String(o.args[0])))
+      .map((o) => [...o.args, o.font]);
+  const deltas = (h: Harness) => texts(h).filter((x) => /[▲▼=]/.test(x));
+
+  it.each([
+    ['one tile', 300, 160, 1, {}],
+    ['one short tile, its delta beside the value', 300, 60, 1, {}],
+    ['one tile with its name', 300, 160, 1, { textMode: 'valueAndName' }],
+    ['one short tile with its name', 400, 60, 1, { textMode: 'valueAndName' }],
+    ['a grid', 600, 200, 3, {}],
+    ['a grid of small tiles', 300, 120, 4, { graphMode: 'none' }],
+  ] as const)('%s: the comparison lands and nothing moves', (_name, cssW, cssH, n, o) => {
+    const tiles = (baseline: (i: number) => number | null) =>
+      Array.from({ length: n }, (_, i) =>
+        tile(s, {
+          key: `${KEY.slice(1)}${String(i)}`,
+          name: `s${String(i)}`,
+          baseline: baseline(i),
+        }),
+      );
+    const before = show(stats(tiles(() => null)), w, cssW, cssH, { ...out, ...o });
+    // Failed: the tiles keep the room too.
+    const failed: VisSpec = { ...there, ...o, comparison: 'failed' };
+    expect(rest(show(stats(tiles(() => null)), w, cssW, cssH, failed))).toEqual(rest(before));
+    // The last of a grid had no value then: it keeps the size of the others.
+    const landed = tiles((i) => (n > 1 && i === n - 1 ? null : 104));
+    const after = show(stats(landed), w, cssW, cssH, { ...there, ...o });
+    expect(deltas(before)).toEqual([]);
+    expect(deltas(after)).toHaveLength(Math.max(1, n - 1));
+    if (!('textMode' in o)) {
+      expect(rest(after)).toEqual(rest(before));
+      return;
+    }
+    // The name follows the delta in one text: it is where it was, but for the delta's own digits.
+    expect(rest(after)).toEqual(rest(before).slice(0, 1));
+    const nameAt = (h: Harness): number => {
+      const c = h
+        .layer()
+        .calls('fillText')
+        .find((x) => String(x.args[0]).includes('s0'));
+      return Number(c?.args[1]) + 7 * String(c?.args[0]).indexOf('s0');
+    };
+    expect(Math.abs(nameAt(after) - nameAt(before))).toBeLessThanOrEqual(14);
+  });
+
+  it.each([90, 100, 110])('a grid %i px high shows its values, whatever its deltas', (cssH) => {
+    const grid = (baseline: number | null) =>
+      stats(
+        Array.from({ length: 4 }, (_, i) =>
+          tile(s, { key: `${KEY.slice(1)}${String(i)}`, name: `s${String(i)}`, baseline }),
+        ),
+      );
+    const o = { graphMode: 'none' } as const;
+    const values = (h: Harness) => texts(h).filter((x) => x === '129');
+    expect(values(show(grid(null), w, 600, cssH, { ...out, ...o }))).toHaveLength(4);
+    expect(values(show(grid(null), w, 600, cssH, { ...there, ...o }))).toHaveLength(4);
+    expect(values(show(grid(104), w, 600, cssH, { ...there, ...o }))).toHaveLength(4);
+  });
+
+  it('a short tile whose comparison lands without a delta keeps its value in place', () => {
+    const at = (baseline: number | null, spec: VisSpec) =>
+      rest(show(stats([tile(s, { baseline })]), w, 300, 60, spec));
+    expect(at(0, there)).toEqual(at(null, out));
+    expect(at(null, there)).toEqual(at(null, out));
+  });
+
+  it('a small tile keeps its name when the room of a delta would push it out', () => {
+    const named = { textMode: 'valueAndName', graphMode: 'none' } as const;
+    const at = (spec: VisSpec, baseline: number | null) =>
+      show(stats([tile(s, { name: 'api', baseline })]), w, 120, 60, { ...spec, ...named });
+    const value = (h: Harness) => rest(h).find((x) => x[0] === '129');
+    for (const h of [at(out, null), at(there, null)]) {
+      expect(texts(h)).toContain('api');
+      expect(value(h)).toEqual(value(at(there, 104)));
+    }
+  });
+});

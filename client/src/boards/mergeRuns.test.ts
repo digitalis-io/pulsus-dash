@@ -480,3 +480,26 @@ describe('unit:field-config sources', () => {
     }
   });
 });
+
+describe('unit:value-first (refs, #828)', () => {
+  const ref = (r: 'A' | 'B', baseline: PanelOutcome['baseline']): RunPart => ({
+    ref: r,
+    legendFormat: null,
+    run: run({
+      ...outcome(r, [ser(K1, {}, [1])]),
+      ...(baseline === undefined ? {} : { baseline }),
+    }),
+    blank: false,
+  });
+  const base = outcome('b', [ser(K1, {}, [2])]).result;
+
+  it('the comparison is out while one is, there with all, and failed with one', () => {
+    const merged = (a: PanelOutcome['baseline'], b: PanelOutcome['baseline']) =>
+      mergeRuns([ref('A', a), ref('B', b)], null).outcome?.baseline;
+    expect(merged(base, 'pending')).toBe('pending');
+    expect(merged('pending', 'pending')).toBe('pending');
+    expect(merged(base, base)).toMatchObject({ kind: 'series' });
+    expect(merged('pending', 'failed')).toBe('failed');
+    expect(merged('pending', undefined)).toBe('failed');
+  });
+});

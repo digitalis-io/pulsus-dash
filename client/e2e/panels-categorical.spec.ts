@@ -781,6 +781,42 @@ test.describe('panels-categorical (fake)', () => {
     await expect(inspector(page).locator('[data-inspector-value]')).toContainText('120');
   });
 
+  test('e2e:board-stat-delta a slow comparison (#828)', async ({ page, request }, info) => {
+    test.setTimeout(120_000);
+    uid = await createBoard(request, `stat slow ${info.project.name} ${crypto.randomUUID()}`, [
+      stat('p-1', 'Rate', 'stat_rate', [0, 0, 6, 8], {
+        unit: { id: 'perSecond' },
+        options: { baselineOffset: '1d' },
+      }),
+    ]);
+    // The shifted request waits here until the test lets it go.
+    let land: () => void = () => undefined;
+    const landed = new Promise<void>((done) => {
+      land = done;
+    });
+    await page.route('**/api/dash/v1/query/**', async (r) => {
+      const { from } = JSON.parse(r.request().postData() ?? '{}') as { from?: number };
+      if (from === FROM - DAY) await landed;
+      await r.continue();
+    });
+    await page.goto(boardUrl(uid));
+    const rate = panel(page, 'Rate');
+    await statDrawn(rate);
+    const tile = rate.locator('[data-stat-tile]');
+    await expect(tile).toHaveAttribute('data-value', '120 /s');
+    await expect(tile).not.toHaveAttribute('data-delta', /./);
+    await expect(rate.locator('[data-stat-notice]')).toHaveCount(0);
+    await tile.hover();
+    const tip = rate.locator('[data-stat-tooltip]:not([hidden])');
+    await expect(tip).toContainText('Comparing with 1 d ago…');
+    const before = await tile.boundingBox();
+    land();
+    await expect(tile).toHaveAttribute('data-delta', '▲ 20 %');
+    await expect(tip).toContainText('100 /s 1 d ago');
+    await expect(tile).toHaveAttribute('data-value', '120 /s');
+    expect(await tile.boundingBox()).toEqual(before);
+  });
+
   test('e2e:stat-grid', async ({ page, request }, info) => {
     test.setTimeout(120_000);
     uid = await createBoard(request, `stat grid ${info.project.name} ${crypto.randomUUID()}`, [

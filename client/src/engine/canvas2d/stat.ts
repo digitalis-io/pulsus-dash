@@ -93,6 +93,9 @@ function mix(a: string, b: string, k: number): string {
   return `${a.slice(0, 1)}${ch(1)}${ch(3)}${ch(5)}`.toUpperCase();
 }
 
+/** A delta of the usual length (`statDelta`): the room a tile with a baseline run keeps for one. */
+const DELTA_ROOM = '▲ 88.8 %';
+
 const isNonOk = (s: StatTile['state']): boolean =>
   s === 'watch' || s === 'degraded' || s === 'failing';
 
@@ -332,6 +335,17 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   // The delta and the name on a line of their own at the tile's foot; a tile too short for that
   // keeps them beside the value.
   const small = [d, name].filter((s) => s !== null).join(' · ');
+  // With a baseline run, the room of a usual delta, before the name: nothing moves when one comes,
+  // or none does (#828).
+  ctx.font = BAR_FONT;
+  const lead =
+    d === null && spec.baselineOffset !== undefined
+      ? ctx.measureText(name === null ? DELTA_ROOM : `${DELTA_ROOM} · `).width
+      : 0;
+  const slack =
+    d === null ? 0 : Math.max(0, ctx.measureText(DELTA_ROOM).width - ctx.measureText(d).width);
+  const smallW = lead + (small === '' ? 0 : ctx.measureText(small).width);
+  ctx.font = valueFont(px);
   const footY = i.cssH - space['1'] - LINE_H / 2;
   const foot = footY - LINE_H / 2 >= valueY + (px * font.lineHeight.tight) / 2 + space['5'];
   // Everything is centred across the tile: the value alone, or with its text beside it.
@@ -341,9 +355,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
       : Math.min(across(px), fit);
   ctx.font = BAR_FONT;
   const besideW =
-    foot || small === ''
-      ? 0
-      : Math.max(0, Math.min(ctx.measureText(small).width, fit - shownW - space['3']));
+    foot || smallW === 0 ? 0 : Math.max(0, Math.min(smallW + slack, fit - shownW - space['3']));
   ctx.font = valueFont(px);
   let at = (i.cssW - shownW - (besideW > 0 ? besideW + space['3'] : 0)) / 2;
   if (glyph !== null && x.state !== null) {
@@ -366,9 +378,14 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   }
   if (small !== '' && foot) {
     ctx.font = BAR_FONT;
-    const w = Math.min(fit, ctx.measureText(small).width);
-    fillSmall(ctx, i, small, (i.cssW - w) / 2, footY, fit, full);
-  } else if (besideW > 0) fillSmall(ctx, i, small, end + space['3'], valueY, besideW, full);
+    const w = Math.min(fit, smallW);
+    fillSmall(ctx, i, small, (i.cssW - w) / 2 + lead, footY, fit - lead, full);
+  } else if (small !== '' && besideW > 0) {
+    // A name that doesn't fit after the delta's room starts in it; the value stays where it is.
+    ctx.font = BAR_FONT;
+    const off = besideW - lead >= ctx.measureText(small).width ? lead : 0;
+    fillSmall(ctx, i, small, end + space['3'] + off, valueY, besideW - off, full);
+  }
   const range = sparkOn
     ? drawSparkline(
         ctx,
@@ -441,7 +458,11 @@ function drawTile(
   }
   const spark = sparkSeries(x);
   const d = x.baseline === null ? null : statDelta(x.value, x.baseline, baselineOf(data)).text;
-  const below = d === null ? 0 : LINE_H;
+  // With a baseline run every tile keeps the delta's line, its delta still out or none (#828); a
+  // tile too short for both keeps its value.
+  const line =
+    spec.baselineOffset !== undefined && r.y + r.height - PAD - y - LINE_H >= MIN_VALUE_PX;
+  const below = line ? LINE_H : 0;
   // The value fills what is left, at most the display size; a sparkline needs MIN_SPARK_PX more.
   const wantSpark =
     spark !== null && spec.graphMode !== 'none' && finiteInWindow(spark, i.window) >= 1;
@@ -487,7 +508,7 @@ function drawTile(
     if (mode === 'name') ctx.fillText(fitted, at, vy);
     else ctx.fillText(fitted, at, vy);
     y += px * font.lineHeight.tight;
-    if (d !== null) {
+    if (d !== null && line) {
       centreSmall(ctx, i, d, r.x + PAD, y + LINE_H / 2, room, full);
       y += LINE_H;
     }

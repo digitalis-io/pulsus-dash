@@ -36,7 +36,7 @@ import {
 } from './reduce';
 import { niceMax } from './scale';
 import { capTiles, tilesOf } from './stat';
-import { deltaText } from './statDelta';
+import { baselineSpec, deltaText } from './statDelta';
 import { stateOf, thresholdLines, type Thresholds } from './thresholds';
 
 export { bandAlpha, bandAt } from '../engine/canvas2d/gaugeTiles';
@@ -184,6 +184,8 @@ interface PlanInput {
   readonly thresholds: Thresholds | null;
   readonly legendFormat: string | null;
   readonly base: NonString | null;
+  /** Without `base`: the baseline run is still out, or failed (#828). */
+  readonly comparison?: GaugeSpecBase['comparison'];
 }
 
 interface Common {
@@ -239,7 +241,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     ...(steps === null
       ? {}
       : { thresholds: thresholdLines(steps, o.unit), direction: steps.direction }),
-    ...(c.baselineOffset === null || o.base === null ? {} : { baselineOffset: c.baselineOffset }),
+    ...baselineSpec(c.baselineOffset, o.base !== null, o.comparison),
   });
   return {
     spec,

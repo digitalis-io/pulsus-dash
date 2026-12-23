@@ -17,6 +17,7 @@ import {
 import { resolveTimeString } from './timeExpr';
 import { useTimeZone } from './timeZone';
 import { withZoneParam, zoneParam } from './zoneParam';
+import { inFlight } from '../data/inFlight';
 
 export const ClockContext = createContext<Clock>(createClock());
 
@@ -125,18 +126,19 @@ export function useTimeContext(): TimeContext {
       // No query of a busy panel (any of its queries, `['data', 'panel', tenant, id, …]`, still
       // fetching: a multi-query panel's slots refresh together, never mixing cycles), and not a
       // panel run of another window (`[…, fromMs, toMs, baselineMs]`): a panel that kept its time
-      // over an earlier tick takes this one's on its next render.
+      // over an earlier tick takes this one's on its next render. A value whose refused comparison
+      // only waits to be asked for again is not in flight (`inFlight`): both are asked for anew.
       const panelOf = (k: readonly unknown[]): string | null =>
         k[1] === 'panel' ? JSON.stringify([k[2], k[3]]) : null;
       const busy = new Set<string>();
       for (const q of queryClient.getQueryCache().findAll({ queryKey: ['data', 'panel'] })) {
         const p = panelOf(q.queryKey);
-        if (p !== null && q.state.fetchStatus === 'fetching') busy.add(p);
+        if (p !== null && inFlight(q)) busy.add(p);
       }
       void queryClient.invalidateQueries({
         queryKey: ['data'],
         predicate: (q) => {
-          if (q.state.fetchStatus === 'fetching') return false;
+          if (inFlight(q)) return false;
           const p = panelOf(q.queryKey);
           if (p === null) return true;
           if (busy.has(p)) return false;
