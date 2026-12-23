@@ -73,6 +73,8 @@ type Watchdog struct {
 type hooks struct {
 	// afterInput runs inside an organisation's transaction once its input is read.
 	afterInput func(ctx context.Context, org core.OrgID)
+	// atLock runs in a visit before (true) and after it locks the fallback and the lanes' jobs.
+	atLock func(before bool)
 }
 
 // New returns a watchdog over o.DB, registering its metrics on o.Registerer (none when nil).
@@ -199,6 +201,7 @@ type pass struct {
 	holdsJobs bool
 	// stats for the metrics, counted after the commit
 	enqueued, delivered, failed, self int
+	gap                               *time.Duration // since the last visit
 	blocked                           string
 }
 
@@ -237,6 +240,9 @@ func (w *Watchdog) visit(ctx context.Context, org core.OrgID) error {
 	if err != nil || p == nil {
 		return err
 	}
+	if p.gap != nil {
+		w.m.visitGap.Observe(p.gap.Seconds())
+	}
 	w.m.notifications.WithLabelValues(outcomeEnqueued).Add(float64(p.enqueued))
 	w.m.notifications.WithLabelValues(outcomeDelivered).Add(float64(p.delivered))
 	w.m.notifications.WithLabelValues(outcomeFailed).Add(float64(p.failed))
@@ -258,7 +264,7 @@ func (p *pass) run(ctx context.Context) error {
 		if gap < p.w.o.MinRevisit {
 			return nil
 		}
-		p.w.m.visitGap.Observe(gap.Seconds())
+		p.gap = &gap
 	}
 	p.now = st.Now
 	if err := p.settle(ctx); err != nil {
@@ -301,6 +307,10 @@ func (p *pass) run(ctx context.Context) error {
 func (p *pass) settle(ctx context.Context) error {
 	tx := p.tx
 	var err error
+	if p.w.hooks.atLock != nil {
+		p.w.hooks.atLock(true)
+		defer p.w.hooks.atLock(false)
+	}
 	if p.shared, err = tx.ShareFallback(ctx); err != nil {
 		return err
 	}

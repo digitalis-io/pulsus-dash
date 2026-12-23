@@ -4,6 +4,7 @@ package watchdog
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -152,6 +153,44 @@ func TestWatchdogFallbackMoved(t *testing.T) {
 			jobs := e.metaJobs(t)
 			if len(jobs) != 2 || jobs[1].CP != uidB || jobs[1].N.Reason != ReasonFirst {
 				t.Errorf("meta jobs %+v, want a first notification for the new fallback", jobs)
+			}
+		})
+	}
+}
+
+// TestWatchdogFallbackKeepsMoving (#817): each try of a visit finds another fallback than the one it
+// could lock. The visit gives up after the third, having written nothing, and the next pass is due.
+func TestWatchdogFallbackKeepsMoving(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			cpA, _ := e.fallback(t, "a", newRecv(t))
+			cpB, uidB := e.cp(t, "b", newRecv(t).URL+"/b", 10)
+			e.lagRule(t, "lag")
+			w := e.watchdog(t)
+			e.overdueMeta(t, w)
+			e.setFallback(t, cpA, false)
+			checked := e.q(t, "SELECT checked_at::text FROM pipeline_notify_state WHERE org_id = $1", uuid.UUID(e.org))
+			tries := 0
+			w.hooks.atLock = func(before bool) {
+				if before {
+					tries++
+				}
+				e.setFallback(t, cpB, !before)
+			}
+			if err := w.Pass(itestCtx(t)); !errors.Is(err, errFallbackMoved) || tries != visitTries {
+				t.Errorf("the pass: %v after %d tries, want errFallbackMoved after %d", err, tries, visitTries)
+			}
+			if jobs := e.metaJobs(t); len(jobs) != 1 || jobs[0].Status != "pending" {
+				t.Errorf("meta jobs %+v, want the overdue one as it was", jobs)
+			}
+			if at := e.q(t, "SELECT checked_at::text FROM pipeline_notify_state WHERE org_id = $1", uuid.UUID(e.org)); at != checked {
+				t.Errorf("checked at %s, want still %s", at, checked)
+			}
+			w.hooks.atLock = nil
+			e.pass(t, w)
+			if jobs := e.metaJobs(t); len(jobs) != 2 || jobs[1].CP != uidB {
+				t.Errorf("meta jobs %+v after the next pass, want one for the new fallback", jobs)
 			}
 		})
 	}
