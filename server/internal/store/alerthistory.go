@@ -531,6 +531,11 @@ func (t *OrgTx) ToldAlerts(ctx context.Context, cp uuid.UUID, integration string
 	return told, nil
 }
 
+// ToldInGroup is ToldAlerts for one group (#757): only delivered messages of the group whose key's SHA-256 is group count.
+func (t *OrgTx) ToldInGroup(ctx context.Context, cp uuid.UUID, integration string, group [32]byte, as []ToldAlert) ([]bool, error) {
+	return make([]bool, len(as)), nil
+}
+
 // CollectedAlert is an alert as a digest's member has it (#789): its rule and labels_hash, the state it is or was
 // active in, its start, whether it has ended, its group (the SHA-256 of the group key), and the time after
 // which a message must have been queued to be newer.

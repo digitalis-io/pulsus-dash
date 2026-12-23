@@ -5,6 +5,7 @@ package dispatch
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,6 +179,92 @@ func TestJiraLifecycle(t *testing.T) {
 			e.settle(t)
 			if is := a.Issues(); len(is[0].Comments) != 1 || !strings.HasPrefix(is[0].Comments[0], "This group no longer reports here") {
 				t.Errorf("A's comments %q, want that the group went elsewhere", is[0].Comments)
+			}
+		})
+		// TestNewAfterRegroup's move, with tickets (code review r2 #12): A and B join C's group. The integration
+		// was told of them, that group's ticket was not.
+		for _, closed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/regrouped, closed by hand %v", c.Name, closed), func(t *testing.T) {
+				const timings = `"groupWait":"5s","groupInterval":"1m","repeatInterval":"2m"`
+				e := newEnv(t, c)
+				site := notifytest.JiraSites().NewSite(t, notifytest.SiteOptions{})
+				e.jiraDefault(t, site)
+				d, _ := e.dispatcher(t, tt)
+				w := e.leader(t)
+				t0 := e.clock.Now()
+				f := t0.Add(5 * time.Second)
+				e.route(t, d, w, e.org, `{"groupBy":["team"],`+timings+`,"routes":[{"name":"y","matchers":[{"name":"team","op":"=","value":"y"}],"groupBy":["dc"],"receiver":"jira"}]}`)
+				a, b, z := e.ruleT(t, e.org, "a", "Disk full"), e.ruleT(t, e.org, "b", "API errors"), e.ruleT(t, e.org, "c", "Pod restarts")
+				x, y := map[string]string{"team": "x", "dc": "1"}, map[string]string{"team": "y", "dc": "1"}
+				e.emitL(t, e.org, z, 1, "firing", t0, y)
+				e.emitL(t, e.org, a, 1, "firing", t0.Add(time.Second), x)
+				e.emitL(t, e.org, b, 1, "firing", t0.Add(2*time.Second), x)
+				e.passTimes(t, d, w, t0, 2*time.Second)
+				e.passTimes(t, d, w, f, 2*time.Second)
+				waitIssues(t, site, "two tickets", issuesAre(2, 0))
+				e.settle(t)
+				of := func(name string) int {
+					return slices.IndexFunc(site.Issues(), func(i notifytest.JiraIssue) bool { return strings.HasPrefix(i.Summary(), name) })
+				}
+				if closed {
+					site.Edit(of("Pod restarts"), func(i *notifytest.JiraIssue) { i.Status = "Done" })
+				}
+				e.clock.Set(f.Add(10 * time.Second))
+				e.route(t, d, w, e.org, `{"groupBy":["dc"],"receiver":"jira",`+timings+`,"routes":[]}`)
+				e.settle(t)
+				e.passTimes(t, d, w, f, time.Minute)
+				e.settle(t)
+				is := site.Issues()
+				own := is[of("Pod restarts")]
+				if !closed && (len(is) != 2 || len(own.Comments) != 1 || !strings.Contains(own.Comments[0], "New · ● Firing Disk full")) {
+					t.Errorf("issues %+v, want a comment in C's ticket that names A as new", is)
+				}
+				if closed && (len(is) != 3 || is[2].Done() || is[2].Labels[0] != own.Labels[0]) {
+					t.Errorf("issues %+v, want a new ticket of C's group", is)
+				}
+				// The next repeat tells nothing new, and the ticket that A and B left is closed by then.
+				count := func() (tickets, comments int) {
+					for _, i := range site.Issues() {
+						if i.Labels[0] == own.Labels[0] {
+							tickets, comments = tickets+1, comments+len(i.Comments)
+						}
+					}
+					return tickets, comments
+				}
+				tickets, comments := count()
+				e.passTimes(t, d, w, f, 3*time.Minute+time.Second)
+				e.settle(t)
+				if n, m := count(); n != tickets || m != comments || !site.Issues()[of("Disk full")].Done() {
+					t.Errorf("after a repeat: %+v", site.Issues())
+				}
+			})
+		}
+		// Two routes with their own grouping send to one integration: an alert that joins both groups is a
+		// comment in both tickets.
+		t.Run(c.Name+"/two routes", func(t *testing.T) {
+			e := newEnv(t, c)
+			site := notifytest.JiraSites().NewSite(t, notifytest.SiteOptions{})
+			e.jiraDefault(t, site)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			const timings = `"groupWait":"1s","groupInterval":"1m","repeatInterval":"1h"`
+			e.route(t, d, w, e.org, `{"receiver":"jira",`+timings+`,"routes":[{"name":"by-team","matchers":[{"name":"dc","op":"=","value":"1"}],"groupBy":["team"],"receiver":"jira","continue":true},`+
+				`{"name":"by-dc","matchers":[{"name":"dc","op":"=","value":"1"}],"groupBy":["dc"],"groupInterval":"2m","receiver":"jira"}]}`)
+			a, b := e.ruleT(t, e.org, "a", "Disk full"), e.ruleT(t, e.org, "b", "API errors")
+			x := map[string]string{"team": "x", "dc": "1"}
+			e.emitL(t, e.org, a, 1, "firing", t0, x)
+			e.passTimes(t, d, w, t0, 0, 2*time.Second)
+			waitIssues(t, site, "a ticket for each group", issuesAre(2, 0))
+			e.settle(t)
+			e.emitL(t, e.org, b, 1, "firing", t0.Add(10*time.Second), x)
+			// The second group's message is made after the first one's was delivered.
+			e.passTimes(t, d, w, t0, 10*time.Second, 62*time.Second)
+			e.settle(t)
+			e.passTimes(t, d, w, t0, 122*time.Second)
+			e.settle(t)
+			if is := site.Issues(); len(is) != 2 || len(is[0].Comments) != 1 || len(is[1].Comments) != 1 {
+				t.Errorf("issues %+v, want a comment in each\n%s", is, site.Calls())
 			}
 		})
 		// The worker dies with the ticket made and the group ends: the next one finds the ticket and closes it.
