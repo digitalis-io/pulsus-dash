@@ -1334,20 +1334,21 @@ card rises to the pointer and its colour strengthens. Forced colours drop the wa
 
 1. Add a `define({…})` to `kinds.ts` and to `KINDS`: `kind`, `label`, `what` (the Add menu's line),
    `help` (where the values come from, as text: the build refuses outside URLs), an `icon`, a `hue`
-   (1 to 7, a colour in `KindIcon.module.css`, each kind its own: six series colours and the token `kind-indigo`; `uiTokens.test.ts` checks
+   (1 to 8, a colour in `KindIcon.module.css`, each kind its own: six series colours and the tokens `kind-indigo` and `kind-fuchsia`; `uiTokens.test.ts` checks
    that they differ and carry the icon at 4.5:1; it says which kind, never a state), the `fields` and a one-line `summary`.
 2. Each field has the JSON `pointer` of its setting, a `type`, a `label` and a `rule`: what the
    field accepts, shown for the server's `contact.<pointer>.invalid`. `when` makes a field depend on
    the form (a field that no longer applies is removed from the settings), `binds` names the secret
    that must be typed again when the field changes, `advanced` puts it under Advanced,
-   and `moved` is shown when a saved value is changed (PagerDuty, incident.io: what is open stays behind);
+   and `moved` is shown when a saved value is changed (PagerDuty, incident.io, Jira: what is open stays behind);
    a field that has both `binds` and `moved` shows both. The
-   types `headers` and `details` are named rows. `incidents` on the kind says that only a resolve
+   types `headers` and `details` are named rows; `rows` gives a `details` field its own words and rules, `test` checks a row's name, and
+   a row then needs a value (Jira's extra fields). A required field with a `default` is filled in and saved. `incidents` on the kind says that only a resolve
    closes what it opens: the draft then always sends resolved notifications and refuses the heartbeat
    role (`sendsResolved`, `opensIncidents`), and the controls say why. The open card says that a group is
    one alert there, so another problem that joins it may not page again; that a test is real; and, when a
    saved one is disabled, removed or deleted, that what is open stays. These texts are
-   `contacts.incidents.*`, and `{name}` in them is the kind's label, or both labels
+   `contacts.incidents.*`, and `{name}` in them is the kind's label, or all the labels
    (`incidentNames`). The server's keys `contact.isHeartbeat.<kind>` and `contact.delivery.sendResolved.<kind>`
    need no entry of their own in `errors.ts`.
 3. Add the strings, and a new icon as an ISC line icon in `src/icons/` with its mask in

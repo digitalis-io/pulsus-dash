@@ -2,7 +2,7 @@
 
 A contact point is a named list of integrations (the [generic webhook](webhook.md),
 [Slack](slack.md) and [email](email.md), #574, [push](push.md), #662,
-[Microsoft Teams](teams.md), #755, [PagerDuty](pagerduty.md), #754, and [incident.io](incidentio.md), #756) and its delivery settings. This page covers the store and its REST routes under
+[Microsoft Teams](teams.md), #755, [PagerDuty](pagerduty.md), #754, [incident.io](incidentio.md), #756, and [Jira](jira.md), #757) and its delivery settings. This page covers the store and its REST routes under
 `/api/dash/v1/alerting/contact-points` (#600): how secrets are written and read, the body rules,
 optimistic concurrency, deletion, audit, and the test send of one integration through the
 [delivery engine](alert-delivery.md). The [user guide](../user/alerting.md#contact-points-and-notifications)
@@ -183,7 +183,7 @@ its OpenAPI response schema.
 | `/templates/title`, `/templates/text` | absent, `null` or 1 to 16 384 bytes; then the template check below | `contact.templates.<member>.invalid` |
 | `/integrations` | required, at most 20 | `contact.integrations.invalid` |
 | `/integrations/<i>/uid` | `^[a-z0-9][a-z0-9-]{0,19}$`, unique; absent: 8 random `[0-9a-z]` | `contact.integrations.uid.invalid` |
-| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`, `push`, `teams`, `pagerduty`, `incidentio`) | `contact.integrations.kind.invalid` |
+| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`, `push`, `teams`, `pagerduty`, `incidentio`, `jira`) | `contact.integrations.kind.invalid` |
 | `/integrations/<i>/kind` | the stored kind of the uid, when the uid is stored ([kinds](#kinds)) | `contact.integrations.kind.immutable` |
 | `/integrations/<i>/settings/auth/password` | email: a kept password needs the relay identity it was set for ([email](email.md#settings)) | `contact.secret.rebind_required` |
 | `/integrations/<i>/settings/auth/clientSecret` | webhook oauth2 (#602): a kept client secret needs the token URL and CAs it was set for ([webhook](webhook.md#oauth2-client-credentials)) | `contact.secret.rebind_required` |
@@ -191,12 +191,12 @@ its OpenAPI response schema.
 | `/integrations/<i>/settings/url` | webhook oauth2 (#602): `https`, whatever `egress.allow_http` says | `contact.url.https_required` |
 | `/integrations/<i>/settings/auth/kind`, `…/tls/clientCert` | webhook with oauth2 or a client certificate, while `webhook_auth_v1` is not active ([below](#webhook-client-certificates-and-oauth2)) | `contact.webhook.rollout_pending` |
 | `/integrations/<i>/settings` | an object | `contact.settings.invalid` |
-| `/delivery/sendResolved` | not `false` on a contact point with a pagerduty (#754) or an incidentio (#756) integration: what they open closes only on a resolve | `contact.delivery.sendResolved.<kind>`, the kind of the first such integration |
-| `/isHeartbeat` | the heartbeat contact point (the flag set, or kept on a save) has no pagerduty (#754) or incidentio (#756) integration | `contact.isHeartbeat.<kind>`, the kind of the first such integration |
-| `/integrations/<i>/settings/token` | incidentio: a kept token needs the URL that it was saved with (#756) | `contact.secret.rebind_required` |
+| `/delivery/sendResolved` | not `false` on a contact point with a pagerduty (#754), an incidentio (#756) or a jira (#757) integration: what they open closes only on a resolve | `contact.delivery.sendResolved.<kind>`, the kind of the first such integration |
+| `/isHeartbeat` | the heartbeat contact point (the flag set, or kept on a save) has no pagerduty (#754), incidentio (#756) or jira (#757) integration | `contact.isHeartbeat.<kind>`, the kind of the first such integration |
+| `/integrations/<i>/settings/token` | incidentio: a kept token needs the URL that it was saved with (#756); jira: its URL, deployment and email (#757) | `contact.secret.rebind_required` |
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
-| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings), [Teams](teams.md#settings), [PagerDuty](pagerduty.md#settings), [incident.io](incidentio.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
+| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings), [Teams](teams.md#settings), [PagerDuty](pagerduty.md#settings), [incident.io](incidentio.md#settings), [Jira](jira.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
 | `/version`, `/etag`, `/createdAt`, `/updatedAt`, `/health`, `/limitsState`, `/managedBy` | integer, string, RFC 3339, object, string, string; ignored (a read view is a valid write body) | `contact.<name>.invalid` |
 
 Validation runs before anything is sealed: a refused body writes no row, secret, data key or audit
@@ -206,7 +206,7 @@ event.
 
 In OpenAPI, `IntegrationWrite`, `IntegrationCreate` and `Integration` are a `oneOf` over the kinds,
 discriminated by `kind` (#574): `WebhookIntegration*`, `SlackIntegration*`,
-`EmailIntegration*`, `PushIntegration*` (#662), `TeamsIntegration*` (#755), `PagerDutyIntegration*` (#754) and `IncidentioIntegration*` (#756), each closed with its own settings schema, and on read `UnsupportedIntegration`
+`EmailIntegration*`, `PushIntegration*` (#662), `TeamsIntegration*` (#755), `PagerDutyIntegration*` (#754), `IncidentioIntegration*` (#756) and `JiraIntegration*` (#757), each closed with its own settings schema, and on read `UnsupportedIntegration`
 (`unsupported: true`, no settings) for a stored kind this server cannot show. A URL-only webhook
 and a Slack or Teams integration have alike settings; the `kind` constant keeps every body on exactly one
 branch.
@@ -333,7 +333,7 @@ transaction, so every read sees exactly one holder:
 2. Take the flag lock and read the holder. `{uid}` holds the role already: 200 `changed: false`, so a
    move whose answer was lost can be repeated. Another one than `from` does: 409 `holder_changed`, with
    `hint.holder` `{uid, name}`, or `null` when nobody holds it. Nothing is written.
-3. Check the role as a save does: 422 `contact.isHeartbeat.fallback`, `contact.isHeartbeat.pagerduty` or `contact.isHeartbeat.incidentio`.
+3. Check the role as a save does: 422 `contact.isHeartbeat.fallback`, or `contact.isHeartbeat.<kind>` of a pagerduty, an incidentio or a jira integration.
 4. Clear the flag on one and set it on the other. Both go up one version, their rate-limit hosts with
    them, each audited as `contact_point.update`; a heartbeat move notifies the evaluators.
 

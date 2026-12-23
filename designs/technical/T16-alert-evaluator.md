@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.77-rc · 2026-12-23 |
+| **Version** | 1.78-rc · 2026-12-23 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -122,7 +122,7 @@ SCN-007).
 | [ALR-050](../product/07-alerting.md#alr-050--segment-trends) | §4.16 incident-hours per segment | `itest:segment-trends-reference` |
 | [ALR-051](../product/07-alerting.md#alr-051--ops-metrics) | §4.16 ops-metric definitions | `itest:ops-metrics-reference` |
 | [ALR-052](../product/07-alerting.md#alr-052--incident-archive) | §4.16 archive search (T11 incidents) | `itest:incident-archive-search` |
-| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), its client certificates and OAuth2 client credentials (#602), Slack and email (#574), Pulsus PWA push (#662), Microsoft Teams one-way (#755), PagerDuty Events v2 one-way (#754), incident.io HTTP alert source one-way (#756); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:teams-delivery`, `itest:teams-contact-point`, `itest:pagerduty-delivery`, `itest:pagerduty-contact-point`, `itest:pagerduty-resolve-handoff`, `itest:incidentio-delivery`, `itest:incidentio-lifecycle`, `itest:incidentio-contact-point`, `itest:delivery-order`, `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest`, `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races`, `itest:push-topic`, `itest:webhook-mtls`, `itest:webhook-oauth2` |
+| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), its client certificates and OAuth2 client credentials (#602), Slack and email (#574), Pulsus PWA push (#662), Microsoft Teams one-way (#755), PagerDuty Events v2 one-way (#754), incident.io HTTP alert source one-way (#756), Jira / JSM tickets one-way (#757), ServiceNow events through the webhook (documented, #757); ServiceNow incidents are not built (#833); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:teams-delivery`, `itest:teams-contact-point`, `itest:pagerduty-delivery`, `itest:pagerduty-contact-point`, `itest:pagerduty-resolve-handoff`, `itest:incidentio-delivery`, `itest:incidentio-lifecycle`, `itest:incidentio-contact-point`, `itest:jira-delivery`, `itest:jira-lifecycle`, `itest:jira-contact-point`, `itest:delivery-order`, `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest`, `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races`, `itest:push-topic`, `itest:webhook-mtls`, `itest:webhook-oauth2` |
 | [ALR-057](../product/07-alerting.md#alr-057--interactive-chat-messages) | §4.13 Slack/Teams interactivity, update in place | `contract:slack-interactive`; `contract:teams-action-execute` |
 | [ALR-058](../product/07-alerting.md#alr-058--two-way-sync-with-paging-and-itsm) | §4.13 two-way sync | `contract:pagerduty-two-way` (≤ 10 s); `contract:servicenow-ticket-sync` |
 | [ALR-059](../product/07-alerting.md#alr-059--existing-contact-point-import) | §4.10 import maps types available now; T11 §4.10 report | `itest:dashboard-import-corpus` |
@@ -1824,13 +1824,39 @@ type DeliveryError struct {
       its `Retry-After`, its size limits, and whether its Markdown honours a backslash escape and keeps single line breaks.
     - *Roll:* no migration. An earlier release fails the kind's jobs `integration kind not supported`: create
       the integrations after every replica runs this release, and remove them before a rollback.
+  - *Tickets (#757, as built, [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md)).* A receiver that
+    makes the ticket's id itself (`notify.Ticketed`) is ordered and incident-keyed as PagerDuty is, and the worker keeps each
+    group's ticket in `notify_tickets` (T11 §4.6).
+    - *Stamp:* the mark's transaction stamps the row before a message that may create is sent. A stamp less than 5 min old
+      holds the next message (`waiting to see whether the ticket exists`, no attempt, no send token); with an older one
+      the send first searches for the ticket's mark. The stamp goes only with a certain answer.
+    - *Flow (`ticket.Run`):* firing without a ticket makes one; with an open one, a comment only for a new alert; with a
+      closed or deleted one, a new one only for a new alert. The end closes an open one. "Not there" needs proof, in the same
+      send, that the sign-in is valid.
+  - *Jira (#757, as built).* Kind `jira`, one-way, to Jira Cloud or Data Center (JSM projects too), over REST API v2.
+    - *Settings:* `deployment`, `url`, `email` (Cloud), `token` (a secret, bound to those three: `binding`), `project`,
+      `issueType`, `resolvedStatus`, `priority` (`auto` or `none`), `extraFields` (at most 20). Any other site, deployment or
+      email with a kept token is `contact.secret.rebind_required` at `/token`.
+    - *Ticket:* the summary is the title without a state or a count (`pulsus.ticket_title`); the group's mark is its only
+      label; the priority comes from the worst severity, at the create only. Texts are in the wiki mode (§4.11), at most
+      30,000 characters. Nothing that a person can edit is overwritten.
+    - *Proof:* `GET /myself`. Jira Cloud answers a dead token as an anonymous caller: 404, an empty search, no transitions.
+    - *Send:* one attempt is at most six requests within one timeout. A create's 400 keeps `ticket_field:<field>`, an end that
+      cannot be moved to the resolved status `ticket_not_closed` (T18-030); a 409 is retried (T16-014).
+    - *Test (T16-028):* proves the sign-in, makes a ticket marked TEST and closes it. The answer has `reason` `ticket_field`
+      with `field`, or `ticket_not_closed`; so has the 7-day record.
+    - *Accepted:* a create that shows in a search only after 5 min can give a second ticket. An account that may no longer see
+      the ticket takes it for deleted.
+    - *Not verified against the service:* listed in `docs/server/jira.md`.
+    - *Roll:* migration 45. An earlier release fails the kind's jobs `integration kind not supported`: create the
+      integrations after every replica runs this release, and remove them before a rollback.
   - *Kind binding.* `delivery_jobs.integration_kind` records the kind at enqueue; a job whose uid
     now has another kind fails `integration kind changed` before render or send, and the API refuses
     a stored uid under another kind (`contact.integrations.kind.immutable`).
   - *Order of a group's messages (#772, as built, [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md)).*
     Webhook, Slack, Teams, email and push get the messages of one alert group in the order they were
     decided, each after the one before it has finished. A digest has no place in that order and leaves out
-    what a later message told (T16-015, #789). PagerDuty and incident.io keep their latest-wins order, above.
+    what a later message told (T16-015, #789). PagerDuty, incident.io and Jira keep their latest-wins order, above.
     - *Lane:* `order_key` is SHA-256 of the contact point, the integration uid and the **group key**
       (`notify.JobOrderKey`), so it goes on when the group ends and fires again. Tests, heartbeats and
       the watchdog's meta jobs have none.
@@ -1916,8 +1942,11 @@ records the endpoint version gone (§4.9), so later notification jobs to it fail
 rate-limited, 408, 425 and 5xx retryable, every other 4xx permanent.
 
 *As built (#756):* incident.io's answers follow the HTTP rows, but for 409, a concurrent update of the same alert:
-the notifier gives it the receiver reason `conflict`, and a 409 with that reason is retryable. Every other kind's 409
+the notifier gives it the receiver reason `conflict`, and a 409 with that reason is retryable. Jira's 409 has it too (#757). Every other kind's 409
 stays permanent.
+
+*As built (#757, ADR-0088):* an attempt of a ticket is several requests within its one timeout, and its row keeps the status of the
+one that decided. A create whose answer is lost is not resent: the ticket is searched for first, 5 min later.
 
 *As built (#602, [ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md)):* a failed
 OAuth2 token request (class `oauth2_token`) has its own budget: retried while
@@ -2091,7 +2120,7 @@ predicate, dedup field) run by the generic webhook engine, shipped as data and v
 
 | Product tier | Build | Endpoints |
 |---|---|---|
-| **v1** (M-UI4) | Native | Slack app (buttons), Microsoft Teams (app; workflows webhook one-way, as built #755), Google Chat, PagerDuty Events v2 (one-way as built, #754), Atlassian JSM Operations, incident.io (one-way as built, #756), ServiceNow (incident + event management, CI linking), Jira / JSM (create, transition), email (SMTP with TLS/auth, Amazon SES, SendGrid; HTML + text; digest mode), Pulsus PWA web push, generic Webhook (templated body, HMAC signing, mTLS, custom headers, OAuth2 client credentials), Alertmanager-compatible webhook, forwarding to an external Alertmanager (`POST /api/v2/alerts`), Kafka (pure-Go client) |
+| **v1** (M-UI4) | Native | Slack app (buttons), Microsoft Teams (app; workflows webhook one-way, as built #755), Google Chat, PagerDuty Events v2 (one-way as built, #754), Atlassian JSM Operations, incident.io (one-way as built, #756), ServiceNow (incident + event management, CI linking; events go through the webhook, documented in #757; incidents are #833), Jira / JSM (create, comment, transition: one-way as built, #757), email (SMTP with TLS/auth, Amazon SES, SendGrid; HTML + text; digest mode), Pulsus PWA web push, generic Webhook (templated body, HMAC signing, mTLS, custom headers, OAuth2 client credentials), Alertmanager-compatible webhook, forwarding to an external Alertmanager (`POST /api/v2/alerts`), Kafka (pure-Go client) |
 | **v1** (M-UI4) | Recipe | **Webhook-based chat**: presets of the generic webhook for chats that accept an incoming-webhook JSON body. The recipe engine itself ships at M-UI4 |
 | **v2** (M-UI5) | Recipe | Mattermost, Cisco Webex, Discord, Telegram, Rocket.Chat, Zulip; DingTalk, WeCom, Feishu/Lark, LINE, Threema; Splunk On-Call, Rootly, FireHydrant, xMatters, Squadcast, Zenduty, Better Stack, other external on-call / incident tools; BMC Helix, Freshservice, Zendesk; Vonage SMS, Amazon SNS SMS; Pushover, ntfy; Sensu Go; status pages (Atlassian Statuspage, Better Stack, instatus — **draft only**); outbound webhook to an external AI agent carrying the RCA card |
 | **v2** (M-UI5) | Native | Twilio SMS and voice with TTS and DTMF ack; MQTT; AWS SNS / EventBridge, GCP Pub/Sub, Azure Event Grid / Service Bus; Pulsus public status page (draft only); MCP push to an external agent; automation endpoints (GitHub Actions `repository_dispatch`, GitLab pipeline trigger, Rundeck / PagerDuty Process Automation, Ansible AWX/AAP, Argo Workflows, StackStorm), each executed through the action framework ([T18](T18-security.md) §4.7), with the result posted to the incident timeline |
@@ -2163,6 +2192,8 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   then at most ten alerts with glyph, summary, times and `lensLink`, then `… and N more`; Slack
   text in chat markup with `<url|Open in Alert Lens>`; email HTML with the card and the alerts as
   tables. The push default (T16-027's 178 characters) is #630 part A, below.
+- **Wiki markup (#757).** Jira renders the text as its own markup: its mode puts `\` before `[`, `{` and, outside a bare URL,
+  `!` of a value, and writes a `\` that would undo that as `&#92;`, so no value makes a link, a mention, an image or a macro.
 - **Markdown (#756).** incident.io renders the text as Markdown: its mode puts `\` before the bytes of a value that
   could start or close a link, an image, a tag, code or emphasis, or undo such an escape (`[`, `]`, `` ` ``, `*`; `<` before
   a letter, `/`, `!`, `?` or at the end; `_` unless inside a word; `\` before punctuation or at the end; `#` or `~~~` at the
@@ -3381,6 +3412,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.78-rc | 2026-12-23 | #757 ([ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md), Proposed): §4.9 tickets (the stamp, the hold, the flow) and Jira as built; T16-014 its 409 and its several requests; §4.10 and §3 ALR-055: ServiceNow events through the webhook, its incidents not built (#833); §4.11 the wiki mode |
 | 1.77-rc | 2026-12-23 | #814: §4.5 the default window is 7 d; §4.5.1 requests of one length (6 h up to 7 d, 23 h above) with dropped points, three at a time for all reads, a timed-out request sent again once, Retry for what is missing, when a backtest says that its data is averaged; the route's deadline 10 s; the fetch targets |
 | 1.76-rc | 2026-12-23 | #789 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §8, Proposed): T16-015 a digest leaves out what a later message of the group told; §4.9 |
 | 1.75-rc | 2026-12-23 | #771: §4.8.3 a policy version holds a contact point only while it can still send; the delete makes the switch when nothing goes by the routed version |

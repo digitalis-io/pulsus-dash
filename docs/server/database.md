@@ -1238,7 +1238,7 @@ timeout.
 
 | Object | Columns and checks |
 |---|---|
-| `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty, incidentio); of the contact point, the integration uid and the group key for every other kind's notification job (#772); NULL for a digest, a test, a heartbeat, a pipeline notification and an older writer's job |
+| `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty, incidentio, jira); of the contact point, the integration uid and the group key for every other kind's notification job (#772); NULL for a digest, a test, a heartbeat, a pipeline notification and an older writer's job |
 | `delivery_jobs.order_seq` | `bigint`, nullable: `nextval('delivery_order_seq')` at the insert, under the dispatcher's group lock. Not unique in a lane: a refused message's own part has the refused job's (#790) |
 | `delivery_order_seq` | a `bigint` sequence; no tenant data, never reset; `USAGE` for `pulsus_app` |
 | `delivery_jobs_order` | `(org_id, order_key, order_seq) WHERE order_key IS NOT NULL` |
@@ -1347,6 +1347,18 @@ send to the contact point or names it, so other deletes never wait for the leade
 `policy_version` to the newest and `switched_at`, under the dispatcher's mark. Metadata only, no table is
 locked. A schema-43 binary serves schema 44 (`TestOldVersionsOldBinary`). There is no Down section; the
 reverse restores migration 37's function, then drops the three functions.
+
+## Schema (migration 45)
+
+`server/migrations/00045_notify_tickets.sql` (#757, T11 §4.6, ADR-0088) keeps [each alert group's ticket](tickets.md) at a
+receiver that makes the id itself.
+
+| Object | Detail |
+|---|---|
+| `notify_tickets` | key `(org_id, ticket_key)`, 32 bytes; `contact_point_id`, `integration_uid`, `external_id`, `external_key`, `create_at` (the stamp), `closed_at`, `updated_at`; the RLS template; written by the delivery workers, in the mark and in the finalise; pruned 30 days after `closed_at`, or 400 days after `updated_at` (`PruneTickets`) |
+
+A new table: metadata only. A schema-44 binary serves schema 45: it never reads the table, and fails a job of the kind that
+uses it. There is no Down section; the reverse drops the table.
 
 ## Row-level security
 
