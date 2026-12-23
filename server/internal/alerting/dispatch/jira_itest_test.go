@@ -304,6 +304,12 @@ func TestJiraLifecycle(t *testing.T) {
 			if n := site.Count(http.MethodPost, "/issue"); n != 1 {
 				t.Errorf("%d creates, want 1", n)
 			}
+			// The history has both messages: the lost one, held and then replaced by the end, was not delivered, so
+			// its alert counts as told to nobody.
+			if got := e.q(`SELECT string_agg(reason || ':' || outcome || ':' || (finished_at IS NOT NULL), ' ' ORDER BY at, job_id) FROM notification_job_log
+				WHERE org_id = $1`, uuid.UUID(e.org)); got != "first:expired:true all_resolved:delivered:true" {
+				t.Errorf("history %s", got)
+			}
 		})
 	}
 }
