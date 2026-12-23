@@ -73,6 +73,20 @@ describe('unit:busy-retry (whenFree)', () => {
     }
   });
 
+  it('the wait ends soon after what it serves left the screen', async () => {
+    let shown = true;
+    const send = vi.fn(() => Promise.reject(busy('5')));
+    const ended = vi.fn();
+    whenFree(new AbortController().signal, () => shown, send).catch(ended);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(ended).not.toHaveBeenCalled();
+    shown = false;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(ended).toHaveBeenCalledWith(expect.objectContaining({ kind: 'busy' }));
+    expect(vi.getTimerCount()).toBe(0);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('a cancel ends the wait at once', async () => {
     const ctrl = new AbortController();
     const send = vi.fn(() => Promise.reject(busy()));
