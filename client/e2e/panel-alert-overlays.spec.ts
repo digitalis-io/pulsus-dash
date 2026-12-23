@@ -122,6 +122,8 @@ async function rowTexts(scope: ReturnType<Page['locator']>): Promise<string[]> {
 }
 
 async function axeClean(page: Page): Promise<void> {
+  // A change of the theme fades: in the middle of it no colour is a theme's.
+  await animationsDone(page);
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   const bad = r.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
