@@ -243,8 +243,8 @@ describe('unit:comparison-layers: one level (#819)', () => {
       await m.quiet();
       const before = m.current();
       m.api.auto = null;
-      m.view3d(true);
       const n = m.api.calls.length;
+      m.view3d(true);
       for (let i = 0; i < 40 && m.states().join() !== 'failed,failed'; i++) {
         await wait(20);
         for (const c of m.api.open()) c.reject(new ApiError(kind, message));

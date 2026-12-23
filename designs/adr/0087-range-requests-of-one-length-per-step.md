@@ -46,9 +46,12 @@ buckets fixed per step, and a pad of points after them that are dropped.
 9. **A query too heavy for the length.** When a visible request that is longer than the window needs is refused
    for its cost, or times out at the server, the panel asks for its window alone, in one request. Windows
    shorter than the store's request do so for 5 min; longer ones and other steps use the store.
-10. **The 3D view's day and week layers** come from the store when the current data does, at the same step and
-   so in the same requests. A layer sends one request at a time. If one is refused as in 9, the current data
-   and both layers become single requests of the window.
+10. **The 3D view's day and week layers** come from the store when the data on screen came from it, at the same
+   step and so in the same requests. A layer sends one request at a time. When the data on screen is a single
+   request of the window (9), so is each layer. This follows the data shown, not whether the store would take the
+   query again: when the 5 min of 9 end, nothing is sent and nothing changes until the next refresh, which takes
+   the current data and both layers back to the store. A layer that is refused, for its cost or its size,
+   fails with its notice. The current data stays as it is and stays in the store.
 
 ## Consequences
 
@@ -77,8 +80,12 @@ buckets fixed per step, and a pad of points after them that are dropped.
   one more heavy query is tried.
 - **The 3D view.** The day layer at 24 h, and both layers at 7 d, lie in the flank before the window, so they
   take no request once it is held. If 3D is opened before that, they send the flank's requests sooner: up to 10
-  for a wide 7 d chart, two at a time. The week layer takes 2 requests at 24 h (4 when wider than 960 px) where
-  it took 1. A refresh asks for neither layer again, where it took 2 requests.
+  for a wide 7 d chart, two at a time. The week layer takes 2 requests at 24 h (4 when wider than 960 px) and 3
+  or 4 at 2 d, where it took 1. With 3D opened early, a page sends 5 requests at 24 h instead of 3 (12 instead
+  of 8 when wide) and 9 at 2 d instead of 6. A refresh asks for neither layer again, where it took 2 requests.
+- **Limits: a heavy layer.** A query near PulsusDB's limits can have its layers refused where their window alone
+  would pass. They fail rather than show another level. As after any refusal for its cost, the query gets no
+  flanks, ladder or coarse pass for 5 min.
 - **The backtest (#814)** has its own lengths, 6 h and 23 h, since its level must be near the evaluator's
   raw samples and not the step's ([T16](../technical/T16-alert-evaluator.md) §4.5.1).
 

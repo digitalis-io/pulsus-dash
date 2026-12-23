@@ -12,29 +12,29 @@ import { fromRange } from '../vis/autovis';
 
 let runs = 0;
 
-/** `v` over `w`, with nothing fetched ahead; null without a grid. */
-function viewAt(v: RangeView, w: TimeWindow): RangeView | null {
+/** `v` over `w` as a layer, with nothing fetched ahead; null without a grid. */
+function viewAt(v: RangeView, w: TimeWindow, layer: () => boolean): RangeView | null {
   const { stepMs } = v.id;
   const grid = promGridAt(w.fromMs, w.toMs, stepMs);
   if (grid === null) return null;
   const visible = { k0: bucketOf(grid.startMs, stepMs), k1: bucketOf(grid.endMs, stepMs) + 1 };
-  return { ...v, grid, visible, flanks: [], line: false };
+  return { ...v, grid, visible, flanks: [], line: false, layer };
 }
 
 /**
  * The series of the view `v`'s query over `w`, one request at a time: two layers have two at most, as
- * when each was one request. When the store refuses it (a request too heavy at its length, #811) the
- * current data and its layers become single requests of the window: `reload` asks for the current data
- * again, and the layers' new scope runs them again.
+ * when each was one request. `shown`: the chart is on screen (a layer refused with 429 waits only then).
+ * A layer that is refused fails, and the chart stays as it is: asked for in another length it could have
+ * another level.
  */
 export async function layerSeries(
   store: RangeStore,
   v: RangeView,
   w: TimeWindow,
   signal: AbortSignal,
-  reload: () => void,
+  shown: () => boolean,
 ): Promise<readonly SeriesFrame[]> {
-  const at = viewAt(v, w);
+  const at = viewAt(v, w, shown);
   if (at === null) return [];
   const { k0, k1 } = at.visible;
   const owner = `layer:${String(++runs)}`;
@@ -49,8 +49,7 @@ export async function layerSeries(
     // Copies: posted to the renderer, a part of the store's array would take all of it along.
     return result.series.map((s) => ({ ...s, values: s.values.slice() }));
   } catch (e) {
-    if (e instanceof StoreBypass) reload();
-    throw e;
+    throw e instanceof StoreBypass ? new Error('too much data') : e;
   } finally {
     store.release(owner);
   }

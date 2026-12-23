@@ -157,8 +157,8 @@ export interface PanelRun {
   readonly runAt?: RunAt;
   /**
    * The identity and scope `runAt` answers for (the run key: tenant, panel, expanded query,
-   * variables, step and window; the refresh epoch, the store scope and whether the store serves
-   * it): the comparison layers' scope.
+   * variables, step and window; the refresh epoch, the store scope and whether the data shown
+   * came from the store): the comparison layers' scope.
    */
   readonly runScope?: string;
 }
@@ -678,11 +678,13 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     (outcome?.comparing === 'sent' || outcome?.comparing === 'waiting') && !isPlaceholderData;
   const fetching = query.isFetching && !comparing;
   // #69 Part 1 §4.5: the panel's range query at a shifted window (the comparison layers): in the
-  // store's requests when the panel's data comes from it (#819), else the panel's own request.
+  // store's requests when the data on screen came from it (#819), else the panel's own request. Not by
+  // whether the store admits the view now: the data on screen stays until the next refresh.
+  const layerView = fromStore(outcome) ? sr.view : null;
   const runShifted = useCallback<RunAt>(
     async (w, signal) => {
-      if (view !== null) {
-        return layerSeries(store, view, w, signal, () => void refetch({ cancelRefetch: false }));
+      if (layerView !== null) {
+        return layerSeries(store, layerView, w, signal, () => isShown(qc, key));
       }
       const r = await store.scheduler.exec(signal, (sig, priority) =>
         whenFree(
@@ -709,12 +711,12 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       const result = fromRange(r);
       return result.kind === 'series' ? result.series : [];
     },
-    [stepMs, sentPairs, store, view, api, tenant, text, widthPx, topk, finite, qc, key, refetch],
+    [stepMs, sentPairs, store, layerView, api, tenant, text, widthPx, topk, finite, qc, key],
   );
   const runAt: RunAt | undefined =
     kind !== 'range' || stepMs === null || runKey === null ? undefined : runShifted;
-  // With `backed`: the layers follow the panel to single requests and back, as its level does.
-  const { backed } = sr;
+  // The layers follow the data on screen to single requests and back, as its level does.
+  const backed = layerView !== null;
   const runScope = useMemo(
     () =>
       runKey === null ? undefined : JSON.stringify([...runKey, refreshEpoch, sr.scope, backed]),

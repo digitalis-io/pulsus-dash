@@ -405,12 +405,14 @@ export function useExploreRun(a: RunInput): ExploreRun {
   // Not while the store's view is behind (a same-key rerun or refresh before its refetch began).
   const current = held && shown === data && !fetchingNow && !behind && !query.isError;
 
-  // #69 Part 1 §4.5: the range query at a shifted window: in the store's requests when the run's data
-  // comes from it (#819), else one request, through the page's scheduler.
+  // #69 Part 1 §4.5: the range query at a shifted window: in the store's requests when the data on screen
+  // came from it (#819; not by whether the store admits the view now), else one request, through the
+  // page's scheduler.
+  const layerView = shown?.scope === undefined ? null : planned;
   const runShifted = useCallback<RunAt>(
     async (w, signal) => {
-      if (view !== null) {
-        return layerSeries(store, view, w, signal, () => void refetch({ cancelRefetch: false }));
+      if (layerView !== null) {
+        return layerSeries(store, layerView, w, signal, () => isShown(queryClient, key));
       }
       const r = await store.scheduler.exec(signal, (sig, priority) =>
         whenFree(
@@ -437,24 +439,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
       const result = fromRange(r);
       return result.kind === 'series' ? result.series : [];
     },
-    [
-      stepMs,
-      store,
-      view,
-      api,
-      tenant,
-      q,
-      rate,
-      filters,
-      a.widthPx,
-      rank,
-      queryClient,
-      key,
-      refetch,
-    ],
+    [stepMs, store, layerView, api, tenant, q, rate, filters, a.widthPx, rank, queryClient, key],
   );
   const runAt: RunAt | undefined = kind !== 'range' || stepMs === null ? undefined : runShifted;
-  const backed = view !== null;
+  const backed = layerView !== null;
   const runScope = useMemo(
     () => JSON.stringify([...key, epoch, scope, backed]),
     [key, epoch, scope, backed],
