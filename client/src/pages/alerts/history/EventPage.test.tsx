@@ -121,6 +121,8 @@ describe('the address', () => {
     });
     expect(await screen.findByText(says)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
+    // What has expired stays so.
+    expect(screen.queryByRole('button', { name: 'Retry' }) === null).toBe(says.startsWith('Older'));
   });
 
   it('is read again on Retry, also when it wasn’t there', async () => {

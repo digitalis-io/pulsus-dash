@@ -59,12 +59,12 @@ function Nothing(p: { readonly children: ReactNode; readonly retry?: () => void 
   );
 }
 
-function whyNot(error: unknown, tz: string): string {
-  if (!isApiError(error, 'notFound')) return th('event.failed');
+/** The time that the kept history begins at, when the alert lies before it. */
+function expired(error: unknown): number | null {
+  if (!isApiError(error, 'notFound')) return null;
   const hint = error.detail.hint as { reason?: unknown; oldest?: unknown } | undefined;
-  return hint?.reason === 'history.event.outOfRetention' && typeof hint.oldest === 'number'
-    ? th('event.expired', { time: formatDate(hint.oldest, tz) })
-    : th('event.missing');
+  const { reason, oldest } = hint ?? {};
+  return reason === 'history.event.outOfRetention' && typeof oldest === 'number' ? oldest : null;
 }
 
 /** The ack of this run: whether, when, and the button, with what came of pressing it. */
@@ -302,8 +302,13 @@ export function EventPage(): JSX.Element {
   usePageTitle(data?.event.rule.title ?? th('event.title'));
   if (at === null) return <Nothing>{th('event.missing')}</Nothing>;
   if (error !== null && (data === null || isApiError(error, 'notFound'))) {
+    const oldest = expired(error);
+    if (oldest !== null) {
+      return <Nothing>{th('event.expired', { time: formatDate(oldest, timeZone) })}</Nothing>;
+    }
     // Read again also when it isn't there: a replica of an older release says that of every event.
-    return <Nothing retry={read.retry}>{whyNot(error, timeZone)}</Nothing>;
+    const why = isApiError(error, 'notFound') ? 'event.missing' : 'event.failed';
+    return <Nothing retry={read.retry}>{th(why)}</Nothing>;
   }
   return (
     <div className={cx(pages['page'], styles['page'])}>
