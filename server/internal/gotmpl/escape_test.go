@@ -134,7 +134,7 @@ func TestWikiMode(t *testing.T) {
 		{"https://dash.example.test/alerting/rules/r?fp=0a&from=1&to=now", "https://dash.example.test/alerting/rules/r?fp=0a&from=1&to=now"},
 		{"[x|https://a.test]", `\[x&#124;https://a.test&#93;`}, {"{html}", `\{html}`}, {"!u!", `\!u\!`}, {`\[x]`, `&#92;\[x&#93;`}, {`\`, `&#92;`}, {`a\\`, `a&#92;&#92;`},
 		{`\{code}`, `&#92;\{code}`}, {"a\nb\r\nc\td", "a b  c d"}, {"see https://a.test/x!y! now!", `see https://a.test/x%21y\! now\!`}, {"a|b", "a&#124;b"}, {"disk [db]", `disk \[db&#93;`},
-		{"https://a.test/[x|https://b.test]{html}", `https://a.test/%5Bx%7Chttps://b.test%5D%7Bhtml}`}, {`https://a.test/\[x]`, `https://a.test/%5C%5Bx&#93;`},
+		{"https://a.test/[x|https://b.test]{html}", `https://a.test/%5Bx%7Chttps://b.test%5D%7Bhtml}`}, {`https://a.test/\[x]`, `https://a.test/%5C%5Bx%5D`},
 		{"https://a.test/(!https://evil.test/p.png!)", `https://a.test/(%21https://evil.test/p.png\!)`},
 		{"[~admin]", `\[~admin&#93;`}, {"[^file.txt]", `\[^file.txt&#93;`},
 	} {
@@ -156,6 +156,11 @@ func TestWikiMode(t *testing.T) {
 		"See https://wiki.test/runbook!": `See https://wiki.test/runbook\!`, "[https://wiki.test/runbook]": `\[https://wiki.test/runbook&#93;`,
 		"https://wiki.test/runbook|": "https://wiki.test/runbook&#124;", "(see https://wiki.test/a!b!).": `(see https://wiki.test/a%21b\!).`,
 		"https://wiki.test/a]b": "https://wiki.test/a%5Db",
+		// A ] whose [ is in the address belongs to it (code review r3 #16): a PromQL link keeps its query.
+		"https://prom.test/graph?g0.expr=rate(http_requests_total[5m])":          "https://prom.test/graph?g0.expr=rate(http_requests_total%5B5m%5D)",
+		"https://prom.test/graph?g0.expr=rate(http_requests_total[5m])&g0.tab=0": "https://prom.test/graph?g0.expr=rate(http_requests_total%5B5m%5D)&g0.tab=0",
+		"[https://prom.test/graph?g0.expr=up[5m]]":                               `\[https://prom.test/graph?g0.expr=up%5B5m%5D&#93;`,
+		"https://wiki.test/a]b[c]].":                                             "https://wiki.test/a%5Db%5Bc%5D&#93;.",
 		// An IPv6 host has brackets of its own: it cannot be told from a link's, and is documented.
 		"http://[2001:db8::1]:9090/graph": "http://%5B2001:db8::1%5D:9090/graph",
 	} {
@@ -170,6 +175,7 @@ func TestWikiMode(t *testing.T) {
 		"[[a]|https://evil.test]", `a\]|https://evil.test]`, `a\`, "%5D%7Chttps://evil.test]", "&#93;&#124;https://evil.test]", "[~admin]", "{html}<b>{html}",
 		"!https://evil.test/p.png!", "https://a.test/!https://evil.test/p.png!", "ftp://evil.test/x|y]", "mailto:a@evil.test|b]", `https://a.test/\]|z]`,
 		"db[1]", `{job="api"}`, "a || b", "cpu high | https://wiki.test/r | team a", "See https://wiki.test/runbook!", "[https://wiki.test/runbook]", `C:\data`, "p99 < 300 ms",
+		"https://prom.test/graph?g0.expr=rate(x[5m])", "https://a.test/[x]|https://evil.test]", "https://a.test/[[x]]]",
 	} {
 		got, err := run(t, "[{{ . }}|https://dash.example.test/r]", v, gotmpl.Options{Mode: gotmpl.ModeWiki})
 		label, ok := strings.CutSuffix(strings.TrimPrefix(got, "["), "|https://dash.example.test/r]")
