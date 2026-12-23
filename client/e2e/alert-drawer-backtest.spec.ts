@@ -17,6 +17,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { animationsDone } from './helpers.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
+import { isBacktestPost } from './backtestPosts.ts';
 import {
   axeBothThemes,
   deleteRules,
@@ -113,7 +114,7 @@ test.describe('e2e:alert-drawer-backtest', () => {
         (await (await request.get(`${RULES_API}/${uid}`)).json()) as WireRule;
       let posts = 0;
       page.on('request', (r) => {
-        if (r.method() === 'POST' && r.url().includes('/alerting/backtest')) posts++;
+        if (isBacktestPost(r)) posts++;
       });
 
       await presetOwnerTeam(page);

@@ -516,6 +516,97 @@ func TestBacktestPriority(t *testing.T) {
 	}
 }
 
+// TestBacktestLogQL (#814): a LogQL rule's read is on the rule's ticks in [from, to], wherever the
+// bounds lie: off a tick, one tick, a saved rule's offset, shifted back by pastMs.
+func TestBacktestLogQL(t *testing.T) {
+	const draft = `{"kind":"threshold","queries":[{"ref":"A","lang":"logql","text":"sum(count_over_time({app=\"x\"}[1m]))"}],"condition":{"ref":"A"},"interval":"1m"}`
+	saved := ruleWithOffset(t, 17_000)
+	for _, c := range []struct {
+		name       string
+		from, to   int64
+		extra      string
+		start, end int64
+	}{
+		{"on ticks", btT0, btT0 + 10*minute, "", btT0, btT0 + 10*minute},
+		{"from off a tick", btT0 + 1, btT0 + 10*minute, "", btT0 + minute, btT0 + 10*minute},
+		{"to off a tick", btT0, btT0 + 10*minute - 1, "", btT0, btT0 + 9*minute},
+		{"both off", btT0 + 1, btT0 + 10*minute + 1, "", btT0 + minute, btT0 + 10*minute},
+		{"one tick", btT0 - 5, btT0 + 5, "", btT0, btT0},
+		{"a saved rule's offset", btT0, btT0 + 10*minute, `,"ruleUid":"` + saved.UID + `"`, btT0 + 17_000, btT0 + 9*minute + 17_000},
+		{"pastMs", btT0 + 1, btT0 + 10*minute, `,"pastMs":90000`, btT0 + minute - 90_000, btT0 + 10*minute - 90_000},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			u := newBtUpstream(t, 1, func(ms int64) float64 { return float64(ms % 1000) })
+			h := btGateway(u, btDeps{rules: &fakeRules{rule: saved}})
+			res := decodeBt(t, c.name, postAccept(h, backtestPath, btBody(draft, c.from, c.to, c.extra), ""))
+			if res.Start != c.start || res.End != c.end || res.Step != minute || len(res.Frames) != 1 {
+				t.Errorf("grid %d..%d step %d, %d frames; want %d..%d", res.Start, res.End, res.Step, len(res.Frames), c.start, c.end)
+			}
+			if r := u.reads(); len(r) != 1 || !strings.HasPrefix(r[0].path, "/api/logs/") || r[0].start != c.start || r[0].end != c.end {
+				t.Errorf("upstream reads %+v, want one of the logs over %d..%d", r, c.start, c.end)
+			}
+		})
+	}
+	// Log lines at one tick are still refused as no metric, not as a protocol error.
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"streams","result":[]}}`))
+	}))
+	t.Cleanup(up.Close)
+	lines := strings.Replace(draft, `sum(count_over_time({app=\"x\"}[1m]))`, `{app=\"x\"}`, 1)
+	rec := postAccept(btGateway(&btUpstream{Server: up}, btDeps{}), backtestPath, btBody(lines, btT0, btT0, ""), "")
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "rule.preview.notMetric") {
+		t.Errorf("log lines at one tick: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestBacktestCancel (#814): a browser that gives a read up ends it at PulsusDB at once, and a read
+// nobody gives up tells PulsusDB to end it after 10 s.
+func TestBacktestCancel(t *testing.T) {
+	arrived, ended := make(chan string, 1), make(chan struct{})
+	u := &btUpstream{}
+	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/query_range") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"success","data":{}}`))
+			return
+		}
+		_ = r.ParseForm()
+		arrived <- r.Form.Get("timeout")
+		<-r.Context().Done()
+		close(ended)
+	}))
+	t.Cleanup(u.Close)
+	h := btGateway(u, btDeps{})
+	ctx, giveUp := context.WithCancel(t.Context())
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, backtestPath,
+		strings.NewReader(btBody(promDraft("x", "1m", ""), btT0, btT0+10*minute, "")))
+	req.Header.Set("Content-Type", "application/json")
+	served, rec := make(chan struct{}), httptest.NewRecorder()
+	go func() {
+		defer close(served)
+		h.ServeHTTP(rec, req)
+	}()
+	var sent string
+	select {
+	case sent = <-arrived:
+	case <-served:
+		t.Fatalf("no read reached PulsusDB: %d %s", rec.Code, rec.Body)
+	}
+	timeout, err := time.ParseDuration(sent)
+	if err != nil || timeout <= 0 || timeout > 10*time.Second {
+		t.Errorf("PulsusDB's timeout %v (%v), want at most 10 s", timeout, err)
+	}
+	giveUp()
+	for what, done := range map[string]chan struct{}{"PulsusDB's request": ended, "the route": served} {
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s did not end 2 s after the browser gave up", what)
+		}
+	}
+}
+
 // TestBacktestContext (review r1 #1): the routing groups of every series and the incident
 // history in each of its states.
 func TestBacktestContext(t *testing.T) {
