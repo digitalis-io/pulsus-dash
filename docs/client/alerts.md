@@ -664,8 +664,9 @@ item (`AlertRuleListItem`, [alert rules API](../server/alert-rules-api.md)): `Ru
 the state's glyph and name, with the count of instances in that state when there are any (`■
 firing · 3`), in the state's colour from `theme/stateEncoding` (normal and resolved ok, pending
 watch, error degraded, firing failing, no data and paused unknown), never colour alone; the cell
-carries `data-rule-state`. **Last evaluated** is the age relative to the room's time anchor, with
-the exact date and time in its tooltip, or **Never** (`data-last-eval`). The **State** select
+carries `data-rule-state`. **Last evaluated** is the age, with the exact date and time in its
+tooltip, or **Never** (`data-last-eval`). It and **Updated** count from the moment the list was read
+(`readAt` on each page of the answer), not from the time bar's anchor, which can be of another day (#820). The **State** select
 (`kit/Select`) in the filter row writes `state` to the URL (one of the seven states; **All states**
 removes it) and the list request sends it as `state`. A list item of a previous release's
 replica (no `state` or `counts`, during a rolling upgrade) shows `—` in both columns; the client

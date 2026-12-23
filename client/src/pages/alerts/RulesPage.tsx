@@ -206,7 +206,7 @@ export function RulesPage(): JSX.Element {
   usePageTitle(ta('alerts.rules.title'));
   const api = useApi();
   const { tenant } = useShellRoute();
-  const { search, rest, timeZone, anchorMs } = useTimeContext();
+  const { search, rest, timeZone } = useTimeContext();
   const { params, set } = useRuleListParams();
   const { q, link, board, team, folder, kind, severity, state } = params;
   const [text, setText] = useState(q);
@@ -289,8 +289,15 @@ export function RulesPage(): JSX.Element {
   const anyFilter = RULE_LIST_KEYS.some((k) => params[k] !== NO_RULE_FILTER[k]);
   const rules = useInfiniteQuery({
     queryKey: ['alertRules', req],
-    queryFn: ({ pageParam, signal }) =>
-      api.listAlertRules(pageParam === null ? req : { ...req, cursor: pageParam }, signal),
+    queryFn: async ({ pageParam, signal }) => {
+      const page = await api.listAlertRules(
+        pageParam === null ? req : { ...req, cursor: pageParam },
+        signal,
+      );
+      // "Now" for its times: the time bar's anchor can be of another day (#820), and the query's
+      // `dataUpdatedAt` is 0 while the last list stands in for a new filter's.
+      return { ...page, readAt: Date.now() };
+    },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     // A filter change keeps the last list until the new one answers (no flash).
@@ -322,7 +329,8 @@ export function RulesPage(): JSX.Element {
   const [importing, setImporting] = useState(false);
   const [importRun, setImportRun] = useState(0);
   const [imported, setImported] = useState<number | null>(null);
-  const items: AlertRuleListItem[] = rules.data?.pages.flatMap((p) => p.items) ?? [];
+  const items: (AlertRuleListItem & { readonly readAt: number })[] =
+    rules.data?.pages.flatMap((p) => p.items.map((r) => ({ ...r, readAt: p.readAt }))) ?? [];
   const n = (v: number | undefined): string => (v === undefined ? '' : String(v));
   const listKeys: readonly string[] = RULE_LIST_KEYS;
   const editorSearch = contextSearchString(
@@ -418,7 +426,7 @@ export function RulesPage(): JSX.Element {
                     data-last-eval=""
                     title={`${formatDate(r.lastEvalAt, timeZone)}, ${formatTime(r.lastEvalAt, timeZone)}`}
                   >
-                    {relativeTime(r.lastEvalAt, anchorMs, timeZone)}
+                    {relativeTime(r.lastEvalAt, r.readAt, timeZone)}
                   </td>
                 )}
                 <td className={cx(styles['meta'])}>{kindLabel(r.kind)}</td>
@@ -435,7 +443,7 @@ export function RulesPage(): JSX.Element {
                   {ta('alerts.rules.version', { n: r.version })}
                 </td>
                 <td className={cx(styles['meta'])} data-relative-time="" title={r.updatedBy.name}>
-                  {relativeTime(ms, anchorMs, timeZone)}
+                  {relativeTime(ms, r.readAt, timeZone)}
                 </td>
               </tr>
             );

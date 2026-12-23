@@ -276,7 +276,7 @@ describe('Rules room state (#576 §4.6, ALR-102, ALR-005)', () => {
     const firing = table.querySelector(`[data-rule-row="${uids['firing'] ?? ''}"]`);
     expect(firing?.querySelector('[data-rule-state]')?.textContent).toContain('· 3');
     const evaluated = firing?.querySelector('[data-last-eval]');
-    // The age, relative to the room's time anchor, with the exact time in the title.
+    // The age, relative to when the list was read, with the exact time in the title.
     expect(evaluated?.textContent).not.toBe('Never');
     expect(evaluated?.textContent).not.toBe('');
     expect(evaluated?.getAttribute('title')).toMatch(/\d/);
