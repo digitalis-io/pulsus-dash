@@ -366,7 +366,6 @@ describe('when the list is read again (#820 review r1 #1)', () => {
       uid,
       title: uid,
       state: 'normal' as const,
-      counts: {},
       lastEvalAt: at - 65_000,
       updatedAt: new Date(at - 5 * 60_000).toISOString(),
     });

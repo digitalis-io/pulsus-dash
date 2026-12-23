@@ -26,7 +26,7 @@ import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { severityState } from '../../alerts/condition';
 import { managedLabel } from '../../alerts/managed';
-import { formatDate, formatTime } from '../../i18n/format';
+import { formatDate, formatRange, formatTime } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { ta } from '../../alerts/t';
 import { Button } from '../../kit/Button';
@@ -206,7 +206,7 @@ export function RulesPage(): JSX.Element {
   usePageTitle(ta('alerts.rules.title'));
   const api = useApi();
   const { tenant } = useShellRoute();
-  const { search, rest, timeZone } = useTimeContext();
+  const { search, rest, timeZone, anchorMs, manualEpoch } = useTimeContext();
   const { params, set } = useRuleListParams();
   const { q, link, board, team, folder, kind, severity, state } = params;
   const [text, setText] = useState(q);
@@ -302,7 +302,27 @@ export function RulesPage(): JSX.Element {
     getNextPageParam: (last) => last.nextCursor,
     // A filter change keeps the last list until the new one answers (no flash).
     placeholderData: keepPreviousData,
+    refetchOnWindowFocus: 'always',
   });
+  // Refresh now, an auto-refresh tick and a new range read every loaded page again (#820); the list
+  // shown stays until then. A read in flight is not cut off.
+  const { refetch } = rules;
+  const moment = `${String(anchorMs)}|${String(manualEpoch)}`;
+  const readFor = useRef(moment);
+  useEffect(() => {
+    if (readFor.current === moment) return;
+    readFor.current = moment;
+    void refetch({ cancelRefetch: false });
+  }, [moment, refetch]);
+  // When the list was read: its ages count from there, and nothing tells what happened since. Both
+  // ends when a page was read a minute or more after another.
+  const reads = rules.data?.pages.map((p) => p.readAt) ?? [];
+  const readAt = (): string => {
+    const [oldest, newest] = [Math.min(...reads), Math.max(...reads)];
+    return newest - oldest < 60_000
+      ? `${formatDate(oldest, timeZone)}, ${formatTime(oldest, timeZone)}`
+      : formatRange(oldest, newest, timeZone);
+  };
   const facets = rules.data?.pages[0]?.facets ?? null;
   // Export (#672 §4.3): the filters as the list sends them, one request at a time.
   const [exporting, setExporting] = useState(false);
@@ -345,7 +365,7 @@ export function RulesPage(): JSX.Element {
         {t('app.loading')}
       </p>
     );
-  } else if (rules.isError) {
+  } else if (rules.isLoadingError) {
     body = (
       <div className={cx(styles['failed'])} role="alert">
         <p>{ta('alerts.rules.failed')}</p>
@@ -618,6 +638,17 @@ export function RulesPage(): JSX.Element {
           </Button>
         )}
       </div>
+      {rules.isError && !rules.isLoadingError && (
+        <div className={cx(styles['failed'])} role="alert">
+          <p>{ta('alerts.rules.failed')}</p>
+          <Button onPress={() => void rules.refetch()}>{ta('alerts.rules.retry')}</Button>
+        </div>
+      )}
+      {items.length > 0 && (
+        <p className={cx(styles['hint'])} data-read-at="">
+          {ta('alerts.rules.asOf', { time: readAt() })}
+        </p>
+      )}
       {body}
       {rules.hasNextPage && (
         <div className={cx(styles['more'])}>
