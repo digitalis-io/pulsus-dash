@@ -5,7 +5,12 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeModules } from '../../app/routeModules';
 import { StubApi } from '../../api/StubApi';
-import { ExportTooBroadError, type RuleFilterOptionPage, type RulePage } from '../../api/types';
+import {
+  ApiError,
+  ExportTooBroadError,
+  type RuleFilterOptionPage,
+  type RulePage,
+} from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { locationOf, renderApp } from '../../test/renderApp';
 
@@ -340,6 +345,121 @@ describe('when each rule was evaluated and updated (#820)', () => {
     });
     expect(times()).toEqual(['1 min ago', '5 min ago']);
     release();
+  });
+});
+
+describe('when the list is read again (#820 review r1 #1)', () => {
+  const at = Date.UTC(2026, 11, 23, 12, 0, 0);
+  /** Two pages of rules whose last evaluation stays where it was; `go` moves the time on. */
+  async function open(search = '', later = 0) {
+    let now = at;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const api = new StubApi();
+    const { items, facets } = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'src', 'api', 'testdata', 'rule-list-schema15.json'),
+        'utf8',
+      ),
+    ) as { items: RulePage['items']; facets: RulePage['facets'] };
+    const item = (uid: string) => ({
+      ...(items[0] as RulePage['items'][number]),
+      uid,
+      title: uid,
+      state: 'normal' as const,
+      counts: {},
+      lastEvalAt: at - 65_000,
+      updatedAt: new Date(at - 5 * 60_000).toISOString(),
+    });
+    const list = vi
+      .spyOn(api, 'listAlertRules')
+      .mockImplementation((req) =>
+        Promise.resolve(
+          req.cursor === undefined
+            ? { items: [item('first')], nextCursor: 'two', facets }
+            : { items: [item('second')], nextCursor: null, facets },
+        ),
+      );
+    const app = renderApp(`/t/demo/alerts/rules${search}`, { api, now: () => now });
+    await screen.findByRole('link', { name: 'first' });
+    now += later;
+    await app.user.click(screen.getByRole('button', { name: 'Show more' }));
+    await screen.findByRole('link', { name: 'second' });
+    const row = (uid: string): Element | null => document.querySelector(`[data-rule-row="${uid}"]`);
+    return {
+      ...app,
+      list,
+      row,
+      ages: () =>
+        ['first', 'second'].map((r) => row(r)?.querySelector('[data-last-eval]')?.textContent),
+      asOf: () => document.querySelector('[data-read-at]')?.textContent,
+      go: (ms: number): void => {
+        now += ms;
+      },
+    };
+  }
+  const HOUR = 3_600_000;
+  const comeBack = (): void => {
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  it('reads every loaded page again on Refresh now and on a return to the tab, and keeps the rows', async () => {
+    const s = await open();
+    expect(s.ages()).toEqual(['1 min ago', '1 min ago']);
+    expect(s.asOf()).toBe('As of 23 Dec 2026, 12:00:00');
+    const rows = [s.row('first'), s.row('second')];
+    s.go(3 * HOUR);
+    await s.user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(s.ages()).toEqual(['3 hr ago', '3 hr ago']);
+    });
+    expect(s.asOf()).toBe('As of 23 Dec 2026, 15:00:00');
+    expect(s.list).toHaveBeenCalledTimes(4);
+    s.go(HOUR);
+    comeBack();
+    await waitFor(() => {
+      expect(s.ages()).toEqual(['4 hr ago', '4 hr ago']);
+    });
+    expect(s.list).toHaveBeenCalledTimes(6);
+    // The same rows all along, so the page stays where it was scrolled to.
+    expect([s.row('first'), s.row('second')]).toEqual(rows);
+    expect(rows.every((r) => r?.isConnected)).toBe(true);
+  });
+
+  it('reads it again on an auto-refresh tick', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const s = await open('?refresh=30s');
+      s.go(3 * HOUR);
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      await waitFor(() => {
+        expect(s.ages()).toEqual(['3 hr ago', '3 hr ago']);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the list and its time when it cannot be read again, and says so', async () => {
+    const s = await open();
+    s.go(3 * HOUR);
+    s.list.mockRejectedValue(new ApiError('forbidden', 'no'));
+    await s.user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    expect((await screen.findByRole('alert', {}, { timeout: 5000 })).textContent).toContain(
+      'The rules could not be read',
+    );
+    expect(s.ages()).toEqual(['1 min ago', '1 min ago']);
+    expect(s.asOf()).toBe('As of 23 Dec 2026, 12:00:00');
+  });
+
+  it('says both times when a page was read much later than another', async () => {
+    const s = await open('', 5 * 60_000);
+    expect(s.asOf()).toBe('As of 23 Dec 2026, 12:00:00 – 12:05:00');
+    expect(s.ages()).toEqual(['1 min ago', '6 min ago']);
   });
 });
 
