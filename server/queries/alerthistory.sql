@@ -233,6 +233,29 @@ CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
     AND x.at >= u.run_start - interval '1 hour' AND x.starts_at >= u.run_start AND x.sent_as = 'firing'
   ORDER BY x.at DESC LIMIT 1) t;
 
+-- ToldSince is, by position (from 1) in the arrays, the alerts of a digest's members that a later message told (#789):
+-- one to the same integration and group, delivered, queued after since, that carried the alert in the same state
+-- and says something at least as new about it. An alert that fires is told by the same or a later start; one
+-- that ended by its end, or by a later start. named is how many alerts a message can have for its text to name each: with
+-- more, the history says that it carried them, but not that it named them. As ToldAlerts, it walks
+-- alert_notifications_instance per alert, here from since on only.
+-- name: ToldSince :many
+SELECT u.ord::bigint AS ord
+FROM ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[]), unnest(sqlc.arg(states)::text[]),
+    unnest(sqlc.arg(starts_ats)::timestamptz[]), unnest(sqlc.arg(ended)::boolean[]), unnest(sqlc.arg(group_keys)::bytea[]),
+    unnest(sqlc.arg(sinces)::timestamptz[])) WITH ORDINALITY AS u(rule_id, labels_hash, state, starts_at, ended, group_key, since, ord)
+CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
+  CROSS JOIN LATERAL (SELECT 1 FROM notification_job_log l
+    WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered'
+      AND l.contact_point_id = sqlc.arg(contact_point_id) AND l.integration_uid = sqlc.arg(integration_uid) AND l.alerts <= sqlc.arg(named)::bigint
+    LIMIT 1) j
+  CROSS JOIN LATERAL (SELECT 1 FROM notification_deliveries d
+    WHERE d.org_id = x.org_id AND d.job_id = x.job_id AND d.status = 'delivered' AND d.group_key = u.group_key
+    LIMIT 1) g
+  WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = u.rule_id AND x.labels_hash = u.labels_hash AND x.at > u.since AND x.alert_state = u.state
+    AND (x.starts_at > u.starts_at OR (x.starts_at = u.starts_at AND (x.sent_as = 'resolved' OR NOT u.ended)))
+  LIMIT 1) t;
+
 -- name: SetStatementTimeout :exec
 SELECT set_config('statement_timeout', sqlc.arg(timeout)::text, true);
 
