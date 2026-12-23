@@ -28,6 +28,7 @@ import {
   withBoard,
 } from './inspectorBoards.ts';
 import type { PanelInput } from './boardApi.ts';
+import { animationsDone } from './helpers';
 
 const OVERLAYS = '**/api/dash/v1/alerting/boards/*/overlays?*';
 
