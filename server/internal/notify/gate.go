@@ -124,8 +124,14 @@ func (r *job) gateDigest(ctx context.Context, tx *store.OrgTx) (freezeGate, erro
 		}
 		return g, tx.DeleteDigestByJob(ctx, r.j.ID)
 	}
+	r.n.Digest, r.n.PauseCheckRules = &d, memberRules(d.Members)
+	return g, nil
+}
+
+// memberRules are the rules whose pause holds a digest of ms: the members' own, or those of their alerts.
+func memberRules(ms []Notification) *[]uuid.UUID {
 	rules := []uuid.UUID{}
-	for _, m := range d.Members {
+	for _, m := range ms {
 		if m.PauseCheckRules != nil {
 			rules = append(rules, *m.PauseCheckRules...)
 			continue
@@ -138,6 +144,5 @@ func (r *job) gateDigest(ctx context.Context, tx *store.OrgTx) (freezeGate, erro
 	}
 	slices.SortFunc(rules, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
 	rules = slices.Compact(rules)
-	r.n.Digest, r.n.PauseCheckRules = &d, &rules
-	return g, nil
+	return &rules
 }

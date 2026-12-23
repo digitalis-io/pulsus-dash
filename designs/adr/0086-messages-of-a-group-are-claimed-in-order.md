@@ -66,8 +66,23 @@ inhibited. The older one is skipped once the newer is delivered.** Digests have 
    history answers, in at most a second; if it does not, the digest goes out whole. Any doubt keeps the alert: a
    wrong guess repeats something, and never leaves out what nobody told. Nothing is queued that would not have been
    queued before, so neither a page nor another group waits for this.
+9. **A refused digest is sent once more, in a short form** (#806). A receiver that refuses a digest for its content or size would
+   otherwise cost the news of all its groups. The transaction that ends it `failed` queues one new job, under a key derived from its
+   own: a line for each group with its counts, name, severity and label values, and for a webhook the alerts with two labels, the
+   ended ones first, up to a cap. A refusal of that is the end. It takes one send token, at every limit. It has no place in any
+   lane, so before each send it leaves out what newer messages of its groups made old, delivered or waiting: an alert that fires
+   when its group has any newer message, an ended one when a newer message names it. Here a doubt drops the alert, unlike in
+   point 8: without the short form nobody would hear of it, and an old "it fires" must not be the last word. If something is left out after the
+   body was stored, the body is made anew ([ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) §4).
 
 No migration and no setting.
+
+### Why a short form, and not the digest in parts
+
+Halving a refused digest until the refused part is found costs up to 14 more messages for one bad group of 100, and 198 when the receiver
+refuses everything. Within a bound that a low rate limit allows, it tells only half of the groups at 1 message a minute and none
+below. For a body 17 times over the size limit it tells nothing after 15 requests. The short form tells every group with one.
+It leaves out labels and annotations.
 
 ### Why the walk stops at a refused message
 
@@ -122,6 +137,10 @@ unless that was its last attempt: it then ends `failed`.
   the body is stored.
 - **Limits: what a digest repeats.** A message with more alerts than its text names (10), and one with the contact point's own text
   template and more than one alert, does not count as having told them.
+- **Limits: the short form.** A newer message that made a group old can itself fail, or no longer name an alert that is inhibited or silenced
+  by then: that alert is not told until the repeat, as when the digest was simply lost. A message that is sent while the short form is being sent can
+  arrive before it. A digest with owner-of-origin work is not sent again, since its members' lineages are deleted when the body is
+  stored. An older worker sends the full digest instead of the short form, unchecked. A replaced short form that had a failed attempt counts as a failed message.
 - **Limits: an end between two runs.** When a digest has the end of an alert, and a later message says that the alert fired
   again, that end is not told: after the newer news it would close a live alert.
 - **Limits: `keep_done`.** The skip needs the newer message's row. With `alerting.delivery.keep_done` shorter than

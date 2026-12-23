@@ -823,6 +823,10 @@ limits inactive, or deactivates them) and its claim never selects a digest job. 
 section (T11-012); the reverse is dropping what this adds, which loses only undelivered digests
 (the [rollback procedure](../operations/alerting.md#upgrading-to-schema-22) drains them first).
 
+`ToldNewer` (#806, no migration) reads which alerts of a digest job a newer message of the same integration and group made old, delivered or
+waiting, for the [short form of a refused digest](alert-delivery.md#rate-limits-and-digests). `SetDeliveryJobBody` stores a body once,
+except for such a short form (`payload.digest.short`), whose body is made anew.
+
 ## Schema (migration 23)
 
 `server/migrations/00023_alert_feed.sql` (#640, T11 §4.6, T16 §4.3, [live alert feed](alert-feed.md))
