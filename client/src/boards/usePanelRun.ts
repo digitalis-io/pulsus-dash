@@ -7,7 +7,8 @@
  * A window or step change keeps the previous outcome as the placeholder; any other change does not.
  * A bar chart with a baseline offset (or its ghost on), or a stat with one (#174), sends the same
  * query on the window moved back by the offset beside the main one, in the same query function
- * (plan #173 Part 3b §4.2).
+ * (plan #173 Part 3b §4.2); the value shows as soon as it answers, the comparison when it lands
+ * (#828).
  * A LogQL panel runs through `useLogPanelRun` (plan #67 §3.3); both hooks are called on every render
  * and the inactive one sends nothing and loads no language.
  */
@@ -31,7 +32,7 @@ import { whenFree } from '../data/whenFree';
 import type { Diagnostic } from '../editor/lang/types';
 import type { TimeWindow } from '../engine/api';
 import { refusalOf, runKind, type Refusal } from '../explore/useExploreRun';
-import { fromInstant, fromRange, type ExploreResult } from '../vis/autovis';
+import { fromInstant, fromRange } from '../vis/autovis';
 import { baselineOffset, OFFSET_MS } from './baseline';
 import { BoardRunContext } from './boardRunContext';
 import type { PanelTime } from './heldTime';
@@ -42,6 +43,7 @@ import {
   panelRunKey,
   sameExceptWindow,
   sameKey,
+  type Baseline,
   type PanelOutcome,
   type PanelState,
   type PanelStream,
@@ -167,6 +169,25 @@ export interface ExpressionRefusal {
   readonly reason: 'unknown' | 'expression' | 'none';
   /** The ref it names, for `unknown` and `expression`. */
   readonly named?: QueryRef;
+}
+
+/**
+ * How long a value waits for its baseline when the panel shows an earlier value with its own
+ * (#828): the two requests go out together and mostly answer together, so a refresh changes the
+ * value and the comparison at once instead of blanking the comparison each time.
+ */
+const COMPARE_GRACE_MS = 250;
+
+/** Settles when `p` does, or after `ms`. */
+async function within(p: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    p,
+    new Promise((done) => {
+      timer = setTimeout(done, ms);
+    }),
+  ]);
+  clearTimeout(timer);
 }
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
@@ -338,7 +359,12 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // Read by the query function: a width change within one step does not refetch.
   const widthRef = useRef(widthPx);
   // What was shown last (Part B: a rank 1 answer over a rank 0 fill of the same key crossfades).
-  const shownRef = useRef<{ readonly key: readonly unknown[]; readonly rank: 0 | 1 } | null>(null);
+  const shownRef = useRef<{
+    readonly key: readonly unknown[];
+    readonly rank: 0 | 1;
+    /** With its comparison (#828). */
+    readonly compared: boolean;
+  } | null>(null);
   // The view the query function last loaded is kept in `LOADS` (#561): the shell's Refresh now
   // refetches with the previous render's query function, so its view is one refresh epoch behind.
   const qc = useQueryClient();
@@ -349,8 +375,9 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const query = useQuery({
     queryKey: key,
     enabled: enabled && runKey !== null,
-    // Fresh within the window epoch only: the provider invalidates (§4.1).
-    staleTime: Infinity,
+    // Fresh within the window epoch only: the provider invalidates (§4.1). A value whose refused
+    // baseline was given up off screen is asked for again when the panel returns (#828).
+    staleTime: (q) => (q.state.data?.baseline === 'pending' ? 0 : Infinity),
     ...(view === null ? {} : { gcTime: 0 }),
     retry: false,
     structuralSharing: false,
@@ -461,6 +488,16 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
         return { key: queryKey, planned: r.planned, result: fromInstant(r) };
       };
       if (baselineMs === null) return request(0, signal, shown);
+      // The value doesn't wait for its baseline (#828): it is put in the cache as soon as it is
+      // there, the baseline `pending` and the fetch still running, and the answer replaces it. So
+      // the pair is always of one fetch: an auto-refresh tick lets a fetch in flight land, and
+      // Refresh now, a new key or an unmount abort it. A value left from an aborted fetch is no
+      // longer this one's: the panel loads.
+      const left = qc.getQueryData<PanelOutcome>(queryKey);
+      if (left?.comparing === true) {
+        const { key, planned, result } = left;
+        qc.setQueryData<PanelOutcome>(queryKey, { key, planned, result, baseline: 'pending' });
+      }
       // One run controller linked to the query's signal (§4.2): the query's abort (a new key, an
       // unmount) aborts both requests; a failed main request aborts the baseline. A failed
       // baseline never fails the panel.
@@ -470,29 +507,26 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       };
       signal.addEventListener('abort', onAbort, { once: true });
       try {
-        // The value doesn't wait for a baseline to be asked for again: once it is there, a refused
-        // baseline has failed (#813).
-        let answered = false;
-        const main = request(0, run.signal, shown).then(
-          (o) => {
-            answered = true;
-            return o;
-          },
-          (e: unknown) => {
-            run.abort();
-            throw e;
-          },
-        );
-        const base: Promise<ExploreResult | 'failed'> = request(
-          baselineMs,
-          run.signal,
-          () => !answered && shown(),
-        ).then(
+        const main = request(0, run.signal, shown).catch((e: unknown) => {
+          run.abort();
+          throw e;
+        });
+        // Refused while off screen, it is still to come; else a baseline without an answer failed.
+        const base: Promise<Baseline> = request(baselineMs, run.signal, shown).then(
           (o) => o.result,
-          () => 'failed' as const,
+          (e: unknown) => (isApiError(e, 'busy') && !shown() ? 'pending' : 'failed'),
         );
-        // Rejects with the main request's error first; the baseline promise never rejects.
-        const [m, b] = await Promise.all([main, base]);
+        const at = { landed: false };
+        void base.then(() => {
+          at.landed = true;
+        });
+        const m = await main;
+        // Over a picture with its comparison (a refresh) the two change together when they can.
+        if (!at.landed && shownRef.current?.compared === true) await within(base, COMPARE_GRACE_MS);
+        if (!at.landed && !run.signal.aborted) {
+          qc.setQueryData<PanelOutcome>(queryKey, { ...m, baseline: 'pending', comparing: true });
+        }
+        const b = await base;
         return { ...m, baseline: run.signal.aborted ? 'failed' : b };
       } finally {
         signal.removeEventListener('abort', onAbort);
@@ -551,7 +585,14 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
 
   const outcome = leased ? null : data;
   useEffect(() => {
-    shownRef.current = outcome === null ? null : { key: outcome.key, rank: outcome.rank ?? 1 };
+    shownRef.current =
+      outcome === null
+        ? null
+        : {
+            key: outcome.key,
+            rank: outcome.rank ?? 1,
+            compared: typeof outcome.baseline === 'object',
+          };
   }, [outcome]);
   const expanded =
     runKey === null
@@ -564,7 +605,10 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           ? outcome.planned.expanded
           : null;
 
-  const fetching = query.isFetching;
+  // A value that is in and waits only for its baseline is not loading (#828): a chart that follows
+  // a refresh draws it now.
+  const comparing = outcome?.comparing === true && !query.isPlaceholderData;
+  const fetching = query.isFetching && !comparing;
   // #69 Part 1 §4.5: the panel's range query at a shifted window (the comparison layers): the same
   // request as the panel's own, through the page's scheduler.
   const runShifted = useCallback<RunAt>(

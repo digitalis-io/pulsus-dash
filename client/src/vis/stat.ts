@@ -36,6 +36,7 @@ import {
   type Sort,
 } from './reduce';
 import { stateOf, type Thresholds } from './thresholds';
+import { baselineSpec } from './statDelta';
 
 export { statTextMode } from '../engine/canvas2d/statLayout';
 export { statDelta, type StatDelta } from './statDelta';
@@ -227,6 +228,8 @@ export function statPlan(
     readonly thresholds: Thresholds | null;
     readonly legendFormat: string | null;
     readonly base: NonString | null;
+    /** The baseline run is still out (#828). */
+    readonly comparing?: boolean;
     /** The panel's field configuration and its fields' sources (#421); absent = none. */
     readonly fields?: { readonly vis: PanelVis; readonly sources: FieldSources };
   },
@@ -285,7 +288,7 @@ export function statPlan(
     graphMode: so.graphMode === 'none' || instant ? 'none' : 'sparkline',
     orientation: so.orientation,
     ...(valueRange === undefined ? {} : { valueRange }),
-    ...(so.baselineOffset === null || o.base === null ? {} : { baselineOffset: so.baselineOffset }),
+    ...baselineSpec(so.baselineOffset, o.base !== null, o.comparing === true),
     ...(f === null || f.formats === null ? {} : { fieldFormat: f.formats }),
     ...(tileRange === null ? {} : { tileRange }),
   };

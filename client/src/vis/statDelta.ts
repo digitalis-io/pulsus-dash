@@ -4,6 +4,7 @@
  * the table view and CSV show.
  */
 import type { Completeness } from '../data/decode';
+import type { StatSpec } from '../engine/api';
 import { formatValue, type Unit } from '../i18n/format';
 import { t } from '../i18n/t';
 
@@ -57,4 +58,14 @@ export function statDelta(v: number, b: number | null, q: Completeness | null): 
     };
   }
   return { text, reason: null, note: null };
+}
+
+/** A tile spec's comparison: its offset with a baseline run that has answered or is still out. */
+export function baselineSpec(
+  offset: NonNullable<StatSpec['baselineOffset']> | null,
+  answered: boolean,
+  comparing: boolean,
+): Pick<StatSpec, 'baselineOffset' | 'comparing'> {
+  if (offset === null || !(answered || comparing)) return {};
+  return comparing ? { baselineOffset: offset, comparing: true } : { baselineOffset: offset };
 }

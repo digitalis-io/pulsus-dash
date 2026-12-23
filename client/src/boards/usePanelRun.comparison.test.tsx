@@ -63,9 +63,10 @@ function shownAs(o: PanelOutcome | null | undefined): string {
   return `${String(answerOf(o.result))}/${typeof b === 'object' ? String(answerOf(b)) : String(b)}`;
 }
 
-function mount(vis: DataPanelSpec['vis'], url = REL) {
+function mount(vis: DataPanelSpec['vis'], url = REL, prepare?: (api: StubApi) => void) {
   installResizeObserver();
   const api = new StubApi();
+  prepare?.(api);
   const calls: Call[] = [];
   vi.spyOn(api, 'queryRange').mockImplementation(
     (_t, req, signal) =>
@@ -140,6 +141,11 @@ function mount(vis: DataPanelSpec['vis'], url = REL) {
     calls,
     shown,
     run: () => at.run,
+    /** The panel shows `value/comparison` (`shownAs`). */
+    shows: (as: string) =>
+      waitFor(() => {
+        expect(shownAs(at.run?.outcome)).toBe(as);
+      }),
     /** The requests still to be answered. */
     sent: async (n: number, o?: { timeout: number }) => {
       await waitFor(() => {
@@ -190,13 +196,13 @@ describe('unit:value-first (#828)', () => {
     await m.sent(2);
     expect(m.calls.map((c) => c.shifted)).toEqual([false, true]);
     await m.answer(0, 1);
-    expect(shownAs(m.run()?.outcome)).toBe('1/pending');
+    await m.shows('1/pending');
     // The value is in: the panel is not loading, so a chart that follows a refresh draws it.
     expect(m.run()?.fetching).toBe(false);
     const value = m.run()?.outcome?.result;
     await pause(400);
     await m.answer(1, 0.5);
-    expect(shownAs(m.run()?.outcome)).toBe('1/0.5');
+    await m.shows('1/0.5');
     // The same value: only the comparison is new.
     expect(m.run()?.outcome?.result).toBe(value);
     expect(m.run()?.fetching).toBe(false);
@@ -204,22 +210,20 @@ describe('unit:value-first (#828)', () => {
   });
 
   it('an instant stat shows its value at once too', async () => {
-    installResizeObserver();
-    const real = StubApi.prototype.queryInstant;
     let land: () => void = () => undefined;
     const later = new Promise<void>((r) => {
       land = r;
     });
     const at: number[] = [];
-    vi.spyOn(StubApi.prototype, 'queryInstant').mockImplementation(async function (
-      this: StubApi,
-      ...a
-    ) {
-      at.push(a[1].atMs);
-      if (a[1].atMs < NOW - HOUR) await later;
-      return real.apply(this, a);
+    const vis = { kind: 'stat', options: { baselineOffset: '1d', queryType: 'instant' } } as const;
+    const m = mount(vis, REL, (api) => {
+      const real = api.queryInstant.bind(api);
+      vi.spyOn(api, 'queryInstant').mockImplementation(async (...a) => {
+        at.push(a[1].atMs);
+        if (a[1].atMs < NOW - HOUR) await later;
+        return real(...a);
+      });
     });
-    const m = mount({ kind: 'stat', options: { baselineOffset: '1d', queryType: 'instant' } });
     await waitFor(() => {
       expect(m.run()?.outcome?.baseline).toBe('pending');
     });
@@ -241,9 +245,9 @@ describe('unit:value-first (#828)', () => {
     await m.sent(4, SOON);
     const value = m.calls.findIndex((c, i) => i > 1 && !c.shifted);
     await m.answer(value, 1);
-    expect(shownAs(m.run()?.outcome)).toBe('1/pending');
+    await m.shows('1/pending');
     await m.answer(value === 2 ? 3 : 2, 0.5);
-    expect(shownAs(m.run()?.outcome)).toBe('1/0.5');
+    await m.shows('1/0.5');
     expect(m.run()?.error).toBeNull();
   });
 
@@ -253,10 +257,10 @@ describe('unit:value-first (#828)', () => {
     await m.answer(0, 1);
     for (let i = 1; i <= 4; i++) {
       await m.sent(i + 1, { timeout: 3_000 });
-      expect(shownAs(m.run()?.outcome)).toBe('1/pending');
+      await m.shows('1/pending');
       await m.answer(i, busy());
     }
-    expect(shownAs(m.run()?.outcome)).toBe('1/failed');
+    await m.shows('1/failed');
     await pause(100);
     expect(m.calls.filter((c) => c.shifted)).toHaveLength(4);
     expect(m.calls).toHaveLength(5);
@@ -267,7 +271,7 @@ describe('unit:value-first (#828)', () => {
     await m.sent(2);
     await m.answer(0, 1);
     await m.answer(1, new ApiError('unavailable', 'down'));
-    expect(shownAs(m.run()?.outcome)).toBe('1/failed');
+    await m.shows('1/failed');
     await pause(700);
     expect(m.calls).toHaveLength(2);
   });
@@ -280,13 +284,13 @@ describe('unit:value-first (#828)', () => {
     m.show(false);
     await pause(700);
     expect(m.calls).toHaveLength(2);
-    expect(shownAs(m.run()?.outcome)).toBe('1/pending');
+    await m.shows('1/pending');
     m.show(true);
     await m.sent(4);
-    expect(shownAs(m.run()?.outcome)).toBe('1/pending');
+    await m.shows('1/pending');
     await m.answer(2, 2);
     await m.answer(3, 2.5);
-    expect(shownAs(m.run()?.outcome)).toBe('2/2.5');
+    await m.shows('2/2.5');
     expect(m.shown).not.toContain('2/0.5');
   });
 
@@ -308,7 +312,7 @@ describe('unit:value-first (#828)', () => {
     expect(m.calls).toHaveLength(2);
     expect(m.calls[1]?.signal?.aborted).toBe(false);
     await m.answer(1, 0.5);
-    expect(shownAs(m.run()?.outcome)).toBe('1/0.5');
+    await m.shows('1/0.5');
     await m.refresh(30_000, false);
     await m.sent(4);
     expect(m.calls[2]?.req.toMs).toBe(NOW + 60_000);
@@ -327,22 +331,20 @@ describe('unit:value-first (#828)', () => {
     // The old comparison is dropped; the value on screen stays, and the panel loads again.
     expect(m.calls[1]?.signal?.aborted).toBe(true);
     await m.answer(1, 1.5);
-    expect(shownAs(m.run()?.outcome)).toBe('1/pending');
+    await m.shows('1/pending');
     expect(m.run()?.fetching).toBe(true);
     await m.answer(2, 2);
-    await waitFor(() => {
-      expect(shownAs(m.run()?.outcome)).toBe('2/pending');
-    });
+    await m.shows('2/pending');
     expect(m.run()?.fetching).toBe(false);
     await m.answer(3, 2.5);
-    expect(shownAs(m.run()?.outcome)).toBe('2/2.5');
+    await m.shows('2/2.5');
     // The next one: the comparison answers first, and waits for its value.
     await m.refresh(60_000, true);
     await m.sent(6);
     await m.answer(5, 3.5);
-    expect(shownAs(m.run()?.outcome)).toBe('2/2.5');
+    await m.shows('2/2.5');
     await m.answer(4, 3);
-    expect(shownAs(m.run()?.outcome)).toBe('3/3.5');
+    await m.shows('3/3.5');
     expect(m.shown).toEqual(['none', '1/pending', '2/pending', '2/2.5', '3/3.5']);
   });
 
@@ -355,8 +357,9 @@ describe('unit:value-first (#828)', () => {
     await m.sent(4);
     await m.answer(2, 2);
     await pause(50);
-    expect(shownAs(m.run()?.outcome)).toBe('1/1.5');
+    await m.shows('1/1.5');
     await m.answer(3, 2.5);
+    await m.shows('2/2.5');
     expect(m.shown).toEqual(['none', '1/pending', '1/1.5', '2/2.5']);
   });
 
@@ -368,11 +371,11 @@ describe('unit:value-first (#828)', () => {
     await m.sent(4);
     await pause(50);
     expect(m.calls[1]?.signal?.aborted).toBe(true);
-    expect(shownAs(m.run()?.outcome)).toBe('1/pending');
+    await m.shows('1/pending');
     expect(m.run()?.fetching).toBe(true);
     await m.answer(2, 2);
     await m.answer(3, 2.5);
-    expect(shownAs(m.run()?.outcome)).toBe('2/2.5');
+    await m.shows('2/2.5');
     expect(m.shown.slice(1)).not.toContain('none');
   });
 });

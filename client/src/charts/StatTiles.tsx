@@ -120,6 +120,10 @@ export function tileLines(spec: TileSpec, x: StatTile, coverage: Coverage | null
     lines.push(`${StateEncoding[x.state].glyph} ${t(StateEncoding[x.state].label)}`);
   lines.push(...targetLines(spec, x));
   if (spec.baselineOffset === undefined) return lines;
+  if (spec.comparing === true) {
+    lines.push(t('stat.comparing', { offset: t(`stat.offset.${spec.baselineOffset}`) }));
+    return lines;
+  }
   const d = statDelta(x.value, x.baseline, coverage?.baseline ?? null);
   if (d.text !== null && x.baseline !== null) {
     lines.push(d.text);

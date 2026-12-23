@@ -130,16 +130,18 @@ export function mergeOutcomes(
   const baselines = parts.map((p) => p.outcome.baseline);
   const baseline = baselines.every((b) => b === undefined)
     ? undefined
-    : baselines.some((b) => b === undefined || typeof b === 'string')
+    : baselines.some((b) => b === undefined || b === 'failed')
       ? ('failed' as const)
-      : mergeResults(
-          parts.map((p) => ({
-            ref: p.ref,
-            legendFormat: p.legendFormat,
-            result: p.outcome.baseline as ExploreResult,
-          })),
-          panelLegend,
-        );
+      : baselines.includes('pending')
+        ? ('pending' as const)
+        : mergeResults(
+            parts.map((p) => ({
+              ref: p.ref,
+              legendFormat: p.legendFormat,
+              result: p.outcome.baseline as ExploreResult,
+            })),
+            panelLegend,
+          );
   // Each merged series' producing ref and rate (#421; T28-002, T22-017): its own part's.
   const byKey = new Map<string, FieldSource>();
   for (const p of parts) {

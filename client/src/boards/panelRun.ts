@@ -80,6 +80,8 @@ export interface PanelOutcome {
   readonly volume?: VolumeResult;
   /** The baseline run (T22-012); absent: none. */
   readonly baseline?: Baseline;
+  /** With `'pending'`: the fetch in flight has this value and waits only for its baseline (#828). */
+  readonly comparing?: true;
   /** Store-backed (#304 §4.1): the held span a line frame draws; `result` is the visible slice. */
   readonly held?: ExploreResult;
   /** Store-backed: the visible grid, the line's auto-fit window (§A.3). */
@@ -664,10 +666,11 @@ function frameView(
   );
 }
 
-/** The stat plans of one result: by baseline object, then for no baseline and a failed one. */
+/** The stat plans of one result: by baseline object, then for none, one still out and a failed one. */
 interface StatPlansOf {
   readonly byBase: WeakMap<ExploreResult, Map<string, StatPlan>>;
   readonly none: Map<string, StatPlan>;
+  readonly pending: Map<string, StatPlan>;
   readonly failed: Map<string, StatPlan>;
 }
 
@@ -689,12 +692,12 @@ function statView(
 ): PanelView {
   let of = statPlans.get(r);
   if (of === undefined) {
-    of = { byBase: new WeakMap(), none: new Map(), failed: new Map() };
+    of = { byBase: new WeakMap(), none: new Map(), pending: new Map(), failed: new Map() };
     statPlans.set(r, of);
   }
   let byInput: Map<string, StatPlan> | undefined;
   if (b === undefined) byInput = of.none;
-  else if (typeof b === 'string') byInput = of.failed;
+  else if (typeof b === 'string') byInput = of[b];
   else {
     byInput = of.byBase.get(b);
     if (byInput === undefined) {
@@ -722,6 +725,7 @@ function statView(
       thresholds,
       legendFormat,
       base: baselineResult(b),
+      comparing: b === 'pending',
       ...(fields === undefined ? {} : { fields }),
     });
     byInput.set(k, plan);
@@ -793,7 +797,7 @@ function gaugeView(
   const legendFormat = panelVis.legendFormat ?? null;
   const k = JSON.stringify([
     kind,
-    b === 'failed',
+    typeof b === 'string' ? b : null,
     units.value,
     panelVis.options ?? null,
     thresholds,
@@ -808,6 +812,7 @@ function gaugeView(
       thresholds,
       legendFormat,
       base,
+      comparing: b === 'pending',
     };
     plan = kind === 'gauge' ? gaugePlan(r, input) : bulletPlan(r, input);
     byInput.set(k, plan);
@@ -915,8 +920,8 @@ export function categoryView(
   }
   const b = o.baseline;
   let byInput: Map<string, BarchartModel> | undefined;
-  if (b === undefined) byInput = of.none;
-  else if (typeof b === 'string') byInput = of.failed;
+  if (b === undefined || b === 'pending') byInput = of.none;
+  else if (b === 'failed') byInput = of.failed;
   else {
     byInput = of.byBase.get(b);
     if (byInput === undefined) {

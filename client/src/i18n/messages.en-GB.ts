@@ -1735,6 +1735,7 @@ export const messages = {
   'gauge.reducedOver': 'Values are reduced over {window}',
   'stat.gridNamed': '{n} series: shown as a grid with names',
   'stat.baselineAgo': '{value} {offset} ago',
+  'stat.comparing': 'Comparing with {offset} ago…',
   'stat.offset.1h': '1 h',
   'stat.offset.1d': '1 d',
   'stat.offset.7d': '7 d',

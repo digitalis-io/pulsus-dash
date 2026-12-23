@@ -234,7 +234,7 @@ describe('unit:busy-retry (panels, #813)', () => {
     const sent = refuseFirst(api, 'queryRange', 9, { retryAfter: '5', which: shifted });
     const m = mount(api, [panel('p', { kind: 'stat', options: { baselineOffset: '1d' } })]);
     await waitFor(() => {
-      expect(m.run()?.outcome?.baseline).toBe('failed');
+      expect(m.run()?.outcome?.baseline).toBe('pending');
     }, AT_ONCE);
     expect(m.run()?.outcome?.result.kind).toBe('series');
     expect(m.run()?.error).toBeNull();
