@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -106,10 +107,21 @@ func (o *ovEnv) version(t *testing.T) string {
 	return storetest.QueryString(t, o.tdb.SuperURL, "SELECT coalesce((SELECT policy_version::text FROM dispatch_state WHERE org_id = $1), 'none')", uuid.UUID(o.org))
 }
 
+// forDelete reads what uses uid as the delete dialog does.
+func (o *ovEnv) forDelete(t *testing.T, srv *httptest.Server, uid string) policy.UsedBy {
+	t.Helper()
+	r := o.call(t, srv, http.MethodGet, cpRoute+"/"+uid+"/used-by?for=delete", "")
+	var ub policy.UsedBy
+	if err := json.Unmarshal(r.raw, &ub); err != nil || r.status != http.StatusOK {
+		t.Fatalf("used-by for a delete = %d %s", r.status, r.raw)
+	}
+	return ub
+}
+
 // del deletes uid through srv, as the app does: it reads what uses it and confirms that.
 func (o *ovEnv) del(t *testing.T, srv *httptest.Server, uid string) (resp, bool) {
 	t.Helper()
-	ub := o.usedBy(t, srv, uid)
+	ub := o.forDelete(t, srv, uid)
 	path := cpRoute + "/" + uid
 	if len(ub.Routes) > 0 {
 		path += "?confirm=" + ub.Digest
@@ -307,5 +319,160 @@ func TestDeleteWhileWritten(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// deleteAs deletes uid without a confirmation and returns the answer.
+func (o *ovEnv) deleteAs(t *testing.T, srv *httptest.Server, uid string) resp {
+	t.Helper()
+	return o.call(t, srv, http.MethodDelete, cpRoute+"/"+uid, "", "If-Match", o.call(t, srv, http.MethodGet, cpRoute+"/"+uid, "").header.Get("ETag"))
+}
+
+// TestStalledDelete (#771 review r1 #1): a delete that stalls just before its COMMIT, with the leader's
+// lease row locked, does not keep a renewal from succeeding: Postgres ends the delete, and nothing of it
+// stays. The same with a version in between, for which only the trigger locks the lease.
+func TestStalledDelete(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		for _, between := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/version in between %v", c.Name, between), func(t *testing.T) {
+				o := newOVEnv(t, c)
+				if between {
+					o.save(t, "y", "x", "z")
+				} else {
+					o.save(t, "x", "y")
+				}
+				o.routed(t, 1)
+				o.leader(t, 7)
+				svc := contacts.New(o.svcDB, secrets.New(o.svcDB, o.ring, o.logger), o.logger, false, nil)
+				stalled, release := make(chan struct{}), make(chan struct{})
+				contacts.SetHooks(svc, contacts.Hooks{Deleted: func() { close(stalled); <-release }})
+				srv := o.server(t, svc)
+				deleted := make(chan resp, 1)
+				go func() { deleted <- o.deleteAs(t, srv, "x") }()
+				<-stalled
+				start, renewed := time.Now(), false
+				for !renewed && time.Since(start) < 15*time.Second {
+					err := o.db.Tx(itestCtx(t), o.org, func(ctx context.Context, tx *store.OrgTx) error {
+						if err := tx.ExecForTest(ctx, "SET LOCAL statement_timeout = '2s'"); err != nil {
+							return err
+						}
+						return tx.ExecForTest(ctx, "UPDATE job_leases SET renewed_at = now() WHERE job_key = $1", core.JobAlertingLeader)
+					})
+					renewed = err == nil
+				}
+				if !renewed {
+					t.Errorf("no renewal in %v while a delete stalls", time.Since(start))
+				}
+				close(release)
+				if r := <-deleted; r.status < 400 {
+					t.Errorf("the stalled delete = %d, want a failure", r.status)
+				}
+				if n := o.count(t, "SELECT count(*) FROM contact_points WHERE uid = 'x' AND deleted_at IS NULL"); n != 1 || o.version(t) != "1" {
+					t.Errorf("x live %d times, version %s in use; want it as before", n, o.version(t))
+				}
+			})
+		}
+	}
+}
+
+// TestDeleteTakesOverOnlyWhenItMust (#771 review r1 #1): a delete that does not need it, or that is
+// refused, leaves the version in use and the leader's lease alone.
+func TestDeleteTakesOverOnlyWhenItMust(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			o := newOVEnv(t, c)
+			o.save(t, "x", "") // the newest sends to the default
+			o.routed(t, 1)
+			o.leader(t, 7)
+			storetest.Exec(t, o.tdb.SuperURL, "UPDATE contact_points SET is_default = true WHERE uid = 'x'")
+			// As a write of the leader holds it: a delete that locks it gives up after 500 ms.
+			release := storetest.InTx(t, o.tdb.SuperURL, "SELECT 1 FROM job_leases WHERE job_key = $1 FOR SHARE", core.JobAlertingLeader)
+			defer release()
+			if r := o.deleteAs(t, o.off, "z"); r.status != http.StatusNoContent {
+				t.Errorf("delete of one that no version names = %d %s, want 204", r.status, r.raw)
+			}
+			if r := o.deleteAs(t, o.off, "x"); r.status != http.StatusPreconditionRequired {
+				t.Errorf("delete without its confirmation = %d %s, want 428", r.status, r.raw)
+			}
+			if v := o.version(t); v != "1" {
+				t.Errorf("version %s in use, want still 1", v)
+			}
+		})
+	}
+}
+
+// TestDeleteBusy (#771 review r1 #3): the leader writes for longer than a delete waits. The answer is to
+// try again, not that something waits; the next try goes through.
+func TestDeleteBusy(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		for _, between := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/version in between %v", c.Name, between), func(t *testing.T) {
+				o := newOVEnv(t, c)
+				if between {
+					o.save(t, "y", "x", "z")
+				} else {
+					o.save(t, "x", "y")
+				}
+				o.routed(t, 1)
+				o.leader(t, 7)
+				release := storetest.InTx(t, o.tdb.SuperURL, "SELECT 1 FROM job_leases WHERE job_key = $1 FOR SHARE", core.JobAlertingLeader)
+				r := o.deleteAs(t, o.off, "x")
+				if r.status != http.StatusConflict || !strings.Contains(string(r.raw), "contact_point_busy") || !strings.Contains(string(r.raw), "try again") {
+					t.Errorf("delete = %d %s, want 409 contact_point_busy", r.status, r.raw)
+				}
+				release()
+				if r := o.deleteAs(t, o.off, "x"); r.status != http.StatusNoContent {
+					t.Errorf("the next try = %d %s, want 204", r.status, r.raw)
+				}
+			})
+		}
+	}
+}
+
+// TestUsedByOldVersion (#771 review r1 #2): the plain read lists the version in use for as long as an
+// alert would go by it; the read for a delete lists the newest alone. Either digest confirms.
+func TestUsedByOldVersion(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			o := newOVEnv(t, c)
+			storetest.Exec(t, o.tdb.SuperURL, "UPDATE contact_points SET is_default = true WHERE uid = 'x'")
+			o.save(t, "", "y")
+			o.routed(t, 1)
+			plain, del := o.usedBy(t, o.off, "x"), o.forDelete(t, o.off, "x")
+			if len(plain.Routes) != 1 || fmt.Sprint(plain.Routes[0].Versions) != "[1]" || !plain.Deletable {
+				t.Errorf("used-by %+v, want the route of version 1, deletable", plain)
+			}
+			if len(del.Routes) != 0 || !del.Deletable || del.Digest != plain.Digest {
+				t.Errorf("used-by for a delete %+v, want no route and the digest %s", del, plain.Digest)
+			}
+			if n := o.listed(t, o.off)["x"]["routeCount"]; n != float64(1) {
+				t.Errorf("the list counts %v routes, want 1", n)
+			}
+			if r := o.call(t, o.off, http.MethodGet, cpRoute+"/x/used-by?for=else", ""); r.status != http.StatusBadRequest {
+				t.Errorf("used-by for something else = %d, want 400", r.status)
+			}
+		})
+	}
+}
+
+// TestTakeoverTold (#771 review r1 #6): the delete that puts another version in use logs it and has both
+// versions in its audit entry.
+func TestTakeoverTold(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			o := newOVEnv(t, c)
+			o.save(t, "x", "y")
+			o.routed(t, 1)
+			if r := o.deleteAs(t, o.off, "x"); r.status != http.StatusNoContent {
+				t.Fatalf("delete = %d %s", r.status, r.raw)
+			}
+			diff := storetest.QueryString(t, o.tdb.SuperURL, "SELECT coalesce(diff::text, '') FROM audit_events WHERE action = 'contact_point.delete'")
+			if !strings.Contains(diff, "policyVersionInUse") || !strings.Contains(diff, "2") {
+				t.Errorf("audit detail %q, want the version in use", diff)
+			}
+			if l := string(o.logs.Bytes()); !strings.Contains(l, "alerting_policy_switched") || !strings.Contains(l, `"from":1,"version":2`) {
+				t.Errorf("no log line of the switch from 1 to 2")
+			}
+		})
 	}
 }

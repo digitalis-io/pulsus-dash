@@ -68,7 +68,7 @@ var errUnchanged = errors.New("contacts: unchanged")
 
 // hooks are itest hooks; nil in production.
 type hooks struct {
-	afterLock, beforeCAS, afterCAS, workDone, afterRowRead, afterLibraryRead, afterGate func()
+	afterLock, beforeCAS, afterCAS, workDone, afterRowRead, afterLibraryRead, afterGate, deleted func()
 }
 
 func call(f func()) {
@@ -677,7 +677,11 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 				return err
 			}
 		}
-		return s.audit(ctx, tx, rc, "contact_point.delete", uid, nil)
+		if err := s.audit(ctx, tx, rc, "contact_point.delete", uid, nil); err != nil {
+			return err
+		}
+		call(s.hooks.deleted)
+		return nil
 	})
 	if store.SQLState(err) == sqlstateInUse {
 		return s.inUse(ctx, rc, uid)
