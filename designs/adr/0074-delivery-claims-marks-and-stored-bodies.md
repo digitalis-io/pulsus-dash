@@ -90,6 +90,12 @@ The body is rendered once, on the first claim, through the organisation's redact
 byte-identical on every retry and resend. A paused worker that sends after takeover sends the same
 key and the same bytes, so a receiver that honours the key dedupes.
 
+**One exception (#806): the short form of a refused digest.** It stands for up to 100 groups, and may wait hours for a send token or
+a retry. When newer messages made a part of it old, its body is made anew from the rest, under the same key, also after an
+attempt. Sent as stored, it could say that an alert fires after its end was told; dropped, it would cost the news of
+all the other groups. A receiver that already has the first body ignores the second, and one that has not gets the newer
+one. Both say the same of the groups that are in both. When nothing newer is found, the stored body is sent.
+
 ### 5. Retries within the lifetime
 
 - **Retryable outcomes.** A known retryable outcome retries while

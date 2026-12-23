@@ -603,6 +603,7 @@ Each job carries a `notify.Notification` v1:
 | `carried` | the notification's, a routed one only, when not empty (#772): the alerts of the latest row that still fire but are inhibited, and so are not in `alerts`, each with `key`, `state` and `startsAt`. The worker lists one when the message that told it was passed before its delivery ([order](alert-delivery.md#order)); no integration emits it |
 | `took`, `alone` | never the dispatcher's: the delivery worker's own (#790), in the payload it stores with the body. `took` names the alerts of `alerts` that it took over from messages this one passed (`key`, `state`, `startsAt`); `alone: true` marks a refused message's own part, sent again without them ([order](alert-delivery.md#order)); no integration emits either |
 | `collectedAt` | a digest member's only (#789): the database's time when it was collected ([what a digest leaves out](#what-a-digest-leaves-out)); no integration emits it |
+| `digest.sent`, `digest.short`, `digest.says` | the delivery worker's own (#806): how many members the stored body has; and on a refused digest's short form the refusal, and what its body says ([short form](alert-delivery.md#rate-limits-and-digests)) |
 | `generatorURL` | `server.public_url` + `/alerting/rules/<uid>`, empty without a public URL |
 | `fingerprint` | 16 hex of the `labels_hash` |
 | `commonLabels`, `commonAnnotations` | the pairs every alert shares |

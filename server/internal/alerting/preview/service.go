@@ -550,7 +550,7 @@ func (r *run) prefix(n notify.Notification, job uuid.UUID, at time.Time) (int, [
 		for _, a := range notify.DedupeAlerts(all) {
 			set[alertID{key: a.Key, start: a.StartsAt.UnixMilli(), status: a.Status}] = true
 		}
-		if maps.Equal(set, f) {
+		if maps.Equal(set, f) && (n.Digest.Short == "" || k == len(n.Digest.Members)-1) { // a short form has them all (#806)
 			if found != 0 {
 				return 0, sent, nil
 			}
