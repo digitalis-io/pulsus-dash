@@ -494,8 +494,12 @@ waiting; the whole outcome replaces it, with the same `result` object.
   (`COMPARE_HOLD_MS`) for its own, and the earlier pair stays, so that the pair changes at once. After that the
   value shows and the comparison is blank until it lands: a comparison that always takes more than 5 s
   longer than its value blanks at every refresh. The board's other charts glide with the panel, and
-  wait for it at most `FOLLOW_GATE_MS` (2.5 s). A new time range doesn't wait.
-- When the comparison shown last had failed, the new value shows at once with `baseline: 'failed'`,
+  wait for it at most `FOLLOW_GATE_MS` (2.5 s). A new time range or offset doesn't wait, and the wait ends when the
+  baseline is refused.
+- Known: each tick starts the tries anew, so when the server refuses every baseline and asks for waits
+  that are longer in all than the refresh interval, the comparison stays `pending`: there is no note, and only the
+  readout says "Comparing with 1 d ago…". Showing the note then would make the panel jump whenever a busy server answers again.
+- When the comparison shown last had failed (the same range and offset), the new value shows at once with `baseline: 'failed'`,
   so the note stays until a baseline answers.
 - Stat, gauge and bullet specs keep `baselineOffset` with `comparison: 'out'` or `'failed'`: the tiles
   [keep the delta's room](panels.md#stat-tiles-in-a-grid-modes-and-the-delta-174) and, while it is out, the readout says

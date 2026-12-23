@@ -362,10 +362,11 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     readonly key: readonly unknown[];
     readonly rank: 0 | 1;
   } | null>(null);
-  // The comparison shown last and the time range it was asked for in (#828).
+  // The comparison shown last, and the time range and offset it was asked for with (#828).
   const range = `${board.search.from}|${board.search.to}|${board.timeZone}`;
   const comparedRef = useRef<{
     readonly range: string;
+    readonly baselineMs: number | null;
     readonly baseline: Baseline | undefined;
   } | null>(null);
   // The view the query function last loaded is kept in `LOADS` (#561): the shell's Refresh now
@@ -523,8 +524,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       // value left from an aborted fetch is no longer this one's: the panel loads.
       const left = qc.getQueryData<PanelOutcome>(queryKey);
       if (left?.comparing !== undefined) {
-        const { key, planned, result, baseline = 'pending' } = left;
-        qc.setQueryData<PanelOutcome>(queryKey, { key, planned, result, baseline });
+        qc.setQueryData<PanelOutcome>(queryKey, { ...left, comparing: 'left' });
       }
       // One run controller linked to the query's signal (§4.2): the query's abort (a new key, an
       // unmount) aborts both requests; a failed main request aborts the baseline. A failed
@@ -539,24 +539,31 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           run.abort();
           throw e;
         });
-        // The value once it shows, and whether its baseline was refused and waits.
-        const at: { value: PanelOutcome | null; waits: boolean; landed: boolean } = {
-          value: null,
-          waits: false,
-          landed: false,
+        // The value once it shows, whether its baseline was refused and waits, and what to do then.
+        const at: {
+          value: PanelOutcome | null;
+          waits: boolean;
+          landed: boolean;
+          refused: () => void;
+        } = { value: null, waits: false, landed: false, refused: () => undefined };
+        // What the panel showed last with this range and offset, if it did.
+        const compared = (): Baseline | undefined => {
+          const c = comparedRef.current;
+          return c?.range === range && c.baselineMs === baselineMs ? c.baseline : undefined;
         };
         const publish = (): void => {
           if (at.value === null || at.landed || run.signal.aborted) return;
           qc.setQueryData<PanelOutcome>(queryKey, {
             ...at.value,
             // A comparison that failed before keeps its note until this one answers.
-            baseline: comparedRef.current?.baseline === 'failed' ? 'failed' : 'pending',
+            baseline: compared() === 'failed' ? 'failed' : 'pending',
             comparing: at.waits ? 'waiting' : 'sent',
           });
         };
         // Refused while off screen, it is still to come; else a baseline without an answer failed.
         const waits = (on: boolean): void => {
           at.waits = on;
+          if (on) at.refused();
           publish();
         };
         const compare = (): Promise<Baseline> => {
@@ -577,10 +584,12 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           return b;
         })();
         const m = await main;
-        // A refresh over a pair: the two change together when they can.
-        const c = comparedRef.current;
-        if (!at.landed && typeof c?.baseline === 'object' && c.range === range) {
-          await within(base, COMPARE_HOLD_MS);
+        // A refresh over a pair: the two change together when they can. Not once it is refused.
+        if (!at.landed && !at.waits && typeof compared() === 'object') {
+          const refused = new Promise<void>((done) => {
+            at.refused = done;
+          });
+          await within(Promise.race([base, refused]), COMPARE_HOLD_MS);
         }
         at.value = m;
         publish();
@@ -648,8 +657,9 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const { isPlaceholderData } = query;
   useEffect(() => {
     if (outcome === null) comparedRef.current = null;
-    else if (!isPlaceholderData) comparedRef.current = { range, baseline: outcome.baseline };
-  }, [outcome, isPlaceholderData, range]);
+    else if (!isPlaceholderData)
+      comparedRef.current = { range, baselineMs, baseline: outcome.baseline };
+  }, [outcome, isPlaceholderData, range, baselineMs]);
   const expanded =
     runKey === null
       ? null
@@ -663,7 +673,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
 
   // A value that is in and waits only for its baseline is not loading (#828): a chart that follows
   // a refresh draws it now.
-  const comparing = outcome?.comparing !== undefined && !isPlaceholderData;
+  const comparing =
+    (outcome?.comparing === 'sent' || outcome?.comparing === 'waiting') && !isPlaceholderData;
   const fetching = query.isFetching && !comparing;
   // #69 Part 1 §4.5: the panel's range query at a shifted window (the comparison layers): the same
   // request as the panel's own, through the page's scheduler.

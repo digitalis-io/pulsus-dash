@@ -92,11 +92,11 @@ function mount(vis: DataPanelSpec['vis'], url = REL, prepare?: (api: StubApi) =>
     ctx: null,
   };
   let show: (on: boolean) => void = () => undefined;
-  let compareWith: (offset: '1d' | '7d') => void = () => undefined;
+  let compareWith: (offset: '1d' | '7d' | '28d') => void = () => undefined;
   function Run() {
     const [on, setOn] = useState(true);
     show = setOn;
-    const [offset, setOffset] = useState<'1d' | '7d' | null>(null);
+    const [offset, setOffset] = useState<'1d' | '7d' | '28d' | null>(null);
     compareWith = setOffset;
     const shownPanel = useMemo<DataPanelSpec>(
       () =>
@@ -174,7 +174,7 @@ function mount(vis: DataPanelSpec['vis'], url = REL, prepare?: (api: StubApi) =>
       });
     },
     /** The editor's Baseline: another offset. */
-    compareWith: (offset: '1d' | '7d') => {
+    compareWith: (offset: '1d' | '7d' | '28d') => {
       act(() => {
         compareWith(offset);
       });
@@ -516,7 +516,7 @@ describe('unit:value-first (#828)', () => {
     await m.shows('2/pending', SOON);
     await m.answer(3, new ApiError('unavailable', 'down'));
     await m.shows('2/failed');
-    m.compareWith('1d');
+    m.compareWith('28d');
     await m.sent(6);
     await m.answer(4, 3);
     await m.shows('3/pending', SOON);

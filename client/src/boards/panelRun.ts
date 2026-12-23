@@ -88,8 +88,9 @@ export interface PanelOutcome {
   /**
    * The fetch in flight has this value and only its baseline is out (#828): `sent`, or refused and
    * `waiting` to be sent again. `baseline` is `'pending'` then, or still the `'failed'` shown before.
+   * `left`: that fetch was dropped, and the next one has no value yet.
    */
-  readonly comparing?: 'sent' | 'waiting';
+  readonly comparing?: 'sent' | 'waiting' | 'left';
   /** Store-backed (#304 §4.1): the held span a line frame draws; `result` is the visible slice. */
   readonly held?: ExploreResult;
   /** Store-backed: the visible grid, the line's auto-fit window (§A.3). */

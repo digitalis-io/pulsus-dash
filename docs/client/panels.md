@@ -709,7 +709,8 @@ not, so nothing moves when it comes: a single tile the room of a usual delta (`D
 its value or before its name (a longer delta still moves them a little), and every tile of a grid the
 delta's line. A grid tile too short for the line and a value of at least 12 px gives up the line: it shows its value and no
 delta, which its readout has. A gauge's and bullet's delta and tick take no room of their own. The
-note of a failed run takes a line under the tiles.
+note of a failed run takes a line under the tiles. A name that doesn't fit after the delta's
+room is drawn from its start.
 
 **The tiles' DOM layer** (`charts/StatTiles.tsx`). `ChartFrame` places a button over each tile of a
 `stats` frame (`data-stat-tile`, `data-key`, `data-state`, `data-delta`) inside a group named `<title>:

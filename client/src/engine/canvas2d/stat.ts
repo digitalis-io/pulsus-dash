@@ -380,8 +380,11 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
     ctx.font = BAR_FONT;
     const w = Math.min(fit, smallW);
     fillSmall(ctx, i, small, (i.cssW - w) / 2 + lead, footY, fit - lead, full);
-  } else if (small !== '' && besideW > lead) {
-    fillSmall(ctx, i, small, end + space['3'] + lead, valueY, besideW - lead, full);
+  } else if (small !== '' && besideW > 0) {
+    // A name that doesn't fit after the delta's room starts in it; the value stays where it is.
+    ctx.font = BAR_FONT;
+    const off = besideW - lead >= ctx.measureText(small).width ? lead : 0;
+    fillSmall(ctx, i, small, end + space['3'] + off, valueY, besideW - off, full);
   }
   const range = sparkOn
     ? drawSparkline(
