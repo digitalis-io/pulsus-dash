@@ -2044,7 +2044,7 @@ the board is in **Edit** mode; full screen shows the same as the panel.
 |---|---|
 | Line | everything below |
 | Bars (over time) | the same, with one exception: bars of several series are stacked, so the axis has their sum, which no condition compares. Then there is no alert line, and the chips stand at the top. With one series, or one isolated in the legend, the line is there |
-| Bar chart (by category) | the alert line across the bars at its value, and its chip. It has no time axis, so it can't show when an alert was raised: the badge says what fires now, and **History** has the rest. When its bars are sums or counts over the range there is no line, as the condition compares single values |
+| Bar chart (by category) | the alert line across the bars at its value, and its chip, at the top or, when the bars lie, at the bottom, clear of their values. It has no time axis, so it can't show when an alert was raised: the badge says what fires now, and **History** has the rest. When its bars are sums or counts over the range there is no line, as the condition compares single values |
 | Stat, gauge, bar gauge, bullet, pie, table, histogram, heatmap, state timeline, logs, map | the badge in the header, with its list and **History** |
 
 - **Alert lines.** A threshold rule is a solid line at its value on the left axis, in its severity's
