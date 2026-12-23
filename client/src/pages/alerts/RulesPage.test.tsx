@@ -80,6 +80,32 @@ describe('Rules room (#528 §4.1, ALR-099)', () => {
     });
   });
 
+  it('keeps its link filter over a new range, a zoom and another refresh (#792, code review r2 finding 1)', async () => {
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    const { user, router } = renderApp(
+      '/t/demo/alerts/rules?from=now-1h&to=now&refresh=off&link=standalone&severity=SEV2',
+      { api },
+    );
+    const facets = await screen.findByRole('radiogroup', { name: 'Links' });
+    const kept = (range: RegExp): Promise<void> =>
+      waitFor(() => {
+        expect(locationOf(router)).toMatch(range);
+        expect(locationOf(router)).toContain('link=standalone&severity=SEV2');
+        expect(within(facets).getByRole('radio', { name: /^Standalone/ })).toBeChecked();
+      });
+    await user.click(screen.getByRole('radio', { name: /24h|Last 24 hours/ }));
+    await kept(/from=now-24h/);
+    // As a zoom on a chart moves the range, by the same dispatch.
+    await user.click(screen.getByRole('button', { name: /^Last 24 hours/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Time range' });
+    await user.click(within(dialog).getByRole('option', { name: 'Last 30 minutes' }));
+    await kept(/from=now-30m/);
+    await user.click(screen.getByRole('button', { name: /^Auto-refresh interval/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: /^30/ }));
+    await kept(/refresh=30s/);
+  });
+
   it('Back restores the earlier search in the box and the URL (review r5 R5-2)', async () => {
     const api = new StubApi();
     await api.createAlertRule(SPEC);

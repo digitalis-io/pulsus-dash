@@ -212,7 +212,7 @@ describe('Share view', () => {
 
   it('keeps fixed times, and leaves out what a message’s link said', async () => {
     const fixed = 'from=2026-11-19T12:00:00.000Z&to=2026-11-19T23:59:00.000Z&refresh=off';
-    const s = await open(`/t/demo/alerts/history?${fixed}&link=missing&rule=pay-1`);
+    const s = await open(`/t/demo/alerts/history?${fixed}&alertLink=missing&rule=pay-1`);
     await row();
     await s.user.click(screen.getByRole('button', { name: 'Share view' }));
     await waitFor(() => {

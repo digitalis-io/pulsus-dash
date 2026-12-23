@@ -256,6 +256,32 @@ describe('the alert that a link names', () => {
     },
   );
 
+  it('finds the run that fires behind pages without a match (code review r2 finding 3)', async () => {
+    const a = run(START + 7_120, over(START + 10 * MIN));
+    const live = run(START + 20 * MIN);
+    const api = await apiWith({}, [live, a]);
+    (await api.events()).told = {
+      items: [{ sentAs: 'firing', startsAt: a.start }],
+    } as unknown as AlertEventMessages;
+    const list = api.listAlertEvents.bind(api);
+    // The server looks at so many rows, and then answers with what it has.
+    vi.spyOn(api, 'listAlertEvents').mockImplementation((q, prior, signal) =>
+      q.limit === 1 && q.cursor !== 'c2'
+        ? Promise.resolve({
+            items: [],
+            gaps: [],
+            firingNow: 0,
+            etag: null,
+            nextCursor: q.cursor === undefined ? 'c1' : 'c2',
+          })
+        : list({ ...q, ...(q.cursor === undefined ? {} : { cursor: 'none|0' }) }, prior, signal),
+    );
+    const { router } = follow(full(a.start), api);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(at(live));
+    });
+  });
+
   it('the run of the message, when it isn’t known whether that goes on', async () => {
     const a = run(START + 7_120, over(START + 10 * MIN));
     const api = await apiWith({}, [run(START + 20 * MIN), a]);
@@ -364,7 +390,7 @@ describe('the alert that a link names', () => {
       expect(screen.queryByText(NOT_FOUND)).toBeNull();
     });
     expect(locationOf(router)).toContain(`rule=${uid}`);
-    expect(locationOf(router)).not.toContain('link=');
+    expect(locationOf(router)).not.toContain('alertLink=');
   });
 
   it('a failed read: Retry, and the rule’s page', async () => {
