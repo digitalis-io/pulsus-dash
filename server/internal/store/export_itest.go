@@ -5,8 +5,11 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ExecForTest runs one statement in the fenced or organisation transaction (itests only: the
@@ -21,6 +24,45 @@ func (t *OrgTx) ExecForTest(ctx context.Context, sql string, args ...any) error 
 func (c *LeaseConn) SetLeaseHooks(afterStatement, beforeCommit func()) {
 	c.afterStatement, c.beforeCommit = afterStatement, beforeCommit
 }
+
+// OpenPausingForTest is Open with a hook: h runs before each statement whose sqlc name is name is
+// sent, in FencedTx or a lease transaction that is after its BEGIN (itests only, #832: a process that
+// is paused there).
+func OpenPausingForTest(ctx context.Context, url string, maxConns int32, name string, h func()) (*Db, error) {
+	open := func(adjust func(*pgxpool.Config) *pgxpool.Config) (*pgxpool.Pool, error) {
+		cfg, err := pgxpool.ParseConfig(url)
+		if err != nil {
+			return nil, err
+		}
+		cfg.MaxConns = maxConns
+		cfg.ConnConfig.Tracer = beforeStatement{prefix: "-- name: " + name + " :", h: h}
+		return pgxpool.NewWithConfig(ctx, adjust(cfg))
+	}
+	pool, err := open(func(c *pgxpool.Config) *pgxpool.Config { return c })
+	if err != nil {
+		return nil, err
+	}
+	lease, err := open(leasePoolConfig)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Db{pool: pool, lease: lease}, nil
+}
+
+type beforeStatement struct {
+	prefix string
+	h      func()
+}
+
+func (b beforeStatement) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.HasPrefix(data.SQL, b.prefix) {
+		b.h()
+	}
+	return ctx
+}
+
+func (beforeStatement) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 // QueryIntForTest runs one single-integer query in the transaction (itests only: the secret
 // store's lock-order test reads pg_backend_pid through it).
