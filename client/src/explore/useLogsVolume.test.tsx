@@ -1,5 +1,5 @@
 // unit:logs-volume (plan #66 Part C §3.7, §5.1; PRF-030, SRF-033).
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -91,6 +91,21 @@ describe('unit:logs-volume', () => {
     expect(volume[0]?.signal?.aborted).toBe(true);
     expect(volume).toHaveLength(2);
     expect(volume[1]?.req).toEqual(volume[0]?.req);
+  });
+
+  it('a refused volume (429) is asked for again', async () => {
+    const { volume, result } = setup();
+    await volume[0]?.reject(new ApiError('busy', 'too many queries'));
+    expect(result.current.error).toBeNull();
+    await waitFor(
+      () => {
+        expect(volume).toHaveLength(2);
+      },
+      { timeout: 3_000 },
+    );
+    const v = volumeAnswer();
+    await volume[1]?.resolve(v);
+    expect(result.current.shown).toBe(v);
   });
 
   it('an error keeps the shown volume', async () => {

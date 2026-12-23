@@ -1,7 +1,7 @@
 import { act, render, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import type { RangeRequest } from '../api/types';
+import { ApiError, type RangeRequest } from '../api/types';
 import type { VisParam } from '../vis/autovis';
 import { describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
@@ -472,5 +472,56 @@ describe('ExploreRun.current (#647 r2)', () => {
     await waitFor(() => {
       expect(renders.at(-1)?.current).toBe(true);
     });
+  });
+});
+
+describe('explore: a refused request is asked for again (#813)', () => {
+  it.each([
+    ['an instant query', 'scalar(vector(1))', 'auto', 'queryInstant'],
+    ['a ranked query', 'topk(3, up)', 'line', 'queryRange'],
+  ] as const)('%s', async (_name, q, vis, method) => {
+    const stub = new StubApi();
+    const real = stub[method].bind(stub) as (...a: unknown[]) => Promise<unknown>;
+    const sent = vi.spyOn(stub, method) as unknown as ReturnType<typeof vi.fn>;
+    sent.mockImplementationOnce(() => Promise.reject(new ApiError('busy', 'too many queries')));
+    sent.mockImplementation((...a: unknown[]) => real(...a));
+    let run: ReturnType<typeof useExploreRun> | null = null;
+    function Run() {
+      run = useExploreRun({
+        tenant: 'demo',
+        q,
+        inputs: { lang: promql, degraded: false, stepMs: 15_000, rate: true },
+        widthPx: 600,
+        window: W,
+        vis,
+      });
+      return null;
+    }
+    render(
+      <Providers
+        deps={{
+          api: stub,
+          queryClient: new QueryClient(),
+          clock: createClock(() => W.toMs),
+          timeZone: 'UTC',
+        }}
+      >
+        <Run />
+      </Providers>,
+    );
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(run).toMatchObject({ error: null, fetching: true });
+    await waitFor(
+      () => {
+        expect(run?.shown).not.toBeNull();
+      },
+      { timeout: 3_000 },
+    );
+    expect(sent).toHaveBeenCalledTimes(2);
   });
 });

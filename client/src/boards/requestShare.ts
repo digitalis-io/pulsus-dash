@@ -17,7 +17,12 @@ interface Entry {
 
 export interface RequestShare {
   /** `start(signal)` once per `key` in flight; each caller's `signal` cancels its own wait. */
-  run<T>(key: string, signal: AbortSignal, start: (signal: AbortSignal) => Promise<T>): Promise<T>;
+  run<T>(
+    key: string,
+    signal: AbortSignal,
+    start: (signal: AbortSignal, shown: () => boolean) => Promise<T>,
+    shown?: () => boolean,
+  ): Promise<T>;
   /** Requests in flight. */
   size(): number;
 }
@@ -27,12 +32,17 @@ const abortError = (): DOMException => new DOMException('cancelled', 'AbortError
 export function createRequestShare(): RequestShare {
   const live = new Map<string, Entry>();
   return {
-    run<T>(key: string, signal: AbortSignal, start: (s: AbortSignal) => Promise<T>): Promise<T> {
+    run<T>(
+      key: string,
+      signal: AbortSignal,
+      start: (s: AbortSignal, shown: () => boolean) => Promise<T>,
+      shown: () => boolean = () => true,
+    ): Promise<T> {
       if (signal.aborted) return Promise.reject(abortError());
       let found = live.get(key);
       if (found === undefined) {
         const ctrl = new AbortController();
-        const promise: Promise<unknown> = start(ctrl.signal);
+        const promise: Promise<unknown> = start(ctrl.signal, shown);
         const created: Entry = { promise, ctrl, waiting: 0 };
         const forget = (): void => {
           if (live.get(key) === created) live.delete(key);
