@@ -6,6 +6,7 @@
  * three reads of an Api run at a time, whatever they are for.
  */
 import type { Api } from '../api/Api';
+import { ApiError } from '../api/types';
 
 const MIN_MS = 60_000;
 const HOUR_MS = 60 * MIN_MS;
@@ -154,4 +155,75 @@ export async function inSlot<T>(
     if (next === undefined) slots.used--;
     else next();
   }
+}
+
+/** How long a request may take, its answer read (the server's deadline is as long). */
+const REQUEST_TIMEOUT_MS = 10_000;
+const LATE = 'late';
+
+/** Runs `read` for at most 10 s: then its request is cancelled and it fails as a `timeout`. */
+export async function inTime<T>(
+  signal: AbortSignal,
+  read: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const own = new AbortController();
+  const stop = (): void => {
+    own.abort();
+  };
+  const timer = setTimeout(() => {
+    own.abort(LATE);
+  }, REQUEST_TIMEOUT_MS);
+  signal.addEventListener('abort', stop, { once: true });
+  if (signal.aborted) stop();
+  try {
+    return await read(own.signal);
+  } catch (e) {
+    // The caller's own abort stays one.
+    if (own.signal.reason === LATE && !signal.aborted)
+      throw new ApiError('timeout', 'the request took over 10 s');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stop);
+  }
+}
+
+export interface ReadCounts {
+  readonly done: number;
+  readonly total: number;
+}
+
+/** What shows the counts; `counts` keeps its answer until they change. */
+export interface Progress {
+  readonly counts: () => ReadCounts | null;
+  readonly subscribe: (cb: () => void) => () => void;
+}
+
+/** How many of a backtest's requests are answered: its window's, its past's and its lead's. */
+export class ReadProgress implements Progress {
+  private readonly parts = new Map<string, ReadCounts>();
+  private sum: ReadCounts | null = null;
+  private readonly subs = new Set<() => void>();
+  set(part: string, c: ReadCounts): void {
+    this.parts.set(part, c);
+    let done = 0;
+    let total = 0;
+    for (const p of this.parts.values()) {
+      done += p.done;
+      total += p.total;
+    }
+    this.sum = { done, total };
+    for (const cb of this.subs) cb();
+  }
+  /** Another backtest: its parts are set as they start. */
+  reset(): void {
+    this.parts.clear();
+  }
+  readonly counts = (): ReadCounts | null => this.sum;
+  readonly subscribe = (cb: () => void): (() => void) => {
+    this.subs.add(cb);
+    return () => {
+      this.subs.delete(cb);
+    };
+  };
 }

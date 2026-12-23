@@ -60,6 +60,7 @@ import { useClock } from '../../state/useTimeContext';
 import { unitOf } from '../../vis/units';
 import styles from './AlertAuthoring.module.css';
 import { BacktestChart, type BacktestEdit, type BacktestSpan } from './BacktestChart';
+import { failedText } from '../../alerts/useRuleBacktest';
 import { useLiveSim } from './backtestLive';
 import { openRulesList, SubmissionNotice } from './SubmissionNotice';
 
@@ -260,6 +261,8 @@ export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.El
             notice={bt.notice}
             truncated={bt.truncated}
             averaged={bt.averaged}
+            progress={bt.progress}
+            onRetry={bt.onRetry}
           />
         </div>
         <ul className={cx(styles['rows'])} data-promote-rows="">
@@ -395,12 +398,14 @@ function usePromoteBacktest(
   }, [rows, base, forText, format, ref, setRows]);
   const notice =
     run.status === 'error'
-      ? ta('alerts.backtest.failed')
+      ? failedText(run.error)
       : run.status === 'noData'
         ? ta('alerts.backtest.noData')
         : run.status === 'tooManyTicks'
           ? ta('alerts.backtest.tooMany')
-          : null;
+          : run.status === 'loading'
+            ? ta('alerts.backtest.loading')
+            : null;
   return {
     live,
     edits,
@@ -410,6 +415,8 @@ function usePromoteBacktest(
     notice,
     truncated: run.data?.truncated ?? false,
     averaged: run.averaged,
+    progress: run.status === 'loading' ? run.progress : null,
+    onRetry: run.status === 'error' ? run.retry : null,
     /** Row i's would-fire count, once computed for its value; null before. */
     fired: (i: number): number | null => {
       const f = result?.figures.get(`step:${String(i)}`);

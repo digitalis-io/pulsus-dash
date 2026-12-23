@@ -12,7 +12,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
-import type { AlertOverlaySpan, AlertRule, PreviewDraft } from '../api/types';
+import { isApiError, type AlertOverlaySpan, type AlertRule, type PreviewDraft } from '../api/types';
 import { useApi } from '../app/providers';
 import { formatValue } from '../i18n/format';
 import type { BacktestEdit, BacktestSpan, BoundKey } from '../pages/board/BacktestChart';
@@ -25,6 +25,7 @@ import {
   useBacktestData,
   useBacktestSim,
   type BacktestDataRun,
+  type Progress,
   type BacktestWindow,
 } from './backtest';
 import { specFromDraft, type RuleDraft } from './draft';
@@ -62,6 +63,10 @@ export interface RuleBacktest {
   /** The saved rule's firing spans; 'failed' when unread; absent: no Fired row. */
   readonly fired?: readonly AlertOverlaySpan[] | 'failed';
   readonly notice: string | null;
+  /** Retry for a read that failed; null: nothing to retry. */
+  readonly onRetry: (() => void) | null;
+  /** The requests answered so far, beside the loading notice; null with any other. */
+  readonly progress: Progress | null;
   /** The saved rule's kind or condition is one the core cannot simulate. */
   readonly unsupported: boolean;
 }
@@ -81,10 +86,20 @@ export function spanWindow(span: BacktestSpan, nowMs: number, intervalMs: number
   return { fromMs: toMs - SPAN_DAYS[span] * DAY_MS, toMs };
 }
 
+/** Why a backtest's read failed, of what it says itself. */
+export function failedText(e: unknown): string {
+  if (isApiError(e, 'timeout')) return ta('alerts.backtest.failedLate');
+  if (isApiError(e, 'busy')) return ta('alerts.backtest.failedBusy');
+  return ta('alerts.backtest.failed');
+}
+
 /** What the backtest says instead of its figures; null for none. */
-function backtestNotice(run: BacktestDataRun, failed: boolean): string | null {
-  if (run.problem === 'unsupported') return ta('alerts.backtest.unsupported');
-  if (failed || run.status === 'error') return ta('alerts.backtest.failed');
+function backtestNotice(run: BacktestDataRun, failed: boolean, burn: boolean): string | null {
+  // A burn rule has no rule until its lead is read: it loads.
+  if (run.problem === 'unsupported' && !(burn && run.status === 'loading'))
+    return ta('alerts.backtest.unsupported');
+  if (run.status === 'error') return failedText(run.error);
+  if (failed) return ta('alerts.backtest.failed');
   if (run.status === 'tooManyTicks') return ta('alerts.backtest.tooMany');
   if (run.status === 'noData') return ta('alerts.backtest.noData');
   if (run.status === 'loading') return ta('alerts.backtest.loading');
@@ -182,7 +197,7 @@ export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
       ? ta('alerts.backtest.needsRun')
       : draft.ownerTeam === ''
         ? ta('alerts.backtest.needsTeam')
-        : backtestNotice(run, engineStatus === 'error');
+        : backtestNotice(run, engineStatus === 'error', draft.condition.type === 'sloBurn');
   return {
     window,
     span,
@@ -193,6 +208,8 @@ export function useRuleBacktest(i: RuleBacktestInput): RuleBacktest {
     edits,
     ...(firedSpans === undefined ? {} : { fired: firedSpans }),
     notice,
+    onRetry: run.status === 'error' && notice === failedText(run.error) ? run.retry : null,
+    progress: notice === ta('alerts.backtest.loading') ? run.progress : null,
     unsupported,
   };
 }

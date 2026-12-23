@@ -414,6 +414,8 @@ function AlertWindow(
           notice={bt.notice}
           truncated={bt.run.data?.truncated ?? false}
           averaged={bt.run.averaged}
+          progress={bt.progress}
+          onRetry={bt.onRetry}
           loading={p.body}
         />
       </div>

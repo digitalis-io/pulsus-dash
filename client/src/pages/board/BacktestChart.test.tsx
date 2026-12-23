@@ -204,11 +204,11 @@ describe('the notice of a backtest that reads or failed (#814)', () => {
     );
 
   it('counts the requests beside the notice, outside the live region', () => {
-    let done = 11;
+    let counts = { done: 11, total: 29 };
     const subs = new Set<() => void>();
     show({
       progress: {
-        counts: () => ({ done, total: 29 }),
+        counts: () => counts,
         subscribe: (cb) => {
           subs.add(cb);
           return () => subs.delete(cb);
@@ -217,11 +217,13 @@ describe('the notice of a backtest that reads or failed (#814)', () => {
     });
     expect(screen.getByText('11 of 29')).toBeVisible();
     act(() => {
-      done = 12;
+      counts = { done: 12, total: 29 };
       for (const cb of subs) cb();
     });
     expect(screen.getByText('12 of 29')).toBeVisible();
-    expect(screen.getByRole('status').textContent).toBe('Running the backtest…');
+    // The live region holds the notice alone.
+    expect(screen.getByText('Running the backtest…')).toHaveAttribute('role', 'status');
+    expect(screen.getByText('12 of 29').closest('[role="status"]')).toBeNull();
   });
 
   it('a failed backtest has Retry', async () => {

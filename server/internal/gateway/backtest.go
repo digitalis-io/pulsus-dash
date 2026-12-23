@@ -42,8 +42,9 @@ const (
 	maxBacktestSeries = 500
 	// maxPastMs bounds pastMs: 365 d.
 	maxPastMs = 31_536_000_000
-	// backtestTimeout is a chunk's deadline (step 7).
-	backtestTimeout = 30 * time.Second
+	// backtestTimeout is a chunk's deadline (step 7), sent to PulsusDB too: the browser gives a
+	// read up after as long (#814), so none that nobody waits for runs on.
+	backtestTimeout = 10 * time.Second
 	// backtestRequestID is the request id of a backtest's PulsusDB calls (step 5).
 	backtestRequestID = "alert/backtest"
 	// seriesCapWarning is the completeness warning of a chunk cut at maxBacktestSeries.

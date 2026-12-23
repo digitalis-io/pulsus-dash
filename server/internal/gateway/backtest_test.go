@@ -523,6 +523,7 @@ func TestBacktestCancel(t *testing.T) {
 	u := &btUpstream{}
 	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/query_range") {
+			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"status":"success","data":{}}`))
 			return
 		}
@@ -537,12 +538,18 @@ func TestBacktestCancel(t *testing.T) {
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, backtestPath,
 		strings.NewReader(btBody(promDraft("x", "1m", ""), btT0, btT0+10*minute, "")))
 	req.Header.Set("Content-Type", "application/json")
-	served := make(chan struct{})
+	served, rec := make(chan struct{}), httptest.NewRecorder()
 	go func() {
 		defer close(served)
-		h.ServeHTTP(httptest.NewRecorder(), req)
+		h.ServeHTTP(rec, req)
 	}()
-	timeout, err := time.ParseDuration(<-arrived)
+	var sent string
+	select {
+	case sent = <-arrived:
+	case <-served:
+		t.Fatalf("no read reached PulsusDB: %d %s", rec.Code, rec.Body)
+	}
+	timeout, err := time.ParseDuration(sent)
 	if err != nil || timeout <= 0 || timeout > 10*time.Second {
 		t.Errorf("PulsusDB's timeout %v (%v), want at most 10 s", timeout, err)
 	}

@@ -37,17 +37,21 @@ import {
   chunksOf,
   differs,
   inSlot,
+  inTime,
   isLong,
   MAX_IN_FLIGHT,
   probeOf,
+  ReadProgress,
   type BacktestWindow,
   type Chunk,
+  type Progress,
+  type ReadCounts,
 } from './backtestReads';
 import { sha256Hex } from './links/sha256';
 import { durationMs, previewDraft } from './preview';
 import { ta } from './t';
 
-export { chunksOf, type BacktestWindow } from './backtestReads';
+export { chunksOf, type BacktestWindow, type Progress } from './backtestReads';
 
 /** The most ticks of an SLO burn rule's lead (#684 §4.4): outside `MAX_TICKS`. */
 export const MAX_LEAD_TICKS = 10_000;
@@ -302,27 +306,38 @@ async function fetchProbe(
   signal: AbortSignal,
 ): Promise<BacktestData | 'noData'> {
   const { fromMs, toMs } = q.window;
-  const a = await inSlot(api, signal, () => api.backtestChunk(bodyOf(q, fromMs, toMs), signal));
+  const a = await inSlot(api, signal, () =>
+    inTime(signal, (s) => api.backtestChunk(bodyOf(q, fromMs, toMs), s)),
+  );
   return joinChunks([a], q.intervalMs, MAX_SERIES, false);
 }
 
 /**
  * Fetches and joins every chunk of `q`: at most 3 in flight, with the page's other backtest reads
- * (`inSlot`); a 429 is retried once after min(Retry-After, 5 s), in its slot; any other error fails
- * the backtest and aborts the chunks in flight, as an abort of `signal` does. Nothing is given
- * before the last chunk: a count over a part of the window would look final (#814).
+ * (`inSlot`). A request is sent again once, in its slot: a 429 after min(Retry-After, 5 s), one that
+ * timed out (10 s here or a 504, `inTime`) at once. Any other error, or the second, fails the
+ * backtest and aborts the chunks in flight, as an abort of `signal` does. Nothing is given before
+ * the last chunk: a count over a part of the window would look final (#814); `onCount` hears how
+ * many are answered. `held` keeps the answers by their `askFromMs`: a call that finds some there
+ * asks only for the others (Retry).
  */
 export async function fetchBacktest(
   api: Api,
   q: BacktestQuery,
   signal?: AbortSignal,
+  held: Map<number, BacktestChunk> = new Map(),
+  onCount?: (c: ReadCounts) => void,
 ): Promise<BacktestData | 'noData'> {
   if (tickCount(q.window, q.intervalMs) > MAX_TICKS) {
     throw new RangeError('backtest: too many ticks');
   }
   if (signal?.aborted === true) throw aborted();
   const chunks = chunksOf(q.window, q.intervalMs, q.levelOf);
-  const answers: (BacktestChunk | undefined)[] = chunks.map(() => undefined);
+  const missing = chunks.filter((c) => !held.has(c.askFromMs));
+  const count = (): void => {
+    onCount?.({ done: held.size, total: chunks.length });
+  };
+  count();
   const inner = new AbortController();
   const onAbort = (): void => {
     inner.abort();
@@ -330,25 +345,27 @@ export async function fetchBacktest(
   signal?.addEventListener('abort', onAbort, { once: true });
   const one = async (c: Chunk): Promise<BacktestChunk> => {
     const body = bodyOf(q, c.askFromMs, c.askToMs);
+    const send = () => inTime(inner.signal, (s) => api.backtestChunk(body, s));
     try {
-      return await api.backtestChunk(body, inner.signal);
+      return await send();
     } catch (e) {
-      if (!isApiError(e, 'busy')) throw e;
-      await sleep(retryWaitMs(e), inner.signal);
-      return api.backtestChunk(body, inner.signal);
+      if (isApiError(e, 'busy')) await sleep(retryWaitMs(e), inner.signal);
+      else if (!isApiError(e, 'timeout')) throw e;
+      return send();
     }
   };
   let next = 0;
   const worker = async (): Promise<void> => {
-    while (next < chunks.length && !inner.signal.aborted) {
-      const k = next++;
-      const c = chunks[k];
+    while (next < missing.length && !inner.signal.aborted) {
+      const c = missing[next++];
       if (c === undefined) return;
-      answers[k] = await inSlot(api, inner.signal, () => one(c));
+      const a = await inSlot(api, inner.signal, () => one(c));
+      held.set(c.askFromMs, a);
+      count();
     }
   };
   try {
-    const workers = Array.from({ length: Math.min(MAX_IN_FLIGHT, chunks.length) }, worker);
+    const workers = Array.from({ length: Math.min(MAX_IN_FLIGHT, missing.length) }, worker);
     try {
       await Promise.all(workers);
     } catch (e) {
@@ -360,6 +377,7 @@ export async function fetchBacktest(
     // The past's answers are on the grid shifted back.
     const back = q.pastMs ?? 0;
     const keep = chunks.map((c) => ({ fromMs: c.fromMs - back, toMs: c.toMs - back }));
+    const answers = chunks.map((c) => held.get(c.askFromMs));
     return joinChunks(answers, q.intervalMs, MAX_SERIES, isolated(), keep);
   } finally {
     signal?.removeEventListener('abort', onAbort);
@@ -472,12 +490,6 @@ export type BacktestStatus =
 /** Why a draft has no core rule: its condition is incomplete, or the core cannot simulate it. */
 export type RuleProblem = 'invalid' | 'unsupported';
 
-export interface ReadProgress {
-  counts(): { readonly done: number; readonly total: number } | null;
-  subscribe(cb: () => void): () => void;
-}
-const NO_PROGRESS: ReadProgress = { counts: () => null, subscribe: () => () => undefined };
-
 /**
  * Whether the data may be coarser than what the evaluator reads (#814): `always` over 7 days;
  * `differs` when the short read had another value; null when it had none, failed or isn't in yet.
@@ -511,8 +523,10 @@ export interface BacktestDataRun {
   readonly rule: CoreRule | null;
   readonly problem: RuleProblem | null;
   readonly averaged: Averaged;
+  /** Asks again for what a failed read is missing. */
   readonly retry: () => void;
-  readonly progress: ReadProgress;
+  /** How many requests are answered, its own store: a count re-renders only what shows it. */
+  readonly progress: Progress;
 }
 
 /** A backtest's state, simulated (`useBacktest`). */
@@ -625,16 +639,37 @@ export function useBacktestData(
     window.fromMs,
     window.toMs,
   ];
+  const [progress] = useState(() => new ReadProgress());
+  // The answers of the reads that failed, for Retry: this data key's only, dropped once joined.
+  const heldRef = useRef<{ key: string; parts: Map<string, Map<number, BacktestChunk>> }>({
+    key: '',
+    parts: new Map(),
+  });
+  const read = async (part: string, q: BacktestQuery, signal: AbortSignal) => {
+    const key = canonicalJson(dataKey);
+    if (heldRef.current.key !== key) {
+      heldRef.current = { key, parts: new Map() };
+      progress.reset();
+    }
+    const { parts } = heldRef.current;
+    const held = parts.get(part) ?? new Map<number, BacktestChunk>();
+    parts.set(part, held);
+    const d = await fetchBacktest(api, q, signal, held, (c) => {
+      progress.set(part.split(' ', 1)[0] ?? part, c);
+    });
+    parts.delete(part);
+    return d;
+  };
   const main = useQuery({
     queryKey: dataKey,
-    queryFn: ({ signal }) => fetchBacktest(api, base, signal),
+    queryFn: ({ signal }) => read('main', base, signal),
     enabled,
     retry: false,
     staleTime: STALE_MS,
   });
   const past = useQuery({
     queryKey: [...dataKey, 'past', overMs],
-    queryFn: ({ signal }) => fetchBacktest(api, { ...base, pastMs: overMs }, signal),
+    queryFn: ({ signal }) => read(`past ${String(overMs)}`, { ...base, pastMs: overMs }, signal),
     enabled: enabled && overMs > 0,
     retry: false,
     staleTime: STALE_MS,
@@ -644,8 +679,8 @@ export function useBacktestData(
   const lead = useQuery({
     queryKey: [...dataKey, 'lead', leadMs],
     queryFn: ({ signal }) =>
-      fetchBacktest(
-        api,
+      read(
+        `lead ${String(leadMs)}`,
         { ...base, window: { fromMs: fromMs - leadMs, toMs: fromMs - 1 }, levelOf: window },
         signal,
       ),
@@ -696,6 +731,11 @@ export function useBacktestData(
     return d;
   }, [joined, pastData, overMs, leadData, leadMs, fromMs, mainFailed, pastFailed, leadFailed]);
   const covered = rule === null || leadCovers(rule, data);
+  const retry = (): void => {
+    if (mainFailed) void main.refetch();
+    if (pastFailed) void past.refetch();
+    if (leadFailed) void lead.refetch();
+  };
   const labelsKey = canonicalJson(specFromDraft(draft).labels ?? {});
   const ctxInputs = useMemo((): ContextInputs | null => {
     if (data === null || draft.title.trim() === '') return null;
@@ -744,8 +784,8 @@ export function useBacktestData(
     status,
     data,
     error,
-    retry: () => undefined,
-    progress: NO_PROGRESS,
+    retry,
+    progress,
     averaged: data === null ? null : isLong(window) ? 'always' : differ ? 'differs' : null,
     context: ctx,
     figuresContext,
