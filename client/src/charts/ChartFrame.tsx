@@ -180,6 +180,17 @@ export interface FrameSize {
   readonly height: number;
 }
 
+/**
+ * What the overlay takes of the presses on the chart (#793): it is asked at the point, CSS px of the frame,
+ * when a pointer goes up where it went down, and true ends the press there. No DOM target lies over the
+ * plot for it, as that would swallow a drag, which stays the chart's.
+ */
+export interface PressClaim {
+  current: ((x: number, y: number) => boolean) | null;
+}
+/** A press that travels as far is a drag (the engines' own bound). */
+const PRESS_PX = 4;
+
 export interface ChartFrameProps {
   readonly spec: VisSpec;
   readonly data: FrameData;
@@ -233,7 +244,7 @@ export interface ChartFrameProps {
    * is (#673 §3.4, T27-013 (d)): an alert line and its handle, a display threshold's handle. In 2D
    * only; never drawn by the renderer.
    */
-  readonly overlay?: (s: FrameSummary) => ReactNode;
+  readonly overlay?: (s: FrameSummary, claim: PressClaim) => ReactNode;
   /**
    * A time window of the chart's own instead of the page's (the backtest's window, #673 §4.1a):
    * the time axis shows it, a gesture never moves the page's window, and the page's refreshes do
@@ -929,6 +940,13 @@ function ChartFrameBody({
   useEffect(() => {
     onEmphasisRef.current = onEmphasis;
   });
+  // Not a ref: the overlay is handed it while it renders.
+  const [claim] = useState<PressClaim>(() => ({ current: null }));
+  const press = useRef<{ readonly id: number; readonly x: number; readonly y: number } | null>(
+    null,
+  );
+  /** The overlay took this press: the engine's word of it is not another one. */
+  const claimed = useRef(false);
   const [mark, setMark] = useState<MarkEvent | null>(null);
   const markRef = useRef<HTMLDivElement>(null);
   const geoTipRef = useRef<HTMLDivElement>(null);
@@ -1086,6 +1104,7 @@ function ChartFrameBody({
         if (c.value !== null) setPin(c.value === 'auto' ? null : { key: l.pinKey, range: c.value });
       }),
       frame.on('select', (e) => {
+        if (e.source === 'pointer' && claimed.current) return;
         // T25-005: a click on a mark inspects it; an empty click clears the selection.
         const l = latest.current;
         // A histogram's bins and brush go to its panel, which reads the bin's series (T21-015).
@@ -1587,6 +1606,22 @@ function ChartFrameBody({
     <div
       ref={hostRef}
       data-zoom-point=""
+      onPointerDownCapture={(e) => {
+        claimed.current = false;
+        const plain = e.button === 0 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
+        const at = e.target as Element;
+        // Not a control over the chart, nor one that its overlay opened elsewhere.
+        const own = e.currentTarget.contains(at) && at.closest('button, a') === null;
+        press.current = plain && own ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+      }}
+      onPointerUpCapture={(e) => {
+        const p = press.current;
+        press.current = null;
+        if (p?.id !== e.pointerId) return;
+        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) >= PRESS_PX) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        claimed.current = claim.current?.(e.clientX - r.left, e.clientY - r.top) === true;
+      }}
       className={cx(
         styles['frame'],
         fill ? styles['fill'] : isStat ? styles['stat'] : styles['chart'],
@@ -1792,7 +1827,7 @@ function ChartFrameBody({
         summary !== null &&
         at2d &&
         (spec.kind === 'line' || spec.kind === 'bars') &&
-        overlay(summary)}
+        overlay(summary, claim)}
       {spec.kind === 'line' &&
         staleBoxes(summary, shownStale).map((b) => (
           <StaleSpan key={`${String(b.x)}:${String(b.width)}`} box={b} />

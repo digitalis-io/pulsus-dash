@@ -18,8 +18,11 @@
  * - **Cues**: 🔇 for each silenced span, 🛠 for each maintenance span (centred under 10 px, else at
  *   its start), 16 px targets; cues under 12 px apart group by kind (`🔇3 🛠1`), never dropped.
  * - **Listbox**: one tab stop over the lanes, an option per span and per fold label, named from the
- *   span's own rule span and count; ←/→ in time, ↑/↓ across lanes, Enter opens the list at the
- *   span's rule, Esc clears. A tooltip (aria-hidden) on hover and on the active option.
+ *   span's own rule span and count; ←/→ in time, ↑/↓ across lanes, Enter opens the alert of the span
+ *   (a pending or unknown one: the list at its rule), Esc clears. A tooltip (aria-hidden) on hover and
+ *   on the active option.
+ * - **Presses** (#793): on a span, up to 7 px under the lanes, or on a mark, by `ChartFrame`'s claim: the
+ *   alerts that it shows are read then (`EventPicker`); nothing is read to draw it.
  *
  * - **Notes** (Explore, #647): a span of a rule whose threshold compares another query than the one
  *   shown ends its option name and its tooltip with the note (", threshold on query C").
@@ -28,6 +31,11 @@
  * one measured as `performance.measure('alert-layer')` (§4.4: ≤ 2 ms for 4 lanes × 200 spans).
  */
 import {
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -37,25 +45,30 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
-import type { PanelRule } from '../../alerts/boardAlerts';
+import { AlertShownContext, type PanelRule } from '../../alerts/boardAlerts';
 import { exploreNote } from '../../alerts/exploreAlerts';
 import {
   alertModel,
+  type LaneMark,
   type LaneSpan,
   type PanelAlertModel,
   type ProblemsOf,
 } from '../../alerts/overlays';
 import { ta } from '../../alerts/t';
 import { CHIP_H, StaticValueLine, type StaticChip } from '../../charts/ValueHandle';
+import type { PressClaim } from '../../charts/ChartFrame';
 import { px, timeToX, valueToY } from '../../charts/valueY';
 import type { AxisScale, FrameSummary, ThresholdState } from '../../engine/api';
-import { formatHourMinute, formatValue, type Unit } from '../../i18n/format';
+import { formatMoment, formatValue, type Unit } from '../../i18n/format';
 import { cx } from '../../kit/cx';
 import { useTimeZone } from '../../state/timeZone';
 import type { ExploreResult } from '../../vis/autovis';
 import { size, space } from '../../styles/tokens';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './AlertLayer.module.css';
+import type { EventAsk } from './EventPicker';
+
+const EventPicker = lazy(() => import('./EventPicker'));
 
 /** A lane's height and pitch, CSS px (`size.alert-lane` and the 1 px between). */
 const LANE = size['alert-lane'];
@@ -66,6 +79,13 @@ const MARK_ROW = space['3'];
 const CUE_GAP = space['3'];
 /** A cue's target. */
 const CUE_BOX = space['4'];
+/** A mark's target, over the plot's bottom. */
+const MARK_BOX = space['4'];
+/** A press so far under the lanes still counts, and one so far beside a span. */
+const STRIP = 7;
+const SLACK = 3;
+/** The most rules one question to the history takes. */
+const MAX_RULES = 50;
 /** Spans narrower than this carry their cue at their centre. */
 const CUE_NARROW = 10;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -80,6 +100,11 @@ export interface AlertLayerProps {
    * page, #792) the layer is a picture: nothing in it is a control.
    */
   readonly onOpenRule: ((uid: string | null) => void) | null;
+  /**
+   * The chart's presses (#793): one on a span or a mark opens the alert it shows. Absent (the page of one
+   * alert): the marks are a picture of it.
+   */
+  readonly claimRef?: PressClaim;
 }
 
 /** What a board panel's chart takes of its alerts (#526 part B §4.1): the model and the list opener. */
@@ -198,8 +223,38 @@ function noteText(s: LaneSpan): string {
   return ta('alerts.lane.note', { note: s.note.charAt(0).toLowerCase() + s.note.slice(1) });
 }
 
+/** The states of an event that a span of the lane shows; null: it shows none. */
+function eventStates(s: LaneSpan['state']): EventAsk['states'] | null {
+  if (s === 'pending' || s === 'unknown') return null;
+  return s === 'nodata' || s === 'error' ? [s] : ['firing', 'resolved', 'interrupted'];
+}
+
+/** The alerts that these spans of a lane show, those that lie on one spot together. */
+function askOf(spans: readonly LaneSpan[]): EventAsk | null {
+  const shown = spans.filter((s) => eventStates(s.state) !== null);
+  if (shown.length === 0) return null;
+  const ends = shown.map((s) => s.src.toMs);
+  return {
+    rules: [...new Set(shown.map((s) => s.rule))],
+    from: Math.min(...shown.map((s) => s.src.fromMs)),
+    to: ends.some((t) => t === null) ? null : Math.max(...ends.map(Number)),
+    states: [...new Set(shown.flatMap((s) => eventStates(s.state) ?? []))],
+  };
+}
+
+/** The tooltip of a mark, or of several that are drawn as one. */
+function markTip(marks: readonly LaneMark[], hm: (t: number) => string): string {
+  const [one] = marks;
+  if (one === undefined) return '';
+  const said =
+    marks.length > 1
+      ? ta('alerts.mark.many', { n: marks.length })
+      : ta(`alerts.mark.${one.kind}`, { title: one.title, time: hm(one.atMs) });
+  return `${said} · ${ta('alerts.lane.press')}`;
+}
+
 /** The tooltip of a span: "checkout p99 · Firing · since 12:40 · 3 firing". */
-function tipOf(s: LaneSpan, hm: (t: number) => string, truncated: boolean): string {
+function tipOf(s: LaneSpan, hm: (t: number) => string, truncated: boolean, opens: boolean): string {
   const { src } = s;
   const state = stateName(s.state);
   const when = src.clipped
@@ -210,6 +265,7 @@ function tipOf(s: LaneSpan, hm: (t: number) => string, truncated: boolean): stri
   const parts = [s.title, state, when];
   if (s.n !== null) parts.push(ta('alerts.overlay.firingCount', { n: s.n }));
   if (truncated) parts.push(ta('alerts.lane.incomplete'));
+  if (opens && eventStates(s.state) !== null) parts.push(ta('alerts.lane.press'));
   return parts.join(' · ') + noteText(s);
 }
 
@@ -324,6 +380,12 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
   );
 }
 
+/** Marks that are drawn as one, and where. */
+interface MarkGroup {
+  readonly x: number;
+  readonly marks: readonly LaneMark[];
+}
+
 /** The cues' targets (CSS px over the lanes) and their spans, for the hover. */
 interface CueBox {
   readonly x0: number;
@@ -334,8 +396,9 @@ interface CueBox {
 
 /** The lanes, their marks, cues and fold label, and the listbox over them. */
 function Lanes(p: AlertLayerProps): JSX.Element {
-  const { model, summary, panelId, onOpenRule } = p;
+  const { model, summary, panelId, onOpenRule, claimRef } = p;
   const tz = useTimeZone();
+  const shown = useContext(AlertShownContext);
   const uid = useId().replace(/[^A-Za-z0-9_-]/g, '');
   const ids = { muted: `alrt-hm-${uid}`, unknown: `alrt-hu-${uid}`, dots: `alrt-dt-${uid}` };
   // Each lane's path keys (paint and health): fixed per model.
@@ -347,7 +410,7 @@ function Lanes(p: AlertLayerProps): JSX.Element {
   // of this chart's own (a board panel and its full screen show the same panel).
   const { fromMs, toMs } = summary;
   const options = useMemo((): Option[][] => {
-    const hm = (t: number): string => formatHourMinute(t, tz);
+    const hm = (t: number): string => formatMoment(t, toMs, tz);
     return model.lanes.map((l, lane) => {
       const own: Option[] = [];
       const base = l.id === 'fold' ? 1 : 0;
@@ -384,6 +447,15 @@ function Lanes(p: AlertLayerProps): JSX.Element {
     readonly t: number;
   } | null>(null);
   const [hover, setHover] = useState<LaneSpan | null>(null);
+  /** The marks drawn as one under the pointer. */
+  const [over, setOver] = useState<MarkGroup | null>(null);
+  const [asked, setAsked] = useState<{
+    readonly ask: EventAsk;
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
+  const markGroups = useRef<readonly MarkGroup[]>([]);
+  const focusMark = useRef<SVGPathElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const marksRef = useRef<SVGSVGElement>(null);
   const cuesRef = useRef<HTMLDivElement>(null);
@@ -468,7 +540,24 @@ function Lanes(p: AlertLayerProps): JSX.Element {
       fold.style.left = px(plot.x - space['0-5']);
       fold.style.top = px(top + (rows - 1) * PITCH + LANE / 2);
     }
-    placeMarks(marksRef.current, model, summary);
+    markGroups.current = placeMarks(marksRef.current, model, summary);
+    // The alert that the board was opened for: a bracket round its time in its rule's lane.
+    const bracket = focusMark.current;
+    if (bracket !== null) {
+      const k = model.lanes.findIndex((l) => l.spans.some((s) => s.rule === shown?.rule));
+      const mine = shown?.panel === panelId && k >= 0;
+      const [a, b] = mine ? [x(shown.fromMs), x(shown.toMs ?? summary.toMs)] : [0, 0];
+      const seen = mine && b >= plot.x && a <= right;
+      const [x0, x1] = [Math.max(a, plot.x), Math.min(Math.max(b, a + 2), right)];
+      const foot = (k + 1) * PITCH;
+      bracket.setAttribute('visibility', seen ? 'visible' : 'hidden');
+      bracket.setAttribute('data-x0', String(x0));
+      bracket.setAttribute('data-x1', String(x1));
+      bracket.setAttribute(
+        'd',
+        `M${String(x0)} ${String(-MARK_ROW)}V${String(foot)}H${String(x1)}V${String(-MARK_ROW)}`,
+      );
+    }
     cueBoxes.current = placeCues(cuesRef.current, model, summary, top);
     // The active option's ring.
     const ring = ringRef.current;
@@ -486,17 +575,121 @@ function Lanes(p: AlertLayerProps): JSX.Element {
       }
     }
     performance.measure('alert-layer', 'alert-layer:start');
-  }, [summary, model, keys, rows, activeOpt]);
+  }, [summary, model, keys, rows, activeOpt, shown, panelId]);
+
+  /** What lies at the point: a group of marks, else the spans of a lane, the one hit first. */
+  const hit = useCallback(
+    (xIn: number, yIn: number): { marks: MarkGroup } | { spans: readonly LaneSpan[] } | null => {
+      const { plot } = summary;
+      const bottom = plot.y + plot.height;
+      if (yIn <= bottom && yIn >= bottom - MARK_BOX) {
+        const near = markGroups.current.filter((g) => Math.abs(g.x - xIn) <= MARK_BOX / 2);
+        const [first] = near.sort((a, b) => Math.abs(a.x - xIn) - Math.abs(b.x - xIn));
+        return first === undefined ? null : { marks: first };
+      }
+      const y0 = yIn - bottom - 1;
+      if (y0 < 0 || y0 >= rows * PITCH + STRIP || !(plot.width > 0)) return null;
+      const cue = cueBoxes.current.find(
+        (c) =>
+          xIn >= c.x0 && xIn <= c.x1 && Math.abs(y0 - (c.lane * PITCH + LANE / 2)) <= CUE_BOX / 2,
+      );
+      if (cue !== undefined) return { spans: [cue.span] };
+      const x = (t: number): number => timeToX(summary, t);
+      const at = (lane: number): LaneSpan[] => {
+        const seen = (model.lanes[lane]?.spans ?? []).filter(
+          (s) =>
+            (s.toMs ?? Infinity) > summary.fromMs &&
+            s.fromMs < summary.toMs &&
+            x(s.fromMs) - SLACK <= xIn &&
+            x(s.toMs ?? summary.toMs) + SLACK > xIn,
+        );
+        // One that is wide enough to be meant; else all that lie under the pointer together.
+        const own = seen.find((s) => {
+          const [a, b] = [x(s.fromMs), x(s.toMs ?? summary.toMs)];
+          return a <= xIn && b > xIn && b - a > 2 * SLACK;
+        });
+        return own === undefined ? seen : [own];
+      };
+      // The strip under the lanes belongs to the nearest one with a span there.
+      for (let k = Math.min(Math.floor(y0 / PITCH), rows - 1); k >= 0; k -= 1) {
+        const spans = at(k);
+        if (spans.length > 0) return { spans };
+        if (y0 < rows * PITCH) return null;
+      }
+      return null;
+    },
+    [summary, model.lanes, rows],
+  );
+  /** Opens what the spans show: their alerts, or for a pending or unknown time the rules' list. */
+  const openSpans = useCallback(
+    (spans: readonly LaneSpan[], x: number, y: number): void => {
+      const ask = claimRef === undefined ? null : askOf(spans);
+      if (ask === null) onOpenRule?.(spans[0]?.rule ?? null);
+      else setAsked({ ask, x, y });
+    },
+    [claimRef, onOpenRule, setAsked],
+  );
+  useLayoutEffect(() => {
+    if (claimRef === undefined) return undefined;
+    claimRef.current = (x, y) => {
+      const at = hit(x, y);
+      if (at === null) return false;
+      if ('spans' in at) {
+        openSpans(at.spans, x, y);
+        return true;
+      }
+      const { marks } = at.marks;
+      const times = marks.map((m) => m.atMs);
+      const ask: EventAsk = {
+        rules: [...new Set(marks.map((m) => m.rule))].slice(0, MAX_RULES),
+        // An alert that ends here still ran a moment before.
+        from: Math.min(...times) - 1,
+        to: Math.max(...times) + 1,
+        states: ['firing', 'resolved', 'interrupted'],
+        marks,
+      };
+      setAsked({ ask, x: at.marks.x, y });
+      return true;
+    };
+    return () => {
+      claimRef.current = null;
+    };
+  }, [claimRef, hit, openSpans]);
+  // Over the plot the pointer is the chart's: the marks only listen to it.
+  useEffect(() => {
+    const host = svgRef.current?.closest<HTMLElement>('[data-chart-frame]');
+    if (claimRef === undefined || host == null) return undefined;
+    const say = (g: MarkGroup | null, spot: boolean): void => {
+      setOver((was) => (was === g ? was : g));
+      host.toggleAttribute('data-over-alert', spot);
+    };
+    const onMove = (e: globalThis.PointerEvent): void => {
+      const r = host.getBoundingClientRect();
+      const at = e.buttons === 0 ? hit(e.clientX - r.left, e.clientY - r.top) : null;
+      say(at !== null && 'marks' in at ? at.marks : null, at !== null);
+    };
+    const onLeave = (): void => {
+      say(null, false);
+    };
+    host.addEventListener('pointermove', onMove);
+    host.addEventListener('pointerleave', onLeave);
+    return () => {
+      host.removeEventListener('pointermove', onMove);
+      host.removeEventListener('pointerleave', onLeave);
+      host.removeAttribute('data-over-alert');
+    };
+  }, [claimRef, hit]);
 
   // The tooltip: the hovered span, else the active option's.
-  const tipSpan = hover ?? activeOpt?.span ?? null;
+  const tipSpan = over === null ? (hover ?? activeOpt?.span ?? null) : null;
+  const tipAt = over?.marks[0]?.atMs ?? tipSpan?.fromMs ?? null;
   useLayoutEffect(() => {
     const tip = tipRef.current;
-    if (tip === null || tipSpan === null) return;
+    if (tip === null || tipAt === null) return;
     const { plot } = summary;
-    tip.style.left = px(Math.min(timeToX(summary, tipSpan.fromMs), plot.x + plot.width));
+    tip.style.left = px(Math.max(plot.x, Math.min(timeToX(summary, tipAt), plot.x + plot.width)));
     tip.style.top = px(plot.y + plot.height + 1 + rows * PITCH + space['1']);
-  }, [tipSpan, summary, rows]);
+  }, [tipAt, summary, rows]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.key === 'Escape') {
@@ -538,7 +731,12 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         if (o === undefined) return;
         e.preventDefault();
         choose(at.lane, at.i);
-        onOpenRule?.(o.span?.rule ?? null);
+        if (o.span === null) onOpenRule?.(null);
+        else {
+          const { plot } = summary;
+          const x = timeToX(summary, Math.max(o.span.fromMs, summary.fromMs));
+          openSpans([o.span], x, plot.y + plot.height + 1 + o.lane * PITCH);
+        }
         return;
       }
     }
@@ -631,6 +829,14 @@ function Lanes(p: AlertLayerProps): JSX.Element {
           </g>
         ))}
         <rect ref={ringRef} className={cx(styles['ring'])} visibility="hidden" rx="1" />
+        {shown?.panel === panelId && (
+          <path
+            ref={focusMark}
+            className={cx(styles['shown'])}
+            visibility="hidden"
+            data-alert-focus=""
+          />
+        )}
       </svg>
       <svg ref={marksRef} className={cx(styles['marks'])} height={MARK_ROW} aria-hidden="true" />
       <div ref={cuesRef} className={cx(styles['cues'])} aria-hidden="true" />
@@ -677,10 +883,30 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         className={cx(styles['tip'])}
         data-alert-tip=""
         aria-hidden="true"
-        hidden={tipSpan === null}
+        hidden={tipAt === null}
       >
-        {tipSpan === null ? '' : tipOf(tipSpan, (t) => formatHourMinute(t, tz), model.truncated)}
+        {over !== null
+          ? markTip(over.marks, (t) => formatMoment(t, toMs, tz))
+          : tipSpan === null
+            ? ''
+            : tipOf(
+                tipSpan,
+                (t) => formatMoment(t, toMs, tz),
+                model.truncated,
+                claimRef !== undefined,
+              )}
       </div>
+      {asked !== null && (
+        <Suspense fallback={null}>
+          <EventPicker
+            key={`${String(asked.x)} ${String(asked.ask.from)}`}
+            {...asked}
+            onClose={() => {
+              setAsked(null);
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
 }
@@ -690,8 +916,8 @@ function placeMarks(
   marks: SVGSVGElement | null,
   model: PanelAlertModel,
   summary: FrameSummary,
-): void {
-  if (marks === null) return;
+): readonly MarkGroup[] {
+  if (marks === null) return [];
   const { plot } = summary;
   marks.style.top = px(plot.y + plot.height - MARK_ROW);
   marks.setAttribute('width', String(Math.max(0, plot.x + plot.width)));
@@ -703,13 +929,20 @@ function placeMarks(
           x: timeToX(summary, m.atMs),
           kind: m.kind,
           health: healthAt(lane.spans, m.atMs),
+          marks: [m],
         })),
     )
     .sort((a, b) => a.x - b.x);
-  const groups: { x: number; kind: 'onset' | 'resolved'; health: ThresholdState }[] = [];
+  const groups: {
+    x: number;
+    kind: 'onset' | 'resolved';
+    health: ThresholdState;
+    marks: LaneMark[];
+  }[] = [];
   for (const m of all) {
     const g = groups.at(-1);
     if (g !== undefined && m.x - g.x < MARK_ROW) {
+      g.marks.push(...m.marks);
       if (m.kind === 'onset' && g.kind !== 'onset') {
         g.kind = 'onset';
         g.health = m.health;
@@ -728,6 +961,7 @@ function placeMarks(
       return t;
     }),
   );
+  return groups;
 }
 
 /** Writes the cues (🔇, 🛠) on their lanes, grouped under 12 px; returns their targets. */

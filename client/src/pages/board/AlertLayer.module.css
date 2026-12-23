@@ -82,6 +82,14 @@
   stroke-width: 2;
 }
 
+/* The alert that the board was opened for. */
+.shown {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
 .mark {
   fill: var(--state-text);
   font-size: var(--font-size-xs);
@@ -121,6 +129,7 @@
   position: absolute;
   overflow: hidden;
   pointer-events: auto;
+  cursor: pointer;
 }
 
 .listbox:focus-visible {
@@ -171,7 +180,8 @@
     fill: CanvasText;
   }
 
-  .ring {
+  .ring,
+  .shown {
     stroke: Highlight;
   }
 

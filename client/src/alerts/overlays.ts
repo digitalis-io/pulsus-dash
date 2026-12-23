@@ -57,6 +57,14 @@ export interface LaneSpan {
   readonly note: string | null;
 }
 
+/** Where a rule began to fire, or where none of its alerts fired any more. */
+export interface LaneMark {
+  readonly atMs: number;
+  readonly kind: 'onset' | 'resolved';
+  readonly rule: string;
+  readonly title: string;
+}
+
 /** A lane: one rule's, or the fold of the rules past the third. */
 export interface AlertLaneModel {
   /** The rule's uid, or 'fold'. */
@@ -65,7 +73,7 @@ export interface AlertLaneModel {
   readonly folded: number;
   readonly foldTitles: readonly string[];
   readonly spans: readonly LaneSpan[];
-  readonly marks: readonly { readonly atMs: number; readonly kind: 'onset' | 'resolved' }[];
+  readonly marks: readonly LaneMark[];
 }
 
 export interface PanelAlertModel {
@@ -179,7 +187,9 @@ function ownSpans(r: PanelRule, note: string | null): LaneSpan[] {
 
 const marksOf = (rules: readonly PanelRule[]): AlertLaneModel['marks'] =>
   rules
-    .flatMap((r) => r.rule.marks.map((m) => ({ atMs: m.at, kind: m.kind })))
+    .flatMap(({ rule }) =>
+      rule.marks.map((m) => ({ atMs: m.at, kind: m.kind, rule: rule.uid, title: rule.title })),
+    )
     .sort((a, b) => a.atMs - b.atMs);
 
 /** A rule's own lane. */

@@ -84,11 +84,13 @@ const LIVE = ev(2, at(12, 48), null);
 const pathOf = (e: AlertEvent): string =>
   `/t/demo/alerts/history/${e.rule.uid}/${e.instance}/${String(e.at)}`;
 
+let scrolled = vi.fn();
 beforeEach(() => {
   installResizeObserver();
   installIntersectionObserver();
   resetQueryLanguages();
-  Element.prototype.scrollIntoView = vi.fn();
+  scrolled = vi.fn();
+  Element.prototype.scrollIntoView = scrolled;
 });
 afterEach(() => {
   cleanup();
@@ -343,7 +345,7 @@ describe('from an alert to its chart', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(panelOf('Latency'));
     });
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrolled).toHaveBeenCalledTimes(1);
     const mark = await waitFor(() => {
       const m = document.querySelector('[data-alert-focus]');
       if (m === null) throw new Error('no bracket');

@@ -67,6 +67,16 @@ export const NO_BOARD_ALERTS: BoardAlerts = Object.freeze({
 /** The board's overlays; outside a board, none. */
 export const BoardAlertsContext = createContext<BoardAlerts>(NO_BOARD_ALERTS);
 
+/** The alert that the board was opened for (#793), on the panel that has its chart. */
+export interface AlertShown {
+  readonly panel: string;
+  readonly rule: string;
+  readonly fromMs: number;
+  /** Null: it still runs. */
+  readonly toMs: number | null;
+}
+export const AlertShownContext = createContext<AlertShown | null>(null);
+
 /** The poll until the alert feed (#640) pushes changes. */
 export const ALERTS_POLL_MS = 15_000;
 /** An entry of a window no longer shown is dropped after this long. */

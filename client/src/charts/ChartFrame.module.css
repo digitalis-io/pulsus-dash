@@ -41,6 +41,10 @@
 }
 
 /* The camera's cursors (#93): the zone under the pointer, then the gesture in progress. */
+.frame[data-over-alert] .canvas {
+  cursor: pointer;
+}
+
 .canvas[data-zone='plot'] {
   cursor: grab;
 }

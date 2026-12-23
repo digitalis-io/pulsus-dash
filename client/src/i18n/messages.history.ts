@@ -105,6 +105,11 @@ export const historyMessages = {
   'history.link.missing':
     'The alert of this link wasn’t found. It may be older than the history that is kept, or you may not have access to it.',
   'history.link.several': 'More than one alert began in the minute of this link. Choose one.',
+  'chart.pick': 'Alerts at this time',
+  'chart.reading': 'Reading the alerts…',
+  'chart.none': 'The history has no alert at this time.',
+  'chart.failed': 'The alerts could not be read.',
+  'chart.all': 'All in History',
   'share.one': 'Share',
   'share.row': 'Share {title}',
   'share.view': 'Share view',
