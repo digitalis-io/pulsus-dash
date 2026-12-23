@@ -559,7 +559,7 @@ func jobReasonsOf(js []sentJob) string {
 // TestPolicyDiscoveryUnderLoad (review r1 #2): each organisation's policy state is read in its own
 // ingest turn, so a slow read (here 40 ms per organisation, 240 ms over six against a 100 ms ingest
 // allowance) delays only the organisations after it in that pass: over consecutive passes a queued
-// firing is still ingested and delivered.
+// firing is still ingested and delivered. Only those passes have the 300 ms budget, not the setup's (#834).
 func TestPolicyDiscoveryUnderLoad(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -570,13 +570,11 @@ func TestPolicyDiscoveryUnderLoad(t *testing.T) {
 				e.put(t, org, `{"routes":[]}`)
 			}
 			r := e.ruleT(t, e.org, "a", "A")
-			d, err := New(Options{DB: e.db, Clock: e.clock.Now, Timing: tt, Budget: 300 * time.Millisecond, Logger: e.logger})
-			if err != nil {
-				t.Fatal(err)
-			}
+			d, _ := e.dispatcher(t, tt)
 			w := e.leader(t)
 			t0 := e.clock.Now()
 			e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[]}`)
+			d.o.Budget = 300 * time.Millisecond
 			d.withHook(func(ctx context.Context, p hookPoint, _ string) error {
 				if p == hookPolicyRead {
 					select {
