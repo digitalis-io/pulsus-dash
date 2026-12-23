@@ -32,7 +32,8 @@
 # TestOwnerMixedVersion and TestGateHeldDigestOldResume whenever it predates migration 37 (owner-of-origin routing's gated rows, #703)
 # and this one has it, and
 # TestInhibitSourcesUpgradeOldBinary, TestChunkedSwitchOldLeaderOldBinary and TestSourcesGuardOldLeaderOldBinary whenever it predates migration 39 (routing part B:
-# inhibition sources and the chunked cut, #635) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# inhibition sources and the chunked cut, #635) and this one has it, and
+# TestOldVersionsOldBinary whenever it predates migration 44 (the delete that looks only at policy versions that can still send, #771) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -217,4 +218,7 @@ for t in TestInhibitSourcesUpgradeOldBinary TestChunkedSwitchOldLeaderOldBinary 
     fail "$t did not pass for schema $OLD_SCHEMA < 39 <= $CUR_SCHEMA"
   fi
 done
+if [ "$OLD_SCHEMA" -lt 44 ] && [ "$CUR_SCHEMA" -ge 44 ] && ! grep -qE -- '^--- PASS: TestOldVersionsOldBinary \(' "$LOG"; then
+  fail "TestOldVersionsOldBinary did not pass for schema $OLD_SCHEMA < 44 <= $CUR_SCHEMA"
+fi
 echo "itest-old-binary: PASS"

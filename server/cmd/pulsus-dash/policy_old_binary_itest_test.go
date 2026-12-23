@@ -35,8 +35,8 @@ type oldLeader struct {
 }
 
 // startOldLeader starts the previous release with delivery on (a KEK, loopback egress), the
-// admin listener off; stop ends it and waits for its exit.
-func startOldLeader(t *testing.T, bin string, db *storetest.TestDB, org, kek string) oldLeader {
+// admin listener off; extra are more settings of its environment. stop ends it and waits for its exit.
+func startOldLeader(t *testing.T, bin string, db *storetest.TestDB, org, kek string, extra ...string) oldLeader {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -50,7 +50,7 @@ func startOldLeader(t *testing.T, bin string, db *storetest.TestDB, org, kek str
 		"egress:\n  allow_http: true\n  exceptions: [{org: "+org+", cidr: 127.0.0.0/8}]\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, "serve", "--api-only", "--config", cfg) //nolint:gosec // the test's own build of the previous release
-	cmd.Env = slices.DeleteFunc(env, func(v string) bool { return v == deliveryOff || v == adminOff })
+	cmd.Env = append(slices.DeleteFunc(env, func(v string) bool { return v == deliveryOff || v == adminOff }), extra...)
 	var out lockedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
