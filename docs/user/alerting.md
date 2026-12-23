@@ -392,7 +392,7 @@ nothing is downloaded. **Import**, after it, reads such a file back ([importing 
 | Notifications | **Send notifications**, and where they go: the default contact point by name, or that there is none ("these alerts will not notify"), that it could not be determined or that contact points could not be read |
 | Boards | The charts the rule is pinned to, each with its [link state](#link-states) (**In sync**, **≠ This chart shows a different query**…), or **= Same query** / **≠ Different query** / **Not yet checked** while the server has not checked it; **Pin to a board…**, **Detach** and **Detach all** |
 | Rule as YAML | The saved rule as its document in an export ([rules as code](#rules-as-code)), with **Copy**. It shows the saved version, not your unsaved changes; a new rule shows "Save the rule to see it as YAML" |
-| Backtest | What the rule would have done over the last 30 days (7 or 1 when the interval is too short for 30), with its alert line, lanes and four figures ([the backtest in the editor](#the-backtest-in-the-editor)). For a condition it cannot simulate yet, the **Preview** below it: the condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the page's window on the rule's own step ("Step 1m (the rule's)"); 1h, 6h, 24h and 7d set that window |
+| Backtest | What the rule would have done over the last 7 days (1 or 30 beside it), with its alert line, lanes and four figures ([the backtest in the editor](#the-backtest-in-the-editor)). For a condition it cannot simulate yet, the **Preview** below it: the condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the page's window on the rule's own step ("Step 1m (the rule's)"); 1h, 6h, 24h and 7d set that window |
 
 **SLO burn** reads an error-ratio query with no comparison: **Objective** in per cent, then the
 window pairs under a **Preset**: Page, Ticket, or Custom when you edit a row. Each row is a
@@ -406,12 +406,18 @@ before its window that its longest window needs
 ### The backtest in the editor
 
 Once every query has run (and the rule has an owner team, which it reads as), the **Backtest** card
-shows the rule's condition query over the last 30 days, ending when you opened the editor, and what
+shows the rule's condition query over the last 7 days, ending when you opened the editor, and what
 the rule would have done: the same chart, alert line, lanes and figures as
 [the backtest on the chart](#the-backtest-on-the-chart), drawn as a line.
 
-- **The window.** 30 d by default; 7 d and 1 d beside it. A window of more than 50 000 steps at the
-  rule's interval cannot be chosen, so at 30 s the backtest starts at 7 d and at 10 s at 1 d.
+- **The window.** 7 d by default; 1 d and 30 d beside it. 30 d takes longer and is the least exact,
+  so you choose it. A window of more than 50 000 steps at the rule's interval cannot be chosen (30 d
+  at 30 s).
+- **How exact it is.** The rule itself reads raw samples; a backtest reads a longer history, which
+  the data source may answer from averages. That can hide a short peak, and it can also add a
+  firing. 1 d and 7 d are read in short pieces and compared with raw data once: if they differ, the
+  chart says "Simulated on averaged data: the rule itself can fire more or less often than shown."
+  30 d is the least exact, and always says "Over 30 days this may use averaged data…".
 - **The alert line.** A threshold (or a range's two bounds) has its line and handle. Drag the notch,
   or focus it (Tab) and press ↑ or ↓ (1 % of the axis's range, Shift 10 %): the value goes into the
   Condition's field, so **Save rule** saves it. Change and No data have no line; their lane still
@@ -423,8 +429,7 @@ the rule would have done: the same chart, alert line, lanes and figures as
   first board's history.
 - **When it does not run.** "Run the queries to see the backtest" until every query has run;
   "Choose an owner team to run the backtest"; for anomaly and composite rules "No
-  backtest for this condition yet", with the preview below it; and the drawer's states ("The
-  backtest could not run", "The query answered no series in this window").
+  backtest for this condition yet", with the preview below it; and the drawer's states ([when it cannot run](#the-backtest-on-the-chart)).
 - **A managed rule** ([rules as code](#rules-as-code)) shows its line and chip with no handle.
 
 **Save rule** (Mod+S) saves the rule as version 1, then each change as the next version; a save
@@ -2035,6 +2040,14 @@ condition has a value.
   carry the alert line. While the backtest loads you see the panel's own chart. A window too long
   for the rule's interval (more than 50 000 steps; 30 days at 30 s) cannot be chosen. With more
   than 500 series, the first 500 are simulated, and the chart says so.
+- **While it loads.** "Running the backtest… 12 of 29" counts the pieces read; 7 days can take some
+  seconds. No figure shows before the last piece is in. Changing the query or closing the window
+  stops the reading.
+- **How exact it is.** The rule itself reads raw samples; a backtest reads a longer history, which
+  the data source may answer from averages. That can hide a short peak, and it can also add a
+  firing. 1 d and 7 d are read in short pieces and compared with raw data once: if they differ, the
+  chart says "Simulated on averaged data: the rule itself can fire more or less often than shown."
+  30 d is the least exact, and always says "Over 30 days this may use averaged data…".
 - **The alert line.** The rule's threshold is a solid line in its severity's colour with a chip at
   the right ("⚠ SEV2 > 1.8 s · 5m"); a range has two lines and a band between them. Drag the notch
   at the right end to move it; it moves in steps of a hundredth of the axis's range. Or focus the
@@ -2059,9 +2072,11 @@ condition has a value.
   alert). With unsaved changes it asks "Discard changes to ‹title›?" (**Keep editing**,
   **Discard and switch**).
 - **When it cannot run.** "The backtest could not run" (the read or the simulation failed: Save
-  still works), "The query answered no series in this window", and for anomaly and composite
-  rules "No backtest for this condition yet". An SLO burn rule says so too until the history
-  before its window has been read ([SLO burn in the backtest](#slo-burn-in-the-backtest)).
+  still works). A piece that takes over 10 s, or that a busy data source refuses, is asked for once
+  more; the second time the message says which it was, and **Retry** reads only what is missing.
+  Also "The query answered no series in this window", and for anomaly and composite
+  rules "No backtest for this condition yet". An SLO burn rule also waits for the history before
+  its window ([SLO burn in the backtest](#slo-burn-in-the-backtest)).
 
 #### SLO burn in the backtest
 
@@ -2078,8 +2093,8 @@ no handle (a burn rule has no threshold).
 - **Editing the windows.** A change of a factor, the objective, a short window or a long window
   that the lead read already covers re-runs the backtest in the browser with no new read. A
   longer long window reads the lead again, once, after you stop typing for 0.4 s; the window
-  itself is not read again. Until that read is in, the backtest says "No backtest for this
-  condition yet" rather than showing figures over too little history.
+  itself is not read again. Until that read is in, the backtest says "Running the
+  backtest…" rather than showing figures over too little history.
 - **Series.** A series the lead read answers but the window does not is left out; a series with no
   lead starts its windows at the window's first tick, as a new series does on the evaluator.
 

@@ -30,7 +30,8 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/alerts/condition.ts` | `severityState`, `previewThresholds`, `conditionChip` |
 | `src/alerts/preview.ts` | `previewDraft`, `useRulePreviewRun`, `candidateStepMs`, `fitsPreview` |
 | `src/alerts/core/` | the TS twin of the alert core (`step`, `fromSpec`, `instanceHealth`, [Alert evaluator core](../server/alert-core.md#the-ts-twin)), the burn windows (`burnScores`, `burnData`, `windowOf` in `burn.ts`, #684), the backtest's `prepare`, `simulate`, `simulateNaive`, `tickInputs` and `figures` (#578) |
-| `src/alerts/backtest.ts` | `chunksOf`, `joinChunks`, `withPast`, `fetchBacktest`, `contextSeries`, `contextKey`, `useBacktestContext`, `useBacktest` (#578) |
+| `src/alerts/backtestReads.ts` | `chunksOf`, `probeOf`, `differs`, `inSlot`, `inTime`, `ReadProgress`: the backtest's requests (#814) |
+| `src/alerts/backtest.ts` | `joinChunks`, `withPast`, `fetchBacktest`, `contextSeries`, `contextKey`, `useBacktestContext`, `useBacktest` (#578) |
 | `src/alerts/useRuleBacktest.ts`, `rulePanel.ts` | `useRuleBacktest`, `spanWindow`, `boundsOf`: the backtest of a rule being edited, shared by the alert drawer and the rule editor; `rulePanel`, the editor chart's synthetic line panel (#627) |
 | `src/alerts/fieldErrors.ts` | `errorTarget` (pointer → target), `errorMessage` (`alerts.err.<key>`) |
 | `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `PinTarget`, `pinBody`, `newPanelRefusal`, `pinRefusal` (#627), `applyIntent` (detach and detach all) |
@@ -258,14 +259,52 @@ Three hooks (`src/alerts/backtest.ts`):
 | Step | What happens |
 |---|---|
 | Ticks | the interval's tick count bound `ceil((to − from + 1) / interval)`; over 50 000 is `tooManyTicks`, with no request |
-| Chunks | `chunksOf` cuts the window by time into `[from + k·10 000·iv, min(from + (k+1)·10 000·iv − 1 ms, to)]`, each at most 10 000 ticks whatever the grid's offset; the client never needs the offset. At most 3 chunks are in flight |
+| Chunks | requests of one length ([below](#one-level-per-backtest-814)); the client never needs the grid's offset. At most 3 of the page's backtest reads are in flight, whatever they are for (window, past, lead, comparison, two Re-sync cards): `inSlot` |
 | Grid | a draft (`ruleUid` null) reads on the epoch grid; a saved rule on its evaluator's offset grid, which the server computes from the rule's id. A draft's grid can therefore shift once the rule is saved |
-| Retries | a 429 is retried once after min(Retry-After, 5 s); any other error fails the backtest and aborts the chunks in flight. The query's signal aborts every chunk when the key changes or the component unmounts |
+| Retries | a request is sent again once, in its slot: a 429 after min(Retry-After, 5 s); one that timed out at once, whether after 10 s in the browser (`inTime`, which cancels it) or at the server (504). The second failure, or any other error, fails the backtest and aborts the chunks in flight. `retry` asks only for what is missing: the answers of a failed read are held (`held`) until it is joined or its data key changes. The query's signal aborts every chunk when the key changes or the component unmounts |
 | Zero-tick chunk | `{ticks: 0}` (the server's `X-Pulsus-Ticks: 0`) is a no-op in the join; when every chunk is one, the backtest is `noData` |
-| Join | after every chunk: `startMs` is the first non-empty chunk's start and a point's index `(t − startMs) / interval`; series by key in first-seen order, at most 500 (more, or a server cut, is `truncated`); each a NaN-filled `Float64Array` of every tick, on a `SharedArrayBuffer` when the page is cross-origin isolated (`crossOriginIsolated`, the app's headers) so the shard workers read it in place, else on an `ArrayBuffer` |
-| Past | a change condition fetches the same chunks again with `pastMs = over`; `past[i]` is the past series of the same key at index `i` (none: NaN). Until the past has arrived there is no data (no engine, no figures; `loading`), and while either read is in error (a failed background refetch that kept an earlier answer included) it is `error` with no data and no figures |
+| Join | after the last chunk (nothing partial is ever given out): `startMs` is the first non-empty chunk's start and a point's index `(t − startMs) / interval`; series by key in first-seen order, at most 500 (more, or a server cut, is `truncated`); each a NaN-filled `Float64Array` of every tick, on a `SharedArrayBuffer` when the page is cross-origin isolated (`crossOriginIsolated`, the app's headers) so the shard workers read it in place, else on an `ArrayBuffer` |
+| Past | a change condition fetches chunks of the same length again with `pastMs = over`; `past[i]` is the past series of the same key at index `i` (none: NaN). Until the past has arrived there is no data (no engine, no figures; `loading`), and while either read is in error (a failed background refetch that kept an earlier answer included) it is `error` with no data and no figures |
 | Context | `useBacktestContext` posts every joined series' labels in order, then `{}` last (the placeholder, routed on the rule's labels alone), with the owner team, title, severity, rule labels and window; it needs a title |
 | States | `status` is `idle`, `loading`, `tooManyTicks`, `noData`, `error` (the data's), then `contextLoading` or `contextError` while the context is not answered or has failed (a failed background refetch included, whose earlier answer is then not used; the failure in `error`), else `ready`. Until the context answers, and when it is not asked (no title), the figures that need it are null: `pagesPerMonth`, `matched`, `incidents`, `medianLeadMs`; `fired`, the markers and spans are shown from the simulation alone |
+
+### One level per backtest (#814)
+
+PulsusDB picks the rollup level from a request's length ([range
+store](range-store.md#one-length-per-step-811)); the evaluator's instant queries read raw samples.
+Averaged data changes the firings both ways: a short peak is flattened, and a 12 min block above
+the line is 12 equal ticks at 1 min, so it always satisfies `for: 5m`. So `chunksOf(window,
+interval, like?)` cuts a window into requests of one length:
+
+| Window | Kept per request | Requests at 1 m (1 d / 7 d / 30 d) | Level by PulsusDB's defaults |
+|---|---|---|---|
+| up to 7 d | 6 h | 5 / 29 / – | 60 s |
+| longer | 23 h | – / – / 32 | 60 s |
+
+- **The pad.** Each request also asks for at least 12 min after what it keeps (one block of the
+  next level): its end cuts the last block off, so those points are dropped in the join
+  (`joinChunks`' `keep`).
+- **Laid from the window's end.** The oldest request reaches before the window's start; what it
+  reads there is dropped.
+- **Long intervals.** When fewer than two ticks fit, a request asks for one tick. That is raw, as
+  the evaluator's.
+- **Past and lead** use the length of their window (`like`), so a 6 h lead before 30 d has the
+  30 d's level.
+
+`averaged` says whether the figures may differ from the rule's; `averagedNote` is its text, shown
+under the chart's header and in the Re-sync cards:
+
+| `averaged` | When |
+|---|---|
+| `always` | a window over 7 d, with no comparison |
+| `differs` | up to 7 d: one more read of 50 min (`probeOf`, raw by the defaults), sent after the data and ending 20 min before the window's end, has another value than the join at some tick (over 1e-6 relatively) |
+| null | they are equal, or the comparison failed, was refused (it is not sent again) or isn't in yet |
+
+Limits: one short range can miss a difference in older data; the past and the lead aren't
+compared; by the defaults 6 h requests read 60 s blocks, so a rate can differ (the note says so).
+
+`progress` counts the answered requests of the window, the past and the lead. It is its own store
+(`ReadProgress`), so a count re-renders only the "12 of 29" beside "Running the backtest…".
 
 Keys: the data `['backtest', binding, canonicalJson(previewDraft(draft)), ownerTeam, ruleUid,
 window]`, the past the same plus `over`, the context `['backtestContext', binding, ownerTeam,
@@ -322,8 +361,8 @@ through the main thread and the shard workers.
 
 `useBacktestData` reads an SLO burn rule's lead besides its window. The data key is unchanged (a
 burn draft previews as a threshold on its ref, so a window edit is no key change); the lead is the
-query `[...dataKey, 'lead', leadMs]` over `[from − leadMs, from − 1]` through `fetchBacktest` (one
-chunk: at most `MAX_LEAD_TICKS` = 10 000 ticks, outside `MAX_TICKS`).
+query `[...dataKey, 'lead', leadMs]` over `[from − leadMs, from − 1]` through `fetchBacktest`, in
+requests of the window's length (at most `MAX_LEAD_TICKS` = 10 000 ticks, outside `MAX_TICKS`).
 
 | Piece | What it does |
 |---|---|
@@ -333,8 +372,8 @@ chunk: at most `MAX_LEAD_TICKS` = 10 000 ticks, outside `MAX_TICKS`).
 | `leadCovers(rule, d)` | `d.lead` ≥ the rule's longest window in ticks (`longestTicks`); true for any other rule |
 
 While the lead does not cover the rule (not read yet, failed or too short, the debounce included)
-`rule` is null and `problem` is `unsupported`, so the drawer says "No backtest for this condition
-yet" and nothing runs a burn rule over too little history. A failed lead read is the backtest's
+`rule` is null and `problem` is `unsupported`, so nothing runs a burn rule over too little history;
+while the lead is being read the drawer says "Running the backtest…". A failed lead read is the backtest's
 error instead (`status` `error`, no problem). A new lead is new data, so a new engine; a window edit within the held lead is only
 `engine.run` with the new rule (the #673 §4.1a freshness: the figures show as updating until the
 new rule's result arrives).
@@ -511,7 +550,7 @@ How to use them is in [Alerting](../user/alerting.md#the-backtest-in-the-editor)
 
 **`useRuleBacktest`** (`src/alerts/useRuleBacktest.ts`) is #673's drawer backtest made a hook, used
 by the drawer and the editor alike: the window (`spanWindow`: the span ending when the caller
-mounted, floored to the rule's interval), `useBacktestData`, `useBacktestSim`, `useLiveSim`, the
+mounted, floored to the rule's interval; 7 d until one is chosen, never 30 d, the least exact), `useBacktestData`, `useBacktestSim`, `useLiveSim`, the
 edited rule (`edits`: the draft's core rule with its bounds, `boundsOf`, its chip and its commit
 into `condition`), the Fired spans and the notice. Its inputs:
 
@@ -519,7 +558,6 @@ into `condition`), the Fired spans and the notice. Its inputs:
 |---|---|---|
 | `fired` | `{board: panel's board}` | `{board: links[0].board}` of the saved rule, else null (no Fired row, no overlay read) |
 | `preview` | absent (`previewDraft(draft)`) | `previewDraft(draft, runTexts)` once every query has run, else null (nothing read) |
-| `defaultSpan` | `7d` | `widest`: the first of 30 d, 7 d, 1 d within 50 000 ticks at the interval (30 d at 1 m, 7 d at 30 s, 1 d at 10 s) until one is chosen |
 | `fetchUnsupported` | true: the data of a condition the core cannot simulate is still read, as #673 did | false: nothing is read |
 | `unit` | the panel's unit | none |
 
@@ -527,7 +565,8 @@ into `condition`), the Fired spans and the notice. Its inputs:
 composite). An SLO burn rule is simulated over its lead (#684 part 2) in the editor as in the
 drawer. The notice, first match wins: unsupported ("No backtest for this condition yet"),
 then a draft whose queries have not run ("Run the queries to see the backtest"), then no owner
-team ("Choose an owner team to run the backtest"), then the run's state as in the drawer.
+team ("Choose an owner team to run the backtest"), then the run's state as in the drawer. A failed
+read names a timeout or a busy data source and has **Retry** (`onRetry`).
 
 **The backtest row.** `RuleBacktest` replaces the preview: the card "Backtest", the four figures
 (`BacktestFigures`) and `BacktestChart` with `rulePanel(title)` (`id: 'rule'`, `vis {kind: 'line'}`,
@@ -964,8 +1003,7 @@ is in [Alerting](../user/alerting.md#the-backtest-on-the-chart).
 | `src/pages/board/RuleSwitcher.tsx`, `ThresholdDragLayer.tsx` | the drawer's rule switcher; drag-to-create on board panels |
 | `src/dev/BacktestDragHarness.tsx` | the harness of `bench:backtest-drag` and `e2e:backtest-pool-isolation` (the Vite dev server only, never in a build) |
 
-**The chart.** The drawer's backtest is `useRuleBacktest` with `defaultSpan: '7d'` and
-`fetchUnsupported: true` ([#627](#the-editor-backtest-save-paused-and-pin-627)).
+**The chart.** The drawer's backtest is `useRuleBacktest` with `fetchUnsupported: true` ([#627](#the-editor-backtest-save-paused-and-pin-627)).
 `BacktestChart` draws the engine's decimated series through `ChartFrame` over 1, 7
 or 30 days (7 by default) ending when the window opened, floored to the rule's interval (the chart's
 own `window`, not the board's range; the updating dim applies at once, with no transition into

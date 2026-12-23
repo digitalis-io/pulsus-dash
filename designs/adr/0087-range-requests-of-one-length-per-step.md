@@ -74,7 +74,8 @@ buckets fixed per step, and a pad of points after them that are dropped.
   one more heavy query is tried.
 - **Limits: the 3D view.** Its day and week layers are single requests of the exact window, so they can have
   another level than the line beside them: with the documented defaults at 24 h and 7 d (#819).
-- **Limits: the backtest.** The rule editor's backtest joins chunks of its own and still shows two levels (#814).
+- **The backtest (#814)** has its own lengths, 6 h and 23 h, since its level must be near the evaluator's
+  raw samples and not the step's ([T16](../technical/T16-alert-evaluator.md) §4.5.1).
 
 ## Alternatives considered
 

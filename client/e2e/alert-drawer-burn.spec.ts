@@ -76,12 +76,16 @@ test.describe('e2e:alert-drawer-burn', () => {
       await expect(figures).toHaveAttribute('data-fresh', 'current', { timeout: 60_000 });
       // The burn rule has no line and no handle.
       await expect(drawer.getByRole('slider', { name: 'Alert threshold' })).toHaveCount(0);
-      // The window's reads, then one lead read of the 6 h rung ending just before the window.
-      const windowFrom = Math.min(
-        ...reads.filter((r) => r.to - r.from > 6 * 3_600_000).map((r) => r.from),
-      );
-      const leads = () => reads.filter((r) => r.to < windowFrom);
-      expect(leads()).toEqual([{ from: windowFrom - 6 * 3_600_000, to: windowFrom - 1 }]);
+      // The window's reads of 6 h and the one of under an hour it is compared with (#814), then the
+      // lead: the 6 h rung, one read ending 12 min of dropped points after the window's start.
+      const HOUR = 3_600_000;
+      const PAD = 12 * 60_000;
+      await expect.poll(() => reads.filter((r) => r.to - r.from < HOUR).length).toBe(1);
+      expect(reads).toHaveLength(29 + 1 + 1);
+      const to = Math.max(...reads.map((r) => r.to)) - PAD;
+      const windowFrom = to - 7 * 24 * HOUR;
+      const leads = () => reads.filter((r) => r.to === windowFrom - 1 + PAD);
+      expect(leads()).toEqual([{ from: windowFrom - 6 * HOUR, to: windowFrom - 1 + PAD }]);
 
       // Factor 14.4 → 6: the fake's smaller bursts fire too; nothing is read.
       const fired = async (): Promise<number> =>
@@ -97,14 +101,14 @@ test.describe('e2e:alert-drawer-burn', () => {
       expect(await lane.textContent()).not.toBe(laneBefore);
       expect(posts - postsBefore).toBe(0);
 
-      // The second long window 6h → 1d: one lead read of the 1 d rung, no window read.
+      // The second long window 6h → 1d: the 1 d rung in four lead reads, no window read.
       const readsBefore = reads.length;
       await drawer.getByRole('textbox', { name: 'Long window 2' }).fill('1d');
-      await expect.poll(() => reads.length).toBe(readsBefore + 1);
-      expect(reads.at(-1)).toEqual({ from: windowFrom - 86_400_000, to: windowFrom - 1 });
+      await expect.poll(() => reads.length).toBe(readsBefore + 4);
+      expect(reads.slice(-4).map((r) => (windowFrom - r.from) / HOUR)).toEqual([24, 18, 12, 6]);
       await expect(figures).toHaveAttribute('data-fresh', 'current', { timeout: 60_000 });
       await expect.poll(fired).toBeGreaterThan(0);
-      expect(reads).toHaveLength(readsBefore + 1);
+      expect(reads).toHaveLength(readsBefore + 4);
 
       await axeBothThemes(page);
       await drawer.getByRole('button', { name: /^Save rule/ }).click();

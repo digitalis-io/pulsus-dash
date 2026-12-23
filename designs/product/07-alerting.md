@@ -251,7 +251,7 @@ to boards later.
 ```
 ┌ New alert · from panel "checkout p99" on checkout overview ─── ⛓ linked: refs A · v42 ────────┐
 │ Condition  [ A ▾ ] [ is above ▾ ] [ 1.5 s ]  for [ 5m ]   ◉ threshold ○ range ○ change ○ …  │
-│ ┌ Backtest: last 30 days ─────────────────────────────────────────────────────────────────────┐│
+│ ┌ Backtest: last 7 days ──────────────────────────────────────────────────────────────────────┐│
 │ │ ▁▁▂▁▁▁▃▁▁▁▁▁█▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▃▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁█▇▁▁▁▁  ━━ alert line (drag me) ━━━━━━━━━━━━  ││
 │ │       ▲     ▲                ▲                ▲▲  would have fired 5× (2 matched incidents)  ││
 │ └─────────────────────────────────────────────────────────────────────────────────────────────┘│
@@ -283,7 +283,8 @@ viewport is a board panel, the saved rule is listed under the panel's "Alerts (1
 #### ALR-011 — Live backtest with draggable threshold
 **MUST** · M-UI4 · SRE, Engineer
 
-The rule editor MUST show a backtest over the last 30 days (adjustable) with the threshold drawn as a
+The rule editor MUST show a backtest over the last 7 days (1 and 30 days selectable; it MUST say when
+its data is averaged, since the rule can then fire more or less often) with the threshold drawn as a
 draggable line. Dragging the threshold, or changing `for` or the burn windows, MUST update the
 backtest: would-have-fired count with markers, matched real incidents (recall, e.g. "2/2"),
 estimated pages per month, and median lead time.

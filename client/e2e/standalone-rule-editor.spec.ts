@@ -14,6 +14,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
+import { isBacktestPost } from './backtestPosts.ts';
 
 const FROM = '2026-01-01T00:00:00.000Z';
 const TO = '2026-01-01T01:00:00.000Z';
@@ -106,7 +107,7 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     test.setTimeout(180_000);
     let posts = 0;
     page.on('request', (r) => {
-      if (r.method() === 'POST' && r.url().includes('/alerting/backtest')) posts++;
+      if (isBacktestPost(r)) posts++;
     });
     await page.goto(`/t/demo/alerts/rules/new?${WINDOW}`);
     await typeRule(page, `Ratio ${crypto.randomUUID()}`);
