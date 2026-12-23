@@ -160,7 +160,9 @@ describe('the address', () => {
 
 describe('the head', () => {
   it('says what began, how long it runs, and what the rule says', async () => {
-    await open([one(19)]);
+    await open([one(19)], (e) => {
+      e.extra = { runbookUrl: 'http://localhost/runbooks/checkout' };
+    });
     const h = await head();
     const text = h.textContent;
     for (const x of [
