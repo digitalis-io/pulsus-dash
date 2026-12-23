@@ -204,8 +204,7 @@ use this one function:
 - `onScreen` is read at the refusal, every 100 ms of the wait (`SCREEN_MS`) and at its end. When a panel
   leaves the screen its wait ends and its slot is free; when it returns, its query runs again, and a log list calls `LogPager.returned()`.
 - Each try has its own 60 s limit; the waits don't count.
-- A refused baseline is asked for again only until the panel's value has answered: then the value shows,
-  with `baseline: 'failed'`.
+- A baseline is asked for again like the value, also once the value [shows](#the-baseline-run) (#828).
 - Not asked again: log patterns (one call per baseline, T26-041, with their own Retry), completion, and alert rule tests and previews.
 
 ## The board's time on first open (IA-002)
@@ -478,12 +477,30 @@ never saved, shared with full screen):
 `baselineMs = OFFSET_MS[offset]`, the key's last element; any other kind has none. With an offset
 the panel's one query function sends the main request and the same body on the window moved back
 by `baselineMs` (range: both ends, the same `widthPx`; instant: `atMs`), under one run controller
-linked to the query's signal:
+linked to the query's signal.
+
+**The value first (#828).** When the main request answers before the baseline, the query function
+puts the outcome in the query's cache with `baseline: 'pending'` and `comparing`, and goes on
+waiting; the whole outcome replaces it, with the same `result` object.
+
+- `run.fetching` is false meanwhile, so a chart that follows a refresh draws the value and no
+  shimmer shows. The query itself is still fetching: an auto-refresh tick skips the panel
+  (`usePanelTime`) and the baseline lands. Refresh now, a new key or an unmount abort it. So a
+  value never shows with the baseline of another fetch.
+- When the panel already shows a value with its baseline (a refresh), the new value waits up to
+  250 ms (`COMPARE_GRACE_MS`) for its own, so that an ordinary refresh changes both at once and
+  doesn't blank the comparison each time.
+- Stat, gauge and bullet specs keep `baselineOffset` with `comparing: true`: the tiles
+  [keep the delta's room](panels.md#stat-tiles-in-a-grid-modes-and-the-delta-174) and the readout says "Comparing with 1 d ago…". A bar chart draws
+  its bars, and its ghosts when they land; the axis never depends on them.
+- With several queries the comparison is `pending` while one is out, and `failed` when one failed.
 
 | Case | Result |
 |---|---|
+| the main request answers first | the outcome with `baseline: 'pending'`, then one of the two rows below |
 | both answer | the main outcome with `baseline` = the shifted result; the bars carry its values (tooltip `baseline <v>`, the ghost, the meter's baseline completeness) |
-| the baseline fails, or is refused (429) when the main request has answered | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
+| the baseline fails, or is still refused (429) after the last try | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
+| the baseline is refused and the panel has left the screen | it stays `pending`; the outcome is stale then (`staleTime` 0), so both are asked for again when the panel returns |
 | the main request fails | the run controller aborts the baseline; the panel shows the main error as before |
 | the query's signal aborts (a new key, an unmount) | both requests abort; the run rejects with the main request's `AbortError` (no error view) |
 

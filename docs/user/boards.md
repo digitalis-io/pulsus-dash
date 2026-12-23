@@ -235,7 +235,7 @@ What a panel shows:
 | waiting for its first result, or for the values of a variable it uses | "Loading" |
 | fetching again (new time range, refresh, a resize) | the previous chart stays, and a thin bar moves along the top of the panel after 300 ms |
 | an error | "Something went wrong" and the error; a query error adds where it is, "(line 1, column 7)"; when the time range is too wide, **Narrow the time range** halves it around its centre |
-| the server is busy | the panel's request is sent again up to three times while the panel is on screen, usually within a few seconds; only then is it an error. On a board with many panels, or when the server asks for longer waits, it can take a minute or more. A comparison with an earlier time isn't waited for: the panel shows its value and says that the baseline is unavailable |
+| the server is busy | the panel's request is sent again up to three times while the panel is on screen, usually within a few seconds; only then is it an error. On a board with many panels, or when the server asks for longer waits, it can take a minute or more. A comparison with an earlier time is asked for again the same way while the panel already shows its value |
 | partial data | a **Partial data** badge in the header (or **Warnings** when the result is complete but the data source warned); pressing it lists the notices and, for partial data, offers **Narrow the time range** |
 | visualisation **Logs** | "A metric query has no log lines. Choose Auto or a chart." (Logs draws [LogQL panels](#logql-panels)) |
 | PromQL support failed to load | "PromQL support could not be loaded. Reload the page." |
@@ -531,7 +531,9 @@ failing tile stands out from the healthy ones, and the panel header counts them 
 - **Baseline**: 1 h, 1 d, 7 d or 28 d runs the same query that long before and shows the change
   under each value, `▲ 20 %`, `▼ 50 %` or `= 0 %`. Point at a tile (or tab to it) to read its name,
   value, state, change and the earlier value (`100 /s 1 d ago`), or why there is no change (no
-  earlier value, or an earlier value of 0). If the earlier query fails, the values stay and the
+  earlier value, or an earlier value of 0). The value doesn't wait for the earlier one: when that
+  takes longer, the change appears under the value once it is there, and until then the tile reads
+  "Comparing with 1 d ago…". If the earlier query fails, the values stay and the
   panel says `Baseline unavailable: the shifted query failed.`
 
 Click a tile, or press Enter on it, to open it in the Inspector. Tab reaches the grid once; the

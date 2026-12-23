@@ -703,6 +703,12 @@ truncated`; with no delta it gives the reason: `No delta: no baseline value for 
 delta: the baseline is 0` or `No delta: no current value`. The table rows carry the unqualified
 delta.
 
+**While the baseline run is out** (#828) the spec has `baselineOffset` and `comparing: true`, and
+nothing moves when the delta comes: a single tile keeps the room of a usual delta (`DELTA_ROOM`) beside
+its value or before its name, and every tile of a grid keeps the delta's line, also a tile whose
+series has no baseline or a baseline of 0. A gauge's and bullet's delta and tick take no room of
+their own. When the run fails the spec has no `baselineOffset`, and the note takes a line under the tiles.
+
 **The tiles' DOM layer** (`charts/StatTiles.tsx`). `ChartFrame` places a button over each tile of a
 `stats` frame (`data-stat-tile`, `data-key`, `data-state`, `data-delta`) inside a group named `<title>:
 <n> tiles`. The buttons are one tab stop; ←/↑ and →/↓ move in reading order, Home and End to the
