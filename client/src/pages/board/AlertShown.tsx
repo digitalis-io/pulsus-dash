@@ -110,7 +110,8 @@ export function useAlertShown(p: {
   if (event === undefined) return { shown: null, line: null };
   const moment = (ms: number): string => formatMoment(ms, anchorMs, timeZone);
   const { title } = event.rule;
-  const from = moment(event.start);
+  const start = moment(event.start);
+  const from = event.startsBefore ? ta('alerts.shown.before', { time: start }) : start;
   const line = (
     <div role="status" aria-label={ta('alerts.shown.name')} className={cx(styles['line'])}>
       <span className={cx(styles['what'])}>

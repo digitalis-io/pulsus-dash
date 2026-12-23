@@ -2071,7 +2071,8 @@ the board is in **Edit** mode; full screen shows the same as the panel.
   alert, leads back to it, and closes with **×**. **Back** returns to the alert as well.
 - **Details.** Hovering a lane span or a mark shows in the chart's tooltip a line such as "checkout p99 · Firing · since 12:40 · 3
   firing" ("12:22–12:31" when it ended, "already firing at 12:00" when it started before the
-  window; a time on another day has its date), "Press for the alert", and "History incomplete" when the history was cut short.
+  window; a time on another day has its date). A ⚠ says "Firing 12:22–12:31" of an alert that is over, "Firing since
+  12:40" of one that fires, and "Began to fire 12:22" when its end isn't known. Then follow "Press for the alert", and "History incomplete" when the history was cut short.
 - **Problem series.** The series a firing, silenced or in-maintenance rule found a problem on are
   drawn again over the others, and lead their ties in the legend with a ⚠ (only when the rule's
   series can be told apart; never while a series is selected or hovered).

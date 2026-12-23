@@ -855,7 +855,9 @@ the chart's. `AlertLayer`'s `hit` finds a group of marks (16 px box) or the span
 the lanes); a touch reaches 12 px further, over all lanes, and above that the plot is the chart's. A grouped cue stands for all its spans. A span wide enough to be meant stands alone, else all under the
 pointer count together. `askOf` makes the question, and `EventPicker.tsx`, a chunk of its own, reads the event list
 once: at most 50 events, of the spans' rules, range and states, of which it keeps those that ran in one of the spans, or that begin or
-end at one of the marks. One navigates; several, none and a failure open a popover. `ChartFrame` holds it (`PressClaim.open`), so it stays while a refresh
+end at one of the marks. What the card says is only what the overlay proves: an onset has its rule's end (`untilMs`: the next ✓, or the step
+to no firing instance; null while the last span is open and fires; absent when not known). Spans of one rule never read as several alerts,
+as one alert has several when it was silenced twice or a fold cut it. One navigates; several, none and a failure open a popover. `ChartFrame` holds it (`PressClaim.open`), so it stays while a refresh
 reads the next overlays and the lanes are gone; a new press on the chart closes it. The page of one alert passes no claim, so
 there the marks are a picture.
 
