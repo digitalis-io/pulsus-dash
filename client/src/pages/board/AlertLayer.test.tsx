@@ -172,6 +172,40 @@ describe('AlertLayer', () => {
     expect(px(b?.style.top) - px(a?.style.top)).toBe(h + 2);
   });
 
+  // #793: a chart with many alerts stays readable.
+  it('many chips stay on the plot, over half of it at most; the rest is counted', () => {
+    const many = Array.from({ length: 8 }, (_, i) =>
+      panelRule({
+        uid: `r-${String(i)}`,
+        title: `rule ${String(i)}`,
+        condition: { type: 'threshold', ref: 'A', op: 'above', value: 0.01 * i },
+      }),
+    );
+    const { container } = layer(alertModel(many, secs, null));
+    const chips = [...container.querySelectorAll<HTMLElement>('[data-alert-chip]')];
+    const h = px(chips[0]?.style.height);
+    expect(chips.length).toBeLessThan(8);
+    expect(chips.length * (h + 2)).toBeLessThanOrEqual(100);
+    for (const c of chips) expect(px(c.style.top) + h).toBeLessThanOrEqual(210);
+    expect(new Set(chips.map((c) => c.style.top)).size).toBe(chips.length);
+    const more = container.querySelector<HTMLElement>('[data-alert-more]');
+    expect(more?.textContent).toBe(`+${String(8 - chips.length)} more`);
+    expect(px(more?.style.top) + h).toBeLessThanOrEqual(210);
+    // Every line is there still.
+    expect(container.querySelectorAll('[data-alert-line]')).toHaveLength(8);
+  });
+
+  it('200 marks are drawn as at most 16, each for all that lie there', () => {
+    const marks = Array.from({ length: 200 }, (_, i) => ({
+      at: FROM + i * 18_000,
+      kind: i % 2 === 0 ? ('onset' as const) : ('resolved' as const),
+    }));
+    const { container } = layer(alertModel(rules({ marks }), secs, null));
+    const drawn = container.querySelectorAll('[data-alert-mark]');
+    expect(drawn.length).toBeLessThanOrEqual(16);
+    expect(drawn.length).toBeGreaterThan(10);
+  });
+
   it('lanes under the plot, marks, grouped cues and the fold label', () => {
     const { container } = layer(alertModel(rules(), secs, null));
     const svg = container.querySelector<SVGElement>('[data-alert-lanes]');

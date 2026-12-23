@@ -108,6 +108,7 @@ export const historyMessages = {
   'chart.pick': 'Alerts at this time',
   'chart.reading': 'Reading the alerts…',
   'chart.none': 'The history has no alert at this time.',
+  'chart.many': 'There are too many alerts here to list them.',
   'chart.failed': 'The alerts could not be read.',
   'chart.all': 'All in History',
   'share.one': 'Share',

@@ -114,7 +114,8 @@ export default function EventPicker(p: {
           // The server refuses an end that is still to come.
           ...(to === null || to >= clock.now() ? {} : { to }),
           state,
-          limit: MOST,
+          // Of what lies between two marks nothing is shown, but it is counted.
+          limit: ask.marks === undefined ? MOST : 200,
         },
         undefined,
         stop.signal,
@@ -122,8 +123,9 @@ export default function EventPicker(p: {
       .then(
         ({ items, nextCursor }) => {
           if (stop.signal.aborted) return;
-          const events = items.filter((e) => stands(ask, e));
-          const more = nextCursor !== undefined;
+          const those = items.filter((e) => stands(ask, e));
+          const events = those.slice(0, MOST);
+          const more = nextCursor !== undefined || those.length > MOST;
           const [one] = events;
           if (one !== undefined && events.length === 1 && !more) {
             close.current();
@@ -184,7 +186,9 @@ export default function EventPicker(p: {
             <p role="status">{th('chart.reading')}</p>
           ) : (
             events.length === 0 && (
-              <p role="status">{th(found === 'failed' ? 'chart.failed' : 'chart.none')}</p>
+              <p role="status">
+                {th(found === 'failed' ? 'chart.failed' : found.more ? 'chart.many' : 'chart.none')}
+              </p>
             )
           )}
           {events.length > 0 && (
@@ -232,7 +236,7 @@ export default function EventPicker(p: {
           )}
           {found !== null && (
             <div className={cx(styles['foot'])}>
-              {events.length === 0 && (
+              {events.length === 0 && !(found !== 'failed' && found.more) && (
                 <Button
                   onPress={() => {
                     setFound(null);

@@ -2015,7 +2015,8 @@ the board is in **Edit** mode; full screen shows the same as the panel.
 - **The chip.** Each rule has one chip at the right edge, for example `⚠ SEV2 > 1.5 s · 5m`: at its
   line, or at the edge its value is off with **↑** or **↓** (a range around the whole plot shows
   **↑↓** at the top). Chips that would overlap are moved down. Pressing a chip opens the panel's
-  alert list at that rule.
+  alert list at that rule. Chips take at most half the height of the plot, and a very narrow chart has none; the lines
+  stay, and the badge leads to every rule.
 - **Range areas and the firing tint.** A range rule's inside (or its two outside sides) is shaded in
   its severity's colour behind the series. Each interval when a rule was firing tints the plot
   behind the series, in the worst firing severity's colour; the series keep their colours over it.
@@ -2024,7 +2025,8 @@ the board is in **Edit** mode; full screen shows the same as the panel.
   hatched grey, NoData and Error hatched, Unknown dotted. Three rules have a lane each; from four
   rules the fourth lane, labelled **+n**, shows the worst state of all the others at each moment.
   ⚠ marks each start of firing and ✓ each resolution, along the bottom of the plot. Cues and marks
-  too close together are grouped (`🔇3 🛠1`), never dropped.
+  too close together are grouped (`🔇3 🛠1`), never dropped: a chart with hundreds of alerts shows at most 16 marks, each for all
+  that lie there.
 - **From a mark to its alert.** Press a span (a little under it counts too), its ⚠ or its ✓: the
   [alert's page](#the-page-of-an-alert) opens. When several alerts lie there, choose one from the list (↑ ↓, Enter,
   Esc); a long list ends with **All in History**. A pending or unknown time opens the panel's rules. A finger reaches a little

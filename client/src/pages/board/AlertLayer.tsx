@@ -79,6 +79,10 @@ const MARK_ROW = space['3'];
 const CUE_GAP = space['3'];
 /** A cue's target. */
 const CUE_BOX = space['4'];
+/** A narrower plot has no chips. */
+const CHIP_PLOT_MIN = 200;
+/** The most marks on a plot: more are drawn as fewer, each for more, as they lie over the series. */
+const MOST_MARKS = 16;
 /** A mark's target, over the plot's bottom. */
 const MARK_BOX = space['4'];
 /** A press so far under the lanes still counts, and one so far beside a span. */
@@ -312,20 +316,34 @@ function chipAnchor(
 export function AlertLayer(p: AlertLayerProps): JSX.Element {
   const { model, summary, scale, onOpenRule } = p;
   const { plot } = summary;
-  // The chips: anchored, then pushed 2 px apart downwards in their top order.
+  // The chips cover the series: at most half the plot's height of them, and none on a plot that is hardly
+  // wider than one (the panel's badge leads to the rules too).
+  const fit =
+    plot.width < CHIP_PLOT_MIN
+      ? 0
+      : Math.max(1, Math.floor(plot.height / 2 / (CHIP_H + space['0-5'])));
+  const more = fit === 0 ? 0 : model.moreLines + Math.max(0, model.lines.length - fit);
+  // Anchored, then pushed 2 px apart downwards in their top order; and back up from the plot's bottom, as
+  // under it lies what isn't theirs.
   const chips = useMemo(() => {
-    const placed = model.lines.map((l) => ({
+    const pitch = CHIP_H + space['0-5'];
+    const placed = model.lines.slice(0, fit).map((l) => ({
       rule: l.rule,
       ...chipAnchor(l.values, l.op, summary, scale),
     }));
     const order = [...placed].sort((a, b) => a.y - b.y);
     let prev = -Infinity;
     for (const c of order) {
-      c.y = Math.max(c.y, prev + CHIP_H + space['0-5']);
+      c.y = Math.max(c.y, prev + pitch);
       prev = c.y;
     }
+    let lowest = plot.y + plot.height - CHIP_H - (more > 0 ? pitch : 0);
+    for (const c of order.reverse()) {
+      c.y = Math.min(c.y, lowest);
+      lowest = c.y - pitch;
+    }
     return new Map(placed.map((c) => [c.rule, c]));
-  }, [model.lines, summary, scale]);
+  }, [model.lines, summary, scale, plot, fit, more]);
   const lastChip = Math.max(-Infinity, ...[...chips.values()].map((c) => c.y));
   const moreRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -370,7 +388,7 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
           </div>
         );
       })}
-      {model.moreLines > 0 && onOpenRule !== null && (
+      {more > 0 && onOpenRule !== null && (
         <button
           ref={moreRef}
           type="button"
@@ -380,7 +398,7 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
             onOpenRule(null);
           }}
         >
-          {ta('alerts.line.more', { n: model.moreLines })}
+          {ta('alerts.line.more', { n: more })}
         </button>
       )}
       {model.lanes.length > 0 && <Lanes {...p} />}
@@ -707,7 +725,9 @@ function Lanes(p: AlertLayerProps): JSX.Element {
     const tip = tipRef.current;
     if (tip === null || tipAt === null) return;
     const { plot } = summary;
-    tip.style.left = px(Math.max(plot.x, Math.min(timeToX(summary, tipAt), plot.x + plot.width)));
+    // Inside the plot, also at its right end.
+    const last = plot.x + plot.width - tip.offsetWidth;
+    tip.style.left = px(Math.max(plot.x, Math.min(timeToX(summary, tipAt), last)));
     tip.style.top = px(plot.y + plot.height + 1 + rows * PITCH + space['1']);
   }, [tipAt, summary, rows]);
 
@@ -953,22 +973,27 @@ function placeMarks(
         })),
     )
     .sort((a, b) => a.x - b.x);
-  const groups: {
-    x: number;
-    kind: 'onset' | 'resolved';
-    health: ThresholdState;
-    marks: LaneMark[];
-  }[] = [];
-  for (const m of all) {
-    const g = groups.at(-1);
-    if (g !== undefined && m.x - g.x < MARK_ROW) {
-      g.marks.push(...m.marks);
-      if (m.kind === 'onset' && g.kind !== 'onset') {
-        g.kind = 'onset';
-        g.health = m.health;
-      }
-    } else groups.push({ ...m });
-  }
+  const grouped = (gap: number) => {
+    const groups: {
+      x: number;
+      kind: 'onset' | 'resolved';
+      health: ThresholdState;
+      marks: LaneMark[];
+    }[] = [];
+    for (const m of all) {
+      const g = groups.at(-1);
+      if (g !== undefined && m.x - g.x < gap) {
+        g.marks.push(...m.marks);
+        if (m.kind === 'onset' && g.kind !== 'onset') {
+          g.kind = 'onset';
+          g.health = m.health;
+        }
+      } else groups.push({ ...m, marks: [...m.marks] });
+    }
+    return groups;
+  };
+  const near = grouped(MARK_ROW);
+  const groups = near.length > MOST_MARKS ? grouped(plot.width / MOST_MARKS) : near;
   marks.replaceChildren(
     ...groups.map((g) => {
       const t = document.createElementNS(SVG_NS, 'text');
