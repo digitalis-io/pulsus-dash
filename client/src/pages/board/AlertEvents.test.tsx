@@ -1,0 +1,400 @@
+/**
+ * From a chart's alert marks to the alert in the history, and back (#793; #792 §4.3, §4.4). A press on a
+ * firing span or on its ⚠ or ✓ opens the alert that it shows; of several it lists exactly those; a drag
+ * is the chart's. The board's one overlay read has all that the marks need: a panel asks for nothing.
+ */
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { alertEvent } from '../../api/stub/events';
+import { ApiError, type AlertEvent, type AlertRuleOverlay } from '../../api/types';
+import { resetQueryLanguages } from '../../boards/useQueryLanguage';
+import type { FrameSummary } from '../../engine/api';
+import { frameOf, openBoard, ready, settled, show, type Board } from '../../test/boardPanelKit';
+import { boardWith, panel, panelOf } from '../../test/boardTestKit';
+import {
+  installIntersectionObserver,
+  uninstallIntersectionObserver,
+} from '../../test/fakeIntersectionObserver';
+import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { boardOverlays, overlayRule } from '../../test/overlayFixtures';
+import { locationOf } from '../../test/renderApp';
+
+vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
+
+const at = (h: number, m: number): number => Date.UTC(2026, 10, 19, h, m);
+const [FROM, TO] = [at(12, 0), at(13, 0)];
+const SUMMARY: FrameSummary = {
+  kind: 'line',
+  geo: null,
+  seriesTotal: 1,
+  seriesShown: 1,
+  fromMs: FROM,
+  toMs: TO,
+  min: 0,
+  max: 3,
+  last: 1,
+  plot: { x: 40, y: 10, width: 400, height: 200 },
+  valueAxis: { min: 0, max: 3, manual: false },
+  thresholdLabels: [],
+  eventLabels: [],
+};
+const xOf = (t: number): number => 40 + ((t - FROM) / (TO - FROM)) * 400;
+/** The first lane, and the row of the marks above it. */
+const LANE_Y = 213;
+const MARK_Y = 204;
+const PLOT_Y = 100;
+
+type Span = AlertRuleOverlay['spans'][number];
+const span = (from: number, to: number | null, state: Span['state'] = 'firing'): Span => ({
+  from,
+  to,
+  clipped: false,
+  state,
+});
+const RULE = overlayRule({
+  state: 'firing',
+  spans: [
+    span(at(12, 20), at(12, 30)),
+    span(at(12, 45), at(12, 48), 'pending'),
+    span(at(12, 48), null),
+  ],
+  marks: [
+    { at: at(12, 20), kind: 'onset' },
+    { at: at(12, 30), kind: 'resolved' },
+    { at: at(12, 48), kind: 'onset' },
+  ],
+});
+const id = (n: number): string => String(n).padStart(32, '0');
+const rule = { uid: 'r-1', title: 'checkout p99', deleted: false };
+const ev = (
+  n: number,
+  from: number,
+  to: number | null,
+  over: Partial<AlertEvent> = {},
+): AlertEvent =>
+  alertEvent(from, {
+    rule,
+    instance: id(n),
+    labels: { pod: `pod-${String(n)}` },
+    ...(to === null ? {} : { end: to, endedBy: 'resolved' }),
+    ...over,
+  });
+const ONE = ev(1, at(12, 20), at(12, 30));
+const LIVE = ev(2, at(12, 48), null);
+const pathOf = (e: AlertEvent): string =>
+  `/t/demo/alerts/history/${e.rule.uid}/${e.instance}/${String(e.at)}`;
+
+beforeEach(() => {
+  installResizeObserver();
+  installIntersectionObserver();
+  resetQueryLanguages();
+  Element.prototype.scrollIntoView = vi.fn();
+});
+afterEach(() => {
+  cleanup();
+  uninstallIntersectionObserver();
+  vi.restoreAllMocks();
+});
+
+async function open(
+  events: AlertEvent[],
+  rules: AlertRuleOverlay[] = [RULE],
+  o: Parameters<typeof openBoard>[1] = {},
+) {
+  const t = openBoard([panel('p-1', 'Latency', 'up', 'line')], o);
+  const overlays = vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(boardOverlays(rules));
+  const stub = await t.api.events();
+  stub.reset(events);
+  await ready('Latency');
+  show('Latency');
+  await settled(t, 'Latency');
+  draw(t);
+  await waitFor(() => {
+    expect(document.querySelector('[data-alert-lanes]')).not.toBeNull();
+  });
+  return { ...t, stub, overlays };
+}
+const draw = (t: Board): void => {
+  act(() => {
+    frameOf(t, 'Latency')?.emit('a11y', SUMMARY);
+  });
+};
+/** A press at the point, as the browser and then the engine tell it; `to`: where it is let go. */
+function press(t: Board, x: number, y: number, to: { x: number; y: number } = { x, y }): void {
+  const frame = frameOf(t, 'Latency');
+  if (frame === undefined) throw new Error('no frame');
+  const { canvas } = frame;
+  fireEvent.pointerDown(canvas, { clientX: x, clientY: y, button: 0, pointerId: 1 });
+  fireEvent.pointerMove(canvas, { clientX: to.x, clientY: to.y, pointerId: 1 });
+  fireEvent.pointerUp(canvas, { clientX: to.x, clientY: to.y, button: 0, pointerId: 1 });
+  if (y < 210 && to.x === x) {
+    act(() => {
+      frame.emit('select', { source: 'pointer', item: null });
+    });
+  }
+}
+const goes = async (t: Board, e: AlertEvent): Promise<void> => {
+  await waitFor(() => {
+    expect(locationOf(t.router)).toContain(pathOf(e));
+  });
+};
+const chooser = () => screen.findByRole('dialog', { name: 'Alerts at this time' });
+
+describe('from a mark to its alert', () => {
+  it.each([
+    ['a firing span', xOf(at(12, 25)), LANE_Y, ONE],
+    ['the strip under it', xOf(at(12, 25)), LANE_Y + 7, ONE],
+    ['its ⚠', xOf(at(12, 20)), MARK_Y, ONE],
+    ['its ✓', xOf(at(12, 30)), MARK_Y, ONE],
+    ['a span that is still open', xOf(at(12, 55)), LANE_Y, LIVE],
+  ])('%s opens it', async (_, x, y, want) => {
+    const t = await open([ONE, LIVE]);
+    press(t, x, y);
+    await goes(t, want);
+    // Back leads to the board.
+    act(() => {
+      void t.router.navigate(-1);
+    });
+    await waitFor(() => {
+      expect(locationOf(t.router)).toContain('/t/demo/board/b-1');
+    });
+  });
+
+  it('asks once, for the rule, the span and its state', async () => {
+    const t = await open([ONE, LIVE]);
+    press(t, xOf(at(12, 25)), LANE_Y);
+    await goes(t, ONE);
+    const q = t.stub.asked[0];
+    expect(q).toMatchObject({
+      rule: ['r-1'],
+      from: at(12, 20),
+      to: at(12, 30),
+      state: ['firing', 'resolved', 'interrupted'],
+    });
+    expect(t.stub.asked).toHaveLength(1);
+  });
+
+  it('no data asks for no data', async () => {
+    const e = ev(3, at(12, 5), at(12, 10), { state: 'nodata', endedBy: 'normal' });
+    const t = await open(
+      [e, ONE],
+      [{ ...RULE, spans: [span(at(12, 5), at(12, 10), 'nodata')], marks: [] }],
+    );
+    press(t, xOf(at(12, 7)), LANE_Y);
+    await goes(t, e);
+    expect(t.stub.asked[0]?.state).toEqual(['nodata']);
+  });
+
+  it('several: exactly those, chosen by keyboard; Escape gives the chart back', async () => {
+    const two = ev(4, at(12, 22), at(12, 29));
+    const before = ev(5, at(12, 1), at(12, 19));
+    const t = await open([two, ONE, before, LIVE]);
+    press(t, xOf(at(12, 25)), LANE_Y);
+    const list = await chooser();
+    const links = await within(list).findAllByRole('link');
+    expect(links.map((a) => /pod-\d/.exec(a.textContent)?.[0])).toEqual(['pod-4', 'pod-1']);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(links[0]);
+    });
+    await t.user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(links[1]);
+    await t.user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    press(t, xOf(at(12, 25)), LANE_Y);
+    await within(await chooser()).findAllByRole('link');
+    await waitFor(() => {
+      expect(document.activeElement?.textContent).toContain('pod-4');
+    });
+    await t.user.keyboard('{Enter}');
+    await goes(t, two);
+  });
+
+  it('a mark offers those that begin or end there, and no others', async () => {
+    const with20 = ev(6, at(12, 20), at(12, 40));
+    const over20 = ev(7, at(12, 10), at(12, 40));
+    const t = await open([ONE, with20, over20]);
+    press(t, xOf(at(12, 20)), MARK_Y);
+    const links = await within(await chooser()).findAllByRole('link');
+    expect(links).toHaveLength(2);
+    expect(screen.getByRole('dialog').textContent).not.toContain('pod-7');
+  });
+
+  it('more than the list holds lead to the history', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ev(100 + i, at(12, 21), at(12, 29)));
+    const t = await open(many);
+    press(t, xOf(at(12, 25)), LANE_Y);
+    const all = await within(await chooser()).findByRole('link', { name: 'All in History' });
+    expect(all.getAttribute('href')).toBe(
+      '/t/demo/alerts/history?from=2026-11-19T12%3A20%3A00.000Z&to=2026-11-19T12%3A30%3A00.000Z&refresh=off&rule=r-1',
+    );
+  });
+
+  it('none, and a failed read, say so, with Retry and the history', async () => {
+    const t = await open([]);
+    press(t, xOf(at(12, 25)), LANE_Y);
+    const list = await chooser();
+    expect(await within(list).findByText('The history has no alert at this time.')).toBeTruthy();
+    expect(within(list).getByRole('link', { name: 'All in History' })).toBeTruthy();
+    await t.user.keyboard('{Escape}');
+    t.stub.failure = new ApiError('network', 'secret detail');
+    press(t, xOf(at(12, 25)), LANE_Y);
+    expect(await within(await chooser()).findByText('The alerts could not be read.')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('secret detail');
+    t.stub.failure = null;
+    t.stub.reset([ONE]);
+    await t.user.click(screen.getByRole('button', { name: 'Retry' }));
+    await goes(t, ONE);
+  });
+
+  it('Enter on the timeline opens the alert of the span; a pending one the rules list', async () => {
+    const t = await open([ONE, LIVE]);
+    const lanes = screen.getByRole('listbox', { name: 'Alert timeline' });
+    act(() => {
+      lanes.focus();
+    });
+    await t.user.keyboard('{ArrowRight}{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Alerts: Latency' })).toBeTruthy();
+    expect(t.stub.asked).toHaveLength(0);
+    await t.user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(lanes);
+    });
+    await t.user.keyboard('{ArrowLeft}{Enter}');
+    await goes(t, ONE);
+  });
+
+  it('a drag from a mark is the chart’s, and a press beside the marks inspects as before', async () => {
+    const t = await open([ONE, LIVE]);
+    press(t, xOf(at(12, 20)), MARK_Y, { x: xOf(at(12, 40)), y: MARK_Y });
+    press(t, xOf(at(12, 25)), PLOT_Y);
+    press(t, xOf(at(12, 40)), LANE_Y);
+    await act(() => Promise.resolve());
+    expect(t.stub.asked).toHaveLength(0);
+    expect(locationOf(t.router)).toContain('/t/demo/board/b-1');
+    const frame = frameOf(t, 'Latency');
+    act(() => {
+      frame?.emit('brush', { fromMs: at(12, 20), toMs: at(12, 40), gesture: 'drag' });
+    });
+    await waitFor(() => {
+      expect(locationOf(t.router)).toContain('12%3A20%3A00.000Z&to=2026-11-19T12%3A40');
+    });
+  });
+
+  it('says when it ended and that a press opens it', async () => {
+    await open([ONE]);
+    fireEvent.pointerMove(screen.getByRole('listbox', { name: 'Alert timeline' }), {
+      clientX: xOf(at(12, 25)) - 40,
+      clientY: 2,
+    });
+    expect(document.querySelector('[data-alert-tip]')?.textContent).toBe(
+      'checkout p99 · Firing · 12:20–12:30 · Press for the alert',
+    );
+  });
+
+  it('30 panels with alerts cost one read of the board, and none a panel', async () => {
+    const panels = Array.from({ length: 30 }, (_, i) =>
+      panel(`p-${String(i + 1)}`, `Panel ${String(i + 1)}`, 'up', 'line'),
+    );
+    const t = openBoard(panels);
+    const overlays = vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(
+      boardOverlays([
+        {
+          ...RULE,
+          panels: panels.map((p) => ({
+            panel: p.id,
+            refs: ['A'],
+            link: { state: 'inSync' as const },
+          })),
+        },
+      ]),
+    );
+    const list = vi.spyOn(t.api, 'listAlertEvents');
+    await ready('Panel 1', 'Panel 30');
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /^Alerts: / })).toHaveLength(30);
+    });
+    expect(overlays).toHaveBeenCalledTimes(1);
+    expect(list).not.toHaveBeenCalled();
+  });
+});
+
+describe('from the rules of a panel to the history', () => {
+  it('each rule has its History, and the panel one of all its rules, at the board’s range', async () => {
+    const t = await open([ONE], [RULE, overlayRule({ uid: 'r-2', title: 'errors' })]);
+    await t.user.click(within(panelOf('Latency')).getByRole('button', { name: /^Alerts: / }));
+    const list = await screen.findByRole('dialog', { name: 'Alerts: Latency' });
+    const hrefs = within(list)
+      .getAllByRole('link', { name: 'History' })
+      .map((a) => new URL(a.getAttribute('href') ?? '', 'http://x').searchParams);
+    expect(hrefs.map((h) => h.getAll('rule'))).toEqual([['r-1', 'r-2'], ['r-1'], ['r-2']]);
+    for (const h of hrefs) expect(h.get('from')).toBe('2026-11-19T12:00:00.000Z');
+  });
+});
+
+describe('from an alert to its chart', () => {
+  const KEYS = `&alert=r-1.${ONE.instance}.${String(ONE.at)}&panel=p-1`;
+  const chip = () => screen.findByRole('status', { name: 'Alert shown on this board' });
+
+  it('marks its time, goes to its panel, and leads back', async () => {
+    const t = await open([ONE, LIVE], [RULE], { extra: KEYS });
+    expect((await chip()).textContent).toContain('checkout p99, 12:20–12:30');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(panelOf('Latency'));
+    });
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    const mark = await waitFor(() => {
+      const m = document.querySelector('[data-alert-focus]');
+      if (m === null) throw new Error('no bracket');
+      return m;
+    });
+    expect(Number(mark.getAttribute('data-x0'))).toBeCloseTo(xOf(at(12, 20)));
+    expect(Number(mark.getAttribute('data-x1'))).toBeCloseTo(xOf(at(12, 30)));
+    // The address stays as it was opened: Back returns to where the reader came from.
+    expect(t.router.state.historyAction).not.toBe('PUSH');
+    const back = within(await chip()).getByRole('link', { name: 'Back to the alert' });
+    expect(back.getAttribute('href')).toBe(pathOf(ONE));
+    await t.user.click(within(await chip()).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(locationOf(t.router)).not.toMatch(/alert=|panel=/);
+    });
+    expect(document.querySelector('[data-alert-focus]')).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Alert shown on this board' })).toBeNull();
+  });
+
+  it('opens the collapsed section that its panel is in', async () => {
+    const seed = boardWith([], {
+      sections: [
+        {
+          id: 's-1',
+          title: 'More',
+          collapsed: true,
+          panels: [panel('p-1', 'Latency', 'up', 'line')],
+        },
+      ],
+    });
+    const t = openBoard([], { seed, extra: KEYS });
+    (await t.api.events()).reset([ONE]);
+    await ready('Latency');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(panelOf('Latency'));
+    });
+    expect(locationOf(t.router)).toContain('expand=s-1');
+  });
+
+  it('says when the chart is no longer on the board', async () => {
+    await open([ONE], [RULE], { extra: KEYS.replace('panel=p-1', 'panel=gone') });
+    expect((await chip()).textContent).toContain('This board no longer has the alert’s chart');
+    expect(document.querySelector('[data-alert-focus]')).toBeNull();
+  });
+
+  it('an alert that can’t be read marks nothing', async () => {
+    await open([LIVE], [RULE], { extra: KEYS });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(panelOf('Latency'));
+    });
+    expect(screen.queryByRole('status', { name: 'Alert shown on this board' })).toBeNull();
+    expect(document.querySelector('[data-alert-focus]')).toBeNull();
+  });
+});
