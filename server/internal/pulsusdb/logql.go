@@ -112,7 +112,8 @@ func nsParam(v int64) string { return fmt.Sprintf("%019d", v) }
 // stepParam is the step parameter of a log query_range call: whole ms with the unit.
 func stepParam(g Grid) string { return strconv.FormatInt(g.Step, 10) + "ms" }
 
-// LogWindow is the log window (LoNs, HiNs]; the caller guarantees 0 ≤ LoNs < HiNs.
+// LogWindow is the log window (LoNs, HiNs]; the caller guarantees 0 ≤ LoNs < HiNs (LoNs = HiNs on a
+// grid of one point).
 type LogWindow struct{ LoNs, HiNs int64 }
 
 // PageCursor continues a page. Every entry of the window beyond TsNs in direction order has been
@@ -197,7 +198,9 @@ func (q LogRangeQuery) valid() bool {
 	if g.Step <= 0 || g.Start < 0 || g.End < g.Start || g.End > maxGridMs {
 		return false
 	}
-	if q.Limit < 1 || q.Limit > MaxLogLimit || w.LoNs < g.Start*1e6 || w.HiNs > g.End*1e6 || w.LoNs < 0 || w.LoNs >= w.HiNs {
+	// A grid of one point (a rule's one tick, #814) has the empty window (Start, Start].
+	empty := w.LoNs > w.HiNs || w.LoNs == w.HiNs && g.Start != g.End
+	if q.Limit < 1 || q.Limit > MaxLogLimit || w.LoNs < g.Start*1e6 || w.HiNs > g.End*1e6 || w.LoNs < 0 || empty {
 		return false
 	}
 	a := q.After

@@ -412,4 +412,35 @@ describe('re-sync figures (#673 §4.6; ALR-096 AC 3)', () => {
     expect(drafts).toContainEqual(specPreviewDraft(head.spec));
     expect(new Set(chunks.mock.calls.map((c) => c[0].ruleUid))).toEqual(new Set([f.uid]));
   });
+
+  it('a card says that it reads, why it failed, and retries (#814)', async () => {
+    const f = await fixture({ rule: [A5], panel: [A5], refs: ['A'], next: [B] });
+    const real = f.api.backtestChunk.bind(f.api);
+    let mode: 'open' | 'late' | 'ok' = 'open';
+    const open: ((e: Error) => void)[] = [];
+    vi.spyOn(f.api, 'backtestChunk').mockImplementation((req, signal) => {
+      if (mode === 'ok') return real(req, signal);
+      if (mode === 'late') return Promise.reject(new ApiError('timeout', 'late'));
+      return new Promise((_, reject) => {
+        open.push(reject);
+      });
+    });
+    const r = await renderDialog(f, { view: 'resync' });
+    const card = await waitFor(() => {
+      const c = r.dialog.querySelector<HTMLElement>('[data-preview="before"]');
+      if (c === null) throw new Error('no card');
+      return c;
+    });
+    expect(await within(card).findByText('Running the backtest…')).toBeVisible();
+    expect(within(card).getByText('0 of 29')).toBeVisible();
+    mode = 'late';
+    for (const no of open.splice(0)) no(new ApiError('timeout', 'late'));
+    expect(
+      await within(card).findByText('The backtest could not run: a query took over 10 s, twice'),
+    ).toBeVisible();
+    mode = 'ok';
+    await r.user.click(within(card).getByRole('button', { name: 'Retry' }));
+    expect(await within(card).findByText(/^Would have fired · \d+/)).toBeVisible();
+    expect(within(card).queryByText(/could not run/)).toBeNull();
+  });
 });

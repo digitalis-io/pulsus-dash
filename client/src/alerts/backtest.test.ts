@@ -82,12 +82,12 @@ describe('backtest fetch (#578 §4.1)', () => {
   it('chunksOf', () => {
     const w = { fromMs: T0, toMs: T0 + 30 * DAY };
     const cs = chunksOf(w, MIN);
-    expect(cs).toHaveLength(5);
+    expect(cs).toHaveLength(32);
     expect(cs[0]?.fromMs).toBe(w.fromMs);
     expect(cs.at(-1)?.toMs).toBe(w.toMs);
     cs.forEach((c, k) => {
-      // At most 10 000 ticks whatever the grid's offset.
-      expect(c.toMs - c.fromMs + 1).toBeLessThanOrEqual(10_000 * MIN);
+      // One length, whatever the grid's offset (#814).
+      expect(c.askToMs - c.askFromMs + 1).toBe((23 * 60 + 12) * MIN);
       const next = cs[k + 1];
       if (next !== undefined) expect(next.fromMs).toBe(c.toMs + 1);
     });
@@ -163,7 +163,7 @@ describe('backtest fetch (#578 §4.1)', () => {
     expect(calls).toBe(3);
   });
 
-  it('final 1 ms slice', async () => {
+  it('a window that starts off the grid', async () => {
     const one = (offsetMs: number): Api =>
       apiWith((req) =>
         Promise.resolve(
@@ -191,13 +191,12 @@ describe('backtest fetch (#578 §4.1)', () => {
           intervalMs: MIN,
         });
         requests.push(...spy.mock.calls.map((c) => c[0]));
+        expect(new Set(requests.map((r) => r.to - r.from)).size).toBe(1);
         if (d === 'noData') throw new Error('noData');
         const g = offsetGrid(fromMs, toMs, MIN, offset);
         expect(d.n, `${String(ruleUid)} ${String(span)}`).toBe(n);
         expect(g === null ? 0 : (g.endMs - g.startMs) / MIN + 1).toBe(n);
         expect(d.startMs).toBe(g?.startMs);
-        const last = requests.at(-1);
-        if (span === 40_000 * MIN) expect(last === undefined ? 0 : last.to - last.from + 1).toBe(1);
       }
     }
     const empty = apiWith(() => Promise.resolve({ ticks: 0 }));
@@ -584,6 +583,10 @@ describe('backtest hook context states (review r1 #1)', () => {
 
 describe('SLO burn lead (#684 §4.4)', () => {
   const HOUR = 60 * MIN;
+  /** A request's points after the part it is for (#814). */
+  const PAD = 12 * MIN;
+  const isLead = (c: BacktestChunkRequest, fromMs: number): boolean =>
+    c.to === fromMs - 1 + PAD || c.to < fromMs;
   it('lead ladder cap', () => {
     // The smallest rung of 1 h, 6 h, 1 d, 3 d, 7 d at or above the longest window, within
     // 10 000 ticks; else the longest window exactly.
@@ -640,12 +643,12 @@ describe('SLO burn lead (#684 §4.4)', () => {
   it('lead fetch', async () => {
     const W = { fromMs: T0 + 7 * DAY, toMs: T0 + 14 * DAY - MIN };
     const { wrapper, calls } = harness((req) =>
-      req.to < W.fromMs
+      isLead(req, W.fromMs)
         ? stubBacktestChunk(req, 0, [{ k: 'a' }, { k: 'z' }], (s) => (s === 0 ? 0.002 : 0.5))
         : stubBacktestChunk(req, 0, [{ k: 'a' }, { k: 'b' }], () => 0.0005),
     );
-    const leads = () => calls.filter((c) => c.to < W.fromMs);
-    const mains = () => calls.filter((c) => c.from >= W.fromMs);
+    const leads = () => calls.filter((c) => isLead(c, W.fromMs));
+    const mains = () => calls.filter((c) => !isLead(c, W.fromMs) && c.to - c.from >= HOUR);
     const { result, rerender } = renderHook(
       ({ long }: { long: string }) => useBacktest(burnDraft(long), 'payments', null, W),
       { wrapper, initialProps: { long: '1h' } },
@@ -653,9 +656,13 @@ describe('SLO burn lead (#684 §4.4)', () => {
     await waitFor(() => {
       expect(result.current.figures).not.toBeNull();
     });
-    // One lead read of the 6 h rung, outside the window's ticks; two window chunks.
-    expect(leads().map((c) => [c.from, c.to])).toEqual([[W.fromMs - 6 * HOUR, W.fromMs - 1]]);
-    expect(mains()).toHaveLength(2);
+    // One lead read of the 6 h rung, outside the window's ticks but for its pad; the window's
+    // chunks and the read it is compared with (#814).
+    expect(leads().map((c) => [c.from, c.to])).toEqual([[W.fromMs - 6 * HOUR, W.fromMs - 1 + PAD]]);
+    expect(mains()).toHaveLength(28);
+    await waitFor(() => {
+      expect(calls).toHaveLength(30);
+    });
     const d = result.current.data;
     expect(d?.lead).toBe(360);
     expect(d?.n).toBe(360 + 10_080);
@@ -674,7 +681,7 @@ describe('SLO burn lead (#684 §4.4)', () => {
       expect(result.current.rule?.cond.windows?.[0]?.longTicks).toBe(120);
     });
     await new Promise((r) => setTimeout(r, 600));
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(30);
     expect(result.current.data).toBe(engineData);
     expect(result.current.figures).not.toBeNull();
 
@@ -684,17 +691,17 @@ describe('SLO burn lead (#684 §4.4)', () => {
       expect(result.current.problem).toBe('invalid');
     });
     expect(result.current.data).toBe(engineData);
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(30);
 
-    // 2h → 1d: the lead is too short: no backtest until one lead read of the 1 d rung.
+    // 2h → 1d: the lead is too short: no backtest until the 1 d rung is read, in four chunks.
     rerender({ long: '1d' });
     expect(result.current.problem).toBe('unsupported');
     expect(result.current.figures).toBeNull();
     await waitFor(() => {
       expect(result.current.data?.lead).toBe(1_440);
     });
-    expect(leads().map((c) => c.from)).toEqual([W.fromMs - 6 * HOUR, W.fromMs - DAY]);
-    expect(mains()).toHaveLength(2);
+    expect(leads().map((c) => c.from)).toEqual([6, 24, 18, 12, 6].map((h) => W.fromMs - h * HOUR));
+    expect(mains()).toHaveLength(28);
     await waitFor(() => {
       expect(result.current.figures).not.toBeNull();
     });
@@ -704,7 +711,7 @@ describe('SLO burn lead (#684 §4.4)', () => {
     // 1d → 6h: the held lead covers it: no read.
     rerender({ long: '6h' });
     await new Promise((r) => setTimeout(r, 600));
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(34);
     expect(result.current.data).toBe(longer);
     expect(result.current.problem).toBeNull();
   });
@@ -717,7 +724,7 @@ describe('SLO burn lead (#684 §4.4)', () => {
       (req) =>
         new Promise((resolve) => {
           const answer = stubBacktestChunk(req, 0, [{ k: 'a' }], () => 0.0005);
-          if (req.to < W.fromMs) {
+          if (isLead(req, W.fromMs)) {
             held.push(() => {
               resolve(answer);
             });
@@ -771,7 +778,7 @@ describe('SLO burn lead (#684 §4.4)', () => {
       expect(result.current.figures).not.toBeNull();
     });
     // The 6 h rung is the fixture's lead exactly.
-    expect(calls.filter((c) => c.to < W.fromMs).map((c) => c.from)).toEqual([LIVE_T0]);
+    expect(calls.filter((c) => isLead(c, W.fromMs)).map((c) => c.from)).toEqual([LIVE_T0]);
     const markers = [...(result.current.figures?.markers ?? [])].sort(
       (a, b) => a.t - b.t || a.series - b.series,
     );

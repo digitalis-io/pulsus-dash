@@ -25,11 +25,27 @@
   font-size: var(--font-size-xs);
 }
 
+.averaged {
+  margin: 0;
+}
+
 .caption {
   margin: 0;
   color: var(--text-muted);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
+}
+
+.noticeRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.count {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .notice {

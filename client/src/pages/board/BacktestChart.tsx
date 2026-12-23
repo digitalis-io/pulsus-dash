@@ -29,7 +29,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { AlertOverlaySpan, DataPanelSpec } from '../../api/types';
-import { MAX_SERIES } from '../../alerts/backtest';
+import { averagedNote, MAX_SERIES, type Averaged, type Progress } from '../../alerts/backtest';
 import type { Figures } from '../../alerts/core/figures';
 import type { CoreRule } from '../../alerts/core/types';
 import { ta } from '../../alerts/t';
@@ -55,6 +55,7 @@ import { LINEAR } from '../../vis/axes';
 import styles from './Backtest.module.css';
 import { backtestFrame } from './backtestView';
 import type { LiveSim, LiveSnapshot } from './backtestLive';
+import { BacktestNotice } from './BacktestNotice';
 
 export type BacktestSpan = '1d' | '7d' | '30d';
 export type BoundKey = 'value' | 'low' | 'high';
@@ -95,6 +96,12 @@ export interface BacktestChartProps {
   /** What the backtest says instead of its figures (loading, failed…); null for none. */
   readonly notice: string | null;
   readonly truncated: boolean;
+  /** The data may be coarser than what the evaluator reads (#814). */
+  readonly averaged: Averaged;
+  /** How many of its requests are answered, shown while it loads (`live` null, not failed). */
+  readonly progress?: Progress | null;
+  /** Retry of a failed read. */
+  readonly onRetry?: (() => void) | null;
   /** Shown while the data loads (the panel's chart). */
   readonly loading?: ReactNode;
   /**
@@ -231,11 +238,16 @@ export function BacktestChart(p: BacktestChartProps): JSX.Element {
           {ta('alerts.backtest.overTime')}
         </p>
       )}
-      {p.notice !== null && (
-        <p className={cx(styles['notice'])} role="status">
-          {p.notice}
+      {p.notice === null && averagedNote(p.averaged) !== null && (
+        <p className={cx(styles['note'], styles['averaged'])} data-backtest-averaged="">
+          {averagedNote(p.averaged)}
         </p>
       )}
+      <BacktestNotice
+        notice={p.notice}
+        {...(p.progress === undefined ? {} : { progress: p.progress })}
+        {...(p.onRetry === undefined ? {} : { onRetry: p.onRetry })}
+      />
       <div className={cx(styles['plot'])}>
         {live === null || frame === null ? (
           <div className={cx(styles['loading'])} aria-busy="true">
