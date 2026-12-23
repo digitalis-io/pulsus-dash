@@ -28,13 +28,9 @@ const shortAlerts, shortWhere = 140, 40
 // short reports whether the job is a short form.
 func (r *job) short() bool { return r.n.Digest != nil && r.n.Digest.Short != "" }
 
-// shortable reports whether the job is a digest with two or more notifications in its body, as its freeze recorded.
-// Owner-of-origin work (gated) is left out: the members' lineages are gone with the digest.
-func (r *job) shortable() bool {
-	return r.n.Digest != nil && !r.short() && r.n.Digest.Sent >= 2 && !r.j.Gated
-}
-
-// sendShort queues the short form of the refused digest's body, in the transaction that ends the job.
+// sendShort queues the short form of the refused digest's body, in the transaction that ends the job
+// (finalise): of one with two or more notifications in its body, as its freeze recorded (Sent). Owner-of-origin work (gated) is
+// left out: the members' lineages are gone with the digest.
 func (r *job) sendShort(ctx context.Context, tx *store.OrgTx, o Outcome) (uuid.UUID, error) {
 	n, d := r.n, *r.n.Digest
 	n.Digest, d.Members, d.Keys, d.Short = &d, d.Members[:d.Sent], d.Keys[:d.Sent], strings.TrimPrefix(o.Error, "send failed: ")

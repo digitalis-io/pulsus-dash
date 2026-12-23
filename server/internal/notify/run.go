@@ -779,8 +779,9 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	var recorded bool
 	var rows int64
 	var expired bool
-	refused := (len(r.n.Took) > 0 || r.shortable()) && bodyRefused(o) // sent again: its own part (#790), or in short (#806)
-	var again uuid.UUID                                               // that own part
+	// Sent again: its own part (#790), or a digest of two or more in its short form (#806).
+	refused := bodyRefused(o) && (len(r.n.Took) > 0 || r.n.Digest != nil && r.n.Digest.Sent >= 2 && !r.short() && !r.j.Gated)
+	var again uuid.UUID // that own part
 	start := time.Now()
 	var inClaim bool
 	r.info.FinaliseDeadline, inClaim = r.finaliseDeadline(start)
