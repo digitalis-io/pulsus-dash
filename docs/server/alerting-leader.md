@@ -32,9 +32,9 @@ clock only, so replica clocks never decide who leads.
 |---|---|
 | acquire | `UPDATE … WHERE expires_at <= now()`: new holder, `fencing + 1`, `expires_at = now() + ttl`. The token increases only here |
 | adopt (same statement) | a live lease that is already this holder's is reported as acquired, unchanged (same token and expiry). The lease adopts it only as the unrecorded outcome of its own acquire: an attempt failed since the last recorded outcome (for example the reply to its `COMMIT` was lost), the token is newer than any term this process has run, and more than 3 s are left. Otherwise it releases that lease. Holder ids are unique per process, so no other holder adopts it |
-| renew | `UPDATE … WHERE holder = me AND fencing = f AND expires_at > clock_timestamp()`: `expires_at = now() + ttl`, token unchanged, so writes in flight across a renewal stay valid. A lease that ran out since `BEGIN` is not brought back |
+| renew | locks the row (`WHERE holder = me AND fencing = f FOR NO KEY UPDATE`), then, if `expires_at > clock_timestamp()`: `expires_at = now() + ttl`, token unchanged, so writes in flight across a renewal stay valid. A lease that ran out since `BEGIN`, or while the renewal waited for the row, is not brought back |
 | release | `expires_at = '-infinity'` for this holder, then `NOTIFY dash_alerting_lease` |
-| guard | `SELECT expires_at … WHERE holder = me AND fencing = f FOR SHARE`, then `expires_at > clock_timestamp()` once it holds the row; the first statement of every leader write |
+| guard | `SELECT expires_at … WHERE holder = me AND fencing = f AND expires_at > now() FOR SHARE`, then `expires_at > clock_timestamp()` once it holds the row; the first statement of every leader write. A transaction that begins after the committed expiry is refused at once, also while a renewal is under way |
 
 Each acquire and renew runs in its own transaction on one dedicated connection:
 `BEGIN; SET LOCAL statement_timeout` (500 ms for acquire, 2 s for renew); the statement; `COMMIT`.
@@ -57,9 +57,11 @@ past the expiry. A guard that waits for a renewal sees the new expiry. Both time
 so a replica's clock plays no part.
 
 Nothing repeats a refused write by itself. The term ends (`fenced`) and the work of its pass stays
-undone in Postgres. Whoever leads next (without a standby the same process, at its next poll) loads the
-committed state and does it again: due ticks are evaluated, unread events are routed. The dispatcher's
-aim at a policy version is only in memory, so it is chosen anew.
+undone in Postgres. Whoever leads next loads the committed state and does it again: due ticks are
+evaluated, unread events are routed. The dispatcher's aim at a policy version is only in memory, so
+it is chosen anew. Without a standby the same process leads again at its next poll (2 s ± 25 %), or
+after one TTL (15 s) when it found its local deadline past before the refusal: then it holds off, so
+that a standby could take over.
 
 The leader's work gets a `Writer` per term. It is bound to that term's fence and context, never to
 the current one: a pass that outlives its term gets `ErrNotLeader` and makes no database call, and
@@ -125,7 +127,7 @@ are never later than the Postgres expiry, however long the statement or its repl
 | SIGTERM to the leader | a standby leads within 2 s |
 | Single replica, crash and restart | the restarted process (a new holder) leads within `ttl` + 1 s (16 s by default) |
 | Leader paused (GC, VM freeze) beyond `ttl` | a standby takes `fencing + 1`; the resumed leader's next guard fails, it writes nothing more and steps down |
-| Leader paused beyond `ttl`, no standby | the resumed leader's next guard or renewal fails, it steps down and acquires `fencing + 1` at its next attempt |
+| Leader paused beyond `ttl`, no standby | the resumed leader's next guard or renewal fails, it steps down and acquires `fencing + 1` at its next poll, or after one `ttl` when its local deadline ended the term first |
 | Leader alone lost PulsusDB, a standby reaches it | the leader yields within about 60 to 70 s of losing PulsusDB (the 60 s window, then the next probe and watcher check); the standby leads within its 500 ms attempt of the `NOTIFY` |
 
 ## Shutdown
@@ -306,7 +308,7 @@ the session check (`internal/store`); the config bounds. Itests (`make itest`):
 `itest:lease-fencing` (`TestLeaseTakeoverWaitsForGuard`, `TestLeaseDeposedWriteRejected`,
 `TestLeaseFencingPaused`, `TestRefusedWriteIsWrittenAgain`, `TestHealthyLeaderIsNeverFenced`; in
 `internal/store` `TestGuardAfterPause`, `TestGuardWaitsPastExpiry`, `TestGuardWaitsForRenewal`,
-`TestRenewAfterPause`), `itest:lease-renew-keeps-token` (`TestLeaseRenewKeepsToken`),
+`TestRenewAfterPause`, `TestRenewWaitsForRow`, `TestStalledGuardLetsGo`), `itest:lease-renew-keeps-token` (`TestLeaseRenewKeepsToken`),
 `itest:lease-graceful-handover` (`TestLeaseGracefulHandover`, `TestHandoverWithStalledLeaseLoop`,
 `TestHandoverWithStandbyAcquireBlocked`), `TestSingleReplicaCrashRestart`,
 `TestShutdownTerminatesHeldCommit`, `TestShutdownRightAfterAcquireSent`,
