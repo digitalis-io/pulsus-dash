@@ -235,7 +235,8 @@ and `step_ms` are in the body only when given. Both results carry `planned: Plan
 | 413 with `query.sent_too_large` or `query.too_large_to_plan` | `queryTooLong`, `detail {planned?, hint?, queryId?}` (`planned` absent only with `hint.reason` `processing_cap`) |
 | 400 with `variable.missing`, `/step_ms` or a `/vars…` pointer | `invalid`, `fields` camel-cased |
 | 400 `virtual_unsupported`; 400 on `/query` | `queryInvalid` (`detail.position` a byte offset into the **raw** query) |
-| 404, 422, 429, 502, 503, 504, other | as before |
+| 429 | `busy`, `detail.hint.retryAfter` its `Retry-After`; the page [asks again](boards.md#a-refused-request-is-asked-for-again-813) up to three times before it is the error |
+| 404, 422, 502, 503, 504, other | as before |
 
 Every `detail` carries `planned` when the server sent one (every error raised after planning); a
 malformed `planned` is left out.

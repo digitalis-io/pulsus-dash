@@ -153,7 +153,7 @@ describe('HttpApi queries (A.10)', () => {
     );
   });
 
-  it('a refused range (429) carries how long the server asks to wait', async () => {
+  it('a refused query (429) carries how long the server asks to wait', async () => {
     const { api: a } = api(() =>
       Promise.resolve(
         new Response(JSON.stringify({ error: { code: 'budget_exhausted', message: 'busy' } }), {
@@ -162,10 +162,18 @@ describe('HttpApi queries (A.10)', () => {
         }),
       ),
     );
-    await expect(a.queryRange('demo', R)).rejects.toMatchObject({
-      kind: 'busy',
-      detail: { hint: { retryAfter: '3' } },
-    });
+    for (const ask of [
+      () => a.queryRange('demo', R),
+      () => a.queryInstant('demo', { query: 'up', atMs: 5 }),
+      () => a.queryLogs('demo', L),
+      () => a.queryVolume('demo', L),
+      () => a.queryPatterns('demo', { query: 'q', fromMs: 1, toMs: 2, baseline: '7d' }),
+    ]) {
+      await expect(ask()).rejects.toMatchObject({
+        kind: 'busy',
+        detail: { hint: { retryAfter: '3' } },
+      });
+    }
   });
 
   const cases: [number, () => Promise<Response>, string, string | null, object][] = [

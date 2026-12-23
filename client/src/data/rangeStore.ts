@@ -41,6 +41,7 @@ import type { RangeResult, ScopeStamp } from './decode';
 import { fillRange, type StepSource } from './rangeFill';
 import { createScheduler, type RangeClass, type Scheduler } from './rangeScheduler';
 import { StalledRequest, withTimeout } from './requestTimeout';
+import { whenFree } from './whenFree';
 import { mergeCompleteness, slice, spanBytes, stitch, type Part } from './rangeStitch';
 import type { Grid } from './step';
 
@@ -182,16 +183,6 @@ export const PREFETCH_MAX_AGE_MS = 120_000;
 export const CONTEXT_QUIET_MS = 1_000;
 /** The ladder arms itself after the gate has stayed open this long (#562). */
 export const LADDER_IDLE_MS = 5_000;
-/**
- * The least waits before a refused run of what is on screen (`busy`: the tenant's queries are at
- * their limit) is asked for again; the server's `Retry-After` counts when it is longer, up to
- * `BUSY_MAX_MS`, and up to a fifth is added so that panels don't come back together. The run keeps
- * its slot while it waits, so a busy server gets fewer requests at a time; after the last one the
- * refusal is the load's error. A coarse pass isn't sent again: the fine one is. A run is on screen
- * for the buckets a view needs of it, not for the others its fixed length adds (#811).
- */
-export const BUSY_WAITS_MS: readonly number[] = [500, 1_000, 2_000];
-export const BUSY_MAX_MS = 5_000;
 /**
  * After PulsusDB refused a request of the fixed length for its cost, windows shorter than such a
  * request take the panel's single request for this long (#811): each new try costs a heavy query.
@@ -846,43 +837,6 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     return false;
   };
 
-  /** `send`, again after each of `BUSY_WAITS_MS` while it is refused and `j` is on screen. */
-  const whenFree = async (
-    j: JobState,
-    signal: AbortSignal,
-    send: () => Promise<RangeResult>,
-  ): Promise<RangeResult> => {
-    for (const least of BUSY_WAITS_MS) {
-      let asked = 0;
-      try {
-        return await send();
-      } catch (e) {
-        if (signal.aborted || !isApiError(e, 'busy')) throw e;
-        // The refusal's headers are not the start of an answer (#562).
-        j.answering = false;
-        if (e.scope !== null) observeScope(j.ident.id.tenant, e.scope, now());
-        if (j.cancelled || !onScreen(j)) throw e;
-        asked = Number(e.detail.hint?.['retryAfter'] ?? 0) * 1_000;
-      }
-      const ms = Math.max(least, Math.min(BUSY_MAX_MS, Number.isFinite(asked) ? asked : 0));
-      await new Promise<void>((resolve, reject) => {
-        const onAbort = (): void => {
-          timers.clear(h);
-          reject(abortError());
-        };
-        const h = timers.set(
-          () => {
-            signal.removeEventListener('abort', onAbort);
-            resolve();
-          },
-          ms * (1 + 0.2 * random()),
-        );
-        signal.addEventListener('abort', onAbort, { once: true });
-      });
-    }
-    return send();
-  };
-
   const submit = (
     i: Ident,
     r: Window,
@@ -942,37 +896,57 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         // `gen` is taken when the job starts (§4.2).
         const g = ++gen;
         let res: RangeResult;
+        let refusal: unknown = null;
         try {
           // Bounded: a stalled job settles as a `timeout` error, so it never covers its
           // buckets for good.
-          res = await whenFree(j, signal, () =>
-            withTimeout(signal, (s) =>
-              d.api.queryRange(
-                id.tenant,
-                {
-                  query: id.text,
-                  fromMs: bucketStartMs(r.k0, id.stepMs),
-                  toMs: bucketLastMs(r.k1 - 1, id.stepMs) + lengths.pad(id.stepMs) * id.stepMs,
-                  widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
-                  vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
-                  ...filtersMember(id),
-                  rate: id.rate,
-                  stepMs: id.stepMs,
-                  ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
-                  priority,
-                  onHeaders: () => {
-                    if (!signal.aborted) j.answering = true;
+          // A refused one (429) keeps its slot and is sent again while it is on screen (#812): for
+          // the buckets a view needs of it, not for the others its fixed length adds (#811). A
+          // coarse pass is not on screen: the fine one is sent.
+          res = await whenFree(
+            signal,
+            () => !j.cancelled && onScreen(j),
+            () =>
+              withTimeout(signal, (s) =>
+                d.api.queryRange(
+                  id.tenant,
+                  {
+                    query: id.text,
+                    fromMs: bucketStartMs(r.k0, id.stepMs),
+                    toMs: bucketLastMs(r.k1 - 1, id.stepMs) + lengths.pad(id.stepMs) * id.stepMs,
+                    widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
+                    vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
+                    ...filtersMember(id),
+                    rate: id.rate,
+                    stepMs: id.stepMs,
+                    ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
+                    priority,
+                    onHeaders: () => {
+                      if (!signal.aborted) j.answering = true;
+                    },
                   },
-                },
-                s,
+                  s,
+                ),
               ),
-            ),
+            {
+              random,
+              timers,
+              onRefused: (e) => {
+                refusal = e;
+                // The refusal's headers are not the start of an answer (#562).
+                j.answering = false;
+                if (e.scope !== null) observeScope(id.tenant, e.scope, now());
+              },
+            },
           );
         } catch (e) {
           // Cancelled: settled already. Preempted: the scheduler runs it again.
           if (j.cancelled || signal.aborted) return;
           jobs.delete(key);
-          if (isApiError(e) && e.scope !== null) observeScope(id.tenant, e.scope, now());
+          // A refusal whose wait ended was observed when it came.
+          if (isApiError(e) && e !== refusal && e.scope !== null) {
+            observeScope(id.tenant, e.scope, now());
+          }
           if (isApiError(e, 'scopeDenied')) store.dropTenant(id.tenant);
           if (refusedForCost(e)) i.heavyUntil = now() + REFUSED_MS;
           j.settle({ kind: 'error', error: e });

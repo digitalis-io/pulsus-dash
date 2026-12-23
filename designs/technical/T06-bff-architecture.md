@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.28-rc · 2026-12-22 |
+| **Version** | 1.29-rc · 2026-12-23 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -322,7 +322,7 @@ then go from a slow viewport to `system.query_log` in one copy-paste.
 |---|---|
 | Connection refused or reset before response headers; `503` with metrics `errorType: unavailable`, or the logs/traces "unavailable" equivalents | Yes, up to 2 more attempts, decorrelated jitter 50–400 ms |
 | `503 timeout` / `504` (deadline), `422` (too broad / memory), `400`, `401` | No. `422` surfaces as truncation honesty with a "narrow" hint (PRF-031) |
-| `429` | No retry on the interactive path; background priorities back off for `Retry-After`. The client may send a line chart's visible range again up to three times, after `Retry-After` (at most 5 s), and holds its request slot while it waits (#812) |
+| `429` | No retry on the interactive path; background priorities back off for `Retry-After`. The client may send a query of what is on screen (a board panel's, Explore's) again up to three times, after `Retry-After` (at most 5 s), and holds the request's place while it waits, so there are never more at a time (#812, #813) |
 
 #### T06-009 — Bounded retries, no hedging
 **MUST** — Retries MUST be limited to read routes, to the outcomes in the table above, and to the
@@ -1070,3 +1070,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.26-rc | 2026-12-21 | #603: §4.9 implemented keys add `postgres.maint_url_ref`, read only by the `secrets` commands |
 | 1.27-rc | 2026-12-22 | #812: §5 retries: the client's bounded retry of a refused visible range (429) |
 | 1.28-rc | 2026-12-22 | #811: §4.9 `rollup_ranges_s`: PulsusDB's documented default switch points (1 h, 24 h, 7 d, 90 d) |
+| 1.29-rc | 2026-12-23 | #813: §5 retries: the client's bounded retry of a refused query (429) covers the queries of the panels on screen and of Explore |

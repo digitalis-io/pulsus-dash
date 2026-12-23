@@ -52,9 +52,11 @@ A failed query shows its message in the status line, and the previous result sta
   Editing the query removes the underline.
 - **Too broad** (too many series) and **timed out** errors offer **Narrow the time range**, which
   halves the time range around its centre.
-- **Busy** ("Too many queries are running for this tenant"), **unavailable** ("PulsusDB is
-  unavailable: …"), a network error ("The server could not be reached.") and an unknown tenant are
-  shown as such. Try again later, or check the data source.
+- **Busy** ("Too many queries are running for this tenant") is shown only after the query was sent
+  again up to three times. That usually takes a few seconds, and longer when the server asks for
+  longer waits.
+- **Unavailable** ("PulsusDB is unavailable: …"), a network error ("The server could not be
+  reached.") and an unknown tenant are shown as such. Try again later, or check the data source.
 - A query with a variable (`$name` or `${name}`), such as a board panel's query opened in
   Explore, fails with "The query failed: no value for variable $name": Explore has no variables.
   Replace the variable with a value and run it again.
