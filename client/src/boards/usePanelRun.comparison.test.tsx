@@ -270,6 +270,7 @@ describe('unit:value-first (#828)', () => {
     const m = mount(STAT);
     await m.sent(2);
     await m.answer(0, 1);
+    await m.shows('1/pending');
     await m.answer(1, new ApiError('unavailable', 'down'));
     await m.shows('1/failed');
     await pause(700);
@@ -280,6 +281,7 @@ describe('unit:value-first (#828)', () => {
     const m = mount(STAT);
     await m.sent(2);
     await m.answer(0, 1);
+    await m.shows('1/pending');
     await m.answer(1, busy());
     m.show(false);
     await pause(700);
@@ -305,6 +307,10 @@ describe('unit:value-first (#828)', () => {
     await m.shows('1/pending');
     await m.sent(3, SOON);
     expect(m.calls[2]?.shifted).toBe(true);
+    // It is sent, not waiting: a tick lets it land.
+    await m.refresh(30_000, false);
+    await pause(50);
+    expect(m.calls).toHaveLength(3);
     await m.answer(2, 0.5);
     await m.shows('1/0.5');
     expect(m.calls).toHaveLength(3);
@@ -317,6 +323,7 @@ describe('unit:value-first (#828)', () => {
       if (i > 0) await m.refresh(60_000, false);
       await m.sent(2 * i + 2);
       await m.answer(2 * i, i + 1);
+      await m.shows(i === 0 ? '1/pending' : `${String(i + 1)}/failed`);
       await pause(30);
       await m.answer(2 * i + 1, down);
       await m.shows(`${String(i + 1)}/failed`);
@@ -336,6 +343,7 @@ describe('unit:value-first (#828)', () => {
     const m = mount(STAT);
     await m.sent(2);
     await m.answer(0, 1);
+    await m.shows('1/pending');
     await m.answer(1, new ApiError('busy', 'busy', { detail: { hint: { retryAfter: '5' } } }));
     await m.refresh(30_000, false);
     await m.sent(4);
@@ -369,6 +377,7 @@ describe('unit:value-first (#828)', () => {
     const m = mount(STAT);
     await m.sent(2);
     await m.answer(0, 1);
+    await m.shows('1/pending');
     await m.answer(1, busy());
     m.unmount();
     await pause(700);
@@ -425,6 +434,7 @@ describe('unit:value-first (#828)', () => {
     const m = mount(STAT);
     await m.sent(2);
     await m.answer(0, 1);
+    await m.shows('1/pending');
     await m.answer(1, 1.5);
     await m.shows('1/1.5');
     await m.refresh(60_000, true);
@@ -441,6 +451,7 @@ describe('unit:value-first (#828)', () => {
     const m = mount(STAT);
     await m.sent(2);
     await m.answer(0, 1);
+    await m.shows('1/pending');
     await m.answer(1, 1.5);
     await m.shows('1/1.5');
     await m.refresh(60_000, true);
@@ -464,6 +475,7 @@ describe('unit:value-first (#828)', () => {
     const m = mount(STAT, ABS);
     await m.sent(2);
     await m.answer(0, 1);
+    await m.shows('1/pending');
     await m.answer(1, 1.5);
     await m.shows('1/1.5');
     await m.go(ABS2);

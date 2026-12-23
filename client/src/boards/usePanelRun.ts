@@ -555,14 +555,17 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           });
         };
         // Refused while off screen, it is still to come; else a baseline without an answer failed.
-        const compare = (): Promise<Baseline> =>
-          request(baselineMs, run.signal, (on) => {
-            at.waits = on;
-            publish();
-          }).then(
+        const waits = (on: boolean): void => {
+          at.waits = on;
+          publish();
+        };
+        const compare = (): Promise<Baseline> => {
+          waits(false);
+          return request(baselineMs, run.signal, waits).then(
             (o) => o.result,
             (e: unknown) => (isApiError(e, 'busy') && !shown() ? 'pending' : 'failed'),
           );
+        };
         const base = (async (): Promise<Baseline> => {
           let b = await compare();
           if (b === 'pending') {
