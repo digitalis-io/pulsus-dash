@@ -789,7 +789,8 @@ board ([below](#drift-compare-and-re-sync-674)); with no authoring (a bare Inspe
 rule's `#links`. **Detach** asks
 first, then reads the rule and saves it with `detachFromPanel` (the link of this board panel
 removed, every other kept), reading it again and retrying up to four times on a `409`; the board's
-live region announces the outcome and the read is refreshed. **History** and **Silence** are
+live region announces the outcome and the read is refreshed. **History** is a link to the history of the rule over the
+page's range, and over the rows one of all the panel's rules (repeated `rule` keys); **Silence** is
 disabled ("Not available yet").
 
 **Problem series.** `problemSeriesKeys(outcome, ref, raw)` keeps a displayed series whose source
@@ -812,6 +813,8 @@ T27-009 (c) and T27-010 in [T27](../../designs/technical/T27-time-series-style-a
 |---|---|
 | `src/alerts/overlays.ts` | `alertModel(rules, fmt, problemsOf, noteOf?)`, `foldLane`, `ruleRef`, `PanelAlertModel`, `LaneSpan.note` |
 | `src/pages/board/AlertLayer.tsx` | `AlertLayer`, `useUnitFormat`, `useExploreAlertModel`, `PanelChartAlerts` |
+| `src/pages/board/EventPicker.tsx` | the alerts of a pressed mark (#793), lazy |
+| `src/pages/board/AlertShown.tsx` | the alert that a board was opened for (#793) |
 | `src/pages/board/usePanelAlertModel.ts` | `usePanelAlertModel` (apart from the layer, so Explore does not load the board's merge) |
 | `src/pages/board/PanelFrame.tsx` | the model per panel, the spec's `alerts`, the overlay, the legend's lead and ⚠, the list opened at a rule |
 | `src/pages/board/PanelAlerts.tsx` | `PanelAlertsTool`'s `focusRule`: the row of that rule takes focus as the list opens |
@@ -844,7 +847,23 @@ names with `⚠`.
 model, so no `alerts` in the spec (no tint, areas or lane band; the plot takes its full height), no
 layer, and the legend in its own order.
 
-**Opening the list at a rule.** A chip, a lane span's Enter or **+n more** calls `onOpenRule(uid |
+**From a mark to its alert (#793).** The marks are drawn from the overlay read alone, one a board, whatever the number of its panels:
+nothing else is read until a mark is pressed. `ChartFrame` hands its `overlay` a `PressClaim`. When a pointer goes up
+where it went down (under 4 px, no key held, not on a button), the frame asks it at that point, and `true` keeps the
+engine's `select` of the same press from inspecting. So no DOM target lies over the plot and a drag from a mark is
+the chart's. `AlertLayer`'s `hit` finds a group of marks (16 px box) or the spans of a lane (± 3 px, and 7 px under
+the lanes); a touch reaches 12 px further, over all lanes. A span wide enough to be meant stands alone, else all under the
+pointer count together. `askOf` makes the question, and `EventPicker.tsx`, a chunk of its own, reads the event list
+once: at most 50 events, of the spans' rules, range and states, of which it keeps those that ran in one of the spans, or that begin or
+end at one of the marks. One navigates; several, none and a failure open a popover. The page of one alert passes no claim, so
+there the marks are a picture.
+
+**From an alert to its chart (#793).** `boardAt` writes the board's address with `alert=<rule>.<instance>.<at>` and `panel=<id>`.
+`AlertShown.tsx` reads the event, expands the panel's section (an `expand` override), scrolls to the panel and focuses it, once for an
+address, and gives `AlertShownContext` to the layer, which draws a bracket (`[data-alert-focus]`) round the time in the rule's
+lane. Its line over the board leads back; × removes both keys. An event that can't be read marks nothing; a panel that is gone is said.
+
+**Opening the list at a rule.** A chip, Enter on a pending or unknown span, or **+n more** calls `onOpenRule(uid |
 null)`. On the board the panel remembers the focused element and opens the header's list with
 `focusRule` set; at full screen the same list opens over the dialog (`PanelFullScreen`'s `over`),
 anchored at the chip or timeline that opened it, and full screen stays open. `AlertRuleRows`

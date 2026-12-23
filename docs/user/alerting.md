@@ -1987,7 +1987,8 @@ tint and the problem series ([on the chart](#on-the-chart)).
   query changed ([drift, Compare and Re-sync](#drift-compare-and-re-sync)); **Detach** removes the link to this panel after asking (the rule keeps running, and its
   other links stay; see [who may detach](#who-may-add-edit-and-detach-rules)). A rule managed from
   its source says "This rule is managed from its source and can't be detached here."; without the
-  right to edit the rule or the board the row says so. History and Silence are not available yet.
+  right to edit the rule or the board the row says so. **History** lists the rule's alerts over the board's time
+  range; with several rules, the one on top lists those of all of them. Silence is not available yet.
 - **The Inspector.** Inspecting a panel shows the same rows in its **Alerts** section.
 - **Refresh.** The board reads the rules once for the whole board and again every 15 seconds, and
   at once with **Refresh now**. If the read fails, every badge and row is removed, an open list says
@@ -1996,6 +1997,11 @@ tint and the problem series ([on the chart](#on-the-chart)).
   that succeeds. Rules you may not read are never shown.
 
 ### On the chart
+
+**Which alerts a chart marks.** Those of the rules that are **linked to that panel** and that you may read: a rule
+that was made on the panel or pinned to it. A rule that only asks the same query isn't marked on a board, so a chart
+without a mark doesn't say that nothing alerted. [The History page](#the-history-page) has every alert, and
+[Explore](#alerts-in-explore) marks the rules that ask the query on screen. To have a rule on a panel, pin it there.
 
 A line panel draws its linked rules on its chart, apart from the panel's own display thresholds
 (which stay dashed). A bars, stat or other panel shows only its badge for now. Nothing is drawn while
@@ -2019,15 +2025,23 @@ the board is in **Edit** mode; full screen shows the same as the panel.
   rules the fourth lane, labelled **+n**, shows the worst state of all the others at each moment.
   ⚠ marks each start of firing and ✓ each resolution, along the bottom of the plot. Cues and marks
   too close together are grouped (`🔇3 🛠1`), never dropped.
+- **From a mark to its alert.** Press a span (a little under it counts too), its ⚠ or its ✓: the
+  [alert's page](#the-page-of-an-alert) opens. When several alerts lie there, choose one from the list (↑ ↓, Enter,
+  Esc); a long list ends with **All in History**. A pending or unknown time opens the panel's rules. A finger reaches a little
+  further than a mouse, over all lanes at once. Dragging the chart zooms and pans as ever, also when it begins on a
+  mark. *The history has no alert at this time* can follow a mark at the edge of the history that is kept.
+- **From an alert to its chart.** On an alert's page, **Charts and rule** opens the board at the alert's time, goes to
+  the panel (and opens its section) and marks the alert there with a bracket. A line over the board names the
+  alert, leads back to it, and closes with **×**. **Back** returns to the alert as well.
 - **Details.** Hovering a lane span shows a tip such as "checkout p99 · Firing · since 12:40 · 3
   firing" ("12:22–12:31" when it ended, "already firing at 12:00" when it started before the
-  window), and "History incomplete" when the history was cut short.
+  window; a time on another day has its date), "Press for the alert", and "History incomplete" when the history was cut short.
 - **Problem series.** The series a firing, silenced or in-maintenance rule found a problem on are
   drawn again over the others, and lead their ties in the legend with a ⚠ (only when the rule's
   series can be told apart; never while a series is selected or hovered).
 - **Keyboard.** The lanes are one tab stop, **Alert timeline**: ←/→ move through a lane's spans in
-  time, ↑/↓ move between lanes, **Enter** opens the alert list at the span's rule (closing the list
-  returns to the same span), **Esc** clears. A screen reader reads each span, for example "checkout
+  time, ↑/↓ move between lanes, **Enter** opens the alert of the span, or the choice (**Esc**
+  returns to the same span); at a pending or unknown span it opens the rules at that rule. **Esc** clears. A screen reader reads each span, for example "checkout
   p99, Firing, since 12:40, 3 firing".
 
 ## Alerts in Explore
@@ -2051,7 +2065,7 @@ lanes with their ⚠/✓ marks, and ⚠ before each problem series in the table.
 - **The badge and the list.** The badge sits in the Result toolbar after **Rank by** (on Explore ›
   Logs, in a row above a metric chart). Pressing it lists the covering rules: state, title,
   severity, condition chip in the chart's unit, **Matches ref B** when your query is the rule's B
-  rather than its A, the note above, and **Open rule**. A chart chip or a lane span opens the list at
+  rather than its A, the note above, **Open rule** and **History**. A lane span or a mark opens its alert, as on a board; a chart chip opens the list at
   its rule; **Esc** closes it and returns to where you were.
 - **Only for the result on screen.** Typing in the editor reads nothing. While a run is pending
   (another query, the same query again, or a new time range), or after it failed and the old chart
@@ -2349,7 +2363,7 @@ here.
 | A webhook proxy with destination pinning | coming, [#750](https://github.com/digitalis-io/pulsus-dash/issues/750) |
 | Inhibition, a contact point's used-by and confirmed delete, YAML import and export of the policy (API) | available ([inhibition](#inhibition-one-root-cause-one-page), [importing a route block](#importing-a-route-block), [what uses a contact point](#what-uses-a-contact-point)) |
 | The policy editor screen, the used-by screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
-| The alert history in the app: what alerted, with filters, live | available ([the History page](#the-history-page)); a page per alert, a link to share and the links in messages that open it; links from charts are coming, [#792](https://github.com/digitalis-io/pulsus-dash/issues/792) |
+| The alert history in the app: what alerted, with filters, live | available ([the History page](#the-history-page)); a page per alert, a link to share, the links in messages that open it, and the way from a line chart's marks to the alert and back; bar charts are coming, [#792](https://github.com/digitalis-io/pulsus-dash/issues/792) |
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
 | Acknowledgement per episode, the live alert feed (API) and MTTA | available ([acknowledging an alert](#acknowledging-an-alert)) |
 | Historical replay: the state of every alert at a past time (API) | available ([the state at a past time](#the-state-at-a-past-time)); the replay view in the app is coming |
