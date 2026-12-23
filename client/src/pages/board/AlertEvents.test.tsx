@@ -9,13 +9,20 @@ import { alertEvent } from '../../api/stub/events';
 import { ApiError, type AlertEvent, type AlertRuleOverlay } from '../../api/types';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import type { FrameSummary } from '../../engine/api';
-import { frameOf, openBoard, ready, settled, show, type Board } from '../../test/boardPanelKit';
+import {
+  flush,
+  frameOf,
+  openBoard,
+  ready,
+  settled,
+  show,
+  type Board,
+} from '../../test/boardPanelKit';
 import { boardWith, panel, panelOf } from '../../test/boardTestKit';
 import {
   installIntersectionObserver,
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
-import { focusBack } from '../../test/focusIn';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { boardOverlays, overlayRule } from '../../test/overlayFixtures';
 import { locationOf } from '../../test/renderApp';
@@ -217,7 +224,8 @@ describe('from a mark to its alert', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    await focusBack();
+    // The list gives the focus up a frame after it closed; one opened before that loses it again.
+    await flush();
     press(t, xOf(at(12, 25)), LANE_Y);
     await within(await chooser()).findAllByRole('link');
     await waitFor(() => {
