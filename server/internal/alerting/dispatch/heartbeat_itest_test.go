@@ -5,6 +5,7 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -80,6 +81,21 @@ func (e *henv) warp(t *testing.T, org core.OrgID, d time.Duration) {
 		uuid.UUID(org), iv)
 	storetest.Exec(t, e.tdb.SuperURL, `UPDATE delivery_jobs SET send_at = send_at - $2::interval, expires_at = expires_at - $2::interval,
 		due_at = due_at - $2::interval, created_at = created_at - $2::interval WHERE org_id = $1 AND send_at IS NOT NULL`, uuid.UUID(org), iv)
+}
+
+// hbAge returns a warp by d since the last call (or this one), whatever time the steps between them took:
+// real time that has passed counts towards d, or is taken back when it is more (#816). It keeps whole
+// milliseconds, as the targets are. A pass still takes real time, so the next target must be due well
+// after the pass.
+func (e *henv) hbAge(t *testing.T, org core.OrgID) func(d time.Duration) {
+	t.Helper()
+	last := e.pgNow(t)
+	return func(d time.Duration) {
+		t.Helper()
+		took := e.pgNow(t).Sub(last).Truncate(time.Millisecond)
+		last = last.Add(took)
+		e.warp(t, org, d-took)
+	}
 }
 
 // hbJob is one heartbeat job row.
@@ -194,6 +210,7 @@ func TestHeartbeatSchedule(t *testing.T) {
 				e.pass(t, d, w)
 				return tick
 			}
+			age := e.hbAge(t, e.org)
 			// Steady: a tick every 30 s.
 			ticks := []time.Time{step(500 * time.Millisecond)}
 			if n := hbMetric(t, reg, "restarted"); n != 1 {
@@ -203,7 +220,7 @@ func TestHeartbeatSchedule(t *testing.T) {
 				t.Errorf("first job's key is not HeartbeatJobKey(org, H, hook, target)")
 			}
 			for range 5 {
-				e.warp(t, e.org, 30*time.Second)
+				age(30 * time.Second)
 				for i := range ticks {
 					ticks[i] = ticks[i].Add(-30 * time.Second)
 				}
@@ -231,17 +248,17 @@ func TestHeartbeatSchedule(t *testing.T) {
 			}
 
 			// One dropped tick (60 s between two), then one 25 s late.
-			e.warp(t, e.org, 60*time.Second)
+			age(60 * time.Second)
 			step(500 * time.Millisecond)
-			e.warp(t, e.org, 55*time.Second)
+			age(55 * time.Second)
 			step(25 * time.Second)
-			e.warp(t, e.org, 5*time.Second)
+			age(5 * time.Second)
 			step(500 * time.Millisecond)
 			checkSchedule(t, e.hbJobs(t, e.org))
 
 			// A tick 41 s old (newer than the last one routed): stale, nothing enqueued, sched_at
 			// unchanged.
-			e.warp(t, e.org, 60*time.Second)
+			age(60 * time.Second)
 			before, _, _ := e.hbState(t, e.org)
 			n0 := len(e.hbJobs(t, e.org))
 			step(41 * time.Second)
@@ -250,8 +267,9 @@ func TestHeartbeatSchedule(t *testing.T) {
 				t.Errorf("41 s old tick: jobs %d → %d, sched_at %s → %s, stale %v", n0, len(e.hbJobs(t, e.org)), before, after, stale)
 			}
 
-			// A backlog of 6: only the newest schedules.
-			e.warp(t, e.org, 30*time.Second)
+			// A backlog of 6: only the newest schedules. The next target is 21 s away, so that a slow pass
+			// does not find it due, which would restart the schedule.
+			age(10 * time.Second)
 			now := e.pgNow(t).Truncate(time.Millisecond)
 			for i := 5; i >= 0; i-- {
 				e.emitHB(t, e.org, now.Add(-time.Duration(i)*30*time.Second-time.Duration(i)*time.Millisecond))
@@ -274,21 +292,23 @@ func TestHeartbeatSchedule(t *testing.T) {
 			}
 
 			// 3 min without a tick: the schedule restarts at the tick's enqueue.
-			e.warp(t, e.org, 3*time.Minute)
+			age(3 * time.Minute)
 			r0 := hbMetric(t, reg, "restarted")
 			at := e.pgNow(t)
 			step(500 * time.Millisecond)
 			if hbMetric(t, reg, "restarted") != r0+1 {
 				t.Errorf("no restart after 3 min without a tick")
 			}
+			end := e.pgNow(t)
 			js := e.hbJobs(t, e.org)
-			if first := js[len(js)-2]; first.Target.Before(at.Add(-time.Second)) || first.Target.After(at.Add(5*time.Second)) {
-				t.Errorf("restarted schedule starts at %v, want about %v", first.Target, at)
+			first := slices.IndexFunc(js, func(j hbJob) bool { return !j.Target.Before(at.Truncate(time.Millisecond)) })
+			if first < 0 || js[first].Target.After(end) {
+				t.Errorf("no job due between %v and %v, where the schedule restarted", at, end)
 			}
 
 			// H's only integration disabled: no_destination, nothing enqueued.
 			e.setDisabled(t, e.org, h, true)
-			e.warp(t, e.org, 30*time.Second)
+			age(30 * time.Second)
 			n2 := len(e.hbJobs(t, e.org))
 			step(500 * time.Millisecond)
 			if _, blocked, _ := e.hbState(t, e.org); blocked != "no_destination" || len(e.hbJobs(t, e.org)) != n2 || hbMetric(t, reg, "no_destination") < 1 {
