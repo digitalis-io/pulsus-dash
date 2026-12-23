@@ -382,6 +382,10 @@ function Plain(p: FieldProps & { readonly describedBy: string | undefined }): JS
   }
 }
 
+/** A label inside a sentence: "Token" is token, "API token" stays. */
+const midSentence = (label: string): string =>
+  label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+
 export function FieldControl(p: FieldProps): JSX.Element {
   const { def } = p;
   const id = useId();
@@ -389,7 +393,7 @@ export function FieldControl(p: FieldProps): JSX.Element {
   // Changing what a saved secret is bound to may ask for it again (§4.3).
   const bound =
     secret?.op === 'keep' && !sameValue(p.form[def.pointer], p.savedForm[def.pointer])
-      ? tc('contacts.secret.bound', { label: p.labelOf(def.binds ?? '').toLowerCase() })
+      ? tc('contacts.secret.bound', { label: midSentence(p.labelOf(def.binds ?? '')) })
       : null;
   // Moving a saved integration elsewhere leaves something behind (an open incident or alert).
   const moved =
@@ -402,7 +406,7 @@ export function FieldControl(p: FieldProps): JSX.Element {
   const failed = errorOf(p.errors, def.pointer) !== null;
   const said = [moved, bound].filter((x) => x !== null).join(' ');
   const hint = failed ? null : said !== '' ? said : def.hint === undefined ? null : tc(def.hint);
-  const wide = FULL.has(def.type) || def.url !== undefined || def.wide === true;
+  const wide = def.wide ?? (FULL.has(def.type) || def.url !== undefined);
   const rows = def.type === 'headers' || def.type === 'details';
   if (rows && p.readOnly && sameValue(p.form[def.pointer], [])) return <></>;
   return (

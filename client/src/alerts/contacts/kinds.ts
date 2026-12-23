@@ -263,6 +263,7 @@ const jira = define({
       rule: 'contacts.rule.site',
       required: true,
       url: 'any',
+      wide: false,
       test: /^[^?#]+$/,
       binds: '/token',
       moved: 'contacts.incidents.moved',
@@ -790,13 +791,15 @@ export function kindLabel(kind: string): string {
 }
 
 /**
- * The names of the kinds of `integrations` that open incidents or alerts (`incidents`), as one
- * phrase: "PagerDuty and incident.io"; empty when there is none.
+ * The names of the kinds of `integrations` that open something (`incidents`), as one phrase:
+ * "PagerDuty, incident.io and Jira"; empty when there is none.
  */
 export function incidentNames(integrations: readonly { readonly kind: string }[]): string {
-  return KINDS.filter((k) => k.incidents === true && integrations.some((i) => i.kind === k.kind))
-    .map((k) => tc(k.label))
-    .reduce((a, b) => (a === '' ? b : tc('contacts.incidents.and', { a, b })), '');
+  const names = KINDS.filter(
+    (k) => k.incidents === true && integrations.some((i) => i.kind === k.kind),
+  ).map((k) => tc(k.label));
+  const last = names.pop() ?? '';
+  return names.length === 0 ? last : tc('contacts.incidents.and', { a: names.join(', '), b: last });
 }
 
 /** The rule text of every field's `.invalid` key, a header's members and a pair's key included. */

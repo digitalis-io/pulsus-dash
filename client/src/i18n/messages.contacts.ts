@@ -169,7 +169,7 @@ export const contactsMessages = {
   'contacts.option.jiraCloud': 'Jira Cloud',
   'contacts.option.dataCenter': 'Data Center',
   'contacts.field.site': 'Site URL',
-  'contacts.hint.site': 'https://your-site.atlassian.net',
+  'contacts.hint.site': 'Such as https://your-site.atlassian.net.',
   'contacts.rule.site': 'Enter the site’s URL, starting with https, without a ? or # part.',
   'contacts.field.account': 'Account email',
   'contacts.rule.account': 'Enter the email of the account that the token is for.',

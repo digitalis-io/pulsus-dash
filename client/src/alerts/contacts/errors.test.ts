@@ -99,6 +99,9 @@ describe('errors map (#763 §4.5)', () => {
     expect(text('contact.isHeartbeat.pagerduty', 'incidentio', 'pagerduty')).toBe(
       only('PagerDuty and incident.io'),
     );
+    expect(text('contact.isHeartbeat.jira', 'jira', 'incidentio', 'pagerduty')).toBe(
+      only('PagerDuty, incident.io and Jira'),
+    );
     expect(text('contact.delivery.sendResolved.incidentio', 'incidentio')).toBe(
       'Always on for incident.io: what it opened closes only when the alert resolves.',
     );

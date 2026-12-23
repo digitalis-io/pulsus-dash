@@ -1047,6 +1047,7 @@ describe('several paging kinds, and what is theirs alone (#756)', () => {
     await s.user.click(within(c).getByRole('button', { name: /Hosted$/ }));
     await s.user.click(await screen.findByRole('option', { name: 'Data Center' }));
     expect(within(c).queryByLabelText('Account email')).toBeNull();
+    expect(within(c).getByText(/^Changing this may ask for the API token again/)).toBeTruthy();
     await s.user.click(within(c).getByRole('button', { name: 'Replace API token' }));
     await s.user.type(within(c).getByLabelText('API token'), 'tok_2');
     await s.user.click(save());

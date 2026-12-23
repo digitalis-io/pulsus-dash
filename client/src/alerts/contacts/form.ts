@@ -91,8 +91,8 @@ export interface FieldDef {
   readonly test?: RegExp;
   /** A typed value loses the spaces around it (a URL or a key; never a password). */
   readonly trim?: true;
-  /** Takes the form's whole width; long types always do. */
-  readonly wide?: true;
+  /** Takes the form's whole width; long types and URLs do unless it is false. */
+  readonly wide?: boolean;
 }
 
 /** A client check's failure: the server's pointer (within the settings) and message key. */
