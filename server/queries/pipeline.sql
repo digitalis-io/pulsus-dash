@@ -1,8 +1,9 @@
 -- The pipeline-health watchdog (#577 part A, T11 §4.6, ADR-0078). Every statement but
 -- MarkLeaderVacancy runs in an organisation-bound transaction (RLS) and names org_id explicitly
 -- (T11-002). The watchdog's lock order is: the organisation's pipeline_notify_state row, the
--- lanes' pending jobs (SKIP LOCKED), the lanes, then the fallback contact point FOR SHARE; a
--- worker finishing a job takes the job row, then (through the outcome trigger) its lane.
+-- fallback contact point FOR SHARE (when a lane has a pending job, #817), the lanes' pending jobs
+-- (SKIP LOCKED), then the lanes. A contact point's save takes the contact point, then its waiting
+-- jobs; a worker finishing a job takes the job row, then (through the outcome trigger) its lane.
 
 -- MarkLeaderVacancy stamps the alerting/leader lease's vacancy once per vacancy, idempotent
 -- across replicas: a natural expiry at expires_at, a lease never held (or released by an older
@@ -95,8 +96,17 @@ ON CONFLICT (org_id, kind, subject, episode) DO UPDATE SET state = EXCLUDED.stat
 -- name: DeletePipelineAlert :exec
 DELETE FROM pipeline_alerts WHERE org_id = $1 AND kind = $2 AND subject = $3 AND episode = $4;
 
--- LockLaneJobs locks the lanes' pending jobs first (a worker locks a job before its lane), skipping
--- a job a worker is finishing now.
+-- ShareFallback takes the fallback contact point's row FOR SHARE while a lane has a pending job (#817):
+-- before LockLaneJobs, as a contact point's save has it (its row, then its jobs: HideAuthJobs). No row
+-- without such a job or a fallback, and after a wait for a change that took the role away.
+-- name: ShareFallback :one
+SELECT c.id FROM contact_points c WHERE c.org_id = sqlc.arg(org_id) AND c.is_fallback AND c.deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM pipeline_lanes l JOIN delivery_jobs j ON j.org_id = l.org_id AND j.id = l.job_id
+    WHERE l.org_id = sqlc.arg(org_id) AND j.status = 'pending')
+FOR SHARE OF c;
+
+-- LockLaneJobs locks the lanes' pending jobs before the lanes (a worker locks a job before its lane),
+-- skipping a job a worker is finishing now.
 -- name: LockLaneJobs :many
 SELECT j.id FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.status = 'pending'
   AND j.id IN (SELECT l.job_id FROM pipeline_lanes l WHERE l.org_id = sqlc.arg(org_id) AND l.job_id IS NOT NULL)

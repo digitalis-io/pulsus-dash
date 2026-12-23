@@ -3,13 +3,21 @@
  * of a run sends the same raw text, `vars`, window, width, direction and `limit` (ADR-0021 §2:
  * nothing is planned in the browser), and the cursor of the buffer's chain. At most one request
  * is in flight per end (tail: the next page; head: an evicted page); `dispose()` aborts both and
- * later answers change nothing. The buffer is mutated only in the answer handler, then `version`
- * is bumped and the listeners are called.
+ * later answers change nothing. A page that is refused (429) is asked for again while the lines are
+ * on screen (`whenFree`, #813), its end `loading` meanwhile. The buffer is mutated only in the
+ * answer handler, then `version` is bumped and the listeners are called.
  */
 import type { Api } from '../api/Api';
-import { ApiError, type LabelFilter, type LogsRequest, type VarValue } from '../api/types';
+import {
+  ApiError,
+  isApiError,
+  type LabelFilter,
+  type LogsRequest,
+  type VarValue,
+} from '../api/types';
 import type { Completeness, LogqlPlannedQuery, LogsResult } from '../data/decode';
 import { withTimeout } from '../data/requestTimeout';
+import { whenFree } from '../data/whenFree';
 import { LogBuffer, type AcceptOutcome, type BufferCaps, type OrdRange } from './logBuffer';
 import { PatternCache } from './patternCache';
 
@@ -113,6 +121,7 @@ export class LogPager {
   /** The run's log patterns per baseline (T26-041): kept with the pager, disposed with it. */
   readonly patterns: PatternCache;
   private readonly api: Pick<Api, 'queryLogs'>;
+  private readonly onScreen: () => boolean;
   private readonly limit: number;
   private readonly listeners = new Set<() => void>();
   private readonly flights: Record<End, Flight | null> = { head: null, tail: null };
@@ -127,12 +136,19 @@ export class LogPager {
   private version = 0;
   private snapshot: LogPagerState;
 
-  constructor(api: Pick<Api, 'queryLogs'>, input: LogPagerInput, caps?: BufferCaps) {
+  /** `onScreen`: a board panel's pager is kept while it is scrolled out (T07-012); default always. */
+  constructor(
+    api: Pick<Api, 'queryLogs'>,
+    input: LogPagerInput,
+    caps?: BufferCaps,
+    onScreen: () => boolean = () => true,
+  ) {
     const limit = input.limit ?? PAGE_LIMIT;
     if (!Number.isInteger(limit) || limit < 1 || limit > 5000) {
       throw new RangeError(`log page limit ${String(limit)} is not in 1..5000`);
     }
     this.api = api;
+    this.onScreen = onScreen;
     this.input = input;
     this.limit = limit;
     this.buffer = new LogBuffer(caps);
@@ -198,6 +214,13 @@ export class LogPager {
     return end === 'tail' ? this.loadTail() : this.loadHead();
   }
 
+  /** The lines came back on screen: what was refused (429) is asked for again. */
+  returned(): void {
+    for (const end of ['tail', 'head'] as const) {
+      if (isApiError(this.ends[end].error, 'busy')) void this.retry(end);
+    }
+  }
+
   /** What the view shows; used by every later accept. */
   protect(range: OrdRange | null): void {
     this.protected = range;
@@ -221,8 +244,8 @@ export class LogPager {
     this.ends = { ...this.ends, [end]: LOADING };
     this.changed();
     // Bounded (`withTimeout`): a stalled page settles as a `timeout` error, shown as the end's error.
-    const promise = withTimeout(controller.signal, (s) =>
-      this.api.queryLogs(this.input.tenant, req, s),
+    const promise = whenFree(controller.signal, this.onScreen, () =>
+      withTimeout(controller.signal, (s) => this.api.queryLogs(this.input.tenant, req, s)),
     ).then(
       (r) => {
         this.settled(end, controller, () => {

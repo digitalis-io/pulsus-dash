@@ -23,9 +23,11 @@ import {
 } from 'react';
 import { useApi } from '../app/providers';
 import { isApiError, type DataPanelSpec } from '../api/types';
+import { isShown } from '../data/isShown';
 import { StoreBypass, type RangeView } from '../data/rangeStore';
 import { withTimeout } from '../data/requestTimeout';
 import { promGrid, sampleWidthPx } from '../data/step';
+import { whenFree } from '../data/whenFree';
 import type { Diagnostic } from '../editor/lang/types';
 import type { TimeWindow } from '../engine/api';
 import { refusalOf, runKind, type Refusal } from '../explore/useExploreRun';
@@ -402,9 +404,15 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       // request, the tenant's scope and the refresh epoch (the refresh churn).
       const share = requestShareOf(api);
       const scope = store.scopeOf(tenant);
+      // A refused request is asked for again while a panel that shows this query is on screen (#813).
+      const shown = (): boolean => isShown(qc, queryKey);
       // One request: the panel's window, or that window moved back by `shift` (the baseline).
       // Every board range request runs through the page's one scheduler (§4.6).
-      const request = async (shift: number, s: AbortSignal): Promise<PanelOutcome> => {
+      const request = async (
+        shift: number,
+        s: AbortSignal,
+        shown: () => boolean,
+      ): Promise<PanelOutcome> => {
         if (kind === 'range') {
           const req = {
             query: text,
@@ -420,10 +428,13 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           const r = await share.run(
             JSON.stringify(['range', tenant, scope, refreshEpoch, req]),
             s,
-            (shared) =>
+            (shared, anyShown) =>
               store.scheduler.exec(shared, (sig, priority) =>
-                withTimeout(sig, (one) => api.queryRange(tenant, { ...req, priority }, one)),
+                whenFree(sig, anyShown, () =>
+                  withTimeout(sig, (one) => api.queryRange(tenant, { ...req, priority }, one)),
+                ),
               ),
+            shown,
           );
           if (r.scope !== undefined && r.scope !== null) {
             store.observeScope(tenant, r.scope, store.now());
@@ -441,11 +452,15 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
         const r = await share.run(
           JSON.stringify(['instant', tenant, scope, refreshEpoch, req]),
           s,
-          (shared) => withTimeout(shared, (one) => api.queryInstant(tenant, req, one)),
+          (shared, anyShown) =>
+            whenFree(shared, anyShown, () =>
+              withTimeout(shared, (one) => api.queryInstant(tenant, req, one)),
+            ),
+          shown,
         );
         return { key: queryKey, planned: r.planned, result: fromInstant(r) };
       };
-      if (baselineMs === null) return request(0, signal);
+      if (baselineMs === null) return request(0, signal, shown);
       // One run controller linked to the query's signal (§4.2): the query's abort (a new key, an
       // unmount) aborts both requests; a failed main request aborts the baseline. A failed
       // baseline never fails the panel.
@@ -455,11 +470,24 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       };
       signal.addEventListener('abort', onAbort, { once: true });
       try {
-        const main = request(0, run.signal).catch((e: unknown) => {
-          run.abort();
-          throw e;
-        });
-        const base: Promise<ExploreResult | 'failed'> = request(baselineMs, run.signal).then(
+        // The value doesn't wait for a baseline to be asked for again: once it is there, a refused
+        // baseline has failed (#813).
+        let answered = false;
+        const main = request(0, run.signal, shown).then(
+          (o) => {
+            answered = true;
+            return o;
+          },
+          (e: unknown) => {
+            run.abort();
+            throw e;
+          },
+        );
+        const base: Promise<ExploreResult | 'failed'> = request(
+          baselineMs,
+          run.signal,
+          () => !answered && shown(),
+        ).then(
           (o) => o.result,
           () => 'failed' as const,
         );
@@ -542,26 +570,31 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const runShifted = useCallback<RunAt>(
     async (w, signal) => {
       const r = await store.scheduler.exec(signal, (sig, priority) =>
-        api.queryRange(
-          tenant,
-          {
-            query: text,
-            fromMs: w.fromMs,
-            toMs: w.toMs,
-            widthPx: widthPx ?? 0,
-            vars: Object.fromEntries(sentPairs),
-            rate: true,
-            stepMs: stepMs ?? 0,
-            ...(topk === null ? {} : { rank: topk, rankFinite: finite }),
-            priority,
-          },
+        whenFree(
           sig,
+          () => isShown(qc, key),
+          () =>
+            api.queryRange(
+              tenant,
+              {
+                query: text,
+                fromMs: w.fromMs,
+                toMs: w.toMs,
+                widthPx: widthPx ?? 0,
+                vars: Object.fromEntries(sentPairs),
+                rate: true,
+                stepMs: stepMs ?? 0,
+                ...(topk === null ? {} : { rank: topk, rankFinite: finite }),
+                priority,
+              },
+              sig,
+            ),
         ),
       );
       const result = fromRange(r);
       return result.kind === 'series' ? result.series : [];
     },
-    [stepMs, sentPairs, store, api, tenant, text, widthPx, topk, finite],
+    [stepMs, sentPairs, store, api, tenant, text, widthPx, topk, finite, qc, key],
   );
   const runAt: RunAt | undefined =
     kind !== 'range' || stepMs === null || runKey === null ? undefined : runShifted;

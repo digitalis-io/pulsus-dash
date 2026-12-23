@@ -235,7 +235,7 @@ What a panel shows:
 | waiting for its first result | "Loading" |
 | fetching again (new time range, refresh, a resize) | the previous chart stays, and a thin bar moves along the top of the panel after 300 ms |
 | an error | "Something went wrong" and the error; a query error adds where it is, "(line 1, column 7)"; when the time range is too wide, **Narrow the time range** halves it around its centre |
-| the server is busy, on a line chart | the request is sent again up to three times, usually within a few seconds and at most about 20; only then is it an error |
+| the server is busy | the panel's request is sent again up to three times while the panel is on screen, usually within a few seconds; only then is it an error. On a board with many panels, or when the server asks for longer waits, it can take a minute or more. A comparison with an earlier time isn't waited for: the panel shows its value and says that the baseline is unavailable |
 | partial data | a **Partial data** badge in the header (or **Warnings** when the result is complete but the data source warned); pressing it lists the notices and, for partial data, offers **Narrow the time range** |
 | visualisation **Logs** | "A metric query has no log lines. Choose Auto or a chart." (Logs draws [LogQL panels](#logql-panels)) |
 | PromQL support failed to load | "PromQL support could not be loaded. Reload the page." |
