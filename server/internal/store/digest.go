@@ -389,3 +389,16 @@ func (t *OrgTx) LimitsState(ctx context.Context) (string, error) {
 	}
 	return APILimitsState(s), nil
 }
+
+// ToldNewer are the alerts of a digest job, by index of the member and of its alert, that newer messages, delivered or waiting, make old (#806).
+func (t *OrgTx) ToldNewer(ctx context.Context, job uuid.UUID) (map[[2]int]bool, error) {
+	rows, err := t.q.ToldNewer(ctx, dbgen.ToldNewerParams{OrgID: pgUUID(t.org), ID: pgUUID(job)})
+	if err != nil {
+		return nil, fmt.Errorf("store: told newer: %w", err)
+	}
+	out := make(map[[2]int]bool, len(rows))
+	for _, r := range rows {
+		out[[2]int{int(r.Member), int(r.Alert)}] = true
+	}
+	return out, nil
+}

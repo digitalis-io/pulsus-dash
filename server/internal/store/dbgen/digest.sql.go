@@ -885,3 +885,49 @@ func (q *Queries) SealedDigestsDue(ctx context.Context, arg SealedDigestsDuePara
 	err := row.Scan(&due)
 	return due, err
 }
+
+const toldNewer = `-- name: ToldNewer :many
+WITH m AS MATERIALIZED (SELECT i, v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce((v->>'collectedAt')::timestamptz, '-infinity') AS at
+  FROM delivery_jobs j, jsonb_array_elements(j.payload#>'{digest,members}') WITH ORDINALITY AS e(v, i) WHERE j.org_id = $1 AND j.id = $2),
+x AS MATERIALIZED (SELECT v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce((v->>'collectedAt')::timestamptz, j.created_at) AS at
+  FROM delivery_jobs d JOIN delivery_jobs j ON j.org_id = d.org_id AND j.contact_point_id = d.contact_point_id AND j.integration_uid = d.integration_uid
+    AND j.id <> d.id AND j.kind = 'notification' AND j.status IN ('pending', 'delivered') AND j.created_at > (SELECT min(at) FROM m)
+  CROSS JOIN LATERAL jsonb_array_elements(coalesce(j.payload#>'{digest,members}', jsonb_build_array(j.payload))) v
+  WHERE d.org_id = $1 AND d.id = $2)
+SELECT DISTINCT (m.i - 1)::bigint AS member, (a.k - 1)::bigint AS alert
+FROM m JOIN x ON x.grp = m.grp AND x.at > m.at CROSS JOIN LATERAL jsonb_array_elements(m.alerts) WITH ORDINALITY AS a(v, k)
+WHERE a.v->>'status' = 'firing' OR x.alerts @> jsonb_build_array(jsonb_build_object('key', a.v->'key'))
+`
+
+type ToldNewerParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+type ToldNewerRow struct {
+	Member int64
+	Alert  int64
+}
+
+// ToldNewer are the alerts of a digest job's members, by index of both, that a newer message of the member's group makes old,
+// delivered or waiting (#806): one that fires, as each message lists what fires, and an ended one that it names. Newer is by the
+// database's clock: queued, or as a digest's member collected, after the member was collected.
+func (q *Queries) ToldNewer(ctx context.Context, arg ToldNewerParams) ([]ToldNewerRow, error) {
+	rows, err := q.db.Query(ctx, toldNewer, arg.OrgID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ToldNewerRow
+	for rows.Next() {
+		var i ToldNewerRow
+		if err := rows.Scan(&i.Member, &i.Alert); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

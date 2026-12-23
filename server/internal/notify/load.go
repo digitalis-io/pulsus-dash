@@ -33,6 +33,9 @@ func (r *job) load(ctx context.Context) bool {
 	if !r.ensureOrgSecrets(ctx) {
 		return false
 	}
+	if r.n.Digest != nil && r.n.Digest.Short != "" && !r.freshShort(ctx) {
+		return false
+	}
 	if r.j.Body != nil {
 		return r.loadStored(ctx)
 	}
@@ -244,7 +247,7 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 		// pause-check the same notification. So does one whose new alerts were marked (#783) or that took
 		// over alerts (#772): a preview of the job renders the message that was sent.
 		var payload []byte
-		if gate.dropped > 0 || marksChanged || r.takenOver {
+		if gate.dropped > 0 || marksChanged || r.takenOver || r.n.Digest != nil {
 			if payload, err = json.Marshal(r.n); err != nil {
 				return fmt.Errorf("notify: frozen payload: %w", err)
 			}

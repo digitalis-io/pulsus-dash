@@ -779,8 +779,8 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	var recorded bool
 	var rows int64
 	var expired bool
-	refused := len(r.n.Took) > 0 && bodyRefused(o) // sent again without what it took over (#790)
-	var again uuid.UUID                            // that own part
+	refused := (len(r.n.Took) > 0 || r.shortable()) && bodyRefused(o) // sent again: its own part (#790), or in short (#806)
+	var again uuid.UUID                                               // that own part
 	start := time.Now()
 	var inClaim bool
 	r.info.FinaliseDeadline, inClaim = r.finaliseDeadline(start)
@@ -824,7 +824,7 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 			default:
 				rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "failed", o.Error)
 				if err == nil && rows > 0 && refused {
-					again, err = r.sendAgain(ctx, tx)
+					again, err = r.sendAgain(ctx, tx, o)
 				}
 			}
 			return err

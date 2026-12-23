@@ -39,7 +39,7 @@ func newShortEnv(t *testing.T, c storetest.Cluster, code int, answer func(i int,
 		}
 		return reply{code: answer(i, body)}
 	})
-	cp := e.henv.cp(t, e.org, "cp-a", true, func(c *notifytest.ContactPoint) { c.Hook.URL = e.h.URL })
+	cp := e.cp(t, e.org, "cp-a", true, func(c *notifytest.ContactPoint) { c.Hook.URL = e.h.URL })
 	e.limit(t, cp, 1, 60)
 	e.activate(t)
 	e.rules = e.henv.rules(t, e.org, "g", 4)

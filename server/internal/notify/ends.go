@@ -191,7 +191,11 @@ func ownPart(n Notification) Notification {
 // earlier messages, which this one passed, are due now and go first, unless they wait for something other
 // than the receiver. Its created_at is just after the refused job's, so the history has it before the later
 // messages; stuck counts its age from there. It returns the new job's id, or a zero one when the own part exists already.
-func (r *job) sendAgain(ctx context.Context, tx *store.OrgTx) (uuid.UUID, error) {
+// A digest is sent again in its short form (#806).
+func (r *job) sendAgain(ctx context.Context, tx *store.OrgTx, o Outcome) (uuid.UUID, error) {
+	if r.n.Digest != nil {
+		return r.sendShort(ctx, tx, o)
+	}
 	payload, err := json.Marshal(ownPart(r.n))
 	if err != nil {
 		return uuid.UUID{}, fmt.Errorf("notify: a refused message's own part: %w", err)
