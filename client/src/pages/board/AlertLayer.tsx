@@ -13,8 +13,8 @@
  *   solid, Firing·Silenced at `opacity.alert-silenced`, maintenance the same with a 1 px top edge,
  *   Pending hatched in `text-muted`, NoData and Error hatched in `unknown`, Unknown dotted; spans
  *   merged per pixel. The fold's "+n" label left of lane 4.
- * - **Marks**: ⚠ at each onset (its rule's health text), ✓ at each resolution (`ok` text), in a 12 px
- *   row on the plot's bottom; marks under 12 px apart merge and ⚠ wins.
+ * - **Marks**: ⚠ at each onset (a badge filled in its rule's health), ✓ at each resolution (one outlined in
+ *   `ok`), in a 12 px row on the plot's bottom; marks under 12 px apart merge and ⚠ wins.
  * - **Cues**: 🔇 for each silenced span, 🛠 for each maintenance span (centred under 10 px, else at
  *   its start), 16 px targets; cues under 12 px apart group by kind (`🔇3 🛠1`), never dropped.
  * - **Listbox**: one tab stop over the lanes, an option per span and per fold label, named from the
@@ -75,6 +75,8 @@ const LANE = size['alert-lane'];
 const PITCH = LANE + 1;
 /** The marks' row and their merge distance, CSS px. */
 const MARK_ROW = space['3'];
+/** A mark's badge is this wide. */
+const MARK_W = 14;
 /** Cues closer than this group. */
 const CUE_GAP = space['3'];
 /** A cue's target. */
@@ -996,14 +998,25 @@ function placeMarks(
   const groups = near.length > MOST_MARKS ? grouped(plot.width / MOST_MARKS) : near;
   marks.replaceChildren(
     ...groups.map((g) => {
+      // A badge, so that it is seen over the series as well: filled where an alert was raised.
+      const x = Math.round(g.x);
+      const enc = g.kind === 'onset' ? StateEncoding[g.health] : StateEncoding.ok;
+      const badge = document.createElementNS(SVG_NS, 'g');
+      badge.setAttribute('class', cx(styles[g.kind], enc.className));
+      const box = document.createElementNS(SVG_NS, 'rect');
+      box.setAttribute('x', String(x - MARK_W / 2));
+      box.setAttribute('y', '0.5');
+      box.setAttribute('width', String(MARK_W));
+      box.setAttribute('height', String(MARK_ROW - 1));
+      box.setAttribute('rx', '3');
       const t = document.createElementNS(SVG_NS, 'text');
-      t.setAttribute('x', String(Math.round(g.x)));
+      t.setAttribute('x', String(x));
       t.setAttribute('y', String(MARK_ROW - 2));
       t.setAttribute('data-alert-mark', g.kind);
-      const enc = g.kind === 'onset' ? StateEncoding[g.health] : StateEncoding.ok;
-      t.setAttribute('class', cx(styles['mark'], enc.className));
+      t.setAttribute('class', cx(styles['mark']));
       t.textContent = g.kind === 'onset' ? '⚠' : '✓';
-      return t;
+      badge.append(box, t);
+      return badge;
     }),
   );
   return groups;

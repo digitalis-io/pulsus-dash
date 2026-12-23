@@ -91,9 +91,27 @@
 }
 
 .mark {
-  fill: var(--state-text);
   font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
   text-anchor: middle;
+}
+
+.onset > rect {
+  fill: var(--state-colour);
+  stroke: var(--surface-1);
+}
+
+.onset > .mark {
+  fill: var(--surface-1);
+}
+
+.resolved > rect {
+  fill: var(--surface-1);
+  stroke: var(--state-colour);
+}
+
+.resolved > .mark {
+  fill: var(--state-text);
 }
 
 .cues {
@@ -176,8 +194,22 @@
   .edge,
   .hatchMuted,
   .hatchUnknown,
-  .mark {
+  .resolved > .mark {
     fill: CanvasText;
+  }
+
+  .onset > rect {
+    fill: CanvasText;
+    stroke: Canvas;
+  }
+
+  .onset > .mark {
+    fill: Canvas;
+  }
+
+  .resolved > rect {
+    fill: Canvas;
+    stroke: CanvasText;
   }
 
   .ring,
