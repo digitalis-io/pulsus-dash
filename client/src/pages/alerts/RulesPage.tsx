@@ -26,7 +26,8 @@ import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { severityState } from '../../alerts/condition';
 import { managedLabel } from '../../alerts/managed';
-import { formatDate, formatTime } from '../../i18n/format';
+import { withTimeout } from '../../data/requestTimeout';
+import { formatDate, formatRange, formatTime } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { ta } from '../../alerts/t';
 import { Button } from '../../kit/Button';
@@ -206,7 +207,7 @@ export function RulesPage(): JSX.Element {
   usePageTitle(ta('alerts.rules.title'));
   const api = useApi();
   const { tenant } = useShellRoute();
-  const { search, rest, timeZone, anchorMs } = useTimeContext();
+  const { search, rest, timeZone, anchorMs, manualEpoch } = useTimeContext();
   const { params, set } = useRuleListParams();
   const { q, link, board, team, folder, kind, severity, state } = params;
   const [text, setText] = useState(q);
@@ -289,13 +290,40 @@ export function RulesPage(): JSX.Element {
   const anyFilter = RULE_LIST_KEYS.some((k) => params[k] !== NO_RULE_FILTER[k]);
   const rules = useInfiniteQuery({
     queryKey: ['alertRules', req],
-    queryFn: ({ pageParam, signal }) =>
-      api.listAlertRules(pageParam === null ? req : { ...req, cursor: pageParam }, signal),
+    queryFn: async ({ pageParam, signal }) => {
+      // Bounded: every later refresh joins a read in flight, so one that never answers would end them.
+      const page = await withTimeout(signal, (s) =>
+        api.listAlertRules(pageParam === null ? req : { ...req, cursor: pageParam }, s),
+      );
+      // "Now" for its times: the time bar's anchor can be of another day (#820), and the query's
+      // `dataUpdatedAt` is 0 while the last list stands in for a new filter's.
+      return { ...page, readAt: Date.now() };
+    },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     // A filter change keeps the last list until the new one answers (no flash).
     placeholderData: keepPreviousData,
+    refetchOnWindowFocus: 'always',
   });
+  // Refresh now, an auto-refresh tick and a new range read every loaded page again (#820); the list
+  // shown stays until then. A read in flight is not cut off.
+  const { refetch } = rules;
+  const moment = `${String(anchorMs)}|${String(manualEpoch)}`;
+  const readFor = useRef(moment);
+  useEffect(() => {
+    if (readFor.current === moment) return;
+    readFor.current = moment;
+    void refetch({ cancelRefetch: false });
+  }, [moment, refetch]);
+  // When the list was read: its ages count from there, and nothing tells what happened since. Both
+  // ends when a page was read a minute or more after another.
+  const reads = rules.data?.pages.map((p) => p.readAt) ?? [];
+  const readAt = (): string => {
+    const [oldest, newest] = [Math.min(...reads), Math.max(...reads)];
+    return newest - oldest < 60_000
+      ? `${formatDate(oldest, timeZone)}, ${formatTime(oldest, timeZone)}`
+      : formatRange(oldest, newest, timeZone);
+  };
   const facets = rules.data?.pages[0]?.facets ?? null;
   // Export (#672 §4.3): the filters as the list sends them, one request at a time.
   const [exporting, setExporting] = useState(false);
@@ -322,7 +350,8 @@ export function RulesPage(): JSX.Element {
   const [importing, setImporting] = useState(false);
   const [importRun, setImportRun] = useState(0);
   const [imported, setImported] = useState<number | null>(null);
-  const items: AlertRuleListItem[] = rules.data?.pages.flatMap((p) => p.items) ?? [];
+  const items: (AlertRuleListItem & { readonly readAt: number })[] =
+    rules.data?.pages.flatMap((p) => p.items.map((r) => ({ ...r, readAt: p.readAt }))) ?? [];
   const n = (v: number | undefined): string => (v === undefined ? '' : String(v));
   const listKeys: readonly string[] = RULE_LIST_KEYS;
   const editorSearch = contextSearchString(
@@ -337,7 +366,7 @@ export function RulesPage(): JSX.Element {
         {t('app.loading')}
       </p>
     );
-  } else if (rules.isError) {
+  } else if (rules.isLoadingError) {
     body = (
       <div className={cx(styles['failed'])} role="alert">
         <p>{ta('alerts.rules.failed')}</p>
@@ -418,7 +447,7 @@ export function RulesPage(): JSX.Element {
                     data-last-eval=""
                     title={`${formatDate(r.lastEvalAt, timeZone)}, ${formatTime(r.lastEvalAt, timeZone)}`}
                   >
-                    {relativeTime(r.lastEvalAt, anchorMs, timeZone)}
+                    {relativeTime(r.lastEvalAt, r.readAt, timeZone)}
                   </td>
                 )}
                 <td className={cx(styles['meta'])}>{kindLabel(r.kind)}</td>
@@ -435,7 +464,7 @@ export function RulesPage(): JSX.Element {
                   {ta('alerts.rules.version', { n: r.version })}
                 </td>
                 <td className={cx(styles['meta'])} data-relative-time="" title={r.updatedBy.name}>
-                  {relativeTime(ms, anchorMs, timeZone)}
+                  {relativeTime(ms, r.readAt, timeZone)}
                 </td>
               </tr>
             );
@@ -610,6 +639,17 @@ export function RulesPage(): JSX.Element {
           </Button>
         )}
       </div>
+      {rules.isError && !rules.isLoadingError && (
+        <div className={cx(styles['failed'])} role="alert">
+          <p>{ta('alerts.rules.failed')}</p>
+          <Button onPress={() => void rules.refetch()}>{ta('alerts.rules.retry')}</Button>
+        </div>
+      )}
+      {items.length > 0 && (
+        <p className={cx(styles['hint'])} data-read-at="">
+          {ta('alerts.rules.asOf', { time: readAt() })}
+        </p>
+      )}
       {body}
       {rules.hasNextPage && (
         <div className={cx(styles['more'])}>

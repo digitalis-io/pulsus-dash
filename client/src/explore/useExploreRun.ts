@@ -21,6 +21,8 @@ import { useApi } from '../app/providers';
 import type { RunAt } from '../vis/useComparisonLayers';
 import { useRangeStore } from '../data/useRangeStore';
 import { chunkable, earlierLoad, planRangeView } from '../boards/rangeView';
+import { isShown } from '../data/isShown';
+import { whenFree } from '../data/whenFree';
 import { StoreBypass, type Assembled, type RangeView } from '../data/rangeStore';
 import type { PlannedQuery, RankStat } from '../data/decode';
 import { rankedKind, rankToSend, type RankBy } from '../boards/rank';
@@ -288,7 +290,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
       (prev?.scope === undefined || (lease && prev.scope === scope))
         ? prev
         : undefined,
-    queryFn: async ({ signal }): Promise<RunOutcome> => {
+    queryFn: async ({ signal, queryKey }): Promise<RunOutcome> => {
       if (kind === null || stepMs === null) throw new Error('explore: a run without its inputs');
       const t0 = performance.now();
       const done = (planned: PlannedQuery, result: ExploreResult): RunOutcome => ({
@@ -297,6 +299,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
         result,
         durationMs: Math.round(performance.now() - t0),
       });
+      // A refused request is asked for again while the page shows this run (#813).
+      const shown = (): boolean => isShown(queryClient, queryKey);
       if (kind === 'range') {
         if (view !== null) {
           try {
@@ -308,20 +312,22 @@ export function useExploreRun(a: RunInput): ExploreRun {
           }
         }
         const r = await store.scheduler.exec(signal, (sig, priority) =>
-          api.queryRange(
-            tenant,
-            {
-              query: q,
-              fromMs,
-              toMs,
-              widthPx: widthRef.current ?? 0,
-              rate,
-              stepMs,
-              ...(rank === null ? {} : { rank }),
-              priority,
-              ...(filters.length === 0 ? {} : { filters }),
-            },
-            sig,
+          whenFree(sig, shown, () =>
+            api.queryRange(
+              tenant,
+              {
+                query: q,
+                fromMs,
+                toMs,
+                widthPx: widthRef.current ?? 0,
+                rate,
+                stepMs,
+                ...(rank === null ? {} : { rank }),
+                priority,
+                ...(filters.length === 0 ? {} : { filters }),
+              },
+              sig,
+            ),
           ),
         );
         if (r.scope !== undefined && r.scope !== null) {
@@ -329,16 +335,18 @@ export function useExploreRun(a: RunInput): ExploreRun {
         }
         return done(r.planned, fromRange(r));
       }
-      const r = await api.queryInstant(
-        tenant,
-        {
-          query: q,
-          atMs: toMs,
-          stepMs,
-          rangeMs: toMs - fromMs,
-          ...(filters.length === 0 ? {} : { filters }),
-        },
-        signal,
+      const r = await whenFree(signal, shown, () =>
+        api.queryInstant(
+          tenant,
+          {
+            query: q,
+            atMs: toMs,
+            stepMs,
+            rangeMs: toMs - fromMs,
+            ...(filters.length === 0 ? {} : { filters }),
+          },
+          signal,
+        ),
       );
       return done(r.planned, fromInstant(r));
     },
@@ -400,26 +408,31 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const runShifted = useCallback<RunAt>(
     async (w, signal) => {
       const r = await store.scheduler.exec(signal, (sig, priority) =>
-        api.queryRange(
-          tenant,
-          {
-            query: q,
-            fromMs: w.fromMs,
-            toMs: w.toMs,
-            widthPx: a.widthPx ?? 0,
-            rate,
-            stepMs: stepMs ?? 0,
-            ...(rank === null ? {} : { rank }),
-            priority,
-            ...(filters.length === 0 ? {} : { filters }),
-          },
+        whenFree(
           sig,
+          () => isShown(queryClient, key),
+          () =>
+            api.queryRange(
+              tenant,
+              {
+                query: q,
+                fromMs: w.fromMs,
+                toMs: w.toMs,
+                widthPx: a.widthPx ?? 0,
+                rate,
+                stepMs: stepMs ?? 0,
+                ...(rank === null ? {} : { rank }),
+                priority,
+                ...(filters.length === 0 ? {} : { filters }),
+              },
+              sig,
+            ),
         ),
       );
       const result = fromRange(r);
       return result.kind === 'series' ? result.series : [];
     },
-    [stepMs, store, api, tenant, q, rate, filters, a.widthPx, rank],
+    [stepMs, store, api, tenant, q, rate, filters, a.widthPx, rank, queryClient, key],
   );
   const runAt: RunAt | undefined = kind !== 'range' || stepMs === null ? undefined : runShifted;
   const runScope = useMemo(() => JSON.stringify([...key, epoch, scope]), [key, epoch, scope]);

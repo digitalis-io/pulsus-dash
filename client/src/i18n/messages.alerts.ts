@@ -21,6 +21,7 @@ export const alertsMessages = {
   'alerts.rules.none': 'No rule matches',
   'alerts.rules.failed': 'The rules could not be read',
   'alerts.rules.retry': 'Retry',
+  'alerts.rules.asOf': 'As of {time}',
   'alerts.rules.more': 'Show more',
   'alerts.rules.version': 'v{n}',
   'alerts.rules.columns.title': 'Rule',

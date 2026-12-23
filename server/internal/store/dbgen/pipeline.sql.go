@@ -145,8 +145,8 @@ SELECT j.id FROM delivery_jobs j WHERE j.org_id = $1 AND j.status = 'pending'
 ORDER BY j.id FOR UPDATE OF j SKIP LOCKED
 `
 
-// LockLaneJobs locks the lanes' pending jobs first (a worker locks a job before its lane), skipping
-// a job a worker is finishing now.
+// LockLaneJobs locks the lanes' pending jobs before the lanes (a worker locks a job before its lane),
+// skipping a job a worker is finishing now.
 func (q *Queries) LockLaneJobs(ctx context.Context, orgID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, lockLaneJobs, orgID)
 	if err != nil {
@@ -206,8 +206,9 @@ UPDATE job_leases SET vacant_since = CASE WHEN expires_at > '-infinity' THEN exp
 // The pipeline-health watchdog (#577 part A, T11 §4.6, ADR-0078). Every statement but
 // MarkLeaderVacancy runs in an organisation-bound transaction (RLS) and names org_id explicitly
 // (T11-002). The watchdog's lock order is: the organisation's pipeline_notify_state row, the
-// lanes' pending jobs (SKIP LOCKED), the lanes, then the fallback contact point FOR SHARE; a
-// worker finishing a job takes the job row, then (through the outcome trigger) its lane.
+// fallback contact point FOR SHARE (when a lane has a pending job, #817), the lanes' pending jobs
+// (SKIP LOCKED), then the lanes. A contact point's save takes the contact point, then its waiting
+// jobs; a worker finishing a job takes the job row, then (through the outcome trigger) its lane.
 // MarkLeaderVacancy stamps the alerting/leader lease's vacancy once per vacancy, idempotent
 // across replicas: a natural expiry at expires_at, a lease never held (or released by an older
 // binary, which leaves expires_at -infinity and no stamp) at this first observation. A stamp
@@ -680,6 +681,23 @@ DELETE FROM pipeline_member_sent s WHERE s.org_id = $1 AND s.sent_state = 'resol
 func (q *Queries) PruneResolvedSent(ctx context.Context, orgID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, pruneResolvedSent, orgID)
 	return err
+}
+
+const shareFallback = `-- name: ShareFallback :one
+SELECT c.id FROM contact_points c WHERE c.org_id = $1 AND c.is_fallback AND c.deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM pipeline_lanes l JOIN delivery_jobs j ON j.org_id = l.org_id AND j.id = l.job_id
+    WHERE l.org_id = $1 AND j.status = 'pending')
+FOR SHARE OF c
+`
+
+// ShareFallback takes the fallback contact point's row FOR SHARE while a lane has a pending job (#817):
+// before LockLaneJobs, as a contact point's save has it (its row, then its jobs: HideAuthJobs). No row
+// without such a job or a fallback, and after a wait for a change that took the role away.
+func (q *Queries) ShareFallback(ctx context.Context, orgID pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, shareFallback, orgID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const stampFlushProgress = `-- name: StampFlushProgress :exec

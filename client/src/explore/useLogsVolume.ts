@@ -9,6 +9,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { useApi } from '../app/providers';
 import type { LabelFilter } from '../api/types';
 import type { VolumeResult } from '../data/decode';
+import { isShown } from '../data/isShown';
+import { whenFree } from '../data/whenFree';
 import type { StepWidth } from './stepWidth';
 
 /** `['data', 'logs', 'volume', tenant, q, fromMs, toMs, stepMs]`: under the shell's refresh rule. */
@@ -84,18 +86,24 @@ export function useLogsVolume(a: {
         ? prev
         : undefined,
     // `step` is part of the key through `stepMs`; its width changes only with the step.
-    queryFn: ({ signal }): Promise<VolumeResult> => {
+    queryFn: ({ signal, queryKey }): Promise<VolumeResult> => {
       if (step === null) throw new Error('logs volume: a run without its step');
-      return api.queryVolume(
-        tenant,
-        {
-          query: q,
-          fromMs,
-          toMs,
-          widthPx: step.widthPx,
-          ...(filters.length === 0 ? {} : { filters }),
-        },
+      // A refused one is asked for again while the page shows it (#813).
+      return whenFree(
         signal,
+        () => isShown(queryClient, queryKey),
+        () =>
+          api.queryVolume(
+            tenant,
+            {
+              query: q,
+              fromMs,
+              toMs,
+              widthPx: step.widthPx,
+              ...(filters.length === 0 ? {} : { filters }),
+            },
+            signal,
+          ),
       );
     },
   });

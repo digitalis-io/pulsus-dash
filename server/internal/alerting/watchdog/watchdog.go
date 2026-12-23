@@ -73,6 +73,8 @@ type Watchdog struct {
 type hooks struct {
 	// afterInput runs inside an organisation's transaction once its input is read.
 	afterInput func(ctx context.Context, org core.OrgID)
+	// atLock runs in a visit before (true) and after it locks the fallback and the lanes' jobs.
+	atLock func(before bool)
 }
 
 // New returns a watchdog over o.DB, registering its metrics on o.Registerer (none when nil).
@@ -193,8 +195,13 @@ type pass struct {
 	rows  []Row
 	lanes map[laneID]Lane
 	sent  map[laneID][]Sent
+	// shared is the fallback contact point locked before the lanes' jobs (uuid.Nil: none); holdsJobs,
+	// that at least one of those jobs is locked.
+	shared    uuid.UUID
+	holdsJobs bool
 	// stats for the metrics, counted after the commit
 	enqueued, delivered, failed, self int
+	gap                               *time.Duration // since the last visit
 	blocked                           string
 }
 
@@ -208,16 +215,33 @@ type laneID struct {
 
 func idOf(l Lane) laneID { return laneID{l.FallbackUID, l.FallbackGen, l.IntegrationUID} }
 
+// errFallbackMoved is a visit that holds jobs and would have to wait for a contact point that it did
+// not lock before them (#817): the fallback changed as the visit began.
+var errFallbackMoved = errors.New("watchdog: the fallback changed during the visit")
+
+// visitTries is how often a visit starts again after errFallbackMoved.
+const visitTries = 3
+
 // visit runs one organisation's pass in one transaction (plan #577 §4.2): lock, settle, detect,
-// record, decide and enqueue, clean up, finish.
+// record, decide and enqueue, clean up, finish. When the fallback moved under it, it rolls back and
+// starts again at once, with the new one.
 func (w *Watchdog) visit(ctx context.Context, org core.OrgID) error {
 	var p *pass
-	err := w.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
-		p = &pass{w: w, tx: tx, org: org}
-		return p.run(ctx)
-	})
+	var err error
+	for range visitTries {
+		err = w.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+			p = &pass{w: w, tx: tx, org: org}
+			return p.run(ctx)
+		})
+		if !errors.Is(err, errFallbackMoved) {
+			break
+		}
+	}
 	if err != nil || p == nil {
 		return err
+	}
+	if p.gap != nil {
+		w.m.visitGap.Observe(p.gap.Seconds())
 	}
 	w.m.notifications.WithLabelValues(outcomeEnqueued).Add(float64(p.enqueued))
 	w.m.notifications.WithLabelValues(outcomeDelivered).Add(float64(p.delivered))
@@ -240,7 +264,7 @@ func (p *pass) run(ctx context.Context) error {
 		if gap < p.w.o.MinRevisit {
 			return nil
 		}
-		p.w.m.visitGap.Observe(gap.Seconds())
+		p.gap = &gap
 	}
 	p.now = st.Now
 	if err := p.settle(ctx); err != nil {
@@ -277,14 +301,24 @@ func (p *pass) run(ctx context.Context) error {
 	return tx.FinishPipelineOrg(ctx, fallback, gen, p.blocked)
 }
 
-// settle expires the lanes' overdue unclaimed jobs, then reads the lanes and what their receivers
+// settle locks the fallback contact point and then the lanes' jobs, the order of a contact point's save
+// (#817), and expires the overdue unclaimed ones, then reads the lanes and what their receivers
 // hold and applies every settled outcome (plan #577 §3.4 ExpireOverdue, SettleLane).
 func (p *pass) settle(ctx context.Context) error {
 	tx := p.tx
+	var err error
+	if p.w.hooks.atLock != nil {
+		p.w.hooks.atLock(true)
+		defer p.w.hooks.atLock(false)
+	}
+	if p.shared, err = tx.ShareFallback(ctx); err != nil {
+		return err
+	}
 	locked, err := tx.LockLaneJobs(ctx)
 	if err != nil {
 		return err
 	}
+	p.holdsJobs = len(locked) > 0
 	for id := range locked {
 		if err := expireOverdue(ctx, tx, id); err != nil {
 			return err
@@ -554,8 +588,12 @@ type delivery struct {
 
 // enqueue re-reads the fallback FOR SHARE and, while it is still the live fallback with the lane's
 // integration enabled, enqueues the plan's job and records it on the lane. It reports false when
-// the fallback is no longer the live one (nothing was enqueued).
+// the fallback is no longer the live one (nothing was enqueued). A visit that holds jobs has the
+// fallback locked already, or starts again (errFallbackMoved).
 func (p *pass) enqueue(ctx context.Context, fbID uuid.UUID, gen int64, l Lane, plan LanePlan) (bool, error) {
+	if p.holdsJobs && fbID != p.shared {
+		return false, errFallbackMoved
+	}
 	share, err := p.tx.FallbackForShare(ctx, fbID)
 	if err != nil {
 		return false, err
