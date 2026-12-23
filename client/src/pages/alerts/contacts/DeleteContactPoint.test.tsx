@@ -64,7 +64,9 @@ describe('delete (#763 §4.7)', () => {
     });
     expect(s.del.mock.calls).toEqual([['payments', '7', undefined]]);
     // The page's own read is of now; the dialog's is of the delete (#771).
-    expect(new Set(s.usedBy.mock.calls.map((c) => c[2]))).toEqual(new Set([undefined, 'delete']));
+    expect(new Set(s.usedBy.mock.calls.map((c: readonly unknown[]) => c[2]))).toEqual(
+      new Set([undefined, 'delete']),
+    );
   });
 
   it('lists routes and rules and needs the box, then sends the digest it showed', async () => {

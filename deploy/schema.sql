@@ -608,6 +608,7 @@ BEGIN
   EXCEPTION WHEN lock_not_available THEN
     RETURN false;
   END;
+  PERFORM set_config('statement_timeout', '2s', true), set_config('idle_in_transaction_session_timeout', '2s', true);
   RETURN NOT public.pulsus_dispatching(org);
 END $$;
 

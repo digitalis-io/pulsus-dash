@@ -54,6 +54,38 @@ func TestOldVersionsUpgrade(t *testing.T) {
 	}
 }
 
+// TestLeaseHoldBounded (#771 review r1 #1): a transaction whose delete made the trigger lock the leader's
+// lease is ended by Postgres when it stalls, whoever runs it: the previous release sets no limit itself.
+// One that had no need of the lease keeps its limits.
+func TestLeaseHoldBounded(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-l")
+			x, y, z := seedContactPoint(t, d, org, "cp-x"), seedContactPoint(t, d, org, "cp-y"), seedContactPoint(t, d, org, "cp-z")
+			for v, cp := range []uuid.UUID{x, y} {
+				storetest.Exec(t, db.SuperURL, `INSERT INTO notification_policies (org_id, version, tree, created_at, created_by_kind)
+					SELECT $1, $2, jsonb_build_object('receiver', uid), now(), 'local' FROM contact_points WHERE id = $3`, uuid.UUID(org), v+1, cp)
+			}
+			for _, tc := range []struct {
+				what, want string
+				cp         uuid.UUID
+			}{{"an older version", "2s 2s", x}, {"no version", "0 0", z}} {
+				var got string
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					if err := tx.SoftDeleteContactPoint(ctx, tc.cp); err != nil {
+						return err
+					}
+					return tx.tx.QueryRow(ctx, "SELECT current_setting('statement_timeout') || ' ' || current_setting('idle_in_transaction_session_timeout')").Scan(&got)
+				}); err != nil || got != tc.want {
+					t.Errorf("named by %s: limits %q (%v), want %q", tc.what, got, err, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // TestPolicyWaitsPlan (#771): looking for an alert's event among 100 000 heartbeats that wait reads the
 // pending index, not every waiting event.
 func TestPolicyWaitsPlan(t *testing.T) {
