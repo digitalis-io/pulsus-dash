@@ -351,6 +351,7 @@ describe('unit:value-first (#828)', () => {
     const m = mount(STAT, ABS);
     await m.sent(2);
     await m.answer(0, 1);
+    await m.shows('1/pending');
     await m.refresh(30_000, false);
     await pause(50);
     expect(m.calls).toHaveLength(2);
@@ -378,6 +379,7 @@ describe('unit:value-first (#828)', () => {
     const m = mount(STAT);
     await m.sent(2);
     await m.answer(0, 1);
+    await m.shows('1/pending');
     await m.refresh(30_000, false);
     expect(m.calls).toHaveLength(2);
     expect(m.calls[1]?.signal?.aborted).toBe(false);
@@ -396,6 +398,7 @@ describe('unit:value-first (#828)', () => {
     const m = mount(STAT, url);
     await m.sent(2);
     await m.answer(0, 1);
+    await m.shows('1/pending');
     await m.refresh(60_000, true);
     await m.sent(4);
     // The old comparison is dropped; the value on screen stays, and the panel loads again.
@@ -423,6 +426,7 @@ describe('unit:value-first (#828)', () => {
     await m.sent(2);
     await m.answer(0, 1);
     await m.answer(1, 1.5);
+    await m.shows('1/1.5');
     await m.refresh(60_000, true);
     await m.sent(4);
     await m.answer(2, 2);
@@ -438,6 +442,7 @@ describe('unit:value-first (#828)', () => {
     await m.sent(2);
     await m.answer(0, 1);
     await m.answer(1, 1.5);
+    await m.shows('1/1.5');
     await m.refresh(60_000, true);
     await m.sent(4);
     await m.answer(2, 2);
@@ -460,6 +465,7 @@ describe('unit:value-first (#828)', () => {
     await m.sent(2);
     await m.answer(0, 1);
     await m.answer(1, 1.5);
+    await m.shows('1/1.5');
     await m.go(ABS2);
     await m.sent(4);
     await m.answer(2, 2);
