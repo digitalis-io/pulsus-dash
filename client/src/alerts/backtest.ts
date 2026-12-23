@@ -600,8 +600,8 @@ export interface BacktestOptions {
  * nothing again: only the query, its interval and filters, the binding and the window are keys.
  *
  * An SLO burn rule also reads its lead (#684 §4.4): the data key plus `['lead', leadMs]`, over
- * [from − leadMs, from − 1] at the window's level (`leadNeedMs`, held per data key by `useLeadMs`), joined in front of
- * the window (`joinLead`). A window edit the held lead covers reads nothing; a longer one reads
+ * [from − leadMs, from − 1] at the window's level (`leadNeedMs`, held per data key by `useLeadMs`),
+ * joined in front of the window (`joinLead`). A window edit the held lead covers reads nothing; a longer one reads
  * the lead alone again. While the lead does not cover the longest window (not read yet, failed,
  * or too short) the rule is null: no burn figures over a short lead. The problem is then
  * `unsupported`, unless a read failed (`error`).

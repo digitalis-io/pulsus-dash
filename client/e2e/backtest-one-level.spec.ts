@@ -54,12 +54,13 @@ test.describe('e2e:backtest-one-level (fake)', () => {
         /Min 60, max 60,/,
       );
     };
-    await expect(page.getByRole('radio', { name: '7 d' })).toBeChecked();
+    await expect(chart.getByRole('radio', { name: '7 d', exact: true })).toBeChecked();
     await oneLevel();
     await expect(chart.getByText(/^Simulated on averaged data: /)).toBeVisible();
 
     days = '30';
-    await page.getByRole('radio', { name: '30 d' }).click();
+    await chart.getByRole('radio', { name: '30 d', exact: true }).click();
+    await expect(chart.getByText(/^[1-9]\d* of 32$/)).toBeVisible();
     await oneLevel();
     await expect(chart.getByText(/^Over 30 days this may use averaged data: /)).toBeVisible();
 
