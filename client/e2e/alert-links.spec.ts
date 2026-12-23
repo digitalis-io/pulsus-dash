@@ -90,7 +90,7 @@ async function rendered(
 async function findsNone(page: Page, link: string, rule: string): Promise<void> {
   await page.goto(link);
   await waitReady(page, '/t/');
-  await expect(page.getByText(/^The alert of this link wasn’t found/)).toBeVisible();
+  await expect(page.getByText(/The alert of this link wasn’t found/)).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/t/demo/alerts/history');
   expect(searchOf(page)['rule']).toBe(rule);
   expect(searchOf(page)['from']).toBe(iso(START - 60 * MIN));

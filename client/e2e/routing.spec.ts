@@ -258,6 +258,7 @@ test.describe('e2e:routing (fake)', () => {
     await expect(page.getByRole('region', { name: 'What happened' })).toContainText('Acknowledged');
     const path = new URL(page.url()).pathname;
     // The message as it was sent, rendered from its stored payload: its link, and a push's of the same alert.
+    // Either of the rig's two servers may have sent it, each with its own port.
     const [, instance = '', began = ''] = /\/([0-9a-f]{32})\/(\d+)$/.exec(path) ?? [];
     const { items } = (await (
       await request.get(
@@ -272,7 +273,7 @@ test.describe('e2e:routing (fake)', () => {
     });
     expect(sent.status(), await sent.text()).toBe(200);
     const text = (await sent.text()).replaceAll(/\\+u0026/g, '&').replaceAll('&amp;', '&');
-    const full = new URL(/http:\/\/localhost:4174(\/alerting\/rules\/[^\s"|>\\]*fp=[^\s"|>\\]*)/.exec(text)?.[1] ?? '', HTTP_BFF); // prettier-ignore
+    const full = new URL(/http:\/\/localhost:\d+(\/alerting\/rules\/[^\s"|>\\]*fp=[^\s"|>\\]*)/.exec(text)?.[1] ?? '', HTTP_BFF); // prettier-ignore
     const minute = (ms: number): string => Math.floor(ms / 60_000).toString(36);
     const from = Number(full.searchParams.get('from'));
     expect(from).toBe(Number(began) - 3_600_000);
