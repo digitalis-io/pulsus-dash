@@ -133,3 +133,53 @@ func TestToldSince(t *testing.T) {
 		})
 	}
 }
+
+// TestContactPointChangeTime (#789 code review r2 #2): a save's updated_at is the time of its write, when it has the row, not
+// of its start: a job that was queued in between went to the old settings, and is older than the change.
+func TestContactPointChangeTime(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-c")
+			cp := seedContactPoint(t, d, org, "cp")
+			for _, tc := range []struct {
+				name  string
+				write func(ctx context.Context, tx *OrgTx, r ContactPointRow) error
+			}{
+				{"save", func(ctx context.Context, tx *OrgTx, r ContactPointRow) error { return tx.UpdateContactPoint(ctx, r) }},
+				{"restore", func(ctx context.Context, tx *OrgTx, r ContactPointRow) error { return tx.RestoreContactPoint(ctx, r) }},
+			} {
+				var row ContactPointRow
+				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					var err error
+					row, err = tx.ContactPointByID(ctx, cp)
+					return err
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.name == "restore" {
+					storetest.Exec(t, db.SuperURL, "UPDATE contact_points SET deleted_at = now() WHERE id = $1", cp)
+				}
+				var queued time.Time
+				err = d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					if _, err := tx.ClockNow(ctx); err != nil { // the save has started
+						return err
+					}
+					var err error
+					if queued, err = tx.ClockNow(ctx); err != nil {
+						return err
+					}
+					return tc.write(ctx, tx, row)
+				})
+				if err != nil {
+					t.Fatalf("%s: %v", tc.name, err)
+				}
+				if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM contact_points WHERE id = $1 AND updated_at > $2 AND deleted_at IS NULL", cp, queued); n != 1 {
+					t.Errorf("%s: updated_at is before a job that was queued before the write", tc.name)
+				}
+			}
+		})
+	}
+}

@@ -285,7 +285,6 @@ func TestDigestKeepsUntold(t *testing.T) {
 		{name: "other group", job: try("group_key = '\\x00'")},
 		{name: "cut from the body", job: "DELETE FROM alert_notifications WHERE job_id = $1 AND labels_hash = '\\x0000000000000001'"},
 		{name: "eleven alerts", job: log("alerts = 11")},
-		{name: "no time of collection", member: "payload = payload - 'collectedAt'"},
 		{name: "no alert key", member: "payload = payload #- '{alerts,0,key}'"},
 	}
 	for _, c := range storetest.Clusters(t) {
@@ -335,6 +334,17 @@ func TestDigestKeepsUntold(t *testing.T) {
 				}
 			})
 		}
+		t.Run("older dispatcher/"+c.Name, func(t *testing.T) {
+			// During an upgrade a digest can have a member without its time of collection. It stays whole: the other
+			// members' news may be what makes that one's out of date.
+			e, _, _, rs, flush := mixedHour(t, c, 2)
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE notify_digest_members SET payload = payload - 'collectedAt' WHERE org_id = $1 AND payload->'alerts'->0->>'ruleId' = $2", uuid.UUID(e.org), rs[0].String())
+			flush()
+			e.drain(t)
+			if a, b := e.digested(t, rs[0]), e.digested(t, rs[1]); a != "A" || b != "A" {
+				t.Errorf("the digest says %q and %q, want A of both", a, b)
+			}
+		})
 		t.Run("changed after the read/"+c.Name, func(t *testing.T) {
 			// A save between the read of the history and the digest's flush: the read was for the old contact point.
 			e, _, cp, rs, _ := mixedHour(t, c, 1)
@@ -353,25 +363,32 @@ func TestDigestKeepsUntold(t *testing.T) {
 	}
 }
 
-// TestDigestToldReadFails (#789 §5): the history can't be read in time. The digest goes out whole, and is not held.
+// TestDigestToldReadFails (#789 §5, code review r2 #3): the history can't be read in time. The pass's three digests go out
+// whole, and only the first one waits for the read.
 func TestDigestToldReadFails(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e, srv, _, rs, flush := mixedHour(t, c, 1)
+			// Two more digests of the same news, due at the same time.
+			storetest.Exec(t, e.tdb.SuperURL, `WITH d AS (INSERT INTO notify_digests (org_id, id, job_id, contact_point_id, integration_uid, integration_idx, integration_kind, cause, state,
+				opened_at, due_at, members, sealed, fencing) SELECT org_id, gen_random_uuid(), gen_random_uuid(), contact_point_id, integration_uid, integration_idx, integration_kind, cause, state,
+				opened_at, due_at, members, true, fencing FROM notify_digests, generate_series(1, 2) WHERE org_id = $1 RETURNING org_id, id)
+				INSERT INTO notify_digest_members (org_id, digest_id, seq, idem_key, payload, coalesced_at)
+				SELECT d.org_id, d.id, m.seq, sha256(convert_to(d.id::text, 'UTF8')), m.payload, m.coalesced_at FROM d, notify_digest_members m WHERE m.org_id = d.org_id`, uuid.UUID(e.org))
 			unlock := storetest.InTx(t, e.tdb.SuperURL, "LOCK TABLE alert_notifications IN ACCESS EXCLUSIVE MODE")
 			at := time.Now()
 			flush()
 			took := time.Since(at)
 			unlock()
 			e.drain(t)
-			if got := e.digested(t, rs[0]); got != "A" {
-				t.Errorf("the digest says %q, want A", got)
+			if got := e.digested(t, rs[0]); got != "A | A | A" {
+				t.Errorf("the digests say %q, want A in each", got)
 			}
-			if n := len(srv.Data()); n != 2 {
-				t.Errorf("%d mails, want 2", n)
+			if n := len(srv.Data()); n != 4 {
+				t.Errorf("%d mails, want 4", n)
 			}
-			if !strings.Contains(e.logs.String(), `"alerting_digest_told_failed"`) {
-				t.Error("no log line")
+			if n := strings.Count(e.logs.String(), `"alerting_digest_told_failed"`); n != 1 {
+				t.Errorf("%d failed reads, want 1 in the pass", n)
 			}
 			if took > 10*time.Second {
 				t.Errorf("the pass took %v: the read is not bounded", took)
