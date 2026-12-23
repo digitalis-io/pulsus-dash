@@ -544,7 +544,27 @@ type CollectedAlert struct {
 	Since      time.Time
 }
 
-// ToldSince is a stub.
-func (t *OrgTx) ToldSince(_ context.Context, _ uuid.UUID, _ string, _ int64, as []CollectedAlert) ([]bool, error) {
-	return make([]bool, len(as)), nil
+// ToldSince reports, by index, which of as a later message to the contact point's integration told (#789): delivered, of
+// the alert's group, queued after its Since, with at most named alerts, and with something at least as new about
+// the alert.
+func (t *OrgTx) ToldSince(ctx context.Context, cp uuid.UUID, integration string, named int64, as []CollectedAlert) ([]bool, error) {
+	told := make([]bool, len(as))
+	if len(as) == 0 {
+		return told, nil
+	}
+	p := dbgen.ToldSinceParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: integration, Named: named}
+	for i := range as {
+		a := &as[i]
+		p.RuleIds, p.LabelsHashes, p.States = append(p.RuleIds, pgUUID(a.Rule)), append(p.LabelsHashes, a.LabelsHash[:]), append(p.States, a.State)
+		p.StartsAts, p.Ended = append(p.StartsAts, ts(a.StartsAt)), append(p.Ended, a.Ended)
+		p.GroupKeys, p.Sinces = append(p.GroupKeys, a.Group[:]), append(p.Sinces, ts(a.Since))
+	}
+	ords, err := t.q.ToldSince(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: told since: %w", err)
+	}
+	for _, o := range ords {
+		told[o-1] = true
+	}
+	return told, nil
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -122,6 +123,20 @@ func (f *flusher) coalesce(rt route, idx int, key [32]byte, n *notify.Notificati
 		if err := tx.CreateDigest(ctx, dg, f.fence.Token); err != nil {
 			return err
 		}
+	}
+	// The database's time, as the created_at of a later job is, under the group's lock (#789). The payload has more
+	// than n: the thread.
+	var placed notify.Notification
+	if err := json.Unmarshal(payload, &placed); err != nil {
+		return fmt.Errorf("dispatch: digest member: %w", err)
+	}
+	at, err := tx.ClockNow(ctx)
+	if err != nil {
+		return err
+	}
+	placed.CollectedAt = &at
+	if payload, err = json.Marshal(placed); err != nil {
+		return fmt.Errorf("dispatch: digest member: %w", err)
 	}
 	jk := notify.JobKey(key[:], idx)
 	seq, err := tx.AddDigestMemberOf(ctx, dg.ID, jk[:], payload, f.now, f.lin)
@@ -242,10 +257,11 @@ func (d *Dispatcher) flushDigests(ctx context.Context, w writer, order []core.Or
 			if !time.Now().Before(end) {
 				return nil
 			}
+			told := d.toldSince(ctx, org, id)
 			var out flushedDigest
 			err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 				out = flushedDigest{}
-				return d.flushDigest(ctx, tx, org, id, d.now(), w.Fence(), &out)
+				return d.flushDigest(ctx, tx, org, id, told, d.now(), w.Fence(), &out)
 			})
 			if err != nil {
 				if fatal(ctx, err) {
@@ -269,9 +285,9 @@ var errNoDigestMember = errors.New("dispatch: a digest without members")
 
 // flushDigest is one digest's flush transaction (§4.3): while the limits are active a digest with
 // limits waits for its due time and for a token of every admission log (else it moves to the
-// tokens' return); then its job is enqueued (invisible to a schema-21 claim) with the members'
+// tokens' return), without what its groups were told since (#789): one with nothing left is deleted; then its job is enqueued (invisible to a schema-21 claim) with the members'
 // payload, and the digest is marked sending: pending until the job's body is frozen.
-func (d *Dispatcher) flushDigest(ctx context.Context, tx *store.OrgTx, org core.OrgID, id uuid.UUID, now time.Time, fence core.Fence,
+func (d *Dispatcher) flushDigest(ctx context.Context, tx *store.OrgTx, org core.OrgID, id uuid.UUID, told toldAlerts, now time.Time, fence core.Fence,
 	out *flushedDigest) error {
 	if err := tx.MarkDispatcher(ctx); err != nil {
 		return err
@@ -314,19 +330,25 @@ func (d *Dispatcher) flushDigest(ctx context.Context, tx *store.OrgTx, org core.
 			return nil
 		}
 	}
-	ok, due, err := notify.TakeAll(ctx, tx, lim, now, fence.Token, false)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return tx.MoveDigest(ctx, dg.ID, due, fence.Token)
-	}
 	ms, err := tx.DigestMembers(ctx, dg.ID)
 	if err != nil {
 		return err
 	}
 	if len(ms) == 0 {
 		return errNoDigestMember
+	}
+	if ms, err = dropTold(ms, told, cp.Version); err != nil {
+		return err
+	}
+	if len(ms) == 0 {
+		return tx.DeleteDigest(ctx, dg.ID)
+	}
+	ok, due, err := notify.TakeAll(ctx, tx, lim, now, fence.Token, false)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return tx.MoveDigest(ctx, dg.ID, due, fence.Token)
 	}
 	n, err := buildDigest(dg, ms)
 	if err != nil {
@@ -350,8 +372,157 @@ func (d *Dispatcher) flushDigest(ctx context.Context, tx *store.OrgTx, org core.
 	return nil
 }
 
-// withoutTold is a stub.
-func withoutTold(n notify.Notification, _ []bool) (notify.Notification, bool) { return n, true }
+// What a digest's groups were told since (#789, ADR-0086 §8). A digest has no place in its groups' order, so when it is
+// built it leaves out the alerts that a later message of the group told. The read is bounded, as that of the new
+// alerts is (#783), and has a transaction of its own before the flush's, which an error would abort.
+const (
+	toldLimit     = time.Second            // all of the read, the wait for a connection included
+	toldStatement = 900 * time.Millisecond // its statement
+	toldCleanup   = 100 * time.Millisecond // the rollback of one that ran out of time
+)
 
-// namedAlerts is a stub.
-func namedAlerts(string, []byte) int64 { return 0 }
+// toldAlerts is what a digest's groups were told since: by member key and index of its alert, as read for one version of
+// the contact point. The zero value leaves nothing out.
+type toldAlerts struct {
+	version int64
+	alerts  map[string][]bool
+}
+
+// toldSince reads which alerts of the digest a later message told. Any doubt keeps an alert: a member without its time of
+// collection (an older dispatcher's), an alert without a key, a message queued before the contact point's last
+// change, which may have gone elsewhere or named less, and a read that fails, which is logged.
+func (d *Dispatcher) toldSince(ctx context.Context, org core.OrgID, id uuid.UUID) toldAlerts {
+	lctx, cancel := context.WithTimeout(ctx, toldLimit)
+	defer cancel()
+	var out toldAlerts
+	err := d.o.DB.TxWith(lctx, org, store.TxOptions{RollbackLimit: toldCleanup}, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := tx.SetStatementTimeout(ctx, toldStatement); err != nil {
+			return err
+		}
+		dg, ok, err := tx.LockDigest(ctx, id)
+		if err != nil || !ok {
+			return err
+		}
+		cp, err := tx.ContactPointByID(ctx, dg.ContactPointID)
+		if errors.Is(err, core.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		ms, err := tx.DigestMembers(ctx, id)
+		if err != nil {
+			return err
+		}
+		var ask []store.CollectedAlert
+		var flags []*bool // by index of ask
+		alerts := make(map[string][]bool, len(ms))
+		for _, m := range ms {
+			var n notify.Notification
+			if err := json.Unmarshal(m.Payload, &n); err != nil {
+				return fmt.Errorf("dispatch: digest member %d: %w", m.Seq, err)
+			}
+			if n.CollectedAt == nil {
+				continue
+			}
+			told := make([]bool, len(n.Alerts))
+			alerts[string(m.IdemKey)] = told
+			for i, a := range n.Alerts {
+				key, err := hex.DecodeString(a.Key)
+				if err != nil || len(key) != 24 {
+					continue
+				}
+				ask = append(ask, store.CollectedAlert{Rule: uuid.UUID(key[:16]), LabelsHash: [8]byte(key[16:]), State: a.Labels["pulsus_state"], StartsAt: a.StartsAt,
+					Ended: a.Status != "firing", Group: sha256.Sum256([]byte(n.GroupKey)), Since: maxTime(*n.CollectedAt, cp.UpdatedAt)})
+				flags = append(flags, &told[i])
+			}
+		}
+		res, err := tx.ToldSince(ctx, cp.ID, dg.IntegrationUID, namedAlerts(dg.IntegrationKind, cp.Templates), ask)
+		if err != nil {
+			return err
+		}
+		for i := range res {
+			*flags[i] = res[i]
+		}
+		out = toldAlerts{version: cp.Version, alerts: alerts}
+		return nil
+	})
+	if err != nil {
+		d.log.Warn("alerting_digest_told_failed", "org", org.String(), "digest", id.String(), "error", err.Error())
+		return toldAlerts{}
+	}
+	return out
+}
+
+// dropTold takes the alerts in told out of the members, and the members that have none left. A contact point that was
+// saved since the read keeps everything.
+func dropTold(ms []store.DigestMember, told toldAlerts, version int64) ([]store.DigestMember, error) {
+	if told.version != version {
+		return ms, nil
+	}
+	out := make([]store.DigestMember, 0, len(ms))
+	for _, m := range ms {
+		if gone := told.alerts[string(m.IdemKey)]; slices.Contains(gone, true) {
+			var n notify.Notification
+			if err := json.Unmarshal(m.Payload, &n); err != nil {
+				return nil, fmt.Errorf("dispatch: digest member %d: %w", m.Seq, err)
+			}
+			rest, left := withoutTold(n, gone)
+			if !left {
+				continue
+			}
+			var err error
+			if m.Payload, err = json.Marshal(rest); err != nil {
+				return nil, fmt.Errorf("dispatch: digest member %d: %w", m.Seq, err)
+			}
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+// withoutTold is n without the alerts that were told, by index: its status, its common labels and annotations, and the rules
+// whose pause holds it are those of the rest. It reports false when every alert was told.
+func withoutTold(n notify.Notification, told []bool) (notify.Notification, bool) {
+	if !slices.Contains(told, true) {
+		return n, true
+	}
+	rest := make([]notify.Alert, 0, len(n.Alerts))
+	stay, gone := map[uuid.UUID]bool{}, map[uuid.UUID]bool{} // rules
+	n.Status = "resolved"
+	for i, a := range n.Alerts {
+		if told[i] {
+			gone[a.RuleID] = true
+			continue
+		}
+		rest, stay[a.RuleID] = append(rest, a), true
+		if a.Status == "firing" {
+			n.Status = "firing"
+		}
+	}
+	n.Alerts = rest
+	n.CommonLabels = common(rest, func(a notify.Alert) map[string]string { return a.Labels })
+	n.CommonAnnotations = common(rest, func(a notify.Alert) map[string]string { return a.Annotations })
+	if n.PauseCheckRules != nil {
+		rules := slices.DeleteFunc(slices.Clone(*n.PauseCheckRules), func(r uuid.UUID) bool { return gone[r] && !stay[r] })
+		n.PauseCheckRules = &rules
+	}
+	return n, len(rest) > 0
+}
+
+// namedAlerts is how many alerts a message of kind can have for each to be named in it. A webhook's body has them all; the
+// default texts list ten and count the rest; a push names one; what an own text (templates) names is not known.
+func namedAlerts(kind string, templates []byte) int64 {
+	if kind == "webhook" {
+		return math.MaxInt64
+	}
+	var own core.ContactPointTemplates
+	if len(templates) > 0 && json.Unmarshal(templates, &own) != nil || own.Text != nil {
+		return 1
+	}
+	switch kind {
+	case "email", "slack", "teams":
+		return 10
+	}
+	return 1
+}
