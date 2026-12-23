@@ -588,6 +588,10 @@
     align-items: center;
   }
 
+  .over {
+    flex-wrap: wrap;
+  }
+
   .lasted {
     grid-area: 1 / 2;
   }
