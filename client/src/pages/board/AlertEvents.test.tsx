@@ -11,8 +11,10 @@ import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import type { FrameSummary } from '../../engine/api';
 import { frameOf, openBoard, ready, settled, show, type Board } from '../../test/boardPanelKit';
 import { boardWith, panel, panelOf } from '../../test/boardTestKit';
+import { installGridBox } from '../../test/fakeLayout';
 import {
   installIntersectionObserver,
+  setVisible,
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
@@ -339,8 +341,8 @@ describe('from a mark to its alert', () => {
   it('says when it ended and that a press opens it', async () => {
     await open([ONE]);
     fireEvent.pointerMove(screen.getByRole('listbox', { name: 'Alert timeline' }), {
-      clientX: xOf(at(12, 25)) - 40,
-      clientY: 2,
+      clientX: xOf(at(12, 25)),
+      clientY: LANE_Y,
     });
     // In the chart's own card, the only one.
     const card = document.querySelector<HTMLElement>('[data-chart-tooltip]');
@@ -348,6 +350,105 @@ describe('from a mark to its alert', () => {
     expect(card?.querySelector('[data-alert-tip]')?.textContent).toBe(
       'checkout p99 · Firing · 12:20–12:30Press for the alert',
     );
+  });
+
+  const tip = (): string => document.querySelector('[data-alert-tip]')?.textContent ?? '';
+  const hover = (x: number, y: number): void => {
+    fireEvent.pointerMove(screen.getByRole('listbox', { name: 'Alert timeline' }), {
+      clientX: x,
+      clientY: y,
+    });
+  };
+
+  it('marks that are drawn as one say no number of alerts (code review r1 finding 2)', async () => {
+    const short = ev(12, at(12, 20), at(12, 21));
+    const marks = [
+      { at: at(12, 20), kind: 'onset' as const },
+      { at: at(12, 21), kind: 'resolved' as const },
+    ];
+    const once = { ...RULE, spans: [span(at(12, 20), at(12, 21))], marks };
+    const t = await open([short], [once]);
+    hover(xOf(at(12, 20)), MARK_Y);
+    expect(tip()).toBe('checkout p99 · Firing 12:20–12:21Press for the alert');
+    press(t, xOf(at(12, 20)), MARK_Y);
+    await goes(t, short);
+    cleanup();
+    // Another rule at the same time.
+    await open(
+      [short],
+      [once, overlayRule({ uid: 'r-2', title: 'errors', spans: once.spans, marks })],
+    );
+    hover(xOf(at(12, 20)), MARK_Y);
+    expect(tip()).toBe('Several alerts at this timePress for the alerts');
+  });
+
+  it('a tap in the plot over an alert is the chart’s (code review r1 finding 3)', async () => {
+    const t = await open([ONE, LIVE]);
+    for (const y of [PLOT_Y, 60, 180]) press(t, xOf(at(12, 25)), y, undefined, 'touch');
+    await act(() => Promise.resolve());
+    expect(t.stub.asked).toHaveLength(0);
+    // Close over the lanes it is meant for them.
+    press(t, xOf(at(12, 25)), 206, undefined, 'touch');
+    await goes(t, ONE);
+  });
+
+  it('a grouped cue offers all its alerts (code review r1 finding 4)', async () => {
+    // Three silenced for a minute, 6.7 px and a gap of 3 px each: one cue.
+    const silenced = [20, 21.5, 23].map((m, i) =>
+      ev(20 + i, at(12, 0) + m * 60_000, at(12, 0) + (m + 1) * 60_000, { silenced: true }),
+    );
+    const t = await open(silenced, [
+      {
+        ...RULE,
+        spans: silenced.map((e) => span(e.start, e.end ?? null, 'silenced')),
+        marks: [],
+      },
+    ]);
+    expect(document.querySelector('[data-alert-cue]')?.textContent).toBe('🔇3');
+    const x = xOf(at(12, 0) + 23.5 * 60_000);
+    hover(x, LANE_Y);
+    expect(tip()).toBe('Several alerts at this timePress for the alerts');
+    press(t, x, LANE_Y);
+    expect(await within(await chooser()).findAllByRole('link')).toHaveLength(3);
+  });
+
+  it('the list stays while the board refreshes (code review r1 finding 5)', async () => {
+    let now = at(13, 0);
+    const two = ev(4, at(12, 22), at(12, 29));
+    const t = await open([two, ONE], [RULE], {
+      search: 'from=now-1h&to=now&refresh=off',
+      now: () => now,
+    });
+    press(t, xOf(at(12, 25)), LANE_Y);
+    const link = (await within(await chooser()).findAllByRole('link'))[1] as HTMLElement;
+    await waitFor(() => {
+      expect(document.activeElement?.tagName).toBe('A');
+    });
+    // The next window's overlays take their time.
+    t.overlays.mockReturnValue(new Promise(() => undefined));
+    now += 10_000;
+    act(() => {
+      t.clock.tick();
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-alert-lanes]')).toBeNull();
+    });
+    expect(screen.getByRole('dialog', { name: 'Alerts at this time' })).toBeTruthy();
+    expect(document.activeElement?.tagName).toBe('A');
+    await t.user.click(link);
+    await goes(t, ONE);
+  });
+
+  it('a drag that comes back to where it began is no press (code review r1 finding 9)', async () => {
+    const t = await open([ONE, LIVE]);
+    const canvas = frameOf(t, 'Latency')?.canvas as HTMLCanvasElement;
+    const [x, y] = [xOf(at(12, 25)), LANE_Y];
+    fireEvent.pointerDown(canvas, { clientX: x, clientY: y, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(canvas, { clientX: x + 60, clientY: y, pointerId: 1 });
+    fireEvent.pointerMove(canvas, { clientX: x, clientY: y, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: x, clientY: y, button: 0, pointerId: 1 });
+    await act(() => Promise.resolve());
+    expect(t.stub.asked).toHaveLength(0);
   });
 
   it('30 panels with alerts cost one read of the board, and none a panel', async () => {
@@ -440,6 +541,83 @@ describe('from an alert to its chart', () => {
       expect(document.activeElement).toBe(panelOf('Latency'));
     });
     expect(locationOf(t.router)).toContain('expand=s-1');
+  });
+
+  it('goes to a panel far below the view, and focuses it once it is there (code review r1 finding 1)', async () => {
+    const restore = installGridBox(1200);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
+    try {
+      const far = panel('p-1', 'Latency', 'up', 'line', [0, 200, 6, 8]);
+      const t = openBoard([panel('p-2', 'Top', 'up', 'line', [0, 0, 6, 8]), far], { extra: KEYS });
+      (await t.api.events()).reset([ONE]);
+      await screen.findByRole('heading', { level: 3, name: 'Top' });
+      const card = await waitFor(() => {
+        const c = document.querySelector<HTMLElement>('[data-panel-placeholder="p-1"]');
+        if (c === null) throw new Error('not a placeholder');
+        return c;
+      });
+      await waitFor(() => {
+        expect(scrolled.mock.instances).toContain(card);
+      });
+      // The browser scrolls, the card nears the view, and its panel mounts.
+      act(() => {
+        setVisible(card, true);
+      });
+      await waitFor(() => {
+        expect(document.activeElement).toBe(document.querySelector('[data-panel-id="p-1"]'));
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('a running alert is read again, and its end shown (code review r1 finding 6)', async () => {
+    const t = await open([LIVE], [RULE], {
+      extra: `&alert=r-1.${LIVE.instance}.${String(LIVE.at)}&panel=p-1`,
+    });
+    expect((await chip()).textContent).toContain('checkout p99, since 12:48');
+    t.stub.reset([{ ...LIVE, end: at(12, 55), endedBy: 'resolved' }]);
+    await t.user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(async () => {
+      expect((await chip()).textContent).toContain('checkout p99, 12:48–12:55');
+    });
+    expect(
+      Number(document.querySelector('[data-alert-focus]')?.getAttribute('data-x1')),
+    ).toBeCloseTo(xOf(at(12, 55)));
+  });
+
+  it('brackets the time of a folded rule that a worse one covers (code review r1 finding 11)', async () => {
+    const hidden = overlayRule({
+      uid: 'r-9',
+      title: 'z',
+      severity: 'SEV4',
+      spans: [span(at(12, 20), at(12, 30))],
+    });
+    const others = ['a', 'b', 'c', 'd'].map((uid) =>
+      overlayRule({
+        uid,
+        title: uid,
+        state: 'firing',
+        severity: 'SEV1',
+        spans: [span(at(12, 0), null)],
+      }),
+    );
+    const e = ev(30, at(12, 20), at(12, 30), { rule: { ...rule, uid: 'r-9' } });
+    await open([e], [...others, hidden], {
+      extra: `&alert=r-9.${e.instance}.${String(e.at)}&panel=p-1`,
+    });
+    await chip();
+    await waitFor(() => {
+      const m = document.querySelector('[data-alert-focus]');
+      expect(m?.getAttribute('visibility')).toBe('visible');
+      expect(m?.getAttribute('d')).toContain('V20');
+    });
+  });
+
+  it('says when the panel’s kind of chart marks no alerts (code review r1 finding 7)', async () => {
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'stat')], { extra: KEYS });
+    (await t.api.events()).reset([ONE]);
+    expect((await chip()).textContent).toContain('This kind of chart marks no alerts.');
   });
 
   it('says when the chart is no longer on the board', async () => {
