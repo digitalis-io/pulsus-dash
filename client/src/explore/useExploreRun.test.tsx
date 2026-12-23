@@ -10,6 +10,7 @@ import { createScheduler } from '../data/rangeScheduler';
 import { createRangeStore } from '../data/rangeStore';
 import { promql } from '../editor/lang/promql/promql';
 import { createClock } from '../state/clock';
+import { refuseFirst } from '../test/refuseFirst';
 import { DEFAULT_ROLLUPS, ONE_BUCKET, drain, fn, leveled, scriptedRange } from '../test/rangeApi';
 import { exploreRunKey, refusalOf, runKind, runnable, useExploreRun } from './useExploreRun';
 
@@ -472,5 +473,53 @@ describe('ExploreRun.current (#647 r2)', () => {
     await waitFor(() => {
       expect(renders.at(-1)?.current).toBe(true);
     });
+  });
+});
+
+describe('explore: a refused request is asked for again (#813)', () => {
+  it.each([
+    ['an instant query', 'scalar(vector(1))', 'auto', 'queryInstant'],
+    ['a ranked query', 'topk(3, up)', 'line', 'queryRange'],
+  ] as const)('%s', async (_name, q, vis, method) => {
+    const stub = new StubApi();
+    const sent = refuseFirst(stub, method, 1);
+    let run: ReturnType<typeof useExploreRun> | null = null;
+    function Run() {
+      run = useExploreRun({
+        tenant: 'demo',
+        q,
+        inputs: { lang: promql, degraded: false, stepMs: 15_000, rate: true },
+        widthPx: 600,
+        window: W,
+        vis,
+      });
+      return null;
+    }
+    render(
+      <Providers
+        deps={{
+          api: stub,
+          queryClient: new QueryClient(),
+          clock: createClock(() => W.toMs),
+          timeZone: 'UTC',
+        }}
+      >
+        <Run />
+      </Providers>,
+    );
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(run).toMatchObject({ error: null, fetching: true });
+    await waitFor(
+      () => {
+        expect(run?.shown).not.toBeNull();
+      },
+      { timeout: 3_000 },
+    );
+    expect(sent).toHaveBeenCalledTimes(2);
   });
 });

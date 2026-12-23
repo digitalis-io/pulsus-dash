@@ -155,7 +155,7 @@ cancels or supersedes a request in flight:
   an `ApiError` `timeout`: the panel shows "The query timed out", and the next tick runs it again.
   The range store bounds its jobs the same way, so a stalled job never covers its buckets for good.
   For a panel's metric requests the limit counts from the request's start, not from its place in the
-  scheduler's queue.
+  scheduler's queue, and so it does for a LogQL frame's.
 
 A LogQL stream panel's page in flight (its `LogPager`, outside TanStack) counts as busy too: the
 run reports it to the board's busy store (`report`), so a tick keeps the panel's time and its pager,
@@ -180,6 +180,32 @@ wait; the fetch is aborted only when every panel waiting for it has gone. Only r
 are shared: a settled answer is never kept, so a panel that scrolls in later, a Retry, the
 editor's Run of the same text and a scope change always reach the server. Store-backed line runs
 are shared by the [range store](range-store.md) instead.
+
+### A refused request is asked for again (#813)
+
+When the tenant's queries are at their limit the server refuses a query (429, `ApiError` `busy`).
+`whenFree` (`data/whenFree.ts`) sends it again up to three times: after at least 0.5, 1 and 2 s, or
+after `Retry-After` (`detail.hint.retryAfter`) when that is longer, at most 5 s, plus up to a fifth
+so that panels don't come back together. The [range store](range-store.md) and every single request
+use this one function:
+
+| Request | Place it keeps while it waits | On screen |
+|---|---|---|
+| a panel's range or instant request and its baseline | the shared fetch (one retry for all who share it) and, for a range, its scheduler slot | a panel that waits for it is enabled (`isShown`: in the viewport, full screen or the editor's preview) |
+| a LogQL frame's kind probe and volume | its scheduler slot | as above |
+| a log list's page | the page in flight at its end | the panel is in the viewport |
+| Explore's single range and instant requests, the log volume | its scheduler slot; an instant or the volume has none | while the page is open |
+| the 3D comparison layers | their scheduler slot | the panel or Explore shows its run |
+
+- So there are never more requests at a time. A new key or leaving the page aborts the wait.
+- While it waits the query is still fetching: the panel shows what it showed before, or "Loading",
+  and a tick skips it. After the last try the refusal is the panel's error.
+- `onScreen` is read at the refusal, every 100 ms of the wait (`SCREEN_MS`) and at its end. When a panel
+  leaves the screen its wait ends and its slot is free; when it returns, its query runs again, and a log list calls `LogPager.returned()`.
+- Each try has its own 60 s limit; the waits don't count.
+- A refused baseline is asked for again only until the panel's value has answered: then the value shows,
+  with `baseline: 'failed'`.
+- Not asked again: log patterns (one call per baseline, T26-041, with their own Retry), variables' values, completion, and alert rule tests and previews.
 
 ## The board's time on first open (IA-002)
 
@@ -456,7 +482,7 @@ linked to the query's signal:
 | Case | Result |
 |---|---|
 | both answer | the main outcome with `baseline` = the shifted result; the bars carry its values (tooltip `baseline <v>`, the ghost, the meter's baseline completeness) |
-| the baseline fails | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
+| the baseline fails, or is refused (429) when the main request has answered | the main outcome with `baseline: 'failed'`: the panel never fails, the bars draw without a ghost and the note "Baseline unavailable: the shifted query failed." shows |
 | the main request fails | the run controller aborts the baseline; the panel shows the main error as before |
 | the query's signal aborts (a new key, an unmount) | both requests abort; the run rejects with the main request's `AbortError` (no error view) |
 
