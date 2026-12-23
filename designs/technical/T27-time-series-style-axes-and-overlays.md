@@ -230,7 +230,7 @@ that alert's time in its rule's lane.
 *Bars, as built (#646):* time buckets (`bars`) have the line's tint, lanes, marks and presses. Their bars are a stack: with more than one series the
 axis has a sum that no condition compares, so no alert line or range area is drawn and the chips stand at the top. A bar chart by category has no time
 axis: it draws the alert line on its value axis, in either orientation, and its chip, and no lane, mark or tint; when its values are sums or
-counts over the range, the chip alone. No problem series is drawn on bars.
+counts over the range, the chip alone. Over bars the alert line has a 1 px edge of `surface-1` on each side. No problem series is drawn on bars.
 T27-009 (c) as built: each problem series is stroked again, on its drawn geometry (stack tops) with
 its own style, after every other series, unless a selection or a hover emphasis is active.
 

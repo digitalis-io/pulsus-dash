@@ -22,6 +22,11 @@
   border-top: calc(var(--border-hairline) * 1.5) solid var(--state-colour);
 }
 
+/* Over a filled bar, which may have nearly the state's colour. */
+.line[data-cased] {
+  box-shadow: 0 0 0 var(--border-hairline) var(--surface-1);
+}
+
 .ghost {
   position: absolute;
   top: calc(var(--border-hairline) * -0.75);

@@ -430,6 +430,7 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
                 notch
                 line={axis !== null && (drawn.has(l.rule) || raised === l.rule)}
                 axis={axis ?? 'y'}
+                cased={summary.kind !== 'line'}
                 chip={
                   c?.index !== k
                     ? null

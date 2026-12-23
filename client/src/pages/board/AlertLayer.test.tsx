@@ -340,6 +340,14 @@ describe('AlertLayer on bars', () => {
     expect(lineOf(container)).toBeNull();
   });
 
+  it('over bars the line has an edge, as a filled bar may have nearly its colour; over lines none', () => {
+    const cased = (kind: FrameSummary['kind']) => {
+      const { container } = layer(alertModel(rules(), secs, null), 'y', { ...SUMMARY, kind });
+      return container.querySelectorAll('[data-alert-line][data-cased]').length;
+    };
+    expect([cased('bars'), cased('barchart'), cased('line')]).toEqual([1, 1, 0]);
+  });
+
   it('bars by category have no time axis, and so no lane and no mark', () => {
     const { container } = layer(alertModel(rules(), secs, null), 'y', {
       ...SUMMARY,

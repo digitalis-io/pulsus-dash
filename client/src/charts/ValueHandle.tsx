@@ -269,6 +269,8 @@ export function StaticValueLine(p: {
   readonly line?: boolean;
   /** The value axis goes along (`x`), as of bars that lie: the line stands. Absent: up. */
   readonly axis?: 'x' | 'y';
+  /** An edge in the surface's colour: the line crosses filled bars. */
+  readonly cased?: boolean;
   readonly chip?: StaticChip | null;
 }): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -311,7 +313,12 @@ export function StaticValueLine(p: {
       className={cx(styles['handle'], StateEncoding[p.health].className)}
       data-value-line=""
     >
-      <div className={cx(styles['line'])} data-alert-line="" aria-hidden="true" />
+      <div
+        className={cx(styles['line'])}
+        data-alert-line=""
+        data-cased={p.cased === true ? '' : undefined}
+        aria-hidden="true"
+      />
       {p.notch === true && (
         <div className={cx(styles['notchMark'])} data-alert-notch="" aria-hidden="true" />
       )}
