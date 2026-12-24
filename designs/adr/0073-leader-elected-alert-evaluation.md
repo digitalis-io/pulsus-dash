@@ -73,7 +73,7 @@ NOTIFY dash_alerting_lease, 'alerting/leader';
 
 -- guard: the first statement of every leader write transaction. The clock is read after the lock: a
 -- process can be paused after BEGIN, and the lock can wait past the expiry or for a renewal. It sets
--- the transaction's 2 s limits, so no stall falls between the lock and them
+-- the transaction's 2 s limits, when the guard passes, so then no stall falls between the lock and them
 WITH l AS MATERIALIZED (
   SELECT expires_at FROM job_leases
    WHERE job_key = $key AND holder = $me AND fencing = $f AND expires_at > now()
