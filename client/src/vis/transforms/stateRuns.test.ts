@@ -52,6 +52,9 @@ const nan = (text: string): ValueMapping => ({
   colour: { role: 'state', state: 'unknown' },
 });
 
+const alerts = (k: Extract<Mark, { kind: 'reduction' }>) =>
+  k.alerts.map((r) => [r.state, r.fromMs, r.toMs]);
+
 /** One row's runs (series 0). */
 const row = (s: SeriesFrame, m: readonly ValueMapping[], step = STEP, w = W, panel = 'P'): Run[] =>
   stateRuns(panel, [s], m, step, w);
@@ -220,16 +223,18 @@ describe('reduceRow', () => {
     if (r?.kind !== 'reduction') expect.fail('no reduction');
     expect(r.facts.text).toBe('3 states');
     expect(r.facts.texts).toEqual(['ok', 'v2', '7']);
-    expect(r.glyphs).toEqual([]);
-    expect(r.ticks).toEqual([]);
+    expect(r.alerts).toEqual([]);
     const failing = reduceRow('P', pixelRow(2, 9), PIXEL_W, 10)[0];
     if (failing?.kind !== 'reduction') expect.fail('no reduction');
-    expect(failing.glyphs).toEqual([{ x: 0.9, state: 'failing' }]);
+    expect(alerts(failing)).toEqual([['failing', 80, 100]]);
     const both = reduceRow('P', pixelRow(5, 9), PIXEL_W, 10);
     const c = both[0];
     if (c?.kind !== 'reduction') expect.fail('no reduction');
-    expect(c.ticks).toHaveLength(1);
-    expect(c.glyphs.map((g) => g.state)).toEqual(['failing']);
+    // Each in its place, the worst last: drawn on top (#857).
+    expect(alerts(c)).toEqual([
+      ['watch', 30, 80],
+      ['failing', 80, 100],
+    ]);
     expect(reductionText([both])).toBe('1 reduced marks (3 parts): hover or zoom to identify');
   });
 
@@ -290,11 +295,11 @@ describe('reduceRow', () => {
     if (r?.kind !== 'reduction') expect.fail('no reduction');
     expect(r.facts.text).toBe('1 state');
     expect([r.facts.fromMs, r.facts.toMs]).toEqual([200, 202]);
-    expect(r.glyphs).toEqual([{ x: 201, state: 'failing' }]);
+    expect(alerts(r)).toEqual([['failing', 200, 202]]);
     const last = marks[3];
     expect(last?.kind === 'run' && last.run.pattern).toBe('solid');
 
-    // Two failures close together: one reduction, a tick at each, one glyph over the cluster.
+    // Two failures close together: one reduction, each in its place.
     const close = [
       ...Array<number>(600).fill(0),
       1,
@@ -319,10 +324,12 @@ describe('reduceRow', () => {
     if (cr?.kind !== 'reduction') expect.fail('no reduction');
     expect(cr.facts.text).toBe('3 states');
     expect([cr.facts.fromMs, cr.facts.toMs]).toEqual([600, 607]);
-    expect(cr.ticks.map((t) => t.x)).toEqual([601, 606]);
-    expect(cr.glyphs).toEqual([{ x: 603.5, state: 'failing' }]);
+    expect(alerts(cr)).toEqual([
+      ['failing', 600, 602],
+      ['failing', 605, 607],
+    ]);
 
-    // Far apart: an ok run of 20 px between them gives two reductions, each with its glyph.
+    // Far apart: an ok run of 20 px between them gives two reductions, each with its own.
     const far = [
       ...Array<number>(600).fill(0),
       1,
@@ -335,10 +342,7 @@ describe('reduceRow', () => {
     const fw = { fromMs: 0, toMs: far.length };
     const fm = reduceRow('P', row(series(grid(far.length, 1), far), m, 1, fw), fw, far.length);
     const fr = fm.filter((k): k is Extract<Mark, { kind: 'reduction' }> => k.kind === 'reduction');
-    expect(fr.map((k) => k.glyphs)).toEqual([
-      [{ x: 601, state: 'failing' }],
-      [{ x: 623, state: 'failing' }],
-    ]);
+    expect(fr.map(alerts)).toEqual([[['failing', 600, 602]], [['failing', 622, 624]]]);
   });
 });
 

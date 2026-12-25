@@ -323,9 +323,7 @@ function drawReduction(
   ctx.fillStyle = c.reduced;
   ctx.fillRect(x0, row.barY + (row.barH - h) / 2, w, h);
   // Every alert run in its place and colour, at least 2 px of the whole bar, the worst on top (#857).
-  const alerts = m.runs.filter((r) => healthRank(r.state) >= 2);
-  alerts.sort((a, b) => healthRank(a.state) - healthRank(b.state));
-  for (const r of alerts) {
+  for (const r of m.alerts) {
     const from = Math.max(plot.x, Math.min(right - ALERT_PX, Math.floor(x(r.fromMs))));
     ctx.fillStyle = c.state[r.state ?? 'unknown'];
     ctx.fillRect(from, row.barY, Math.max(ALERT_PX, Math.min(right, x(r.toMs)) - from), row.barH);

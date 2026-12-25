@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.30-rc · 2026-12-25 |
+| **Version** | 1.31-rc · 2026-12-25 |
 | **Milestone** | M-UI0 (L0 runtime, M1/M3/M4/M8, decimation) → M-UI1 (axis system, overlays, band, gallery) → M-UI3 (Time Ribbon in Space scenes, §0) → M-UI5 (panel parity breadth) |
 | **Related ADRs** | [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0001](../adr/0001-rust-wasm-everywhere.md), [ADR-0002](../adr/0002-no-js-ui-framework.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0048](../adr/0048-board-refresh-follow-glides-together.md), [ADR-0054](../adr/0054-refresh-glide-frames-hold-the-summary.md), [ADR-0055](../adr/0055-refresh-window-goes-with-its-answer.md) |
 | **Source draft** | plans/tech/T02-vis-engine.md (not tracked) |
@@ -455,7 +455,7 @@ colour and each series MUST show the matching ownership glyph in the legend.
 | Band + outliers | When a viewport holds > 50 series of one metric: per pixel column min/max/avg across series (M2) plus every series that leaves the band (M1); legend "N in band" | none: outliers are always drawn |
 | Scatter | M4 sprites with density-based alpha; above the tier's sprite ceiling of visible points, M10 density field; below 10⁵ visible points, individually pickable sprites | "density view" |
 | Bars over time | One bar per query step where the query's window grows with it: at most one per 4 CSS px of plot is asked for. Any other query, and the panel's others with it, has a line's steps ([T07](T07-scene-query-planner.md) §4.3). Steps under 2 CSS px are merged into bars of 4 or more, the same number into each bar: counts of log lines add up; of anything else the step that is drawn highest (its positive values) stays, whole | "Each bar is the highest of n steps" / "Each bar adds up n steps" |
-| Heatmap / status history | Re-bucket/re-bin to pixel width on GPU; worst state wins when merging states; a re-binned cell with any missing constituent is missing (gaps rule below), never a partial sum | "re-binned ×n" |
+| Heatmap / status history | Re-bucket/re-bin to pixel width on GPU; worst state wins when merging states; a heatmap's cell is the highest of its steps, a count that existed, and missing only when all of them are, so a burst is hidden neither by its neighbours nor by a gap beside it; never a sum (#857) | "re-binned ×n" |
 | Memory pressure | Raw chunks dropped for rollups ([T04](T04-wire-format-and-data-plane.md)) | "reduced resolution (memory)" |
 | Tier ceiling | T2 ceilings (§4.9) | "density view: WebGL2 tier" |
 
@@ -494,6 +494,11 @@ The value axis has room for the positive values, which are what is drawn. The to
 drawn bar, at the time of the step it shows. `FrameSummary.binned` has the number of steps and
 the rule. The note of it stands in the panel's header or Explore's toolbar, never over the newest bars, in quiet text; a new
 number is said once it has stood for half a second (3 s while an answer is awaited), so a zoom doesn't make it flicker. Both renderers follow this: Canvas 2D now (`mergeBars`), the engine's bars with #69.
+
+**Heatmap columns (#857).** A bucket count at t is of (t − step, t], as a bar's value is, so a column stands over the step
+that **ends** at its sample (`atStepStart`). The grid's last sample has a column, at least 1 px wide. What the pointer, the keyboard and a click read
+is the column drawn: its cells and its own span, which on a wide range is all the steps in its pixel. The tooltip, the crosshair's pill and
+text, the Inspector and its links name that span.
 
 **Line area (M2 under M1, #282 Part 2b, [ADR-0036](../adr/0036-line-spec-area.md)).** A line
 spec with `area: true` is shaded under 1–4 shown series (none under any selection, lanes, forced
@@ -981,3 +986,4 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.28-rc | 2026-11-30 | A refresh's window goes with its answer (ADR-0055): T02-007 v1 note (the hold lasts while the answer loads, up to 15 s; under reduced motion the refresh is held too and cuts with its answer, unhatched) |
 | 1.29-rc | 2026-12-25 | #847: the input mapping names `Alt`/`⌘` as the wheel zoom's modifier, as [03](../product/03-interaction-model.md) §4.1 does (#324) |
 | 1.30-rc | 2026-12-25 | #849: §4.4 bars over time: one bar per step, merged steps by the highest total (log counts by their sum), evenly, and said on the panel; they were added up per pixel column. A bar stands over the step that ends at its point |
+| 1.31-rc | 2026-12-25 | #857: §4.4 a heatmap's column stands over the step that ends at its sample, the newest is seen, and a cell of several steps is the highest of them (it was their sum, missing when one was) |

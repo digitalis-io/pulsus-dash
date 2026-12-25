@@ -1,8 +1,8 @@
 /**
  * The state timeline's transforms (T21-003 to T21-005; T21 §5): `coverage` splits the window into
  * parts per series, `stateRuns` merges equal display parts into runs, `reduceRow` turns a row's runs
- * into marks at a plot width (runs narrower than 6 CSS px become neutral reduction marks with alert
- * cues), and `hitTest` maps an instant to the part, its run and what is drawn there. They are pure
+ * into marks at a plot width (runs narrower than 6 CSS px become neutral reduction marks with their
+ * alert runs), and `hitTest` maps an instant to the part, its run and what is drawn there. They are pure
  * and allocation-bounded by the input; the Canvas 2D frame and the table use them now, and the
  * engine port runs the same fixtures (T21-002).
  *
@@ -59,12 +59,6 @@ export interface Run extends RunFacts {
   readonly noData: boolean;
 }
 
-export interface Cue {
-  /** CSS px from the plot's left edge. */
-  readonly x: number;
-  readonly state: HealthState;
-}
-
 /** Where a mark is drawn when that isn't its own extent: the newest run and the mark it is cut from (#857). */
 interface Drawn {
   readonly from?: number;
@@ -78,13 +72,8 @@ export type Mark =
       readonly facts: RunFacts;
       /** Every member run, complete, in order. */
       readonly runs: readonly Run[];
-      /** One per watch, degraded or failing member of a cluster (T21-003), one per device px. */
-      readonly ticks: readonly Cue[];
-      /**
-       * The alert cues an isolated run or cluster centres on. The Canvas 2D draw no longer puts a
-       * glyph on each (owner decision 2026-11-30: glyphs only where they fit, `stateGlyphs.ts`).
-       */
-      readonly glyphs: readonly Cue[];
+      /** Its watch, degraded and failing members, the worst last: each drawn in its place (T21-003, #857). */
+      readonly alerts: readonly Run[];
     });
 
 export interface Hit {
@@ -96,8 +85,6 @@ export interface Hit {
 
 /** A run narrower than this (CSS px) is short (T21-003). */
 export const SHORT_PX = 6;
-/** Alert run centres within this (CSS px) chain into a cluster (T21-003). */
-export const CLUSTER_PX = 8;
 /** Members and texts a run lists before "+k more" (T25-011). */
 export const LISTED = 8;
 /** Categories with their own pattern; j ≥ 7 is "other (n)". */
@@ -485,51 +472,7 @@ function worst<T extends { readonly state: HealthState | null }>(xs: readonly T[
   return best;
 }
 
-/** The alert cues of a reduction's members (T21-003), x in CSS px from the plot's left edge. */
-function cuesOf(runs: readonly Run[], x: (ms: number) => number): { ticks: Cue[]; glyphs: Cue[] } {
-  const alerts: Cue[] = [];
-  for (const r of runs) {
-    if (healthRank(r.state) >= 2 && r.state !== null) {
-      alerts.push({ x: x((r.fromMs + r.toMs) / 2), state: r.state });
-    }
-  }
-  const ticks: Cue[] = [];
-  const glyphs: Cue[] = [];
-  let i = 0;
-  while (i < alerts.length) {
-    let j = i + 1;
-    while (j < alerts.length && (alerts[j]?.x ?? 0) - (alerts[j - 1]?.x ?? 0) < CLUSTER_PX) j++;
-    const cluster = alerts.slice(i, j);
-    const head = cluster[0];
-    const tail = cluster[cluster.length - 1];
-    const w = worst(cluster);
-    if (head !== undefined && tail !== undefined && w !== undefined) {
-      if (cluster.length === 1) {
-        glyphs.push(head);
-      } else {
-        // One tick per device px (the transform's px), the worst state there.
-        for (const c of cluster) {
-          const prev = ticks[ticks.length - 1];
-          if (prev !== undefined && Math.floor(prev.x) === Math.floor(c.x)) {
-            if (healthRank(c.state) > healthRank(prev.state))
-              ticks[ticks.length - 1] = { x: prev.x, state: c.state };
-          } else {
-            ticks.push(c);
-          }
-        }
-        glyphs.push({ x: (head.x + tail.x) / 2, state: w.state });
-      }
-    }
-    i = j;
-  }
-  return { ticks, glyphs };
-}
-
-function reductionOf(
-  panelId: string,
-  runs: readonly Run[],
-  x: (ms: number) => number,
-): Extract<Mark, { kind: 'reduction' }> {
+function reductionOf(panelId: string, runs: readonly Run[]): Extract<Mark, { kind: 'reduction' }> {
   const first = runs[0];
   const last = runs[runs.length - 1];
   if (first === undefined || last === undefined) throw new RangeError('a reduction has runs');
@@ -556,7 +499,10 @@ function reductionOf(
     memberCount: n,
     samples,
   };
-  return { kind: 'reduction', facts, runs, ...cuesOf(runs, x) };
+  const alerts = runs
+    .filter((r) => healthRank(r.state) >= 2)
+    .sort((a, b) => healthRank(a.state) - healthRank(b.state));
+  return { kind: 'reduction', facts, runs, alerts };
 }
 
 /**
@@ -577,7 +523,7 @@ export function reduceRow(
   const out: Mark[] = [];
   let short: Run[] = [];
   const flush = (): void => {
-    if (short.length > 0) out.push(reductionOf(panelId, short, x));
+    if (short.length > 0) out.push(reductionOf(panelId, short));
     short = [];
   };
   const tail = row[row.length - 1];

@@ -208,7 +208,7 @@ describe('unit:state-newest (#857)', () => {
       expect(e.item.atMs).toBeLessThanOrEqual(TO + 900);
       expect(e.item.atMs).toBeGreaterThan(TO - 7 * H);
       // At least 3 px of its colour at the right edge.
-      const drawn = h.layer().ops.filter((o) => o.op === 'fill' && o.path !== null && (o.path[0] ?? 0) + (o.path[2] ?? 0) >= s.plot.x + s.plot.width - 0.01 && (o.path[2] ?? 0) < s.plot.width); // prettier-ignore
+      const drawn = h.layer().ops.filter((o) => o.op === 'fill' && o.path !== null && o.path[0] + o.path[2] >= s.plot.x + s.plot.width - 0.01 && o.path[2] < s.plot.width); // prettier-ignore
       expect(drawn.length).toBeGreaterThan(0);
       expect(drawn.at(-1)?.path?.[2]).toBeGreaterThanOrEqual(3);
       key(keys, 'End');

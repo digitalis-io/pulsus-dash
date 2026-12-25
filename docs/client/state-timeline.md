@@ -62,11 +62,17 @@ first `nan` mapping or "no data", drawn with the subtle hatch (always, whatever 
 step after a sample is not yet due and stays blank; a series with no samples is Unknown over the
 whole window. A vanished series reads "no longer returned", whatever the `nan` mapping says.
 
+A sample goes forward from its time, as a value read at that moment does. When the query's windows cover the step (`PanelRun.perStep`,
+`perStep` in Explore) or the server applied a rate, `framePlan` moves the times back by the step instead (T21-004, #857). The newest
+sample, at the window's end or within a step after it, is a part of no length when its state differs from the one before, at its own time
+or the plan's when that is ahead of now (`readBy`). `reduceRow` makes the last run its own mark at the right edge (`from`, and `to` on the mark
+before it; `markFrom` and `markTo` give the extent drawn). The page marker (`pageWorst`) counts what the rows draw (`shownIn`).
+
 Adjacent parts with the same drawn text, colour and pattern merge into a run, whatever their raw
 values: the run keeps its parts, `mixed`, `distinct` and `samples`. A run narrower than 6 CSS px
 is short; consecutive short runs become one **reduction mark**, "n states", drawn as a neutral
-half-height bar in the `reduced` token. It never takes a member's colour. Watch, degraded and
-failing members in a cluster (centres within 8 px) keep a 1 device px tick each above the bar; a
+half-height bar in the `reduced` token. The bar never takes a member's colour; watch, degraded and
+failing members are drawn over it in theirs, each in its place, at least 2 px wide and the worst on top. A
 glyph is drawn only by the fit rule below. The meter line reads "k reduced
 marks (n parts): hover or zoom to identify" while any is drawn.
 
@@ -104,7 +110,7 @@ Owner decision 2026-11-30 (T21-003 as amended), in `src/engine/canvas2d/stateGly
 | Patterns preference on, or forced colours, and a narrow watch, degraded or failing run left without a glyph | a top-edge tick in its state, 1 device px wide, one per device px (the worst state there) |
 
 No two glyphs touch: a wide run's glyph keeps 4 px inside its run and a centred glyph its span's
-padding. The reduction's cluster ticks stay. On a wide range the rows are clean colour bars; glyphs appear as the view zooms in. The
+padding. On a wide range the rows are clean colour bars; glyphs appear as the view zooms in. The
 glyph stays in the legend, the tooltip and the Inspector. The gallery entries `state-timeline-wide`
 and `state-timeline-zoomed` (`/dev/states`) show both ends, in the goldens.
 
@@ -145,7 +151,7 @@ these marks, and runs the same transforms and fixtures:
 
 - instanced rectangles with a pattern id per instance (solid, the seven category patterns, grid
   and hatch) and per-instance alpha (M3);
-- the neutral half-height reduction bar and 1 device px ticks (M3);
+- the neutral half-height reduction bar and the alert runs over it (M3);
 - the state glyph atlas with a halo disc (M9);
 - the axis, row label and value texts (M8);
 - the selection band and the focus ring (M3, M1).

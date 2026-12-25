@@ -11,7 +11,7 @@ const run = (from: number, to: number, state: HealthState | null, pattern = 'sol
   ({ fromMs: from, toMs: to, state, pattern }) as unknown as Run;
 const asRun = (r: Run): Mark => ({ kind: 'run', run: r });
 const reduction = (runs: Run[]): Mark =>
-  ({ kind: 'reduction', runs, ticks: [], glyphs: [] }) as unknown as Mark;
+  ({ kind: 'reduction', runs, alerts: [] }) as unknown as Mark;
 const id = (ms: number): number => ms;
 const H = 20;
 
