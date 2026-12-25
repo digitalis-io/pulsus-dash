@@ -41,6 +41,7 @@ describe('alertModel lines', () => {
       op: 'above',
       values: [1.5],
       chip: '⚠ SEV2 > 1.5 s · 5m',
+      now: false,
     });
     expect(m?.lines.map((l) => l.rule)).toEqual(rules.slice(0, 8).map((r) => r.rule.uid));
   });

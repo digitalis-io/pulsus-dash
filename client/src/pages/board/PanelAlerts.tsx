@@ -6,15 +6,16 @@
  * page), Compare and Re-sync… when the link drifted (the link's dialog over the board, #674; else
  * the rule page's links),
  * Detach (confirmed; the link route, #530: a new rule version without this panel's link, also for
- * a board editor who cannot read the rule) and History and Silence, not available yet. A failed
+ * a board editor who cannot read the rule), History (#793: its alerts over the page's range; one for all
+ * the panel's rules is on top) and Silence, not available yet. A failed
  * read leaves no row; an open list then says the alerts are unavailable. In Explore (#647,
  * `BoardAlerts.explore`) a row shows "Matches ref B" and the threshold's note instead of the link
- * state, and Open rule as its only action.
+ * state, and only Open rule and History.
  */
 import { QueryClientContext } from '@tanstack/react-query';
-import { useContext, useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type JSX, type RefObject } from 'react';
 import { Heading } from 'react-aria-components';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import type { Api } from '../../api/Api';
 import { useApi } from '../../app/providers';
 import {
@@ -32,6 +33,7 @@ import {
   type PanelRule,
 } from '../../alerts/boardAlerts';
 import { exploreNote } from '../../alerts/exploreAlerts';
+import { historyOf } from '../../alerts/history/address';
 import { linkStateTexts } from '../../alerts/links/text';
 import { overlayCondition, ruleChip } from '../../alerts/ruleChip';
 import { ruleStateText, severityHealth } from '../../alerts/states';
@@ -80,6 +82,20 @@ async function detach(api: Api, uid: string, board: string, panel: string): Prom
       etag = e.current.etag;
     }
   }
+}
+
+/** The history of the rules, over the range that the page shows (#793). */
+function HistoryLink(p: {
+  readonly tenant: string;
+  readonly rules: readonly string[];
+}): JSX.Element {
+  const range = new URLSearchParams(useLocation().search);
+  const { from, to } = { from: range.get('from') ?? 'now-1h', to: range.get('to') ?? 'now' };
+  return (
+    <Link className={cx(styles['action'])} to={historyOf(p.tenant, p.rules, { from, to })}>
+      {ta('alerts.overlay.history')}
+    </Link>
+  );
 }
 
 function RuleRow({
@@ -179,6 +195,7 @@ function RuleRow({
           <Link className={cx(styles['action'])} to={href}>
             {ta('alerts.overlay.open')}
           </Link>
+          <HistoryLink tenant={ctx.tenant} rules={[rule.uid]} />
         </div>
       ) : confirming ? (
         <div className={cx(styles['confirm'])}>
@@ -255,9 +272,7 @@ function RuleRow({
           >
             {ta('alerts.overlay.detach')}
           </Button>
-          <Button variant="ghost" isDisabled aria-describedby={notYetId}>
-            {ta('alerts.overlay.history')}
-          </Button>
+          <HistoryLink tenant={ctx.tenant} rules={[rule.uid]} />
           <Button variant="ghost" isDisabled aria-describedby={notYetId}>
             {ta('alerts.overlay.silence')}
           </Button>
@@ -332,7 +347,7 @@ export function PanelAlertsList({
   /** The dialog's name: "Alerts: ‹title›" on a board. */
   readonly label?: string;
 }) {
-  const { failed } = useContext(BoardAlertsContext);
+  const { failed, tenant } = useContext(BoardAlertsContext);
   return (
     <Popover
       placement="bottom end"
@@ -351,7 +366,14 @@ export function PanelAlertsList({
             <span className={cx(styles['hint'])}>{ta('alerts.overlay.unavailableHint')}</span>
           </p>
         ) : (
-          <AlertRuleRows panelId={panelId} rules={rules} focusRule={focusRule} />
+          <>
+            {rules.length > 1 && (
+              <div className={cx(styles['actions'])}>
+                <HistoryLink tenant={tenant} rules={rules.map((r) => r.rule.uid).slice(0, 50)} />
+              </div>
+            )}
+            <AlertRuleRows panelId={panelId} rules={rules} focusRule={focusRule} />
+          </>
         )}
       </Dialog>
     </Popover>

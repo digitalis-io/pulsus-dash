@@ -41,6 +41,10 @@
 }
 
 /* The camera's cursors (#93): the zone under the pointer, then the gesture in progress. */
+.frame[data-over-alert] .canvas {
+  cursor: pointer;
+}
+
 .canvas[data-zone='plot'] {
   cursor: grab;
 }
@@ -282,6 +286,22 @@
 
 .tooltip[hidden] {
   display: none;
+}
+
+/* What the overlay says of the spot, with its state's rail. */
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  padding-inline-start: var(--space-2);
+  border-inline-start: calc(var(--border-hairline) * 3) solid var(--state-colour);
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.noteHint {
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
 }
 
 /* The hover readout card: a manual popover in the top layer, placed outside the panel (never over

@@ -53,7 +53,7 @@ podman run --rm -v ./pulsus.yaml:/etc/pulsus.yaml:ro pulsus-dash:1.0.0 serve --c
 ### PostgreSQL in a rootless container
 
 If `serve` reaches PostgreSQL through the published port (`-p`) of a rootless Podman container, that port's
-user-mode proxy may add about 200 ms to every message of some sizes, for example 8 to 32 KB (#780).
+user-mode proxy may add about 200 ms to every message of some sizes, for example 8 to 32 KB and some near 40 KB (#780, #827).
 Alerting then does less in each pass, and notifications can go out later. To check, time
 `SELECT repeat('x', 16000)` through the port and inside the container: both should take about a
 millisecond or less. To avoid the proxy, run PostgreSQL on the host's network (`--network host`) and have it listen on

@@ -154,14 +154,23 @@
   color: var(--text);
 }
 
-/* A phone: a long range gives way (the picker shows its start), so the page is never wider than the screen. */
+/* A phone has no room for a name beside a range: the name is a line of its own, under the controls
+   (`--size-header` is as high as both, `AppShell.module.css`). */
 @media (width < 480px) {
+  .header {
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    align-content: center;
+  }
+
   .left {
-    flex-shrink: 9999;
+    order: 1;
+    flex: 1 0 100%;
   }
 
   .right {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
+    justify-content: space-between;
     min-width: 0;
   }
 
@@ -169,7 +178,6 @@
     min-width: 0;
   }
 
-  /* The title alone: with the way to it there was room for neither. */
   .breadcrumb {
     display: none;
   }

@@ -476,9 +476,17 @@ computed over the body after the scope, the match, the filter and the redaction 
 only when that fresh tag matches `If-None-Match`.
 
 **Cost.** A read hashes every live rule's refs: at the 2,000-rule capacity (T16 §7) of four queries
-each, `TestExploreOverlaysBudget` measures a median of about 40 ms for 3 matches of 300 spans and
-about 100 ms when all 2,000 match (budgets 50 ms and 150 ms). No index or migration is needed: the
-scan is keyed on the rules' primary key.
+each, `TestExploreOverlaysBudget` measures, for a warm read inside the server, about 30 ms for 3 matches of 300 spans and
+about 70 to 90 ms when all 2,000 match, the same on PostgreSQL 15 and 16 (budgets 50 ms and 150 ms). A first,
+cold read and the browser's request come on top. No index or migration
+is needed: the scan is keyed on the rules' primary key.
+
+The read of the matches sends their ids to PostgreSQL four times, 40 KB each for 2,000. If PostgreSQL
+is reached through the published port of a rootless container, that port can hold each of these messages
+for about 208 ms ([database](database.md)), and the marks then come after 0.9 s (#827). It is not the
+version, a plan or just-in-time compilation. The test measures what the connection alone takes for
+such messages (1 to 2 ms on any other connection) and leaves it out of the 150 ms. It judges the lower
+quartile of ten to thirty reads, because other work on the host only adds time, and logs the median too.
 
 ## Ids and cursors
 
