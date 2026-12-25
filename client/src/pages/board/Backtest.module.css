@@ -63,7 +63,10 @@
   min-height: calc(var(--space-16) * 3);
 }
 
+/* The panel's own body fills a flex column (its full-screen form): in a block it would have no height. */
 .loading {
+  display: flex;
+  flex-direction: column;
   height: 100%;
 }
 
