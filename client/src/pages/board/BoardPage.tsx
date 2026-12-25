@@ -11,9 +11,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  lazy,
   startTransition,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -24,7 +22,9 @@ import {
   useState,
 } from 'react';
 import { Link, useBlocker, useLocation, useNavigate } from 'react-router';
+import { chunkLoader } from '../../app/chunkLoader';
 import { useApi, useBoardPrefs } from '../../app/providers';
+import { useChunk } from '../../app/useChunk';
 import {
   BoardConflictError,
   isApiError,
@@ -88,6 +88,7 @@ import { InspectorHost } from '../../inspector/host';
 import type { InspectOrigin, InspectRequest } from '../../inspector/types';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
+import { LoadFailed } from '../../kit/LoadFailed';
 import { ContextSummary } from '../../shell/ContextSummary';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { usePageTitle } from '../../shell/PageTitle';
@@ -100,6 +101,7 @@ import { useBoardParams } from '../../state/useBoardParams';
 import { useIsLeaving } from '../../state/useLeaving';
 import { useVariableLists } from '../../boards/useVariableLists';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
+import { useUnsaved } from '../../state/unsaved';
 import pages from '../pages.module.css';
 import styles from './Board.module.css';
 import { useAlertShown } from './AlertShown';
@@ -119,20 +121,14 @@ import { PanelFrame, type PanelFrameProps } from './PanelFrame';
 // board route's module loads (#652), before the board's own read, and again (a no-op once loaded)
 // when the page mounts.
 const NO_VARIABLES: readonly BoardVariable[] = Object.freeze([]);
-// Once the chunk has loaded, the grid renders directly (#649): `lazy` suspends a first render even
-// on a chunk that has arrived, and React holds the retry back, so the panels would mount (and send
-// their queries) a beat after the board's data.
-let loadedGrid: typeof import('./BoardGrid').BoardGrid | null = null;
-const loadGrid = () =>
-  import('./BoardGrid').then((m) => {
-    loadedGrid = m.BoardGrid;
-    return m;
-  });
-const LazyBoardGrid = lazy(loadGrid);
+// Once the chunk has loaded, the grid renders directly (#649): a first render that suspended, even
+// on a chunk that has arrived, would mount the panels (and send their queries) a beat after the
+// board's data. If it fails, the board's page and its draft stay, with a notice and Retry (#769).
+export const boardGridLoader = chunkLoader(async () => (await import('./BoardGrid')).BoardGrid);
 
 /** Starts loading the grid chunk: the board route, as its module loads (#652), and tests. */
 export function preloadBoardGrid(): Promise<unknown> {
-  return loadGrid();
+  return boardGridLoader.load();
 }
 
 const PANEL_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)(?:\/|$)/;
@@ -184,8 +180,8 @@ export function BoardPage() {
     if (loadedUid !== null) prefs.recordView(tenant, loadedUid);
   }, [prefs, tenant, loadedUid]);
   useEffect(() => {
-    // A failed load shows again through the grid's Suspense, which retries it.
-    loadGrid().catch(() => undefined);
+    // A failure shows in the grid's place, which asks again.
+    preloadBoardGrid().catch(() => undefined);
   }, []);
 
   if (board.isPending) {
@@ -239,10 +235,9 @@ function BoardEditor({
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
-  // The grid component for this editor's life: the loaded one when its chunk has arrived, else the
-  // lazy one (#649). Fixed at mount, so a chunk arriving later never swaps the type (and remounts
-  // every panel).
-  const [BoardGrid] = useState(() => loadedGrid ?? LazyBoardGrid);
+  // One component for this editor's life (#649): no panel is mounted again.
+  const gridChunk = useChunk(boardGridLoader);
+  const BoardGrid = gridChunk.kind === 'ready' ? gridChunk.value : null;
   const time = useTimeContext();
   const clock = useClock();
   const location = useLocation();
@@ -364,16 +359,7 @@ function BoardEditor({
     ({ currentLocation, nextLocation }) =>
       dirty && currentLocation.pathname !== nextLocation.pathname,
   );
-  useEffect(() => {
-    if (!dirty) return;
-    const onUnload = (e: BeforeUnloadEvent): void => {
-      e.preventDefault();
-    };
-    window.addEventListener('beforeunload', onUnload);
-    return () => {
-      window.removeEventListener('beforeunload', onUnload);
-    };
-  }, [dirty]);
+  useUnsaved(dirty);
 
   const save = (etag: string = s.head.etag): void => {
     if (busy) return;
@@ -696,20 +682,21 @@ function BoardEditor({
 
   // One grid for both modes (#111): entering or leaving Edit mode changes its props, not the
   // components, so no panel mounts again.
-  const grid = (panels: readonly PanelSpec[], ref: GridRef) => (
-    <BoardGrid
-      mode={chromeMode}
-      panels={panels}
-      readOnly={busy}
-      onLayout={(items) => {
-        dispatch({ type: 'layout', grid: ref, items });
-      }}
-      onBlocked={(p) => {
-        dispatch({ type: 'announce', text: blockedText(p) });
-      }}
-      renderPanel={(p) => <PanelFrame {...panelProps(p)} />}
-    />
-  );
+  const grid = (panels: readonly PanelSpec[], ref: GridRef) =>
+    BoardGrid === null ? null : (
+      <BoardGrid
+        mode={chromeMode}
+        panels={panels}
+        readOnly={busy}
+        onLayout={(items) => {
+          dispatch({ type: 'layout', grid: ref, items });
+        }}
+        onBlocked={(p) => {
+          dispatch({ type: 'announce', text: blockedText(p) });
+        }}
+        renderPanel={(p) => <PanelFrame {...panelProps(p)} />}
+      />
+    );
 
   const empty = s.draft.panels.length === 0 && s.draft.sections.length === 0;
   const livePanels = useMemo(() => allPanels(s.draft).map((x) => x.panel.id), [s.draft]);
@@ -958,59 +945,61 @@ function BoardEditor({
       {shownLine}
       <div className={cx(styles['workspace'])}>
         <div className={cx(styles['grids'])}>
-          {/* One boundary for every grid: until the grid chunk arrives the board shows none, so
+          {/* One state for every grid: until the grid chunk arrives the board shows none, so
               no grid is placed above another that has not (#111). */}
-          <Suspense fallback={<div data-board-grid="" aria-busy="true" />}>
-            {empty && !edit ? (
-              <EmptyState title={t('board.noPanels')} />
-            ) : (
-              <>
-                {(s.draft.panels.length > 0 || edit) && grid(s.draft.panels, 'top')}
-                {s.draft.sections.map((sec, j) => {
-                  const collapsed = isCollapsed(chromeMode, sec, boardParams.params.sections);
-                  return (
-                    <BoardSection
-                      key={sec.id}
-                      section={sec}
-                      index={j}
-                      mode={chromeMode}
-                      collapsed={collapsed}
-                      busy={busy}
-                      titleError={titleErrorOf(j)}
-                      onToggle={() => {
-                        if (edit && !solo) {
-                          dispatch({ type: 'toggleSection', id: sec.id });
-                          return;
-                        }
-                        // Only a state that differs from the saved one is written to the URL.
-                        const next = !collapsed;
-                        setOverrideError(
-                          boardParams.setSectionOverride(
-                            sec.id,
-                            next === sec.collapsed ? null : next,
-                          ),
-                        );
-                      }}
-                      onTitle={(title) => {
-                        dispatch({ type: 'updateSection', id: sec.id, title });
-                      }}
-                      onAddPanel={() => {
-                        dispatch({ type: 'addPanel', grid: j });
-                      }}
-                      onAddWidget={(def) => {
-                        addWidget(def, j);
-                      }}
-                      onRemove={() => {
-                        dispatch({ type: 'removeSection', id: sec.id });
-                      }}
-                    >
-                      {grid(sec.panels, j)}
-                    </BoardSection>
-                  );
-                })}
-              </>
-            )}
-          </Suspense>
+          {empty && !edit ? (
+            <EmptyState title={t('board.noPanels')} />
+          ) : gridChunk.kind === 'failed' ? (
+            <LoadFailed load={gridChunk} />
+          ) : gridChunk.kind === 'loading' ? (
+            <div data-board-grid="" aria-busy="true" />
+          ) : (
+            <>
+              {(s.draft.panels.length > 0 || edit) && grid(s.draft.panels, 'top')}
+              {s.draft.sections.map((sec, j) => {
+                const collapsed = isCollapsed(chromeMode, sec, boardParams.params.sections);
+                return (
+                  <BoardSection
+                    key={sec.id}
+                    section={sec}
+                    index={j}
+                    mode={chromeMode}
+                    collapsed={collapsed}
+                    busy={busy}
+                    titleError={titleErrorOf(j)}
+                    onToggle={() => {
+                      if (edit && !solo) {
+                        dispatch({ type: 'toggleSection', id: sec.id });
+                        return;
+                      }
+                      // Only a state that differs from the saved one is written to the URL.
+                      const next = !collapsed;
+                      setOverrideError(
+                        boardParams.setSectionOverride(
+                          sec.id,
+                          next === sec.collapsed ? null : next,
+                        ),
+                      );
+                    }}
+                    onTitle={(title) => {
+                      dispatch({ type: 'updateSection', id: sec.id, title });
+                    }}
+                    onAddPanel={() => {
+                      dispatch({ type: 'addPanel', grid: j });
+                    }}
+                    onAddWidget={(def) => {
+                      addWidget(def, j);
+                    }}
+                    onRemove={() => {
+                      dispatch({ type: 'removeSection', id: sec.id });
+                    }}
+                  >
+                    {grid(sec.panels, j)}
+                  </BoardSection>
+                );
+              })}
+            </>
+          )}
         </div>
         {dialogPanel !== null && selected !== undefined && (
           <PanelEditorSlot

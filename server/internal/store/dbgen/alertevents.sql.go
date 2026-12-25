@@ -1167,7 +1167,7 @@ func (q *Queries) EventsRunningAt(ctx context.Context, arg EventsRunningAtParams
 const jobEnds = `-- name: JobEnds :many
 SELECT u.job_id::uuid AS job_id, coalesce(d.reason, '')::text AS reason, coalesce(d.error, '')::text AS error,
        EXISTS (SELECT 1 FROM notification_deliveries t WHERE t.org_id = $1 AND t.job_id = u.job_id AND t.at >= u.made_at
-         AND t.attempt > 0 AND t.status = 'unknown')::boolean AS unknown,
+         AND t.attempt > 0 AND (t.status = 'unknown' OR t.error_class IN ('timeout', 'connection_reset', 'canceled')))::boolean AS unknown,
        EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = $1 AND j.id = u.job_id AND j.done_at IS NULL
          AND j.last_error = $2::text)::boolean AS held
 FROM ROWS FROM (unnest($3::uuid[]), unnest($4::timestamptz[]), unnest($5::timestamptz[]))
@@ -1196,7 +1196,8 @@ type JobEndsRow struct {
 
 // JobEnds is what is known of the given jobs, made at the given times, beyond their outcome: the reason and
 // text of the decision row that ended one (that of the transaction that finished it: a digest writes one
-// for a member that it drops too, but earlier); whether a try of it has no known outcome; and whether it is
+// for a member that it drops too, but earlier); whether a try of it has no known outcome, as its worker died, or
+// it timed out or lost its connection, so that the receiver may have taken it all the same (#840); and whether it is
 // held now, with nobody trying to send it (its last_error is held_for).
 func (q *Queries) JobEnds(ctx context.Context, arg JobEndsParams) ([]JobEndsRow, error) {
 	rows, err := q.db.Query(ctx, jobEnds,

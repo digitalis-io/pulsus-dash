@@ -9,7 +9,7 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardSpec, FieldError, WidgetPanelSpec } from '../../api/types';
@@ -318,14 +318,22 @@ describe('unit:text-widget', () => {
     for (const s of ['hunter2', 'token']) expect(shown).not.toContain(s);
   });
 
-  it('a chunk that fails to load: the load-failed message', async () => {
+  it('a chunk that fails to load: its notice with Retry, which shows the text', async () => {
     const k = await fresh('reject');
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     render(k.board(text('# R')));
     await settle();
     const r = region('Runbook');
-    expect(within(r).getByText(messages['widget.text.loadFailed'])).toBeInTheDocument();
+    expect(within(r).getByRole('alert')).toHaveTextContent(messages['lazy.failed']);
     expect(r).toHaveAttribute('data-text-state', 'error');
+    ctl.mode = 'ok';
+    vi.resetModules();
+    vi.doMock('./TextMarkdown', textMarkdownMock);
+    fireEvent.click(within(r).getByRole('button', { name: 'Retry' }));
+    // The notice stays until the text is in, so `settle` would not wait for it.
+    const loaded = await within(r).findByRole('heading', { name: 'R' }, { timeout: 5000 });
+    expect(loaded).toBeInTheDocument();
+    expect(r).toHaveAttribute('data-text-state', 'content');
   });
 });
 

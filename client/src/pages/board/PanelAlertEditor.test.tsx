@@ -13,6 +13,7 @@ import { stubBacktestChunk } from '../../api/stub/backtest';
 import {
   ApiError,
   ForbiddenError,
+  ReplayForbiddenError,
   RuleManagedError,
   type BoardSpec,
   type DataPanelSpec,
@@ -375,6 +376,66 @@ describe('edit (ALR-095)', () => {
     await b.user.type(valueInput(b.dialog), '2.2');
     await b.user.click(within(b.dialog).getByRole('button', { name: /^Save rule/ }));
     expect(await screen.findByRole('dialog', { name: 'This rule changed' })).toBeTruthy();
+  });
+
+  describe('the question before a reload (#769)', () => {
+    /** Whether the browser would ask. */
+    const asks = (): boolean =>
+      !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    async function opened() {
+      const api = new StubApi();
+      const uid = await ruleAtV3(api);
+      const e = await renderEditor({ kind: 'edit', panelId: 'p-1', uid }, { api });
+      await waitFor(() => {
+        expect(valueInput(e.dialog).value).toBe('1.5');
+      });
+      const type = async (value: string): Promise<void> => {
+        await e.user.clear(valueInput(e.dialog));
+        await e.user.type(valueInput(e.dialog), value);
+      };
+      const save = () => e.user.click(within(e.dialog).getByRole('button', { name: /^Save rule/ }));
+      return { ...e, uid, type, save };
+    }
+
+    it('none untouched, one once edited, none once the edit is taken back or closed', async () => {
+      const e = await opened();
+      expect(asks()).toBe(false);
+      await e.type('1.8');
+      expect(asks()).toBe(true);
+      await e.type('1.5');
+      expect(asks()).toBe(false);
+      await e.type('1.8');
+      expect(asks()).toBe(true);
+      cleanup();
+      expect(asks()).toBe(false);
+    });
+
+    it('none once the rule is saved, though its answer is hidden and the window stays', async () => {
+      const e = await opened();
+      await e.type('1.8');
+      vi.spyOn(e.api, 'saveAlertRule').mockRejectedValueOnce(new ReplayForbiddenError());
+      await e.save();
+      await within(e.dialog).findByText('Saved, but you no longer have access to view it');
+      expect(e.onClose).not.toHaveBeenCalled();
+      expect(asks()).toBe(false);
+    });
+
+    it('none after loading the other version, until it is edited', async () => {
+      const e = await opened();
+      const theirs = { ...LINKED, condition: { ...LINKED.condition, value: 3 } };
+      await e.api.saveAlertRule(e.uid, '3', theirs);
+      await e.type('1.8');
+      await e.save();
+      const conflict = await screen.findByRole('dialog', { name: 'This rule changed' });
+      expect(asks()).toBe(true);
+      await e.user.click(within(conflict).getByRole('button', { name: 'Load their version' }));
+      await waitFor(() => {
+        expect(valueInput(e.dialog).value).toBe('3');
+      });
+      expect(asks()).toBe(false);
+      await e.type('4');
+      expect(asks()).toBe(true);
+    });
   });
 
   it('a managed rule says so', async () => {

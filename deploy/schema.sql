@@ -5744,6 +5744,13 @@ CREATE INDEX notification_deliveries_cp ON ONLY public.notification_deliveries U
 
 
 --
+-- Name: notification_deliveries_group; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notification_deliveries_group ON ONLY public.notification_deliveries USING btree (org_id, contact_point_id, group_key, at);
+
+
+--
 -- Name: notification_deliveries_incident; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5762,6 +5769,13 @@ CREATE INDEX notification_deliveries_instance ON ONLY public.notification_delive
 --
 
 CREATE INDEX notification_deliveries_job ON ONLY public.notification_deliveries USING btree (org_id, job_id, attempt);
+
+
+--
+-- Name: notification_deliveries_r13_group; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notification_deliveries_r13_group ON ONLY public.notification_deliveries_r13 USING btree (org_id, contact_point_id, group_key, at);
 
 
 --
@@ -6231,6 +6245,13 @@ ALTER INDEX public.audit_events_resource ATTACH PARTITION public.audit_events_r1
 --
 
 ALTER INDEX public.audit_events_pkey ATTACH PARTITION public.audit_events_r13_pkey;
+
+
+--
+-- Name: notification_deliveries_r13_group; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.notification_deliveries_group ATTACH PARTITION public.notification_deliveries_r13_group;
 
 
 --

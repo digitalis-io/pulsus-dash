@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.51-rc · 2026-12-22 |
+| **Version** | 1.52-rc · 2026-12-25 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1973,10 +1973,10 @@ export interface GeoMapFrameProps { panelId: string; title: string; unit: Unit; 
 // The producer contract (Canvas 2D): when the scene import rejects and the load's generation still matches, the frame is not
 //   disposed and its kind is still geomap, the frame emits exactly one a11y summary {kind: 'geomap', geo: null, …} (no drawn);
 //   otherwise nothing. GeoMapFrame calls onLoadFailed() for a geomap summary with geo null.
-// GeoMapBody (pages/board/): the lazy host inside a panel-local error boundary keyed by an attempt count. A host-chunk
-//   rejection or onLoadFailed shows one state: attempt 0 "Map couldn't load" + Retry (attempt + 1: a fresh lazy, boundary
-//   and frame, so both imports run again; no cache-busting URL); attempt ≥ 1 "Map couldn't load. Reload the page to try
-//   again." + Reload (location.reload()). Focused when focus was in the panel; other panels stay usable.
+// GeoMapBody (pages/board/): the host chunk on demand. A host-chunk rejection, onLoadFailed or an error while the frame
+//   renders shows one notice (T08 §9): "Map couldn't load" + Retry (the chunk's import again, or a fresh frame, so the
+//   renderer's import runs again; no cache-busting URL). After a second failure "Reload the page" is beside it, with what
+//   a reload loses; Retry stays (#769). Focused when focus was in the panel; other panels stay usable.
 // ChartFrameProps += onFrame?(f: EngineFrame | null) (null before dispose), surface?: 'chart' | 'geo'. With 'geo': no crosshair
 //   and no label targets; the canvas wrapper is the plot surface (tabIndex 0, role="application", aria-roledescription="map",
 //   aria-label = the title) and the key target; its keys call frame.cameraKey (T24-091)
@@ -3321,3 +3321,4 @@ None.
 | 1.49-rc | 2026-12-22 | #777: §5.12 `gazetteer.json` version 2, stored by column (the same rows, about 16 % smaller compressed), and T24-087's checks of it; §10.3's G0 to G8 by column, and G9 to G14 |
 | 1.50-rc | 2026-12-22 | Owner decision 2026-12-22 (VL-004): T24-001 and T24-090 a geomap's markers are lit in their own colour with a soft ring, a problem's the strongest |
 | 1.51-rc | 2026-12-22 | #810: §5.12 `basemap.json` version 2, each ring stored as the coast, border and seam lines it runs along (the same decoded map, about 22 % smaller compressed), and T24-087's checks of it; §10.3 adds its packing and B1 to B15 |
+| 1.52-rc | 2026-12-25 | #769: §5.14 a map that failed to load keeps Retry after a second failure, beside Reload the page |

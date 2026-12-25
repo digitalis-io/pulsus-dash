@@ -2,12 +2,13 @@
  * Asks before unsaved changes are dropped (#763 §4.4): a navigation to another path through a
  * dialog with the page's own text, a reload or a closed tab through the browser.
  */
-import { useCallback, useEffect, useRef, type JSX } from 'react';
+import { useCallback, useRef, type JSX } from 'react';
 import { useBlocker } from 'react-router';
 import { tc } from '../../../alerts/contacts/t';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { ModalDialog } from '../../../kit/Dialog';
+import { useUnsaved } from '../../../state/unsaved';
 import styles from './Shared.module.css';
 
 export function useUnsavedGuard(
@@ -19,16 +20,7 @@ export function useUnsavedGuard(
     ({ currentLocation, nextLocation }) =>
       !allowed.current && dirty && currentLocation.pathname !== nextLocation.pathname,
   );
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const onUnload = (e: BeforeUnloadEvent): void => {
-      e.preventDefault();
-    };
-    window.addEventListener('beforeunload', onUnload);
-    return () => {
-      window.removeEventListener('beforeunload', onUnload);
-    };
-  }, [dirty]);
+  useUnsaved(dirty);
   /** The next navigation is the page's own (after a create or a delete). */
   const allow = useCallback(() => {
     allowed.current = true;

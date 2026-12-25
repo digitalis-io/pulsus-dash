@@ -9,6 +9,7 @@ import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
 import { covering, runShift, type FakeRequest } from './fake.ts';
 import { searchOf, timeTrigger } from './helpers.ts';
+import { expectStyled } from './sheets.ts';
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -550,75 +551,7 @@ test.describe('e2e:lazy-load retry', () => {
         const dialog = page.getByRole('dialog', { name: c.dialog });
         await expect(dialog).toBeVisible();
         await expect(dialog).not.toHaveAttribute('aria-busy', 'true');
-        for (const sheet of c.sheets) {
-          const r = await page.evaluate(
-            ({ sheet, name }) => {
-              const links = [
-                ...document.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
-              ].filter((l) => new URL(l.href).pathname.startsWith(`/assets/${sheet}-`));
-              // A failed request leaves a sheet whose rules cannot be read: not loaded.
-              const rulesOf = (l: HTMLLinkElement): CSSRule[] => {
-                try {
-                  return l.sheet === null ? [] : [...l.sheet.cssRules];
-                } catch {
-                  return [];
-                }
-              };
-              const loaded = links.filter((l) => rulesOf(l).length > 0);
-              const root = [...document.querySelectorAll('[role="dialog"]')].find(
-                (d) =>
-                  d.getAttribute('aria-labelledby') !== null &&
-                  document
-                    .getElementById(d.getAttribute('aria-labelledby') ?? '')
-                    ?.textContent.includes(name),
-              );
-              // A rule of the stylesheet that matches an element of the dialog, applied: the
-              // element's computed value is the rule's.
-              const PROPS = [
-                'display',
-                'position',
-                'flex-direction',
-                'align-items',
-                'justify-content',
-                'overflow',
-                'gap',
-                'grid-template-columns',
-              ];
-              let applied = false;
-              for (const l of loaded) {
-                for (const rule of rulesOf(l)) {
-                  if (!(rule instanceof CSSStyleRule) || root === undefined) continue;
-                  for (const el of [root, ...root.querySelectorAll('*')]) {
-                    if (!el.matches(rule.selectorText)) continue;
-                    const cs = getComputedStyle(el);
-                    if (
-                      PROPS.some(
-                        (p) =>
-                          rule.style.getPropertyValue(p) !== '' &&
-                          cs.getPropertyValue(p) === rule.style.getPropertyValue(p),
-                      )
-                    )
-                      applied = true;
-                  }
-                }
-              }
-              return {
-                links: links.length,
-                loaded: loaded.length,
-                applied,
-                hasRoot: root !== undefined,
-              };
-            },
-            { sheet, name: c.dialog },
-          );
-          expect(r, `${sheet}: one link, loaded`).toMatchObject({
-            links: 1,
-            loaded: 1,
-            hasRoot: true,
-          });
-          if (sheet === c.sheets[0])
-            expect(r.applied, `${sheet}: applied to the dialog`).toBe(true);
-        }
+        await expectStyled(dialog, c.sheets, [c.sheets[0]]);
       } finally {
         await deleteBoard(request, uid);
       }

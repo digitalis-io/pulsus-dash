@@ -370,8 +370,9 @@ type msg struct {
 	text       string // that row's error
 	memberDrop bool   // a digest dropped another member first, a while before its end
 	attempts   int
-	unknown    bool // a try whose outcome nobody knows
-	held       bool // its job waits for a paused rule
+	unknown    bool   // a try whose outcome nobody knows
+	class      string // a try that failed with this class, before the end
+	held       bool   // its job waits for a paused rule
 }
 
 func (e *henv) send(t *testing.T, rule, cp uuid.UUID, hash [8]byte, m msg) {
@@ -398,6 +399,10 @@ func (e *henv) send(t *testing.T, rule, cp uuid.UUID, hash [8]byte, m msg) {
 	if m.unknown {
 		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, attempt, status, error_class, job_id, fencing)
 			SELECT bootstrap_org_id, 13, $1, gen_random_uuid(), '\x00', 'default', '{}', 1, 'unknown', 'lost', $2, 1 FROM install_state`, m.at.Add(time.Second), job)
+	}
+	if m.class != "" {
+		storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, attempt, status, error_class, job_id, fencing)
+			SELECT bootstrap_org_id, 13, $1, gen_random_uuid(), '\x00', 'default', '{}', 1, 'retrying', $3, $2, 1 FROM install_state`, m.at.Add(time.Second), job, m.class)
 	}
 	if m.held {
 		storetest.Exec(t, e.tdb.SuperURL, "UPDATE notification_job_log SET outcome = 'retrying', finished_at = NULL WHERE job_id = $1", job)
@@ -545,6 +550,48 @@ func TestEventMessages(t *testing.T) {
 			r := get(t, e.h, rulesPath("x")+"/notifications?event="+ms(base))
 			if r.status != http.StatusBadRequest || r.reason() != "alerts.query.instance.invalid" {
 				t.Errorf("event without instance: %d %s", r.status, r.raw)
+			}
+		})
+	}
+}
+
+// TestEventNotificationsMayHaveArrived (#840): a message that ended without a delivery may have arrived when a
+// try of it timed out or lost its connection, whatever ended it; not when it was never sent, or every try got
+// an answer or reached nobody.
+func TestEventNotificationsMayHaveArrived(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			e.clock.Set(base)
+			cp := e.contactPoint(t, "pager", "Pager")
+			id, uid := e.createRule(t, spec("arrived"))
+			start := base.Add(-time.Hour)
+			e.write(t, newHist(id, lh(1), map[string]string{"job": "a"}, base.Add(-2*time.Hour)).to(start, core.StateFiring))
+			replaced := msg{reason: "superseded", text: "superseded: newer notification", outcome: "expired"}
+			type arrival struct {
+				msg
+				want bool
+			}
+			ms1 := []arrival{{replaced, false}, {msg{outcome: "failed", attempts: 3, class: "timeout"}, true}, {msg{outcome: "delivered", attempts: 2, class: "timeout"}, false}}
+			for class, want := range map[string]bool{"timeout": true, "connection_reset": true, "canceled": true, "http_status": false, "dns": false,
+				"connect_refused": false, "tls": false, "oauth2_token": false, "not_sent": false, "internal": false, "smtp_reply": false} {
+				m := replaced
+				m.attempts, m.class = 1, class
+				ms1 = append(ms1, arrival{m, want})
+			}
+			for i, m := range ms1 {
+				m.at, m.starts, m.as = start.Add(time.Duration(i+1)*time.Minute), start, "firing"
+				e.send(t, id, cp, lh(1), m.msg)
+			}
+			items := get(t, e.h, rulesPath(uid)+"/notifications?instance="+e.instOf(t, uid)+"&event="+ms(start)).items()
+			if len(items) != len(ms1) {
+				t.Fatalf("%d messages, want %d", len(items), len(ms1))
+			}
+			slices.Reverse(items)
+			for i, m := range ms1 {
+				if got := items[i]["mayHaveArrived"] == true; got != m.want {
+					t.Errorf("%s after a try with class %q: may have arrived %v, want %v", m.outcome, m.class, got, m.want)
+				}
 			}
 		})
 	}

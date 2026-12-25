@@ -11,7 +11,7 @@
  *
  * A `DialogLoader` is the shared chunk loader (`app/chunkLoader.ts`): one import per page, the
  * loaded component kept (a later open renders it directly, with no shell), a failure forgotten so
- * Retry imports again, first requesting the stylesheets whose requests failed.
+ * Retry imports again.
  */
 import { startTransition, useEffect, useRef, useState, type ComponentType, type JSX } from 'react';
 import { chunkLoader, type ChunkLoader } from '../../app/chunkLoader';

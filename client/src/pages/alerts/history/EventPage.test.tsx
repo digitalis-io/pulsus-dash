@@ -510,7 +510,7 @@ describe('the notifications', () => {
           message({ startsAt: ago(80), sentAs: 'resolved' }),
           message({ outcome: 'expired', skipped: 'rulePaused' }),
           message({ outcome: 'retrying', attempts: 0, waitsFor: 'rulePaused' }),
-          message({ outcome: 'expired', attempts: 1, mayHaveArrived: true }),
+          message({ outcome: 'expired', skipped: 'newer', attempts: 1, mayHaveArrived: true }),
           message({ outcome: 'failed', attempts: 2, mayHaveArrived: true }),
         ].map((m, i) => ({ ...m, job: `job-${String(i)}` })),
       };
@@ -530,7 +530,7 @@ describe('the notifications', () => {
     expect(items[7]).toContain('Sent for the alert since 11:43');
     expect(items[8]).toContain('Resolved message for the alert since 11:43');
     // Held for a paused rule, nobody tries; and a try without a known outcome may have arrived
-    // (code review r1 finding 7).
+    // (code review r1 finding 7), also when a newer message then replaced it (#840).
     expect(items[9]).toContain('Not sent: the rule stayed paused');
     expect(items[10]).toContain('Waiting: the rule is paused');
     for (const n of [11, 12]) {

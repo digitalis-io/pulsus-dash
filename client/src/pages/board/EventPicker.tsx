@@ -73,13 +73,15 @@ function stands({ marks, spans }: EventAsk, e: AlertEvent): boolean {
 
 type Found = { readonly events: readonly AlertEvent[]; readonly more: boolean } | 'failed';
 
-export default function EventPicker(p: {
+export interface EventPickerProps {
   readonly ask: EventAsk;
   /** Where it was pressed, CSS px of the chart. */
   readonly x: number;
   readonly y: number;
   readonly onClose: () => void;
-}): JSX.Element {
+}
+
+export default function EventPicker(p: EventPickerProps): JSX.Element {
   const { ask, x, y, onClose } = p;
   const api = useApi();
   const clock = useClock();

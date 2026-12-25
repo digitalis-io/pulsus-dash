@@ -62,25 +62,18 @@ Each on-demand view follows one pattern, so it neither leaves a blank frame nor 
   (a `DialogLoader` forgets a failed import, so Retry imports again) and Close, which returns to
   the board with its draft, still in Edit mode and still saveable. It never asks for a reload,
   which would lose an unsaved draft.
-- **Retry, the browser's module map and the stylesheets.** Every on-demand chunk (the editors,
-  the alert dialogs, the log stream) loads through one loader, `chunkLoader`
-  (`app/chunkLoader.ts`). Retry calls the same `import()` URL; the HTML standard lets an engine
-  keep a failed module fetch for its URL, so recovery of the script depends on the engine. The
-  chunk's stylesheets do not recover by themselves anywhere: Vite's preload helper records a
-  stylesheet as requested even when the request failed, and its dead `<link>` stays in the head,
-  so the next `import()` resolves without it. A retry (a load after a failure) therefore first
-  requests again every `/assets/` stylesheet whose request failed (its link reported `error`),
-  through a new `<link>` with the old one's attributes in its place (one link per stylesheet), and
-  waits for them; retries that overlap share one request, and a link still loading is left alone; one that fails again fails the load, so the shell or panel
-  keeps its notice rather than opening unstyled. `e2e:lazy-load retry`
-  (`e2e/board-promql.spec.ts`, production build) aborts the editor's chunk, a chunk it imports
-  statically (`PanelQueryField-*`), the script and stylesheet of `PanelEditor-*`, and the scripts
-  and stylesheets of the alert window (`PanelAlertDialogs-*`, `SeriesMatcher-*`, `condition-*`);
-  it checks the notice, restores the network and presses Retry. The dialog opens, each
-  stylesheet has one link with its rules, and a rule of each dialog's own stylesheet is applied
-  (an element's computed value). That is proven on the pinned Chromium only; Firefox and WebKit
-  follow in #462. Where an engine keeps a failed script, Retry fails again and the notice stays;
-  Close still returns to the board with the draft, which saves, after which a reload is safe.
+- **Retry and the browser's module map.** The editors, the alert dialogs and the log stream load
+  through one loader, `chunkLoader` (`app/chunkLoader.ts`). Retry calls the same `import()` URL; the
+  HTML standard lets an engine keep a failed module fetch for its URL, so recovery of the script
+  depends on the engine. `e2e:lazy-load retry` (`e2e/board-promql.spec.ts`, production build) aborts
+  the editor's chunk, a chunk it imports statically (`PanelQueryField-*`), the script and stylesheet
+  of `PanelEditor-*`, and the scripts and stylesheets of the alert window (`PanelAlertDialogs-*`,
+  `SeriesMatcher-*`, `condition-*`); it checks the notice, restores the network and presses Retry.
+  The dialog opens, each stylesheet has one link with its rules, and a rule of each dialog's own
+  stylesheet is applied. That is proven on the pinned Chromium only; Firefox and WebKit follow in
+  #462. Where an engine keeps a failed script, Retry fails again and the notice stays; Close still
+  returns to the board with the draft, which saves, after which a reload is safe. The stylesheets are
+  the next section's.
 - **The log stream** (`LazyLogStream`) renders the module's own component once its chunk has
   arrived, so a late chunk never remounts a scrolled stream. Until it arrives it shows the
   stream's own pending line (`logs.loading`) in the panel's message style inside the stream body,
@@ -99,11 +92,71 @@ Each on-demand view follows one pattern, so it neither leaves a blank frame nor 
 Explore › Logs imports `LogStream` statically: its first view is the stream. The rule editor page
 imports the alert-editing modules statically: they are that route's first view.
 
+To add an on-demand view inside a page, load it through a `chunkLoader` and `useChunk`, never `React.lazy`.
 To add an on-demand dialog, give it a module of its own that the route imports only with
 `import()` through a `dialogLoader`, start the import on intent, and render it through
 `LazyDialog`; add its source path to `ON_DEMAND_MODULES` in
 `client/scripts/lib/bundleModules.ts` and, when it is a dynamic entry, to `required.lazyModules` in
 `client/bundle-budgets.json`.
+
+## Failed stylesheets (#769)
+
+In a build, every `import()` (a route, a dialog, an editor, a panel kind) runs `preloadChunk`
+(`app/chunkPreload.ts`) before the chunk: it requests the chunk's stylesheets and modules, waits for the
+stylesheets, then imports the chunk. `config/chunkPreload.ts` puts it in place of Vite's preload helper,
+which takes the `<link>` of a stylesheet whose request failed for a loaded one, so every later view
+that shares the stylesheet opened without it. With `preloadChunk`:
+
+- **The next import that needs a failed stylesheet requests it again**, whether it is a Retry, another
+  dialog or another route, and whichever view it failed for first (a preload on hover counts too). The
+  new `<link>` takes the dead one's place, so each stylesheet has one link and the cascade keeps its
+  order. Imports at the same time share the request.
+- **If it fails again, that import fails**: the dialog or panel keeps its notice with Retry, and a route
+  shows the error page, whose Retry imports again. A view never opens unstyled.
+- **Nothing else waits for it.** An import waits only for the stylesheets of its own chunk and of the
+  chunks that one imports statically.
+
+It is in the initial chunk, and smaller than the helper it replaces. The dev server and the unit tests do
+not use it, so only a build shows this behaviour: `e2e:failed-stylesheets`
+(`e2e/failed-stylesheets.spec.ts`, Chromium) covers it offline and online, and `unit:chunk-preload`
+its rules. A build that still holds Vite's helper, for example after an update that renamed it, fails.
+
+The stylesheet of `index.html` itself is not requested again.
+
+### A view that fails leaves its page alone
+
+A view that opens inside a page never throws its failed load to the page's error boundary, which would
+take the page and an unsaved draft with it. `useChunk` (`app/useChunk.ts`) gives a view its chunk through
+its `chunkLoader`: the value, in the first render once it is loaded, or the state `loading` or `failed`.
+A failure shows `LoadFailed` (`kit/LoadFailed.tsx`) in the view's own place, with Retry:
+
+| View | Where the notice is |
+|---|---|
+| Time range dialog | in its popover |
+| Notification preview | under its button in the rule editor, with Close |
+| Log patterns | over the log list; Lines still works |
+| Event picker (an alert's mark on a chart) | in a popover at the mark |
+| 3D workspace | in a dialog, with Close |
+| Board grid | in the grid's place, under the board's toolbar |
+| Text widget | in the panel, and in the editor's preview |
+| Log stream | in the panel |
+| Geomap | in the panel, for its chunk and for the map renderer's |
+
+Retry stays and keeps the focus while it loads, and each failure is announced. After a second failure the
+notice also says that a new version may have been released, as a release removes the files of the one
+before, and offers **Reload the page** beside Retry. If the page holds unsaved changes it says that a reload
+loses them. A view that holds some says so with `useUnsaved` (`state/unsaved.ts`), which also makes the
+browser ask before a reload or a closed tab: the board, the rule editor, a panel's alert window, the
+contact point editor and the routing page.
+
+A view that comes with Retry takes the focus as it does when it opens; if it takes none, the focus goes to
+the nearest element around it that can have it. Escape and Close return the focus to what opened the view.
+`e2e:lazy-views` (`e2e/lazy-views.spec.ts`) fails each view's stylesheet twice in a build, with a draft open
+where there can be one; the event picker's case is in `e2e/alert-chart-link.spec.ts`, the geomap's in
+`e2e/geomap.spec.ts` and the 3D workspace's, which needs the GPU engine, in
+`ChartFrame.workspace3d.test.tsx`.
+
+No shipped view uses `React.lazy`; only development pages do, which no production build holds.
 
 ## The production build holds no stub API
 

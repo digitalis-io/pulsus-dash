@@ -872,7 +872,8 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
 - [New alerts](#new-alerts) (#783): `TestNewInDigestAfterStateChange`, `TestNewLookupFailure` (the history locked: sent within the lookup's second,
   unmarked), `TestNewLookupBlocksNoOther` (a held lookup delays its own message only),
   `TestNewMarksAfterRerun` (a contact point saved during the load) and, in `internal/store`,
-  `TestToldAlerts` and `TestToldAlertsPlan` (2,000 alerts over 30 days of history: read by index); through the
+  `TestToldAlerts` and `TestToldAlertsPlan` (2,000 alerts over 30 days of history: read by index), and for
+  [tickets](tickets.md#news) `TestToldInGroup` and `TestToldInGroupPlan`; through the
   dispatcher `internal/alerting/dispatch/newalert_itest_test.go`; against the preview `TestPreviewSentNew`.
 - [Order](#order) (#772) is `itest:delivery-order`: `internal/store/order_itest_test.go` (the claim),
   `internal/notify/order_itest_test.go` (the worker) and `internal/alerting/dispatch/order_itest_test.go` (from the

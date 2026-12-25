@@ -403,7 +403,7 @@ test.describe('geomap board (http BFF)', () => {
   });
 
   for (const which of ['host', 'scene'] as const) {
-    test(`e2e:geomap-chunk (${which}): the error, the line panel usable; Retry or Reload renders the map`, async ({
+    test(`e2e:geomap-chunk (${which}): the error, the line panel usable; Retry stays after a second failure and renders the map`, async ({
       page,
       request,
     }, info) => {
@@ -428,12 +428,19 @@ test.describe('geomap board (http BFF)', () => {
       const box = await surface(line).boundingBox();
       if (box !== null) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await expect(line.locator('[data-chart-tooltip]')).not.toBeHidden();
+      // It fails again: Retry stays, beside Reload the page (#769).
+      const retry = p.getByRole('button', { name: 'Retry' });
+      const reload = p.getByRole('button', { name: 'Reload the page' });
+      await retry.click();
+      await expect(reload).toBeVisible();
+      await expect(retry).toBeVisible();
       fail = false;
-      await p.getByRole('button', { name: 'Retry' }).click();
+      await retry.click();
       const drawn = p.locator('[data-chart-frame][data-frame-ready="true"]');
-      const reload = p.getByRole('button', { name: 'Reload' });
+      if (info.project.name === 'chromium') await expect(drawn).toBeVisible();
+      // An engine that keeps a failed module fails again: the reload helps.
       await expect(drawn.or(reload)).toBeVisible();
-      const path = (await reload.isVisible()) ? 'reload' : 'retry';
+      const path = (await drawn.isVisible()) ? 'retry' : 'reload';
       info.annotations.push({
         type: 'geomap-chunk',
         description: `${which}: ${path} on ${info.project.name}`,

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,10 +81,18 @@ func TestToldInGroup(t *testing.T) {
 	}
 }
 
+// The size of TestToldInGroupPlan's contact point, and the time that the worker gives the statement
+// (newLookupStatement, internal/notify).
+const (
+	toldElsewhere = 3_000_000
+	toldLimit     = 900 * time.Millisecond
+)
+
 // TestToldInGroupPlan (#757, at #783's size): 2,000 alerts of as many rules, each told in a group of its own every
 // 4 hours for 30 days, are asked of the one group that they have just joined: the longest walk, since none of
-// 360,000 messages is that group's. A second integration's group has told all 2,000 in each of 180 messages. The
-// alerts' rows are read by index. The times are logged; the worker's limit is 900 ms.
+// 360,000 messages is that group's. A second integration's group has told all 2,000 in each of 180 messages. 100
+// more groups have sent 3 million messages in these days (#851), about one every minute and a half each. The alerts'
+// rows are read by index, and of the attempts only the group's own. The fastest run is within the worker's limit.
 func TestToldInGroupPlan(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -121,6 +130,12 @@ func TestToldInGroupPlan(t *testing.T) {
 				INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
 				SELECT $1, 13, at, job, ('00000000-0000-4000-8000-' || lpad(to_hex(r), 12, '0'))::uuid, decode(lpad(to_hex(r), 16, '0'), 'hex'),
 					$3::timestamptz, 'firing', 'firing' FROM m, generate_series(1, $4::int) r`, uuid.UUID(org), cp, start, toldRules, here[:])
+			// The trigger only copies a job's flag, and these have no job.
+			storetest.Exec(t, db.SuperURL, "ALTER TABLE notification_deliveries DISABLE TRIGGER notification_deliveries_template_fallback")
+			storetest.Exec(t, db.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id, attempt, status, job_id, fencing)
+				SELECT $1, 13, now() - s * (interval '30 days' / $3::int), gen_random_uuid(), k.keys[1 + s % 100], 'default', '{}', $2, 1, 'delivered', gen_random_uuid(), 1
+				FROM generate_series(0, $3::int - 1) s, (SELECT array_agg(sha256(convert_to('busy' || i, 'UTF8'))) AS keys FROM generate_series(1, 100) i) k`,
+				uuid.UUID(org), cp, toldElsewhere)
 			for _, x := range []string{"notification_job_log", "alert_notifications", "notification_deliveries"} {
 				storetest.Exec(t, db.SuperURL, "ANALYZE "+x)
 			}
@@ -144,6 +159,10 @@ func TestToldInGroupPlan(t *testing.T) {
 					t.Fatal("ToldInGroup runs no statement")
 				}
 				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					// A busy server has no parallel worker to spare.
+					if err := tx.ExecForTest(ctx, "SET LOCAL max_parallel_workers_per_gather = 0"); err != nil {
+						return err
+					}
 					var plan string
 					if err := tx.tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+r.sql, r.args...).Scan(&plan); err != nil {
 						return err
@@ -163,6 +182,9 @@ func TestToldInGroupPlan(t *testing.T) {
 						}
 					}
 					t.Logf("%s: %d alerts looked up in %v", name, toldRules, took)
+					if best := slices.Min(took); best > toldLimit {
+						t.Errorf("%s: the fastest of %d lookups took %v, over the worker's limit of %v", name, len(took), best, toldLimit)
+					}
 					checkGroupPlan(t, name, plan, filled)
 					return nil
 				})
@@ -175,7 +197,7 @@ func TestToldInGroupPlan(t *testing.T) {
 }
 
 // checkGroupPlan fails when the plan reads a filled leaf of alert_notifications as a whole: that would be once for
-// each alert. The contact point's attempts are read once, by index or not, as the planner likes.
+// each alert. Of the attempts, it reads the group's own by index, once.
 func checkGroupPlan(t *testing.T, name, plan string, filled map[string]bool) {
 	t.Helper()
 	var doc []struct {
@@ -192,6 +214,15 @@ func checkGroupPlan(t *testing.T, name, plan string, filled map[string]bool) {
 		seen[n.Relation] = true
 		if strings.HasPrefix(n.Relation, "alert_notifications") && filled[n.Relation] && !strings.HasPrefix(n.Type, "Index") {
 			t.Errorf("%s: %s of %s", name, n.Type, n.Relation)
+		}
+		month, attempts := strings.CutPrefix(n.Relation, "notification_deliveries")
+		if !attempts || !filled["alert_notifications"+month] {
+			return
+		}
+		own := false // a bitmap scan's condition is its child's
+		n.walk(func(x planNode) { own = own || strings.Contains(x.IndexCond, "group_key") })
+		if !own {
+			t.Errorf("%s: %s of %s reads other groups' attempts", name, n.Type, n.Relation)
 		}
 	})
 	if len(seen) == 0 {

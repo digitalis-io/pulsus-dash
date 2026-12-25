@@ -39,27 +39,38 @@ RETURNING j.expires_at, now()::timestamptz AS pg_now;
 -- outer query reads the clock after the lock. In the inner one it would run before the wait: Postgres
 -- checks a condition again only when the row has changed, and would refuse a leader whose renewal is
 -- about to commit. It also sets the transaction's limits, so that the server ends one whose process
--- stalls right after the guard and would hold the row.
+-- stalls right after the guard and would hold the row. It always returns one row, with held as its
+-- answer (#848): a guard that refuses may have locked the row too, when the lease ran out after BEGIN or
+-- when it waited for a takeover, and needs the limits as much.
 -- name: GuardLease :one
 WITH l AS MATERIALIZED (SELECT expires_at FROM job_leases WHERE job_key = @job_key AND holder = @holder AND fencing = @fencing
    AND expires_at > now() FOR SHARE)
-SELECT set_config('statement_timeout', sqlc.arg(budget)::text, true)::text AS statement_timeout,
-  set_config('idle_in_transaction_session_timeout', sqlc.arg(budget)::text, true)::text AS idle_timeout
-FROM l WHERE expires_at > clock_timestamp();
+SELECT coalesce((SELECT l.expires_at > clock_timestamp() FROM l), false)::boolean AS held,
+  set_config('statement_timeout', sqlc.arg(budget)::text, true)::text AS statement_timeout,
+  set_config('idle_in_transaction_session_timeout', sqlc.arg(budget)::text, true)::text AS idle_timeout;
 
 -- ReleaseLease is by holder, not token: a holder id is unique per process, so this releases
 -- whatever this process holds, including a lease whose acquire response was lost. It stamps the
--- vacancy at its own now() (#577: the leader gap).
--- name: ReleaseLease :execrows
-UPDATE job_leases SET expires_at = '-infinity', vacant_since = now() WHERE job_key = @job_key AND holder = @holder AND expires_at > now();
+-- vacancy at its own now() (#577: the leader gap). As the guard, it returns one row whatever it found and
+-- sets the transaction's limits (#848): it may have locked the row though it released nothing.
+-- name: ReleaseLease :one
+WITH r AS (UPDATE job_leases SET expires_at = '-infinity', vacant_since = now()
+   WHERE job_key = @job_key AND holder = @holder AND expires_at > now() RETURNING job_key)
+SELECT EXISTS (SELECT 1 FROM r)::boolean AS released,
+  set_config('statement_timeout', sqlc.arg(budget)::text, true)::text AS statement_timeout,
+  set_config('idle_in_transaction_session_timeout', sqlc.arg(budget)::text, true)::text AS idle_timeout;
 
 -- YieldLease hands the live lease of a fence to its successor (#593, ADR-0073 s8): vacated, with
 -- the vacancy stamped, and only the successor may acquire it until handoff_until. It runs with
--- NotifyLease in one transaction. No row: the fence holds no live lease, nothing changed.
--- name: YieldLease :execrows
-UPDATE job_leases SET expires_at = '-infinity', vacant_since = now(), successor = sqlc.arg(successor),
+-- NotifyLease in one transaction. Not yielded: the fence holds no live lease, nothing changed. It sets the
+-- transaction's limits as ReleaseLease does.
+-- name: YieldLease :one
+WITH y AS (UPDATE job_leases SET expires_at = '-infinity', vacant_since = now(), successor = sqlc.arg(successor),
        handoff_until = now() + sqlc.arg(ttl_ms)::bigint * interval '1 millisecond'
- WHERE job_key = sqlc.arg(job_key) AND holder = sqlc.arg(holder) AND fencing = sqlc.arg(fencing) AND expires_at > now();
+ WHERE job_key = sqlc.arg(job_key) AND holder = sqlc.arg(holder) AND fencing = sqlc.arg(fencing) AND expires_at > now() RETURNING job_key)
+SELECT EXISTS (SELECT 1 FROM y)::boolean AS yielded,
+  set_config('statement_timeout', sqlc.arg(budget)::text, true)::text AS statement_timeout,
+  set_config('idle_in_transaction_session_timeout', sqlc.arg(budget)::text, true)::text AS idle_timeout;
 
 -- name: NotifyLease :exec
 SELECT pg_notify('dash_alerting_lease', @job_key::text);

@@ -4,6 +4,7 @@ import optimizeLocales from '@react-aria/optimize-locales-plugin';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
 import { CONTACTS_GROUP, INITIAL_GROUP, VIRTUAL_GROUP } from './config/chunks.ts';
+import { chunkPreload } from './config/chunkPreload.ts';
 import { dashEngine } from './config/dashEngine.ts';
 import { devHeaders, productionHeaders } from './config/headers.ts';
 import { shortClassNames } from './config/classNames.ts';
@@ -80,6 +81,8 @@ export function clientConfig(engine: (root: string) => Plugin): UserConfig {
       // to run (plan #256 §3.3, ADR-0031).
       engine(root),
       moduleIds.main,
+      // Builds only (#769): an import requests its failed stylesheets again.
+      chunkPreload(root),
       // Builds only (#777): short CSS module class names, and no package code the app cannot reach.
       shortClassNames(root),
       slimPackages(root),

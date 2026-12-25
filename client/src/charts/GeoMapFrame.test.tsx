@@ -20,7 +20,7 @@ import {
 import type { SeriesFrame } from '../data/frames';
 import type { ChartEngine, GeoView } from '../engine/api';
 import { ChartEngineContext } from '../engine/index';
-import { geoMapChunk, GeoMapBody } from '../pages/board/GeoMapBody';
+import { GeoMapBody } from '../pages/board/GeoMapBody';
 import { fakeEngine, type FakeFrame } from '../test/fakeEngine';
 import { installResizeObserver } from '../test/fakeResizeObserver';
 import { frameOf } from '../test/geoKit';
@@ -580,21 +580,28 @@ describe('unit:geo-render-failed (the consumer, §4.4a, §4.10)', () => {
     expect(h.selection()).toBe('k03|null|null');
   });
 
-  it('(d) both scene imports reject: after Retry the Reload text and button', async () => {
+  it('(d) the scene fails twice: Retry stays beside Reload, and draws the map', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const reload = vi.spyOn(geoMapChunk, 'reload').mockImplementation(() => undefined);
+    const mod = await loadGeoModule();
+    const failing = () => Promise.reject(new Error('chunk failed'));
     const imp = vi
       .fn<() => Promise<GeoModule>>()
-      .mockImplementation(() => Promise.reject(new Error('chunk failed')));
+      .mockImplementationOnce(failing)
+      .mockImplementationOnce(failing)
+      .mockImplementation(() => Promise.resolve(mod));
     const { engine, flush } = realEngine(geoModuleLoader(imp));
     body(engine);
     await settleAll(flush);
+    expect(screen.queryByRole('button', { name: /^Reload/ })).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     await settleAll(flush);
     expect(imp).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Map couldn't load. Reload the page to try again.")).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /^Reload/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await settleAll(flush);
+    expect(imp).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText(/Map couldn't load/)).toBeNull();
+    expect(listButtons().length).toBeGreaterThan(0);
   });
 });
 

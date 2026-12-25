@@ -31,8 +31,6 @@
  * one measured as `performance.measure('alert-layer')` (§4.4: ≤ 2 ms for 4 lanes × 200 spans).
  */
 import {
-  lazy,
-  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -55,20 +53,26 @@ import {
   type ProblemsOf,
 } from '../../alerts/overlays';
 import { ta } from '../../alerts/t';
+import { chunkLoader } from '../../app/chunkLoader';
+import { useChunk } from '../../app/useChunk';
 import { CHIP_H, StaticValueLine, type StaticChip } from '../../charts/ValueHandle';
 import type { OverlayNote, PressClaim } from '../../charts/ChartFrame';
 import { px, timeToX, valueToY } from '../../charts/valueY';
 import type { AxisScale, FrameSummary, ThresholdState } from '../../engine/api';
 import { formatMoment, formatValue, type Unit } from '../../i18n/format';
 import { cx } from '../../kit/cx';
+import { Dialog } from '../../kit/Dialog';
+import { LoadFailed } from '../../kit/LoadFailed';
+import { Popover } from '../../kit/Popover';
+import { useReturnFocus } from '../../kit/returnFocus';
 import { useTimeZone } from '../../state/timeZone';
 import type { ExploreResult } from '../../vis/autovis';
 import { size, space } from '../../styles/tokens';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './AlertLayer.module.css';
-import type { EventAsk } from './EventPicker';
+import type { EventAsk, EventPickerProps } from './EventPicker';
 
-const EventPicker = lazy(() => import('./EventPicker'));
+export const eventPickerLoader = chunkLoader(async () => (await import('./EventPicker')).default);
 
 /** A lane's height and pitch, CSS px (`size.alert-lane` and the 1 px between). */
 const LANE = size['alert-lane'];
@@ -239,20 +243,59 @@ function noteText(s: LaneSpan): string {
 
 const NO_SPANS: readonly LaneSpan[] = [];
 
+/** The picker; if it fails to load, a popover in its place says so, with Retry (#769). */
+function LazyEventPicker(p: EventPickerProps): JSX.Element | null {
+  const chunk = useChunk(eventPickerLoader);
+  useReturnFocus();
+  const anchor = useRef<HTMLSpanElement>(null);
+  const { x, y } = p;
+  // Placed as it mounts: the popover measures it in its own layout effect, before this component's.
+  const place = useCallback(
+    (el: HTMLSpanElement | null) => {
+      anchor.current = el;
+      if (el === null) return;
+      el.style.left = px(x);
+      el.style.top = px(y);
+    },
+    [x, y],
+  );
+  if (chunk.kind === 'loading') return null;
+  if (chunk.kind === 'ready') {
+    const EventPicker = chunk.value;
+    return <EventPicker {...p} />;
+  }
+  return (
+    <>
+      <span ref={place} className={cx(styles['pick'])} aria-hidden="true" />
+      <Popover
+        wash
+        triggerRef={anchor}
+        placement="top"
+        isOpen
+        onOpenChange={(open) => {
+          if (!open) p.onClose();
+        }}
+      >
+        <Dialog aria-label={ta('alerts.overlay.pick')}>
+          <LoadFailed load={chunk} />
+        </Dialog>
+      </Popover>
+    </>
+  );
+}
+
 /** The alerts of `ask`, to go to or to choose from. */
 function pickerOf(ask: EventAsk, x: number, y: number, claim: PressClaim): JSX.Element {
   return (
-    <Suspense fallback={null}>
-      <EventPicker
-        key={`${String(x)} ${String(ask.from)}`}
-        ask={ask}
-        x={x}
-        y={y}
-        onClose={() => {
-          claim.open(null);
-        }}
-      />
-    </Suspense>
+    <LazyEventPicker
+      key={`${String(x)} ${String(ask.from)}`}
+      ask={ask}
+      x={x}
+      y={y}
+      onClose={() => {
+        claim.open(null);
+      }}
+    />
   );
 }
 

@@ -16,9 +16,7 @@
  * and after every commit that changes the state, the options or the variables.
  */
 import {
-  lazy,
   memo,
-  Suspense,
   useCallback,
   useContext,
   useDeferredValue,
@@ -28,6 +26,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -36,21 +35,25 @@ import { BoardRunContext, type BoardRun } from '../../boards/boardRunContext';
 import { fieldMessage } from '../../boards/fieldMessages';
 import { widgetVisErrors } from '../../boards/spec';
 import { panelVars, referencedVariables } from '../../boards/variableRefs';
+import { chunkLoader } from '../../app/chunkLoader';
+import { useChunk } from '../../app/useChunk';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
+import { LoadFailed } from '../../kit/LoadFailed';
 import { textOptions, type TextOptions } from '../spec';
 import { ChunkBoundary } from './ChunkBoundary';
 import styles from './Text.module.css';
+import type { TextContent } from './TextMarkdown';
 
-/** The Text widget's one dynamic entry, behind which all the Markdown code sits. */
-export const loadTextMarkdown = () => import('./TextMarkdown');
-
-// Memoised: a render of the body whose deferred options and variables are unchanged (another
-// variable changed, the mode toggled) does not render the content again.
-const TextContent = lazy(async () => {
-  const m = await loadTextMarkdown();
-  return { default: memo(m.TextContent) };
+/**
+ * The Text widget's one dynamic entry, behind which all the Markdown code sits. Its content is
+ * memoised: a render of the body whose deferred options and variables are unchanged (another
+ * variable changed, the mode toggled) does not render the content again.
+ */
+export const textMarkdownLoader = chunkLoader(async () => {
+  const m = await import('./TextMarkdown');
+  return { TextContent: memo(m.TextContent), TextRemovals: m.TextRemovals };
 });
 
 /** The region's accessible name: the frame's heading on a board, a label in the preview. */
@@ -126,6 +129,34 @@ function Phase({
   return children;
 }
 
+/** The content, or until its chunk is in a pending line, or its failure with Retry (#769). */
+function LazyTextContent({
+  report,
+  ...p
+}: Omit<ComponentProps<typeof TextContent>, 'report'> & {
+  report: (p: ChunkState) => void;
+}): ReactElement {
+  const chunk = useChunk(textMarkdownLoader);
+  if (chunk.kind === 'ready') {
+    const Content = chunk.value.TextContent;
+    return <Content {...p} report={report} />;
+  }
+  if (chunk.kind === 'failed') {
+    return (
+      <Phase phase="error" report={report}>
+        <LoadFailed load={chunk} />
+      </Phase>
+    );
+  }
+  return (
+    <Phase phase="loading" report={report}>
+      <p className={cx(styles['message'])} aria-busy="true">
+        {t('panel.loading')}
+      </p>
+    </Phase>
+  );
+}
+
 export const TextBody = memo(function TextBody({
   panel,
   name,
@@ -193,23 +224,13 @@ export const TextBody = memo(function TextBody({
           </Phase>
         }
       >
-        <Suspense
-          fallback={
-            <Phase phase="loading" report={setChunk}>
-              <p className={cx(styles['message'])} aria-busy="true">
-                {t('panel.loading')}
-              </p>
-            </Phase>
-          }
-        >
-          <TextContent
-            panelId={panel.id}
-            options={deferredOptions}
-            vars={deferredVars}
-            loading={loading}
-            report={setChunk}
-          />
-        </Suspense>
+        <LazyTextContent
+          panelId={panel.id}
+          options={deferredOptions}
+          vars={deferredVars}
+          loading={loading}
+          report={setChunk}
+        />
       </ChunkBoundary>
     );
   }
