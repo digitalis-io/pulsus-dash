@@ -48,6 +48,13 @@ const bucket = (index: number, lower: number | null, upper: number): InspectorTa
 });
 
 describe('unit:inspector-model', () => {
+  it('a heatmap cell of several steps says that it is the highest of them (#857)', () => {
+    const p = pRequest();
+    const target = { type: 'bucket', index: 0, tMs: 0, toMs: 60_000, lower: null, upper: 1, count: 7, countUnit: { kind: 'none' } } as const; // prettier-ignore
+    expect(fact(inspectorModel({ ...p, target: { ...target, steps: 4 } }, pEnv()), 'Shown as')).toBe('highest of 4 steps'); // prettier-ignore
+    expect(fact(inspectorModel({ ...p, target }, pEnv()), 'Shown as')).toBeUndefined();
+  });
+
   it('a bar over time: the step it covers, not an instant (#849)', () => {
     const p = pRequest();
     if (p.target.type !== 'point') throw new Error('not a point');

@@ -238,19 +238,137 @@ describe('unit:state-newest (#857)', () => {
     expect(s.states?.pageWorst).toEqual([null]);
   });
 
+  /**
+   * What is left on the first row after every draw call, per quarter of a CSS px: the state whose colour covers it,
+   * `grey` for a reduction, null for nothing.
+   */
+  function left(h: Harness, s: ReturnType<typeof last>): (string | null)[] {
+    const out: (string | null)[] = Array.from({ length: Math.round(s.plot.width * 4) }, () => null);
+    const y = s.plot.y + 14;
+    for (const o of h.layer().ops) {
+      const box = o.op === 'fillRect' ? o.args.map(Number) : o.op === 'fill' ? o.path : null;
+      if (box === null) continue;
+      const [x = 0, top = 0, bw = 0, bh = 0] = box;
+      if (!(top <= y && top + bh > y) || bh > 40 || bw < 0.75) continue;
+      const ink = [o.fillStyle, ...(o.stops ?? []).map((q) => q[1])];
+      const is = (c: string) => ink.some((q) => typeof q === 'string' && q.toUpperCase() === c.toUpperCase()); // prettier-ignore
+      const what = is(RED) ? 'Down' : is(colour.dark.ok) ? 'Ok' : is(colour.dark.watch) ? 'Slow' : is(colour.dark.reduced) ? 'grey' : null; // prettier-ignore
+      if (what === null) continue;
+      for (let k = 0; k < out.length; k++) {
+        const at = s.plot.x + (k + 0.5) / 4;
+        if (at >= x && at < x + bw) out[k] = what;
+      }
+    }
+    return out;
+  }
+  const px = (row1: readonly (string | null)[], what: string) =>
+    row1.filter((c) => c === what).length / 4;
+  const named = (h: Harness, x: number, s: ReturnType<typeof last>) => {
+    pointer(h.canvas, 'pointermove', x, s.plot.y + 10);
+    h.flush();
+    const e = h.hover.at(-1);
+    return e !== null && e !== undefined && 'item' in e && e.item.kind === 'segment'
+      ? e.item
+      : null;
+  };
+  const minutesAgo = (t: number) => (TO - t) / M;
+
   it.each([
+    [24 * 60, 300],
     [24 * 60, 500],
     [30 * 24 * 60, 300],
+    [30 * 24 * 60, 1200],
   ] as const)(
-    'over %i min on %i px a bad step narrower than a pixel is seen in its colour',
+    'over %i min on %i px one bad step among healthy ones keeps 2 px of its colour, and the pointer names it there',
     (minutes, width) => {
-      const bad = TO - 0.4 * minutes * M;
-      const { h, s } = chart('stateTimeline', minutes, width, row((t, step) => (bad > t - step && bad <= t ? 1 : 0)), { perStep: true, spec: HEALTH }); // prettier-ignore
-      const x = s.plot.x + 0.6 * s.plot.width;
-      const cells = h.layer().ops.filter((o) => o.op === 'fillRect' && o.fillStyle === RED && Math.abs(Number(o.args[0]) - x) < 4); // prettier-ignore
-      expect(cells).toHaveLength(1);
-      expect(Number(cells[0]?.args[2])).toBeGreaterThanOrEqual(2);
-      expect(Number(cells[0]?.args[3])).toBeGreaterThan(8);
+      for (let k = 1; k <= 20; k++) {
+        const bad = TO - ((k - 0.37) / 21) * minutes * M;
+        const { h, s } = chart('stateTimeline', minutes, width, row((t, step) => (bad > t - step && bad <= t ? 1 : 0)), { perStep: true, spec: HEALTH }); // prettier-ignore
+        const seen = left(h, s);
+        expect(px(seen, 'Down')).toBeGreaterThanOrEqual(2);
+        const x = s.plot.x + (seen.indexOf('Down') + 4) / 4;
+        for (const at of [x - 0.9, x, x + 0.7]) {
+          const item = named(h, at, s);
+          expect(item?.part.text).toBe('Down');
+          expect(item?.part.fromMs).toBeLessThan(bad);
+          expect(item?.part.toMs).toBeGreaterThanOrEqual(bad);
+        }
+        expect(s.states?.widened).toBe(true);
+      }
     },
   );
+
+  it.each([
+    [24 * 60, 500, 40, 36, 14, 6],
+    [24 * 60, 500, 3, 1, 0, 0],
+    [30 * 24 * 60, 300, 400, 200, 90, 60],
+  ] as const)(
+    'over %i min on %i px a failure that has just ended is still seen beside the newest state',
+    (minutes, width, a, b, c, d) => {
+      const at = (t: number) => (minutesAgo(t) <= a && minutesAgo(t) >= b) || (c > 0 && minutesAgo(t) <= c && minutesAgo(t) >= d) ? 1 : 0; // prettier-ignore
+      const { h, s } = chart('stateTimeline', minutes, width, row(at), { spec: HEALTH });
+      const seen = left(h, s);
+      expect(seen.at(-1)).toBe('Ok');
+      expect(seen.at(-7)).toBe('Ok');
+      const tail = seen.slice(-14 * 4);
+      expect(px(tail, 'Down')).toBeGreaterThanOrEqual(c > 0 ? 2 : 1);
+      const x = s.plot.x + s.plot.width - (seen.length - seen.lastIndexOf('Down') - 0.5) / 4;
+      const item = named(h, x, s);
+      expect(item?.part.text).toBe('Down');
+      expect(minutesAgo(item?.part.toMs ?? NaN)).toBeLessThan(
+        (c > 0 ? d : b) + (minutes / width) * 5,
+      );
+    },
+  );
+
+  it('the newest state has all of its own time, drawn and under the pointer', () => {
+    const spec = { mappings: [...(HEALTH as { mappings: unknown[] }).mappings, { match: { kind: 'value', value: 2 }, text: 'Slow', colour: { role: 'state', state: 'watch' } }] } as unknown as Partial<VisSpec>; // prettier-ignore
+    const at = (t: number) => (minutesAgo(t) <= 15 ? 1 : minutesAgo(t) <= 18 ? 2 : 0);
+    const { h, s } = chart('stateTimeline', 24 * 60, 500, row(at), { spec });
+    const x = (min: number) => s.plot.x + (1 - min / (24 * 60)) * s.plot.width;
+    for (let min = 14; min > 0; min -= 1) expect(named(h, x(min), s)?.part.text).toBe('Down');
+    const own = (15 / (24 * 60)) * s.plot.width;
+    expect(px(left(h, s).slice(-Math.floor(own * 4)), 'Down')).toBeGreaterThanOrEqual(own - 0.5);
+  });
+
+  it('nothing after the end of a past window is its newest state', () => {
+    // Now is an hour later; and a live chart panned back.
+    vi.useFakeTimers({ now: TO + 60 * M });
+    const past = chart(
+      'stateTimeline',
+      15,
+      500,
+      row((t) => (t >= TO ? 1 : 0)),
+      { spec: HEALTH },
+    );
+    expect(past.s.states?.pageWorst).toEqual([null]);
+    expect(past.s.facts?.current?.text).toBe('Ok');
+    expect(px(left(past.h, past.s), 'Down')).toBe(0);
+    vi.useFakeTimers({ now: TO + 900 });
+    const live = chart(
+      'stateTimeline',
+      24 * 60,
+      500,
+      row((t) => (t >= TO ? 1 : 0)),
+      { spec: HEALTH },
+    );
+    expect(live.s.states?.pageWorst).toEqual(['failing']);
+    live.h.frame.setTimeWindow({ fromMs: live.w.fromMs - 2 * H, toMs: TO - 2 * H });
+    live.h.flush();
+    expect(last(live.h).states?.pageWorst).toEqual([null]);
+  });
+
+  it('many bad steps close together keep room for the healthy time between them', () => {
+    // 3 % of the steps, spread: at 2 px each they coloured a quarter of the row.
+    let k = 0;
+    const bad = new Set<number>();
+    const { h, s } = chart('stateTimeline', 24 * 60, 500, row((t) => {
+      k = (k * 1103515245 + 12345) % 2147483648;
+      if (k / 2147483648 < 0.03) bad.add(t);
+      return bad.has(t) ? 1 : 0;
+    }), { perStep: true, spec: HEALTH }); // prettier-ignore
+    const share = px(left(h, s), 'Down') / s.plot.width;
+    expect(share).toBeGreaterThan(0.03);
+    expect(share).toBeLessThan(0.17);
+  });
 });
