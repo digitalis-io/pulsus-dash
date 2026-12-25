@@ -336,3 +336,38 @@ func TestStalledRenewalLetsGo(t *testing.T) {
 		}
 	})
 }
+
+// TestStalledReleaseLetsGo (#848): a process that stands still between a release or a yield and its COMMIT
+// holds the lease's row for about 2 s and no longer, also when it released nothing: it has locked the row
+// when it waited for a takeover.
+func TestStalledReleaseLetsGo(t *testing.T) {
+	for statement, call := range map[string]func(ctx context.Context, d *Db, f core.Fence) (bool, error){
+		"ReleaseLease": func(ctx context.Context, d *Db, f core.Fence) (bool, error) { return d.Release(ctx, f.JobKey, f.Holder) },
+		"YieldLease": func(ctx context.Context, d *Db, f core.Fence) (bool, error) {
+			return d.YieldLease(ctx, f, uuid.New(), 15*time.Second)
+		},
+	} {
+		t.Run(statement, func(t *testing.T) {
+			eachGuard(t, statement, func(t *testing.T, e *guardEnv, conn *LeaseConn) {
+				stalled := func(name string, f core.Fence) {
+					t.Helper()
+					free := false
+					ok, err := call(PauseAfterForTest(itestCtx(t), func() { free = e.untilFree(t) }), e.d, f)
+					if ok || err == nil {
+						t.Errorf("%s: the stalled call returned %v, %v; want an error", name, ok, err)
+					}
+					if !free {
+						t.Errorf("%s: the stalled call still held the row after 5 s", name)
+					}
+				}
+				f := e.acquire(t, conn, time.Minute)
+				stalled("gave it up", f)
+				waited := e.endWhen(func() {}, e.takeOver(t).Commit)
+				stalled("waited for a takeover", f)
+				if !<-waited {
+					t.Error("the call did not wait for the takeover")
+				}
+			})
+		})
+	}
+}
