@@ -6,6 +6,7 @@ import { STUB_PROM_METRIC_NAMES } from '../../api/stubData';
 import { ApiError } from '../../api/types';
 import type { InstantResult, PromMetadata, RangeResult } from '../../data/decode';
 import { seriesName } from '../../data/frames';
+import type { FrameSummary } from '../../engine/api';
 import { queryBytes } from '../../explore/querySize';
 import {
   ABS,
@@ -73,6 +74,22 @@ const WARN_TYPES_UNAVAILABLE =
   'pulsus-dash: metric types unavailable, so only names ending in _total are rated (metric_types_unavailable)';
 const NARROW = 'Narrow the time range';
 
+const BARS_SUMMARY: FrameSummary = {
+  kind: 'bars',
+  geo: null,
+  seriesTotal: 1,
+  seriesShown: 1,
+  fromMs: W0,
+  toMs: W0 + HOUR,
+  min: 0,
+  max: 3,
+  last: 1,
+  plot: { x: 40, y: 10, width: 400, height: 200 },
+  valueAxis: { min: 0, max: 3, manual: false },
+  thresholdLabels: [],
+  eventLabels: [],
+};
+
 /** A promise the test settles. */
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -101,6 +118,43 @@ describe('MetricsPage runs', () => {
       'true',
     );
     expect(screen.getByText('Sent query: rate(http_requests_total[1m])')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['rate(x_total[$__rate_interval])', [15_000, 30_000]],
+    // A window that doesn't grow: the line's steps, so nothing is asked for again.
+    ['node_memory_free_bytes', [15_000]],
+  ])('bars of %s: the steps asked for after a line (#849)', async (q, want) => {
+    const api = new StubApi();
+    const spy = vi.spyOn(api, 'queryRange');
+    const { engine, user } = openExplore(url(q), { api });
+    await ready();
+    const steps = () => [...new Set(spy.mock.calls.filter((c) => c[1].priority !== 'low').map((c) => c[1].stepMs))]; // prettier-ignore
+    await waitFor(() => {
+      expect(steps()).toEqual([15_000]);
+    });
+    await user.click(await screen.findByRole('radio', { name: 'Bars' }));
+    await waitFor(() => {
+      expect(lastSpec(engine)?.kind).toBe('bars');
+      expect(steps()).toEqual(want);
+    });
+    await flush();
+    expect(steps()).toEqual(want);
+  });
+
+  it('the note of merged bars stands in the toolbar, not over the chart (#849)', async () => {
+    const { engine, user } = openExplore(url('node_memory_free_bytes'));
+    await ready();
+    await user.click(await screen.findByRole('radio', { name: 'Bars' }));
+    await waitFor(() => {
+      expect(lastSpec(engine)?.kind).toBe('bars');
+    });
+    act(() => {
+      engine.frames.at(-1)?.emit('a11y', { ...BARS_SUMMARY, binned: { steps: 8, by: 'highest' } });
+    });
+    const note = await screen.findByRole('note', { name: 'Each bar is the highest of 8 steps' });
+    expect(note.closest('[data-chart-frame]')).toBeNull();
+    expect(note.closest('[data-bars-note-slot]')).not.toBeNull();
   });
 
   it('MetricsPage does not wait for metadata', async () => {

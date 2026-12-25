@@ -56,6 +56,9 @@ error, warning, info, debug, trace and lines without a level, from the bottom up
 its own colour, the same as its bar in the log lines. The tooltip under the pointer (or the
 keyboard crosshair) names each level with its count, so the colours are never the only clue.
 
+A longer range or a narrower window has longer time steps, so the bars stay wide enough to tell apart. For a moment
+while you zoom out, steps can be too narrow to draw: each bar then adds up several, and the chart says how many.
+
 - **Brush** (drag with the right mouse button, or **Alt** and drag) across the bars to set the
   time range of the whole page to that span: the volume and the lines run again for it. It is one
   step in the browser history, so **Back** returns to the previous range.

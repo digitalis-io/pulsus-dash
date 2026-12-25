@@ -443,12 +443,22 @@ also shot in greyscale (`golden:greyscale`).
 - **Style and overlays** (#405 and #406, T27 I-1 and I-2). See [below](#style-and-overlays).
 - **Stacked bars.** Categories (`labels[categoryLabel]`) stack in `categoryOrder`, then the unlisted
   ones by name; the first 500 are drawn. Bucket _i_ spans from its start to the next bucket's start
-  (the last one by the previous step); bars are 1 px narrower than their span. When there are more
-  buckets than CSS px, buckets are merged per pixel column and their values summed; a bucket whose
+  (the last one by the previous step); bars are 1 px narrower than their span. A query whose window grows with the step
+  asks for at most one step per 4 CSS px ([boards.md](boards.md#bars-one-step-per-4-px)), so a bar is one
+  step. Steps under 2 CSS px are merged into bars of 4 or more (`mergeBars`, #849,
+  [T02 §4.4](../../designs/technical/T02-vis-engine.md#44-lod-decimation-and-precision)): the same number into each bar,
+  grouped by their time, so a pan changes none. A spec with `counts` (the log volume) adds them up; any other draws the step
+  that is highest by its positive values, whole. The axis, hover, keyboard and `select` read the drawn bar, at the time of its step. The plans of bars
+  (`framePlan`, `volumePlan`) move the times back by the step (`atStepStart`, the spec's `stepMs`), as a point's value is of the step that
+  ends there; the time reported is the step's start for `counts`, else its end, the value's own.
+  `FrameSummary.binned` is `{ steps, by: 'sum' | 'highest' }`, and the note of it (`barsNote.tsx`, `data-bars-note`) stands where the host has a place for it: `BarsNoteContext`, a store that
+  the panel header, the editor's preview, full screen (beside Close) and Explore's toolbar show with `BarsNote`, so a change renders the note alone. Without a host it
+  stands over the oldest bars. `useReportBars` says a new number when it has stood for 500 ms, or 3 s while fetching. It is short under a 560 px
+  container. `barSpanOf` gives the step that a bar's time stands for: the tooltip, the pill, the crosshair text and the Inspector show that. A bucket whose
   interval (its start to the next start; the last one by the previous step) overlaps the window is
   kept and clipped to it, and buckets wholly outside the window are dropped, never merged into the
   edge columns.
-- **Heatmap.** Cells per column and bucket, merged per pixel column like bars, except that a
+- **Heatmap.** With more buckets than CSS px, cells are added up per pixel column; a
   merged cell is missing (no fill) when any merged bucket's count is missing (NaN); hover and the
   a11y summary read the raw buckets. A NaN cell is never filled and has no hover row (#63,
   [T02 §4.4](../../designs/technical/T02-vis-engine.md#44-lod-decimation-and-precision) gaps rule).

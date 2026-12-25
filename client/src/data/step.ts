@@ -24,13 +24,12 @@ export const LOG_LADDER_MS: readonly number[] = [
  * PromQL points a chart asks for per CSS px of its width. At one point per px a quarter-width
  * panel over 6 h gets a 60 s step, and with it a rate window of 75 s: bursts shorter than a minute
  * average away. Two points per px keep them (6 h at 400 px: 30 s); the renderers reduce each pixel
- * column to its min and max, so the extra points cost no peak.
+ * column of a line to its min and max, so the extra points cost no peak. Bars can't: `chartGrid`.
  */
 export const PROM_POINTS_PER_PX = 2;
 
 /**
- * The width `promGrid` is given for a chart `widthPx` CSS px wide: every place that turns a
- * panel's or Explore chart's width into a PromQL step goes through it. The chart's CSS width is
+ * The width `promGrid` is given for a chart `widthPx` CSS px wide (`chartGrid`; not for bars). The chart's CSS width is
  * still what is sent as `width_px`; the step is sent as `step_ms`.
  */
 export function sampleWidthPx(widthPx: number): number {
@@ -81,14 +80,53 @@ export function promGridAt(fromMs: number, toMs: number, stepMs: number): Grid |
   return (g.endMs - g.startMs) / g.stepMs > MAX_STEPS ? null : g;
 }
 
+/** The grid at the first entry of `ladder` with `entry × w ≥ span` (else its last); `null` past `MAX_STEPS`. */
+function fitGrid(
+  ladder: readonly number[],
+  fromMs: number,
+  toMs: number,
+  widthPx: number,
+): Grid | null {
+  const span = Math.max(toMs - fromMs, 0);
+  const w = Math.max(widthPx, 1);
+  const g = align(fromMs, toMs, ladder.find((e) => e * w >= span) ?? 86400e3);
+  return (g.endMs - g.startMs) / g.stepMs > MAX_STEPS ? null : g;
+}
+
 /**
  * The log routes' grid (#62, unchanged by #303): the step is the first ladder entry with
  * `entry × widthPx ≥ toMs − fromMs` (else 1 d); the start is floored and the end raised to it.
  * `null` when the range needs more than 11 000 steps.
  */
 export function logGrid(fromMs: number, toMs: number, widthPx: number): Grid | null {
-  const span = Math.max(toMs - fromMs, 0);
-  const w = Math.max(widthPx, 1);
-  const g = align(fromMs, toMs, LOG_LADDER_MS.find((e) => e * w >= span) ?? 86400e3);
-  return (g.endMs - g.startMs) / g.stepMs > MAX_STEPS ? null : g;
+  return fitGrid(LOG_LADDER_MS, fromMs, toMs, widthPx);
+}
+
+/** The least CSS px of plot a time bar's step is asked for (#849). */
+const BAR_STEP_PX = 4;
+/** What a bars chart's value labels (up to about 12 characters) and margins take of its width at most. */
+const BAR_AXIS_PX = 100;
+
+/**
+ * The most steps a bars chart `widthPx` CSS px wide asks for (#849), at least 1: one per 4 px of its
+ * plot, so each bar is one step's value. A log volume sends it as its `width_px`.
+ */
+export function barSteps(widthPx: number): number {
+  return Math.max(1, Math.floor((widthPx - BAR_AXIS_PX) / BAR_STEP_PX));
+}
+
+/**
+ * The PromQL grid of a chart `widthPx` CSS px wide: every place that turns a panel's or Explore
+ * chart's width into a step goes through it. Bars over time (`bars`) have at most `barSteps`, the
+ * other kinds two points per px (`sampleWidthPx`).
+ */
+export function chartGrid(
+  fromMs: number,
+  toMs: number,
+  widthPx: number,
+  bars: boolean,
+): Grid | null {
+  return bars
+    ? fitGrid(PROM_LADDER_MS, fromMs, toMs, barSteps(widthPx))
+    : promGrid(fromMs, toMs, sampleWidthPx(widthPx));
 }

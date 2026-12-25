@@ -51,14 +51,14 @@ export function lineStats(series: readonly SeriesFrame[], fit?: TimeWindow): Sta
   return min === Infinity ? NONE : { min, max, last: last === -Infinity ? null : last };
 }
 
-/** Per-bucket stacked totals of series on one time grid (non-finite values count as 0). */
-export function stackedTotals(series: readonly SeriesFrame[]): Float64Array {
+/** Per-bucket stacked totals of series on one time grid (non-finite values count as 0); `above`: of positive values only. */
+export function stackedTotals(series: readonly SeriesFrame[], above = false): Float64Array {
   const n = series[0]?.values.length ?? 0;
   const totals = new Float64Array(n);
   for (const s of series) {
     for (let i = 0; i < n; i++) {
       const v = s.values[i] ?? NaN;
-      if (Number.isFinite(v)) totals[i] = (totals[i] ?? 0) + v;
+      if (Number.isFinite(v) && (v > 0 || !above)) totals[i] = (totals[i] ?? 0) + v;
     }
   }
   return totals;

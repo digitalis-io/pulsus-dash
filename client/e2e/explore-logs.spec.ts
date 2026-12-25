@@ -270,7 +270,7 @@ test.describe('e2e:logs (fake)', () => {
     await page.keyboard.press(']');
     expect(Date.now() - t0).toBeLessThanOrEqual(200);
     const vol =
-      'sum by (level, detected_level) (count_over_time({app="slow"}\n| drop __error__ [5s]))';
+      'sum by (level, detected_level) (count_over_time({app="slow"}\n| drop __error__ [15s]))';
     const at = async (query: string, start: number) =>
       (await fakeRequests(request, { path: range, query, start: ns(start) })).map((r) => r.state);
     await expect

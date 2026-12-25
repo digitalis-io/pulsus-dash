@@ -78,6 +78,9 @@ address. A heatmap needs histogram buckets; bars need few enough distinct timest
 cannot be drawn the chart area says why. A string result (for example `"hello"`) is shown as text
 under every option.
 
+**Bars** of a query with `$__interval` or `$__rate_interval` have longer time steps than its line, so a switch to them runs the query again; what a bar shows is in
+[Boards](boards.md#bars-over-time).
+
 ### The rate chip
 
 A bare counter or histogram bucket selector is sent with a rate applied:

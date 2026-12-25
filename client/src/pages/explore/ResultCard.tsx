@@ -13,6 +13,7 @@ import { CategoryChart } from '../../charts/CategoryChart';
 import { PieChart } from '../../charts/PieChart';
 import type { PieModel } from '../../vis/pie';
 import { ChartFrame } from '../../charts/ChartFrame';
+import { BarsNote, BarsNoteContext, useBarsNote } from '../../charts/barsNote';
 import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
 import { SeriesTable } from '../../charts/SeriesTable';
@@ -183,6 +184,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const [v3, setV3] = useState<View3dState | null>(null);
   // The chart's 3D button sits in the toolbar's action row (owner request 2026-11-30).
   const [view3d, view3dSlot] = useView3dSlot();
+  // The note of merged bars stands in the toolbar (#849).
+  const barsNote = useBarsNote();
   const planData = p.plan?.data ?? null;
   const layers = useComparisonLayers(p.run.runAt ?? null, {
     active: p.plan?.spec?.kind === 'line' && v3 !== null && v3.p > 0,
@@ -261,7 +264,15 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
                 focusRule={list.focusRule}
               />
             )}
-            <span className={cx(styles['spacer'])} />
+            <span
+              className={cx(
+                styles['spacer'],
+                p.params.vis === 'bars' ? styles['barsNoteSlot'] : undefined,
+              )}
+              data-bars-note-slot=""
+            >
+              <BarsNote store={barsNote} />
+            </span>
             {sent !== null && (
               <span className={cx(styles['sent'])} title={t('explore.sent', { query: sent })}>
                 {t('explore.sent', { query: sent })}
@@ -316,23 +327,25 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
           />
         ) : p.plan === null ? null : p.plan.data !== null ? (
-          <View3dSlotContext.Provider value={view3dSlot}>
-            <ChartFrame
-              spec={chartSpec ?? p.plan.spec}
-              data={compared ?? p.plan.data}
-              {...(overlay === undefined ? {} : { overlay })}
-              onView3d={(s) => {
-                setV3(s);
-                onView3d?.(s);
-              }}
-              fetching={p.run.fetching}
-              onHover={onHover}
-              emphasis={rowKey}
-              onEmphasis={setChartKey}
-              {...(onInspect === undefined ? {} : { onInspect })}
-              {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
-            />
-          </View3dSlotContext.Provider>
+          <BarsNoteContext.Provider value={barsNote}>
+            <View3dSlotContext.Provider value={view3dSlot}>
+              <ChartFrame
+                spec={chartSpec ?? p.plan.spec}
+                data={compared ?? p.plan.data}
+                {...(overlay === undefined ? {} : { overlay })}
+                onView3d={(s) => {
+                  setV3(s);
+                  onView3d?.(s);
+                }}
+                fetching={p.run.fetching}
+                onHover={onHover}
+                emphasis={rowKey}
+                onEmphasis={setChartKey}
+                {...(onInspect === undefined ? {} : { onInspect })}
+                {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
+              />
+            </View3dSlotContext.Provider>
+          </BarsNoteContext.Provider>
         ) : (
           <p className={cx(pageStyles['muted'])}>{noticeText(p.plan, p.run)}</p>
         )}

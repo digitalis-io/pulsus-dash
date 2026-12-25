@@ -111,8 +111,8 @@ describe('unit:frame-plan', () => {
       notice: null,
     });
     expect(plain(plan('bars', ranged(two())))).toEqual({
-      spec: BARS(NONE),
-      data: seriesOf(two()),
+      spec: { ...BARS(NONE), stepMs: 5000 },
+      data: seriesOf(two().map((s) => ({ ...s, timestamps: s.timestamps.map((t) => t - 5000) }))),
       notice: null,
     });
     expect(plain(plan('heatmap', B(), { rateApplied: true }))).toEqual({
@@ -319,5 +319,15 @@ describe('framePlan: geomap (#234 Part 3 §4.7)', () => {
       data: null,
       notice: 'geomap',
     });
+  });
+
+  // #849: a point's value is of the step that ends there.
+  it('bars stand over the step before their point; the result keeps its times', () => {
+    const r = ranged(two());
+    const p = plan('bars', { ...r, stepMs: 60_000 } as typeof r);
+    expect(p.spec).toMatchObject({ kind: 'bars', stepMs: 60_000 });
+    const was = two()[0]?.timestamps ?? [];
+    const now = p.data?.kind === 'series' ? p.data.series[0]?.timestamps : undefined;
+    expect([...(now ?? [])]).toEqual([...was].map((t) => t - 60_000));
   });
 });

@@ -61,6 +61,7 @@ import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import type { RankEntry } from '../../boards/rank';
 import { PanelInstantNote, PanelUnitsNote } from './PanelInstantNote';
+import { BarsNote, BarsNoteContext, useBarsNote } from '../../charts/barsNote';
 import { PanelRankNote } from './PanelRankNote';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewportRef } from '../../boards/visibility';
@@ -571,7 +572,7 @@ const PanelChart = memo(function PanelChart({
             model={alerted.model}
             summary={s}
             scale={scale}
-            axis={stacked || s.binned === true ? null : 'y'}
+            axis={stacked || s.binned?.by === 'sum' ? null : 'y'}
             panelId={alerted.panelId}
             onOpenRule={alerted.onOpenRule}
             claimRef={claim}
@@ -1068,6 +1069,7 @@ export function PanelPreview({
   const { dispatch } = useTimeContext();
   const title = panelTitle(panel);
   const view = useMemo(() => panelView(run, panel.vis, title, 'preview'), [run, panel.vis, title]);
+  const barsNote = useBarsNote();
   // The preview host's size, across message states (Appendix C §C.2).
   const frameSize = useRef<FrameSize | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -1125,25 +1127,28 @@ export function PanelPreview({
           <PanelRankNote entries={ranks} />
           <PanelInstantNote shown={instantIgnored(panel.vis, primaryQuery(panel).lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
+          <BarsNote store={barsNote} />
         </PanelTitles>
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
         <div ref={hostRef} className={cx(styles['previewHost'])} data-preview-host="">
-          <PanelBody
-            title={title}
-            view={view}
-            sizeMemo={frameSize}
-            onNarrow={onNarrow}
-            category={category}
-            geo={panelGeo(panel, run, false)}
-            table={{
-              panel,
-              title,
-              refs: refs ?? [{ ref: 'A', run }],
-              run,
-              inspectorSource: false,
-            }}
-          />
+          <BarsNoteContext.Provider value={barsNote}>
+            <PanelBody
+              title={title}
+              view={view}
+              sizeMemo={frameSize}
+              onNarrow={onNarrow}
+              category={category}
+              geo={panelGeo(panel, run, false)}
+              table={{
+                panel,
+                title,
+                refs: refs ?? [{ ref: 'A', run }],
+                run,
+                inspectorSource: false,
+              }}
+            />
+          </BarsNoteContext.Provider>
         </div>
       </div>
     </section>
@@ -1267,6 +1272,8 @@ const DataPanelFrame = forwardRef<
   const [bodyRef, widthPx] = useElementWidth<HTMLDivElement>();
   // The body's 3D chart reports to the header's 3D tool (owner request 2026-11-30).
   const [view3d, view3dSlot] = useView3dSlot();
+  // The note of merged bars stands in the header (#849).
+  const barsNote = useBarsNote();
   const { widths } = useContext(BoardRunContext);
   // The panel's alert window shows its chart (#527 §4.2): the run goes on while it is open.
   const alertWindow = useContext(AlertWindowPanelContext) === panel.id;
@@ -1520,6 +1527,7 @@ const DataPanelFrame = forwardRef<
           <PanelRankNote entries={ranks} />
           <PanelInstantNote shown={instantIgnored(panel.vis, lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
+          <BarsNote store={barsNote} />
         </PanelTitles>
         {/* Always shown (#526): the tools appear on hover and focus only. */}
         <PanelAlertsTool
@@ -1677,27 +1685,29 @@ const DataPanelFrame = forwardRef<
       </PanelHeader>
       <div ref={bodyRef} className={cx(styles['body'])} aria-busy={shimmer ? true : undefined}>
         {shimmer && <div className={cx(styles['shimmer'])} data-shimmer="" aria-hidden="true" />}
-        <View3dSlotContext.Provider value={view3dSlot}>
-          <PanelBody
-            title={title}
-            view={view}
-            sizeMemo={frameSize}
-            onNarrow={
-              view.kind === 'category' || view.kind === 'bargauge' || view.kind === 'pie'
-                ? onCategoryNarrow
-                : onNarrow
-            }
-            streamHidden={full}
-            inspect={inspect}
-            selectPanelId={panel.id}
-            category={bodyCategory}
-            geo={geo}
-            table={tableBody}
-            {...(expanded === null ? {} : { query: expanded })}
-            thresholdPanel={panel}
-            alerts={chartAlerts}
-          />
-        </View3dSlotContext.Provider>
+        <BarsNoteContext.Provider value={barsNote}>
+          <View3dSlotContext.Provider value={view3dSlot}>
+            <PanelBody
+              title={title}
+              view={view}
+              sizeMemo={frameSize}
+              onNarrow={
+                view.kind === 'category' || view.kind === 'bargauge' || view.kind === 'pie'
+                  ? onCategoryNarrow
+                  : onNarrow
+              }
+              streamHidden={full}
+              inspect={inspect}
+              selectPanelId={panel.id}
+              category={bodyCategory}
+              geo={geo}
+              table={tableBody}
+              {...(expanded === null ? {} : { query: expanded })}
+              thresholdPanel={panel}
+              alerts={chartAlerts}
+            />
+          </View3dSlotContext.Provider>
+        </BarsNoteContext.Provider>
       </div>
       <PanelFullScreen
         isOpen={full}

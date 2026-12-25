@@ -66,7 +66,7 @@ export interface RangeView {
   readonly id: RangeIdentity;
   /** JSON of `id`'s fields in order. */
   readonly idKey: string;
-  /** `promGrid(window, widthPx)`: today's visible grid. */
+  /** `chartGrid` of the window: today's visible grid. */
   readonly grid: Grid;
   readonly visible: Run;
   /** [] unless line (§4.1). */
@@ -77,6 +77,8 @@ export interface RangeView {
   /** Sent as `width_px` (the server still validates it). */
   readonly widthPx: number;
   readonly line: boolean;
+  /** Drawn as bars over time: the zoom-out ladder has their steps, and there is no coarse pass (#849). */
+  readonly bars?: boolean;
   /**
    * A comparison layer of the 3D view (#819), and whether its chart is on screen. Refused, it fails alone:
    * the identity it shares with the chart is not bypassed.

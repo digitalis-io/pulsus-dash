@@ -12,6 +12,8 @@ import {
   promGridAt,
   sampleWidthPx,
   type Grid,
+  barSteps,
+  chartGrid,
 } from './step';
 
 interface StepCase {
@@ -90,5 +92,37 @@ describe('two PromQL points per CSS px', () => {
       expect(g).not.toBeNull();
       if (g !== null) expect((g.endMs - g.startMs) / g.stepMs).toBeLessThanOrEqual(MAX_STEPS);
     }
+  });
+});
+
+describe('bars over time: at most one step per 4 px of the plot (#849)', () => {
+  const H = 3_600_000;
+  it.each([
+    // [hours, chart px, a line's step, the bars' step], in s.
+    [1, 300, 15, 120],
+    [1, 500, 15, 60],
+    [1, 1200, 15, 15],
+    [24, 300, 120, 1800],
+    [24, 500, 60, 900],
+    [24, 1200, 30, 600],
+    [168, 300, 900, 21600],
+    [168, 500, 600, 7200],
+    [168, 1200, 300, 3600],
+  ])('%i h on %i px', (hours, widthPx, line, bars) => {
+    const to = 1_000 * 168 * H;
+    const at = (b: boolean) => chartGrid(to - hours * H, to, widthPx, b);
+    expect(at(false)?.stepMs).toBe(line * 1000);
+    expect(at(true)?.stepMs).toBe(bars * 1000);
+    expect((hours * H) / (at(true)?.stepMs ?? 0)).toBeLessThanOrEqual((widthPx - 100) / 4);
+  });
+
+  it('never asks for more steps than a line, and has a step however narrow the chart', () => {
+    for (let widthPx = 1; widthPx < 2_000; widthPx += 37) {
+      for (const span of [60_000, H, 5 * H, 24 * H, 700 * H, 9_000 * H]) {
+        const line = chartGrid(0, span, widthPx, false)?.stepMs ?? 0;
+        expect(chartGrid(0, span, widthPx, true)?.stepMs).toBeGreaterThanOrEqual(line);
+      }
+    }
+    expect([barSteps(10), barSteps(300), barSteps(1200)]).toEqual([1, 50, 275]);
   });
 });

@@ -44,6 +44,12 @@ function halfStep(ts: Float64Array): number {
   return n > 1 ? ((ts[n - 1] ?? 0) - (ts[0] ?? 0)) / (n - 1) / 2 : Infinity;
 }
 
+/** The time shown for bar `i` of `ref` (#849): of the step it shows, its start (counts) or its end. */
+export function barTime(pick: Extract<PickModel, { kind: 'bars' }>, i: number): number {
+  const at = pick.series === pick.drawn.series ? pick.drawn.at : pick.ref;
+  return (at[i] ?? NaN) + pick.lag;
+}
+
 /**
  * The hover rows at reference index `i` (plan #58 §4.3). Line: every shown series whose nearest
  * sample is within half its own step; bars: one row per category; heatmap: the bucket under `yCss`
@@ -55,7 +61,7 @@ export function hoverRows(
   source: 'pointer' | 'keyboard',
   yCss: number,
 ): { tMs: number; rows: HoverRow[] } {
-  const tMs = pick.ref[i] ?? NaN;
+  const tMs = pick.kind === 'bars' ? barTime(pick, i) : (pick.ref[i] ?? NaN);
   const rows: HoverRow[] = [];
   switch (pick.kind) {
     case 'line':
@@ -131,7 +137,10 @@ export function hoverAt(
   // A state timeline's hover is its segment (T21 §4.2); its keyboard is `stateInput.ts`'s.
   if (m.pick.kind === 'stateTimeline') return p === null ? null : stateHoverAt(m.pick, p);
   const { plot } = m.summary;
-  const xOf = (t: number): number => plot.x + ((t - v.lo) / (v.hi - v.lo)) * plot.width;
+  // The newest bar's time can lie just past the window (#849): the crosshair stays in the plot.
+  const last = m.pick.kind === 'bars' ? plot.x + plot.width : Infinity;
+  const xOf = (t: number): number =>
+    Math.min(last, plot.x + ((t - v.lo) / (v.hi - v.lo)) * plot.width);
   if (keyIndex !== null) {
     const { tMs, rows } = hoverRows(m.pick, keyIndex, 'keyboard', plot.y);
     return { source: 'keyboard', tMs, xCss: xOf(tMs), yCss: plot.y, rows };

@@ -17,7 +17,8 @@ import { useApi } from '../../app/providers';
 import { useSessionTenant } from '../../alerts/boardAlerts';
 import { useExploreAlerts } from '../../alerts/exploreAlerts';
 import type { PromMetadata } from '../../data/decode';
-import { promGrid, sampleWidthPx } from '../../data/step';
+import { perStep } from '../../data/perStep';
+import { chartGrid } from '../../data/step';
 import type { PromQLEditorHandle } from '../../editor/PromQLEditor';
 import type { Diagnostic } from '../../editor/lang/types';
 import { promMetadataQuery } from '../../explore/promMetadata';
@@ -90,10 +91,9 @@ export function MetricsPage() {
   const metaQ = useQuery(promMetadataQuery(api, tenant));
   const meta = metaQ.data?.metrics ?? NO_META;
   const [chartRef, widthPx] = useElementWidth<HTMLDivElement>();
+  const bars = params.vis === 'bars' && perStep(q, 'promql');
   const stepMs =
-    widthPx === null
-      ? null
-      : (promGrid(win.fromMs, win.toMs, sampleWidthPx(widthPx))?.stepMs ?? null);
+    widthPx === null ? null : (chartGrid(win.fromMs, win.toMs, widthPx, bars)?.stepMs ?? null);
   const rate = params.rate !== 'off';
   // The field is final: the editor, or the fallback text area when the editor failed.
   const editorReady = modules.editor !== null || modules.editorFailed;
@@ -101,8 +101,8 @@ export function MetricsPage() {
   // final: the URL query does not run while a later editor may still mount (M2).
   const degraded = modules.failed && editorReady;
   const inputs = useMemo<RunInputs>(
-    () => ({ lang: modules.lang, degraded, stepMs, rate }),
-    [modules.lang, degraded, stepMs, rate],
+    () => ({ lang: modules.lang, degraded, stepMs, rate, bars }),
+    [modules.lang, degraded, stepMs, rate, bars],
   );
   const runReady = editorReady && runnable(inputs);
   const run = useExploreRun({

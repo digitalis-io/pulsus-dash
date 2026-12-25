@@ -168,7 +168,7 @@ describe('unit:engine-select', () => {
       ),
     );
     const cols = Math.floor(last(probe.h).plot.width);
-    // Two raw samples per px column: raw 2j A=1 B=10, raw 2j+1 A=20 B=0.
+    // Two raw samples per px: 2j A=1 B=10, 2j+1 A=20 B=0. A bar is the higher one, whole (#849).
     const n = 2 * cols;
     const raw = Array.from({ length: n }, (_, i) => ((i + 0.25) * 60_000) / n);
     const a = raw.map((_, i) => (i % 2 === 0 ? 1 : 20));
@@ -184,7 +184,7 @@ describe('unit:engine-select', () => {
     const x = s.plot.x + j + 0.5;
     press(h, { x, y: yOf(s, 5) });
     expect(sel[0]?.item?.kind).toBe('point');
-    expect(sel[0]?.item).toMatchObject({ key: '000000000000000a', value: 21 });
+    expect(sel[0]?.item).toMatchObject({ key: '000000000000000a', value: 20 });
   });
 
   it('heatmap: the bucket under the pointer, by bound index', () => {

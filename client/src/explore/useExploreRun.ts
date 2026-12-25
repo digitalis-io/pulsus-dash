@@ -78,9 +78,11 @@ export interface RunInputs {
   readonly lang: QueryLanguage | null;
   /** The field's imports failed: run without a language when it is not loaded (#147). */
   readonly degraded: boolean;
-  /** `promGrid(fromMs, toMs, sampleWidthPx(widthPx)).stepMs`; null while the width is unknown. */
+  /** `chartGrid(fromMs, toMs, widthPx, vis is bars).stepMs`; null while the width is unknown. */
   readonly stepMs: number | null;
   readonly rate: boolean;
+  /** `stepMs` is of bars that have a step per 4 px (`chartGrid`, #849); absent = false. */
+  readonly bars?: boolean;
 }
 
 export interface RunInput {
@@ -169,7 +171,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const queryClient = useQueryClient();
   const { tenant, q, inputs } = a;
   const { fromMs, toMs } = a.window;
-  const { lang, degraded, stepMs, rate } = inputs;
+  const { lang, degraded, stepMs, rate, bars = false } = inputs;
   const filters = a.filters ?? NO_FILTERS;
   const fJson = filtersJson(filters);
   const kind = useMemo(() => runKind(q, lang, degraded), [q, lang, degraded]);
@@ -229,6 +231,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
             ...(fJson === '[]' ? {} : { filters: fJson }),
             rate,
             line: true,
+            bars,
             window: { fromMs, toMs },
             widthPx,
             epoch,
@@ -250,6 +253,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
       epoch,
       anchorMs,
       fJson,
+      bars,
     ],
   );
   const bypassed = useSyncExternalStore(

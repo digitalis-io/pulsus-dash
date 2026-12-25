@@ -1,14 +1,14 @@
 /**
  * Range view planning (#304 §4.1, §A.7; Part B §3.2): a panel's PromQL range run as the range
- * store sees it. The grid is `promGrid` of the window at the panel's sample width (`sampleWidthPx`,
- * two points per CSS px), sent as
+ * store sees it. The grid is `chartGrid` of the window at the panel's width (two points per CSS
+ * px, bars a step per 4), sent as
  * `step_ms`; its visible buckets, and for a line one window either side (PRF-028), are what the
  * store holds. Part B adds the zoom-out ladder (3× and 9× the window about its centre, each at its
  * own `promGrid` step) and the coarse first pass at a quarter of the width (PRF-027).
  */
 import { bucketOf, type Run } from '../data/buckets';
 import { identityKey, type RangeIdentity, type RangeView } from '../data/rangeStore';
-import { promGrid, sampleWidthPx } from '../data/step';
+import { chartGrid, promGrid, sampleWidthPx } from '../data/step';
 import { clampToNow } from '../state/clampToNow';
 import type { TimeWindow } from '../engine/api';
 
@@ -29,6 +29,8 @@ export interface ViewInput {
   readonly rate: boolean;
   /** A line panel: flanks (§4.1) and, Part B, the ladder. */
   readonly line: boolean;
+  /** Drawn as bars over time: at most a step per 4 px of plot (#849), on the ladder too. */
+  readonly bars?: boolean;
   readonly window: TimeWindow;
   readonly widthPx: number;
   /** The refresh epoch (Refresh now). */
@@ -44,7 +46,7 @@ const runOf = (startMs: number, endMs: number, stepMs: number): Run => ({
 
 /** The view, or null when the window has no grid at this width (more than 11 000 steps of 1 d). */
 export function planRangeView(a: ViewInput): RangeView | null {
-  const grid = promGrid(a.window.fromMs, a.window.toMs, sampleWidthPx(a.widthPx));
+  const grid = chartGrid(a.window.fromMs, a.window.toMs, a.widthPx, a.bars === true);
   if (grid === null) return null;
   const windowMs = a.window.toMs - a.window.fromMs;
   const id: RangeIdentity = {
@@ -82,6 +84,7 @@ export function planRangeView(a: ViewInput): RangeView | null {
     anchorMs: a.anchorMs,
     widthPx: a.widthPx,
     line: a.line,
+    ...(a.bars === true ? { bars: true } : {}),
   };
 }
 
@@ -94,8 +97,7 @@ export interface LadderLevel {
 
 /**
  * The 3× and 9× levels: spans of k·W centred on the window's centre at
- * `promGrid(span, sampleWidthPx(widthPx))`'s
- * step, ending no later than the clock anchor (`clampToNow`: the width past it goes to the past,
+ * `chartGrid`'s step for the span, ending no later than the clock anchor (`clampToNow`: the width past it goes to the past,
  * nothing past now is prefetched); a level whose step is the view's or the previous level's is
  * skipped.
  */
@@ -110,7 +112,7 @@ export function ladderOf(v: RangeView, widthPx: number): readonly LadderLevel[] 
       v.grid.endMs,
       Math.max(v.anchorMs, v.grid.endMs),
     );
-    const g = promGrid(w.fromMs, w.toMs, sampleWidthPx(widthPx));
+    const g = chartGrid(w.fromMs, w.toMs, widthPx, v.bars === true);
     if (g === null || g.stepMs === v.id.stepMs || g.stepMs === prev) continue;
     prev = g.stepMs;
     out.push({ factor, stepMs: g.stepMs, run: runOf(g.startMs, g.endMs, g.stepMs) });
@@ -120,9 +122,10 @@ export function ladderOf(v: RangeView, widthPx: number): readonly LadderLevel[] 
 
 /**
  * `promGrid(window, max(1, ⌊sampleWidthPx(widthPx) / 4⌋))`'s step, or null when it is the view's
- * (PRF-027): a quarter of the visible pass's points.
+ * (PRF-027): a quarter of the visible pass's points. Bars have few enough steps without one.
  */
 export function coarseStep(v: RangeView, widthPx: number): number | null {
+  if (v.bars === true) return null;
   const g = promGrid(
     v.grid.startMs,
     v.grid.endMs,

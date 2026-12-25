@@ -12,7 +12,7 @@ import { fromLogqlPlanned } from './logPanel';
 import { BY_VERSION, instant, range as catRange } from '../test/categoryFixtures';
 import { fitBarchart } from '../vis/barchart';
 import type { ExploreResult } from '../vis/autovis';
-import { statValue } from '../data/frames';
+import { atStepStart, statValue } from '../data/frames';
 import { keyHash } from '../dev/keyHash';
 import { valueText } from '../engine/canvas2d/barLayout';
 import { formatValue } from '../i18n/format';
@@ -415,10 +415,15 @@ describe('unit:panel-view LogQL', () => {
     });
     if (bars.kind !== 'frame') throw new Error('not a frame');
     expect(bars.spec.kind === 'bars' && bars.spec.thresholds?.length).toBe(1);
-    expect(bars.data).toEqual({ kind: 'series', series: VOL.series });
+    // Drawn over the steps that end at the counts' times (#849).
+    const drawn = atStepStart(VOL.series, VOL.stepMs);
+    expect(bars.data).toEqual({ kind: 'series', series: drawn });
     const isolated = panelFrame(bars, 'error');
     expect(isolated.spec).toBe(bars.spec);
-    expect(isolated.data).toEqual({ kind: 'series', series: [lvl('error', 3)] });
+    expect(isolated.data).toEqual({
+      kind: 'series',
+      series: drawn.filter((x) => x.key === lvl('error', 3).key),
+    });
     // Cached per data and key.
     expect(panelFrame(bars, 'error').data).toBe(isolated.data);
     expect(panelFrame(bars, null)).toBe(bars);

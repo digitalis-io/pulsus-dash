@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../test/random';
 import { recordingContext } from '../../test/recordingContext';
-import { lineColumns, mergeBuckets, type Column } from './columns';
+import { lineColumns, mergeBars, mergeBuckets, type Column } from './columns';
 import { drawLineSeries } from './draw';
 
 interface Expected {
@@ -115,7 +115,7 @@ describe('unit:columns', () => {
     const counts = new Float64Array([1, 2, NaN, 3, 4, NaN, 6, NaN]);
     const w = { fromMs: 0, toMs: 4000 };
     const plot = { x: 0, y: 0, width: 2, height: 10 };
-    const missing = mergeBuckets(ts, counts, 2, w, plot, 'missing');
+    const missing = mergeBuckets(ts, counts, 2, w, plot);
     expect(Array.from(missing.ts)).toEqual([0, 2000]);
     expect(Array.from(missing.counts).map((c) => (Number.isNaN(c) ? 'NaN' : c))).toEqual([
       'NaN',
@@ -124,9 +124,6 @@ describe('unit:columns', () => {
       'NaN',
     ]);
     expect(missing.endMs).toBe(4000);
-    const zero = mergeBuckets(ts, counts, 2, w, plot);
-    expect(Array.from(zero.counts)).toEqual([1, 5, 10, 0]);
-    expect(zero.endMs).toBe(4000);
   });
 
   it('drops buckets outside the window instead of merging them into the edge columns', () => {
@@ -240,5 +237,75 @@ describe('lineColumns join flags (#282 Part 2b §4.2, unit:canvas-joins)', () =>
       plot,
     );
     expect([lead[20]?.gapLead, lead[20]?.gapInner]).toEqual([true, false]);
+  });
+});
+
+describe('mergeBars (#849)', () => {
+  const plot = (width: number) => ({ x: 0, y: 0, width, height: 100 });
+  const grid = (n: number, step = 1_000) => Float64Array.from({ length: n }, (_, i) => i * step);
+
+  it('steps of 2 px or more stay as they are; narrower ones become bars of 4 px or more', () => {
+    const v = Float64Array.from({ length: 100 }, (_, i) => i);
+    const m = mergeBars(grid(100), v, 1, { fromMs: 0, toMs: 100_000 }, plot(200), 'sum');
+    expect(m.steps).toBe(1);
+    expect([...m.values]).toEqual([...v]);
+    expect([...m.at]).toEqual([...grid(100)]);
+    const w = { fromMs: 0, toMs: 100_000 };
+    expect(mergeBars(grid(100), v, 1, w, plot(199), 'sum').steps).toBe(3);
+    expect(mergeBars(grid(100), v, 1, w, plot(50), 'sum').steps).toBe(8);
+  });
+
+  it('highest: the step with the highest total, whole, at its own time', () => {
+    // Two series, four steps a bar. The second bar's highest single value is not in its highest total.
+    const v = new Float64Array([1, 1, 5, 1, 2, 2, 1, 0, 9, 0, 6, 6, 0, 8, 1, 1]);
+    const m = mergeBars(grid(8), v, 2, { fromMs: 0, toMs: 8_000 }, plot(8), 'highest');
+    expect(m.steps).toBe(4);
+    expect([...m.ts]).toEqual([0, 4_000]);
+    expect([...m.at]).toEqual([1_000, 5_000]);
+    expect([...m.values]).toEqual([5, 1, 6, 6]);
+  });
+
+  it('highest: by what is drawn, the positive values, and by the total only without one', () => {
+    const w = { fromMs: 0, toMs: 4_000 };
+    // {+10, −9} is drawn as 10, {+2, 0} as 2.
+    const v = new Float64Array([2, 0, 10, -9, 1, 1, 0, 0]);
+    expect([...mergeBars(grid(4), v, 2, w, plot(4), 'highest').values]).toEqual([10, -9]);
+    const below = new Float64Array([-5, -1, -2, -1, -3, 0, -9, 0]);
+    expect([...mergeBars(grid(4), below, 2, w, plot(4), 'highest').values]).toEqual([-2, -1]);
+  });
+
+  it('highest: a step without a value never hides one that has, and a hole stays one', () => {
+    const v = new Float64Array([NaN, -3, NaN, NaN, NaN, NaN, NaN, NaN]);
+    const m = mergeBars(grid(8), v, 1, { fromMs: 0, toMs: 8_000 }, plot(8), 'highest');
+    expect([...m.values]).toEqual([-3, NaN]);
+  });
+
+  it('sum: every bar has the same number of steps, whatever the ratio to the pixels', () => {
+    for (const n of [130, 199, 300, 301, 1_440]) {
+      const w = { fromMs: 0, toMs: n * 1_000 };
+      const m = mergeBars(grid(n), new Float64Array(n).fill(1), 1, w, plot(200), 'sum');
+      expect(m.values.reduce((a, b) => a + b, 0)).toBe(n);
+      expect(new Set(m.values.slice(0, -1))).toEqual(new Set([m.steps]));
+      expect(m.values.length).toBeLessThanOrEqual(51);
+    }
+  });
+
+  it('the bars keep their steps while the window moves', () => {
+    const v = Float64Array.from({ length: 400 }, (_, i) => (i * 7) % 11);
+    const at = (from: number) =>
+      mergeBars(grid(400), v, 1, { fromMs: from, toMs: from + 200_000 }, plot(200), 'sum');
+    const a = at(0);
+    const b = at(3_000);
+    expect(a.steps).toBe(4);
+    // The first bar has the part of its steps in view; every other is the same as before.
+    expect(b.values[0]).toBe(v[3]);
+    expect([...b.values.slice(1, 40)]).toEqual([...a.values.slice(1, 40)]);
+  });
+
+  it('leaves out what the window does not show', () => {
+    const m = mergeBars(grid(100), new Float64Array(100).fill(1), 1, { fromMs: 10_500, toMs: 12_500 }, plot(50), 'highest'); // prettier-ignore
+    expect([...m.ts]).toEqual([10_500, 11_000, 12_000]);
+    expect([...m.at]).toEqual([10_000, 11_000, 12_000]);
+    expect(m.endMs).toBe(12_500);
   });
 });

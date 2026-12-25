@@ -1,7 +1,7 @@
 {
   "name": "logs-checkout-volume-1h",
-  "provenance": {"synthetic": "the checkout volume by level at step 5 s"},
-  "match": {"method": "GET", "paths": ["/api/logs/v1/query_range"], "query": "sum by (level, detected_level) (count_over_time({app=\"checkout\"}\n| drop __error__ [5s]))"},
+  "provenance": {"synthetic": "the checkout volume by level at step 30 s"},
+  "match": {"method": "GET", "paths": ["/api/logs/v1/query_range"], "query": "sum by (level, detected_level) (count_over_time({app=\"checkout\"}\n| drop __error__ [30s]))"},
   "response": {
     "status": 200,
     "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-logs-checkout-volume-1h-1"},

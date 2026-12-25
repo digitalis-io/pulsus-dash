@@ -27,6 +27,7 @@ import {
   type LastLogsResult,
 } from '../../explore/logsRun';
 import { overQueryLimit } from '../../explore/querySize';
+import { barSteps } from '../../data/step';
 import { useStepWidth } from '../../explore/stepWidth';
 import { useElementWidth } from '../../explore/useElementWidth';
 import type { Refusal } from '../../explore/useExploreRun';
@@ -74,6 +75,8 @@ export function LogsPage() {
   const modules = useLogqlModules();
   const [resultsRef, widthPx] = useElementWidth<HTMLDivElement>();
   const step = useStepWidth(win, widthPx);
+  // The volume's bars: at most a step per 4 px of their plot (#849).
+  const volumeStep = useStepWidth(win, widthPx === null ? null : barSteps(widthPx));
   // Nothing runs before the field is final (the editor, or the fallback text area when it failed)
   // and the language has loaded or an import failed (LP20–LP22, #147), as on Explore › Metrics.
   const editorReady = modules.editor !== null || modules.editorFailed;
@@ -94,7 +97,7 @@ export function LogsPage() {
     tenant,
     q,
     window: win,
-    step: runStep,
+    step: loaded ? volumeStep : null,
     enabled: q.trim() !== '' && urlRefusal === null && runStep !== null,
     filters: exploreFilters.filters,
   });

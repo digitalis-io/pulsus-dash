@@ -908,7 +908,7 @@ server, wire or database change.
   `degraded`; with `degraded` and no language every query is a range query. A loaded language
   always wins.
   `runnable(inputs)`: a language (or `degraded`) and the step are known (the step is
-  `promGrid(fromMs, toMs, sampleWidthPx(widthPx)).stepMs`, two points per CSS px).
+  `chartGrid(fromMs, toMs, widthPx, bars).stepMs`, two points per CSS px, for `vis=bars` of a query with a growing window (`perStep`) a step per 4 px).
 - `refusal = refusalOf(q)`: `queryTooLarge` above 128 KB of UTF-8 (T09-015); nothing else is
   refused here, the server checks the planned size.
 - The query key is `['data', 'explore', tenant, q, kind, rate, fromMs, toMs, step]`; the request
@@ -1112,7 +1112,7 @@ are sent; nothing is planned in the browser),
 | `src/explore/useLogqlModules.ts` | Starts `LANGUAGES.logql()` and `import('../editor/logqlEditor')` on mount; a rejection sets `failed`, an editor rejection also `editorFailed`. The page never imports `editor/editor.ts` |
 | `src/explore/stepWidth.ts` | `StepWidth` `{stepMs, widthPx}`, `stepWidth(prev, window, widthPx)` and `useStepWidth`: the width sent is held per grid step (`logGrid`, the log routes' grid), so a resize within one step keeps the same object and changes no key |
 | `src/explore/useLogsVolume.ts` | `logsVolumeKey` = `['data', 'logs', 'volume', tenant, q, fromMs, toMs, stepMs]` and `useLogsVolume`: one TanStack query of `Api.queryVolume` (`retry: false`, the previous data as placeholder only from the same tenant), the last success kept per tenant (D-RUN), `rerun()` = cancel, then refetch |
-| `src/explore/logsRun.ts` | `VOLUME_STACK` (critical … unknown, bottom to top), `pagerInput`, `LastLogsResult` and `nextLast`, `layoutOf`, `volumePlan` (stacked bars, `categoryLabel: 'level'`, unit suffix `lines`), `metricPlan` (`framePlan('line', …)`), `firstPageError`, `logsStatusView` |
+| `src/explore/logsRun.ts` | `VOLUME_STACK` (critical … unknown, bottom to top), `pagerInput`, `LastLogsResult` and `nextLast`, `layoutOf`, `volumePlan` (stacked bars, `categoryLabel: 'level'`, `counts`, unit suffix `lines`), `metricPlan` (`framePlan('line', …)`), `firstPageError`, `logsStatusView` |
 | `src/pages/explore/LogsQueryCard.tsx` | `LogQL` tag, Run hint, **Run** (disabled until ready, described by the status row), `LogQLEditor` (label `LogQL query`) or its placeholder, or `QueryFallback` when the editor chunk failed (`editorFailed`); the load-failed alert shows whenever either import failed; the status row. No metric picker |
 | `src/pages/explore/LogsVolumeCard.tsx` | `CompletenessNotice` of the volume, its alert ("The volume could not be loaded: …", with Narrow when it helps) only while the stream answered, the chart host with the shimmer and `<ChartFrame>` of `volumePlan` |
 | `src/pages/explore/LogsStreamCard.tsx` | The pager's merged `CompletenessNotice`, then `LogStream` (label `Log lines`) in `.streamHost` (`size.log-stream`, 560 px), or `Loading log lines…` until the run's pager exists |

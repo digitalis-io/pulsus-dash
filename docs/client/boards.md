@@ -44,7 +44,7 @@ substitutes, rewrites and size-checks the query and returns `planned`.
   first value as a plain string ([board variables](#board-variables-289)).
 - `widthPx` is the panel body's width, read through a ref when the query function runs (a width
   change within one step does not refetch). `stepMs` is
-  `promGrid(fromMs, toMs, sampleWidthPx(widthPx)).stepMs` (two points per CSS px, below) for both
+  `chartGrid(fromMs, toMs, widthPx, bars).stepMs` (two points per CSS px, bars a step per 4 px, below) for both
   routes; the range route sends it as `step_ms`, so the server plans on that grid rather than its
   own one-point-per-px grid from `width_px`, and the instant route sends it so the server can size
   `$__interval` and the rate window.
@@ -60,7 +60,7 @@ From the response, `planned.rateApplied` and `planned.histogram` feed auto-vis a
 ### The PromQL step: two points per CSS px
 
 A panel or Explore chart asks for `PROM_POINTS_PER_PX` (2) points per CSS px of its width:
-`sampleWidthPx(widthPx)` (`data/step.ts`) is what every client caller gives `promGrid`
+`chartGrid` (`data/step.ts`) gives `promGrid` `sampleWidthPx(widthPx)` for every client caller
 (`usePanelRun`, `planRangeView` and its ladder and coarse pass, the Metrics page). `promGrid`, the
 Go `PromGrid` and `wire/fixtures/json/promql-step.json` are unchanged; the client sends the step it
 chose as `step_ms` (a ladder entry, checked by the server's `PromGridStep`), and `width_px` stays the
@@ -85,6 +85,33 @@ min and max, never an average, so a peak between two points of one column is sti
 more than 11 000 steps, `promGrid` takes the next ladder entry.
 
 
+### Bars: one step per 4 px
+
+Bars over time (saved vis `bars`, Explore's `vis=bars`, the log volume) can't be reduced per pixel as a line is.
+`perStep(text, lang)` (`data/perStep.ts`) says whether every window of a query is `$__interval` or `$__rate_interval`, in a function that takes in all of it (`COVERING`); in doubt it is
+false. If so, and for the log volume, they ask for fewer steps (#849, T07 §4.3): at most `barSteps(widthPx)` = (width − 100) / 4, the 100 px being the
+value labels and margins at their widest. `chartGrid(…, true)` takes the first ladder entry that fits and sends it as `step_ms`.
+LogQL has no `step_ms`: `useLogPanelRun` and `LogsPage` send `barSteps` as the `width_px` of the volume
+(and of such a panel's probe), and the server's `LogGrid` picks the step.
+
+Bars of any other query have the line's step, or a short peak between two bars would be lost, and `mergeBars` draws the highest of the
+steps in each bar ([charts.md](charts.md)). `usePanelRuns` gives all of a panel's queries one kind of step (`PanelRunInput.perStep`).
+
+| Steps asked for (step) | 300 px | 500 px | 1 200 px |
+|---|---|---|---|
+| 1 h, PromQL, growing window | 30 (2 min) | 60 (1 min) | 240 (15 s) |
+| 24 h | 48 (30 min) | 96 (15 min) | 144 (10 min) |
+| 7 d | 28 (6 h) | 84 (2 h) | 168 (1 h) |
+| 1 h, PromQL, any other | 240 (15 s) | 240 (15 s) | 240 (15 s) |
+| 24 h | 720 (2 min) | 1 440 (1 min) | 2 880 (30 s) |
+| 7 d | 672 (15 min) | 1 008 (10 min) | 2 016 (5 min) |
+| 1 h, log volume and growing LogQL | 12 (5 min) | 60 (1 min) | 240 (15 s) |
+| 24 h | 24 (1 h) | 96 (15 min) | 96 (15 min) |
+| 7 d | 28 (6 h) | 28 (6 h) | 168 (1 h) |
+
+With a step of their own, a line and bars of one query have different query keys: a switch loads the bars and shows the line's
+data, merged, until they are in. Never both in one chart. With the line's step a switch is a redraw.
+
 ## The key
 
 ```
@@ -99,7 +126,7 @@ key is used while the run is blocked, the language or width is unknown, or the b
 set; it is never enabled. The prefix `['data']` puts panels under the shell's refresh rule
 ([Client application › Routes](README.md#routes-adr-0017): every `['data']` key carries the
 resolved window). `vis.kind` is not in the key: the result does not depend on it, so a
-visualisation change is a redraw (`framePlan` of the same outcome), never a request.
+visualisation change is a redraw (`framePlan` of the same outcome), never a request, except to or from `bars` of a query whose step then differs (`perStep`, #849): that loads once.
 
 ### Placeholder and Loading
 
@@ -127,7 +154,7 @@ the new keys. Then:
 | Refresh now, relative window | the window moves: new keys and a new epoch, one request per visible panel; the refresh epoch moves too (`refreshNow`), so a store-backed panel refetches every held bucket |
 | auto-refresh tick | `refreshTick`: every idle panel once, nothing cancelled; a moved window leaves the refresh epoch (the range store refetches only the head); a panel with a request in flight is skipped until it lands (below) |
 | variable change | only the panels whose `vars` element changes (T07-013) |
-| visualisation change | none |
+| visualisation change | none; to or from bars with steps of their own (`perStep`), one |
 
 Explore's keys keep their own freshness (#63); the epoch covers panel keys only.
 

@@ -33,7 +33,8 @@ import { isShown } from '../data/isShown';
 import { withTimeout } from '../data/requestTimeout';
 import { whenFree } from '../data/whenFree';
 import { isApiError } from '../api/types';
-import { logGrid } from '../data/step';
+import { perStep } from '../data/perStep';
+import { barSteps, logGrid } from '../data/step';
 import type { Diagnostic } from '../editor/lang/types';
 import { firstPageError } from '../explore/logsRun';
 import { useStepWidth } from '../explore/stepWidth';
@@ -198,9 +199,13 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   );
 
   // The frame path (§3.3): the PromQL panel's key and options, `fetchLogFrame` as its function.
+  // Bars have at most a step per 4 px of plot: the volume's always, a metric's when its windows grow
+  // with the step (#849).
+  const few = path === 'logs-bars' && (a.perStep ?? perStep(text, 'logql'));
+  const frameWidth = widthPx !== null && widthPx > 0 && few ? barSteps(widthPx) : widthPx;
   const stepMs =
-    timeReady && widthPx !== null && widthPx > 0
-      ? (logGrid(fromMs, toMs, widthPx)?.stepMs ?? null)
+    timeReady && frameWidth !== null && frameWidth > 0
+      ? (logGrid(fromMs, toMs, frameWidth)?.stepMs ?? null)
       : null;
   const runKey = useMemo(
     () =>
@@ -223,9 +228,9 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     [runKey, tenant, panel.id, text],
   );
   // Read by the query function: a width change within one step does not refetch.
-  const widthRef = useRef(widthPx);
+  const widthRef = useRef({ frame: frameWidth, panel: widthPx });
   useLayoutEffect(() => {
-    widthRef.current = widthPx;
+    widthRef.current = { frame: frameWidth, panel: widthPx };
   });
   const query = useQuery({
     queryKey: key,
@@ -242,11 +247,12 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     // Each request is bounded (`scheduled`): a stalled one settles as a `timeout` error.
     queryFn: async ({ signal, queryKey }): Promise<PanelOutcome> => {
       if (path === 'stream') throw new Error('panel: a frame run on the stream path');
+      const width = widthRef.current;
       const o = await fetchLogFrame(
         scheduled(() => isShown(queryClient, queryKey)),
         tenant,
-        { query: text, fromMs, toMs, widthPx: widthRef.current ?? 0, vars: sent },
-        path === 'logs-bars',
+        { query: text, fromMs, toMs, widthPx: width.frame ?? 0, vars: sent },
+        path === 'logs-bars' ? barSteps(width.panel ?? 0) : null,
         signal,
       );
       return { key: queryKey, ...o };

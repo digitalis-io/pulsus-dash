@@ -131,6 +131,10 @@ export function pivotWindow(t: InspectorTarget, w: TimeWindow): TimeWindow {
   if (t.type === 'stateRun') {
     return { fromMs: t.target.run.fromMs - MINUTE, toMs: t.target.run.toMs + MINUTE };
   }
+  // A bar over time: the step it covers, ±1 min (#849).
+  if (t.type === 'point' && t.span !== undefined) {
+    return { fromMs: t.span.fromMs - MINUTE, toMs: t.span.toMs + MINUTE };
+  }
   const at = pivotInstant(t);
   return at === null ? w : { fromMs: at - MINUTE, toMs: at + MINUTE };
 }

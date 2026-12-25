@@ -90,6 +90,13 @@
   flex: 1;
 }
 
+/* With bars the spacer keeps room for the short note of merged steps, there or not, so the row never
+   wraps for it (#849). */
+.barsNoteSlot {
+  min-width: calc(var(--space-12) * 2);
+  container: bars-note-slot / inline-size;
+}
+
 .hint {
   color: var(--text-muted);
   font-size: var(--font-size-xs);

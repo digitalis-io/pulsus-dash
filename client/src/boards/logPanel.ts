@@ -101,7 +101,7 @@ export interface LogFrameRequest {
 }
 
 /**
- * A frame panel's fetch (§3.2): with `withVolume` the volume starts at once, beside the kind
+ * A frame panel's fetch (§3.2): with `volumeWidthPx` the volume, of that width, starts at once, beside the kind
  * probe. A metric answer aborts the volume and is drawn as its series; a log answer is the volume
  * (Bars) or an empty series result (the view says the vis needs a metric query). One inner
  * controller follows `signal`, so a new key or no observer aborts both requests; the listener is
@@ -111,7 +111,7 @@ export async function fetchLogFrame(
   api: Pick<Api, 'queryLogs' | 'queryVolume'>,
   tenant: string,
   req: LogFrameRequest,
-  withVolume: boolean,
+  volumeWidthPx: number | null,
   signal: AbortSignal,
 ): Promise<Omit<PanelOutcome, 'key'>> {
   const inner = new AbortController();
@@ -121,8 +121,8 @@ export async function fetchLogFrame(
   signal.addEventListener('abort', onAbort, { once: true });
   try {
     let vol: Promise<VolumeResult> | null = null;
-    if (withVolume) {
-      vol = api.queryVolume(tenant, req, inner.signal);
+    if (volumeWidthPx !== null) {
+      vol = api.queryVolume(tenant, { ...req, widthPx: volumeWidthPx }, inner.signal);
       // Awaited below or abandoned (a metric answer, a rejected probe): never unhandled.
       vol.catch(() => undefined);
     }

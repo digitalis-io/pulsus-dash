@@ -270,6 +270,73 @@ describe('component summary', () => {
     expect(screen.queryAllByRole('slider')).toHaveLength(spec.kind === 'stat' ? 0 : 1);
   });
 
+  // #849: a quiet note at the chart's older end; a host with a place for it has it there (its own tests).
+  it.each([
+    ['highest', 'Each bar is the highest of 8 steps', 'highest of 8'],
+    ['sum', 'Each bar adds up 8 steps', 'sum of 8'],
+  ] as const)('says when bars are of several steps: %s', async (by, text, short) => {
+    const engine = fakeEngine();
+    renderFrame(engine, BARS30, DATA);
+    await waitFor(() => {
+      expect(engine.frames).toHaveLength(1);
+    });
+    act(() => {
+      lastFrame(engine).emit('a11y', { ...summary('bars', 1, 1, 2, 3), binned: { steps: 8, by } });
+    });
+    const note = screen.getByRole('note', { name: text });
+    expect(note).toHaveAttribute('title', text);
+    expect(note).toHaveTextContent(short);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('the note of merged bars waits for a zoom to end, and goes at once with the bars', async () => {
+    const engine = fakeEngine();
+    renderFrame(engine, BARS30, DATA);
+    await waitFor(() => {
+      expect(engine.frames).toHaveLength(1);
+    });
+    const draw = (steps: number) => {
+      act(() => {
+        const s = summary('bars', 1, 1, 2, 3);
+        lastFrame(engine).emit(
+          'a11y',
+          steps === 1 ? s : { ...s, binned: { steps, by: 'highest' } },
+        );
+      });
+    };
+    const note = () => screen.queryByRole('note')?.getAttribute('title') ?? null;
+    draw(1);
+    expect(note()).toBeNull();
+    vi.useFakeTimers();
+    try {
+      const pass = (ms: number) => {
+        act(() => {
+          vi.advanceTimersByTime(ms);
+        });
+      };
+      // The wheel: each frame merges more; the answer lands before the note would.
+      for (const steps of [2, 3, 5, 8]) {
+        draw(steps);
+        pass(100);
+        expect(note()).toBeNull();
+      }
+      draw(1);
+      pass(2_000);
+      expect(note()).toBeNull();
+      // Merged for longer: it says so.
+      draw(5);
+      pass(2_000);
+      expect(note()).toBe('Each bar is the highest of 5 steps');
+      draw(6);
+      pass(100);
+      expect(note()).toBe('Each bar is the highest of 5 steps');
+      pass(2_000);
+      expect(note()).toBe('Each bar is the highest of 6 steps');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows the truncation notice', async () => {
     const engine = fakeEngine();
     renderFrame(engine, LINE, DATA);

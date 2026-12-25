@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-25 |
+| **Version** | 1.17-rc · 2026-12-25 |
 | **Milestone** | M-UI2 (host, selection, Esc ladder, pivots on boards and Explore) → M-UI4 (Pin, Create alert, Ask AI) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0017](../adr/0017-react-router.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md) |
 | **Source draft** | plans/164, plans/184 (not tracked) |
@@ -230,7 +230,7 @@ false until [IA-007](../product/02-information-architecture.md#ia-007--investiga
 | Pivot | Available when | `href` | Reason when unavailable |
 |---|---|---|---|
 | Explore | board, and `origin.query` ≠ null | `exploreHrefFor(tenant, lang, vis, ctx.search, text, ctx.filters)` (I3: with `f=`) | "Run the panel to open it in Explore" |
-| Logs ±1 min | the logs selector (T25-010) is non-empty | `/t/<tenant>/explore/logs` + `contextSearchString({...ctx.search, from: abs(t−60 000), to: abs(t+60 000), refresh: 'off'}, writeLogsParams([], {q, dir: 'backward', wrap: false}))` | "No log stream label on this series (needs service_name or job)" |
+| Logs ±1 min | the logs selector (T25-010) is non-empty | `/t/<tenant>/explore/logs` + `contextSearchString({...ctx.search, from: abs(t−60 000), to: abs(t+60 000), refresh: 'off'}, writeLogsParams([], {q, dir: 'backward', wrap: false}))` | "No log stream label on this series (needs service_name or job)". A bar over time: the step it covers ± 1 min (#849) |
 | Traces · Profiles · Entity | never in I1 | — | "Traces are not available yet" · "Profiles are not available yet" · "The entity catalogue is not available yet" |
 | Label filter | `origin.query` ≠ null and the target has a label pair to add | one chip per label pair (the Labels order; not `__name__`, a pair `f=` cannot hold, or a new key past 20 filters; a pair already applied, as after a bar click, keeps its chip): Explore on the origin's query with `ctx.filters` and `f=<k>=<v>` added, replacing a filter with key k (I3, #193); on Explore, Explore's own filters | "Run the panel to open it in Explore" without a query; "No label to filter by" with no pair |
 
@@ -549,3 +549,4 @@ None blocking. The translucent material is new; switching to opaque `surface-1` 
 | 1.12-rc | 2026-11-27 | #303: §10 e2e rows on the 15 s PromQL grid: `e2e:inspector-sections` clicks P at 13:41:30 (Logs ±1 min 13:40:30–13:42:30); `e2e:selection-logs` (c) clicks H's 15 s bucket [12:00:00, 12:00:15), which selects the 12:00:10 row only. Fixture P of the unit rows is unchanged |
 | 1.15-rc | 2026-12-01 | Owner decision: §4.4 colour and depth: the context accent (`InspectorModel.accent`: level, state, series), its header band, tint, glow and chip; section icons and rhythm; label key icons and hues; tonal pivots; Label filter chips in their key's hue; unavailable items as quiet ghosts with a lock and their reasons as tooltips (T25-009 amended); the log line card and its marks; the highlighted query; `elevation.3` and the sheen |
 | 1.16-rc | 2026-12-25 | #847: §4.4 the sheet takes no pointer for 500 ms after a click opens or expands it, or until the pointer moves away, so the second click of a double-click reaches the chart |
+| 1.17-rc | 2026-12-25 | #849: §4.3 a bar over time pivots to the step it covers, ± 1 min |

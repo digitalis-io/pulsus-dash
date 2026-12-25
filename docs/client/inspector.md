@@ -228,7 +228,7 @@ reason, which is also listed under the chips.
 | Chip | Available when | Goes to |
 |---|---|---|
 | Explore | the board panel has run (`origin.query`) | `exploreHrefFor(tenant, lang, vis, search, text, filters)`: the panel's expanded query, with the Context's time and refresh and the board's `f=` in URL order, which Explore applies (#193) |
-| Logs ±1 min | the logs selector has a matcher | Explore › Logs at the target's instant ± 1 min (a bucket: its column ± 1 min; no instant: the origin window), refresh off, `q` the selector |
+| Logs ±1 min | the logs selector has a matcher | Explore › Logs at the target's instant ± 1 min (a bucket: its column ± 1 min; a bar over time: the step it covers ± 1 min, #849; no instant: the origin window), refresh off, `q` the selector |
 | Traces, Profiles, Entity | never in I1 | — |
 | Label filter | the origin has a query and the target a label pair to add | one chip per label pair, in the Labels order (`job=shop/checkout`): Explore on the origin's query with the Context's filters and `f=<k>=<v>` added, replacing a filter with the same key (#193; on Explore, Explore's own filters) |
 

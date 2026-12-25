@@ -191,7 +191,8 @@ describe('unit:board-log-panels', () => {
       expect(t.logs).toHaveLength(1);
       expect(t.volume).toHaveLength(1);
     });
-    const body = { query: Q, fromMs: T12, toMs: T13, widthPx: 1000, vars: {} };
+    // A step per 4 px of the plot (#849), not of the chart's 1 000 px.
+    const body = { query: Q, fromMs: T12, toMs: T13, widthPx: 225, vars: {} };
     expect(t.logs[0]?.req).toEqual({ ...body, limit: 1 });
     expect(t.volume[0]?.req).toEqual(body);
     await t.logs[0]?.resolve(lines(1));
@@ -199,6 +200,17 @@ describe('unit:board-log-panels', () => {
     await waitFor(() => {
       expect(panelOf('V')).toHaveAttribute('data-panel-vis', 'bars');
     });
+  });
+
+  it('bars of a metric with its own window: a line’s step, and the volume a bar’s (#849)', async () => {
+    const t = await open([logPanel('p-2', 'V', 'rate({app="a"}[5m])', 'bars')]);
+    show('V');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(1);
+      expect(t.volume).toHaveLength(1);
+    });
+    expect(t.logs[0]?.req.widthPx).toBe(1000);
+    expect(t.volume[0]?.req.widthPx).toBe(225);
   });
 
   it('a volume counts lines, which no condition compares: a linked rule has no line there (#646)', async () => {
@@ -751,7 +763,10 @@ describe('unit:board-log-panels', () => {
       unit: { kind: 'suffix', suffix: 'lines' },
     });
     const d = lastData(t, 'V');
-    expect(d?.kind === 'series' ? d.series : null).toEqual([level('error', 3)]);
+    const error = level('error', 3);
+    // Drawn over the steps that end at its points (#849).
+    const timestamps = error.timestamps.map((x) => x - vol().stepMs);
+    expect(d?.kind === 'series' ? d.series : null).toEqual([{ ...error, timestamps }]);
     await t.user.click(within(legend).getByRole('button', { name: '{level="error"}' }));
     await waitFor(() => {
       expect(count()).toBe(2);
