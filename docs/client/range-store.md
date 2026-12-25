@@ -18,6 +18,7 @@ and [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md); the user's
 | `src/data/rangeContext.ts` | the page's wiring of [the context gate](#the-context-gate-562): `watchForeground`, `armingEvent`, `armOnGesture`, `markContext` |
 | `src/boards/rangeView.ts` | `planRangeView`, `chunkable`, `usesRangeMacro`, `ladderOf`, `coarseStep` |
 | `src/boards/panelStore.ts` | the panel run's store helpers: `useStoreRun`, `outcomeOf`, the lease gate |
+| `src/boards/comparisonRun.ts` | `layerSeries`: the 3D view's day and week layers through the store ([engine 3D](engine-3d.md#comparison-layers)) |
 | `src/data/useRangeStore.ts` | `useRangeStore`: the store made on first use in the providers' slot (`src/app/providers.tsx`, so none of it is in the initial bundle) and wired there: the session's scope epochs observed at their receipt time, a dropped tenant's queries removed, the lease ticked every second, and the context gate's watchers installed |
 
 ## Buckets and identities
@@ -61,8 +62,6 @@ therefore bring buckets nobody asked for; `need` is the oldest one that was. Lim
   match up to a level of `pad` steps; past it the last points of a join may differ.
 - A panel that sends one request per window may change its level as a whole when its window crosses a
   switch point.
-- The 3D view's day and week layers are single requests of the window, so they can have another level
-  than the line beside them (#819).
 
 **A query too heavy for the fixed length.** At 15 s a request covers 4.5 h, also for a 5 min window, and
 PulsusDB's limits on samples, memory and time grow with the length. When a visible request that is
@@ -73,7 +72,7 @@ once (`bypassed(view)`), so a tick doesn't send the heavy query again; a window 
 uses the store, and so does another step. When the window is as long as the request, the refusal is the
 panel's error. A client timeout (`StalledRequest`: the connection stalled) is always the error. A
 coarse pass refused at such a length is left out and the fine pass goes on. After any refusal for its
-cost, an identity gets no flanks, ladder or coarse pass for the same 5 min.
+cost, but a 3D layer's, an identity gets no flanks, ladder or coarse pass for the same 5 min.
 
 An **identity** is `{tenant, scope, text, vars, rate, rangeMs, stepMs}`: the scope epoch (below),
 the raw text, the variables the text references, the rate chip, the window the range macros see

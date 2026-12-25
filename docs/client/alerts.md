@@ -159,7 +159,8 @@ planned text and step (`decodeRulePreview`). The card draws it with `framePlan('
 "Step ‹1m 30s› (the rule's)". It runs once every query has run a text (a removed or re-added ref forgets its last run), and not while the window
 needs more than 11 000 steps at the rule's step (`fitsPreview`; those window presets are
 disabled). Field errors of the answer are shown at their targets (the pointer without `/draft`) and
-in the card.
+in the card. A truncated answer has the boards' **Partial data** badge beside the title, one with
+warnings alone **Warnings**; pressing it lists the notices (`PanelNotices`, PRF-031).
 
 ## Notification preview
 

@@ -283,6 +283,28 @@ describe('the editor backtest (#627 §4.1; ALR-099, ALR-011, VIZ-059)', () => {
     expect(chunks).not.toHaveBeenCalled();
   });
 
+  it('the preview says that its data is partial (#829)', async () => {
+    const { api } = kit();
+    const r = await api.createAlertRule(SPEC);
+    const get = api.getAlertRule.bind(api);
+    vi.spyOn(api, 'getAlertRule').mockImplementation(async (uid, signal) => {
+      const h = await get(uid, signal);
+      return { ...h, spec: { ...h.spec, condition: { type: 'anomaly', ref: 'C' } } };
+    });
+    const preview = api.previewAlertRule.bind(api);
+    const answer = { truncated: true, warnings: ['at most 1 000 series'] };
+    vi.spyOn(api, 'previewAlertRule').mockImplementation(async (body, signal) => {
+      const a = await preview(body, signal);
+      return { ...a, completeness: { ...a.completeness, ...answer } };
+    });
+    const { user } = open(`/t/demo/alerts/rules/${r.uid}${QS}`, api);
+    await loaded();
+    const card = await screen.findByRole('region', { name: 'Preview C' });
+    await user.click(await within(card).findByRole('button', { name: /^Partial data/ }));
+    expect(await screen.findByText('at most 1 000 series')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Narrow/ })).toBeNull();
+  });
+
   it('editor fired row', async () => {
     const { api } = kit();
     const r = await api.createAlertRule({
