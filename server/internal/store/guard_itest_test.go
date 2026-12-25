@@ -342,7 +342,9 @@ func TestStalledRenewalLetsGo(t *testing.T) {
 // when it waited for a takeover.
 func TestStalledReleaseLetsGo(t *testing.T) {
 	for statement, call := range map[string]func(ctx context.Context, d *Db, f core.Fence) (bool, error){
-		"ReleaseLease": func(ctx context.Context, d *Db, f core.Fence) (bool, error) { return d.Release(ctx, f.JobKey, f.Holder) },
+		"ReleaseLease": func(ctx context.Context, d *Db, f core.Fence) (bool, error) {
+			return d.Release(ctx, f.JobKey, f.Holder)
+		},
 		"YieldLease": func(ctx context.Context, d *Db, f core.Fence) (bool, error) {
 			return d.YieldLease(ctx, f, uuid.New(), 15*time.Second)
 		},
