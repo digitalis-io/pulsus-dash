@@ -287,6 +287,9 @@ the content width less 24 px). It never reflows the board, so nothing re-queries
   (a new target, a push or a pop: a new `viewKey`) crossfades the body over 150 ms (the outgoing
   layer is `inert` and `aria-hidden`; a third view drops it at once); a close fades over 150 ms.
   Under [reduced motion](visual-design.md#reduced-motion-and-the-motion-preference) every change is instant.
+- **Opening:** for 500 ms after it opens the sheet takes no pointer (`data-opening`). The click that
+  opened it may be the first of a double-click, and the sheet opens at the pressed point and settles
+  over the right of the board: the second click must reach the chart, which zooms out (#847).
 - **Collapse:** a 40 px tab (`size.inspector-tab`) at the right edge holds Expand. A new target
   expands it.
 - **Focus:** a pointer open keeps focus; a keyboard open, a push and a pop focus the heading. Tab

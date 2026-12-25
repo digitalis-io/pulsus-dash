@@ -50,6 +50,13 @@ import { reducedMotion } from '../theme/motion';
 const FADE_MS = 150;
 /** The close (#282): `motion.zoom-close`. */
 const CLOSE_MS = 200;
+/**
+ * The time a double-click may take (the platforms' default). The click that opens the sheet may be
+ * the first of a double-click on the chart, and the sheet opens at the pressed point and settles
+ * over the right of the board: for this long it takes no pointer (`data-opening`), so the second
+ * click reaches the chart, which zooms out (INT §4.1; #847).
+ */
+const DOUBLE_CLICK_MS = 500;
 /** "Couldn't copy" shows this long (T25-015). */
 const COPY_FAILED_MS = 4_000;
 /** Why Create alert was refused shows this long (#527 §4.1). */
@@ -313,6 +320,20 @@ export function Inspector({
     // The open's origin is read once per open, not per new target.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetOpen, closing]);
+
+  // Set on the element, not in state: the end of the wait changes nothing else.
+  useLayoutEffect(() => {
+    const el = sheetRef.current;
+    if (!sheetOpen || el === null) return;
+    el.setAttribute('data-opening', '');
+    const id = setTimeout(() => {
+      el.removeAttribute('data-opening');
+    }, DOUBLE_CLICK_MS);
+    return () => {
+      clearTimeout(id);
+      el.removeAttribute('data-opening');
+    };
+  }, [sheetOpen]);
 
   // A keyboard open focuses the heading, also from the collapsed tab (T25-008).
   useLayoutEffect(() => {
