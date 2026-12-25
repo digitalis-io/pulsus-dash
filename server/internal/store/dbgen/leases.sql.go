@@ -35,9 +35,9 @@ func (q *Queries) DeleteMember(ctx context.Context, instance pgtype.UUID) error 
 const guardLease = `-- name: GuardLease :one
 WITH l AS MATERIALIZED (SELECT expires_at FROM job_leases WHERE job_key = $2 AND holder = $3 AND fencing = $4
    AND expires_at > now() FOR SHARE)
-SELECT set_config('statement_timeout', $1::text, true)::text AS statement_timeout,
+SELECT coalesce((SELECT l.expires_at > clock_timestamp() FROM l), false)::boolean AS held,
+  set_config('statement_timeout', $1::text, true)::text AS statement_timeout,
   set_config('idle_in_transaction_session_timeout', $1::text, true)::text AS idle_timeout
-FROM l WHERE expires_at > clock_timestamp()
 `
 
 type GuardLeaseParams struct {
@@ -48,6 +48,7 @@ type GuardLeaseParams struct {
 }
 
 type GuardLeaseRow struct {
+	Held             bool
 	StatementTimeout string
 	IdleTimeout      string
 }
@@ -57,7 +58,9 @@ type GuardLeaseRow struct {
 // outer query reads the clock after the lock. In the inner one it would run before the wait: Postgres
 // checks a condition again only when the row has changed, and would refuse a leader whose renewal is
 // about to commit. It also sets the transaction's limits, so that the server ends one whose process
-// stalls right after the guard and would hold the row.
+// stalls right after the guard and would hold the row. It always returns one row, with held as its
+// answer (#848): a guard that refuses may have locked the row too, when the lease ran out after BEGIN or
+// when it waited for a takeover, and needs the limits as much.
 func (q *Queries) GuardLease(ctx context.Context, arg GuardLeaseParams) (GuardLeaseRow, error) {
 	row := q.db.QueryRow(ctx, guardLease,
 		arg.Budget,
@@ -66,7 +69,7 @@ func (q *Queries) GuardLease(ctx context.Context, arg GuardLeaseParams) (GuardLe
 		arg.Fencing,
 	)
 	var i GuardLeaseRow
-	err := row.Scan(&i.StatementTimeout, &i.IdleTimeout)
+	err := row.Scan(&i.Held, &i.StatementTimeout, &i.IdleTimeout)
 	return i, err
 }
 

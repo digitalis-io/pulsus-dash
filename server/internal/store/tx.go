@@ -262,8 +262,9 @@ func releaseOn(ctx context.Context, b interface {
 
 // FencedTx runs fn in a transaction fenced by f (ADR-0073 §2, T11-011). ctx gets a 2 s deadline.
 // The guard runs FIRST and takes a share lock on the lease row, so a takeover waits for this
-// transaction; no row rolls back with core.ErrFenced. The guard also sets statement_timeout and
-// idle_in_transaction_session_timeout to 2 s (bounding a share lock held by a stalled pass). Then
+// transaction; a refusal rolls back with core.ErrFenced. The guard also sets statement_timeout and
+// idle_in_transaction_session_timeout to 2 s, whether it passes or not (bounding a share lock held by a
+// stalled pass). Then
 // the organisation is bound as in Tx, fn runs, and the transaction commits.
 func (d *Db) FencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func(context.Context, *OrgTx) error) error {
 	if org.IsZero() {
@@ -287,11 +288,12 @@ func (d *Db) fencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func
 		}
 	}()
 	q := dbgen.New(tx)
-	if _, err := q.GuardLease(ctx, dbgen.GuardLeaseParams{JobKey: f.JobKey, Holder: pgUUID(f.Holder), Fencing: f.Token, Budget: fencedBudgetSQL}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return core.ErrFenced
-		}
+	g, err := q.GuardLease(ctx, dbgen.GuardLeaseParams{JobKey: f.JobKey, Holder: pgUUID(f.Holder), Fencing: f.Token, Budget: fencedBudgetSQL})
+	if err != nil {
 		return fmt.Errorf("store: lease guard: %w", err)
+	}
+	if !g.Held {
+		return core.ErrFenced
 	}
 	if err := bind(ctx, tx, org); err != nil {
 		return err

@@ -39,13 +39,15 @@ RETURNING j.expires_at, now()::timestamptz AS pg_now;
 -- outer query reads the clock after the lock. In the inner one it would run before the wait: Postgres
 -- checks a condition again only when the row has changed, and would refuse a leader whose renewal is
 -- about to commit. It also sets the transaction's limits, so that the server ends one whose process
--- stalls right after the guard and would hold the row.
+-- stalls right after the guard and would hold the row. It always returns one row, with held as its
+-- answer (#848): a guard that refuses may have locked the row too, when the lease ran out after BEGIN or
+-- when it waited for a takeover, and needs the limits as much.
 -- name: GuardLease :one
 WITH l AS MATERIALIZED (SELECT expires_at FROM job_leases WHERE job_key = @job_key AND holder = @holder AND fencing = @fencing
    AND expires_at > now() FOR SHARE)
-SELECT set_config('statement_timeout', sqlc.arg(budget)::text, true)::text AS statement_timeout,
-  set_config('idle_in_transaction_session_timeout', sqlc.arg(budget)::text, true)::text AS idle_timeout
-FROM l WHERE expires_at > clock_timestamp();
+SELECT coalesce((SELECT l.expires_at > clock_timestamp() FROM l), false)::boolean AS held,
+  set_config('statement_timeout', sqlc.arg(budget)::text, true)::text AS statement_timeout,
+  set_config('idle_in_transaction_session_timeout', sqlc.arg(budget)::text, true)::text AS idle_timeout;
 
 -- ReleaseLease is by holder, not token: a holder id is unique per process, so this releases
 -- whatever this process holds, including a lease whose acquire response was lost. It stamps the
