@@ -103,19 +103,26 @@ describe('MetricsPage runs', () => {
     expect(screen.getByText('Sent query: rate(http_requests_total[1m])')).toBeInTheDocument();
   });
 
-  it('bars ask for a step per 4 px of plot, and a switch from a line loads them (#849)', async () => {
+  it.each([
+    ['rate(x_total[$__rate_interval])', [15_000, 30_000]],
+    // A window that doesn't grow: the line's steps, so nothing is asked for again.
+    ['node_memory_free_bytes', [15_000]],
+  ])('bars of %s: the steps asked for after a line (#849)', async (q, want) => {
     const api = new StubApi();
     const spy = vi.spyOn(api, 'queryRange');
-    const { user } = openExplore(url('http_requests_total'), { api });
+    const { engine, user } = openExplore(url(q), { api });
     await ready();
-    const steps = () => new Set(spy.mock.calls.filter((c) => c[1].priority !== 'low').map((c) => c[1].stepMs)); // prettier-ignore
+    const steps = () => [...new Set(spy.mock.calls.filter((c) => c[1].priority !== 'low').map((c) => c[1].stepMs))]; // prettier-ignore
     await waitFor(() => {
-      expect(steps()).toEqual(new Set([15_000]));
+      expect(steps()).toEqual([15_000]);
     });
     await user.click(await screen.findByRole('radio', { name: 'Bars' }));
     await waitFor(() => {
-      expect(steps()).toEqual(new Set([15_000, 30_000]));
+      expect(lastSpec(engine)?.kind).toBe('bars');
+      expect(steps()).toEqual(want);
     });
+    await flush();
+    expect(steps()).toEqual(want);
   });
 
   it('MetricsPage does not wait for metadata', async () => {
@@ -536,9 +543,7 @@ describe('MetricsPage keys and controls', () => {
       expect(lastSpec(engine)?.kind).toBe('bars');
     });
     await flush();
-    // Bars have fewer steps than the line (#849).
-    expect(spy).toHaveBeenCalledTimes(3);
-    expect(spy.mock.calls[2]?.[1].stepMs).toBe(30_000);
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 
   it('MetricsPage run keys', async () => {

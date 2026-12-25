@@ -334,14 +334,18 @@ describe('unit:busy-retry (panels, #813)', () => {
   });
 });
 
-// #849: 24 h at 600 px: a line has a point every 60 s, bars one step per 4 px of plot.
+// #849: 24 h at 600 px: a line has a point every 60 s. Bars have one step per 4 px of plot when the query's
+// window grows with the step, else the line's, so that no peak is lost.
 it.each([
-  ['line', 60_000],
-  ['bars', 720_000],
-] as const)('%s: the step asked for', async (kind, stepMs) => {
+  ['line', 'rate(x[$__rate_interval])', 60_000],
+  ['bars', 'rate(x[$__rate_interval])', 720_000],
+  ['bars', 'up', 60_000],
+  ['bars', 'rate(x[5m])', 60_000],
+] as const)('%s of %s: the step asked for', async (kind, text, stepMs) => {
   const api = new StubApi();
   const sent = vi.spyOn(api, 'queryRange');
-  const m = mount(api, [panel('p', { kind })], undefined, 'now-24h');
+  const p = { ...panel('p', { kind }), query: { lang: 'promql', text } } as const;
+  const m = mount(api, [p], undefined, 'now-24h');
   await waitFor(() => {
     expect(sent).toHaveBeenCalled();
   });

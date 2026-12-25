@@ -202,6 +202,17 @@ describe('unit:board-log-panels', () => {
     });
   });
 
+  it('bars of a metric with its own window: a line’s step, and the volume a bar’s (#849)', async () => {
+    const t = await open([logPanel('p-2', 'V', 'rate({app="a"}[5m])', 'bars')]);
+    show('V');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(1);
+      expect(t.volume).toHaveLength(1);
+    });
+    expect(t.logs[0]?.req.widthPx).toBe(1000);
+    expect(t.volume[0]?.req.widthPx).toBe(225);
+  });
+
   it('a volume counts lines, which no condition compares: a linked rule has no line there (#646)', async () => {
     const t = await open([V]);
     vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(

@@ -141,8 +141,14 @@ describe('unit:logs-run', () => {
       categoryLabel: 'level',
       categoryOrder: VOLUME_STACK,
       counts: true,
+      stepMs: 5000,
     });
-    expect(p.data).toEqual({ kind: 'series', series: levels });
+    // Each count is of the step that ends at its time (#849).
+    const moved = Float64Array.of(W.fromMs - 5000, W.fromMs);
+    expect(p.data).toEqual({
+      kind: 'series',
+      series: levels.map((l) => ({ ...l, timestamps: moved })),
+    });
     expect(validateFrameData(p.spec, p.data)).toBeNull();
     expect(VOLUME_STACK).toEqual([
       'critical',

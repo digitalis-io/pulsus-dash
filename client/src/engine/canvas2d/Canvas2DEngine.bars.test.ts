@@ -4,7 +4,13 @@ import type { FrameData, SelectEvent, VisSpec } from '../api';
 import { harness, seriesData, seriesFrame, type Harness } from '../../test/engineHarness';
 import { barFills } from '../../test/barFills';
 import { last, xOf, yOf } from '../../test/cameraKit';
-import { chartGrid } from '../../data/step';
+import { barSteps, chartGrid, logGrid } from '../../data/step';
+import { perStep } from '../../data/perStep';
+import { volumePlan } from '../../explore/logsRun';
+import { fromRange } from '../../vis/autovis';
+import { framePlan } from '../../vis/framePlan';
+import { panelUnits } from '../../vis/units';
+import type { VolumeResult } from '../../data/decode';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { seriesPalette } from '../../styles/tokens';
 
@@ -113,5 +119,153 @@ describe('unit:bars-one-value (#849)', () => {
     point(h, 'pointerdown', x, yOf(s, 1));
     point(h, 'pointerup', x, yOf(s, 1));
     expect(sel.at(-1)?.item).toMatchObject({ value: 3 * steps });
+  });
+});
+
+/** A panel from the request on: the step asked for, the answer on that grid, the plan and the chart. */
+const M = 60_000;
+const T0 = Date.UTC(2026, 0, 5) + 7 * M + 13_000;
+const EMPTY = { truncated: false, warnings: [], infos: [], queryId: null, dataAgeMs: null, readCache: null, readCacheThroughMs: null }; // prettier-ignore
+function panelOf(
+  query: string | null,
+  hours: number,
+  width: number,
+  value: (tMs: number, stepMs: number) => number,
+) {
+  const w = { fromMs: T0, toMs: T0 + hours * H };
+  const g =
+    query === null
+      ? logGrid(w.fromMs, w.toMs, barSteps(width))
+      : chartGrid(w.fromMs, w.toMs, width, perStep(query, 'promql'));
+  if (g === null) throw new Error('no grid');
+  const n = Math.round((g.endMs - g.startMs) / g.stepMs) + 1;
+  const ts = Float64Array.from({ length: n }, (_, i) => g.startMs + i * g.stepMs);
+  const series = [{ key: A, labels: { level: 'error' }, timestamps: ts, values: ts.map((t) => value(t, g.stepMs)) }]; // prettier-ignore
+  const r = { stepMs: g.stepMs, startMs: g.startMs, endMs: g.endMs, series, completeness: EMPTY };
+  const plan =
+    query === null
+      ? volumePlan(r as unknown as VolumeResult)
+      : framePlan('bars', fromRange(r), { isolatedKey: null, title: 'T', units: panelUnits(undefined, 'bars', false) }); // prettier-ignore
+  if (plan.spec === null || plan.data === null) throw new Error('no plan');
+  const h = harness(Canvas2DEngine);
+  const sel: SelectEvent[] = [];
+  h.frame.on('select', (e) => sel.push(e));
+  h.frame.setSpec(plan.spec);
+  h.frame.setData(plan.data);
+  h.frame.setTimeWindow(w);
+  h.frame.resize(width, 200, 1);
+  h.flush();
+  return { h, sel, s: last(h), stepMs: g.stepMs, w };
+}
+/** The server's count of lines at t: those of (t − step, t]. */
+const lines = (at: readonly number[]) => (t: number, step: number) =>
+  at.filter((x) => x > t - step && x <= t).length;
+
+describe('unit:bars-step-end (#849): a bar stands over the step that ends at its point', () => {
+  it.each([
+    [1, 300],
+    [24, 300],
+    [168, 500],
+    [168, 1200],
+  ] as const)(
+    'a volume over %i h on %i px has every line but the first bar’s part before the window',
+    (hours, width) => {
+      const from = T0 - 7 * H;
+      const at = Array.from({ length: 5_000 }, (_, i) => from + (i * (hours + 7) * H) / 5_000);
+      const { h, stepMs, w } = panelOf(null, hours, width, lines(at));
+      const drawn = heights(h).reduce((a, b) => a + b, 0);
+      const inside = at.filter((x) => x > w.fromMs && x <= w.toMs).length;
+      const first = Math.floor(w.fromMs / stepMs) * stepMs;
+      const before = at.filter((x) => x > first && x <= w.fromMs).length;
+      expect(drawn).toBeCloseTo(inside + before, 2);
+    },
+  );
+
+  it('a burst just before now is seen, and a brush over its bar has its lines', () => {
+    const burst = T0 + 168 * H - 102 * M;
+    const { h, s, sel, stepMs } = panelOf(null, 168, 500, lines(Array.from({ length: 500 }, () => burst))); // prettier-ignore
+    const bars = barFills(h.layer(), new Set(seriesPalette.dark));
+    expect(bars).toHaveLength(1);
+    const [x = 0, y = 0, bw = 0] = bars[0]?.args ?? [];
+    const x0 = x - s.plot.x;
+    const t = (px: number) => s.fromMs + (px / s.plot.width) * (s.toMs - s.fromMs);
+    expect(t(x0 - 2)).toBeLessThan(burst);
+    expect(Math.min(t(x0 + bw + 2), s.toMs)).toBeGreaterThan(burst);
+    h.canvas.dispatchEvent(new PointerEvent('pointerdown', { clientX: x + bw / 2, clientY: y + 20, button: 0, pointerId: 1, bubbles: true })); // prettier-ignore
+    h.canvas.dispatchEvent(new PointerEvent('pointerup', { clientX: x + bw / 2, clientY: y + 20, button: 0, pointerId: 1, bubbles: true })); // prettier-ignore
+    h.flush();
+    // The volume's bar has the time its step begins.
+    const item = sel.at(-1)?.item;
+    if (item?.kind !== 'point') throw new Error('no bar');
+    expect(item.value).toBe(500);
+    expect(item.tMs).toBeLessThan(burst);
+    expect(item.tMs + stepMs).toBeGreaterThanOrEqual(burst);
+  });
+
+  it('the newest value of a gauge has a bar, which says the value’s own time', () => {
+    const { h, s, stepMs } = panelOf('temperature', 24, 500, (t) => (t >= T0 + 24 * H ? 500 : 100));
+    const x = s.plot.x + s.plot.width - 1;
+    expect(heights(h).filter((v) => v > 499)).toHaveLength(1);
+    point(h, 'pointermove', x, yOf(s, 50));
+    const e = h.hover.at(-1);
+    expect(e).toMatchObject({ rows: [{ value: 500 }] });
+    const t = e !== null && e !== undefined && 'tMs' in e ? e.tMs : NaN;
+    expect(t).toBe(Math.ceil((T0 + 24 * H) / stepMs) * stepMs);
+    // The crosshair stays in the plot.
+    expect(e !== null && e !== undefined && 'xCss' in e ? e.xCss : NaN).toBeLessThanOrEqual(s.plot.x + s.plot.width); // prettier-ignore
+  });
+
+  it.each([
+    [24, 500, 1],
+    [24, 300, 2],
+    [6, 500, 1],
+    [168, 500, 10],
+  ] as const)(
+    'asked for over %i h on %i px, a gauge’s peak of %i min among 100s is seen, whenever it is',
+    (hours, width, minutes) => {
+      for (const at of [0.137, 0.5, 0.871]) {
+        const p = Math.floor((T0 + at * hours * H) / M) * M;
+        const { h, s } = panelOf('temperature', hours, width, (t) => (t >= p && t < p + minutes * M ? 500 : 100)); // prettier-ignore
+        expect(heights(h).filter((v) => Math.abs(v - 500) < 1e-6)).toHaveLength(1);
+        expect(s.binned?.by).toBe('highest');
+        expect(s.max).toBe(500);
+      }
+    },
+  );
+
+  it('a query whose window grows with the step has a bar a step', () => {
+    const { h, s, stepMs } = panelOf('rate(x[$__rate_interval])', 24, 500, () => 100);
+    expect(stepMs).toBe(15 * M);
+    expect(s.binned).toBeUndefined();
+    expect(heights(h).every((v) => Math.abs(v - 100) < 1e-6)).toBe(true);
+  });
+
+  it('a stack with negative values has an axis its bars fit', () => {
+    const n = 1_440;
+    const data = seriesData(
+      one(n, M, (i) => (i === 700 ? 10 : 1)),
+      one(n, M, () => -9, B, 'b'),
+    );
+    const { h, s } = draw(BARS, data, 24 * H, 400);
+    expect(Math.max(...heights(h))).toBeCloseTo(10, 6);
+    expect(s.valueAxis?.max).toBeGreaterThanOrEqual(10);
+  });
+
+  it('the keyboard’s bar stays where it is when a zoom out merges', () => {
+    const { h, s } = draw(BARS, seriesData(one(200, M, (i) => i)), 200 * M, 900);
+    h.canvas.focus();
+    for (const key of ['Home', ...Array.from({ length: 10 }, () => 'PageDown')])
+      h.canvas.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    h.flush();
+    const before = h.hover.at(-1);
+    expect(before).toMatchObject({ source: 'keyboard', tMs: 100 * M });
+    expect(s.binned).toBeUndefined();
+    h.frame.resize(200, 200, 1);
+    h.flush();
+    expect(last(h).binned).toBeDefined();
+    const e = h.hover.at(-1);
+    const k = last(h).binned?.steps ?? 0;
+    const t = e !== null && e !== undefined && 'tMs' in e ? e.tMs : NaN;
+    expect(Math.abs(t - 100 * M)).toBeLessThan(k * M);
   });
 });

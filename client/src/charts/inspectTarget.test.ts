@@ -1,4 +1,5 @@
 // unit:inspect-target (T25-002, T25-005, T25 §4.2, plan #192 §5).
+import { pivotWindow } from '../inspector/pivots';
 import { describe, expect, it } from 'vitest';
 import { seriesName } from '../data/frames';
 import type { FrameData, HoverEvent, TimeHoverEvent, VisSpec } from '../engine/api';
@@ -47,6 +48,27 @@ describe('unit:inspect-target', () => {
       value: 1,
     });
     expect(t).toMatchObject({ type: 'point', vis: 'bars', name: 'error' });
+  });
+
+  // #849: the pivot covers what the bar covers, ±1 min; a volume's bar has its start's time, any other its end's.
+  it.each([
+    [undefined, { fromMs: 1_740_000, toMs: 3_660_000 }],
+    [true, { fromMs: 3_540_000, toMs: 5_460_000 }],
+  ] as const)('bars: the pivot covers the bar’s step (counts: %s)', (counts, window) => {
+    const spec: VisSpec = {
+      kind: 'bars',
+      title: 'T',
+      unit: NONE,
+      stacking: 'normal',
+      categoryLabel: 'level',
+      categoryOrder: [],
+      stepMs: 1_800_000,
+      ...(counts === undefined ? {} : { counts }),
+    };
+    const item = { kind: 'point', key: K1, tMs: 3_600_000, value: 1 } as const;
+    const t = targetOf(spec, series({ level: 'error' }), item);
+    expect(t).toMatchObject({ tMs: 3_600_000 });
+    expect(pivotWindow(t, { fromMs: 0, toMs: 1 })).toEqual(window);
   });
 
   // #204: the Inspector names a point or a stat by the legend name template; labels and key stay.

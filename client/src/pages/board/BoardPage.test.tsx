@@ -1223,13 +1223,9 @@ describe('panel editor dialog', () => {
         : host;
       expect(chart?.matches('[data-chart-frame]')).toBe(true);
     };
-    /** Request rate's data drawn as `kind`, from the first call for it: bars have a step of their own (#849), the others share one. */
+    /** Request rate's data drawn as `kind`, from its first call (a vis change is a redraw). */
     const firstCallData = async (kind: VisKind): Promise<FrameData> => {
-      const mine = (c: (typeof spy.mock.calls)[number]) => c[1].query === P1_TEXT;
-      const line = spy.mock.calls.find(mine)?.[1].stepMs;
-      const i = spy.mock.calls.findIndex(
-        (c) => mine(c) && (c[1].stepMs === line) === (kind !== 'bars'),
-      );
+      const i = spy.mock.calls.findIndex((c) => c[1].query === P1_TEXT);
       return frameDataOf(await resultOf(i), kind);
     };
     return {

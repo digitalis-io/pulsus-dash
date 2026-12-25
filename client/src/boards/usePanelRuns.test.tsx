@@ -182,3 +182,28 @@ describe('an instant multi-query panel', () => {
     expect(document.querySelector('[data-rank-note]')).toBeNull();
   });
 });
+
+// #849: one step for all of a panel's queries: the line's as soon as one window doesn't grow with it.
+it.each([
+  ['rate(b[$__rate_interval])', false],
+  ['b', true],
+])('bars of a rate beside %s: every query has one step', async (text, line) => {
+  const t = openBoard([
+    {
+      ...panel,
+      queries: [
+        { ref: 'A', lang: 'promql', text: 'rate(a[$__rate_interval])' },
+        { ref: 'B', lang: 'promql', text },
+      ],
+      vis: { kind: 'bars' },
+    },
+  ]);
+  await ready(panel.title);
+  show(panel.title);
+  await waitFor(() => {
+    expect(reqs(t)).toHaveLength(2);
+  });
+  const steps = [...new Set(reqs(t).map((r) => r.stepMs))];
+  expect(steps).toHaveLength(1);
+  expect((steps[0] ?? 0) <= 15_000).toBe(line);
+});
