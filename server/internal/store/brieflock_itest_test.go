@@ -5,6 +5,8 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,6 +122,43 @@ func TestFollowUpIndexBesideWriter(t *testing.T) {
 					}
 					t.Logf("the longest write beside migrate: %v", longest.Round(time.Millisecond))
 				})
+			}
+		})
+	}
+}
+
+// TestBriefLockGivesUp (#851): a statement that never gets its lock is given up after the limit, with an
+// error that says what to do; the connection's own lock timeout is back then.
+func TestBriefLockGivesUp(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, ctx := migrated(t, c), itestCtx(t)
+			holder, _, err := sqlWrite{"LOCK TABLE alert_transitions IN ROW EXCLUSIVE MODE", nil}.run(ctx, db.SuperURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = holder.Close(context.Background()) }()
+			pool, err := sql.Open("pgx", db.OwnerURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = pool.Close() }()
+			conn, err := pool.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			start := time.Now()
+			err = (&briefLock{conn: conn, limit: 5 * time.Second}).exec(ctx, "CREATE INDEX x ON ONLY public.alert_transitions (org_id)")
+			if took := time.Since(start); took < 3*time.Second || took > 10*time.Second {
+				t.Errorf("gave up after %v, want about 4 s", took)
+			}
+			if SQLState(err) != "55P03" || !strings.Contains(err.Error(), "run migrate again when that transaction has ended") {
+				t.Errorf("the error: %v", err)
+			}
+			var limit string
+			if err := conn.QueryRowContext(ctx, "SHOW lock_timeout").Scan(&limit); err != nil || limit != followUpLockTimeout {
+				t.Errorf("lock_timeout is %q afterwards, %v; want %s", limit, err, followUpLockTimeout)
 			}
 		})
 	}

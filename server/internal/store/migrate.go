@@ -324,6 +324,50 @@ var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteI
 	ensureContactHeartbeat, validateRuleAuthorName, validateRuleLinkCheckedHead, ensureIncidentMemberActive, ensureIncidentsMerged,
 	ensureOwnerRouting, ensureTransitionsOpen, ensureDeliveriesGroup}
 
+// The locks that hold others up (#851). A statement that waits for a lock on a table's parent, or on an index
+// that writes use, makes every later write wait behind it, also the results of messages that were sent: a
+// claim can run out, and the message goes out twice. So it waits briefly, lets the others pass and tries
+// again. CONCURRENTLY and VALIDATE hold nobody up, and wait for followUpLockTimeout.
+const (
+	briefLockTimeout = "1s"
+	briefLockPause   = 2 * time.Second
+	briefLockLimit   = 5 * time.Minute
+)
+
+// briefLock runs the statements of one follow-up index that hold others up. limit bounds all their tries.
+type briefLock struct {
+	conn  *sql.Conn
+	limit time.Duration
+	tried time.Duration
+}
+
+func (b *briefLock) exec(ctx context.Context, q string) (err error) {
+	if _, err := b.conn.ExecContext(ctx, "SET lock_timeout = '"+briefLockTimeout+"'"); err != nil {
+		return err
+	}
+	defer func() {
+		if _, rerr := b.conn.ExecContext(context.WithoutCancel(ctx), "SET lock_timeout = '"+followUpLockTimeout+"'"); err == nil {
+			err = rerr
+		}
+	}()
+	for {
+		start := time.Now()
+		_, err := b.conn.ExecContext(ctx, q)
+		if SQLState(err) != "55P03" {
+			return err
+		}
+		if b.tried += time.Since(start) + briefLockPause; b.tried >= b.limit {
+			return fmt.Errorf("gave up after %s of tries: another transaction keeps its lock on the table. Nothing is broken, but the index is missing: "+
+				"run migrate again when that transaction has ended (%s): %w", b.limit, q, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(briefLockPause):
+		}
+	}
+}
+
 // ensureFollowUpIndexes runs every follow-up step on one connection of db.
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
 	conn, err := db.Conn(ctx)
@@ -502,6 +546,7 @@ func ensureTransitionsRule(ctx context.Context, conn *sql.Conn) error {
 	if ok, err := relExists(ctx, conn, "alert_transitions_r13"); err != nil || !ok {
 		return err
 	}
+	brief := &briefLock{conn: conn, limit: briefLockLimit}
 	wantParent := "CREATE INDEX " + transitionsRuleParent + " ON ONLY public.alert_transitions USING btree " + transitionsRuleCols
 	found, valid, def, err := indexState(ctx, conn, transitionsRuleParent)
 	if err != nil || (found && valid && def == wantParent) {
@@ -509,7 +554,7 @@ func ensureTransitionsRule(ctx context.Context, conn *sql.Conn) error {
 	}
 	if found && def != wantParent {
 		// Another definition under the name: dropped with its attached children.
-		if _, err := conn.ExecContext(ctx, "DROP INDEX IF EXISTS public."+transitionsRuleParent); err != nil {
+		if err := brief.exec(ctx, "DROP INDEX IF EXISTS public."+transitionsRuleParent); err != nil {
 			return fmt.Errorf("store: follow-up index %s: %w", transitionsRuleParent, err)
 		}
 	}
@@ -517,11 +562,11 @@ func ensureTransitionsRule(ctx context.Context, conn *sql.Conn) error {
 		"CREATE INDEX IF NOT EXISTS " + transitionsRuleParent + " ON ONLY public.alert_transitions " + transitionsRuleCols,
 		"CREATE INDEX IF NOT EXISTS " + transitionsRuleClass + " ON ONLY public.alert_transitions_r13 " + transitionsRuleCols,
 	} {
-		if _, err := conn.ExecContext(ctx, q); err != nil {
+		if err := brief.exec(ctx, q); err != nil {
 			return fmt.Errorf("store: follow-up index %s: %w", transitionsRuleParent, err)
 		}
 	}
-	if err := attachIndex(ctx, conn, transitionsRuleParent, transitionsRuleClass); err != nil {
+	if err := attachIndex(ctx, brief, transitionsRuleParent, transitionsRuleClass); err != nil {
 		return err
 	}
 	leaves, err := unindexedPartitions(ctx, conn, "alert_transitions_r13", transitionsRuleClass)
@@ -539,7 +584,7 @@ func ensureTransitionsRule(ctx context.Context, conn *sql.Conn) error {
 				return fmt.Errorf("store: follow-up index %s: %w", idx, err)
 			}
 		}
-		if err := attachIndex(ctx, conn, transitionsRuleClass, idx); err != nil {
+		if err := attachIndex(ctx, brief, transitionsRuleClass, idx); err != nil {
 			return err
 		}
 	}
@@ -553,16 +598,16 @@ func ensureTransitionsRule(ctx context.Context, conn *sql.Conn) error {
 }
 
 // attachIndex attaches public.child to public.parent unless it is attached already.
-func attachIndex(ctx context.Context, conn *sql.Conn, parent, child string) error {
+func attachIndex(ctx context.Context, b *briefLock, parent, child string) error {
 	var attached bool
-	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits
+	if err := b.conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_inherits
 		WHERE inhrelid = to_regclass($1) AND inhparent = to_regclass($2))`, "public."+child, "public."+parent).Scan(&attached); err != nil {
 		return fmt.Errorf("store: follow-up index %s: %w", child, err)
 	}
 	if attached {
 		return nil
 	}
-	if _, err := conn.ExecContext(ctx, "ALTER INDEX public."+parent+" ATTACH PARTITION public."+child); err != nil {
+	if err := b.exec(ctx, "ALTER INDEX public."+parent+" ATTACH PARTITION public."+child); err != nil {
 		return fmt.Errorf("store: follow-up index %s: %w", child, err)
 	}
 	return nil
@@ -600,6 +645,7 @@ func ensureClassIndex(ctx context.Context, conn *sql.Conn, x classIndex) error {
 	if ok, err := relExists(ctx, conn, x.table); err != nil || !ok {
 		return err
 	}
+	brief := &briefLock{conn: conn, limit: briefLockLimit}
 	fail := func(err error) error { return fmt.Errorf("store: follow-up index %s: %w", x.name, err) }
 	want := "CREATE INDEX " + x.name + " ON ONLY public." + x.table + " USING btree " + x.def
 	found, valid, def, err := indexState(ctx, conn, x.name)
@@ -608,11 +654,11 @@ func ensureClassIndex(ctx context.Context, conn *sql.Conn, x classIndex) error {
 	}
 	if found && def != want {
 		// Another definition under the name: dropped with its attached children.
-		if _, err := conn.ExecContext(ctx, "DROP INDEX IF EXISTS public."+x.name); err != nil {
+		if err := brief.exec(ctx, "DROP INDEX IF EXISTS public."+x.name); err != nil {
 			return fail(err)
 		}
 	}
-	if _, err := conn.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS "+x.name+" ON ONLY public."+x.table+" "+x.on); err != nil {
+	if err := brief.exec(ctx, "CREATE INDEX IF NOT EXISTS "+x.name+" ON ONLY public."+x.table+" "+x.on); err != nil {
 		return fail(err)
 	}
 	classes, err := unindexedPartitions(ctx, conn, x.table, x.name)
@@ -620,10 +666,10 @@ func ensureClassIndex(ctx context.Context, conn *sql.Conn, x classIndex) error {
 		return err
 	}
 	for _, c := range classes {
-		if _, err := conn.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS "+c+x.suffix+" ON ONLY public."+c+" "+x.on); err != nil {
+		if err := brief.exec(ctx, "CREATE INDEX IF NOT EXISTS "+c+x.suffix+" ON ONLY public."+c+" "+x.on); err != nil {
 			return fail(err)
 		}
-		if err := attachIndex(ctx, conn, x.name, c+x.suffix); err != nil {
+		if err := attachIndex(ctx, brief, x.name, c+x.suffix); err != nil {
 			return err
 		}
 	}
@@ -644,7 +690,7 @@ func ensureClassIndex(ctx context.Context, conn *sql.Conn, x classIndex) error {
 					return fail(err)
 				}
 			}
-			if err := attachIndex(ctx, conn, c.index, idx); err != nil {
+			if err := attachIndex(ctx, brief, c.index, idx); err != nil {
 				return err
 			}
 		}

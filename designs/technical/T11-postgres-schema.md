@@ -1523,7 +1523,9 @@ attached, and a class created later inherits it. #851's is `notification_deliver
 contact_point_id, group_key, at)`, a group's own attempts at a contact point, built in the same way: which
 alerts are new to a group's ticket (`ToldInGroup`) is asked within 900 ms, however many messages the
 contact point's other groups sent. The status is not in it, so that the update that ends an attempt can
-leave the indexes alone.
+leave the indexes alone. A follow-up statement whose lock conflicts with writes (`ON ONLY`, `ATTACH`, `DROP INDEX` of a parent) MUST
+NOT wait for it longer than about 1 s at a time: every later write waits behind it. It is tried again after a
+pause, within an overall limit (#851).
 
 #### T11-014 — Backfills are jobs
 **MUST** — Data backfills MUST be idempotent, batched jobs (`backfills` table with a cursor), not
@@ -2480,7 +2482,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
-| 1.59-rc | 2026-12-25 | #848: T11-011 a transaction that may hold the lease's row has the server's limits, also when it is refused. #851: T11-013 the follow-up index `notification_deliveries_group` |
+| 1.59-rc | 2026-12-25 | #848: T11-011 a transaction that may hold the lease's row has the server's limits, also when it is refused. #851: T11-013 the follow-up index `notification_deliveries_group`; a follow-up's lock that writes wait behind is tried briefly and again |
 | 1.58-rc | 2026-12-25 | #757 (migration 45, [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md)): §4.6 `notify_tickets`; §4.5 a note at `external_refs` |
 | 1.57-rc | 2026-12-23 | #832: T11-011's guard and the renewal judge the lease's expiry by the current time once they hold the row, not by the start of the transaction; the guard sets the transaction's 2 s limits |
 | 1.55-rc | 2026-12-23 | #771 (migration 44): §4.6 the in-use check by the policy versions that can still send; `pulsus_dispatching`, `pulsus_dispatch_idle`, `pulsus_policy_waits` |

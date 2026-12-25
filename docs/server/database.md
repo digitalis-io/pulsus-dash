@@ -707,7 +707,7 @@ is dropping the trigger, its function and the two tables.
 
 **Follow-up indexes (T11-013).** After the migrations and the partition maintenance, every
 `migrate` runs `ensureFollowUpIndexes` (`internal/store/migrate.go`) on one connection with a
-1-minute lock timeout: `alert_instances_active (org_id, rule_id, labels_hash) WHERE state <>
+1-minute lock timeout (1 s for the statements that others would wait behind, [below](#follow-up-locks)): `alert_instances_active (org_id, rule_id, labels_hash) WHERE state <>
 'normal'`, built concurrently (an `INVALID` one or one of another definition is dropped
 concurrently and built again), and `alert_transitions_rule (org_id, rule_id, at, id)`, created `ON
 ONLY` `alert_transitions` and `alert_transitions_r13`, built concurrently on each leaf without an
@@ -718,7 +718,15 @@ both end valid; a leaf created later inherits the index (`TestFollowUpIndexes`).
 `ON ONLY` the parent and every class parent there is, then concurrently on each leaf
 (`<leaf>_open_idx`); a leaf or a retention class created later inherits it
 (`TestTransitionsOpenIndex`). It takes about 71 MB beside 1.8 GB of rows. No migration belongs to it:
-until it is built, the event list is correct and slow.
+until it is built, the event list is correct and slow. `notification_deliveries_group (org_id, contact_point_id,
+group_key, at)` (#851: a group's own attempts, for the [news of a ticket](tickets.md#news)) is built in the same way
+(`TestDeliveriesGroupIndex`).
+
+<a id="follow-up-locks"></a>`CREATE INDEX … ON ONLY`, `ATTACH PARTITION` and the `DROP INDEX` of a parent need a lock that writes to the table
+conflict with, and every later write waits behind a statement that waits for it. So these wait for 1 s, let the
+others pass for 2 s and try again, for up to 5 minutes for each index (`briefLock`). Then `migrate` fails and says so; a later
+run goes on from there. `CONCURRENTLY` and `VALIDATE` hold no writer up (`TestFollowUpIndexBesideWriter`,
+`TestBriefLockGivesUp`).
 
 ## Schema (migration 19)
 
