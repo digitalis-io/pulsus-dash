@@ -391,7 +391,7 @@ describe.each(['dark', 'light'] as const)('the contact point kinds, %s (#763, #7
     Math.hypot(...oklab(theme, a).map((v, i) => v - (oklab(theme, b)[i] ?? 0)));
 
   it('carry their icon at 4.5:1 and are told apart', () => {
-    expect(kinds).toHaveLength(7);
+    expect(kinds).toHaveLength(8);
     for (const [i, k] of kinds.entries()) {
       expect(ratio(stack(theme, k), stack(theme, 'text-on-tint')), k).toBeGreaterThanOrEqual(4.5);
       for (const other of kinds.slice(i + 1)) {
@@ -400,9 +400,9 @@ describe.each(['dark', 'light'] as const)('the contact point kinds, %s (#763, #7
     }
   });
 
-  it('indigo is no state', () => {
+  it.each(['kind-indigo', 'kind-fuchsia'])('%s is no state', (kind) => {
     for (const s of ['ok', 'watch', 'degraded', 'failing', 'unknown']) {
-      expect(apart('kind-indigo', s), s).toBeGreaterThanOrEqual(0.15);
+      expect(apart(kind, s), s).toBeGreaterThanOrEqual(0.15);
     }
   });
 });

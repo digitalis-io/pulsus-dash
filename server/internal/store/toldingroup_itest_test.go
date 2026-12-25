@@ -1,0 +1,200 @@
+//go:build itest
+
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// TestToldInGroup (#757 code review r2 #12): an alert was told in a group when a delivered message of that
+// group carried it as firing since its run began, whatever another group's messages carried; one condition
+// at a time.
+func TestToldInGroup(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org, cp := newOrg(t, db, "org-g"), uuid.New()
+			group := sha256.Sum256([]byte("g"))
+			run := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Millisecond)
+			type msg struct {
+				group, uid, outcome, last, sentAs, state string
+				start                                    time.Duration // from the run's start
+			}
+			var as []ToldAlert
+			var want []bool
+			var names []string
+			or := func(s, def string) string {
+				if s == "" {
+					return def
+				}
+				return s
+			}
+			for i, x := range []struct {
+				name string
+				ms   []msg
+				told bool
+			}{
+				{"told here", []msg{{}}, true}, {"told in another group", []msg{{group: "h"}}, false}, {"told in both", []msg{{}, {group: "h"}}, true},
+				{"told here as no data", []msg{{state: "nodata", start: time.Minute}}, true}, {"never told", nil, false},
+				{"told here in an older run", []msg{{start: -time.Minute}}, false}, {"told here as ended", []msg{{sentAs: "resolved"}}, false},
+				{"failed here", []msg{{outcome: "failed", last: "failed"}}, false}, {"another integration", []msg{{uid: "other"}}, false},
+			} {
+				rule := uuid.New()
+				lh := [8]byte{7: byte(i + 1)}
+				for k, m := range x.ms {
+					at, job, gk := run.Add(time.Duration(k+2)*time.Minute), uuid.New(), sha256.Sum256([]byte(or(m.group, "g")))
+					storetest.Exec(t, db.SuperURL, `INSERT INTO notification_job_log VALUES ($1, 13, $2, $3, $4, $5, 'jira', 'r', 'first', 1, 0, $6, 1, $2, $2)`,
+						uuid.UUID(org), at, job, cp, or(m.uid, "hook"), or(m.outcome, "delivered"))
+					storetest.Exec(t, db.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id, attempt, status, job_id, fencing)
+						VALUES ($1, 13, $2, gen_random_uuid(), $3, 'r', '{}', $4, 1, $5, $6, 1)`, uuid.UUID(org), at.Add(time.Second), gk[:], cp, or(m.last, "delivered"), job)
+					storetest.Exec(t, db.SuperURL, "INSERT INTO alert_notifications VALUES ($1, 13, $2, $3, $4, $5, $6, $7, $8)", uuid.UUID(org), at, job, rule, lh[:],
+						run.Add(m.start), or(m.sentAs, "firing"), or(m.state, "firing"))
+				}
+				as, want, names = append(as, ToldAlert{Rule: rule, LabelsHash: lh, RunStart: run}), append(want, x.told), append(names, x.name)
+			}
+			err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+				got, err := tx.ToldInGroup(ctx, cp, "hook", group, as)
+				for i := range got {
+					if got[i] != want[i] {
+						t.Errorf("%s: told %v, want %v", names[i], got[i], want[i])
+					}
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestToldInGroupPlan (#757, at #783's size): 2,000 alerts of as many rules, each told in a group of its own every
+// 4 hours for 30 days, are asked of the one group that they have just joined: the longest walk, since none of
+// 360,000 messages is that group's. A second integration's group has told all 2,000 in each of 180 messages. The
+// alerts' rows are read by index. The times are logged; the worker's limit is 900 ms.
+func TestToldInGroupPlan(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			org, _ := core.NewOrgID()
+			cp := uuid.New()
+			start := time.Now().UTC().AddDate(0, 0, -30).Truncate(time.Hour)
+			storetest.Exec(t, db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'told', 'Told')", uuid.UUID(org))
+			now := time.Now().UTC()
+			for _, p := range []string{"notification_job_log_r13", "alert_notifications_r13", "notification_deliveries_r13"} {
+				for k := 1; k <= 2; k++ {
+					lo := time.Date(now.Year(), now.Month()-time.Month(k), 1, 0, 0, 0, 0, time.UTC)
+					leaf := "public." + p + "_" + lo.Format("2006_01")
+					storetest.Exec(t, db.SuperURL, "CREATE TABLE IF NOT EXISTS "+leaf+" PARTITION OF public."+p+" FOR VALUES FROM ('"+lo.Format(time.RFC3339)+
+						"') TO ('"+lo.AddDate(0, 1, 0).Format(time.RFC3339)+"')")
+					storetest.Exec(t, db.SuperURL, "ALTER TABLE "+leaf+" ENABLE ROW LEVEL SECURITY")
+					storetest.Exec(t, db.SuperURL, "ALTER TABLE "+leaf+" OWNER TO pulsus_owner")
+				}
+			}
+			here, joined := sha256.Sum256([]byte("here")), sha256.Sum256([]byte("joined"))
+			storetest.Exec(t, db.SuperURL, `WITH m AS (SELECT r, s, md5(r || '/' || s)::uuid AS job, now() - s * interval '4 hours' - r * interval '1 millisecond' AS at
+					FROM generate_series(1, $4::int) r, generate_series(0, 179) s),
+				log AS (INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id, reason, alerts,
+					truncated, outcome, attempts, frozen_at) SELECT $1, 13, at, job, $2, 'hook', 'jira', 'default', 'repeat', 1, 0, 'delivered', 1, at FROM m),
+				sent AS (INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id, attempt, status, job_id, fencing)
+					SELECT $1, 13, at, md5('d' || r || '/' || s)::uuid, sha256(convert_to('g' || r, 'UTF8')), 'default', '{}', $2, 1, 'delivered', job, 1 FROM m)
+				INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
+				SELECT $1, 13, at, job, ('00000000-0000-4000-8000-' || lpad(to_hex(r), 12, '0'))::uuid, decode(lpad(to_hex(r), 16, '0'), 'hex'),
+					$3::timestamptz, 'firing', 'firing' FROM m`, uuid.UUID(org), cp, start, toldRules)
+			storetest.Exec(t, db.SuperURL, `WITH m AS (SELECT s, md5('b' || s)::uuid AS job, now() - s * interval '4 hours' - interval '1 minute' AS at FROM generate_series(0, 179) s),
+				log AS (INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id, reason, alerts,
+					truncated, outcome, attempts, frozen_at) SELECT $1, 13, at, job, $2, 'hook2', 'jira', 'default', 'repeat', $4::int, 0, 'delivered', 1, at FROM m),
+				sent AS (INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id, attempt, status, job_id, fencing)
+					SELECT $1, 13, at, md5('e' || s)::uuid, $5, 'default', '{}', $2, 1, 'delivered', job, 1 FROM m)
+				INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
+				SELECT $1, 13, at, job, ('00000000-0000-4000-8000-' || lpad(to_hex(r), 12, '0'))::uuid, decode(lpad(to_hex(r), 16, '0'), 'hex'),
+					$3::timestamptz, 'firing', 'firing' FROM m, generate_series(1, $4::int) r`, uuid.UUID(org), cp, start, toldRules, here[:])
+			for _, x := range []string{"notification_job_log", "alert_notifications", "notification_deliveries"} {
+				storetest.Exec(t, db.SuperURL, "ANALYZE "+x)
+			}
+			filled := map[string]bool{} // the leaves with rows
+			for _, r := range storetest.QueryRows(t, db.SuperURL, "SELECT DISTINCT tableoid::regclass::text FROM alert_notifications") {
+				filled[r[0]] = true
+			}
+			ask := make([]ToldAlert, toldRules)
+			for i := range ask {
+				ask[i] = ToldAlert{Rule: toldRule(i + 1), LabelsHash: lh8(uint64(i + 1)), RunStart: start}
+			}
+			d := openApp(t, db)
+			for name, x := range map[string]struct {
+				uid   string
+				group [32]byte
+				told  bool
+			}{"told here": {"hook2", here, true}, "just joined": {"hook", joined, false}} {
+				r := &planRecorder{}
+				_, _ = (&OrgTx{q: dbgen.New(r), org: org}).ToldInGroup(itestCtx(t), cp, x.uid, x.group, ask)
+				if r.sql == "" {
+					t.Fatal("ToldInGroup runs no statement")
+				}
+				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					var plan string
+					if err := tx.tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+r.sql, r.args...).Scan(&plan); err != nil {
+						return err
+					}
+					var took []time.Duration
+					for range 7 { // past the plan cache's five custom plans
+						t0 := time.Now()
+						got, err := tx.ToldInGroup(ctx, cp, x.uid, x.group, ask)
+						if err != nil {
+							return err
+						}
+						took = append(took, time.Since(t0).Round(time.Millisecond))
+						for i := range got {
+							if got[i] != x.told {
+								t.Fatalf("%s: alert %d told %v", name, i, got[i])
+							}
+						}
+					}
+					t.Logf("%s: %d alerts looked up in %v", name, toldRules, took)
+					checkGroupPlan(t, name, plan, filled)
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// checkGroupPlan fails when the plan reads a filled leaf of alert_notifications as a whole: that would be once for
+// each alert. The contact point's attempts are read once, by index or not, as the planner likes.
+func checkGroupPlan(t *testing.T, name, plan string, filled map[string]bool) {
+	t.Helper()
+	var doc []struct {
+		Plan planNode `json:"Plan"`
+	}
+	if err := json.Unmarshal([]byte(plan), &doc); err != nil || len(doc) != 1 {
+		t.Fatalf("%s: plan %s: %v", name, plan, err)
+	}
+	seen := map[string]bool{}
+	doc[0].Plan.walk(func(n planNode) {
+		if n.Relation == "" {
+			return
+		}
+		seen[n.Relation] = true
+		if strings.HasPrefix(n.Relation, "alert_notifications") && filled[n.Relation] && !strings.HasPrefix(n.Type, "Index") {
+			t.Errorf("%s: %s of %s", name, n.Type, n.Relation)
+		}
+	})
+	if len(seen) == 0 {
+		t.Errorf("%s: the plan reads no table: %s", name, plan)
+	}
+}

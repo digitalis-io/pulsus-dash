@@ -120,7 +120,9 @@ type ContactPointHealth struct {
 type DeliveryFailure struct {
 	At                               time.Time
 	Integration, Kind, Class, Reason string
-	Status                           *int64
+	// Field is the receiver's field that a ticket_field reason names (#757), "" for any other.
+	Field  string
+	Status *int64
 }
 
 // IntegrationWeek is one current integration's finished notifications of the last 7 days (#765).
@@ -207,6 +209,7 @@ type ContactPointTest struct {
 	ResponseLength *int64
 	Class          *string
 	Reason         *string
+	Field          *string // the receiver's field of reason ticket_field (#757)
 }
 
 // FieldIssue is one invalid member of a contact point body: its JSON pointer from the body root

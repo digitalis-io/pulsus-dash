@@ -19,7 +19,7 @@ func TestUnsentReasonOfEveryText(t *testing.T) {
 	// Never the cause of an ended notification: a hold, a deferral or a note on a row, or a replaced
 	// one, which counts only for a try that failed and then has that try's cause.
 	never := map[string]bool{"msgRedactionOK": true, "msgLostUnknown": true, "msgRulePaused": true, "msgSendToken": true, "msgLaneHeld": true,
-		"msgLaneNewer": true, "msgSuperseded": true, "msgNewer": true}
+		"msgLaneNewer": true, "msgSuperseded": true, "msgNewer": true, "msgTicketSettle": true}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

@@ -49,3 +49,26 @@ func TestRegisterIncidentio(t *testing.T) {
 		t.Errorf("host %q, want api.incident.io", got)
 	}
 }
+
+// TestRegisterJira (#757, T18-021): serve registers the Jira kind, whose newest message wins and whose
+// tickets the worker keeps; it takes an http URL exactly when egress.allow_http is on.
+func TestRegisterJira(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		cfg := &config.Config{}
+		cfg.Egress.AllowHTTP = allow
+		if err := registerIntegrations(cfg, prometheus.NewRegistry(), slog.New(slog.DiscardHandler)); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(notify.Kinds(), "jira") || !notify.IsOrdered("jira") {
+			t.Fatalf("kinds %v: jira is missing or not ordered", notify.Kinds())
+		}
+		n, _ := notify.Lookup("jira")
+		if _, ok := n.(notify.Ticketed); !ok {
+			t.Error("the kind keeps no tickets")
+		}
+		err := n.Validate(json.RawMessage(`{"url":"http://jira.example.test","deployment":"datacenter","token":{"value":"t"},"project":"OPS","issueType":"Task","resolvedStatus":"Done"}`))
+		if (err == nil) != allow {
+			t.Errorf("an http URL with allow_http %v: %v", allow, err)
+		}
+	}
+}

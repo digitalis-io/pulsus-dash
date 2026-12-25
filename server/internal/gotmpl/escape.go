@@ -16,6 +16,9 @@ const (
 	// ModeMarkdown puts a backslash before what could start markup or hide a link's target
 	// (markdownEscape), for receivers that render Markdown.
 	ModeMarkdown
+	// ModeWiki escapes what could make a link, an image or a macro in Jira's text markup, or change one of
+	// the template's own (wikiEscape).
+	ModeWiki
 )
 
 // output is the result under construction: every write charges ⌈len/1024⌉ steps and the output
@@ -105,8 +108,11 @@ func escapeTo(w sink, m Mode, s string) error {
 		_, err := w.WriteString(s)
 		return err
 	}
-	if m == ModeMarkdown {
+	switch m {
+	case ModeMarkdown:
 		return markdownEscapeTo(w, s)
+	case ModeWiki:
+		return wikiEscapeTo(w, s)
 	}
 	start := 0
 	for i := 0; i < len(s); i++ {
@@ -227,6 +233,98 @@ func markdownEscapeTo(w sink, s string) error {
 			return err
 		}
 		start = next
+	}
+	if start < len(s) {
+		_, err := w.WriteString(s[start:])
+		return err
+	}
+	return nil
+}
+
+// wikiEscape is what replaces byte i of the value s in Jira's text markup, or "" when it stays (#757): what
+// could start, split or end a link, an attachment, a mention, an image or a macro, the template's own
+// included ([label|url]: a value in the label must not bring a target of its own). ] and | become entities,
+// so that no parser finds them; a backslash that would undo an escape, or be one itself, does too. At the end
+// of the value another value may follow. url is whether i is in a bare URL (wikiURLEnd): there each is
+// percent-encoded, which leads to the same place. Emphasis and lists stay: they change only the look, and
+// names such as node_cpu_total are not emphasis.
+func wikiEscape(s string, i int, url bool) string {
+	pick := func(text, inURL string) string {
+		if url {
+			return inURL
+		}
+		return text
+	}
+	switch s[i] {
+	case '\n', '\r', '\t':
+		return " " // inside a line of the template, a value cannot start a new one
+	case '{':
+		return pick(`\{`, "%7B")
+	case '[':
+		return pick(`\[`, "%5B")
+	case ']':
+		return pick("&#93;", "%5D")
+	case '|':
+		return pick("&#124;", "%7C")
+	case '!':
+		return pick(`\!`, "%21")
+	case '\\':
+		if i == len(s)-1 || asciiPunct(s[i+1]) {
+			return pick("&#92;", "%5C")
+		}
+	}
+	return ""
+}
+
+// EscapeWiki is s as ModeWiki writes a value, for a caller that adds one to a finished text.
+func EscapeWiki(s string) string {
+	var b strings.Builder
+	_ = wikiEscapeTo(&b, s) // a Builder never fails
+	return b.String()
+}
+
+// wikiURLEnd is urlEnd without the punctuation that ends a sentence or a bracket around the address: a !, ] or |
+// there is text, and percent-encoded it would lead to another page. A ] whose [ is in the address belongs to it,
+// as in a PromQL link's rate(x[5m]).
+func wikiURLEnd(s string, i int) int {
+	end, open := i, 0
+	for j := range urlEnd(s, i) - i {
+		switch s[i+j] {
+		case '!', '|', '.', ',', ';', ':', ')', '}':
+			continue
+		case '[':
+			open++
+		case ']':
+			if open == 0 {
+				continue
+			}
+			open--
+		}
+		end = i + j + 1
+	}
+	return end
+}
+
+// wikiEscapeTo streams s with wikiEscape's replacements.
+func wikiEscapeTo(w sink, s string) error {
+	start, url := 0, 0
+	for i := 0; i < len(s); i++ {
+		if i >= url && (s[i] == 'h' || s[i] == 'H') {
+			url = wikiURLEnd(s, i)
+		}
+		e := wikiEscape(s, i, i < url)
+		if e == "" {
+			continue
+		}
+		if start < i {
+			if _, err := w.WriteString(s[start:i]); err != nil {
+				return err
+			}
+		}
+		if _, err := w.WriteString(e); err != nil {
+			return err
+		}
+		start = i + 1
 	}
 	if start < len(s) {
 		_, err := w.WriteString(s[start:])

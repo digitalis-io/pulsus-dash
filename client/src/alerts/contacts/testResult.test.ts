@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
-import { refusedText, resultText, type TestResult } from './testResult';
+import { failedText, refusedText, resultText, type TestResult } from './testResult';
 
 const r = (over: Readonly<Record<string, unknown>>): TestResult => ({
   outcome: 'failed',
@@ -80,16 +80,74 @@ describe('test results (#763 §4.6)', () => {
     expect(text(smtp)).toContain('does not support these settings');
   });
 
+  it('says what Jira did with a test, and which field to add (#757)', () => {
+    const jira = (over: Readonly<Record<string, unknown>>): string =>
+      text({ kind: 'jira', class: 'http_status', status: 400, ...over });
+    for (const status of [201, 204]) {
+      expect(jira({ outcome: 'success', status })).toBe(
+        'Jira works: a ticket marked TEST was made and moved to its resolved status.',
+      );
+    }
+    const field = (f: string, settings?: Record<string, unknown>): string =>
+      resultText(
+        r({ kind: 'jira', class: 'http_status', status: 400, reason: 'ticket_field', field: f }),
+        10,
+        settings,
+      ).text;
+    expect(field('customfield_10042')).toBe(
+      'Jira did not take the ticket: the field customfield_10042 is missing or not allowed. Correct it here, or add it under Advanced, Extra fields.',
+    );
+    expect(field('labels')).toBe(
+      'Ask a Jira administrator to add labels to the project’s create screen.',
+    );
+    expect(field('priority')).toBe(
+      'This project does not take our priority. Set Priority to Don’t set.',
+    );
+    expect(field('priority', { priority: 'none' })).toContain('the field priority is missing');
+    expect(jira({ status: 401 })).toBe(
+      'Jira refused the sign-in (401). Check the token, and with Jira Cloud its email: tokens expire.',
+    );
+    expect(jira({ status: 403 })).toBe(
+      'Jira did not allow it (403). Check the token’s scopes, read:jira-user too, and what the account may do in the project.',
+    );
+    const stuck = jira({ status: 200, reason: 'ticket_not_closed' });
+    expect(stuck).toBe(
+      'Jira could not move the ticket to its resolved status. Check its name, and that the workflow allows it from every status without required fields, and that the account may move tickets. The test ticket is still open: close it in Jira.',
+    );
+    // The ticket was made, then something else failed: the cause, and that it is open (review r1 #6).
+    expect(jira({ status: 503, reason: 'ticket_open' })).toBe(
+      'Jira had an error of its own (503). Try again later. The test ticket is still open: close it in Jira.',
+    );
+    expect(jira({ class: 'timeout', status: undefined, reason: 'ticket_open' })).toMatch(
+      /^No answer in time\..*The test ticket is still open/,
+    );
+    // The create itself lost its answer: nobody knows.
+    const maybe = /A ticket marked TEST may be open in Jira: look there\.$/;
+    expect(jira({ class: 'timeout', status: undefined })).toMatch(maybe);
+    expect(jira({ status: 502 })).toMatch(maybe);
+    expect(jira({ outcome: 'pending', class: undefined, status: undefined })).toMatch(maybe);
+    expect(jira({ status: 429 })).not.toMatch(/TEST/);
+    expect(text({ class: 'timeout' })).not.toMatch(/TEST/);
+    expect(failedText({ kind: 'jira', class: 'timeout' })).not.toMatch(/TEST/);
+    // Of a message, not a test: nothing of a test ticket, and the reason before the status.
+    const failure = { kind: 'jira', class: 'http_status', status: 503 };
+    expect(failedText({ ...failure, reason: 'ticket_not_closed' })).toMatch(/may move tickets\.$/);
+    expect(jira({ status: 400 })).toBe('Jira refused the message (400).');
+  });
+
   it('has words for every class and reason of the API, never their names', () => {
     const classes = members('class');
     const reasons = members('reason');
     expect(classes.length).toBeGreaterThan(10);
     expect(reasons.length).toBeGreaterThan(8);
     const egress = (x: string): boolean => x.startsWith('egress_');
+    const ticket = (x: string): boolean => x.startsWith('ticket_');
+    const classOf = (x: string): string =>
+      egress(x) ? 'internal' : ticket(x) ? 'http_status' : 'not_sent';
     const all = [
       ...classes.map((c) => [c, text({ class: c })] as const),
       ...reasons.map(
-        (x) => [x, text({ class: egress(x) ? 'internal' : 'not_sent', reason: x })] as const,
+        (x) => [x, text({ class: classOf(x), status: 400, reason: x, field: 'project' })] as const,
       ),
     ];
     for (const [name, words] of all) {
@@ -101,7 +159,7 @@ describe('test results (#763 §4.6)', () => {
     const others = classes.filter((c) => !['unknown', 'http_status', 'not_sent'].includes(c));
     for (const c of others) expect(text({ class: c }), c).not.toBe(unknown);
     for (const x of reasons.filter(
-      (y) => y !== 'outcome_unknown' && y !== 'internal' && !egress(y),
+      (y) => y !== 'outcome_unknown' && y !== 'internal' && classOf(y) === 'not_sent',
     )) {
       expect(text({ class: 'not_sent', reason: x }), x).toContain('Nothing was sent');
     }

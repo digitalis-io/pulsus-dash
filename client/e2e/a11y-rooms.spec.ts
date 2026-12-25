@@ -147,6 +147,7 @@ test.describe('e2e:a11y-rooms axe', () => {
         'Microsoft Teams',
         'PagerDuty',
         'incident\\.io',
+        'Jira',
         'Email',
         'Webhook',
         'Web push',

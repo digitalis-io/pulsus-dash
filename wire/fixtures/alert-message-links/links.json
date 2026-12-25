@@ -210,6 +210,38 @@
       ]
     },
     {
+      "kind": "jira",
+      "message": "firing",
+      "links": [
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now"
+      ]
+    },
+    {
+      "kind": "jira",
+      "message": "resolved",
+      "links": [
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=1797936300000"
+      ]
+    },
+    {
+      "kind": "jira",
+      "message": "test",
+      "links": []
+    },
+    {
+      "kind": "jira",
+      "message": "watchdog",
+      "links": []
+    },
+    {
+      "kind": "jira",
+      "message": "override",
+      "links": [
+        "/alerting/rules/checkout-errors?from=1797933600000&to=now",
+        "/alerts/rules"
+      ]
+    },
+    {
       "kind": "email",
       "message": "firing",
       "links": [

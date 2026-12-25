@@ -4,7 +4,7 @@
  */
 import type { components } from '../../api/gen/schema';
 import { isApiError } from '../../api/types';
-import { kindLabel } from './kinds';
+import { kindLabel, kindOf } from './kinds';
 import { tc, type ContactsMessageId } from './t';
 
 export type TestResult = components['schemas']['ContactPointTestResult'];
@@ -19,6 +19,12 @@ export interface TestText {
 const PER_KIND: Readonly<Record<string, Readonly<Record<number, ContactsMessageId>>>> = {
   pagerduty: { 202: 'contacts.test.pagerdutyOpened', 400: 'contacts.test.pagerdutyKey' },
   incidentio: { 202: 'contacts.test.incidentioAccepted', 402: 'contacts.test.incidentioCredits' },
+  jira: {
+    201: 'contacts.test.jiraWorks',
+    204: 'contacts.test.jiraWorks',
+    401: 'contacts.test.jiraSignIn',
+    403: 'contacts.test.jiraDenied',
+  },
   teams: { 202: 'contacts.test.teamsAccepted' },
 };
 
@@ -80,9 +86,40 @@ export interface Failed {
   readonly class?: string;
   readonly status?: number;
   readonly reason?: string;
+  readonly field?: string;
 }
 
-export function failedText(r: Failed): string {
+/** The integration's settings, as far as they are known: they say whose a refused priority is. */
+export type Settings = Readonly<Record<string, unknown>>;
+
+/** The fields that the integration fills itself, which only the project's own screen can refuse. */
+const ON_SCREEN = new Set(['labels', 'description', 'summary']);
+
+/** Why there is no ticket, or an open one (#757); null for any other reason. */
+function ticketText(r: Failed, settings?: Settings): string | null {
+  const v = { kind: kindLabel(r.kind), field: r.field ?? '' };
+  if (r.reason === 'ticket_not_closed') return tc('contacts.test.ticketNotClosed', v);
+  if (r.reason !== 'ticket_field') return null;
+  if (ON_SCREEN.has(v.field)) return tc('contacts.test.ticketScreen', v);
+  return v.field === 'priority' && settings?.['priority'] !== 'none'
+    ? tc('contacts.test.ticketPriority')
+    : tc('contacts.test.ticketField', v);
+}
+
+/** Whether a refused field is one that the user adds under Advanced, Extra fields (#757). */
+export function belongsToExtras(r: Failed, settings?: Settings): boolean {
+  const { field = '' } = r;
+  return (
+    r.reason === 'ticket_field' &&
+    !ON_SCREEN.has(field) &&
+    !['project', 'issuetype'].includes(field) &&
+    (field !== 'priority' || settings?.['priority'] === 'none')
+  );
+}
+
+export function failedText(r: Failed, settings?: Settings): string {
+  const ticket = ticketText(r, settings);
+  if (ticket !== null) return ticket;
   if (r.class === 'http_status' && r.status !== undefined) return httpText(r.kind, r.status);
   if (r.class === 'smtp_reply') return smtpText(r.status);
   if (r.class === 'not_sent') {
@@ -107,6 +144,23 @@ const CONTENT: Readonly<Record<string, ContactsMessageId>> = {
   none: 'contacts.test.contentKind.none',
 };
 
+/** The failures after which a test's request may have done its work all the same. */
+const UNSURE = new Set(['timeout', 'connection_reset', 'canceled', 'unknown', 'body_too_large']);
+
+/** A test's failure, and what it left behind at a kind that makes tickets (#757). */
+function leftOpen(r: TestResult, text: string): string {
+  if (kindOf(r.kind)?.tickets !== true) return text;
+  const v = { text, kind: kindLabel(r.kind) };
+  if (r.reason === 'ticket_not_closed' || r.reason === 'ticket_open') {
+    return tc('contacts.test.ticketOpen', v);
+  }
+  const unsure =
+    r.outcome === 'pending' ||
+    UNSURE.has(r.class ?? '') ||
+    (r.class === 'http_status' && ((r.status ?? 0) >= 500 || r.status === 408));
+  return unsure ? tc('contacts.test.ticketMaybe', v) : text;
+}
+
 function detailsOf(r: TestResult): string | null {
   const content = r.contentKind === undefined ? undefined : CONTENT[r.contentKind];
   const parts = [
@@ -119,7 +173,7 @@ function detailsOf(r: TestResult): string | null {
   return parts.length === 0 ? null : parts.join(', ');
 }
 
-export function resultText(r: TestResult, timeoutSeconds: number): TestText {
+export function resultText(r: TestResult, timeoutSeconds: number, settings?: Settings): TestText {
   const details = detailsOf(r);
   switch (r.outcome) {
     case 'success': {
@@ -132,15 +186,17 @@ export function resultText(r: TestResult, timeoutSeconds: number): TestText {
     case 'pending':
       return {
         tone: 'unknown',
-        text: tc('contacts.test.pending', { s: timeoutSeconds }),
+        text: leftOpen(r, tc('contacts.test.pending', { s: timeoutSeconds })),
         details,
       };
-    default:
+    default: {
+      const text = failedText(r, settings);
       return {
         tone: r.class === 'unknown' || r.reason === 'outcome_unknown' ? 'unknown' : 'failed',
-        text: failedText(r),
+        text: leftOpen(r, text),
         details,
       };
+    }
   }
 }
 

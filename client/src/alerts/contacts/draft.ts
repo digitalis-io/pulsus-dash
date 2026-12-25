@@ -134,7 +134,7 @@ function opener(d: ContactDraft): IntegrationDraft | undefined {
   return d.integrations.find((i) => kindOf(i.kind)?.incidents === true);
 }
 
-/** Whether an integration opens incidents (PagerDuty) or alerts (incident.io). */
+/** Whether an integration opens incidents (PagerDuty), alerts (incident.io) or tickets (Jira). */
 export const opensIncidents = (d: ContactDraft): boolean => opener(d) !== undefined;
 
 /** Send resolved as it is shown and saved; the user's own choice stays in the draft. */

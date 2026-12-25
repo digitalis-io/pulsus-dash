@@ -1464,6 +1464,67 @@ func (q *Queries) ToldAlerts(ctx context.Context, arg ToldAlertsParams) ([]int64
 	return items, nil
 }
 
+const toldInGroup = `-- name: ToldInGroup :many
+WITH g AS MATERIALIZED (SELECT DISTINCT d.job_id FROM notification_deliveries d
+  WHERE d.org_id = $4 AND d.contact_point_id = $5 AND d.group_key = $7
+    AND d.status = 'delivered' AND d.at >= $8::timestamptz - interval '1 hour')
+SELECT u.ord::bigint AS ord
+FROM ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[]),
+    unnest($3::timestamptz[])) WITH ORDINALITY AS u(rule_id, labels_hash, run_start, ord)
+CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
+  WHERE x.org_id = $4 AND x.rule_id = u.rule_id AND x.labels_hash = u.labels_hash
+    AND x.at >= u.run_start - interval '1 hour' AND x.starts_at >= u.run_start AND x.sent_as = 'firing'
+    AND x.job_id IN (SELECT g.job_id FROM g)
+    AND EXISTS (SELECT 1 FROM notification_job_log l
+      WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered'
+        AND l.contact_point_id = $5 AND l.integration_uid = $6)
+  LIMIT 1) t
+`
+
+type ToldInGroupParams struct {
+	RuleIds        []pgtype.UUID
+	LabelsHashes   [][]byte
+	RunStarts      []pgtype.Timestamptz
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	GroupKey       []byte
+	Since          pgtype.Timestamptz
+}
+
+// ToldInGroup is ToldAlerts for one group (#757): only messages with a delivered attempt under the group's key (its
+// SHA-256) count. The group's messages are read first, once, from the contact point's attempts since the earliest
+// run began, and each alert's rows are then matched against them in memory: an alert that has just joined was
+// often told many times elsewhere, and probing the attempts for each of those rows takes seconds at 2,000 alerts.
+func (q *Queries) ToldInGroup(ctx context.Context, arg ToldInGroupParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, toldInGroup,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.RunStarts,
+		arg.OrgID,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.GroupKey,
+		arg.Since,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var ord int64
+		if err := rows.Scan(&ord); err != nil {
+			return nil, err
+		}
+		items = append(items, ord)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const toldSince = `-- name: ToldSince :many
 SELECT u.ord::bigint AS ord
 FROM ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[]), unnest($3::text[]),

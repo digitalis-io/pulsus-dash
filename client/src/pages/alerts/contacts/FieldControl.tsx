@@ -17,7 +17,7 @@ import {
   type HeaderRow,
   type Json,
 } from '../../../alerts/contacts/form';
-import { newHeader } from '../../../alerts/contacts/kinds';
+import { hintOf, newHeader } from '../../../alerts/contacts/kinds';
 import { needed, savedStatus, typed, type SecretDraft } from '../../../alerts/contacts/secret';
 import { tc } from '../../../alerts/contacts/t';
 import { Button } from '../../../kit/Button';
@@ -65,7 +65,7 @@ function Rows(p: FieldProps): JSX.Element {
   const { pointer } = p.def;
   const member = nameMember(p.def);
   const plain = member === 'key';
-  const words = plain ? 'contacts.detail' : 'contacts.header';
+  const words = p.def.rows?.words ?? (plain ? 'contacts.detail' : 'contacts.header');
   const rows = p.form[pointer] as readonly HeaderRow[];
   const names = savedHeaders(p.settings);
   const set = (next: readonly HeaderRow[]): void => {
@@ -382,6 +382,10 @@ function Plain(p: FieldProps & { readonly describedBy: string | undefined }): JS
   }
 }
 
+/** A label inside a sentence: "Token" is token, "API token" stays. */
+const midSentence = (label: string): string =>
+  label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+
 export function FieldControl(p: FieldProps): JSX.Element {
   const { def } = p;
   const id = useId();
@@ -389,7 +393,7 @@ export function FieldControl(p: FieldProps): JSX.Element {
   // Changing what a saved secret is bound to may ask for it again (§4.3).
   const bound =
     secret?.op === 'keep' && !sameValue(p.form[def.pointer], p.savedForm[def.pointer])
-      ? tc('contacts.secret.bound', { label: p.labelOf(def.binds ?? '').toLowerCase() })
+      ? tc('contacts.secret.bound', { label: midSentence(p.labelOf(def.binds ?? '')) })
       : null;
   // Moving a saved integration elsewhere leaves something behind (an open incident or alert).
   const moved =
@@ -400,9 +404,10 @@ export function FieldControl(p: FieldProps): JSX.Element {
       : null;
   // An error says what the hint would.
   const failed = errorOf(p.errors, def.pointer) !== null;
+  const own = hintOf(def, p.form);
   const said = [moved, bound].filter((x) => x !== null).join(' ');
-  const hint = failed ? null : said !== '' ? said : def.hint === undefined ? null : tc(def.hint);
-  const wide = FULL.has(def.type) || def.url !== undefined || def.wide === true;
+  const hint = failed ? null : said !== '' ? said : own === undefined ? null : tc(own);
+  const wide = def.wide ?? (FULL.has(def.type) || def.url !== undefined);
   const rows = def.type === 'headers' || def.type === 'details';
   if (rows && p.readOnly && sameValue(p.form[def.pointer], [])) return <></>;
   return (

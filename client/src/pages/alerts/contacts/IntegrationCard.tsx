@@ -187,7 +187,9 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
       )}
       {warns && (
         <p id={`${id}-test`} className={cx(styles['hint'])}>
-          {tc('contacts.incidents.test', { name: label })}
+          {k.tickets === true
+            ? tc('contacts.tickets.test')
+            : tc('contacts.incidents.test', { name: label })}
         </p>
       )}
       <TestAnswer run={p.run} edited={p.edited} onReload={p.onReload} />
@@ -211,7 +213,9 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
           )}
           <div className={cx(styles['fields'])}>{field(false)}</div>
           {k?.incidents === true && (
-            <p className={cx(styles['hint'])}>{tc('contacts.incidents.grouped')}</p>
+            <p className={cx(styles['hint'])}>
+              {tc(k.tickets === true ? 'contacts.tickets.grouped' : 'contacts.incidents.grouped')}
+            </p>
           )}
           {more.length > 0 && (
             <>

@@ -121,6 +121,27 @@ link goes; a URL with a `[` in it gets a `\` and may not open. A value that the 
 a list, a quote or a rule: that ends with its line and changes only the look. The redaction policy runs before the
 escape. `TestMarkdownMode`, `TestMarkdownURL` and `TestMarkdownValueStart` have the cases.
 
+### The wiki mode
+
+Jira renders the text as its own markup (#757). In that mode (`gotmpl.ModeWiki`) the value of each action cannot make a
+link, a mention, an image or a macro, nor change the target of a link that the template writes around it, and nothing else
+changes; the template's own markup is kept, in an override too.
+
+| In a value | Becomes | In a bare URL |
+|---|---|---|
+| `[`, `{` | `\[`, `\{` | `%5B`, `%7B` |
+| `]`, `\|` | `&#93;`, `&#124;` | `%5D`, `%7C` |
+| `!` | `\!` | `%21` |
+| `\` before ASCII punctuation or at the end of the value | `&#92;`. `C:\data` stays | `%5C` |
+| a line break or a tab | a space | ends the URL |
+
+A percent-encoded URL leads to the same place, but for a page address behind `#!`, which few sites still use, and an address
+whose host is an IPv6 number (`http://[2001:db8::1]:9090/`): its brackets cannot be told from a link's, so it does not open. Use a
+host name there, in `server.public_url` too. A `!`, `]` or `|` at the end of an address, before any `.`, `,`, `;`, `:`, `)` or `}`, is
+text and not part of it; but a `]` whose `[` is in the address belongs to it, as in `…?g0.expr=rate(x[5m])`.
+
+Emphasis and lists stay as they are: they change only the look. `TestWikiMode` has the cases.
+
 ## Budgets (T16-020)
 
 Every execution has one budget, and each failure is its own code:
@@ -164,6 +185,7 @@ The defaults are embedded (`internal/notify/templates/defaults/`):
 | `email` | `pulsus.title` | `pulsus.text` | `email.html`: the RCA card and the alerts as tables |
 | `teams` | `pulsus.title` | `pulsus.teams`: `pulsus.text` without the link lines (the card has buttons) | — |
 | `incidentio` | `pulsus.title` | `pulsus.text`, in the [Markdown mode](#the-markdown-mode) | — |
+| `jira` | `pulsus.ticket_title`: `<.AlertName> · <severity>`, or `Alert` without a name. A ticket keeps its summary, so it has no state and no count | `pulsus.text`, in the [wiki mode](#the-wiki-mode) | — |
 | SMS (preview only) | — | `pulsus.text`, cut at 160 characters | — |
 
 The title is `● Firing (N): <.AlertName> · <severity>` or `✓ Resolved: …`
@@ -201,7 +223,7 @@ worked out once per notification, over the alerts selected for sending
   receiver knows (#783), then the one that started first, ties by name, then by fingerprint. An alert of a paused rule, which stays listed as firing while its
   rule is paused, leads only when nothing else fires, and one without a name only after those with one. The order of
   the alerts in the payload does not matter. The [push link](alert-links.md) opens this alert, and
-  the Slack, Teams, email, PagerDuty and incident.io lists show it first, then the other new alerts, then the rest,
+  the Slack, Teams, email, PagerDuty, incident.io and Jira lists show it first, then the other new alerts, then the rest,
   each in the payload's order, so `index .Alerts 0` in an override is the lead there. The webhook keeps its own order
   (by start, then fingerprint), and a pipeline notification the watchdog's (undelivered findings
   first).

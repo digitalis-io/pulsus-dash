@@ -93,8 +93,11 @@ type Notification struct {
 	// Took are the alerts of Alerts that the worker took over from messages this one passed (#790), set when it
 	// freezes the body. Alone is set on a refused message's own part, sent again without them: it takes over
 	// nothing (ADR-0086 §7). Neither is ever emitted by an integration.
-	Took  []AlertRef `json:"took,omitempty"`
-	Alone bool       `json:"alone,omitempty"`
+	Took []AlertRef `json:"took,omitempty"`
+	// MarksFailed is set by the worker with the marks (Alert.New, #783) when the history could not be read:
+	// which alerts are new is then not known (#757). Never emitted by an integration.
+	MarksFailed bool `json:"marksFailed,omitempty"`
+	Alone       bool `json:"alone,omitempty"`
 	// CollectedAt is set on a digest's member (#789): the database's time when the dispatcher collected it. A
 	// message of the group that was queued later may have told its alerts. Never emitted by an integration.
 	CollectedAt *time.Time `json:"collectedAt,omitempty"`

@@ -24,6 +24,9 @@ func week(rec store.WeekRecord, current []core.ContactPointIntegration) core.Del
 			class = "unknown"
 		}
 		d := &core.DeliveryFailure{At: f.At.UTC(), Integration: f.Integration, Kind: f.Kind, Class: class, Status: f.Status, Reason: failureReason(class, f.Reason)}
+		if class == string(secrets.ClassHTTPStatus) {
+			d.Reason, d.Field = ticketReason(f.Reason)
+		}
 		last[f.Integration], marked[f.Integration] = d, f.Marked
 		if out.LastFailure == nil || d.At.After(out.LastFailure.At) {
 			out.LastFailure = d
@@ -40,7 +43,7 @@ func week(rec store.WeekRecord, current []core.ContactPointIntegration) core.Del
 	return out
 }
 
-// failureReason is a stored failure's reason as the API's token. A token request's own reason is left
+// failureReason is a stored failure's reason as the API's token; an HTTP status's is ticketReason's. A token request's own reason is left
 // out, as in a test's answer.
 func failureReason(class, stored string) string {
 	switch class {

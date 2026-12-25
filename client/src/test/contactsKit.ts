@@ -28,6 +28,21 @@ export const FULL: Readonly<Record<string, Record<string, unknown>>> = {
     url: 'https://api.incident.io/v2/alert_events/http/01J8Z3K4M5N6P7Q8R9S0T1V2W3',
     token: saved('3f9a'),
   },
+  jira: {
+    deployment: 'cloud',
+    url: 'https://your-site.example.test',
+    email: 'alerts@example.test',
+    token: saved('3f9a'),
+    project: 'OPS',
+    issueType: 'Task',
+    resolvedStatus: 'Done',
+    priority: 'none',
+    extraFields: [
+      { key: 'customfield_10042', value: '{"value": "Platform"}' },
+      { key: 'duedate', value: '2027-01-31' },
+    ],
+    binding: 'v1:cd',
+  },
   email: {
     host: 'smtp.example.test',
     port: 465,

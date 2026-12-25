@@ -9,13 +9,13 @@ finds its page and its tenant, and then covers the push's compact link in detail
 
 | Link | In | Opens |
 |---|---|---|
-| `<base>/alerting/rules/<uid>?fp&from&to` (`lensLink`) | Slack, email, the texts of the webhook and incident.io, incident.io's `source_url`, the "Chart" links of Teams and PagerDuty | [the alert's page](#the-alert-that-a-link-opens) |
+| `<base>/alerting/rules/<uid>?fp&from&to` (`lensLink`) | Slack, email, the texts of the webhook, incident.io and Jira, incident.io's `source_url`, the "Chart" links of Teams and PagerDuty | [the alert's page](#the-alert-that-a-link-opens) |
 | `<base>/alerting/rules/<uid>` (`generatorURL`) | the webhook's alerts, the "Rule" links of Teams and PagerDuty | the rule, at the app's default range: the link has no times |
 | `<base>/a/<uid>/<fp>/<from>.<to>` | push | the alert's page |
 | `<base>/alerts/rules` | a push's test send, a push of the pipeline watchdog | the rule list |
 | `<base>` (`externalURL`, `client_url`) | webhook, PagerDuty | the boards |
 
-A test send and a watchdog message of Slack, Teams, email and incident.io have no link.
+A test send and a watchdog message of Slack, Teams, email, incident.io and Jira have no link.
 
 **The addresses stay as they are, and the app takes them.** Messages that were sent keep their links,
 receivers parse them, and a push has no room for a longer one. So the client's router has a route for

@@ -190,6 +190,8 @@ section-hue-6 = "#8DBD86"
 # email's blue, at least 0.09 from every other kind and 0.15 from every state in OKLab, and at least
 # 4.5:1 with `text-on-tint`.
 kind-indigo = "#737CFF"
+# Jira's tickets (#757): a vivid fuchsia between Slack's violet and PagerDuty's pink, by the same rules.
+kind-fuchsia = "#D92BFA"
 
 [color.light]
 canvas = "#F2F3F6"
@@ -346,6 +348,7 @@ section-hue-4 = "#1A7A90"
 section-hue-5 = "#A0478F"
 section-hue-6 = "#457A3F"
 kind-indigo = "#3D3BD8"
+kind-fuchsia = "#A31AF5"
 
 # Spacing scale (px).
 [space]

@@ -202,7 +202,7 @@ describe('move role (#764 §4.8)', () => {
     expect(button('Heartbeat')).toBeNull();
     cleanup();
     // A paging kind would take every heartbeat for an incident.
-    for (const kind of ['pagerduty', 'incidentio']) {
+    for (const kind of ['pagerduty', 'incidentio', 'jira']) {
       await open({ integrations: [integration('p', kind)] });
       expect(button('Default')).toBeTruthy();
       expect(button('Heartbeat')).toBeNull();

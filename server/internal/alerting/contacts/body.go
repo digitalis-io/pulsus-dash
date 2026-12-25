@@ -363,7 +363,7 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 }
 
 // incidentKind is the kind of the first integration, enabled or not, that keeps an incident or an
-// alert open until its resolve (notify.IsOrdered: pagerduty, incidentio); "" when there is none.
+// alert open until its resolve (notify.IsOrdered: pagerduty, incidentio, jira); "" when there is none.
 func incidentKind(integs []integ) string {
 	for _, in := range integs {
 		if notify.IsOrdered(in.Kind) {

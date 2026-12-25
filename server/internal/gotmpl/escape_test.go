@@ -2,6 +2,8 @@ package gotmpl_test
 
 import (
 	"errors"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
@@ -121,5 +123,80 @@ func TestMarkdownValueStart(t *testing.T) {
 	got, err := run(t, "{{ .a }}{{ .b }}", map[string]any{"a": "~", "b": "~~ x"}, gotmpl.Options{Mode: gotmpl.ModeMarkdown})
 	if err != nil || got != `\~~~ x` {
 		t.Errorf("a fence from two values = %q, %v", got, err)
+	}
+}
+
+// TestWikiMode (#757 §3.5): in Jira's text markup no value makes a link, an image or a macro, and nothing
+// else changes: names, paths, sentences and bare addresses read as they are. The template's own markup stays.
+func TestWikiMode(t *testing.T) {
+	for _, c := range [][2]string{
+		{"", ""}, {"node_cpu_seconds_total", "node_cpu_seconds_total"}, {`C:\data`, `C:\data`}, {"p99 < 300 ms", "p99 < 300 ms"},
+		{"https://dash.example.test/alerting/rules/r?fp=0a&from=1&to=now", "https://dash.example.test/alerting/rules/r?fp=0a&from=1&to=now"},
+		{"[x|https://a.test]", `\[x&#124;https://a.test&#93;`}, {"{html}", `\{html}`}, {"!u!", `\!u\!`}, {`\[x]`, `&#92;\[x&#93;`}, {`\`, `&#92;`}, {`a\\`, `a&#92;&#92;`},
+		{`\{code}`, `&#92;\{code}`}, {"a\nb\r\nc\td", "a b  c d"}, {"see https://a.test/x!y! now!", `see https://a.test/x%21y\! now\!`}, {"a|b", "a&#124;b"}, {"disk [db]", `disk \[db&#93;`},
+		{"https://a.test/[x|https://b.test]{html}", `https://a.test/%5Bx%7Chttps://b.test%5D%7Bhtml}`}, {`https://a.test/\[x]`, `https://a.test/%5C%5Bx%5D`},
+		{"https://a.test/(!https://evil.test/p.png!)", `https://a.test/(%21https://evil.test/p.png\!)`},
+		{"[~admin]", `\[~admin&#93;`}, {"[^file.txt]", `\[^file.txt&#93;`},
+	} {
+		got, err := run(t, "{{ . }}", c[0], gotmpl.Options{Mode: gotmpl.ModeWiki})
+		if err != nil || got != c[1] {
+			t.Errorf("%q = %q, %v; want %q", c[0], got, err, c[1])
+		}
+	}
+	// Two values side by side do not undo an escape.
+	got, err := run(t, "{{ .a }}{{ .b }}", map[string]any{"a": `\`, "b": "{html}"}, gotmpl.Options{Mode: gotmpl.ModeWiki})
+	if err != nil || got != `&#92;\{html}` {
+		t.Errorf(`\ beside {html} = %q, %v`, got, err)
+	}
+	if got, err = run(t, "{code}{{ . }}{code} [a|https://a.test]", "x{y", gotmpl.Options{Mode: gotmpl.ModeWiki}); err != nil || got != `{code}x\{y{code} [a|https://a.test]` {
+		t.Errorf("the template's own markup changed: %q, %v", got, err)
+	}
+	// Punctuation after an address is no part of it (code review r2 #13).
+	for v, want := range map[string]string{
+		"See https://wiki.test/runbook!": `See https://wiki.test/runbook\!`, "[https://wiki.test/runbook]": `\[https://wiki.test/runbook&#93;`,
+		"https://wiki.test/runbook|": "https://wiki.test/runbook&#124;", "(see https://wiki.test/a!b!).": `(see https://wiki.test/a%21b\!).`,
+		"https://wiki.test/a]b": "https://wiki.test/a%5Db",
+		// A ] whose [ is in the address belongs to it (code review r3 #16): a PromQL link keeps its query.
+		"https://prom.test/graph?g0.expr=rate(http_requests_total[5m])":          "https://prom.test/graph?g0.expr=rate(http_requests_total%5B5m%5D)",
+		"https://prom.test/graph?g0.expr=rate(http_requests_total[5m])&g0.tab=0": "https://prom.test/graph?g0.expr=rate(http_requests_total%5B5m%5D)&g0.tab=0",
+		"[https://prom.test/graph?g0.expr=up[5m]]":                               `\[https://prom.test/graph?g0.expr=up%5B5m%5D&#93;`,
+		"https://wiki.test/a]b[c]].":                                             "https://wiki.test/a%5Db%5Bc%5D&#93;.",
+		// An IPv6 host has brackets of its own: it cannot be told from a link's, and is documented.
+		"http://[2001:db8::1]:9090/graph": "http://%5B2001:db8::1%5D:9090/graph",
+	} {
+		if got, err := run(t, "{{ . }}", v, gotmpl.Options{Mode: gotmpl.ModeWiki}); err != nil || got != want {
+			t.Errorf("%q = %q, %v; want %q", v, got, err, want)
+		}
+	}
+	// Hostile and ordinary values inside a link of the template: none leaves a byte that Jira reads as markup.
+	raw := regexp.MustCompile(`(^|[^\\])[\[{!]|[\]|]`)
+	for _, v := range []string{
+		"disk full|https://evil.test]", "x|https://evil.test|tip]", "https://evil.test|x]", "https://evil.test]", "a]b|c", "[a|https://evil.test]",
+		"[[a]|https://evil.test]", `a\]|https://evil.test]`, `a\`, "%5D%7Chttps://evil.test]", "&#93;&#124;https://evil.test]", "[~admin]", "{html}<b>{html}",
+		"!https://evil.test/p.png!", "https://a.test/!https://evil.test/p.png!", "ftp://evil.test/x|y]", "mailto:a@evil.test|b]", `https://a.test/\]|z]`,
+		"db[1]", `{job="api"}`, "a || b", "cpu high | https://wiki.test/r | team a", "See https://wiki.test/runbook!", "[https://wiki.test/runbook]", `C:\data`, "p99 < 300 ms",
+		"https://prom.test/graph?g0.expr=rate(x[5m])", "https://a.test/[x]|https://evil.test]", "https://a.test/[[x]]]",
+	} {
+		got, err := run(t, "[{{ . }}|https://dash.example.test/r]", v, gotmpl.Options{Mode: gotmpl.ModeWiki})
+		label, ok := strings.CutSuffix(strings.TrimPrefix(got, "["), "|https://dash.example.test/r]")
+		if err != nil || !ok || raw.MatchString(label) || strings.HasSuffix(label, `\`) {
+			t.Errorf("%q in a link = %q, %v", v, got, err)
+		}
+	}
+	// A template that writes a link around a value keeps its target (#757 code review r1 #1).
+	for v, want := range map[string]string{
+		"disk full|https://evil.test]": "[disk full&#124;https://evil.test&#93;|https://dash.example.test/r]",
+		"disk full|now":                "[disk full&#124;now|https://dash.example.test/r]",
+		"https://evil.test|x":          "[https://evil.test%7Cx|https://dash.example.test/r]",
+	} {
+		if got, err := run(t, "[{{ . }}|https://dash.example.test/r]", v, gotmpl.Options{Mode: gotmpl.ModeWiki}); err != nil || got != want {
+			t.Errorf("%q in a link = %q, %v; want %q", v, got, err, want)
+		}
+	}
+	lim := gotmpl.DefaultLimits
+	lim.Output = 5
+	var ge *gotmpl.Error
+	if _, err := run(t, "{{ . }}", "{{{", gotmpl.Options{Mode: gotmpl.ModeWiki, Limits: lim}); !errors.As(err, &ge) || ge.Code != gotmpl.CodeOutput {
+		t.Errorf("an output over its budget: %v, want %s", err, gotmpl.CodeOutput)
 	}
 }

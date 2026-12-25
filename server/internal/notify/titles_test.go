@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/incidentio"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/jira"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
@@ -110,6 +112,8 @@ func titleKinds(t *testing.T) []titleKind {
 			jsonAt("attachments", 0, "content", "body", 0, "items", 0, "inlines", 0, "text")},
 		{"pagerduty", `{"routingKey":` + ref(1) + `}`, pagerduty.New(pagerduty.Options{}), jsonAt("payload", "summary")},
 		{"incidentio", `{"url":"https://api.incident.io/v2/alert_events/http/01J8Z3K4M5","token":` + ref(1) + `}`, incidentio.New(incidentio.Options{}), jsonAt("title")},
+		{"jira", `{"url":"https://your-site.example.test","email":"a@example.test","token":` + ref(1) + `,"project":"OPS","issueType":"Task","resolvedStatus":"Done"}`,
+			jira.New(jira.Options{}), jsonAt("create", "fields", "summary")},
 		{"email", `{"host":"smtp.example.test","from":"alerts@example.test","to":["ops@example.test"]}`, mail,
 			func(t *testing.T, body []byte) string {
 				t.Helper()
@@ -136,6 +140,25 @@ func titleKinds(t *testing.T) []titleKind {
 				return title
 			}},
 	}
+}
+
+// stateWords are the state that every kind's default title starts with but a ticket's (#757).
+var stateWords = regexp.MustCompile(`^(\[TEST\] )?(?:● Firing \(\d+\)|✓ Resolved)(: )?`)
+
+// titleOf is the default title that k has where the others have title.
+func (k titleKind) titleOf(title string) string {
+	m := stateWords.FindStringSubmatchIndex(title)
+	if k.kind != "jira" || m == nil {
+		return title
+	}
+	test, rest := "", title[m[1]:]
+	if m[2] >= 0 {
+		test = title[m[2]:m[3]]
+	}
+	if m[4] < 0 {
+		rest = "Alert" + rest // without a name
+	}
+	return test + rest
 }
 
 // bodyOf renders n as the worker does (the engine, then the notifier) and returns the engine's
@@ -197,11 +220,11 @@ func TestDefaultTitlesNameTheRule(t *testing.T) {
 				"✓ Resolved: High latency + 1 more · SEV3"},
 		} {
 			_, body := bodyOf(t, k, c.n, redact.Default(), false)
-			if k.kind == "pagerduty" && c.n.Status == "resolved" {
-				continue // a resolve event has no text
+			if (k.kind == "pagerduty" || k.kind == "jira") && c.n.Status == "resolved" {
+				continue // a resolve event has no text, a ticket's end only a comment
 			}
-			if got := k.title(t, body); got != c.title {
-				t.Errorf("%s, %s: title %q, want %q", k.kind, c.name, got, c.title)
+			if got, want := k.title(t, body), k.titleOf(c.title); got != want {
+				t.Errorf("%s, %s: title %q, want %q", k.kind, c.name, got, want)
 			}
 		}
 	}
@@ -268,6 +291,7 @@ func TestDefaultTitlesLongNames(t *testing.T) {
 			if test {
 				want = "[TEST] " + want
 			}
+			want = k.titleOf(want)
 			if out.Title != want {
 				t.Errorf("%s: title %q, want %q", k.kind, out.Title, want)
 			}
@@ -299,7 +323,7 @@ func TestDefaultTitlesRedacted(t *testing.T) {
 	}
 	for _, k := range titleKinds(t) {
 		_, body := bodyOf(t, k, titled("firing", map[string]string{}, "Payroll", "Payouts"), p, false)
-		if got, want := k.title(t, body), "● Firing (2): "+masked+" + 1 more · SEV3"; got != want {
+		if got, want := k.title(t, body), k.titleOf("● Firing (2): "+masked+" + 1 more · SEV3"); got != want {
 			t.Errorf("%s: title %q, want %q", k.kind, got, want)
 		}
 		if strings.Contains(string(body), "Payroll") || strings.Contains(string(body), "Payouts") {
@@ -337,7 +361,7 @@ func noBlankName(t *testing.T, name string) {
 		if (k.kind == "teams" || k.kind == "pagerduty") && (!strings.Contains(string(body), `"Rule: alert"`) || !strings.Contains(string(body), `"Chart: alert"`)) {
 			t.Errorf("%s, name %q: a button or link has no word for the name: %s", k.kind, name, body)
 		}
-		if out.Title != "● Firing (1) · SEV3" {
+		if out.Title != k.titleOf("● Firing (1) · SEV3") {
 			t.Errorf("%s: title %q", k.kind, out.Title)
 		}
 		if !strings.Contains(strings.ReplaceAll(out.Text, "*", ""), "● Firing alert\n") {
@@ -414,7 +438,7 @@ func TestLeadAlertFirst(t *testing.T) {
 	for _, k := range titleKinds(t) {
 		n := late(12)
 		out, body := bodyOf(t, k, n, redact.Default(), false)
-		if want := "● Firing (12): Rule L + 11 more · SEV3"; out.Title != want {
+		if want := k.titleOf("● Firing (12): Rule L + 11 more · SEV3"); out.Title != want {
 			t.Errorf("%s: title %q, want %q", k.kind, out.Title, want)
 		}
 		if n.Alerts[0].Labels["alertname"] != "Rule A" {
@@ -512,8 +536,8 @@ func TestHeldAlertDoesNotLead(t *testing.T) {
 			{"the other has no name", held("Paused", ""), "● Firing (2) · SEV3", "alert", "/a/r2/"},
 		} {
 			out, body := bodyOf(t, k, c.n, redact.Default(), false)
-			if out.Title != c.title {
-				t.Errorf("%s, %s: title %q, want %q", k.kind, c.name, out.Title, c.title)
+			if want := k.titleOf(c.title); out.Title != want {
+				t.Errorf("%s, %s: title %q, want %q", k.kind, c.name, out.Title, want)
 			}
 			if k.kind == "push" && !strings.Contains(out.Push, titleBase+c.link) {
 				t.Errorf("%s: push %q, want a link to %s", c.name, out.Push, c.link)
@@ -540,7 +564,7 @@ func TestMetaKeepsOrder(t *testing.T) {
 			n.Alerts[i].Labels["alertname"] = "PipelineHealth"
 		}
 		out, _ := bodyOf(t, k, n, redact.Default(), false)
-		if out.Title != "● Firing (11): PipelineHealth · SEV3" {
+		if out.Title != k.titleOf("● Firing (11): PipelineHealth · SEV3") {
 			t.Errorf("%s: title %q", k.kind, out.Title)
 		}
 		if k.kind == "webhook" {
@@ -629,7 +653,7 @@ func mixed() *notify.Notification {
 func TestTitleNewAlert(t *testing.T) {
 	for _, k := range titleKinds(t) {
 		_, body := bodyOf(t, k, mixed(), redact.Default(), false)
-		if got, want := k.title(t, body), "● Firing (2): API errors (new) + 1 more · SEV3"; got != want {
+		if got, want := k.title(t, body), k.titleOf("● Firing (2): API errors (new) + 1 more · SEV3"); got != want {
 			t.Errorf("%s: title %q, want %q", k.kind, got, want)
 		}
 	}
@@ -642,7 +666,7 @@ func TestNewAlertFirst(t *testing.T) {
 	want := []string{"Rule K", "Rule L", "Rule A", "Rule B", "Rule C", "Rule D", "Rule E", "Rule F", "Rule G", "Rule H"}
 	for _, k := range titleKinds(t) {
 		out, body := bodyOf(t, k, newAt(numbered(12), 10, 11), redact.Default(), false)
-		if want := "● Firing (12): Rule K (new) + 11 more · SEV3"; out.Title != want {
+		if want := k.titleOf("● Firing (12): Rule K (new) + 11 more · SEV3"); out.Title != want {
 			t.Errorf("%s: title %q, want %q", k.kind, out.Title, want)
 		}
 		if k.kind == "webhook" {
@@ -746,8 +770,8 @@ func TestNewTitleCases(t *testing.T) {
 	} {
 		for _, k := range titleKinds(t) {
 			out, _ := bodyOf(t, k, c.n, redact.Default(), false)
-			if out.Title != c.title || utf8.RuneCountInString(out.Title) > 250 {
-				t.Errorf("%s, %s: title %q, want %q", c.name, k.kind, out.Title, c.title)
+			if out.Title != k.titleOf(c.title) || utf8.RuneCountInString(out.Title) > 250 {
+				t.Errorf("%s, %s: title %q, want %q", c.name, k.kind, out.Title, k.titleOf(c.title))
 			}
 			if got := strings.Count(strings.ReplaceAll(out.Text, "*", ""), "New · "); got != c.marks {
 				t.Errorf("%s, %s: %d lines are marked, want %d: %s", c.name, k.kind, got, c.marks, out.Text)
@@ -773,7 +797,7 @@ func TestNewNameRedacted(t *testing.T) {
 	}
 	for _, k := range titleKinds(t) {
 		_, body := bodyOf(t, k, newAt(titled("firing", map[string]string{}, "Payroll", "Payouts"), 1), p, false)
-		if got, want := k.title(t, body), "● Firing (2): "+masked+" (new) + 1 more · SEV3"; got != want {
+		if got, want := k.title(t, body), k.titleOf("● Firing (2): "+masked+" (new) + 1 more · SEV3"); got != want {
 			t.Errorf("%s: title %q, want %q", k.kind, got, want)
 		}
 		if strings.Contains(string(body), "Payouts") {

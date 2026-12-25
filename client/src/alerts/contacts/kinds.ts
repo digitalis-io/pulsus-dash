@@ -20,7 +20,8 @@ import {
 import { savedStatus } from './secret';
 import { tc, type ContactsMessageId } from './t';
 
-export type KindIconName = 'hash' | 'mail' | 'webhook' | 'smartphone' | 'siren' | 'users' | 'flame';
+export type KindIconName =
+  'hash' | 'mail' | 'webhook' | 'smartphone' | 'siren' | 'users' | 'flame' | 'ticket';
 
 export interface KindDef {
   readonly kind: string;
@@ -31,10 +32,12 @@ export interface KindDef {
   readonly help: ContactsMessageId;
   readonly icon: KindIconName;
   /** `--section-hue-N`: which kind it is, never a state (VL-003). */
-  readonly hue: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  readonly hue: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   readonly fields: readonly FieldDef[];
-  /** Opens an incident or an alert that only a resolve closes: send resolved stays on, no heartbeat. */
+  /** Opens something that only a resolve closes: send resolved stays on, no heartbeat. */
   readonly incidents?: true;
+  /** What it opens is a ticket: nobody is paged, and a test closes its own. */
+  readonly tickets?: true;
   readonly create: () => Form;
   readonly read: (settings: Json) => Form;
   /** The settings with the form's changes, over the settings as read. */
@@ -47,7 +50,16 @@ export interface KindDef {
 function define(
   k: Pick<
     KindDef,
-    'kind' | 'label' | 'what' | 'help' | 'icon' | 'hue' | 'fields' | 'incidents' | 'summary'
+    | 'kind'
+    | 'label'
+    | 'what'
+    | 'help'
+    | 'icon'
+    | 'hue'
+    | 'fields'
+    | 'incidents'
+    | 'tickets'
+    | 'summary'
   >,
 ): KindDef {
   const { fields } = k;
@@ -219,6 +231,119 @@ const incidentio = define({
     },
   ],
   summary: (f) => line(tc('contacts.summary.incidentio'), ...ends(f, '/token')),
+});
+
+const onDataCenter = is('/deployment', 'datacenter');
+
+const jira = define({
+  kind: 'jira',
+  label: 'contacts.kind.jira',
+  what: 'contacts.kind.jira.what',
+  help: 'contacts.kind.jira.help',
+  icon: 'ticket',
+  hue: 8,
+  incidents: true,
+  tickets: true,
+  fields: [
+    {
+      pointer: '/deployment',
+      type: 'select',
+      label: 'contacts.field.hosted',
+      rule: 'contacts.rule.hosted',
+      default: 'cloud',
+      options: [
+        option('cloud', 'contacts.option.jiraCloud'),
+        option('datacenter', 'contacts.option.dataCenter'),
+      ],
+      binds: '/token',
+    },
+    {
+      pointer: '/url',
+      type: 'text',
+      label: 'contacts.field.site',
+      hint: (f) => (onDataCenter(f) ? 'contacts.hint.siteDataCenter' : 'contacts.hint.site'),
+      rule: 'contacts.rule.site',
+      required: true,
+      url: 'any',
+      wide: false,
+      test: /^[^?#]+$/,
+      binds: '/token',
+      moved: 'contacts.incidents.moved',
+    },
+    {
+      pointer: '/email',
+      type: 'text',
+      label: 'contacts.field.account',
+      rule: 'contacts.rule.account',
+      required: true,
+      test: /^[^\s@:]+@[^\s@:]+$/,
+      when: not('/deployment', 'datacenter'),
+      binds: '/token',
+    },
+    {
+      pointer: '/token',
+      type: 'secret',
+      label: 'contacts.field.apiToken',
+      hint: (f) => (onDataCenter(f) ? 'contacts.hint.accessToken' : undefined),
+      rule: 'contacts.rule.sourceToken',
+      required: true,
+      test: /^[!-~]{1,1024}$/,
+      trim: true,
+    },
+    {
+      pointer: '/project',
+      type: 'text',
+      label: 'contacts.field.project',
+      hint: 'contacts.hint.project',
+      rule: 'contacts.rule.project',
+      required: true,
+      test: /^[A-Z][A-Z0-9_]{1,254}$/,
+    },
+    {
+      pointer: '/issueType',
+      type: 'text',
+      label: 'contacts.field.issueType',
+      rule: 'contacts.rule.issueType',
+      required: true,
+      default: 'Task',
+    },
+    {
+      pointer: '/resolvedStatus',
+      type: 'text',
+      label: 'contacts.field.resolvedStatus',
+      hint: 'contacts.hint.resolvedStatus',
+      rule: 'contacts.rule.resolvedStatus',
+      required: true,
+      default: 'Done',
+    },
+    {
+      pointer: '/priority',
+      type: 'select',
+      label: 'contacts.field.priority',
+      rule: 'contacts.rule.priority',
+      default: 'auto',
+      options: [
+        option('auto', 'contacts.option.priorityAuto'),
+        option('none', 'contacts.option.priorityNone'),
+      ],
+    },
+    {
+      pointer: '/extraFields',
+      type: 'details',
+      label: 'contacts.field.extraFields',
+      hint: 'contacts.hint.extraFields',
+      rule: 'contacts.rule.extraFields',
+      reserved: ['project', 'issuetype', 'summary', 'description', 'labels'],
+      test: /^(customfield_[0-9]{1,10}|[A-Za-z]{1,64})$/,
+      rows: {
+        words: 'contacts.extra',
+        name: 'contacts.rule.extraKey',
+        value: 'contacts.rule.extraValue',
+      },
+      advanced: true,
+    },
+  ],
+  summary: (f) => line(text(f, '/project'), text(f, '/issueType'), ...ends(f, '/token')),
 });
 
 const encrypted = not('/security', 'none');
@@ -652,6 +777,7 @@ export const KINDS: readonly KindDef[] = [
   teams,
   pagerduty,
   incidentio,
+  jira,
   email,
   webhook,
   push,
@@ -668,13 +794,15 @@ export function kindLabel(kind: string): string {
 }
 
 /**
- * The names of the kinds of `integrations` that open incidents or alerts (`incidents`), as one
- * phrase: "PagerDuty and incident.io"; empty when there is none.
+ * The names of the kinds of `integrations` that open something (`incidents`), as one phrase:
+ * "PagerDuty, incident.io and Jira"; empty when there is none.
  */
 export function incidentNames(integrations: readonly { readonly kind: string }[]): string {
-  return KINDS.filter((k) => k.incidents === true && integrations.some((i) => i.kind === k.kind))
-    .map((k) => tc(k.label))
-    .reduce((a, b) => (a === '' ? b : tc('contacts.incidents.and', { a, b })), '');
+  const names = KINDS.filter(
+    (k) => k.incidents === true && integrations.some((i) => i.kind === k.kind),
+  ).map((k) => tc(k.label));
+  const last = names.pop() ?? '';
+  return names.length === 0 ? last : tc('contacts.incidents.and', { a: names.join(', '), b: last });
 }
 
 /** The rule text of every field's `.invalid` key, a header's members and a pair's key included. */
@@ -684,8 +812,8 @@ export function fieldRules(k: KindDef): ReadonlyMap<string, ContactsMessageId> {
     out.set(invalidKey(f.pointer), f.rule);
     if (f.pair !== undefined) out.set(invalidKey(f.pair), f.pairRule ?? f.rule);
     if (f.type === 'details') {
-      out.set(invalidKey(`${f.pointer}/key`), 'contacts.rule.detailKey');
-      out.set(invalidKey(`${f.pointer}/value`), 'contacts.rule.detailValue');
+      out.set(invalidKey(`${f.pointer}/key`), f.rows?.name ?? 'contacts.rule.detailKey');
+      out.set(invalidKey(`${f.pointer}/value`), f.rows?.value ?? 'contacts.rule.detailValue');
     }
     if (f.type === 'headers') {
       out.set(invalidKey(`${f.pointer}/name`), 'contacts.rule.headerName');
@@ -694,6 +822,11 @@ export function fieldRules(k: KindDef): ReadonlyMap<string, ContactsMessageId> {
     }
   }
   return out;
+}
+
+/** A field's hint, as the form is now. */
+export function hintOf(f: FieldDef, form: Form): ContactsMessageId | undefined {
+  return typeof f.hint === 'function' ? f.hint(form) : f.hint;
 }
 
 /** An empty header row. */
