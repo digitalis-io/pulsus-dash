@@ -1,6 +1,6 @@
 /**
- * The scripted chart gestures (#93, plan Appendix A §A.3): wheel, pinch, value zoom and its reset,
- * pan, box zoom and double-click on the `Request rate` panel of `/t/demo/board/b-1`. Document 5 of
+ * The scripted chart gestures (#93, plan Appendix A §A.3): `Alt`+wheel (`Ctrl`+wheel is the
+ * browser's page zoom, #324), pinch, value zoom with `Alt`+`Shift` and its reset, pan, box zoom and double-click on the `Request rate` panel of `/t/demo/board/b-1`. Document 5 of
  * `bench:inp-rooms` and the second scenario of `bench:rooms-long-tasks`.
  */
 import { expect, type Page } from '@playwright/test';
@@ -37,12 +37,12 @@ export async function chartGestureScenario(page: Page, step: Step): Promise<void
       const c = await centre();
       await page.mouse.move(c.x, c.y);
       const before = page.url();
-      await page.keyboard.down('Control');
+      await page.keyboard.down('Alt');
       for (let i = 0; i < 10; i++) {
         await page.mouse.wheel(0, d);
         await page.waitForTimeout(16);
       }
-      await page.keyboard.up('Control');
+      await page.keyboard.up('Alt');
       await commit(before);
     }
   });
@@ -57,11 +57,11 @@ export async function chartGestureScenario(page: Page, step: Step): Promise<void
     await commit(before);
   });
   await step('chart value zoom', 1, async () => {
-    await page.keyboard.down('Control');
+    await page.keyboard.down('Alt');
     await page.keyboard.down('Shift');
     for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -100);
     await page.keyboard.up('Shift');
-    await page.keyboard.up('Control');
+    await page.keyboard.up('Alt');
     await reset.waitFor();
   });
   await step('chart reset', 1, async () => {

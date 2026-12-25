@@ -1,6 +1,6 @@
 /**
  * `e2e:chart-zoom` (plan #93 §5.2, Appendix A §A.9; INT-001, INT-002, INT-006, INT-007, INT-008,
- * INT-025): `Ctrl`+wheel zoom anchored at the pointer, a plain wheel left to the page with the zoom
+ * INT-025): `Alt`+wheel zoom anchored at the pointer, a plain wheel left to the page with the zoom
  * hint, the page-scroll latch, pinch,
  * value-axis zoom and its reset, drag to pan, the context menu on the plot, axis drags, a board's
  * shared window, and a plot that does not move under the pointer through a commit and a refetch.
@@ -284,7 +284,7 @@ test('Z3: a scroll in progress keeps scrolling over a plot', async ({ page }) =>
   expect(gap).toBeLessThan(250);
 });
 
-test('Z4: a pinch and Ctrl+wheel zoom time; the page never zooms', async ({ page }) => {
+test('Z4: a pinch and Alt+wheel zoom time; the page never zooms', async ({ page }) => {
   await page.addInitScript(recordWheels);
   const { f, plot, box } = await gallery(page);
   const view = () =>
@@ -309,7 +309,7 @@ test('Z4: a pinch and Ctrl+wheel zoom time; the page never zooms', async ({ page
   expect(await view()).toEqual({ scale: 1, dpr: v0.dpr });
 });
 
-test('Z5: Ctrl+Shift+wheel pins the value axis; Reset Y axis returns it to auto', async ({
+test('Z5: Alt+Shift+wheel pins the value axis; Reset Y axis returns it to auto', async ({
   page,
 }) => {
   const { f, plot, box } = await gallery(page);
@@ -495,7 +495,7 @@ test('Z10: the plot keeps its place through the commit and the refetch', async (
   expect(Math.abs(plotX(box.x, plot, ta, w.from, w.to) - p.x)).toBeLessThan(1);
 });
 
-test('Z11: Ctrl+wheel zoom-out at the live edge keeps the end at now', async ({ page }) => {
+test('Z11: Alt+wheel zoom-out at the live edge keeps the end at now', async ({ page }) => {
   const url = `${GALLERY}?from=${encodeURIComponent(new Date(T - HOUR).toISOString())}&to=${encodeURIComponent(new Date(T).toISOString())}&refresh=off`;
   await open(page, url, T);
   await galleryReady(page);
