@@ -571,7 +571,7 @@ const PanelChart = memo(function PanelChart({
             model={alerted.model}
             summary={s}
             scale={scale}
-            axis={stacked || s.binned === true ? null : 'y'}
+            axis={stacked || s.binned?.by === 'sum' ? null : 'y'}
             panelId={alerted.panelId}
             onOpenRule={alerted.onOpenRule}
             claimRef={claim}

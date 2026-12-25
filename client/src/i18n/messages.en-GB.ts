@@ -1364,6 +1364,8 @@ export const messages = {
   'chart.noun.series': 'series',
   'chart.noun.buckets': 'buckets',
   'chart.truncated': 'Showing {shown} of {total} series',
+  'chart.binned.highest': 'Each bar is the highest of {n} steps',
+  'chart.binned.sum': 'Each bar adds up {n} steps',
   'chart.view3d': '3D view',
   'chart.view3dKey': '3D view (T)',
   'chart.view3dUnavailable': '3D needs the GPU engine',

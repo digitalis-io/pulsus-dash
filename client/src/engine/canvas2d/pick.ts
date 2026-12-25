@@ -55,7 +55,10 @@ export function hoverRows(
   source: 'pointer' | 'keyboard',
   yCss: number,
 ): { tMs: number; rows: HoverRow[] } {
-  const tMs = pick.ref[i] ?? NaN;
+  // A bar of several steps has the time of the step it shows (#849).
+  const times =
+    pick.kind === 'bars' && pick.series === pick.drawn.series ? pick.drawn.at : pick.ref;
+  const tMs = times[i] ?? NaN;
   const rows: HoverRow[] = [];
   switch (pick.kind) {
     case 'line':

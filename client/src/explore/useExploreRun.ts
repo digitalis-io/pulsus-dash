@@ -78,7 +78,7 @@ export interface RunInputs {
   readonly lang: QueryLanguage | null;
   /** The field's imports failed: run without a language when it is not loaded (#147). */
   readonly degraded: boolean;
-  /** `promGrid(fromMs, toMs, sampleWidthPx(widthPx)).stepMs`; null while the width is unknown. */
+  /** `chartGrid(fromMs, toMs, widthPx, vis is bars).stepMs`; null while the width is unknown. */
   readonly stepMs: number | null;
   readonly rate: boolean;
 }
@@ -178,6 +178,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
   // only (#549): Explore's bar chart, pie and stat run as written.
   const vis = a.vis ?? 'auto';
   const rank = kind === 'range' && rankedKind(vis) ? rankToSend(vis, a.rankBy, q) : null;
+  // The step the page chose is of bars (`chartGrid`, #849).
+  const bars = vis === 'bars';
   const refusal = useMemo(() => refusalOf(q), [q]);
   const widthRef = useRef(a.widthPx);
   // The view the query function last loaded from the store: a refetch begun before this render
@@ -229,6 +231,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
             ...(fJson === '[]' ? {} : { filters: fJson }),
             rate,
             line: true,
+            bars,
             window: { fromMs, toMs },
             widthPx,
             epoch,
@@ -250,6 +253,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
       epoch,
       anchorMs,
       fJson,
+      bars,
     ],
   );
   const bypassed = useSyncExternalStore(

@@ -33,7 +33,7 @@ import { isShown } from '../data/isShown';
 import { withTimeout } from '../data/requestTimeout';
 import { whenFree } from '../data/whenFree';
 import { isApiError } from '../api/types';
-import { logGrid } from '../data/step';
+import { barSteps, logGrid } from '../data/step';
 import type { Diagnostic } from '../editor/lang/types';
 import { firstPageError } from '../explore/logsRun';
 import { useStepWidth } from '../explore/stepWidth';
@@ -198,9 +198,12 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   );
 
   // The frame path (§3.3): the PromQL panel's key and options, `fetchLogFrame` as its function.
+  // Bars, the volume's or a metric's, have at most a step per 4 px of plot (#849).
+  const frameWidth =
+    widthPx !== null && widthPx > 0 && path === 'logs-bars' ? barSteps(widthPx) : widthPx;
   const stepMs =
-    timeReady && widthPx !== null && widthPx > 0
-      ? (logGrid(fromMs, toMs, widthPx)?.stepMs ?? null)
+    timeReady && frameWidth !== null && frameWidth > 0
+      ? (logGrid(fromMs, toMs, frameWidth)?.stepMs ?? null)
       : null;
   const runKey = useMemo(
     () =>
@@ -223,9 +226,9 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     [runKey, tenant, panel.id, text],
   );
   // Read by the query function: a width change within one step does not refetch.
-  const widthRef = useRef(widthPx);
+  const widthRef = useRef(frameWidth);
   useLayoutEffect(() => {
-    widthRef.current = widthPx;
+    widthRef.current = frameWidth;
   });
   const query = useQuery({
     queryKey: key,

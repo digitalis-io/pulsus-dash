@@ -150,18 +150,13 @@ export function lineColumns(
 export { bucketEnd } from '../../data/frames';
 
 /**
- * `'zero'`: a non-finite count adds 0 (bars). `'missing'`: a merged cell is NaN when any of its
- * constituent counts is non-finite (heatmap; T02 §4.4 gaps rule, plan #63 §4.3.1).
- */
-export type MergeMissing = 'zero' | 'missing';
-
-/**
- * Buckets merged to at most one per CSS px column, `stride` counts per bucket summed (non-finite
- * counts as 0, or a NaN merged cell under `'missing'`). A bucket is kept when its interval [start, end) overlaps the window, and is placed
+ * A heatmap's buckets merged to at most one per CSS px column, `stride` counts per bucket summed; a
+ * merged cell is NaN when any of its counts is non-finite (T02 §4.4 gaps rule, plan #63 §4.3.1). A
+ * bucket is kept when its interval [start, end) overlaps the window, and is placed
  * at its start clipped to the window, so a bucket that begins before `from` still covers the left
  * edge; buckets wholly outside the window are dropped, never merged into the edge columns. A group
- * starts at its first (clipped) bucket; `endMs` is the clipped end of the last kept bucket; `binned`:
- * some group has several buckets. Used when there are more buckets than CSS px.
+ * starts at its first (clipped) bucket; `endMs` is the clipped end of the last kept bucket. Used
+ * when there are more buckets than CSS px.
  */
 export function mergeBuckets(
   ts: Float64Array,
@@ -169,14 +164,12 @@ export function mergeBuckets(
   stride: number,
   w: TimeWindow,
   plot: PlotRect,
-  missing: MergeMissing = 'zero',
-): { ts: Float64Array; counts: Float64Array; endMs: number; binned: boolean } {
+): { ts: Float64Array; counts: Float64Array; endMs: number } {
   const n = columnCount(plot);
   const starts: number[] = [];
   const sums: number[] = [];
   let lastX = -1;
   let endMs = w.toMs;
-  let binned = false;
   for (let i = 0; i < ts.length; i++) {
     const start = ts[i] ?? NaN;
     const end = bucketEnd(ts, i, w.toMs);
@@ -188,28 +181,94 @@ export function mergeBuckets(
       starts.push(t);
       for (let b = 0; b < stride; b++) sums.push(0);
       lastX = x;
-    } else binned = true;
+    }
     const base = (starts.length - 1) * stride;
     for (let b = 0; b < stride; b++) {
       const c = counts[i * stride + b] ?? 0;
-      if (Number.isFinite(c)) sums[base + b] = (sums[base + b] ?? 0) + c;
-      else if (missing === 'missing') sums[base + b] = NaN;
+      sums[base + b] = Number.isFinite(c) ? (sums[base + b] ?? 0) + c : NaN;
     }
   }
-  return { ts: new Float64Array(starts), counts: new Float64Array(sums), endMs, binned };
+  return { ts: new Float64Array(starts), counts: new Float64Array(sums), endMs };
 }
 
-/** Stub (#849): one bar per pixel, always the sum. */
+/** The least CSS px of a time bar: steps are merged into bars of at least this (#849). */
+const MIN_BAR_PX = 2;
+
+export interface MergedBars {
+  /** Each bar's start, clipped to the window. */
+  readonly ts: Float64Array;
+  /** The time of the step it shows: the highest one's, a sum's first. */
+  readonly at: Float64Array;
+  /** Row-major by bar, `stride` values each; NaN where the bar has none. */
+  readonly values: Float64Array;
+  readonly endMs: number;
+  /** Steps per bar; 1 = nothing is merged. */
+  readonly steps: number;
+}
+
+/**
+ * The time bars of the window (T02 §4.4, #849), as `mergeBuckets` keeps and clips them. Steps under
+ * 2 CSS px are merged, the same number into every bar (those at the window's edges have the part in view) and
+ * always the same steps, so nothing changes while the window moves. `by`: `sum` adds up (counts of
+ * log lines only); `highest` is the step with the highest total, whole (all its series; the first of
+ * equals), so the bar is a value that existed and a peak stays.
+ */
 export function mergeBars(
   ts: Float64Array,
   values: Float64Array,
   stride: number,
   w: TimeWindow,
   plot: PlotRect,
-  _by: 'sum' | 'highest',
-) {
-  const m = mergeBuckets(ts, values, stride, w, plot);
-  return { ts: m.ts, at: m.ts, values: m.counts, endMs: m.endMs, steps: m.binned ? 2 : 1 };
+  by: 'sum' | 'highest',
+): MergedBars {
+  let step = Infinity;
+  for (let i = 1; i < ts.length; i++) {
+    const d = (ts[i] ?? 0) - (ts[i - 1] ?? 0);
+    if (d > 0 && d < step) step = d;
+  }
+  const px = columnCount(plot);
+  const steps =
+    px === 0 ? 1 : Math.max(1, Math.ceil((MIN_BAR_PX * (w.toMs - w.fromMs)) / (px * step) - 1e-9));
+  const starts: number[] = [];
+  const at: number[] = [];
+  const out: number[] = [];
+  let lastGroup = NaN;
+  let best = -Infinity;
+  let endMs = w.toMs;
+  for (let i = 0; i < ts.length; i++) {
+    const start = ts[i] ?? NaN;
+    const end = bucketEnd(ts, i, w.toMs);
+    if (!(start < w.toMs && end > w.fromMs)) continue;
+    endMs = Math.min(end, w.toMs);
+    const group = steps === 1 ? i : Math.floor(start / (steps * step));
+    if (group !== lastGroup) {
+      lastGroup = group;
+      best = -Infinity;
+      starts.push(Math.max(start, w.fromMs));
+      at.push(start);
+      for (let b = 0; b < stride; b++) out.push(NaN);
+    }
+    const base = (starts.length - 1) * stride;
+    let total = -Infinity;
+    for (let b = 0; b < stride; b++) {
+      const v = values[i * stride + b] ?? NaN;
+      if (!Number.isFinite(v)) continue;
+      total = (total === -Infinity ? 0 : total) + v;
+      if (by === 'sum') out[base + b] = (out[base + b] || 0) + v;
+    }
+    if (by === 'highest' && total > best) {
+      best = total;
+      at[at.length - 1] = start;
+      for (let b = 0; b < stride; b++) out[base + b] = values[i * stride + b] ?? NaN;
+    }
+  }
+  return {
+    ts: new Float64Array(starts),
+    at: new Float64Array(at),
+    values: new Float64Array(out),
+    endMs,
+    steps,
+  };
 }
 
 const SNAP_UNITS_MS: readonly number[] = [

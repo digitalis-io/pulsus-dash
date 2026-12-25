@@ -207,7 +207,7 @@ and what the server makes of it:
   [the filter bar](#the-filter-bar)). The server puts the values in, expands the macros and sends
   the result to the data source: `$__interval` is the panel's step (about two points per pixel of
   its width, never under 15 s: 30 s for 6 h on a 400 px panel, so bursts under a minute still
-  show), `$__rate_interval` the rate
+  show; a **Bars** panel has longer steps, [below](#bars-over-time)), `$__rate_interval` the rate
   window for that step (the step plus 15 s, at least 1 minute: `1m` at 30 s), and `$__range` the
   board's time range (`$__range_s` and `$__range_ms` the same in seconds and milliseconds), so
   `sum(increase(x_total[$__range]))` is the total over the board's window. This holds for
@@ -267,6 +267,19 @@ such as UTC or Europe/London."
 
 In the development build (`npm run dev`) the panels run against the in-app stub, which plans the
 query as the server does and answers with seeded synthetic series.
+
+### Bars over time
+
+A panel with the visualisation **Bars** shows one bar per time step of its query, at the value the query has there. So that bars can
+be told apart, it asks for at most one step per 4 pixels, fewer than a line: over 24 hours a half-width panel has a bar per 15
+minutes, where a line has a point per minute. `$__interval` and `$__rate_interval` grow with the step, so a query that uses them, or a bare
+counter, misses nothing between two bars. A window that you write yourself (`rate(x_total[1m])`) stays as it is: when it is shorter than the
+step, what happens between isn't counted. Use `$__rate_interval` there.
+
+While you zoom out, or in a very narrow panel, steps can be too narrow to draw. Then each bar is the
+**highest** of a few steps, as it was at that moment with all its series, and the chart says **Each bar is the highest of 4 steps**. A
+peak is never lost and a value never added to another. Only the log volume adds up, because it counts lines: **Each bar adds up 4 steps**. The
+tooltip, a click, the thresholds and an alert line agree with the bars.
 
 ### Top-k over the range
 

@@ -81,7 +81,7 @@ the raw text, the variables the text references, the rate chip, the window the r
 `stepMs`) is a **family**.
 
 `planRangeView` turns a panel's window and width into a **view**: the visible grid (`promGrid` of
-the window at `sampleWidthPx(width)`, two points per CSS px; see
+the window at `sampleWidthPx(width)`, two points per CSS px (Explore's bars at most a step per 4 px of plot, `ViewInput.bars`, on the ladder too and without a coarse pass); see
 [the PromQL step](boards.md#the-promql-step-two-points-per-css-px)), its visible run, and for a line panel the **flanks**: one
 window either side, the left one clamped at bucket 0 and the right one cut after the clock anchor's
 bucket (no future buckets).

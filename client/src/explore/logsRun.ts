@@ -107,7 +107,7 @@ export function layoutOf(
 }
 
 /** Bars: title `explore.logs.volume.title`, unit suffix `explore.logs.volume.unit`, stacking normal,
- *  categoryLabel 'level', categoryOrder VOLUME_STACK; data = the result's series as given. */
+ *  categoryLabel 'level', categoryOrder VOLUME_STACK, counts; data = the result's series as given. */
 export function volumePlan(v: VolumeResult): { readonly spec: VisSpec; readonly data: FrameData } {
   return {
     spec: {
@@ -117,6 +117,7 @@ export function volumePlan(v: VolumeResult): { readonly spec: VisSpec; readonly 
       stacking: 'normal',
       categoryLabel: 'level',
       categoryOrder: VOLUME_STACK,
+      counts: true,
     },
     data: { kind: 'series', series: v.series },
   };

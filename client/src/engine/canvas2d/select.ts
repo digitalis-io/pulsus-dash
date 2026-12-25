@@ -71,7 +71,7 @@ function pickBars(
   p: Point,
 ): HoverItem | null {
   const { plot } = model.summary;
-  const { ts, series, lastEnd } = pick.drawn;
+  const { ts, at, series, lastEnd } = pick.drawn;
   const w = { fromMs: view.lo, toMs: view.hi };
   let col = -1;
   for (let k = 0; k < ts.length; k++) {
@@ -101,5 +101,5 @@ function pickBars(
   }
   const s = best === null ? undefined : series[best.k];
   if (best === null || s === undefined) return null;
-  return { kind: 'point', key: s.key, tMs: ts[col] ?? NaN, value: s.values[col] ?? NaN };
+  return { kind: 'point', key: s.key, tMs: at[col] ?? NaN, value: s.values[col] ?? NaN };
 }

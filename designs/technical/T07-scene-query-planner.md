@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.27-rc · 2026-12-22 |
+| **Version** | 1.28-rc · 2026-12-25 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -377,6 +377,13 @@ over 4 min and hid short peaks. The log routes keep #62's grid (`pulsusdb.LogGri
 alone still gives one point per px. At one per px a quarter-width panel over 6 h got 60 s and a
 75 s rate window, which averaged bursts shorter than a minute away; at two it gets 30 s. The
 renderers keep each pixel column's min and max, so the extra points cost no peak.
+
+*v1, bars over time (#849).* A bar can't be reduced so: two steps on one px are one value too many. A bars
+chart asks for at most one step per 4 CSS px of plot, taken as the chart's width less 100 px for the
+value labels (`barSteps`): the first ladder entry at least range / that number, for PromQL sent as
+`step_ms`, for LogQL (the volume and metric queries) as `width_px`. So 24 h on 500 px has a 15 min step, 96
+bars, where a line has 1 min. The rate window grows with the step, so nothing between two bars is skipped. The
+zoom-out ladder of Explore's bars has the same rule; they have no coarse pass.
 
 **Level-split refine.** At 2 d, the level caps the chart at 240 points across 1 600 px. When the
 viewport is **focused** and budget allows, the fine pass splits the range into chunks that each fall
@@ -1415,3 +1422,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.26-rc | 2026-12-15 | #563: §4.1 Plan: the PromQL instant route takes the range macros' window as `range_ms` (the panel's `to − from`); only a request without one is refused `query.no_window` |
 | 1.27-rc | 2026-12-22 | #811 ([ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)): §4.3 the documented default switch points (1 h, 24 h, 7 d, 90 d; it had 3 h and 16 h), v1 note: one request length per step instead of a predicted level; §4.6 v1 note: when the coarse pass is skipped, the ladder's cap |
 | 1.23-rc | 2026-12-03 | #570: §4.8 the alert evaluation row: above Interactive, its own per-binding lane, never shed (it said "after Interactive", contradicting T16-010); T07-031 note: `RegexVars` for an alert rule's fan-out (the whole-value rule, `rule.fanout.partialUse`, `=` written `=~` with several values or All) and `VarUses` |
+| 1.28-rc | 2026-12-25 | #849: §4.3 v1 note: bars over time ask for at most one step per 4 CSS px of plot, metrics and logs alike |

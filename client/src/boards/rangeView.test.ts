@@ -127,6 +127,6 @@ describe('rangeView (#304 §4.1, §A.7)', () => {
       [9, 10_800_000],
     ]);
     expect(coarseStep(v, 500)).toBeNull();
-    expect(plan(100 * B, 100 * B + 24 * H, { widthPx: 500 })?.id.stepMs).toBe(120_000);
+    expect(plan(100 * B, 100 * B + 24 * H, { widthPx: 500 })?.id.stepMs).toBe(60_000);
   });
 });

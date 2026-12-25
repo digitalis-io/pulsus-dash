@@ -851,7 +851,8 @@ layer, and the legend in its own order.
 <a id="bars-646"></a>**Bars (#646).** `usePanelAlertModel` makes the model for `line`, `bars` and `barchart`. On **`bars`** (time buckets) the spec gets
 the same `alerts`, without the problem series, and the layer is the line's. With more than one series drawn they are a stack, whose axis has the
 sum: then `AlertLayer`'s `axis` is null (no line, the chips at the top) and the underlay has no areas. The same on a log volume, and while
-the summary says `binned`: with more buckets than CSS px the engine adds several into a bar, and leaves the areas out itself. On a **`barchart`** the layer is
+the summary's `binned.by` is `sum`: the bars add up several steps, and the engine leaves the areas out itself. A bar that is the highest of several
+steps (`highest`, #849) is a value of the series, so the line and the areas stay. On a **`barchart`** the layer is
 `CategoryChart`'s `overlay`: only lines and chips, as there is no time axis (`summary.kind`). `axis` is `x` for bars that lie: `StaticValueLine`
 turns the line upright and off the axis its chip has → or ←. `chipRoom` places the chips by `FrameSummary.bars`, how far each bar
 and its value reach: at the top of upright bars, in the rows of lying ones, where they hide nothing; as many as have room, else none.

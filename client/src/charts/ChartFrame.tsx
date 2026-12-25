@@ -1934,6 +1934,11 @@ function ChartFrameBody({
             {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
           </p>
         )}
+      {spec.kind === 'bars' && summary?.binned !== undefined && (
+        <p className={cx(styles['notice'])} role="status" data-bars-note="">
+          {t(`chart.binned.${summary.binned.by}`, { n: summary.binned.steps })}
+        </p>
+      )}
       {spec.kind === 'line' && summary?.excluded !== undefined && (
         // T27-006 (#408): what the axes do not show, "N ≤ 0 not shown", "K values outside …".
         <p className={cx(styles['notice'])} role="status" data-axis-note="">

@@ -77,7 +77,14 @@ import {
 } from './axesLayout';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
-import { bucketEnd, columnCount, lineColumns, mergeBuckets, type Column } from './columns';
+import {
+  bucketEnd,
+  columnCount,
+  lineColumns,
+  mergeBars,
+  mergeBuckets,
+  type Column,
+} from './columns';
 import type { Ctx2D } from './ctx';
 import {
   AXIS_FONT,
@@ -342,13 +349,16 @@ export type PickModel =
     }
   | {
       readonly kind: 'bars';
+      /** The buckets' starts: the data's, or the drawn bars' when they are of several steps (#849). */
       readonly ref: Float64Array;
       readonly series: readonly SeriesFrame[];
       readonly categoryLabel: string;
       readonly y: (v: number) => number;
-      /** The buckets as drawn (merged to one per CSS px when there are more): click picking. */
+      /** The bars as drawn (`mergeBars`): click picking. */
       readonly drawn: {
         readonly ts: Float64Array;
+        /** The time of the step each bar shows. */
+        readonly at: Float64Array;
         /** In stack (shown) order, with the shown series' keys. */
         readonly series: readonly SeriesFrame[];
         readonly lastEnd: number | undefined;
@@ -1191,7 +1201,7 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
 
 /**
  * Bars and heatmap columns: [x, width] of bucket `k` of `ts`, clamped to the plot; null outside.
- * `lastEnd` overrides the last bucket's end (the clipped end reported by `mergeBuckets`).
+ * `lastEnd` overrides the last bucket's end (the clipped end reported by `mergeBuckets` and `mergeBars`).
  */
 export function bucketSpan(
   plot: PlotRect,
@@ -1242,10 +1252,11 @@ interface BarsModel {
   readonly ref: Float64Array;
   readonly stats: Stats;
   readonly ts: Float64Array;
+  readonly at: Float64Array;
   readonly merged: SeriesFrame[];
   readonly lastEnd: number | undefined;
-  /** Some bar is the sum of several buckets. */
-  readonly binned: boolean;
+  /** How bars of several steps are made; absent: each is one step. */
+  readonly binned: FrameSummary['binned'];
   readonly axis: ValueAxis;
 }
 
@@ -1270,15 +1281,19 @@ function barsModel(
   });
   const first = valueAxis(i, stats.min ?? 0, stats.max ?? 0, spec.unit);
   let lastEnd: number | undefined;
-  let binned = false;
-  if (ts.length > columnCount(first.plot)) {
-    const m = mergeBuckets(ts, grid, c, i.window, first.plot);
-    ({ ts, counts: grid, endMs: lastEnd, binned } = m);
+  let at = ref;
+  let binned: FrameSummary['binned'];
+  // Only log lines are known to be counts, which add up; of anything else the highest step stays (#849).
+  const by = spec.counts === true ? 'sum' : 'highest';
+  const m = mergeBars(ts, grid, c, i.window, first.plot, by);
+  if (m.steps > 1 || ts.length > columnCount(first.plot)) {
+    ({ ts, at, values: grid, endMs: lastEnd } = m);
+    if (m.steps > 1) binned = { steps: m.steps, by };
   }
   const merged: SeriesFrame[] = shown.map((s, k) => ({
     ...s,
     timestamps: ts,
-    values: Float64Array.from({ length: ts.length }, (_, t) => grid[t * c + k] ?? 0),
+    values: Float64Array.from({ length: ts.length }, (_, t) => grid[t * c + k] ?? NaN),
   }));
   const range = extent(stackedTotals(merged));
   // The post-merge stacked totals with 0, widened to every finite threshold (§4.2).
@@ -1288,7 +1303,7 @@ function barsModel(
     thresholdsOf(spec),
   );
   const axis = valueAxis(i, w.min, w.max, spec.unit);
-  return { shown, ref, stats, ts, merged, lastEnd, binned, axis };
+  return { shown, ref, stats, ts, at, merged, lastEnd, binned, axis };
 }
 
 function drawBars(
@@ -1296,7 +1311,7 @@ function drawBars(
   spec: Extract<VisSpec, { kind: 'bars' }>,
   series: readonly SeriesFrame[],
 ): LayerModel {
-  const { shown, ref, stats, ts, merged, lastEnd, binned, axis } = barsModel(i, spec, series);
+  const { shown, ref, stats, ts, at, merged, lastEnd, binned, axis } = barsModel(i, spec, series);
   const { plot, y, labels } = axis;
   const base = frameSummary(
     'bars',
@@ -1309,14 +1324,15 @@ function drawBars(
   );
   const pick: PickModel = {
     kind: 'bars',
-    ref,
-    series: shown,
+    // The pointer and the keyboard read what is drawn (#849).
+    ref: binned === undefined ? ref : ts,
+    series: binned === undefined ? shown : merged,
     categoryLabel: spec.categoryLabel,
     y,
-    drawn: { ts, series: merged, lastEnd },
+    drawn: { ts, at, series: merged, lastEnd },
   };
   const model = (summary: FrameSummary): LayerModel => ({
-    summary: binned ? { ...summary, binned } : summary,
+    summary: binned === undefined ? summary : { ...summary, binned },
     pick,
     labelW: axis.labelW,
     valueDomain: axis.domain,
@@ -1326,7 +1342,7 @@ function drawBars(
   const plain = i.plain === true;
   // As a line's (#646): the firing tint behind everything, and the areas, but not on an axis of sums.
   if (spec.alerts !== undefined) {
-    const under = binned ? { ...spec.alerts, areas: [] } : spec.alerts;
+    const under = binned?.by === 'sum' ? { ...spec.alerts, areas: [] } : spec.alerts;
     drawAlertUnder(i.ctx, i.colours.state, plot, i.window, y, under);
   }
   drawAxes(i, plot, labels, true);
@@ -1443,7 +1459,7 @@ function drawHeatmap(
   let counts = h.counts;
   let lastEnd: number | undefined;
   if (ts.length > columnCount(plot))
-    ({ ts, counts, endMs: lastEnd } = mergeBuckets(ts, counts, nb, i.window, plot, 'missing'));
+    ({ ts, counts, endMs: lastEnd } = mergeBuckets(ts, counts, nb, i.window, plot));
   let maxCount = 0;
   for (const c of counts) if (c > maxCount) maxCount = c;
   for (let t = 0; t < ts.length; t++) {

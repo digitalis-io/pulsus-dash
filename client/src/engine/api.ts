@@ -641,6 +641,8 @@ export type VisSpec =
       readonly categoryLabel: string;
       /** Bottom-to-top stack order only; colour is per series. */
       readonly categoryOrder: readonly string[];
+      /** The values are counts of log lines: merged steps add up. Absent: the highest stays (#849). */
+      readonly counts?: true;
       /** The user's value-axis pin (#93); absent = auto. */
       readonly valueRange?: ValueRange;
       /** Absent = none; at most 8 are drawn, in order, on the stacked value axis (ADR-0022). */
@@ -935,8 +937,11 @@ export interface FrameSummary {
   readonly eventLabels: readonly EventLabelBox[];
   /** The frame data's coverage, copied (categories only; ADR-0028). */
   readonly coverage?: Coverage;
-  /** Bars over time: there are more buckets than CSS px, and a bar is the sum of several. */
-  readonly binned?: true;
+  /**
+   * Bars over time with steps under 2 CSS px (#849): each bar is of `steps` steps, their sum (a spec
+   * with `counts`) or the one with the highest total. Absent: each bar is one step.
+   */
+  readonly binned?: { readonly steps: number; readonly by: 'sum' | 'highest' };
   /**
    * Barchart: how far each bar and its value reach to the axis's high end, in draw order: an x of bars that
    * lie (`along`), else a y.

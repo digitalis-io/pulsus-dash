@@ -1582,6 +1582,7 @@ previous release (`max` 2) refuses a v3 row.
 | `unit:pivot-context` | T25-010, IA-026, IA-027, INT-035: rows C1, C1′ and C2; C3 (added by I6) and C4 (added by #223: the canonical `e=` entity set); C5 and C6 (added by #184 step 2 E3a: the map area disclosed only while effective, never carried) | PR |
 | `unit:escape-ladder` | T25-007, T23-011: pre and post steps, `data-escape-ladder` fields, unmarked inputs skipped; a listbox marked `data-escape-ladder` is not skipped, an unmarked one is (#173 Part 3a) | PR |
 | `unit:inspector-members` | T25-011, T21-005: two lists, complete and stale results, reset | PR |
+| `unit:bars-one-value` | T02 §4.4 (#849): a time bar is one step's value at 1 h, 24 h and 7 d on 300 to 1 200 px; merged steps keep the highest, log counts add up evenly; the axis, hover and click agree | PR |
 | `unit:engine-select` | T25-005: pointer hit rules for line, bars and heatmap | PR |
 | `unit:inspector-nav` | #184, T25-007, T25 §4.8: the navigation stack (push, pop, no-ops, reset, the Esc pop) | PR |
 | `unit:inspector-viewkey` | #184, T25-008, T25 §4.4: `viewKey` layers, focus and announcements | PR |
@@ -1906,6 +1907,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.188-rc | 2026-12-25 | #849: §7.1 `unit:bars-one-value` |
 | 1.187-rc | 2026-12-25 | #757: §7.1 adds the Jira part of `contract:endpoints-v1`, `itest:jira-delivery`, `itest:jira-lifecycle` and `itest:jira-contact-point` |
 | 1.186-rc | 2026-12-25 | #819: §7.1 `unit:comparison-layers` covers the layers' level of detail |
 | 1.185-rc | 2026-12-23 | #792 part 5 (#646, 2D part): §7.1 `golden:panel-alert-overlays`, `e2e:panel-alert-overlays` and `e2e:alert-chart-link` cover bars and bar charts |

@@ -27,7 +27,7 @@ import { isApiError, type DataPanelSpec } from '../api/types';
 import { isShown } from '../data/isShown';
 import { StoreBypass, type RangeView } from '../data/rangeStore';
 import { withTimeout } from '../data/requestTimeout';
-import { promGrid, sampleWidthPx } from '../data/step';
+import { chartGrid } from '../data/step';
 import { whenFree } from '../data/whenFree';
 import type { Diagnostic } from '../editor/lang/types';
 import type { TimeWindow } from '../engine/api';
@@ -254,7 +254,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // Nothing is planned before the board's time is set (§4.6).
   const stepMs =
     timeReady && widthPx !== null && widthPx > 0
-      ? (promGrid(fromMs, toMs, sampleWidthPx(widthPx))?.stepMs ?? null)
+      ? (chartGrid(fromMs, toMs, widthPx, panel.vis.kind === 'bars')?.stepMs ?? null)
       : null;
   // A panel of `INSTANT_KINDS` with `queryType: 'instant'` sends one instant query at the window's
   // end (T22-020): a stat (#292), a table (v25), a gauge and a bullet (v26), and a bar chart, pie,
@@ -454,7 +454,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             widthPx,
             vars: sent,
             rate: true,
-            // The step chosen above (two points per CSS px), not the server's from the width.
+            // The step chosen above (two points per CSS px, bars a step per 4), not the server's from the width.
             stepMs,
             ...(topk === null ? {} : { rank: topk, rankFinite: finite }),
           };

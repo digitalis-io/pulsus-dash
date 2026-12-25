@@ -126,7 +126,7 @@ describe('unit:logs-page', () => {
       query: '{app="a"}',
       fromMs: W0,
       toMs: W0 + HOUR,
-      widthPx: 225,
+      widthPx: 215,
     });
   });
 
@@ -383,13 +383,13 @@ describe('unit:logs-page', () => {
     await flush();
     expect(s.logs).toHaveLength(1);
     expect(s.volume).toHaveLength(1);
-    resizeColumn(600);
+    resizeColumn(400);
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);
       expect(s.volume).toHaveLength(2);
     });
-    expect(s.logs[1]?.req.widthPx).toBe(600);
-    expect(s.volume[1]?.req.widthPx).toBe(135);
+    expect(s.logs[1]?.req.widthPx).toBe(400);
+    expect(s.volume[1]?.req.widthPx).toBe(75);
   });
 
   it('LP17 a tenant switch aborts the old pager; its volume is not carried over', async () => {

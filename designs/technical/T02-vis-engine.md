@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.28-rc · 2026-11-30 |
+| **Version** | 1.29-rc · 2026-12-25 |
 | **Milestone** | M-UI0 (L0 runtime, M1/M3/M4/M8, decimation) → M-UI1 (axis system, overlays, band, gallery) → M-UI3 (Time Ribbon in Space scenes, §0) → M-UI5 (panel parity breadth) |
 | **Related ADRs** | [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0001](../adr/0001-rust-wasm-everywhere.md), [ADR-0002](../adr/0002-no-js-ui-framework.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0048](../adr/0048-board-refresh-follow-glides-together.md), [ADR-0054](../adr/0054-refresh-glide-frames-hold-the-summary.md), [ADR-0055](../adr/0055-refresh-window-goes-with-its-answer.md) |
 | **Source draft** | plans/tech/T02-vis-engine.md (not tracked) |
@@ -454,6 +454,7 @@ colour and each series MUST show the matching ownership glyph in the legend.
 | Rollup → raw switch | When the visible step drops below the stored rollup resolution, the viewport asks the planner for raw data ([T07](T07-scene-query-planner.md)) and keeps drawing the rollup until raw arrives | source badge changes to raw/exact |
 | Band + outliers | When a viewport holds > 50 series of one metric: per pixel column min/max/avg across series (M2) plus every series that leaves the band (M1); legend "N in band" | none: outliers are always drawn |
 | Scatter | M4 sprites with density-based alpha; above the tier's sprite ceiling of visible points, M10 density field; below 10⁵ visible points, individually pickable sprites | "density view" |
+| Bars over time | One bar per query step: the query asks for at most one per 4 CSS px of plot ([T07](T07-scene-query-planner.md) §4.3). Steps under 2 CSS px (while zooming out, a fixed step) are merged, the same number into each bar: counts of log lines add up; of anything else the step with the highest total is drawn, whole | "Each bar is the highest of n steps" / "Each bar adds up n steps" |
 | Heatmap / status history | Re-bucket/re-bin to pixel width on GPU; worst state wins when merging states; a re-binned cell with any missing constituent is missing (gaps rule below), never a partial sum | "re-binned ×n" |
 | Memory pressure | Raw chunks dropped for rollups ([T04](T04-wire-format-and-data-plane.md)) | "reduced resolution (memory)" |
 | Tier ceiling | T2 ceilings (§4.9) | "density view: WebGL2 tier" |
@@ -473,6 +474,14 @@ T1; on T2, and for a line whose data lies beyond the clip box of its encoding (a
 tier), `dash-scales::decimate` runs them on the CPU with the same bits and clips far segments in
 f64 before encoding. Values are compared as order-preserving integer keys of their f32 bits, so
 both paths give identical instances (T02-029).
+
+**Bars over time (#849).** A bar is a value that existed: never the sum of a gauge's, a rate's or a
+ratio's steps. Only a log volume is known to be counts (`counts` in the spec); an expression that looks
+like a count isn't taken for one. A merged stack is one moment, all its series together. Merged steps are grouped by
+their time, not by pixel column, so every bar has as many steps as the next (a sum has no bar of double height; the
+bars at the window's edges have the part in view) and a pan changes none. The value axis, the tooltip, the keyboard and a click read the
+drawn bar; its time is that of the step it shows. `FrameSummary.binned` has the number of steps and
+the rule. Both renderers follow this: Canvas 2D now (`mergeBars`), the engine's bars with #69.
 
 **Line area (M2 under M1, #282 Part 2b, [ADR-0036](../adr/0036-line-spec-area.md)).** A line
 spec with `area: true` is shaded under 1–4 shown series (none under any selection, lanes, forced
@@ -958,3 +967,4 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.26-rc | 2026-11-29 | The refresh follow on a board (ADR-0048): T02-007 v1 note (the hold is 3 s; a board's charts glide together after its slowest answer, at most 2.5 s; no stale hatch during a follow) |
 | 1.27-rc | 2026-11-30 | A glide frame is a draw (ADR-0054): T02-007 v1 note (a follow's motion holds the summary and reports each frame in `drawn`; Canvas 2D draws it with no layer blit; off screen only the landed frame; `bench:refresh-glide`) |
 | 1.28-rc | 2026-11-30 | A refresh's window goes with its answer (ADR-0055): T02-007 v1 note (the hold lasts while the answer loads, up to 15 s; under reduced motion the refresh is held too and cuts with its answer, unhatched) |
+| 1.29-rc | 2026-12-25 | #849: §4.4 bars over time: one bar per step, merged steps by the highest total (log counts by their sum), evenly, and said on the panel; they were added up per pixel column |

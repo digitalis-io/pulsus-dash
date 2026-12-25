@@ -337,7 +337,7 @@ describe('unit:busy-retry (panels, #813)', () => {
 // #849: 24 h at 600 px: a line has a point every 60 s, bars one step per 4 px of plot.
 it.each([
   ['line', 60_000],
-  ['bars', 900_000],
+  ['bars', 720_000],
 ] as const)('%s: the step asked for', async (kind, stepMs) => {
   const api = new StubApi();
   const sent = vi.spyOn(api, 'queryRange');

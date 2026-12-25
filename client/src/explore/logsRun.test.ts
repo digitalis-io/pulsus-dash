@@ -140,6 +140,7 @@ describe('unit:logs-run', () => {
       stacking: 'normal',
       categoryLabel: 'level',
       categoryOrder: VOLUME_STACK,
+      counts: true,
     });
     expect(p.data).toEqual({ kind: 'series', series: levels });
     expect(validateFrameData(p.spec, p.data)).toBeNull();

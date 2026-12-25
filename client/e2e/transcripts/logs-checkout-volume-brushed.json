@@ -1,7 +1,7 @@
 {
   "name": "logs-checkout-volume-brushed",
-  "provenance": {"synthetic": "the checkout volume of the brushed window at step 1 s"},
-  "match": {"method": "GET", "paths": ["/api/logs/v1/query_range"], "query": "sum by (level, detected_level) (count_over_time({app=\"checkout\"}\n| drop __error__ [1s]))"},
+  "provenance": {"synthetic": "the checkout volume of the brushed window at step 5 s"},
+  "match": {"method": "GET", "paths": ["/api/logs/v1/query_range"], "query": "sum by (level, detected_level) (count_over_time({app=\"checkout\"}\n| drop __error__ [5s]))"},
   "response": {
     "status": 200,
     "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-logs-checkout-volume-brushed-1"},

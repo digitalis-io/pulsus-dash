@@ -536,7 +536,9 @@ describe('MetricsPage keys and controls', () => {
       expect(lastSpec(engine)?.kind).toBe('bars');
     });
     await flush();
-    expect(spy).toHaveBeenCalledTimes(2);
+    // Bars have fewer steps than the line (#849).
+    expect(spy).toHaveBeenCalledTimes(3);
+    expect(spy.mock.calls[2]?.[1].stepMs).toBe(30_000);
   });
 
   it('MetricsPage run keys', async () => {

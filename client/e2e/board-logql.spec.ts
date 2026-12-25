@@ -61,12 +61,13 @@ function clear(b: ReturnType<typeof bodies>): void {
   b.volume.length = 0;
 }
 
-/** A layout change moves the step off the volume transcript's 5 s: fail with this, not a 404. */
+/** A layout change moves the step off the volume transcript's 30 s: fail with this, not a 404. */
 function widthChecked(v: Body | undefined): void {
   expect(v, 'a volume request').toBeDefined();
   const w = v?.width_px ?? 0;
-  expect(w, 'width_px gives step 5 s on 1 h (720 ≤ w < 3600)').toBeGreaterThanOrEqual(720);
-  expect(w, 'width_px gives step 5 s on 1 h (720 ≤ w < 3600)').toBeLessThan(3600);
+  // At most a bar per 4 px of the plot (#849).
+  expect(w, 'width_px gives step 30 s on 1 h (120 ≤ w < 240)').toBeGreaterThanOrEqual(120);
+  expect(w, 'width_px gives step 30 s on 1 h (120 ≤ w < 240)').toBeLessThan(240);
 }
 
 const panel = (page: Page, title: string): Locator =>
