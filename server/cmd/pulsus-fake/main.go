@@ -2,7 +2,7 @@
 // (plan #62 §4.7): pulsus-fake [--listen ADDR] [--transcripts DIR] [--generate=true|false]
 // [--control] [--flip-series N --flip-period P --flip-interval D] [--generate-delay D]
 // [--max-records N]. --control serves GET /__fake/requests, POST /__fake/reset and the receivers
-// POST /__fake/hook/{status}/{id} (#763) for the e2e rig and keeps the newest 1 000 records (plan
+// POST /__fake/hook/{status}/{id} (#763) and a Jira site under /__fake/jira/{field}/{id} (#757) for the e2e rig and keeps the newest 1 000 records (plan
 // #63 §3.6). The flip flags and the delay are
 // bench:leader-capacity's workload (#591).
 package main
@@ -182,8 +182,19 @@ func (h *hooks) reset() {
 	h.recs = nil
 }
 
+// add lists a request; the newest controlRecords are kept.
+func (h *hooks) add(r requestSummary) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.recs = append(h.recs, r)
+	h.recs = h.recs[max(0, len(h.recs)-controlRecords):]
+}
+
 // serve answers a hook's request; false when the path or the method is not a hook's.
 func (h *hooks) serve(w http.ResponseWriter, r *http.Request) bool {
+	if h.serveJira(w, r) {
+		return true
+	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/__fake/hook/")
 	code, id, _ := strings.Cut(rest, "/")
 	status, err := strconv.Atoi(code)
@@ -191,11 +202,8 @@ func (h *hooks) serve(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	h.mu.Lock()
-	h.recs = append(h.recs, requestSummary{Method: r.Method, Path: r.URL.Path, State: "completed", ReceivedAtMs: time.Now().UnixMilli(),
+	h.add(requestSummary{Method: r.Method, Path: r.URL.Path, State: "completed", ReceivedAtMs: time.Now().UnixMilli(),
 		Test: bytes.Contains(body, []byte("[TEST]"))})
-	h.recs = h.recs[max(0, len(h.recs)-controlRecords):]
-	h.mu.Unlock()
 	w.Header().Set("Content-Type", "text/plain")
 	w.WriteHeader(status)
 	_, _ = io.WriteString(w, "ok")

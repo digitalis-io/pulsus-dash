@@ -46,3 +46,6 @@ func SetHooks(o *Options, at func(HookPoint, *HookInfo) bool, finalised func(*Ho
 
 // SetPauseRecheck sets how long a job of a paused rule is deferred on o.
 func SetPauseRecheck(o *Options, d time.Duration) { o.pauseRecheck = d }
+
+// SetTicketSettle sets how long a create without an answer holds the messages of its ticket on o (#757).
+func SetTicketSettle(o *Options, d time.Duration) { o.ticketSettle = d }

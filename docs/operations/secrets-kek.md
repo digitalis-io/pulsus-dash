@@ -277,7 +277,7 @@ server-made key. It never deletes a secret that somebody entered, nor one that a
 
 | Key | What changes |
 |---|---|
-| `notify.group-key` | Every group id changes. A receiver sees each group as a new one: what it opened under the old id gets no resolve, so close those incidents by hand (PagerDuty incidents and incident.io alerts too: their [dedup key](../server/pagerduty.md#dedup-key) comes from it) |
+| `notify.group-key` | Every group id changes. A receiver sees each group as a new one: what it opened under the old id gets no resolve, so close those incidents by hand (PagerDuty incidents, incident.io alerts and Jira tickets too: their [dedup key](../server/pagerduty.md#dedup-key) or mark comes from it; a group that still fires gets a second ticket) |
 | `alerting.push.vapid` | The push subscriptions of the organisation stop working: they are bound to the old key. Subscribe again in each browser; every replica hands out the new key at once, without a restart |
 | `alerting.instance-key` | The alert history's instance ids and page cursors change. Links and scripts that hold an old id no longer find the instance. Reload open alert pages, which still hold old ids. The first history request on each replica may answer 503 once |
 

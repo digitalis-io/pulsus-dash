@@ -6,7 +6,7 @@ import type { components } from '../../api/gen/schema';
 import { formatMoment } from '../../i18n/format';
 import { kindLabel } from './kinds';
 import { tc, type ContactsMessageId } from './t';
-import { failedText } from './testResult';
+import { failedText, type Settings } from './testResult';
 
 export type Week = components['schemas']['ContactPointWeek'];
 export type Failure = components['schemas']['DeliveryFailure'];
@@ -67,14 +67,14 @@ const UNSENT: Readonly<Record<string, ContactsMessageId>> = {
 };
 
 /** Why the latest failed message failed, as something that is over. */
-export function failureText(f: Failure): string {
+export function failureText(f: Failure, settings?: Settings): string {
   if (f.class === 'http_status' && f.status !== undefined) {
     const v = { kind: kindLabel(f.kind), status: f.status };
     if (f.status === 429) return tc('contacts.week.busy', v);
     if (f.status >= 500) return tc('contacts.week.broken', v);
   }
   const own = f.class === 'not_sent' ? UNSENT[f.reason ?? ''] : undefined;
-  return own === undefined ? failedText(f) : tc(own);
+  return own === undefined ? failedText(f, settings) : tc(own);
 }
 
 /**

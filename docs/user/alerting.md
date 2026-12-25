@@ -732,7 +732,7 @@ action is refused today.
 
 A contact point has a name, one or more integrations (all of them receive every notification):
 a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email),
-[push](#push), [Microsoft Teams](#microsoft-teams), [PagerDuty](#pagerduty) or [incident.io](#incidentio), and delivery settings. You manage them under
+[push](#push), [Microsoft Teams](#microsoft-teams), [PagerDuty](#pagerduty), [incident.io](#incidentio) or [Jira](#jira), and delivery settings. You manage them under
 **Alerts › Contact points**, or through the [contact points API](../server/contact-points.md).
 
 ### Setting up a contact point
@@ -746,6 +746,7 @@ a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email),
    | Microsoft Teams | the URL of the channel's workflow **Send webhook alerts to a channel** |
    | PagerDuty | the integration key of an **Events API v2** integration on your PagerDuty service |
    | incident.io | the URL and the token of an **HTTP** alert source, from its setup page |
+   | Jira | the site's URL, the email and API token of an account, and the project's key |
    | Email | your SMTP server's host, port and sign-in, and the addresses |
    | Webhook | the URL of any service that accepts a JSON request, and how to authenticate |
    | Web push | a browser's push subscription, made elsewhere: the app cannot subscribe a browser yet |
@@ -774,7 +775,7 @@ settings without sending through it.
 says "Saved", when it was set, and its last 4 characters if it is long enough and does not end in a
 credential. Leave it alone to keep it, or choose **Replace** and type the new value; **Keep saved
 value** goes back. Some are only used where they were set: change the mail server, the OAuth2
-token URL or the incident.io source and you are asked for the password, client secret or token again. A webhook header's secret
+token URL, the incident.io source or the Jira site or account, and you are asked for the password, client secret or token again. A webhook header's secret
 belongs to the header's name, so renaming the header needs it again, and one you untick **Secret**
 on needs a plain value before it can be saved. The first time a saved webhook uses OAuth2 you are asked
 for its URL again.
@@ -783,13 +784,14 @@ for its URL again.
 changes; **Save mine** keeps yours, and says which of their integrations that removes. If an answer
 is lost on the way, the page says so and saving again is safe.
 
-**PagerDuty and incident.io** change two settings of their contact point, and the page says so beside them:
+**PagerDuty, incident.io and Jira** change two settings of their contact point, and the page says so beside them:
 telling them when an alert resolves stays on, because what they opened closes only then, and the contact point
 cannot be the heartbeat. Their card also says that an alert group is **one** alert there: another problem that
-joins the group may not page again. When you change the integration key, the region or the source's URL, the page
+joins the group may not page again. In Jira it is one ticket, and the other problem becomes a comment. When you change the integration key, the region or the source's URL, the page
 reminds you to resolve what is still open at the old place, and it says the same when you disable or remove the
 integration or delete the contact point. A test is real and can page whoever is on call. It is marked TEST:
-resolve it there afterwards ([PagerDuty](#pagerduty), [incident.io](#incidentio)).
+resolve it there afterwards ([PagerDuty](#pagerduty), [incident.io](#incidentio)). A test of [Jira](#jira) makes a real
+ticket and closes it itself.
 
 **What the app cannot edit** is kept as it is: message templates (edit them through the API), and
 an integration of a kind this version does not know. A contact point marked **Managed** comes from
@@ -886,7 +888,7 @@ retried, and a firing message is never sent once its resolved one was delivered.
     [short form](#rate-limits-and-digests) of a refused digest leaves such a group out);
   - a single message that is retried can arrive after a newer digest, and name an alert that the digest ended;
   - the two digests of a mail integration with both a digest mode and a rate limit have no order.
-- **PagerDuty and incident.io** get the latest state only: an older event is dropped when a newer one is waiting.
+- **PagerDuty, incident.io and Jira** get the latest state only: an older event is dropped when a newer one is waiting.
 
 Your mail server, push service or chat may still show messages in another order than it received them.
 
@@ -1380,6 +1382,73 @@ a page starts and stops as you expect.
 - One-way for now: acknowledging or resolving in incident.io does not change the alert here
   ([details](../server/incidentio.md)).
 
+### Jira
+
+The Jira integration keeps **one ticket per alert group** in Jira Cloud or Data Center, Jira Service Management (JSM)
+included. The ticket is made when the group starts to fire, gets a comment when another alert joins, and moves to the
+status you name when all of them have ended.
+
+> **Do not add tickets here when PagerDuty or incident.io already opens them**: you would get two for one problem.
+
+1. **Choose an account.** Use one of its own, not a person's. In the project it needs the permissions *Browse projects*,
+   *Create issues*, *Add comments* and *Transition issues*.
+2. **Create a token** for it.
+   - Jira Cloud: an API token, which is used with the account's email. **It expires**, after a year at most: note the date.
+     With an expired token nothing is made or closed, and the contact point's [health](#is-a-contact-point-working) shows
+     401. Replace it in time. The tickets of alerts that ended before you did stay open: close them by hand.
+   - A Cloud token *with scopes* needs `read:jira-work`, `write:jira-work` and `read:jira-user`, and another Site URL:
+     `https://api.atlassian.com/ex/jira/<cloud ID>`.
+   - Data Center: a personal access token, without an email.
+3. **Add the integration:** choose **Jira**, fill in the site, the email, the token and the project's key (OPS in OPS-12).
+   **Issue type** and **Status when resolved** are the names in your project. A JSM project often has the status
+   Resolved, and issue types such as `[System] Incident`; a request type is not set.
+4. Choose **Save and send test**. It makes a real ticket marked TEST and moves it to the resolved status. Its watchers may
+   be notified.
+
+```json
+{"uid": "tickets", "kind": "jira", "settings": {
+  "url": "https://your-site.example.test", "email": "alerts@example.test", "token": {"value": "<the API token>"},
+  "project": "OPS", "issueType": "Task", "resolvedStatus": "Done"}}
+```
+
+- **A field is missing.** When your project requires more, the test's answer names the field, such as
+  `customfield_10042`. **Advanced** opens: add it under **Extra fields** with its ID and a value, which is
+  sent as you type it, without [redaction](#redaction-what-is-masked), so put no secret there: text as it is, a choice as
+  `{"value": "Platform"}`, a number as `5`. A Jira administrator finds the ID in the field's settings; the address of that page
+  has it too.
+- **Priority.** Critical (SEV1) is Highest, error (SEV2) High, warning (SEV3) Medium, info (SEV4) Low, set when the ticket is
+  made. If your project has other priorities, choose **Don't set**; you can then send your own as the extra field `priority`:
+  `{"name": "P1"}`.
+- **The ticket is not moved.** The workflow must allow the move to the resolved status from every status that a ticket can be in,
+  without a screen that requires fields. Otherwise the ticket gets the comment that all has ended, stays open, and the message
+  counts as failed.
+- **A group that fires again gets a new ticket.** A rule that flaps makes one each time: give it a `for` or a
+  `keepFiringFor` ([timing](#timing)).
+- **If you close or delete the ticket while the alert fires**, it is left alone, also when the alert changes between firing,
+  NoData and Error. When another alert joins the group, a new ticket is made.
+- **You can edit the ticket**, assign it and move it to another project: nothing of yours is overwritten. Keep its label
+  `pulsus-…`: it is how a ticket is found again after a lost answer.
+- **After a lost answer** nothing is sent for that ticket for 5 minutes; then we look for it before we make another. Jira
+  sometimes takes longer to show a new ticket. Then a second one can appear, or one that stays open: close it by hand.
+- **If the account loses *Browse projects***, or issue security hides the ticket from it, the ticket looks deleted to us: new
+  alerts make new tickets, and the old one stays open.
+- **If you change the site's URL**, or disable, remove or delete the integration while a ticket is open, close it by hand.
+- One way: closing or commenting in Jira does not change the alert here ([details](../server/jira.md)).
+
+### ServiceNow events
+
+ServiceNow Event Management takes our alerts through the [generic webhook](#the-generic-webhook), with its own connector for
+Prometheus. There is no ServiceNow kind for this, and it makes *events*, which your event rules turn into alerts and
+incidents. Incidents made directly are planned ([#833](https://github.com/digitalis-io/pulsus-dash/issues/833)).
+
+1. In ServiceNow, use or create an account with the role `evt_mgmt_integration`.
+2. Add a **Webhook** integration here with the URL
+   `https://<instance>/api/sn_em_connector/em/inbound_event?source=prometheus`, **Authentication** Basic, and that
+   account's user name and password.
+3. Choose **Save and send test**, and look for the event marked TEST.
+
+This follows ServiceNow's documentation. **We have not tried it against an instance.**
+
 **Kinds.** An integration keeps its kind: to change a Slack integration to email, remove it and add
 a new one.
 
@@ -1522,7 +1591,7 @@ time›".
 
 **What counts.** A message to three integrations counts three. Test sends are not counted. Neither is
 a message of a paused rule that ran out of time while it was held: nothing was wrong with the contact
-point. A message that a newer one replaced (PagerDuty, incident.io) does not count either, unless a try of
+point. A message that a newer one replaced (PagerDuty, incident.io, Jira) does not count either, unless a try of
 it had failed and no newer one arrived: then it is 1 failed. A message that was refused for its content and
 then sent again without what it took over is 1 failed, and the new message counts as its own.
 
@@ -1626,7 +1695,7 @@ firing; that instance's line is marked. Webhook receivers get `"new": true` on e
 
 The resolved message has the name of the first message and of the repeats. (One exception: if you rename a rule while it fires, the resolved message uses the new name, unless
 the route groups by `alertname`.) A push opens the alert its title names, and chat, email,
-PagerDuty and incident.io messages list that alert first, then any other new one. A paused rule's alert does not give a message its name
+PagerDuty, incident.io and Jira messages list that alert first, then any other new one. A paused rule's alert does not give a message its name
 while another rule fires.
 The text starts with the RCA card when there is one (the causal sentence, impact, `⊕` probable origin and the change), then up to ten alerts with their state glyph
 (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start and end times and a link into the
@@ -1733,7 +1802,7 @@ upgrade), the part that calls it falls back to the default and the delivery hist
 The links in a message open [the page of the alert](#the-page-of-an-alert) in PulsusIX, on any device, also when
 you have never opened it there before.
 
-- **Open in Alert Lens** (Slack, email), **Chart** (Teams, PagerDuty), the links of incident.io and the link of a push open the
+- **Open in Alert Lens** (Slack, email), **Chart** (Teams, PagerDuty), the links of incident.io and Jira and the link of a push open the
   alert that the message was about. When a paused rule was resumed, or messages are damped, a message can be about an
   alert that has begun again since: the link then opens the one that fires now. They hold after the alert has ended, after it fired again, and after
   the rule was changed or deleted. In a digest each link opens its own alert.
@@ -2272,6 +2341,12 @@ its length under it:
 | PagerDuty did not accept the event (400) | copy the integration key again and replace it |
 | incident.io accepted it | look for the alert marked TEST on the source's page. If nobody was paged, check your alert route |
 | incident.io refused it (402) | the incident.io account has no credits left: nobody is paged until that is fixed |
+| Jira works | nothing: the test's ticket was made and closed |
+| Jira did not take the ticket: a field is missing or not allowed | correct the field, or add it under **Extra fields** ([Jira](#jira)) |
+| Jira could not move the ticket to its resolved status | check the status's name, the workflow and the account's permissions, and close the test's ticket in Jira |
+| Jira refused the sign-in (401) | check the token, and with Jira Cloud its email: tokens expire |
+| Jira did not allow it (403) | check the token's scopes, `read:jira-user` too, and what the account may do in the project |
+| The test ticket is still open, or may be | look for a ticket marked TEST in Jira and close it |
 | Limiting requests (429) | wait a minute |
 | No answer within the timeout | it may still have arrived: look before you try again |
 | This server blocks this address, only allows listed hosts, needs https, or sending is off | the operator's network rules refused it: [when a test is refused](#when-a-test-is-refused) |
@@ -2400,6 +2475,9 @@ here.
 | Microsoft Teams (one-way, through a Workflows webhook) | available ([Microsoft Teams](#microsoft-teams)) |
 | PagerDuty (Events API v2, one-way: trigger and resolve per alert group) | available ([PagerDuty](#pagerduty)) |
 | incident.io (HTTP alert source, one-way: one alert per alert group) | available ([incident.io](#incidentio)) |
+| Jira and Jira Service Management tickets (one-way: one ticket per alert group) | available ([Jira](#jira)) |
+| ServiceNow Event Management, through the generic webhook | documented, untried ([ServiceNow events](#servicenow-events)) |
+| ServiceNow incidents | coming, [#833](https://github.com/digitalis-io/pulsus-dash/issues/833) |
 | Two-way sync with PagerDuty and incident.io (acknowledge and resolve from there) | coming (ALR-058) |
 | Per-receiver rate limits, host limits and the email digest | available ([rate limits and digests](#rate-limits-and-digests)) |
 | The Slack app (threads, buttons) and the Teams app (buttons) | designed (ALR-057), not yet scheduled |

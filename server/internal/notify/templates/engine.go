@@ -43,11 +43,13 @@ const (
 // rendered".
 var ErrRender = errors.New("templates: the default template failed")
 
-// kindSpec is what a kind renders: its text template and mode, and its HTML template ("" none).
+// kindSpec is what a kind renders: its title template ("" pulsus.title), its text template and mode, and its
+// HTML template ("" none).
 type kindSpec struct {
-	text string
-	mode gotmpl.Mode
-	html string
+	title string
+	text  string
+	mode  gotmpl.Mode
+	html  string
 }
 
 var kinds = map[string]kindSpec{
@@ -58,6 +60,8 @@ var kinds = map[string]kindSpec{
 	"email": {text: "pulsus.text", mode: gotmpl.ModeText, html: "email.html"},
 	// incident.io renders the text as Markdown (#756).
 	"incidentio": {text: "pulsus.text", mode: gotmpl.ModeMarkdown},
+	// A ticket keeps its summary while alerts come and go (#757): its title has no state and no count.
+	"jira": {title: "pulsus.ticket_title", text: "pulsus.text", mode: gotmpl.ModeWiki},
 }
 
 // PreviewKinds are the kinds the preview renders.
@@ -308,8 +312,12 @@ type slotResult struct {
 // (the preview's diagnostics).
 func (e *Engine) renderSlots(ctx context.Context, in model.RenderInput, d *Data, p redact.Policy, plainText bool) (model.RenderOutput, []slotResult, error) {
 	ks := specOf(in.Kind)
+	title := ks.title
+	if title == "" {
+		title = "pulsus.title"
+	}
 	slots := []slot{
-		{override: in.Overrides.Title, name: overrideTitle, def: "pulsus.title", mode: gotmpl.ModeText, limit: TitleLimit, title: true},
+		{override: in.Overrides.Title, name: overrideTitle, def: title, mode: gotmpl.ModeText, limit: TitleLimit, title: true},
 		{override: in.Overrides.Text, name: overrideText, def: ks.text, mode: ks.mode, limit: TextLimit, plain: plainText && ks.mode != gotmpl.ModeText},
 	}
 	if ks.html != "" {

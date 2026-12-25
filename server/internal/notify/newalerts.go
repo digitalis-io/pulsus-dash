@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"slices"
 	"time"
@@ -23,13 +24,16 @@ const (
 
 // markNew sets Alert.New on every alert of the job's notification, a digest's members included: true on a
 // firing alert that no delivered message to the integration has carried as firing in its current run (the
-// alert history, #576, says which did). A held alert is never new. A test job, a watchdog notification
+// alert history, #576, says which did). For a kind that keeps tickets only the messages of the
+// notification's own group count (#757): each group has a ticket of its own, and an alert that joins from
+// another group is new to it. A held alert is never new. A test job, a watchdog notification
 // and a heartbeat have no marks, nor has a notification with an alert the history does not record (an
 // older dispatcher's, without its key).
 //
-// It is wording only, so it runs in its own transaction before the freeze's, under none of the
-// organisation's locks, and gives up after newLookupLimit: the alerts are then unmarked, and the message
-// goes out as if nothing were new.
+// It runs in its own transaction before the freeze's, under none of the organisation's locks, and gives up
+// after newLookupLimit: the alerts are then unmarked, and the message goes out as if nothing were new. For
+// every kind but one that keeps tickets the marks are wording only; a ticket's comment, and a new ticket after a
+// closed one, depend on them (HasNews), so MarksFailed records that they are not known.
 //
 // The same lookup drops from Carried the alerts that a delivered message told.
 //
@@ -55,6 +59,7 @@ func (r *job) markNew(ctx context.Context) (changed bool) {
 			n.Alerts[i].New = false
 		}
 	}
+	failedBefore, failed := r.n.MarksFailed, false
 	if r.j.Kind != "test" && r.n.GroupKey != MetaGroupKey && r.n.GroupKey != model.HeartbeatGroupKey {
 		var ask []store.ToldAlert
 		var firing []*Alert // by index of ask, then carried
@@ -72,7 +77,9 @@ func (r *job) markNew(ctx context.Context) (changed bool) {
 				carried = append(carried, c)
 			}
 		}
-		for i, told := range r.toldAlerts(ctx, ask) {
+		tolds, ok := r.toldAlerts(ctx, ask)
+		failed = !ok
+		for i, told := range tolds {
 			if i < len(firing) {
 				firing[i].New = !told
 			} else if told {
@@ -81,6 +88,8 @@ func (r *job) markNew(ctx context.Context) (changed bool) {
 			}
 		}
 	}
+	r.n.MarksFailed = failed
+	r.newChanged = r.newChanged || failed != failedBefore
 	k := 0
 	for _, n := range ns {
 		for i := range n.Alerts {
@@ -148,11 +157,20 @@ func newCandidates(n *Notification, runs map[episodeID]time.Time) (ask []store.T
 	return ask, firing
 }
 
+// marked reports whether the history marks n's new alerts: every alert has its key, and n is no watchdog
+// message or heartbeat.
+func marked(n *Notification) bool {
+	return n.GroupKey != MetaGroupKey && n.GroupKey != model.HeartbeatGroupKey && !slices.ContainsFunc(n.Alerts, func(a Alert) bool {
+		key, err := hex.DecodeString(a.Key)
+		return err != nil || len(key) != alertKeyLen
+	})
+}
+
 // toldAlerts asks the history which of as the job's integration was told, by index; nil when there is
-// nothing to ask or the lookup failed, which is logged and counted.
-func (r *job) toldAlerts(ctx context.Context, as []store.ToldAlert) []bool {
+// nothing to ask. false: the lookup failed, which is logged and counted.
+func (r *job) toldAlerts(ctx context.Context, as []store.ToldAlert) ([]bool, bool) {
 	if len(as) == 0 {
-		return nil
+		return nil, true
 	}
 	lctx, cancel := context.WithTimeout(ctx, newLookupLimit)
 	defer cancel()
@@ -163,13 +181,17 @@ func (r *job) toldAlerts(ctx context.Context, as []store.ToldAlert) []bool {
 		}
 		r.w.at(hookNewLookup, r.info)
 		var err error
+		if nt, _ := Lookup(r.j.IntegrationKind); isTicketed(nt) {
+			told, err = tx.ToldInGroup(ctx, r.j.ContactPointID, r.j.IntegrationUID, sha256.Sum256([]byte(r.n.GroupKey)), as)
+			return err
+		}
 		told, err = tx.ToldAlerts(ctx, r.j.ContactPointID, r.j.IntegrationUID, as)
 		return err
 	})
 	if err != nil {
 		r.w.m.newLookupFailed.Inc()
 		r.w.logger.Warn("alerting_new_lookup_failed", "org", r.org.String(), "job", r.j.ID.String(), "error", err.Error())
-		return nil
+		return nil, false
 	}
-	return told
+	return told, true
 }

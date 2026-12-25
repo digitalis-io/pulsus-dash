@@ -398,6 +398,27 @@ fallback. `superseded: newer notification` is normal, as for [PagerDuty](#pagerd
 **Rolling out.** There is no migration. A replica of an earlier release fails such a job with `integration kind not supported`.
 **Add incident.io integrations only after every replica runs this release, and remove them before a rollback.**
 
+### Jira
+
+The [Jira integration](../server/jira.md) (#757) keeps one ticket per alert group at the site in its settings. It needs:
+
+- **Egress to the site** (`https`). With `egress.mode: allowlist`, add its host to `egress.allow_hosts`: `*.atlassian.net` for
+  Jira Cloud, and `api.atlassian.com` too for tokens with scopes. A Data Center site at a private address needs an
+  [`egress.exceptions`](#allowing-a-blocked-address) entry.
+- **Its certificate trusted by the server.** There is no CA setting for each integration: put a private CA in the server's
+  trust store (`SSL_CERT_FILE`).
+- **A KEK**, for the token.
+
+**Held messages.** `waiting to see whether the ticket exists` is normal after a create whose answer was lost: for 5
+minutes nothing is sent for that ticket, then it is searched for ([why](../server/tickets.md#the-stamp)).
+
+**Tickets left open.** Changing the URL, or disabling, removing or deleting the integration, leaves its open tickets in
+Jira. So does `(ticket_not_closed)`: the workflow or the account's rights did not let us move the ticket.
+
+**Rolling out.** Migration 45 adds the table `notify_tickets`. A replica of an earlier release fails such a job with
+`integration kind not supported`. **Add Jira integrations only after every replica runs this release, and remove them before
+a rollback.**
+
 ### Microsoft Teams
 
 The Microsoft Teams integration ([Teams](../server/teams.md), #755) posts cards to the webhook URL of
@@ -1008,6 +1029,10 @@ part of that fixed text.
 | Teams 401, 403, 404 | the Workflows URL is incomplete, its flow wants signed-in callers, or the flow was deleted: copy the URL again or create a new one, and replace it ([Teams](../server/teams.md#answers-and-errors)) | no |
 | incident.io 409 `(conflict)` | a concurrent update of the same alert there | yes |
 | incident.io 401, 402, 404 | the token is wrong, the account has no credits left, or the source was deleted ([incident.io](../server/incidentio.md#the-request)) | no |
+| Jira 401 | the token expired or was revoked, or the email is another account's: create a new token and replace it. Tickets of groups that still fire are closed later as usual. **The end of a group that ended meanwhile failed for good: its ticket stays open. Close those by hand** | no |
+| Jira `(ticket_field:<field>)` | the project requires this field, or does not take it: correct it, or add it under Extra fields ([Jira](../server/jira.md#the-requests)) | no |
+| Jira `(ticket_not_closed)` | no transition leads to the resolved status from where the ticket is, or it needs fields, or the account may not move tickets. The ticket is still open | no |
+| Jira 409 `(conflict)` | an edit at the same moment | yes |
 | push 404, 410 | the browser unsubscribed or the app was removed: the endpoint is recorded gone ([push notifications](#push-notifications)) | no |
 | `push subscription gone` (no attempt row) | an earlier 404 or 410 for the same endpoint: nothing was sent; the user must subscribe again | no |
 | push 413 | the push service refused the payload size (it is at most 4096 bytes): a misbehaving service | no |

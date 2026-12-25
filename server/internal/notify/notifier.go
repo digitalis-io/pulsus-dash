@@ -20,6 +20,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
 // Caps are what an integration can do (T16 §4.9).
@@ -109,7 +110,7 @@ type TokenSource interface {
 }
 
 // Ordered is implemented by a notifier whose receiver keeps the state of the latest event of an
-// alert group (PagerDuty's incidents, #754; incident.io's alerts, #756): latest wins. At the mark a job a newer one of its lane
+// alert group (PagerDuty's incidents, #754; incident.io's alerts, #756; Jira's tickets, #757): latest wins. At the mark a job a newer one of its lane
 // (OrderKey) supersedes is never sent, and one waits while an earlier one is in flight. Its
 // notifications are never coalesced into digests. Every other kind sends each message of its lane in
 // turn (#772, ADR-0086).
@@ -156,7 +157,7 @@ func latestKinds() []string {
 }
 
 // IncidentKeyed is implemented by a notifier whose receiver deduplicates by a key the sender
-// chooses (PagerDuty's dedup_key, #754; incident.io's deduplication_key, #756). The worker sets RenderedNotification.IncidentKey to the
+// chooses (PagerDuty's dedup_key, #754; incident.io's deduplication_key, #756), or marks what it makes with one (Jira's label, #757). The worker sets RenderedNotification.IncidentKey to the
 // lowercase hex HMAC-SHA256, under the organisation's group key, of IncidentKeyPrefix, the group
 // key, the integration uid and the lineage's thread: one incident per integration and lineage,
 // stable across repeats, restarts and failover.
@@ -212,6 +213,9 @@ type Receipt struct {
 	Resp    ResponseMeta
 	Latency time.Duration
 	Data    json.RawMessage
+	// Ticket is what a Ticketed notifier's send learnt of the group's ticket (#757), with any error; nil:
+	// nothing is known, and a create may be under way.
+	Ticket *store.TicketDone
 }
 
 // DeliveryCtx is one delivery's context. Secrets (key → plaintext) is valid only during Send,
@@ -234,7 +238,9 @@ type DeliveryCtx struct {
 	Body        []byte
 	Secrets     map[string][]byte
 	// Token is a TokenSource's credential for this send (#602), set by the worker; Send only.
-	Token     any
+	Token any
+	// Ticket is the group's ticket at a Ticketed receiver (#757), set by the worker; Send only.
+	Ticket    *TicketSend
 	Egress    *egress.Client
 	PublicURL string
 	Version   string

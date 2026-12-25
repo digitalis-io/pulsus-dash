@@ -23,6 +23,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/jira"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -67,8 +68,10 @@ type Hook struct {
 	RoutingKey string
 	PagerDuty  map[string]any
 	// Token is an incidentio integration's token (kind "incidentio", #756), stored in the secret store;
-	// URL is its source's URL, a plain setting.
+	// URL is its source's URL, a plain setting. A jira integration's token too (#757); Jira are its other
+	// settings (JiraSite.Settings).
 	Token string
+	Jira  map[string]any
 }
 
 // OAuth2 are a webhook's OAuth2 client credentials (#602).
@@ -148,7 +151,7 @@ func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Or
 	case "email":
 	case "pagerduty":
 		inputs["hook.routing_key"] = secretInput(t, h.RoutingKey)
-	case "incidentio":
+	case "incidentio", "jira":
 		inputs["hook.token"] = secretInput(t, h.Token)
 	case "push":
 		inputs["hook.endpoint"] = secretInput(t, h.URL)
@@ -267,6 +270,17 @@ func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Or
 		}
 		if h.Kind == "incidentio" {
 			settings = map[string]any{"url": h.URL, "token": ref("token")}
+		}
+		if h.Kind == "jira" {
+			settings = map[string]any{}
+			for k, v := range h.Jira {
+				settings[k] = v
+			}
+			settings["token"] = map[string]any{"value": h.Token}
+			if bad := jira.New(jira.Options{AllowHTTP: true}).BindSecrets(settings, nil); len(bad) > 0 {
+				return fmt.Errorf("bind jira: %v", bad)
+			}
+			settings["token"] = ref("token")
 		}
 		integ, _ := json.Marshal([]map[string]any{{"uid": "hook", "kind": h.Kind, "disabled": h.Disabled, "settings": settings}})
 		delivery, _ := json.Marshal(map[string]any{"retries": cp.Retries, "timeoutSeconds": cp.TimeoutSeconds, "sendResolved": !cp.NoSendResolved})

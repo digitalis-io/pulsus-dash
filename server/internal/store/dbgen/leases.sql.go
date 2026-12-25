@@ -33,21 +33,41 @@ func (q *Queries) DeleteMember(ctx context.Context, instance pgtype.UUID) error 
 }
 
 const guardLease = `-- name: GuardLease :one
-SELECT 1::int FROM job_leases WHERE job_key = $1 AND holder = $2 AND fencing = $3
-   AND expires_at > now() FOR SHARE
+WITH l AS MATERIALIZED (SELECT expires_at FROM job_leases WHERE job_key = $2 AND holder = $3 AND fencing = $4
+   AND expires_at > now() FOR SHARE)
+SELECT set_config('statement_timeout', $1::text, true)::text AS statement_timeout,
+  set_config('idle_in_transaction_session_timeout', $1::text, true)::text AS idle_timeout
+FROM l WHERE expires_at > clock_timestamp()
 `
 
 type GuardLeaseParams struct {
+	Budget  string
 	JobKey  string
 	Holder  pgtype.UUID
 	Fencing int64
 }
 
-func (q *Queries) GuardLease(ctx context.Context, arg GuardLeaseParams) (int32, error) {
-	row := q.db.QueryRow(ctx, guardLease, arg.JobKey, arg.Holder, arg.Fencing)
-	var column_1 int32
-	err := row.Scan(&column_1)
-	return column_1, err
+type GuardLeaseRow struct {
+	StatementTimeout string
+	IdleTimeout      string
+}
+
+// GuardLease judges the lease by the time at which it holds the row, not by now(), the start of the
+// transaction (#832): a process can be paused in between, and the lock can wait past the expiry. The
+// outer query reads the clock after the lock. In the inner one it would run before the wait: Postgres
+// checks a condition again only when the row has changed, and would refuse a leader whose renewal is
+// about to commit. It also sets the transaction's limits, so that the server ends one whose process
+// stalls right after the guard and would hold the row.
+func (q *Queries) GuardLease(ctx context.Context, arg GuardLeaseParams) (GuardLeaseRow, error) {
+	row := q.db.QueryRow(ctx, guardLease,
+		arg.Budget,
+		arg.JobKey,
+		arg.Holder,
+		arg.Fencing,
+	)
+	var i GuardLeaseRow
+	err := row.Scan(&i.StatementTimeout, &i.IdleTimeout)
+	return i, err
 }
 
 const notifyLease = `-- name: NotifyLease :exec
@@ -132,9 +152,11 @@ func (q *Queries) ReleaseLease(ctx context.Context, arg ReleaseLeaseParams) (int
 }
 
 const renewLease = `-- name: RenewLease :one
-UPDATE job_leases SET renewed_at = now(), expires_at = now() + $1::bigint * interval '1 millisecond'
- WHERE job_key = $2 AND holder = $3 AND fencing = $4 AND expires_at > now()
-RETURNING expires_at, now()::timestamptz AS pg_now
+WITH l AS MATERIALIZED (SELECT x.job_key, x.expires_at FROM job_leases x
+   WHERE x.job_key = $2 AND x.holder = $3 AND x.fencing = $4 FOR NO KEY UPDATE)
+UPDATE job_leases j SET renewed_at = now(), expires_at = now() + $1::bigint * interval '1 millisecond'
+  FROM l WHERE j.job_key = l.job_key AND l.expires_at > clock_timestamp()
+RETURNING j.expires_at, now()::timestamptz AS pg_now
 `
 
 type RenewLeaseParams struct {
@@ -149,6 +171,10 @@ type RenewLeaseRow struct {
 	PgNow     pgtype.Timestamptz
 }
 
+// RenewLease does not bring back a lease that has run out since BEGIN (#832): meanwhile others may have
+// taken the leader for gone (pulsus_dispatching). It locks the row first and then reads the clock, as the
+// guard does: an UPDATE's own condition runs before it waits for the row, and again only when the row has
+// changed. The new expiry counts from BEGIN, as the holder's own deadline.
 func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (RenewLeaseRow, error) {
 	row := q.db.QueryRow(ctx, renewLease,
 		arg.TtlMs,

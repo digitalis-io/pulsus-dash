@@ -56,7 +56,7 @@ describe('errors map (#763 §4.5)', () => {
       'contact.secret.rebind_required',
       'e1',
       '/auth/password',
-      'Enter it again: the saved one was set for a different server, token URL or source.',
+      'Enter it again: the saved one was set for a different server, account, token URL or source.',
     ],
     [
       '/integrations/3/settings',
@@ -92,12 +92,15 @@ describe('errors map (#763 §4.5)', () => {
         [{ pointer: '/isHeartbeat', messageKey }],
         kinds.map((kind, i) => ({ uid: `i${String(i)}`, kind })),
       )[0]?.text;
-    const only = (name: string) => `A heartbeat can’t go to ${name}: it would stay open and page.`;
+    const only = (name: string) => `A heartbeat can’t go to ${name}: it would stay open.`;
     expect(text('contact.isHeartbeat.pagerduty', 'slack', 'pagerduty')).toBe(only('PagerDuty'));
     expect(text('contact.isHeartbeat.incidentio', 'incidentio')).toBe(only('incident.io'));
     expect(text('contact.isHeartbeat.incidentio')).toBe(only('incident.io'));
     expect(text('contact.isHeartbeat.pagerduty', 'incidentio', 'pagerduty')).toBe(
       only('PagerDuty and incident.io'),
+    );
+    expect(text('contact.isHeartbeat.jira', 'jira', 'incidentio', 'pagerduty')).toBe(
+      only('PagerDuty, incident.io and Jira'),
     );
     expect(text('contact.delivery.sendResolved.incidentio', 'incidentio')).toBe(
       'Always on for incident.io: what it opened closes only when the alert resolves.',

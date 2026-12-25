@@ -25,6 +25,7 @@ import {
   rebase,
   ROLES,
   sameDraft,
+  settingsOf,
   toBody,
   type ContactDraft,
   type IntegrationDraft,
@@ -46,7 +47,12 @@ import {
 } from '../../../alerts/contacts/form';
 import { incidentNames, KINDS, kindOf, type KindDef } from '../../../alerts/contacts/kinds';
 import { needed, savedStatus } from '../../../alerts/contacts/secret';
-import { refusedText, resultText, type TestText } from '../../../alerts/contacts/testResult';
+import {
+  belongsToExtras,
+  refusedText,
+  resultText,
+  type TestText,
+} from '../../../alerts/contacts/testResult';
 import { tc, type ContactsMessageId } from '../../../alerts/contacts/t';
 import { useApi } from '../../../app/providers';
 import { t } from '../../../i18n/t';
@@ -442,7 +448,13 @@ function Editor({
     show(null, null);
     let text: TestText;
     try {
-      text = resultText(await api.testIntegration(point, uid), delivery.timeoutSeconds);
+      const answer = await api.testIntegration(point, uid);
+      if (current() && belongsToExtras(answer, settingsOf(tested))) {
+        // The answer points into Advanced, which a first-time user has not opened.
+        setOpen((o) => new Set(o).add(uid));
+        setAdvanced((a) => new Set(a).add(uid));
+      }
+      text = resultText(answer, delivery.timeoutSeconds, settingsOf(tested));
     } catch (e) {
       text = refusedText(e);
       // Its pointers are positions in what was saved when the test was sent.

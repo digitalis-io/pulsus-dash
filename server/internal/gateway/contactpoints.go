@@ -217,6 +217,7 @@ type (
 		Class       string `json:"class"`
 		Status      *int64 `json:"status,omitempty"`
 		Reason      string `json:"reason,omitempty"`
+		Field       string `json:"field,omitempty"`
 	}
 	cpIntegrationSummaryJSON struct {
 		UID      string `json:"uid"`
@@ -259,6 +260,7 @@ type (
 		ResponseLength *int64  `json:"responseLength,omitempty"`
 		Class          *string `json:"class,omitempty"`
 		Reason         *string `json:"reason,omitempty"`
+		Field          *string `json:"field,omitempty"`
 	}
 )
 
@@ -299,7 +301,7 @@ func toFailureJSON(f *core.DeliveryFailure) *cpFailureJSON {
 	if f == nil {
 		return nil
 	}
-	return &cpFailureJSON{At: f.At.UnixMilli(), Integration: f.Integration, Kind: f.Kind, Class: f.Class, Status: f.Status, Reason: f.Reason}
+	return &cpFailureJSON{At: f.At.UnixMilli(), Integration: f.Integration, Kind: f.Kind, Class: f.Class, Status: f.Status, Reason: f.Reason, Field: f.Field}
 }
 
 // inUseMessage says what holds a contact point and what can be done (#771).
@@ -563,5 +565,5 @@ func (a *contactRoutes) test(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, cpTestJSON{Outcome: res.Outcome, Integration: res.Integration, Kind: res.Kind, Job: res.Job.String(),
 		LatencyMs: res.LatencyMs, Status: res.Status, ContentKind: res.ContentKind, ResponseLength: res.ResponseLength, Class: res.Class,
-		Reason: res.Reason})
+		Reason: res.Reason, Field: res.Field})
 }

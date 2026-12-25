@@ -36,6 +36,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/incidentio"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/jira"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
@@ -105,6 +106,8 @@ func registerNotifiers(t *testing.T, p egress.Policy) {
 	notify.Register(pagerduty.New(pagerduty.Options{AllowHTTP: true, URLs: map[string]string{"us": ev, "eu": ev}}))
 	// incident.io's host is the process-wide stand-in (#756).
 	notify.Register(incidentio.New(incidentio.Options{AllowHTTP: true, Base: notifytest.IncidentSources().URL}))
+	// Jira takes http URLs here for the plain stand-in (#757).
+	notify.Register(jira.New(jira.Options{AllowHTTP: true}))
 }
 
 // loopbackPolicy is mode open with the env organisation's exception for 127.0.0.0/8.

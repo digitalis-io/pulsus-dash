@@ -116,6 +116,10 @@ export const contactsMessages = {
   'contacts.kind.incidentio.help':
     'In incident.io, open Alerts, then Sources, and create an HTTP source. Its setup page shows the URL and the token.',
   'contacts.kind.incidentio.what': 'An alert that can page whoever is on call',
+  'contacts.kind.jira': 'Jira',
+  'contacts.kind.jira.help':
+    'Use a token of an account that can create, comment on and move tickets.',
+  'contacts.kind.jira.what': 'A ticket that closes when the alert ends',
   'contacts.kind.email': 'Email',
   'contacts.kind.email.help':
     'Mail goes through your own SMTP server: ask whoever runs it for the host, port and sign-in.',
@@ -160,7 +164,46 @@ export const contactsMessages = {
   'contacts.rule.sourceUrl':
     'Paste the URL of an HTTP source, starting with https, without ?token=: api.incident.io/v2/alert_events/http/…',
   'contacts.rule.sourceToken': 'Paste only the token, without Bearer or spaces.',
-  // The kinds that open an incident or an alert: {name} is theirs.
+  'contacts.field.hosted': 'Hosted',
+  'contacts.rule.hosted': 'Choose Jira Cloud or Data Center.',
+  'contacts.option.jiraCloud': 'Jira Cloud',
+  'contacts.option.dataCenter': 'Data Center',
+  'contacts.field.site': 'Site URL',
+  'contacts.hint.site': 'Starting with https, such as your-site.atlassian.net.',
+  'contacts.hint.siteDataCenter': 'Starting with https, with its path if it has one.',
+  'contacts.hint.accessToken': 'A personal access token of the account.',
+  'contacts.rule.site': 'Enter the site’s URL, starting with https, without a ? or # part.',
+  'contacts.field.account': 'Account email',
+  'contacts.rule.account': 'Enter the email of the account that the token is for.',
+  'contacts.field.apiToken': 'API token',
+  'contacts.field.project': 'Project key',
+  'contacts.hint.project': 'The letters before the number: OPS in OPS-12.',
+  'contacts.rule.project': 'Enter the key in capitals, such as OPS, without a ticket’s number.',
+  'contacts.field.issueType': 'Issue type',
+  'contacts.rule.issueType': 'Enter an issue type of the project, such as Task.',
+  'contacts.field.resolvedStatus': 'Status when resolved',
+  'contacts.hint.resolvedStatus': 'As it is named in the project. JSM often has Resolved.',
+  'contacts.rule.resolvedStatus': 'Enter a status of the project, such as Done.',
+  'contacts.field.priority': 'Priority',
+  'contacts.rule.priority': 'Choose where the priority comes from.',
+  'contacts.option.priorityAuto': 'From the severity (Highest to Low)',
+  'contacts.option.priorityNone': 'Don’t set',
+  'contacts.field.extraFields': 'Extra fields',
+  'contacts.hint.extraFields':
+    'Needed when Jira requires more. A choice is {"value": "Platform"}. Sent as typed: no secrets.',
+  'contacts.rule.extraFields': 'Enter at most 20 fields.',
+  'contacts.rule.extraKey':
+    'Enter a field’s ID, such as customfield_10042 or duedate, each once, and not one that is set above.',
+  'contacts.rule.extraValue': 'Enter a value of at most 1024 bytes.',
+  'contacts.extra.name': 'Field {n} ID',
+  'contacts.extra.value': 'Field {n} value',
+  'contacts.extra.add': 'Add field',
+  'contacts.extra.remove': 'Remove field {n}',
+  'contacts.tickets.grouped':
+    'One ticket per alert group: another problem that joins it becomes a comment.',
+  'contacts.tickets.test':
+    'A test makes a real ticket marked TEST and moves it to the resolved status. Its watchers may be notified.',
+  // The kinds that open an incident, an alert or a ticket: {name} is theirs.
   'contacts.incidents.and': '{a} and {b}',
   'contacts.incidents.grouped':
     'One alert per alert group: another problem that joins it may not page again.',
@@ -172,7 +215,7 @@ export const contactsMessages = {
     'A test is real and can page whoever is on call. It is marked TEST: resolve it in {name} after.',
   'contacts.incidents.resolved':
     'Always on for {name}: what it opened closes only when the alert resolves.',
-  'contacts.incidents.heartbeat': 'A heartbeat can’t go to {name}: it would stay open and page.',
+  'contacts.incidents.heartbeat': 'A heartbeat can’t go to {name}: it would stay open.',
   'contacts.incidents.limit':
     'Above the limit, alerts wait. Then the latest message of each group goes to {name}; any other integration gets one digest.',
   'contacts.field.to': 'To',
@@ -400,7 +443,7 @@ export const contactsMessages = {
   'contacts.error.headerErased':
     'Enter a value: leaving it empty would erase the saved secret. To keep that, tick Secret.',
   'contacts.error.rebind':
-    'Enter it again: the saved one was set for a different server, token URL or source.',
+    'Enter it again: the saved one was set for a different server, account, token URL or source.',
   'contacts.error.pair': 'The certificate and its key go together: paste both.',
   'contacts.error.certExpired': 'This certificate has expired.',
   'contacts.error.keyMismatch': 'This key does not belong to the certificate.',
@@ -433,6 +476,22 @@ export const contactsMessages = {
     'Sent in {ms} ms. incident.io accepted it: look for an alert marked TEST on the source’s page, and resolve it there.',
   'contacts.test.incidentioCredits':
     'incident.io refused it (402): the account has no credits left for this. Nobody is paged until that is fixed.',
+  'contacts.test.jiraWorks':
+    'Jira works: a ticket marked TEST was made and moved to its resolved status.',
+  'contacts.test.jiraSignIn':
+    'Jira refused the sign-in ({status}). Check the token, and with Jira Cloud its email: tokens expire.',
+  'contacts.test.jiraDenied':
+    'Jira did not allow it ({status}). Check the token’s scopes, read:jira-user too, and what the account may do in the project.',
+  'contacts.test.ticketField':
+    '{kind} did not take the ticket: the field {field} is missing or not allowed. Correct it here, or add it under Advanced, Extra fields.',
+  'contacts.test.ticketScreen':
+    'Ask a {kind} administrator to add {field} to the project’s create screen.',
+  'contacts.test.ticketPriority':
+    'This project does not take our priority. Set Priority to Don’t set.',
+  'contacts.test.ticketNotClosed':
+    '{kind} could not move the ticket to its resolved status. Check its name, and that the workflow allows it from every status without required fields, and that the account may move tickets.',
+  'contacts.test.ticketMaybe': '{text} A ticket marked TEST may be open in {kind}: look there.',
+  'contacts.test.ticketOpen': '{text} The test ticket is still open: close it in {kind}.',
   'contacts.test.pending': 'No answer within {s} s. It may still have arrived.',
   'contacts.test.credential': '{kind} refused the credential ({status}).',
   'contacts.test.gone': 'This address no longer exists ({status}).',

@@ -1,5 +1,6 @@
 {{ define "pulsus.glyph" }}{{ if eq .Status "resolved" }}✓ Resolved{{ else if eq .Labels.pulsus_state "nodata" }}⊘ NoData{{ else if eq .Labels.pulsus_state "error" }}✖ Error{{ else }}● Firing{{ end }}{{ end }}
 {{ define "pulsus.title" }}{{ if eq .Status "firing" }}● Firing ({{ .FiringCount }}){{ else }}✓ Resolved{{ end }}{{ with .AlertName }}: {{ . }}{{ end }}{{ with .CommonLabels.severity }} · {{ . }}{{ end }}{{ end }}
+{{ define "pulsus.ticket_title" }}{{ with .AlertName }}{{ . }}{{ else }}Alert{{ end }}{{ with .CommonLabels.severity }} · {{ . }}{{ end }}{{ end }}
 {{ define "pulsus.rca" }}{{ with .RCA.Sentence }}{{ truncate 280 . }}
 {{ end }}{{ with .RCA.Impact }}Impact: {{ truncate 200 . }}
 {{ end }}{{ with .RCA.Origin }}⊕ Origin: {{ truncate 200 . }}

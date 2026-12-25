@@ -43,6 +43,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/incidentio"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/jira"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
@@ -498,7 +499,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 
 // registerIntegrations registers the integrations under the configured egress policy: webhook
 // (with its OAuth2 token cache, #602), slack and email (#574), push (#662), whose VAPID subject and link base is server.public_url, and
-// pagerduty (#754) and incidentio (#756), whose hosts are the services' own, never a setting. It runs on every start, delivery enabled or not: the contact-point API
+// pagerduty (#754) and incidentio (#756), whose hosts are the services' own, never a setting, and jira (#757), whose site is one. It runs on every start, delivery enabled or not: the contact-point API
 // validates, reads and writes settings through the registry (#601 code review r2 #1). The email
 // thread counter is registered on reg.
 func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger *slog.Logger) error {
@@ -523,6 +524,7 @@ func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger 
 	notify.Register(push.New(push.Options{AllowHTTP: policy.AllowHTTP, PublicURL: cfg.Server.PublicURL}))
 	notify.Register(pagerduty.New(pagerduty.Options{}))
 	notify.Register(incidentio.New(incidentio.Options{}))
+	notify.Register(jira.New(jira.Options{AllowHTTP: policy.AllowHTTP}))
 	return nil
 }
 

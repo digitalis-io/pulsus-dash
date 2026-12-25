@@ -301,6 +301,7 @@ describe('delete (#763 §4.7)', () => {
   it.each([
     ['pagerduty', 'PagerDuty'],
     ['incidentio', 'incident.io'],
+    ['jira', 'Jira'],
   ])('says that what is open in %s stays', async (kind, name) => {
     const plain = await open({});
     expect(within(await plain.press()).queryByText(/it stays open/)).toBeNull();

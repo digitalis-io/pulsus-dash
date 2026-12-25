@@ -22,6 +22,12 @@ export const hookPath = (status: number, id: string): string =>
 export const hookUrl = (status: number, id: string): string =>
   `http://127.0.0.1:4190${hookPath(status, id)}`;
 
+/** The fake's Jira site whose project requires `field`: its URL, and where it takes a new ticket. */
+export const jiraPath = (field: string, id: string): string =>
+  `/__fake/jira/${field}/${id}/rest/api/2/issue`;
+export const jiraUrl = (field: string, id: string): string =>
+  `http://127.0.0.1:4190/__fake/jira/${field}/${id}`;
+
 /** What the fake received at `path`; `test` marks a test message. */
 export async function posts(
   request: APIRequestContext,
