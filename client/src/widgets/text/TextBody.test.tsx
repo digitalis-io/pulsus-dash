@@ -330,8 +330,9 @@ describe('unit:text-widget', () => {
     vi.resetModules();
     vi.doMock('./TextMarkdown', textMarkdownMock);
     fireEvent.click(within(r).getByRole('button', { name: 'Retry' }));
-    await settle();
-    expect(within(r).getByRole('heading', { name: 'R' })).toBeInTheDocument();
+    // The notice stays until the text is in, so `settle` would not wait for it.
+    const loaded = await within(r).findByRole('heading', { name: 'R' }, { timeout: 5000 });
+    expect(loaded).toBeInTheDocument();
     expect(r).toHaveAttribute('data-text-state', 'content');
   });
 });
