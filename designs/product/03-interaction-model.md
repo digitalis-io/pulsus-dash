@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.7-rc · 2026-12-03 |
+| **Version** | 1.8-rc · 2026-12-25 |
 | **Requirement area** | `INT` |
 | **Source draft** | plans/03-interaction-model.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [07](07-alerting.md), [08](08-visual-language.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -128,10 +128,11 @@ on a board keeps no history (its view is not in the URL). The acceptance holds f
 | Input | 2D chart | 3D scene |
 |---|---|---|
 | Wheel | Scrolls the page (not consumed); shows the zoom hint | Dolly toward cursor point (3D signal views: zoom the time axis) |
-| `Ctrl`/`⌘` + wheel, pinch | Zoom X (time) around cursor | Change height (FOV-free) in Map mode; dolly along depth in 3D signal views |
-| `Ctrl`/`⌘` + `Shift` + wheel | Zoom Y | — |
+| `⌘` + wheel, pinch | Zoom X (time) around cursor | Change height (FOV-free) in Map mode; dolly along depth in 3D signal views |
+| `Ctrl` + wheel | The browser's page zoom (not consumed) | As `⌘` + wheel |
+| `Alt`/`⌘` + `Shift` + wheel | Zoom Y | — |
 | `Shift` + wheel | — | 3D signal views: zoom the value axis |
-| `Alt` + wheel | — | 3D signal views: zoom lane depth ([05](05-visualisation-catalogue.md) VIZ-085) |
+| `Alt` + wheel | Zoom X (time) around cursor | 3D signal views: zoom lane depth ([05](05-visualisation-catalogue.md) VIZ-085) |
 | Left drag (empty space) | Pan (with inertia) | Orbit (Orbit mode) / pan (Map mode) |
 | Right drag | Box-zoom | Pan |
 | Right button held + `W`/`A`/`S`/`D` | — | Fly while held (enters Fly context) |
@@ -171,6 +172,11 @@ on a board keeps no history (its view is not in the URL). The acceptance holds f
 > the plot shows "Hold Ctrl to zoom" ("Hold ⌘ to zoom" on Apple platforms) over the chart for
 > 1.2 s, at most once per 3 s on the page, fading (no fade with reduced motion); the polite live
 > region speaks it once per session. Maps keep their own wheel (#184 note).
+
+> **Note (2026-11-28, owner decision #324, supersedes the modifier of the note above):** The
+> modifier is `Alt`, or `⌘` on Apple platforms, since `Ctrl`+wheel is the browser's page zoom on
+> Linux and Windows and is left to it. Read `Alt`/`⌘` for `Ctrl`/`⌘` above, and "Hold Alt to zoom"
+> in the hint; a trackpad pinch (a `Ctrl`+wheel with fractional deltas) still zooms time.
 
 > **Note (#184, 2D maps):** On a 2D map ([T24-091](../technical/T24-geo-schematic-and-widget-panels.md#t24-091--camera-and-picking))
 > the wheel zooms both axes about the pointer (over the map only; a panel can turn wheel zoom off,
@@ -844,3 +850,4 @@ restores the original Context; `⌘⇧Z` re-applies each step.
 | 1.5-rc | 2026-11-25 | #184 ([T24](../technical/T24-geo-schematic-and-widget-panels.md) part E step 2): INT-006 note (a board map's camera history is the board URL's history, one entry per distinct encoded view; `Alt+←`/`Alt+→` step it; the ninth and later unsynced maps keep none) |
 | 1.6-rc | 2026-11-27 | Owner decision: §4.1 a 2D time chart zooms only with `Ctrl`/`⌘` held (pinch included); a plain wheel scrolls the page and shows a zoom hint; `Ctrl`/`⌘`+`Shift`+wheel zooms Y; the both-axes `Ctrl`+wheel zoom is withdrawn |
 | 1.7-rc | 2026-12-03 | #583: INT-033 notes the line panel's tooltip mode (one row or hidden, T27-016); the value text still reads the values |
+| 1.8-rc | 2026-12-25 | #847: §4.1 catches up with the owner decision of 2026-11-28 (#324): a 2D time chart zooms with `Alt`/`⌘`+wheel or a pinch, `Alt`/`⌘`+`Shift`+wheel zooms Y, and `Ctrl`+wheel is the browser's page zoom |

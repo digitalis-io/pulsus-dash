@@ -42,6 +42,11 @@
   visibility: hidden;
 }
 
+/* Just opened by a click: a double-click's second click belongs to the chart below (`Inspector`, #847). */
+.sheet[data-opening] {
+  pointer-events: none;
+}
+
 /* #282: the sheet zooms open from the pressed log row or chart point (FLIP: `--zoom-*`, set by
    `Inspector` from `zoomOrigin`; else from its own centre at a small scale), and on close shrinks
    back into it while it is on screen (`data-zoom-close`), else fades; transform and opacity only.

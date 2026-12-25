@@ -50,6 +50,35 @@ import { reducedMotion } from '../theme/motion';
 const FADE_MS = 150;
 /** The close (#282): `motion.zoom-close`. */
 const CLOSE_MS = 200;
+/** The time a double-click may take (the platforms' default), and how far its clicks may lie apart. */
+const DOUBLE_CLICK_MS = 500;
+const DOUBLE_CLICK_PX = 8;
+
+/**
+ * The click that opens or expands the sheet may be the first of a double-click on the chart, and the
+ * sheet then lies under the pointer: until the double-click's time is over or the pointer has left
+ * `press`, `el` takes no pointer (`data-opening`), so the second click reaches the chart, which
+ * zooms out (INT §4.1; #847). Returns its early end.
+ */
+function passDoubleClick(el: HTMLElement, press: { x: number; y: number } | null): () => void {
+  let at = press;
+  const onMove = (e: PointerEvent): void => {
+    at ??= { x: e.clientX, y: e.clientY };
+    if (Math.hypot(e.clientX - at.x, e.clientY - at.y) > DOUBLE_CLICK_PX) end();
+  };
+  const id = setTimeout(() => {
+    end();
+  }, DOUBLE_CLICK_MS);
+  const end = (): void => {
+    clearTimeout(id);
+    document.removeEventListener('pointermove', onMove, true);
+    el.removeAttribute('data-opening');
+  };
+  el.setAttribute('data-opening', '');
+  document.addEventListener('pointermove', onMove, true);
+  return end;
+}
+
 /** "Couldn't copy" shows this long (T25-015). */
 const COPY_FAILED_MS = 4_000;
 /** Why Create alert was refused shows this long (#527 §4.1). */
@@ -313,6 +342,29 @@ export function Inspector({
     // The open's origin is read once per open, not per new target.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetOpen, closing]);
+
+  // A pointer's inspect that opens the sheet, or expands it from its tab, lets a double-click through.
+  // Not the Expand button (the same `seq`), nor a new target in an expanded sheet.
+  const endWait = useRef<(() => void) | null>(null);
+  const was = useRef({ expanded: false, seq });
+  useLayoutEffect(() => {
+    const { expanded, seq: lastSeq } = was.current;
+    was.current = { expanded: sheetOpen && !collapsed, seq };
+    const el = sheetRef.current;
+    if (!sheetOpen || el === null) {
+      endWait.current?.();
+      return;
+    }
+    if (collapsed || expanded || lastSeq === seq || focusHeading !== null) return;
+    endWait.current?.();
+    endWait.current = passDoubleClick(el, zoom?.point ?? null);
+  }, [sheetOpen, collapsed, seq, focusHeading, zoom]);
+  useEffect(
+    () => () => {
+      endWait.current?.();
+    },
+    [],
+  );
 
   // A keyboard open focuses the heading, also from the collapsed tab (T25-008).
   useLayoutEffect(() => {

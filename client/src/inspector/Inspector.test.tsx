@@ -383,6 +383,78 @@ describe('unit:inspector-zoom (#282)', () => {
   });
 });
 
+// #847: the click that opens or expands the sheet may be the first of a double-click on the chart
+// that the sheet then covers.
+describe('unit:inspector-opening', () => {
+  const aside = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-inspector]');
+  const wait = (ms: number): void => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+  const move = (clientX: number, clientY: number): void => {
+    document.dispatchEvent(new MouseEvent('pointermove', { clientX, clientY, bubbles: true }));
+  };
+  const pressed = (x: number, y: number): Partial<InspectRequest> => ({
+    zoom: { el: document.body, point: { x, y, w: 0, h: 0 } },
+  });
+
+  it.each([true, false])(
+    'takes no pointer for a double-click after it opens (reduced motion %s)',
+    (reduced) => {
+      vi.useFakeTimers();
+      restore = stubReducedMotion(reduced);
+      const h = renderHost();
+      h.inspect(titled('A'));
+      expect(aside()).toHaveAttribute('data-opening');
+      // The second click may inspect too: the wait goes on.
+      wait(100);
+      h.inspect(titled('A'));
+      wait(399);
+      expect(aside()).toHaveAttribute('data-opening');
+      wait(1);
+      expect(aside()).not.toHaveAttribute('data-opening');
+      // Another mark while it is expanded: the sheet stays usable.
+      h.inspect(titled('B'));
+      expect(aside()).not.toHaveAttribute('data-opening');
+    },
+  );
+
+  it('waits when a click expands the collapsed sheet, not when Expand does', () => {
+    vi.useFakeTimers();
+    restore = stubReducedMotion(true);
+    const h = renderHost();
+    h.inspect(titled('A'));
+    wait(500);
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Inspector' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Inspector' }));
+    expect(aside()).not.toHaveAttribute('data-opening');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Inspector' }));
+    h.inspect(titled('B'));
+    expect(aside()).not.toHaveAttribute('data-collapsed');
+    expect(aside()).toHaveAttribute('data-opening');
+    wait(500);
+    expect(aside()).not.toHaveAttribute('data-opening');
+  });
+
+  it('a keyboard open does not wait', () => {
+    vi.useFakeTimers();
+    restore = stubReducedMotion(true);
+    renderHost().inspect(titled('A', { source: 'keyboard' }));
+    expect(aside()).not.toHaveAttribute('data-opening');
+  });
+
+  it('ends once the pointer has left the pressed point', () => {
+    vi.useFakeTimers();
+    restore = stubReducedMotion(true);
+    renderHost().inspect(titled('A', pressed(200, 100)));
+    move(203, 102);
+    expect(aside()).toHaveAttribute('data-opening');
+    move(240, 100);
+    expect(aside()).not.toHaveAttribute('data-opening');
+  });
+});
+
 // unit:inspector-colour (owner decision 2026-12-01, T25 §4.4): the context accent, the level chip
 // with its glyph and name, the marked line, the query's tokens and the reasons as tooltips.
 describe('unit:inspector-colour', () => {

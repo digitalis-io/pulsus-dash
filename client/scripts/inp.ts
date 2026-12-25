@@ -52,7 +52,12 @@ function aggregateDoc(doc: number, entries: readonly InpEntry[], steps: InpStep[
     });
   }
   const reported = interactions.size;
-  if (reported > n) throw new Error('more interactions reported than performed');
+  if (reported > n) {
+    const at = [...interactions.values()].map((i) => labelOf(steps, i.startTime)).join(', ');
+    throw new Error(
+      `more interactions reported than performed: document ${String(doc)}, ${String(reported)} of ${String(n)} (${at})`,
+    );
+  }
   const durations = [...interactions.values()].map((i) => i.duration);
   // Unreported interactions were under 16 ms: zeros, so the outlier rule counts them.
   const padded = [...durations, ...Array<number>(n - reported).fill(0)].sort((a, b) => b - a);

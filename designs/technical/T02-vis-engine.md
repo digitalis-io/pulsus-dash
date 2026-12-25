@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.29-rc · 2026-12-25 |
+| **Version** | 1.30-rc · 2026-12-25 |
 | **Milestone** | M-UI0 (L0 runtime, M1/M3/M4/M8, decimation) → M-UI1 (axis system, overlays, band, gallery) → M-UI3 (Time Ribbon in Space scenes, §0) → M-UI5 (panel parity breadth) |
 | **Related ADRs** | [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0001](../adr/0001-rust-wasm-everywhere.md), [ADR-0002](../adr/0002-no-js-ui-framework.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0048](../adr/0048-board-refresh-follow-glides-together.md), [ADR-0054](../adr/0054-refresh-glide-frames-hold-the-summary.md), [ADR-0055](../adr/0055-refresh-window-goes-with-its-answer.md) |
 | **Source draft** | plans/tech/T02-vis-engine.md (not tracked) |
@@ -618,9 +618,9 @@ held label band, commits) is the application's controller, which sets the camera
 
 **Input mapping.** The [03 §4.1](../product/03-interaction-model.md#41-mouse-and-trackpad-primary)
 mouse/trackpad table is implemented by the L4 controller, consuming pointer and wheel records from
-the input ring ([T03 §5.4](T03-browser-runtime.md#54-input-ring-record-format)): `Ctrl`/`⌘`+wheel
-(and pinch) zooms X around the cursor, `Ctrl`/`⌘`+`Shift`+wheel zooms Y, and a plain wheel is left
-to the page (the chart shows a zoom hint); left drag pans with inertia; right
+the input ring ([T03 §5.4](T03-browser-runtime.md#54-input-ring-record-format)): `Alt`/`⌘`+wheel
+(and pinch) zooms X around the cursor, `Alt`/`⌘`+`Shift`+wheel zooms Y, `Ctrl`+wheel is the
+browser's page zoom, and a plain wheel is left to the page (the chart shows a zoom hint); left drag pans with inertia; right
 drag box-zooms; middle drag pans; `Alt`+left drag brushes time; hover drives crosshair and tooltip;
 click selects; double-click fits (2D) or dives (3D); axis-band gestures are per-axis (§4.3).
 Keyboard actions arrive as commands from the keymap ([T03 §4.5](T03-browser-runtime.md#45-keymap-and-input-contexts)).
@@ -979,4 +979,5 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.26-rc | 2026-11-29 | The refresh follow on a board (ADR-0048): T02-007 v1 note (the hold is 3 s; a board's charts glide together after its slowest answer, at most 2.5 s; no stale hatch during a follow) |
 | 1.27-rc | 2026-11-30 | A glide frame is a draw (ADR-0054): T02-007 v1 note (a follow's motion holds the summary and reports each frame in `drawn`; Canvas 2D draws it with no layer blit; off screen only the landed frame; `bench:refresh-glide`) |
 | 1.28-rc | 2026-11-30 | A refresh's window goes with its answer (ADR-0055): T02-007 v1 note (the hold lasts while the answer loads, up to 15 s; under reduced motion the refresh is held too and cuts with its answer, unhatched) |
-| 1.29-rc | 2026-12-25 | #849: §4.4 bars over time: one bar per step, merged steps by the highest total (log counts by their sum), evenly, and said on the panel; they were added up per pixel column. A bar stands over the step that ends at its point |
+| 1.29-rc | 2026-12-25 | #847: the input mapping names `Alt`/`⌘` as the wheel zoom's modifier, as [03](../product/03-interaction-model.md) §4.1 does (#324) |
+| 1.30-rc | 2026-12-25 | #849: §4.4 bars over time: one bar per step, merged steps by the highest total (log counts by their sum), evenly, and said on the panel; they were added up per pixel column. A bar stands over the step that ends at its point |
