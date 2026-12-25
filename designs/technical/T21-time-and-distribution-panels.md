@@ -126,8 +126,8 @@ it and knocked out of the shared fill. A reduction mark claims no state, so it n
 and ends a span. On a wide range the row is clean colour bars, and glyphs
 appear as the view zooms in. The glyph stays in the legend, the tooltip and the Inspector, so health
 states keep a non-colour channel. Under the "Patterns on charts" preference or forced colours the
-same fit rule applies, and a narrow alert run left without a glyph gets a thin top-edge tick in its
-state (1 device px wide). The rule is the same on every renderer (`engine/canvas2d/stateGlyphs.ts`).
+same fit rule applies, and a narrow alert run left without a glyph gets a thin top-edge tick, knocked out of its
+fill (1 device px wide; #857). The rule is the same on every renderer (`engine/canvas2d/stateGlyphs.ts`).
 
 **Identity is the visible name; patterns are opt-in** (owner decision, 2026-11-30, superseding the
 always-on category patterns). Categories are told apart without colour by their visible names: the

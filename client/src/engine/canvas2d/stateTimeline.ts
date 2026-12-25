@@ -348,7 +348,8 @@ function drawRowCues(d: RowDraw, row: StateRowModel): void {
     dpr,
   );
   for (const t of plan.ticks) {
-    ctx.fillStyle = c.stateText[t.state];
+    // Knocked out of the run's own fill, so it is seen without colour (#857).
+    ctx.fillStyle = inkOn(c.state[t.state], c.background, c.text);
     ctx.fillRect(Math.floor(t.x * dpr) / dpr, row.barY, 1 / dpr, Math.min(TICK_H, row.barH / 2));
   }
   // Knocked out of the shared state fill, as a wide run's glyph is (no disc).
