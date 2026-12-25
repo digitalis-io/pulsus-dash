@@ -10,6 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
 import { boardUrl, K_FROM, K_TO, P99, panel } from './inspectorBoards.ts';
+import { abort, expectStayed, expectStyled, mark } from './sheets.ts';
 
 const API = '/api/dash/v1/alerting';
 const MIN = 60_000;
@@ -213,6 +214,33 @@ test.describe('e2e:alert-chart-link (fake)', () => {
     } finally {
       await deleteBoard(request, long);
     }
+  });
+
+  test('the list fails to load: the board stays, and Retry shows it (#769)', async ({ page }) => {
+    await serve(page, [event(2, A0 + MIN, A1), event(1, A0, A1)], board);
+    const failing = await abort(page, /\/assets\/EventPicker-[^/]+\.css$/);
+    await page.goto(boardUrl(board, K_FROM, K_TO));
+    await pointOf(page, MIDDLE, LANE);
+    await mark(page);
+    const lanes = page.getByRole('listbox', { name: 'Alert timeline' });
+    await lanes.focus();
+    await page.keyboard.press('Enter');
+    const list = page.getByRole('dialog', { name: 'Alerts at this time' });
+    await expect(list.getByRole('alert')).toContainText("couldn't be loaded");
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    await expect(lanes).toBeFocused();
+    await page.keyboard.press('Enter');
+    const retry = list.getByRole('button', { name: 'Retry' });
+    await retry.focus();
+    await failing.end();
+    await page.keyboard.press('Enter');
+    await expect(list.getByRole('link').first()).toBeFocused();
+    await expectStyled(list, ['EventPicker'], ['EventPicker']);
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    await expect(lanes).toBeFocused();
+    await expectStayed(page);
   });
 
   test('by keyboard, one of two at once', async ({ page }) => {

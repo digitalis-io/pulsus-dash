@@ -1,8 +1,29 @@
 /**
- * The state of a build's stylesheets on a page (#752, #769): how many links each has, whether its
+ * Failed requests of a build's files (#769), and the state of its stylesheets on a page (#752): how many links each has, whether its
  * rules loaded, and whether one of them styles an element of `root`.
  */
-import { expect, type Locator } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+
+/** Aborts the requests of `url` until the returned function is called; `count` says how many. */
+export async function abort(
+  page: Page,
+  url: RegExp,
+): Promise<{ count: () => number; end: () => Promise<void> }> {
+  let n = 0;
+  await page.route(url, async (r) => {
+    n += 1;
+    await r.abort('failed');
+  });
+  return { count: () => n, end: () => page.unroute(url) };
+}
+
+/** Marks the page, so the end of the test can tell that it was never reloaded. */
+export const mark = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    document.documentElement.dataset['stayed'] = '';
+  });
+export const expectStayed = (page: Page): Promise<void> =>
+  expect(page.locator('html')).toHaveAttribute('data-stayed', '');
 
 export interface SheetState {
   readonly links: number;

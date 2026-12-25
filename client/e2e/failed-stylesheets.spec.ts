@@ -2,13 +2,13 @@
  * `e2e:failed-stylesheets` (#769): a stylesheet whose request failed is requested again by the next
  * view that needs it, on the production build through the http-mode BFF. It neither leaves another
  * page or dialog unstyled nor blocks one that does not need it. Each test stays in one page load
- * (`STAYED`): a reload would request everything anew. Chromium only (`chromiumOnly`), as
+ * (`mark`): a reload would request everything anew. Chromium only (`chromiumOnly`), as
  * `e2e:lazy-load retry`: Firefox and WebKit follow in #462.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { expectStyled } from './sheets.ts';
+import { abort, expectStayed, expectStyled, mark } from './sheets.ts';
 
 const FROM = '2026-01-01T12:00:00.000Z';
 const TO = '2026-01-01T13:00:00.000Z';
@@ -17,27 +17,6 @@ const WINDOW = `from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&re
 const ALERT_SHEETS = ['SeriesMatcher', 'condition'];
 const ALERT_CSS = /\/assets\/(?:SeriesMatcher|condition)-[^/]+\.css$/;
 const STREAM_CSS = /\/assets\/LogStream-[^/]+\.css$/;
-
-/** Aborts the requests of `url` until the returned function is called; `count` says how many. */
-async function abort(
-  page: Page,
-  url: RegExp,
-): Promise<{ count: () => number; end: () => Promise<void> }> {
-  let n = 0;
-  await page.route(url, async (r) => {
-    n += 1;
-    await r.abort('failed');
-  });
-  return { count: () => n, end: () => page.unroute(url) };
-}
-
-/** Marks the page, so the end of the test can tell that it was never reloaded. */
-const mark = (page: Page): Promise<void> =>
-  page.evaluate(() => {
-    document.documentElement.dataset['stayed'] = '';
-  });
-const expectStayed = (page: Page): Promise<void> =>
-  expect(page.locator('html')).toHaveAttribute('data-stayed', '');
 
 const nav = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true });
