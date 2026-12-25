@@ -41,6 +41,8 @@ const LAZY = [
   ['src/pages/board/PanelEditor.tsx', 'assets/PanelEditor-x.js'],
   ['src/pages/board/WidgetEditor.tsx', 'assets/WidgetEditor-x.js'],
   ['src/pages/board/PanelAlertDialogs.tsx', 'assets/PanelAlertDialogs-x.js'],
+  // The alerts of a chart's mark (#793): with the history's strings, read on the first press.
+  ['src/pages/board/EventPicker.tsx', 'assets/EventPicker-x.js'],
   ['src/pages/alerts/contacts/ContactPointsPage.tsx', 'assets/ContactPointsPage-x.js'],
   ['src/pages/alerts/contacts/ContactPointEditorPage.tsx', 'assets/ContactPointEditorPage-x.js'],
   ['src/pages/alerts/routing/RoutingPage.tsx', 'assets/RoutingPage-x.js'],

@@ -38,6 +38,12 @@ import { useValueGrab } from './valueGrab';
 export interface ChartTooltipProps {
   /** The chart's title, for its values as text (`C`). */
   readonly title?: string;
+  /** What the chart's overlay says of the spot (#793): the first line, also without values. */
+  readonly note?: {
+    readonly text: string;
+    readonly hint: string | null;
+    readonly className: string;
+  } | null;
   readonly hover: HoverEvent | null;
   readonly selected: number;
   readonly plot: PlotRect | null;
@@ -77,6 +83,7 @@ export function stackedTotal(rows: readonly { readonly value: number }[]): numbe
 
 export function ChartTooltip({
   title = '',
+  note = null,
   hover,
   selected,
   plot,
@@ -170,8 +177,14 @@ export function ChartTooltip({
       data-chart-tooltip=""
       popover="manual"
       aria-hidden="true"
-      hidden={!card}
+      hidden={!card && note === null}
     >
+      {note !== null && (
+        <div className={cx(styles['note'], note.className)} data-alert-tip="">
+          <span>{note.text}</span>
+          {note.hint !== null && <span className={cx(styles['noteHint'])}>{note.hint}</span>}
+        </div>
+      )}
       {shown !== null && 'item' in shown && shown.item.kind === 'segment' && (
         <StateLines item={shown.item} unit={unit} timeZone={timeZone} />
       )}

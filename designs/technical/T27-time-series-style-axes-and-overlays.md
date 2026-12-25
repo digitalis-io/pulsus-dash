@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.35-rc · 2026-12-14 |
+| **Version** | 1.36-rc · 2026-12-23 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -219,6 +219,14 @@ label and one listbox over them (an option per span, named from its rule's own s
 (c) the tint (rasterised per pixel column: each column the worst state touching it, runs of one
 state a rect) and a range's areas at `opacity.alert-band` are drawn by both renderers behind the
 series through the line `VisSpec`'s `alerts` (§5), in the under-series pass with T27-007's shapes.
+(b) *presses, as built (#793, line panels and Explore):* a press on a span, up to 7 px under the lanes, or on a ⚠ or ✓ opens the
+alert it shows (T16-043); of several the reader chooses; Enter in the listbox does the same. The overlay
+claims a press that didn't travel, by its point, before the chart selects; it has no DOM target over the plot, so a drag from a mark
+stays the chart's. ⚠ is a badge filled in its rule's health and ✓ one outlined in Ok, so that they are seen over the series; at most 16 are
+drawn, each for all that lie there. What the pointer or the keyboard is on is said in the chart's own card. With more than
+three line rules only the lines of those that fire now (at most three) and of the chip in use are drawn, and the chips take at
+most half the plot. Drawing the marks reads nothing beside the board's one overlay read. A board that was opened for an alert brackets
+that alert's time in its rule's lane.
 T27-009 (c) as built: each problem series is stroked again, on its drawn geometry (stack tops) with
 its own style, after every other series, unless a selection or a hover emphasis is active.
 
@@ -581,3 +589,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.33-rc | 2026-12-04 | #528 (Part A): T27-013 the standalone rule editor's preview draws the draft condition as `ThresholdLine`s on its own line `VisSpec` until #526; panel overlays still never use `vis.thresholds` |
 | 1.34-rc | 2026-12-13 | #673: T27-013 (d) the edit-mode layer as built: a DOM `overlay` over a line's or bars' 2D plot, shared by the display thresholds' drag-to-create handles (hollow notch, dashed ghost) |
 | 1.35-rc | 2026-12-14 | #526 part B: T27-013 (a)–(c) as built on a board line panel: DOM lines (notch and chip at the right edge, the axis never widened, off-axis lines hidden with an arrowed chip, "+n more"), the renderer's lane band with DOM lanes, marks, cues and listbox, the tint (rasterised per pixel column) and range areas behind the series through `alerts`; T27-009 (c) the problem series stroked again on their drawn geometry; §5 `alerts?: AlertOverlay[]` replaced by `AlertPaint` |
+| 1.36-rc | 2026-12-23 | #793: T27-013 (b) a press on a lane span or a mark opens its alert in the history, claimed by the overlay without a DOM target; the bracket of an alert that a board was opened for |

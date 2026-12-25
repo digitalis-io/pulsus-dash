@@ -1,5 +1,6 @@
 /** Where an event's links lead (#792 §3.5). */
 import type { AlertEvent, AlertEventRef } from '../../api/types';
+import { contextSearchString, type SearchParamPair } from '../../state/contextSearch';
 import { printTimeExpr } from '../../state/timeExpr';
 
 const MIN = 60_000;
@@ -46,6 +47,45 @@ export function readEventPath(
   return rule !== '' && instance !== '' && /^\d{1,16}$/.test(at)
     ? { rule, instance, at: Number(at) }
     : null;
+}
+
+/** The history of these rules over a range of time expressions. */
+export function historyOf(
+  tenant: string,
+  rules: readonly string[],
+  range: { readonly from: string; readonly to: string },
+): string {
+  const rest = rules.map((r): SearchParamPair => ['rule', r]);
+  return `/t/${tenant}/alerts/history${contextSearchString({ ...range, refresh: 'off' }, rest)}`;
+}
+
+/** A board's keys for an alert that is shown on one of its panels (#792 §4.4). */
+export const PANEL_KEY = 'panel';
+export const ALERT_KEY = 'alert';
+
+/** The board that has a chart of the event, at its time, with the event marked on that panel. */
+export function boardAt(
+  tenant: string,
+  board: string,
+  panel: string,
+  e: AlertEvent,
+  now: number,
+): string {
+  const { rule, instance, at } = refOf(e);
+  return `/t/${tenant}/board/${board}${contextSearchString(
+    { ...eventWindow(e, now), refresh: 'off' },
+    [
+      [ALERT_KEY, `${rule}.${instance}.${String(at)}`],
+      [PANEL_KEY, panel],
+    ],
+  )}`;
+}
+
+/** The event that a board's `alert` names; null for none. */
+export function readAlertKey(value: string | undefined): AlertEventRef | null {
+  const [, rule, instance, at] =
+    /^([a-z0-9-]{1,40})\.([0-9a-f]{32})\.(\d{1,16})$/.exec(value ?? '') ?? [];
+  return rule === undefined || instance === undefined ? null : { rule, instance, at: Number(at) };
 }
 
 /** The rule of an event; null for one that is deleted, which has no page. */

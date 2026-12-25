@@ -70,7 +70,12 @@ import { HistogramChart } from '../../charts/HistogramChart';
 import { PieChart } from '../../charts/PieChart';
 import { CoverageMeter } from '../../charts/CoverageMeter';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
-import { ChartFrame, type ChartFrameProps, type FrameSize } from '../../charts/ChartFrame';
+import {
+  ChartFrame,
+  type ChartFrameProps,
+  type FrameSize,
+  type PressClaim,
+} from '../../charts/ChartFrame';
 import type { SeriesTableProps } from '../../charts/SeriesTable';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHeightLock, useHoveredValues } from '../../charts/readout';
@@ -553,7 +558,7 @@ const PanelChart = memo(function PanelChart({
         ? thresholdPanel
         : undefined;
     if (drag === undefined && alerted === undefined) return undefined;
-    return (s: FrameSummary) => (
+    return (s: FrameSummary, claim: PressClaim) => (
       <>
         {alerted !== undefined && (
           <AlertLayer
@@ -562,6 +567,7 @@ const PanelChart = memo(function PanelChart({
             scale={scale}
             panelId={alerted.panelId}
             onOpenRule={alerted.onOpenRule}
+            claimRef={claim}
           />
         )}
         {drag !== undefined && (

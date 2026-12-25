@@ -1,5 +1,5 @@
 /**
- * The alert history's keys as React state (#792 §3.5): `state`, `severity`, `rule` (one each), `label`
+ * The alert history's keys as React state (#792 §3.5): `state`, `severity` (one each), `rule`, `label`
  * (repeated, `name=value` or `name!=value`) and `q`, read from the URL's non-context keys. A value
  * that isn't one reads as none. `alertLink` is what a message's link has to say (`app/alertLinks.ts`): other
  * filters drop it.
@@ -14,6 +14,7 @@ export const EVENT_STATES = ['firing', 'resolved', 'interrupted', 'nodata', 'err
 export const EVENT_SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'] as const;
 const KEYS: readonly string[] = [LINK_NOTICE_KEY, 'label', 'q', 'rule', 'severity', 'state'];
 const MAX_LABELS = 20;
+const MAX_RULES = 50;
 const MAX_LABEL_BYTES = 1024;
 
 /** `name=value` or `name!=value`, as long as the server takes. */
@@ -23,8 +24,8 @@ export const isLabelFilter = (l: string): boolean =>
 export interface HistoryParams {
   readonly state: 'all' | EventState;
   readonly severity: 'all' | (typeof EVENT_SEVERITIES)[number];
-  /** A rule's uid; '' is none. */
-  readonly rule: string;
+  /** The rules' uids. */
+  readonly rules: readonly string[];
   readonly labels: readonly string[];
   readonly q: string;
 }
@@ -32,7 +33,7 @@ export interface HistoryParams {
 export const NO_HISTORY_FILTER: HistoryParams = {
   state: 'all',
   severity: 'all',
-  rule: '',
+  rules: [],
   labels: [],
   q: '',
 };
@@ -42,7 +43,11 @@ export function readHistoryParams(rest: readonly SearchParamPair[]): HistoryPara
   return {
     state: EVENT_STATES.find((x) => x === get('state')) ?? 'all',
     severity: EVENT_SEVERITIES.find((x) => x === get('severity')) ?? 'all',
-    rule: /^[a-z0-9-]{1,40}$/.test(get('rule')) ? get('rule') : '',
+    rules: [
+      ...new Set(
+        rest.filter(([k, v]) => k === 'rule' && /^[a-z0-9-]{1,40}$/.test(v)).map(([, v]) => v),
+      ),
+    ].slice(0, MAX_RULES),
     labels: [
       ...new Set(rest.filter(([k, v]) => k === 'label' && isLabelFilter(v)).map(([, v]) => v)),
     ].slice(0, MAX_LABELS),
@@ -57,7 +62,7 @@ export function writeHistoryParams(
   const out: SearchParamPair[] = rest.filter(([k]) => !KEYS.includes(k));
   for (const l of p.labels) out.push(['label', l]);
   if (p.q !== '') out.push(['q', p.q]);
-  if (p.rule !== '') out.push(['rule', p.rule]);
+  for (const r of p.rules) out.push(['rule', r]);
   if (p.severity !== 'all') out.push(['severity', p.severity]);
   if (p.state !== 'all') out.push(['state', p.state]);
   return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));

@@ -3,7 +3,7 @@
  * and what became of it, its chart, whom it was told to, what happened, and where to look next. It says
  * nothing that the stored data doesn't prove, and each of its three reads fails alone.
  */
-import { useCallback, useEffect, useRef, type JSX, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type JSX, type ReactNode, type RefObject } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { isApiError, type AlertEventDetail, type AlertEventRef } from '../../../api/types';
 import { eventPath, eventUrl, eventWindow, readEventPath } from '../../../alerts/history/address';
@@ -103,6 +103,27 @@ function Ack(p: {
   );
 }
 
+/** Shows the element while the page's header cuts the title: a phone has no pointer to read the rest by. */
+function useCutAbove(title: string): RefObject<HTMLParagraphElement | null> {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const h1 = document.querySelector('header h1');
+    if (h1 === null) return undefined;
+    const look = (): void => {
+      ref.current?.toggleAttribute('data-cut-above', h1.scrollWidth > h1.clientWidth);
+    };
+    // The header has the title a moment later than the page.
+    const id = requestAnimationFrame(look);
+    const sizes = new ResizeObserver(look);
+    sizes.observe(h1);
+    return () => {
+      cancelAnimationFrame(id);
+      sizes.disconnect();
+    };
+  }, [title]);
+  return ref;
+}
+
 function Head(p: {
   readonly e: AlertEventDetail;
   readonly at: AlertEventRef;
@@ -122,6 +143,7 @@ function Head(p: {
   useEffect(() => {
     if (stepped) head.current?.focus({ preventScroll: true });
   }, [stepped]);
+  const name = useCutAbove(e.rule.title);
   const running = e.end === undefined;
   const word = stateWord(e);
   const cut = cutBy(e);
@@ -157,7 +179,9 @@ function Head(p: {
         </p>
       )}
       {/* The header names the rule where it has the room. */}
-      <p className={cx(styles['rule'])}>{e.rule.title}</p>
+      <p ref={name} className={cx(styles['rule'])}>
+        {e.rule.title}
+      </p>
       <div className={cx(styles['top'])}>
         <span className={cx(styles['state'])} data-state={e.state}>
           {word.glyph !== null && <span aria-hidden="true">{word.glyph}</span>}

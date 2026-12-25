@@ -38,7 +38,12 @@ import {
 } from '../../api/types';
 import { BoardFiltersContext } from '../../boards/boardFilters';
 import { BoardEventsContext, useBoardEvents } from '../../boards/boardEvents';
-import { BoardAlertsContext, useBoardAlerts, useSessionTenant } from '../../alerts/boardAlerts';
+import {
+  AlertShownContext,
+  BoardAlertsContext,
+  useBoardAlerts,
+  useSessionTenant,
+} from '../../alerts/boardAlerts';
 import {
   AlertAuthoringContext,
   AlertWindowPanelContext,
@@ -97,6 +102,7 @@ import { useVariableLists } from '../../boards/useVariableLists';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
 import pages from '../pages.module.css';
 import styles from './Board.module.css';
+import { useAlertShown } from './AlertShown';
 import { BoardConflict } from './BoardConflict';
 import { BoardFilterBar } from './BoardFilterBar';
 import { BoardGuard } from './BoardGuard';
@@ -713,6 +719,20 @@ function BoardEditor({
   // The linked rules of every panel (#526 §4.1): one read per window, polled; fails closed.
   const tenantInfo = useSessionTenant(tenant);
   const boardAlerts = useBoardAlerts(tenantInfo, uid, timeReady && livePanels.length > 0);
+  // The alert that the board was opened for (#793): from its page in the history.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const { shown, line: shownLine } = useAlertShown({
+    tenant,
+    spec: s.draft,
+    page: pageRef,
+    isCollapsed: (id) =>
+      s.draft.sections.some(
+        (x) => x.id === id && isCollapsed(chromeMode, x, boardParams.params.sections),
+      ),
+    expand: (id) => {
+      setOverrideError(boardParams.setSectionOverride(id, false));
+    },
+  });
   const alerts = useMemo(
     () => ({
       ...boardAlerts,
@@ -820,7 +840,7 @@ function BoardEditor({
   const { health, failing } = useBoardHealthStore();
 
   const page = (
-    <div className={cx(styles['page'])}>
+    <div ref={pageRef} className={cx(styles['page'])}>
       <div className={cx(styles['bar'])}>
         <ContextSummary />
         {failing > 0 && (
@@ -935,6 +955,7 @@ function BoardEditor({
       <p role="status" className={cx(styles['status'])} data-board-alerts-notice="">
         {alerts.failed ? t('board.alerts.failed') : ''}
       </p>
+      {shownLine}
       <div className={cx(styles['workspace'])}>
         <div className={cx(styles['grids'])}>
           {/* One boundary for every grid: until the grid chunk arrives the board shows none, so
@@ -1095,25 +1116,27 @@ function BoardEditor({
       <FollowGateContext.Provider value={followGate}>
         <BoardEventsContext.Provider value={events}>
           <BoardAlertsContext.Provider value={alerts}>
-            <BoardModeContext.Provider value={chromeMode}>
-              <BoardFiltersContext.Provider value={boardFilters}>
-                <BoardHealthContext.Provider value={health}>
-                  <AlertAuthoringContext.Provider value={authoring}>
-                    <AlertWindowPanelContext.Provider value={authorRequest?.panelId ?? null}>
-                      <InspectorHost
-                        surface="board"
-                        filters={boardParams.params.filters}
-                        originKey={originKey}
-                        onEditQuery={onEditQuery}
-                        onCreateAlert={onCreateAlert}
-                      >
-                        {page}
-                      </InspectorHost>
-                    </AlertWindowPanelContext.Provider>
-                  </AlertAuthoringContext.Provider>
-                </BoardHealthContext.Provider>
-              </BoardFiltersContext.Provider>
-            </BoardModeContext.Provider>
+            <AlertShownContext.Provider value={shown}>
+              <BoardModeContext.Provider value={chromeMode}>
+                <BoardFiltersContext.Provider value={boardFilters}>
+                  <BoardHealthContext.Provider value={health}>
+                    <AlertAuthoringContext.Provider value={authoring}>
+                      <AlertWindowPanelContext.Provider value={authorRequest?.panelId ?? null}>
+                        <InspectorHost
+                          surface="board"
+                          filters={boardParams.params.filters}
+                          originKey={originKey}
+                          onEditQuery={onEditQuery}
+                          onCreateAlert={onCreateAlert}
+                        >
+                          {page}
+                        </InspectorHost>
+                      </AlertWindowPanelContext.Provider>
+                    </AlertAuthoringContext.Provider>
+                  </BoardHealthContext.Provider>
+                </BoardFiltersContext.Provider>
+              </BoardModeContext.Provider>
+            </AlertShownContext.Provider>
           </BoardAlertsContext.Provider>
         </BoardEventsContext.Provider>
       </FollowGateContext.Provider>

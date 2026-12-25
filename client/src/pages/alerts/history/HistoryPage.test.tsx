@@ -131,6 +131,17 @@ describe('the page', () => {
     expect(c?.textContent).toMatch(/Before 10 Oct 2026.*over/);
   });
 
+  it('several rules in the address: the alerts of all of them, each with its chip (#793)', async () => {
+    const of = (uid: string) => ({ rule: { uid, title: `Rule ${uid}`, deleted: false } });
+    const s = await open([ev(1, 5, of('a')), ev(2, 6, of('b')), ev(3, 7, of('c'))], {}, `${RANGE}&rule=a&rule=b`); // prettier-ignore
+    expect(await order()).toEqual(['pod-1', 'pod-2']);
+    await s.user.click(screen.getByRole('button', { name: 'Remove filter Rule: Rule a' }));
+    await waitFor(async () => {
+      expect(await order()).toEqual(['pod-2']);
+    });
+    expect(locationOf(s.router)).toMatch(/&rule=b$/);
+  });
+
   it('leads to the page of each alert, of a deleted rule too, and back to its row', async () => {
     const gone = { uid: 'x', title: 'Gone', deleted: true };
     const s = await open([
