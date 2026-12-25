@@ -274,11 +274,13 @@ A panel with the visualisation **Bars** shows one bar per time step of its query
 be told apart, it asks for at most one step per 4 pixels, fewer than a line: over 24 hours a half-width panel has a bar per 15
 minutes, where a line has a point per minute. `$__interval` and `$__rate_interval` grow with the step, so a query that uses them, or a bare
 counter, misses nothing between two bars. A window that you write yourself (`rate(x_total[1m])`) stays as it is: when it is shorter than the
-step, what happens between isn't counted. Use `$__rate_interval` there.
+step, what happens between isn't counted. Use `$__rate_interval` there. The same goes for a gauge without a window, such as a
+temperature: a bar is its value at the start of the step, and a peak between two bars isn't seen. `max_over_time(temperature[$__interval])`
+shows the highest value of each step.
 
 While you zoom out, or in a very narrow panel, steps can be too narrow to draw. Then each bar is the
 **highest** of a few steps, as it was at that moment with all its series, and the chart says **Each bar is the highest of 4 steps**. A
-peak is never lost and a value never added to another. Only the log volume adds up, because it counts lines: **Each bar adds up 4 steps**. The
+peak among the steps is never lost and a value never added to another. Only the log volume adds up, because it counts lines: **Each bar adds up 4 steps**. The
 tooltip, a click, the thresholds and an alert line agree with the bars.
 
 ### Top-k over the range

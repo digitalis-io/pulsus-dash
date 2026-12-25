@@ -382,7 +382,8 @@ renderers keep each pixel column's min and max, so the extra points cost no peak
 chart asks for at most one step per 4 CSS px of plot, taken as the chart's width less 100 px for the
 value labels (`barSteps`): the first ladder entry at least range / that number, for PromQL sent as
 `step_ms`, for LogQL (the volume and metric queries) as `width_px`. So 24 h on 500 px has a 15 min step, 96
-bars, where a line has 1 min. The rate window grows with the step, so nothing between two bars is skipped. The
+bars, where a line has 1 min. The rate window grows with the step, so a rate skips nothing between two bars. A gauge without a window is read at
+the step's time, as on a line, but at fewer times: a peak between them needs `max_over_time(…[$__interval])`. The
 zoom-out ladder of Explore's bars has the same rule; they have no coarse pass.
 
 **Level-split refine.** At 2 d, the level caps the chart at 240 points across 1 600 px. When the
