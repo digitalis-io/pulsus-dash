@@ -1,5 +1,5 @@
 /**
- * A board line panel's alert model (#526 part B §4.1): apart from `AlertLayer.tsx` so that Explore,
+ * A board panel's alert model (#526 part B §4.1): apart from `AlertLayer.tsx` so that Explore,
  * which draws the layer, does not load the board's merge for the problem series (#647).
  */
 import { useMemo } from 'react';
@@ -11,7 +11,7 @@ import type { Unit } from '../../i18n/format';
 import { useUnitFormat } from './AlertLayer';
 
 /**
- * A board line panel's alert model (`alertModel`), memoised on its rules, unit and outcome, so a
+ * A line, time bars or bar chart panel's alert model (`alertModel`), memoised on its rules, unit and outcome, so a
  * 304 (the same rules object) keeps the model, the spec and the layer as they are; null without
  * rules or for another kind.
  */
@@ -19,12 +19,12 @@ export function usePanelAlertModel(
   rules: readonly PanelRule[],
   unit: Unit | null,
   outcome: PanelOutcome | null,
-  line: boolean,
+  drawn: boolean,
 ): PanelAlertModel | null {
   const fmt = useUnitFormat(unit);
   return useMemo(
     () =>
-      line ? alertModel(rules, fmt, outcome === null ? null : outcomeProblems(outcome)) : null,
-    [line, rules, fmt, outcome],
+      drawn ? alertModel(rules, fmt, outcome === null ? null : outcomeProblems(outcome)) : null,
+    [drawn, rules, fmt, outcome],
   );
 }

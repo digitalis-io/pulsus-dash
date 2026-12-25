@@ -30,6 +30,8 @@ export interface AlertLineModel {
   /** A threshold's value; a range's low and high. */
   readonly values: readonly number[];
   readonly chip: string;
+  /** It fires now. */
+  readonly now: boolean;
 }
 
 /** A span of a lane: a rule's own, or the piece of one a fold shows. */
@@ -57,6 +59,16 @@ export interface LaneSpan {
   readonly note: string | null;
 }
 
+/** Where a rule began to fire, or where none of its alerts fired any more. */
+export interface LaneMark {
+  readonly atMs: number;
+  readonly kind: 'onset' | 'resolved';
+  readonly rule: string;
+  readonly title: string;
+  /** An onset's: when the rule stopped firing; null: it fires still. Absent: not known. */
+  readonly untilMs?: number | null;
+}
+
 /** A lane: one rule's, or the fold of the rules past the third. */
 export interface AlertLaneModel {
   /** The rule's uid, or 'fold'. */
@@ -64,8 +76,10 @@ export interface AlertLaneModel {
   /** The rules the fold holds, active or not; 0 for a rule's lane. */
   readonly folded: number;
   readonly foldTitles: readonly string[];
+  /** The uids of its rules. */
+  readonly rules: readonly string[];
   readonly spans: readonly LaneSpan[];
-  readonly marks: readonly { readonly atMs: number; readonly kind: 'onset' | 'resolved' }[];
+  readonly marks: readonly LaneMark[];
 }
 
 export interface PanelAlertModel {
@@ -97,7 +111,7 @@ const SPAN_ORDER: readonly AlertOverlaySpan['state'][] = [
   'maintenance',
   'unknown',
 ];
-const HEALTH_RANK: Readonly<Record<ThresholdState, number>> = {
+export const HEALTH_RANK: Readonly<Record<ThresholdState, number>> = {
   watch: 1,
   degraded: 2,
   failing: 3,
@@ -128,6 +142,7 @@ function lineOf(r: PanelRule, fmt: (v: number) => string): AlertLineModel | null
     rule: rule.uid,
     health: severityHealth(rule.severity),
     chip: ruleChip(c, rule.severity, rule.for, fmt),
+    now: rule.state === 'firing',
   };
   if (c.type === 'threshold' && (c.op === 'above' || c.op === 'below') && isNum(c.value)) {
     return { ...base, op: c.op, values: [c.value] };
@@ -177,9 +192,30 @@ function ownSpans(r: PanelRule, note: string | null): LaneSpan[] {
   }));
 }
 
+/**
+ * When the rule stopped firing after its mark `i`, an onset: its ✓, or the step to no firing instance (an
+ * end by a pause, an error or no data has no ✓); null: its last span is open and fires.
+ */
+function untilOf(rule: PanelRule['rule'], i: number): number | null | undefined {
+  const { marks, steps, spans } = rule;
+  const [from, next] = [marks[i]?.at ?? 0, marks[i + 1]];
+  if (next?.kind === 'resolved') return next.at;
+  const zero = steps.find((s) => s.at > from && s.n === 0);
+  if (zero !== undefined) return zero.at;
+  const last = spans.at(-1);
+  const fires = ['firing', 'silenced', 'maintenance'].includes(last?.state ?? '');
+  return next === undefined && last?.to === null && fires ? null : undefined;
+}
+
 const marksOf = (rules: readonly PanelRule[]): AlertLaneModel['marks'] =>
   rules
-    .flatMap((r) => r.rule.marks.map((m) => ({ atMs: m.at, kind: m.kind })))
+    .flatMap(({ rule }) =>
+      rule.marks.map((m, i): LaneMark => {
+        const mark = { atMs: m.at, kind: m.kind, rule: rule.uid, title: rule.title };
+        const untilMs = m.kind === 'onset' ? untilOf(rule, i) : undefined;
+        return untilMs === undefined ? mark : { ...mark, untilMs };
+      }),
+    )
     .sort((a, b) => a.atMs - b.atMs);
 
 /** A rule's own lane. */
@@ -188,6 +224,7 @@ function ruleLane(r: PanelRule, noteOf: NoteOf | null): AlertLaneModel {
     id: r.rule.uid,
     folded: 0,
     foldTitles: [],
+    rules: [r.rule.uid],
     spans: ownSpans(r, noteOf?.(r) ?? null),
     marks: marksOf([r]),
   };
@@ -266,6 +303,7 @@ export function foldLane(
     id: 'fold',
     folded: ordered.length,
     foldTitles: ordered.map((r) => r.rule.title),
+    rules: ordered.map((r) => r.rule.uid),
     spans: runs.map(({ from, to, item }) => ({
       ...item.span,
       fromMs: from,

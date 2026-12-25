@@ -28,6 +28,7 @@ import {
   withBoard,
 } from './inspectorBoards.ts';
 import type { PanelInput } from './boardApi.ts';
+import { animationsDone } from './helpers';
 
 const OVERLAYS = '**/api/dash/v1/alerting/boards/*/overlays?*';
 
@@ -122,6 +123,8 @@ async function rowTexts(scope: ReturnType<Page['locator']>): Promise<string[]> {
 }
 
 async function axeClean(page: Page): Promise<void> {
+  // A change of the theme fades: in the middle of it no colour is a theme's.
+  await animationsDone(page);
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   const bad = r.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
@@ -566,12 +569,13 @@ test.describe('e2e:panel-alert-overlays part B (fake)', () => {
             return document.getElementById(id)?.textContent ?? '';
           });
         expect(await active()).toBe('checkout p99, Firing, since 12:40, 3 firing');
+        // Enter asks the history for the alert of the span (#793); this rule is made up, so it has none.
         await page.keyboard.press('Enter');
-        const list = page.getByRole('dialog', { name: 'Alerts: p99 latency' });
-        await expect(list).toBeVisible();
-        await expect(list.locator('[data-alert-rule="r-1"]')).toBeFocused();
+        const asked = page.getByRole('dialog', { name: 'Alerts at this time' });
+        await expect(asked).toContainText('The history has no alert at this time.');
         await page.keyboard.press('Escape');
-        await expect(list).toBeHidden();
+        await expect(asked).toBeHidden();
+        const list = page.getByRole('dialog', { name: 'Alerts: p99 latency' });
         await expect(box).toBeFocused();
         expect(await active()).toBe('checkout p99, Firing, since 12:40, 3 firing');
 
@@ -586,13 +590,15 @@ test.describe('e2e:panel-alert-overlays part B (fake)', () => {
           'shop/checkout',
         );
 
-        // Bars and stat: the badge only.
-        for (const id of ['p2', 'p4']) {
-          await expect(badge(page, id)).toHaveCount(1);
-          await expect(
-            panel(page, id).locator('[data-alert-line], [data-alert-lane], [data-alert-layer]'),
-          ).toHaveCount(0);
-        }
+        // Time bars (#646): the lane and the chip; three series are a stack, so no line. A stat: the badge only.
+        const p2 = panel(page, 'p2');
+        await expect(badge(page, 'p2')).toHaveCount(1);
+        await expect(p2.locator('[data-alert-lane]')).toHaveCount(1);
+        await expect(p2.locator('[data-alert-line]')).toHaveCount(0);
+        await expect(badge(page, 'p4')).toHaveCount(1);
+        await expect(
+          panel(page, 'p4').locator('[data-alert-line], [data-alert-lane], [data-alert-layer]'),
+        ).toHaveCount(0);
 
         for (const theme of ['dark', 'light'] as const) {
           await page.evaluate((t) => {
@@ -619,8 +625,8 @@ test.describe('e2e:panel-alert-overlays part B (fake)', () => {
           text: 'checkout p99, Firing, since 12:40, 3 firing',
         });
         await page.keyboard.press('Enter');
-        const fullList = page.getByRole('dialog', { name: 'Alerts: p99 latency' });
-        await expect(fullList.locator('[data-alert-rule="r-1"]')).toBeFocused();
+        const fullList = page.getByRole('dialog', { name: 'Alerts at this time' });
+        await expect(fullList).toContainText('The history has no alert at this time.');
         await page.keyboard.press('Escape');
         await expect(fullList).toBeHidden();
         await expect(full).toBeVisible();

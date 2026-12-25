@@ -82,10 +82,36 @@
   stroke-width: 2;
 }
 
+/* The alert that the board was opened for. */
+.shown {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
 .mark {
-  fill: var(--state-text);
   font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
   text-anchor: middle;
+}
+
+.onset > rect {
+  fill: var(--state-colour);
+  stroke: var(--surface-1);
+}
+
+.onset > .mark {
+  fill: var(--surface-1);
+}
+
+.resolved > rect {
+  fill: var(--surface-1);
+  stroke: var(--state-colour);
+}
+
+.resolved > .mark {
+  fill: var(--state-text);
 }
 
 .cues {
@@ -121,6 +147,7 @@
   position: absolute;
   overflow: hidden;
   pointer-events: auto;
+  cursor: pointer;
 }
 
 .listbox:focus-visible {
@@ -137,23 +164,6 @@
   white-space: nowrap;
 }
 
-.tip {
-  position: absolute;
-  z-index: 1;
-  padding: var(--space-0-5) var(--space-1);
-  border-radius: var(--radius-xs);
-  background: var(--surface-float);
-  box-shadow: var(--elevation-1);
-  color: var(--text);
-  font-size: var(--font-size-xs);
-  pointer-events: none;
-  white-space: nowrap;
-}
-
-.tip[hidden] {
-  display: none;
-}
-
 @media (forced-colors: active) {
   .track {
     fill: Canvas;
@@ -167,11 +177,26 @@
   .edge,
   .hatchMuted,
   .hatchUnknown,
-  .mark {
+  .resolved > .mark {
     fill: CanvasText;
   }
 
-  .ring {
+  .onset > rect {
+    fill: CanvasText;
+    stroke: Canvas;
+  }
+
+  .onset > .mark {
+    fill: Canvas;
+  }
+
+  .resolved > rect {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+
+  .ring,
+  .shown {
     stroke: Highlight;
   }
 

@@ -45,6 +45,23 @@ const PANELS: PanelInput[] = [
     vis: { kind: 'line', unit: SECONDS, axes: { left: { min: 0, max: 10 } } },
   },
 ];
+/** #646: time bars, whose three series are a stack, and a bar chart both ways. */
+const BARS: PanelInput[] = [
+  {
+    id: 'b1',
+    title: 'p99 bars',
+    text: P99,
+    grid: [0, 0, 8, 8],
+    vis: { kind: 'bars', unit: SECONDS },
+  },
+  ...(['horizontal', 'vertical'] as const).map((orientation, i): PanelInput => ({
+    id: `b${String(i + 2)}`,
+    title: `p99 ${orientation}`,
+    text: P99,
+    grid: [4 * i, 8, 4, 8],
+    vis: { kind: 'barchart', unit: SECONDS, options: { orientation, reducer: 'last' } },
+  })),
+];
 
 const COUNTS = {
   total: 5,
@@ -129,6 +146,23 @@ function body(): Rule {
         severity: 'SEV1',
         condition: { type: 'range', ref: 'A', op: 'inside', low: -5, high: 15 },
       }),
+    ],
+  };
+}
+
+/** The bars' rule: firing twice as the line's; on the bar charts it shows its line alone. */
+function barsBody(): Rule {
+  const [first] = body()['rules'] as Rule[];
+  const link = { state: 'inSync' };
+  return {
+    ...body(),
+    rules: [
+      {
+        ...first,
+        problemKeys: [],
+        condition: { type: 'threshold', ref: 'A', op: 'above', value: 0.5 },
+        panels: ['b1', 'b2', 'b3'].map((panel) => ({ panel, refs: ['A'], link })),
+      },
     ],
   };
 }
@@ -321,6 +355,50 @@ test.describe('golden:panel-alert-overlays (fake)', () => {
         const series = px(without, col, best);
         const candidates = [-1, 0, 1].map((d) => px(withTint, col, rowWith + d));
         expect(candidates.some((c) => near(c, series, 12))).toBe(true);
+      },
+    );
+  });
+
+  test('golden:panel-alert-overlays bars', async ({ page, request }) => {
+    test.setTimeout(180_000);
+    await page.route(OVERLAYS, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(barsBody()),
+      }),
+    );
+    await withBoard(
+      page,
+      request,
+      'alerts golden bars',
+      BARS,
+      (uid) => boardUrl(uid, FROM, TO),
+      async () => {
+        const names = { b1: 'bars', b2: 'barchart-horizontal', b3: 'barchart-vertical' } as const;
+        for (const id of ['b1', 'b2', 'b3'] as const) {
+          await expect(panel(page, id).locator('[data-alert-layer]')).toHaveCount(1, {
+            timeout: 30_000,
+          });
+        }
+        // A stack has no line, a bar chart no time.
+        await expect(panel(page, 'b1').locator('[data-alert-line]')).toHaveCount(0);
+        await expect(panel(page, 'b1').locator('[data-alert-lane]')).toHaveCount(1);
+        for (const id of ['b2', 'b3']) {
+          await expect(panel(page, id).locator('[data-alert-line]')).toHaveCount(1);
+          await expect(panel(page, id).locator('[data-alert-lane]')).toHaveCount(0);
+        }
+        for (const theme of ['dark', 'light'] as const) {
+          await page.evaluate((t) => {
+            document.documentElement.dataset['theme'] = t;
+          }, theme);
+          await settle(page);
+          for (const id of ['b1', 'b2', 'b3'] as const) {
+            await expect
+              .soft(panel(page, id))
+              .toHaveScreenshot(`panel-alert-${names[id]}-${theme}.png`);
+          }
+        }
       },
     );
   });

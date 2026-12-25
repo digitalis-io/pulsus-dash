@@ -59,7 +59,7 @@ function filterOf(p: HistoryParams): Asked['filter'] {
   return {
     ...(p.state === 'all' ? {} : { state: [p.state] satisfies EventState[] }),
     ...(p.severity === 'all' ? {} : { severity: [p.severity] }),
-    ...(p.rule === '' ? {} : { rule: [p.rule] }),
+    ...(p.rules.length === 0 ? {} : { rule: p.rules }),
     ...(p.labels.length === 0 ? {} : { labels: p.labels }),
     ...(p.q === '' ? {} : { q: p.q }),
   };

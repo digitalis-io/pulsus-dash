@@ -550,3 +550,10 @@
     margin-inline-start: 0;
   }
 }
+
+/* The header has the rule's name in a line of its own; a long one that it cuts is shown here, whole. */
+@media (width < 480px) {
+  .rule:not([data-cut-above]) {
+    display: none;
+  }
+}

@@ -64,6 +64,24 @@ const message = (over: Partial<Message> = {}): Message => ({
   ...over,
 });
 
+describe('the rule’s name', () => {
+  const cut = (is: boolean) => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return is && this.tagName === 'H1' ? 500 : 0;
+    });
+  };
+  it.each([true, false])('is in the page’s head when the header cuts it: %s', async (is) => {
+    cut(is);
+    await open([one(40, { end: ago(30), endedBy: 'resolved' })]);
+    const name = within(await head()).getByText('Checkout p99 latency');
+    await waitFor(() => {
+      expect(name.hasAttribute('data-cut-above')).toBe(is);
+    });
+  });
+});
+
 describe('the address', () => {
   it('takes the range of the whole alert, without a step in the history', async () => {
     const s = await open([one(40, { end: ago(30), endedBy: 'resolved' })]);
@@ -145,7 +163,8 @@ describe('the address', () => {
     await waitFor(() => {
       expect(locationOf(s.router)).toContain(pathOf(ago(20)));
     });
-    expect(await within(await head()).findByRole('button', { name: 'Acknowledge' })).toBeTruthy();
+    // The address moves first, then the page is another one: a section found before that stays the old one's.
+    expect(await screen.findByRole('button', { name: 'Acknowledge' })).toBeTruthy();
     expect(screen.queryByText(/It alerted again/)).toBeNull();
   });
 
