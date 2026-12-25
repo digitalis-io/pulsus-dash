@@ -48,7 +48,7 @@ import {
   type PanelState,
   type PanelStream,
 } from './panelRun';
-import { fromStore, outcomeOf, useStoreRun } from './panelStore';
+import { filledOf, fromStore, outcomeOf, useStoreRun } from './panelStore';
 import { chunkable, earlierLoad, sameLoad } from './rangeView';
 import { requestShareOf } from './requestShare';
 import { useLogPanelRun } from './useLogPanelRun';
@@ -353,7 +353,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // loading between the fill and the answer.
   const filled = useSyncExternalStore(
     (cb) => store.subscribe(view?.idKey ?? '', cb),
-    () => (view === null ? null : store.peekFilled(view)),
+    useMemo(() => filledOf(store, view), [store, view]),
   );
 
   // Read by the query function: a width change within one step does not refetch.
