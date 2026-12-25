@@ -418,7 +418,7 @@ untitled panel (`{label}`). The state is decided in this order on every render:
 | 1 | `invalid` | `widgetVisErrors(panel)` is not empty | Board: "This text can't be shown: ‹reason›". Preview: "Preview unavailable: ‹reason›" in a `role="status"` paragraph that the region's `aria-describedby` points at. The reason is the first error's `fieldMessage`. Nothing is rendered and the chunk is not loaded (T24-014) |
 | 2 | `empty` | `content.trim() === ''` | `EmptyState` "This text panel is empty", or "Write Markdown" in Edit mode and in the preview. No chunk load |
 | 3 | `loading` | the lazy entry is pending | "Loading", `aria-busy` |
-| 4 | `error` | the entry failed to load (`ChunkBoundary`) | "This text couldn't be shown. Reload the page." There is no retry: React keeps the rejected lazy component |
+| 4 | `error` | the entry failed to load (`useChunk`), or the renderer threw (`ChunkBoundary`) | a notice with Retry, which loads it again (#769); after an error of the renderer, "This text couldn't be shown. Reload the page." |
 | 5 | `content` | otherwise | `TextContent`: the Markdown (or the code) |
 
 `widgetVisErrors(panel)` (`src/boards/spec.ts`) runs `checkBoardSpec` on a one-panel probe board

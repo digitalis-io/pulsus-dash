@@ -3,10 +3,13 @@
  * quick ranges (15m, 1h, 6h, 24h and 7d, from 1280 px wide) and the trigger. The trigger shows the
  * range description and, for relative ranges on wide viewports (≥ 1520 px), the absolute window,
  * a range that isn't a quick range also shows its length, "1h 17m 35s",
- * and opens `TimeRangeDialog`, loaded lazily and prefetched on hover and focus.
+ * and opens `TimeRangeDialog`, loaded on demand and prefetched on hover and focus. If it fails to
+ * load, its popover says so, with Retry (#769).
  */
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import { Button, DialogTrigger } from 'react-aria-components';
+import { chunkLoader } from '../app/chunkLoader';
+import { useChunk } from '../app/useChunk';
 import {
   describeRange,
   formatMoment,
@@ -19,18 +22,31 @@ import { formatSpan } from '../i18n/span';
 import { t, type MessageId } from '../i18n/t';
 import { Dialog } from '../kit/Dialog';
 import { Icon } from '../kit/Icon';
+import { LoadFailed } from '../kit/LoadFailed';
 import { Popover } from '../kit/Popover';
 import { SegmentedControl, type SegmentedOption } from '../kit/SegmentedControl';
 import { isAbsolute } from '../state/timeExpr';
 import { useTimeContext } from '../state/useTimeContext';
+import type { TimeRangeDialogProps } from './TimeRangeDialog';
 import styles from './TimeRangePicker.module.css';
 import { cx } from '../kit/cx';
 
-const loadDialog = () => import('./TimeRangeDialog');
-const TimeRangeDialog = lazy(() => loadDialog().then((m) => ({ default: m.TimeRangeDialog })));
+export const timeRangeLoader = chunkLoader(async () => {
+  const m = await import('./TimeRangeDialog');
+  return m.TimeRangeDialog;
+});
 
 function prefetch(): void {
-  loadDialog().catch(() => undefined);
+  timeRangeLoader.load().catch(() => undefined);
+}
+
+/** The dialog's content, or until it is in its box, or its failure. */
+function LazyTimeRangeDialog(p: TimeRangeDialogProps) {
+  const chunk = useChunk(timeRangeLoader);
+  if (chunk.kind === 'failed') return <LoadFailed load={chunk} />;
+  if (chunk.kind === 'loading') return <div className={cx(styles['loading'])} aria-busy="true" />;
+  const TimeRangeDialog = chunk.value;
+  return <TimeRangeDialog {...p} />;
 }
 
 /** The inline presets and their short labels. */
@@ -98,14 +114,12 @@ export function TimeRangePicker() {
         </Button>
         <Popover placement="bottom end" wash>
           <Dialog aria-label={t('time.dialog')}>
-            <Suspense fallback={<div className={cx(styles['loading'])} aria-busy="true" />}>
-              <TimeRangeDialog
-                time={time}
-                onClose={() => {
-                  setOpen(false);
-                }}
-              />
-            </Suspense>
+            <LazyTimeRangeDialog
+              time={time}
+              onClose={() => {
+                setOpen(false);
+              }}
+            />
           </Dialog>
         </Popover>
       </DialogTrigger>

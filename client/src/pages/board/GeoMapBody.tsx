@@ -1,47 +1,31 @@
 /**
- * A geomap panel's body (plan #234 Part 3 §4.10; T24-095): the lazy `GeoMapFrame` chunk inside a
- * panel-local error boundary, so a failed import leaves every other panel usable. A host-chunk
- * rejection (the boundary) and a scene-chunk failure (`onLoadFailed`, §4.4a) show one state in the
- * panel's error style, focused when focus was in the panel and announced politely: at the first
- * attempt "Map couldn't load" with Retry, which remounts the boundary, the lazy host and its frame
- * so both imports run again (no cache-busting URL); after that, an engine that keeps the failed
- * module needs the page reloaded: the Reload text and button.
+ * A geomap panel's body (plan #234 Part 3 §4.10; T24-095): the `GeoMapFrame` chunk on demand. Its
+ * import that fails, the map renderer's (`onLoadFailed`, §4.4a) and an error while the frame renders
+ * show one notice in the panel (`LoadFailed`), so every other panel stays usable. It takes the focus
+ * when that was in the panel. Retry, however often it failed (#769), imports the chunk again, or
+ * mounts a new frame, which imports the renderer again (no cache-busting URL).
  */
-import {
-  Component,
-  lazy,
-  Suspense,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ComponentType,
-  type JSX,
-  type LazyExoticComponent,
-  type ReactNode,
-} from 'react';
+import { Component, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { chunkLoader } from '../../app/chunkLoader';
+import { useChunk } from '../../app/useChunk';
 import type { GeoMapFrameHostProps } from '../../charts/GeoMapFrame';
 import { t } from '../../i18n/t';
-import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
-import { EmptyState } from '../../kit/EmptyState';
+import { LoadFailed, type FailedLoad } from '../../kit/LoadFailed';
 import styles from './Board.module.css';
 
-/** The host chunk's import and the page reload, replaceable in tests. */
-export const geoMapChunk = {
-  load: (): Promise<{ default: ComponentType<GeoMapFrameHostProps> }> =>
-    import('../../charts/GeoMapFrame'),
-  reload: (): void => {
-    globalThis.location.reload();
-  },
-};
+export const geoMapLoader = chunkLoader(async () => {
+  const m = await import('../../charts/GeoMapFrame');
+  return m.default;
+});
 
 interface BoundaryProps {
   readonly onError: () => void;
   readonly children: ReactNode;
 }
 
-/** Catches the lazy host's rejection; the one failure state is the parent's. */
-class ChunkBoundary extends Component<BoundaryProps, { failed: boolean }> {
+/** Catches an error of the frame's render; the one failure state is the parent's. */
+class FrameBoundary extends Component<BoundaryProps, { failed: boolean }> {
   override state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
@@ -57,82 +41,60 @@ class ChunkBoundary extends Component<BoundaryProps, { failed: boolean }> {
   }
 }
 
-/** A new lazy host: its first render imports the chunk (again). */
-function hostChunk(): LazyExoticComponent<ComponentType<GeoMapFrameHostProps>> {
-  return lazy(() => geoMapChunk.load());
-}
-
 export function GeoMapBody(p: Omit<GeoMapFrameHostProps, 'onLoadFailed'>): JSX.Element {
-  const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
+  const chunk = useChunk(geoMapLoader);
+  /** How often a new frame was mounted by Retry, and whether this one failed. */
+  const [frame, setFrame] = useState({ retries: 0, failed: false });
   const rootRef = useRef<HTMLDivElement>(null);
-  /** Focus was in the panel when the load failed: the state takes it. */
+  /** Focus was in the panel as its frame failed: the notice takes it. */
   const focusIn = useRef(false);
-  // A fresh lazy per attempt: Retry imports the chunk again.
-  const [Lazy, setLazy] = useState(hostChunk);
-  const fail = (): void => {
+  const panelHasFocus = (): boolean => {
     const root = rootRef.current;
-    const panel = root?.closest('[data-panel-id]') ?? root;
-    focusIn.current = panel?.contains(document.activeElement) === true;
-    setFailed(true);
+    return (root?.closest('[data-panel-id]') ?? root)?.contains(document.activeElement) === true;
   };
+  const fail = (): void => {
+    focusIn.current = panelHasFocus();
+    setFrame((f) => ({ ...f, failed: true }));
+  };
+  const failure: FailedLoad | null =
+    chunk.kind === 'failed'
+      ? chunk
+      : frame.failed
+        ? {
+            busy: false,
+            again: frame.retries > 0,
+            retry: () => {
+              setFrame((f) => ({ retries: f.retries + 1, failed: false }));
+            },
+          }
+        : null;
+  const failed = failure !== null;
   useLayoutEffect(() => {
-    if (!failed || !focusIn.current) return;
+    if (!failed || !(focusIn.current || panelHasFocus())) return;
     focusIn.current = false;
-    rootRef.current?.querySelector<HTMLElement>('[data-geo-load-action]')?.focus();
+    rootRef.current?.querySelector<HTMLElement>('[data-load-failed] button')?.focus();
   }, [failed]);
 
+  let body: JSX.Element;
+  if (failure !== null) {
+    body = <LoadFailed load={failure}>{t('geo.load.failed')}</LoadFailed>;
+  } else if (chunk.kind === 'ready') {
+    const Frame = chunk.value;
+    body = (
+      <FrameBoundary key={frame.retries} onError={fail}>
+        <Frame {...p} onLoadFailed={fail} />
+      </FrameBoundary>
+    );
+  } else {
+    body = (
+      <p className={cx(styles['message'])} role="status" aria-busy="true">
+        {t('panel.loading')}
+      </p>
+    );
+  }
   return (
     <div ref={rootRef} className={cx(styles['geoBody'])} data-geo-body="">
-      {failed ? (
-        <EmptyState title={t('error.generic')}>
-          <div className={cx(styles['panelError'])}>
-            <p
-              role="status"
-              aria-live="polite"
-              className={cx(styles['panelErrorDetail'])}
-              data-geo-load-failed=""
-            >
-              {attempt === 0 ? t('geo.load.failed') : t('geo.load.failedReload')}
-            </p>
-            {attempt === 0 ? (
-              <Button
-                variant="secondary"
-                data-geo-load-action=""
-                onPress={() => {
-                  setLazy(hostChunk);
-                  setFailed(false);
-                  setAttempt((n) => n + 1);
-                }}
-              >
-                {t('geo.state.retry')}
-              </Button>
-            ) : (
-              <Button
-                variant="secondary"
-                data-geo-load-action=""
-                onPress={() => {
-                  geoMapChunk.reload();
-                }}
-              >
-                {t('geo.load.reload')}
-              </Button>
-            )}
-          </div>
-        </EmptyState>
-      ) : (
-        <ChunkBoundary key={attempt} onError={fail}>
-          <Suspense
-            fallback={
-              <p className={cx(styles['message'])} role="status" aria-busy="true">
-                {t('panel.loading')}
-              </p>
-            }
-          >
-            <Lazy {...p} onLoadFailed={fail} />
-          </Suspense>
-        </ChunkBoundary>
-      )}
+      {body}
     </div>
   );
 }

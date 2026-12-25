@@ -220,6 +220,8 @@ export const alertsMessages = {
   'alerts.rows.noLabels': 'No labels. Labels route and group notifications.',
 
   'alerts.notify.title': 'Notifications',
+  'alerts.notify.previewFailed':
+    "The preview couldn't be loaded. Your changes are kept while this page is open.",
   'alerts.notify.on': 'Send notifications',
   'alerts.notify.off': 'Notifications off',
   'alerts.notify.loading': 'Checking where these alerts go…',
@@ -538,6 +540,7 @@ export const alertsMessages = {
   'alerts.overlay.unavailable': 'Alerts unavailable',
   'alerts.overlay.unavailableHint':
     'The board could not read its alert rules. They return with the next refresh that succeeds.',
+  'alerts.overlay.pick': 'Alerts at this time',
   'alerts.overlay.firingCount': '{n} firing',
   'alerts.overlay.link.inSync': 'In sync',
   'alerts.overlay.link.unverified': 'Not checked',
