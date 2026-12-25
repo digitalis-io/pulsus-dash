@@ -790,7 +790,8 @@ board ([below](#drift-compare-and-re-sync-674)); with no authoring (a bare Inspe
 rule's `#links`. **Detach** asks
 first, then reads the rule and saves it with `detachFromPanel` (the link of this board panel
 removed, every other kept), reading it again and retrying up to four times on a `409`; the board's
-live region announces the outcome and the read is refreshed. **History** and **Silence** are
+live region announces the outcome and the read is refreshed. **History** is a link to the history of the rule over the
+page's range, and over the rows one of all the panel's rules (repeated `rule` keys); **Silence** is
 disabled ("Not available yet").
 
 **Problem series.** `problemSeriesKeys(outcome, ref, raw)` keeps a displayed series whose source
@@ -800,7 +801,7 @@ rule's single query ref) there is none. Part B draws them.
 
 ## The chart layer (#526 part B)
 
-A board line panel draws its linked rules on its chart: the alert lines and chips, the alert lanes
+A board line or bars panel draws its linked rules on its chart (a bar chart its lines and chips, [below](#bars-646)): the alert lines and chips, the alert lanes
 with their ⚠/✓ marks and 🔇/🛠 cues, the firing tint and range areas behind the series, and the
 problem series stroked last. How to use it is in
 [Alerting](../user/alerting.md#on-the-chart); the renderers' part is in
@@ -813,6 +814,8 @@ T27-009 (c) and T27-010 in [T27](../../designs/technical/T27-time-series-style-a
 |---|---|
 | `src/alerts/overlays.ts` | `alertModel(rules, fmt, problemsOf, noteOf?)`, `foldLane`, `ruleRef`, `PanelAlertModel`, `LaneSpan.note` |
 | `src/pages/board/AlertLayer.tsx` | `AlertLayer`, `useUnitFormat`, `useExploreAlertModel`, `PanelChartAlerts` |
+| `src/pages/board/EventPicker.tsx` | the alerts of a pressed mark (#793), lazy |
+| `src/pages/board/AlertShown.tsx` | the alert that a board was opened for (#793) |
 | `src/pages/board/usePanelAlertModel.ts` | `usePanelAlertModel` (apart from the layer, so Explore does not load the board's merge) |
 | `src/pages/board/PanelFrame.tsx` | the model per panel, the spec's `alerts`, the overlay, the legend's lead and ⚠, the list opened at a rule |
 | `src/pages/board/PanelAlerts.tsx` | `PanelAlertsTool`'s `focusRule`: the row of that rule takes focus as the list opens |
@@ -845,7 +848,35 @@ names with `⚠`.
 model, so no `alerts` in the spec (no tint, areas or lane band; the plot takes its full height), no
 layer, and the legend in its own order.
 
-**Opening the list at a rule.** A chip, a lane span's Enter or **+n more** calls `onOpenRule(uid |
+<a id="bars-646"></a>**Bars (#646).** `usePanelAlertModel` makes the model for `line`, `bars` and `barchart`. On **`bars`** (time buckets) the spec gets
+the same `alerts`, without the problem series, and the layer is the line's. With more than one series drawn they are a stack, whose axis has the
+sum: then `AlertLayer`'s `axis` is null (no line, the chips at the top) and the underlay has no areas. The same on a log volume, and while
+the summary says `binned`: with more buckets than CSS px the engine adds several into a bar, and leaves the areas out itself. On a **`barchart`** the layer is
+`CategoryChart`'s `overlay`: only lines and chips, as there is no time axis (`summary.kind`). `axis` is `x` for bars that lie: `StaticValueLine`
+turns the line upright and off the axis its chip has → or ←. `chipRoom` places the chips by `FrameSummary.bars`, how far each bar
+and its value reach: at the top of upright bars, in the rows of lying ones, where they hide nothing; as many as have room, else none.
+A model that isn't `single` (a reducer other than `last`, `first`, `min` and `max` over a range) has `axis` null. Over both kinds the line has an edge in the surface's colour (`cased`), to be seen on a filled bar. Every other kind has the badge only.
+
+**From a mark to its alert (#793).** The marks are drawn from the overlay read alone, one a board, whatever the number of its panels:
+nothing else is read until a mark is pressed. `ChartFrame` hands its `overlay` a `PressClaim`. When a pointer goes up
+where it went down (never farther than 4 px in between, no key held, not on a button), the frame asks it at that point, and `true` keeps the
+engine's `select` of the same press from inspecting. So no DOM target lies over the plot and a drag from a mark is
+the chart's. `AlertLayer`'s `hit` finds a group of marks (16 px box) or the spans of a lane (± 3 px, and 7 px under
+the lanes); a touch reaches 12 px further, over all lanes, and above that the plot is the chart's. A grouped cue stands for all its spans. A span wide enough to be meant stands alone, else all under the
+pointer count together. `askOf` makes the question, and `EventPicker.tsx`, a chunk of its own, reads the event list
+once: at most 50 events, of the spans' rules, range and states, of which it keeps those that ran in one of the spans, or that begin or
+end at one of the marks. What the card says is only what the overlay proves: an onset has its rule's end (`untilMs`: the next ✓, or the step
+to no firing instance; null while the last span is open and fires; absent when not known). Spans of one rule never read as several alerts,
+as one alert has several when it was silenced twice or a fold cut it. One navigates; several, none and a failure open a popover. `ChartFrame` holds it (`PressClaim.open`), so it stays while a refresh
+reads the next overlays and the lanes are gone; a new press on the chart closes it. The page of one alert passes no claim, so
+there the marks are a picture.
+
+**From an alert to its chart (#793).** `boardAt` writes the board's address with `alert=<rule>.<instance>.<at>` and `panel=<id>`.
+`AlertShown.tsx` reads the event, expands the panel's section (an `expand` override), scrolls to the panel, or to its placeholder far from the view (#652), and focuses it once it has mounted, once for an
+address, reads an alert that runs again every 15 s and with Refresh, and gives `AlertShownContext` to the layer, which draws a bracket (`[data-alert-focus]`) round the time in the rule's
+lane. Its line over the board leads back; × removes both keys. An event that can't be read marks nothing; a panel that is gone is said, and so is a kind of chart that marks no alerts.
+
+**Opening the list at a rule.** A chip, Enter on a pending or unknown span, or **+n more** calls `onOpenRule(uid |
 null)`. On the board the panel remembers the focused element and opens the header's list with
 `focusRule` set; at full screen the same list opens over the dialog (`PanelFullScreen`'s `over`),
 anchored at the chip or timeline that opened it, and full screen stays open. `AlertRuleRows`

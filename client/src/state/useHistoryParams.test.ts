@@ -6,7 +6,7 @@ describe('the history keys (#792 §3.5)', () => {
     const p = {
       state: 'interrupted',
       severity: 'SEV1',
-      rule: 'checkout-p99',
+      rules: ['checkout-p99'],
       labels: ['env=prod', 'pod!=a=b'],
       q: 'p99 é',
     } as const;

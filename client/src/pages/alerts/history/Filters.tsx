@@ -3,7 +3,7 @@
  * and a text; the rule and the labels as chips. Under 720 px they are in one popover, beside the
  * search (the style sheet shows the one or the other).
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import { DialogTrigger, Input, SearchField } from 'react-aria-components';
 import type { AlertEvent } from '../../../api/types';
@@ -180,15 +180,17 @@ export function Filters({
   const go = (next: Partial<HistoryParams>): void => {
     set(next, { replace: false });
   };
-  // The title of the rule: what an event says, else the rule itself; a deleted one has its uid only.
-  const seen = events.find((e) => e.rule.uid === p.rule)?.rule.title;
-  const rule = useQuery({
-    queryKey: ['historyRule', p.rule],
-    queryFn: async ({ signal }) => (await api.getAlertRule(p.rule, signal)).spec.title,
-    enabled: p.rule !== '' && seen === undefined,
-    retry: false,
+  // The titles of the rules: what an event says, else the rule itself; a deleted one has its uid only.
+  const seen = new Map(events.map((e) => [e.rule.uid, e.rule.title]));
+  const titles = useQueries({
+    queries: p.rules.map((uid) => ({
+      queryKey: ['historyRule', uid],
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        (await api.getAlertRule(uid, signal)).spec.title,
+      enabled: !seen.has(uid),
+      retry: false,
+    })),
   });
-  const title = seen ?? rule.data ?? p.rule;
 
   const severity = (
     <Select<HistoryParams['severity']>
@@ -207,15 +209,17 @@ export function Filters({
     />
   );
   const pickRule = (uid: string): void => {
-    go({ rule: uid });
+    go({ rules: [...new Set([...p.rules, uid])] });
   };
   const addLabel = (l: string): void => {
     go({ labels: [...new Set([...p.labels, l])] });
   };
   const chips = [
-    ...(p.rule === ''
-      ? []
-      : [{ id: 'rule', text: th('history.rule.chip', { title }), next: { rule: '' } }]),
+    ...p.rules.map((uid, i) => ({
+      id: `rule ${uid}`,
+      text: th('history.rule.chip', { title: seen.get(uid) ?? titles[i]?.data ?? uid }),
+      next: { rules: p.rules.filter((x) => x !== uid) },
+    })),
     ...p.labels.map((l) => ({
       id: l,
       text: l,

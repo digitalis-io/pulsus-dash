@@ -2,7 +2,7 @@
 import { useId, type JSX, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { AlertEventDetail } from '../../../api/types';
-import { eventPath, eventWindow, refOf, ruleOf } from '../../../alerts/history/address';
+import { boardAt, eventPath, eventWindow, refOf, ruleOf } from '../../../alerts/history/address';
 import { healthOf, logText, outcomeOf, TOLD_LATE_MS } from '../../../alerts/history/eventText';
 import { idOf } from '../../../alerts/history/eventMessages';
 import { th } from '../../../alerts/history/t';
@@ -223,7 +223,7 @@ export function EventLinks(p: {
           <li key={`${board.uid} ${panel.id}`}>
             <Link
               className={cx(styles['go'])}
-              to={{ pathname: `/t/${p.tenant}/board/${board.uid}`, search }}
+              to={boardAt(p.tenant, board.uid, panel.id, e, p.now)}
             >
               <span className={cx(styles['name'])}>
                 {panel.title === '' ? board.title : panel.title}

@@ -160,8 +160,8 @@ export type MergeMissing = 'zero' | 'missing';
  * counts as 0, or a NaN merged cell under `'missing'`). A bucket is kept when its interval [start, end) overlaps the window, and is placed
  * at its start clipped to the window, so a bucket that begins before `from` still covers the left
  * edge; buckets wholly outside the window are dropped, never merged into the edge columns. A group
- * starts at its first (clipped) bucket; `endMs` is the clipped end of the last kept bucket. Used
- * when there are more buckets than CSS px.
+ * starts at its first (clipped) bucket; `endMs` is the clipped end of the last kept bucket; `binned`:
+ * some group has several buckets. Used when there are more buckets than CSS px.
  */
 export function mergeBuckets(
   ts: Float64Array,
@@ -170,12 +170,13 @@ export function mergeBuckets(
   w: TimeWindow,
   plot: PlotRect,
   missing: MergeMissing = 'zero',
-): { ts: Float64Array; counts: Float64Array; endMs: number } {
+): { ts: Float64Array; counts: Float64Array; endMs: number; binned: boolean } {
   const n = columnCount(plot);
   const starts: number[] = [];
   const sums: number[] = [];
   let lastX = -1;
   let endMs = w.toMs;
+  let binned = false;
   for (let i = 0; i < ts.length; i++) {
     const start = ts[i] ?? NaN;
     const end = bucketEnd(ts, i, w.toMs);
@@ -187,7 +188,7 @@ export function mergeBuckets(
       starts.push(t);
       for (let b = 0; b < stride; b++) sums.push(0);
       lastX = x;
-    }
+    } else binned = true;
     const base = (starts.length - 1) * stride;
     for (let b = 0; b < stride; b++) {
       const c = counts[i * stride + b] ?? 0;
@@ -195,7 +196,7 @@ export function mergeBuckets(
       else if (missing === 'missing') sums[base + b] = NaN;
     }
   }
-  return { ts: new Float64Array(starts), counts: new Float64Array(sums), endMs };
+  return { ts: new Float64Array(starts), counts: new Float64Array(sums), endMs, binned };
 }
 
 const SNAP_UNITS_MS: readonly number[] = [

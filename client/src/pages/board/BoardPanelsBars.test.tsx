@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataPanelSpec } from '../../api/types';
 import type { RangeResult } from '../../data/decode';
 import { keyHash } from '../../dev/keyHash';
-import type { PickEvent } from '../../engine/api';
+import type { FrameSummary, PickEvent } from '../../engine/api';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import { frameOf, openBoard, openMenu, ready, show, type Board } from '../../test/boardPanelKit';
 import { panel, panelOf, panelState } from '../../test/boardTestKit';
@@ -21,6 +21,7 @@ import {
 import { installGridLayout } from '../../test/fakeLayout';
 import { F } from '../../test/fakePromSource';
 import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
+import { boardOverlays, overlayRule } from '../../test/overlayFixtures';
 import { BY_VERSION_Q, rangeByVersion, T0 } from '../../test/rangeFixtures';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
@@ -272,4 +273,92 @@ describe('unit:category-duplicates (selection)', () => {
     expect(selectionKeys('Two')).toBe(KEY);
     expect(frameOf(t, 'Two')?.last('setSelection')?.[0]).toMatchObject({ keys: [KEY] });
   });
+});
+
+// #793, #646: the bars are values by category, without a time axis: a linked rule shows its line and its
+// chip there, and no time of an alert.
+describe('the alert line of a bar chart', () => {
+  const SUMMARY: FrameSummary = {
+    kind: 'barchart',
+    geo: null,
+    seriesTotal: 2,
+    seriesShown: 2,
+    fromMs: T0,
+    toMs: T0 + 3_600_000,
+    min: 0,
+    max: 3,
+    last: null,
+    plot: { x: 40, y: 10, width: 400, height: 200 },
+    valueAxis: { min: 0, max: 3, manual: false },
+    thresholdLabels: [],
+    eventLabels: [],
+    bars: { along: false, ends: [200, 200] },
+  };
+  const open = async (options: DataPanelSpec['vis']['options']) => {
+    const p = bar('p-1', 'Versions');
+    const t = openBoard([
+      { ...p, vis: { ...p.vis, ...(options === undefined ? {} : { options }) } },
+    ]);
+    vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(
+      boardOverlays([
+        overlayRule({
+          state: 'firing',
+          spans: [{ from: T0, to: null, clipped: false, state: 'firing' }],
+        }),
+      ]),
+    );
+    t.range.mockImplementation(() => Promise.resolve(rangeByVersion()));
+    await ready('Versions');
+    show('Versions');
+    await waitFor(() => {
+      expect(panelState('Versions')).toBe('frame');
+    });
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await waitFor(() => {
+      expect(frameOf(t, 'Versions')).toBeDefined();
+    });
+    act(() => {
+      frameOf(t, 'Versions')?.emit('a11y', SUMMARY);
+    });
+    const chip = await waitFor(() => {
+      const c = panelOf('Versions').querySelector<HTMLElement>('[data-alert-chip]');
+      if (c === null) throw new Error('no chip');
+      return c;
+    });
+    return {
+      ...t,
+      chip,
+      line: panelOf('Versions').querySelector<HTMLElement>('[data-value-line]'),
+    };
+  };
+
+  it('lies across the bars at its value, either way; its chip opens the rules', async () => {
+    const across = await open({ orientation: 'horizontal' });
+    expect(across.line?.style.transform).toContain('rotate(90deg)');
+    expect(document.querySelector('[data-alert-lanes]')).toBeNull();
+    await across.user.click(across.chip);
+    expect(await screen.findByRole('dialog', { name: 'Alerts: Versions' })).toBeTruthy();
+    cleanup();
+    const up = await open({ orientation: 'vertical' });
+    expect(up.line?.style.transform).toBe('translateY(110px)');
+  });
+
+  it.each([
+    ['last', true],
+    ['first', true],
+    ['min', true],
+    ['max', true],
+    ['mean', false],
+    ['sum', false],
+    ['count', false],
+  ] as const)(
+    '%s: a line only over values that the condition compared: %s',
+    async (reducer, has) => {
+      const { chip, line } = await open({ reducer });
+      expect(line !== null).toBe(has);
+      expect(chip.textContent).toContain('⚠ SEV2 > 1.5');
+    },
+  );
 });

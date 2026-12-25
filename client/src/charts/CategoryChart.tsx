@@ -34,7 +34,7 @@ import { font } from '../styles/tokens';
 import { barHint } from '../vis/barAction';
 import { fitBarchart, type BarchartFit, type BarchartModel } from '../vis/barchart';
 import styles from './CategoryChart.module.css';
-import { ChartFrame, type FrameSize } from './ChartFrame';
+import { ChartFrame, type ChartFrameProps, type FrameSize } from './ChartFrame';
 import { coverageText } from '../vis/reduce';
 import { CoverageMeter } from './CoverageMeter';
 import { PanelTable } from './PanelTable';
@@ -133,6 +133,7 @@ export function CategoryChart({
   onNarrow,
   sizeMemo,
   onPick,
+  overlay,
   context,
   ghost = false,
   anomaly = false,
@@ -146,6 +147,8 @@ export function CategoryChart({
   onNarrow: () => void;
   sizeMemo?: { current: FrameSize | null };
   onPick?: (e: PickEvent, returnFocus: HTMLElement | null) => void;
+  /** Over the bars, as `ChartFrame`'s: a panel's alert lines. */
+  overlay?: NonNullable<ChartFrameProps['overlay']>;
   /** For `markLines` and the pick decision; absent: no filter hint. */
   context?: Omit<BarContext, 'model'>;
   ghost?: boolean;
@@ -285,6 +288,7 @@ export function CategoryChart({
             fill
             sizeMemo={memo}
             markLines={lines}
+            {...(overlay === undefined ? {} : { overlay })}
             {...(onPick === undefined ? {} : { onPick })}
           />
         )}

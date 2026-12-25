@@ -28,6 +28,8 @@ const MIN = 60_000;
 const LEAD_MS = 60 * MIN;
 /** The most pages that are read for the run that fires now: the page that is known waits for them. */
 const STILL_PAGES = 10;
+/** And the longest that it waits. */
+const STILL_MS = 2_500;
 /** The largest page of the history. */
 const PAGE = 200;
 
@@ -105,9 +107,11 @@ export async function alertsOfLink(
   const [one] = found;
   if (one?.end === undefined || found.length > 1) return found;
   // When it isn't known whether it goes on, its own page is right as well: it leads to the next.
-  const goesOn = await stillTold(api, { rule: [uid], fp }, start, to, one.end, signal).catch(
-    () => null,
-  );
+  const late = new Promise<null>((done) => setTimeout(done, STILL_MS, null));
+  const goesOn = await Promise.race([
+    stillTold(api, { rule: [uid], fp }, start, to, one.end, signal).catch(() => null),
+    late,
+  ]);
   return goesOn === null ? found : [goesOn];
 }
 

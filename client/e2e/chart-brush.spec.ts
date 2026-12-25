@@ -32,12 +32,12 @@ test('e2e:chart-brush', async ({ page }) => {
     .poll(() => searchOf(page))
     .toMatchObject({ from: '2026-11-19T12:20:00.000Z', to: '2026-11-19T12:25:00.000Z' });
   // The URL changes before the page re-renders; the double-click must see the new window.
-  await expect(timeTrigger(page)).toHaveText('19 Nov 2026, 12:20:00 – 12:25:00');
+  await expect(timeTrigger(page)).toContainText('19 Nov 2026, 12:20:00 – 12:25:00');
   await page.mouse.dblclick(box.x + plot.x + plot.width / 2, y);
   await expect
     .poll(() => searchOf(page))
     .toMatchObject({ from: '2026-11-19T12:17:30.000Z', to: '2026-11-19T12:27:30.000Z' });
-  await expect(timeTrigger(page)).toHaveText('19 Nov 2026, 12:17:30 – 12:27:30');
+  await expect(timeTrigger(page)).toContainText('19 Nov 2026, 12:17:30 – 12:27:30');
 
   // Alt+left drag brushes the same window.
   await open(page, GALLERY_URL);

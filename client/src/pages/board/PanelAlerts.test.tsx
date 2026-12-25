@@ -1,7 +1,7 @@
 /**
  * The panel's linked rules (ALR-091, ALR-094; #526 §4.4): the header badge, the menu's "Alerts (n)"
  * and the list with each rule's state, title, severity, condition chip and link state, its actions
- * (Edit, Open rule, Re-sync… when drifted, Detach, History and Silence not yet), and nothing left
+ * (Edit, Open rule, Re-sync… when drifted, Detach, History, and Silence not yet), and nothing left
  * once a read fails (fail closed).
  */
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -127,7 +127,7 @@ describe('panel alerts', () => {
     // Edit opens the rule in the panel's alert window (#527 §4.1).
     expect(within(first).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(within(first).queryByRole('button', { name: 'Re-sync…' })).toBeNull();
-    expect(within(first).getByRole('button', { name: 'History' })).toBeDisabled();
+    expect(within(first).getByRole('link', { name: 'History' })).toBeInTheDocument();
     expect(within(first).getByRole('button', { name: 'Silence' })).toBeDisabled();
     expect(second).toHaveTextContent('≠ Panel query changed since this alert was created');
     expect(within(second).getByRole('button', { name: 'Re-sync…' })).toBeInTheDocument();

@@ -645,6 +645,8 @@ export type VisSpec =
       readonly valueRange?: ValueRange;
       /** Absent = none; at most 8 are drawn, in order, on the stacked value axis (ADR-0022). */
       readonly thresholds?: readonly ThresholdLine[];
+      /** A board panel's alerts (#646): the tint and the lanes, as a line's, on the same time axis. */
+      readonly alerts?: AlertPaint;
     }
   | {
       readonly kind: 'heatmap';
@@ -933,6 +935,13 @@ export interface FrameSummary {
   readonly eventLabels: readonly EventLabelBox[];
   /** The frame data's coverage, copied (categories only; ADR-0028). */
   readonly coverage?: Coverage;
+  /** Bars over time: there are more buckets than CSS px, and a bar is the sum of several. */
+  readonly binned?: true;
+  /**
+   * Barchart: how far each bar and its value reach to the axis's high end, in draw order: an x of bars that
+   * lie (`along`), else a y.
+   */
+  readonly bars?: { readonly along: boolean; readonly ends: readonly number[] };
   /** Barchart: no category names were drawn (T22-004). */
   readonly namesHidden?: true;
   /** Barchart: no value labels were drawn (the spec's `valueLabels` is false). */
