@@ -191,8 +191,9 @@ export function mergeBuckets(
   return { ts: new Float64Array(starts), counts: new Float64Array(sums), endMs };
 }
 
-/** The least CSS px of a time bar: steps are merged into bars of at least this (#849). */
-const MIN_BAR_PX = 2;
+/** Steps narrower than this (CSS px) are merged, into bars of at least `MERGED_BAR_PX` (#849). */
+const MIN_STEP_PX = 2;
+const MERGED_BAR_PX = 4;
 
 export interface MergedBars {
   /** Each bar's start, clipped to the window. */
@@ -201,17 +202,18 @@ export interface MergedBars {
   readonly at: Float64Array;
   /** Row-major by bar, `stride` values each; NaN where the bar has none. */
   readonly values: Float64Array;
-  readonly endMs: number;
+  /** The clipped end of the last bar; undefined: nothing was merged or left out. */
+  readonly endMs: number | undefined;
   /** Steps per bar; 1 = nothing is merged. */
   readonly steps: number;
 }
 
 /**
  * The time bars of the window (T02 §4.4, #849), as `mergeBuckets` keeps and clips them. Steps under
- * 2 CSS px are merged, the same number into every bar (those at the window's edges have the part in view) and
+ * 2 CSS px are merged into bars of 4 or more, the same number into every bar (those at the window's edges have the part in view) and
  * always the same steps, so nothing changes while the window moves. `by`: `sum` adds up (counts of
- * log lines only); `highest` is the step with the highest total, whole (all its series; the first of
- * equals), so the bar is a value that existed and a peak stays.
+ * log lines only); `highest` is the step that is drawn highest (its positive values; its total
+ * when no step has one), whole (all its series; the first of equals), so the bar is a value that existed and a peak stays.
  */
 export function mergeBars(
   ts: Float64Array,
@@ -227,8 +229,9 @@ export function mergeBars(
     if (d > 0 && d < step) step = d;
   }
   const px = columnCount(plot);
-  const steps =
-    px === 0 ? 1 : Math.max(1, Math.ceil((MIN_BAR_PX * (w.toMs - w.fromMs)) / (px * step) - 1e-9));
+  const stepPx = (px * step) / (w.toMs - w.fromMs);
+  const steps = px === 0 || stepPx >= MIN_STEP_PX ? 1 : Math.ceil(MERGED_BAR_PX / stepPx - 1e-9);
+  if (steps === 1 && ts.length <= px) return { ts, at: ts, values, endMs: undefined, steps };
   const starts: number[] = [];
   const at: number[] = [];
   const out: number[] = [];
@@ -249,15 +252,18 @@ export function mergeBars(
       for (let b = 0; b < stride; b++) out.push(NaN);
     }
     const base = (starts.length - 1) * stride;
-    let total = -Infinity;
+    let total = NaN;
+    let above = 0;
     for (let b = 0; b < stride; b++) {
       const v = values[i * stride + b] ?? NaN;
       if (!Number.isFinite(v)) continue;
-      total = (total === -Infinity ? 0 : total) + v;
+      total = (total || 0) + v;
+      if (v > 0) above += v;
       if (by === 'sum') out[base + b] = (out[base + b] || 0) + v;
     }
-    if (by === 'highest' && total > best) {
-      best = total;
+    const height = above > 0 ? above : total;
+    if (by === 'highest' && height > best) {
+      best = height;
       at[at.length - 1] = start;
       for (let b = 0; b < stride; b++) out[base + b] = values[i * stride + b] ?? NaN;
     }
@@ -272,7 +278,9 @@ export function mergeBars(
 }
 
 const SNAP_UNITS_MS: readonly number[] = [
-  1_000, 5_000, 10_000, 15_000, 30_000, 60_000, 300_000, 900_000, 1_800_000, 3_600_000, 86_400_000,
+  1_000, 5_000, 10_000, 15_000, 30_000, 60_000, 300_000, 900_000, 1_800_000, 3_600_000,
+  // The steps of wide bars (#849): a drag over one of 6 h in 7 days isn't lost to a snap to days.
+  10_800_000, 21_600_000, 43_200_000, 86_400_000,
 ];
 
 /** The brush snap unit: the smallest of 1 s … 1 d that is at least 4 CSS px of time (§4.3). */

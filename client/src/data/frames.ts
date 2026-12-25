@@ -542,6 +542,19 @@ export function statValue(data: FrameData): number {
 }
 
 /**
+ * Series whose point at t is of the step that ends there, (t − step, t], with the times at which those
+ * steps begin: what a bar over time stands on (#849, T02 §4.4).
+ */
+export function atStepStart(series: readonly SeriesFrame[], stepMs: number): SeriesFrame[] {
+  const moved = new Map<Float64Array, Float64Array>();
+  return series.map((s) => {
+    const ts = moved.get(s.timestamps) ?? s.timestamps.map((t) => t - stepMs);
+    moved.set(s.timestamps, ts);
+    return { ...s, timestamps: ts };
+  });
+}
+
+/**
  * The end of bucket `i`: the next bucket's start; for the last bucket its start plus the previous
  * step (the frame's step), or `fallbackEnd` when there is only one bucket.
  */

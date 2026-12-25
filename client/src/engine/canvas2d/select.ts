@@ -8,7 +8,7 @@
 import { bucketEnd } from '../../data/frames';
 import type { HoverItem } from '../api';
 import type { Span } from './camera';
-import { bucketSpan, type LayerModel, type PickModel } from './draw';
+import { barSpan, type LayerModel, type PickModel } from './draw';
 import { bucketIndex, hoverRows, nearestIndex, nearestRow } from './pick';
 import { stateHoverAt } from './stateTimeline';
 
@@ -75,7 +75,7 @@ function pickBars(
   const w = { fromMs: view.lo, toMs: view.hi };
   let col = -1;
   for (let k = 0; k < ts.length; k++) {
-    const span = bucketSpan(plot, w, ts, k, lastEnd);
+    const span = barSpan(plot, w, ts, k, lastEnd);
     // The column's bar and the 1 px gap after it.
     if (span !== null && p.x >= span[0] && p.x < span[0] + span[1] + 1) {
       col = k;
@@ -101,5 +101,10 @@ function pickBars(
   }
   const s = best === null ? undefined : series[best.k];
   if (best === null || s === undefined) return null;
-  return { kind: 'point', key: s.key, tMs: at[col] ?? NaN, value: s.values[col] ?? NaN };
+  return {
+    kind: 'point',
+    key: s.key,
+    tMs: (at[col] ?? NaN) + pick.lag,
+    value: s.values[col] ?? NaN,
+  };
 }

@@ -378,13 +378,17 @@ alone still gives one point per px. At one per px a quarter-width panel over 6 h
 75 s rate window, which averaged bursts shorter than a minute away; at two it gets 30 s. The
 renderers keep each pixel column's min and max, so the extra points cost no peak.
 
-*v1, bars over time (#849).* A bar can't be reduced so: two steps on one px are one value too many. A bars
-chart asks for at most one step per 4 CSS px of plot, taken as the chart's width less 100 px for the
-value labels (`barSteps`): the first ladder entry at least range / that number, for PromQL sent as
-`step_ms`, for LogQL (the volume and metric queries) as `width_px`. So 24 h on 500 px has a 15 min step, 96
-bars, where a line has 1 min. The rate window grows with the step, so a rate skips nothing between two bars. A gauge without a window is read at
-the step's time, as on a line, but at fewer times: a peak between them needs `max_over_time(…[$__interval])`. The
-zoom-out ladder of Explore's bars has the same rule; they have no coarse pass.
+*v1, bars over time (#849).* A bar can't be reduced so: two steps on one px are one value too many. A query whose
+windows all grow with the step (`$__interval`, `$__rate_interval`), and the log volume, asks for at most one step per 4 CSS
+px of plot, taken as the chart's width less 100 px for the value labels (`barSteps`): the first ladder entry at least range /
+that number, for PromQL sent as `step_ms`, for LogQL as `width_px`. So a rate over 24 h on 500 px has a 15 min step, 96 bars,
+where a line has 1 min, and its window covers all of it. The zoom-out ladder of Explore's bars has the same rule; they have no coarse pass.
+
+Any other query (a gauge, `[5m]`, `[$__range]`) would be read at a few instants only, and a short peak between them lost: 93 % of
+the 1 min peaks in that panel. It asks for a line's steps, and the chart keeps the highest of those in each bar and says so ([T02](T02-vis-engine.md)
+§4.4). `perStep` decides by the query's text, before anything is sent; in doubt it takes a line's steps: a variable outside a
+string, a plain selector beside a rate, a subquery, and a bare counter, as only the answer says whether the server applied a rate.
+A panel's queries have one step: a line's as soon as one of them needs it.
 
 **Level-split refine.** At 2 d, the level caps the chart at 240 points across 1 600 px. When the
 viewport is **focused** and budget allows, the fine pass splits the range into chunks that each fall
@@ -1423,4 +1427,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.26-rc | 2026-12-15 | #563: §4.1 Plan: the PromQL instant route takes the range macros' window as `range_ms` (the panel's `to − from`); only a request without one is refused `query.no_window` |
 | 1.27-rc | 2026-12-22 | #811 ([ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)): §4.3 the documented default switch points (1 h, 24 h, 7 d, 90 d; it had 3 h and 16 h), v1 note: one request length per step instead of a predicted level; §4.6 v1 note: when the coarse pass is skipped, the ladder's cap |
 | 1.23-rc | 2026-12-03 | #570: §4.8 the alert evaluation row: above Interactive, its own per-binding lane, never shed (it said "after Interactive", contradicting T16-010); T07-031 note: `RegexVars` for an alert rule's fan-out (the whole-value rule, `rule.fanout.partialUse`, `=` written `=~` with several values or All) and `VarUses` |
-| 1.28-rc | 2026-12-25 | #849: §4.3 v1 note: bars over time ask for at most one step per 4 CSS px of plot, metrics and logs alike |
+| 1.28-rc | 2026-12-25 | #849: §4.3 v1 note: bars over time of queries whose window grows with the step, and the log volume, ask for at most one step per 4 CSS px of plot; other queries for a line's steps |

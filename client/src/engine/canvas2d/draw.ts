@@ -353,11 +353,13 @@ export type PickModel =
       readonly ref: Float64Array;
       readonly series: readonly SeriesFrame[];
       readonly categoryLabel: string;
+      /** From a step's start to the time shown for it (`stepMs` of the spec; 0 for counts). */
+      readonly lag: number;
       readonly y: (v: number) => number;
       /** The bars as drawn (`mergeBars`): click picking. */
       readonly drawn: {
         readonly ts: Float64Array;
-        /** The time of the step each bar shows. */
+        /** The start of the step each bar shows. */
         readonly at: Float64Array;
         /** In stack (shown) order, with the shown series' keys. */
         readonly series: readonly SeriesFrame[];
@@ -1218,6 +1220,22 @@ export function bucketSpan(
   return [x0, Math.max(1, x1 - x0 - 1)];
 }
 
+/**
+ * `bucketSpan` of a time bar: the newest has at least 1 px, in the gap after the bar before it, so what
+ * goes on now is seen however short its part of a long window is (#849).
+ */
+export function barSpan(
+  plot: PlotRect,
+  w: TimeWindow,
+  ts: Float64Array,
+  k: number,
+  lastEnd?: number,
+): [number, number] | null {
+  const span = bucketSpan(plot, w, ts, k, lastEnd);
+  if (span !== null || k + 1 !== ts.length || !((ts[k] ?? NaN) < w.toMs)) return span;
+  return bucketEnd(ts, k, w.toMs) < w.toMs ? null : [Math.round(plot.x + plot.width) - 1, 1];
+}
+
 /** Category order: `categoryOrder` index, then unlisted categories by name, then key. */
 export function orderCategories(
   series: readonly SeriesFrame[],
@@ -1274,32 +1292,28 @@ function barsModel(
   const stats = barStats(shown);
   const c = shown.length;
   // Row-major by time: grid[t·C + c].
-  let ts: Float64Array = ref;
-  let grid: Float64Array = new Float64Array(ref.length * c);
+  const grid = new Float64Array(ref.length * c);
   shown.forEach((s, k) => {
     s.values.forEach((v, t) => (grid[t * c + k] = v));
   });
   const first = valueAxis(i, stats.min ?? 0, stats.max ?? 0, spec.unit);
-  let lastEnd: number | undefined;
-  let at = ref;
-  let binned: FrameSummary['binned'];
   // Only log lines are known to be counts, which add up; of anything else the highest step stays (#849).
-  const by = spec.counts === true ? 'sum' : 'highest';
-  const m = mergeBars(ts, grid, c, i.window, first.plot, by);
-  if (m.steps > 1 || ts.length > columnCount(first.plot)) {
-    ({ ts, at, values: grid, endMs: lastEnd } = m);
-    if (m.steps > 1) binned = { steps: m.steps, by };
-  }
+  const by: 'sum' | 'highest' = spec.counts === true ? 'sum' : 'highest';
+  const m = mergeBars(ref, grid, c, i.window, first.plot, by);
+  const { ts, at, values, endMs: lastEnd } = m;
+  const binned = m.steps > 1 ? { steps: m.steps, by } : undefined;
   const merged: SeriesFrame[] = shown.map((s, k) => ({
     ...s,
     timestamps: ts,
-    values: Float64Array.from({ length: ts.length }, (_, t) => grid[t * c + k] ?? NaN),
+    values: Float64Array.from({ length: ts.length }, (_, t) => values[t * c + k] ?? NaN),
   }));
   const range = extent(stackedTotals(merged));
+  // Only positive values are drawn: the axis has room for them, whatever is under 0 (#849).
+  const above = extent(stackedTotals(merged, true));
   // The post-merge stacked totals with 0, widened to every finite threshold (§4.2).
   const w = withThresholds(
     Math.min(range?.min ?? 0, 0),
-    Math.max(range?.max ?? 0, 0),
+    Math.max(above?.max ?? 0, 0),
     thresholdsOf(spec),
   );
   const axis = valueAxis(i, w.min, w.max, spec.unit);
@@ -1328,6 +1342,7 @@ function drawBars(
     ref: binned === undefined ? ref : ts,
     series: binned === undefined ? shown : merged,
     categoryLabel: spec.categoryLabel,
+    lag: spec.counts === true ? 0 : (spec.stepMs ?? 0),
     y,
     drawn: { ts, at, series: merged, lastEnd },
   };
@@ -1355,7 +1370,7 @@ function drawBars(
   );
   clipped(i, plot, () => {
     for (let t = 0; t < ts.length; t++) {
-      const span = bucketSpan(plot, i.window, ts, t, lastEnd);
+      const span = barSpan(plot, i.window, ts, t, lastEnd);
       if (span === null) continue;
       let acc = 0;
       // The stack's top segment carries the rounded value end.

@@ -763,7 +763,10 @@ describe('unit:board-log-panels', () => {
       unit: { kind: 'suffix', suffix: 'lines' },
     });
     const d = lastData(t, 'V');
-    expect(d?.kind === 'series' ? d.series : null).toEqual([level('error', 3)]);
+    const error = level('error', 3);
+    // Drawn over the steps that end at its points (#849).
+    const timestamps = error.timestamps.map((x) => x - vol().stepMs);
+    expect(d?.kind === 'series' ? d.series : null).toEqual([{ ...error, timestamps }]);
     await t.user.click(within(legend).getByRole('button', { name: '{level="error"}' }));
     await waitFor(() => {
       expect(count()).toBe(2);

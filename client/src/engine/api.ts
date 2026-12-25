@@ -643,6 +643,11 @@ export type VisSpec =
       readonly categoryOrder: readonly string[];
       /** The values are counts of log lines: merged steps add up. Absent: the highest stays (#849). */
       readonly counts?: true;
+      /**
+       * The query's step: the data's times are the steps' starts, each value is of the step to the next.
+       * A count's time is shown as that start, any other value's as its own, the step's end (#849).
+       */
+      readonly stepMs?: number;
       /** The user's value-axis pin (#93); absent = auto. */
       readonly valueRange?: ValueRange;
       /** Absent = none; at most 8 are drawn, in order, on the stacked value axis (ADR-0022). */

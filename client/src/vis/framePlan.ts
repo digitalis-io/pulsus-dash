@@ -4,7 +4,7 @@
  * mounted and the card shows the notice. Isolating a series keeps only that series on line, bars
  * and stat; on a heatmap it keeps the full view's axis and fills only that series' row.
  */
-import type { FrameData, ScalarFrame, SeriesFrame } from '../data/frames';
+import { atStepStart, type FrameData, type ScalarFrame, type SeriesFrame } from '../data/frames';
 import type { VisKind, VisSpec } from '../engine/api';
 import { MAX_STEPS } from '../data/step';
 import { MAX_SERIES } from '../engine/canvas2d/limits';
@@ -135,6 +135,11 @@ export function framePlan(
     const shown = isolated === undefined ? r.series : [isolated];
     const series = vis === 'bars' ? commonGrid(shown) : shown;
     if (series === null) return { spec, data: null, notice: 'tooManyTimestamps' };
+    // A bar stands over the step that ends at its point (#849).
+    if (spec.kind === 'bars' && r.stepMs !== null) {
+      const data = { kind: 'series', series: atStepStart(series, r.stepMs) } as const;
+      return { spec: { ...spec, stepMs: r.stepMs }, data, notice: null };
+    }
     // The state timeline's gap threshold is the query step (T21-004, T21 §5).
     if (vis === 'stateTimeline' && r.stepMs !== null) {
       return { spec, data: { kind: 'series', series, stepMs: r.stepMs }, notice: null };

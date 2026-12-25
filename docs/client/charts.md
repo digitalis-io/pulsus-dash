@@ -443,12 +443,14 @@ also shot in greyscale (`golden:greyscale`).
 - **Style and overlays** (#405 and #406, T27 I-1 and I-2). See [below](#style-and-overlays).
 - **Stacked bars.** Categories (`labels[categoryLabel]`) stack in `categoryOrder`, then the unlisted
   ones by name; the first 500 are drawn. Bucket _i_ spans from its start to the next bucket's start
-  (the last one by the previous step); bars are 1 px narrower than their span. A chart
+  (the last one by the previous step); bars are 1 px narrower than their span. A query whose window grows with the step
   asks for at most one step per 4 CSS px ([boards.md](boards.md#bars-one-step-per-4-px)), so a bar is one
-  step. Steps under 2 CSS px are merged all the same (`mergeBars`, #849,
+  step. Steps under 2 CSS px are merged into bars of 4 or more (`mergeBars`, #849,
   [T02 §4.4](../../designs/technical/T02-vis-engine.md#44-lod-decimation-and-precision)): the same number into each bar,
-  grouped by their time, so a pan changes none. A spec with `counts` (the log volume) adds them up; any other draws the step with the
-  highest total, whole. The axis, hover, keyboard and `select` read the drawn bar, at the time of its step.
+  grouped by their time, so a pan changes none. A spec with `counts` (the log volume) adds them up; any other draws the step
+  that is highest by its positive values, whole. The axis, hover, keyboard and `select` read the drawn bar, at the time of its step. The plans of bars
+  (`framePlan`, `volumePlan`) move the times back by the step (`atStepStart`, the spec's `stepMs`), as a point's value is of the step that
+  ends there; the time reported is the step's start for `counts`, else its end, the value's own.
   `FrameSummary.binned` is `{ steps, by: 'sum' | 'highest' }`, and `ChartFrame` says it in a notice (`data-bars-note`). A bucket whose
   interval (its start to the next start; the last one by the previous step) overlaps the window is
   kept and clipped to it, and buckets wholly outside the window are dropped, never merged into the

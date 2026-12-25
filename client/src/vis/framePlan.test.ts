@@ -111,8 +111,8 @@ describe('unit:frame-plan', () => {
       notice: null,
     });
     expect(plain(plan('bars', ranged(two())))).toEqual({
-      spec: BARS(NONE),
-      data: seriesOf(two()),
+      spec: { ...BARS(NONE), stepMs: 5000 },
+      data: seriesOf(two().map((s) => ({ ...s, timestamps: s.timestamps.map((t) => t - 5000) }))),
       notice: null,
     });
     expect(plain(plan('heatmap', B(), { rateApplied: true }))).toEqual({

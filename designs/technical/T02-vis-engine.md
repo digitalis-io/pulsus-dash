@@ -454,7 +454,7 @@ colour and each series MUST show the matching ownership glyph in the legend.
 | Rollup → raw switch | When the visible step drops below the stored rollup resolution, the viewport asks the planner for raw data ([T07](T07-scene-query-planner.md)) and keeps drawing the rollup until raw arrives | source badge changes to raw/exact |
 | Band + outliers | When a viewport holds > 50 series of one metric: per pixel column min/max/avg across series (M2) plus every series that leaves the band (M1); legend "N in band" | none: outliers are always drawn |
 | Scatter | M4 sprites with density-based alpha; above the tier's sprite ceiling of visible points, M10 density field; below 10⁵ visible points, individually pickable sprites | "density view" |
-| Bars over time | One bar per query step: the query asks for at most one per 4 CSS px of plot ([T07](T07-scene-query-planner.md) §4.3). Steps under 2 CSS px (while zooming out, a fixed step) are merged, the same number into each bar: counts of log lines add up; of anything else the step with the highest total is drawn, whole | "Each bar is the highest of n steps" / "Each bar adds up n steps" |
+| Bars over time | One bar per query step where the query's window grows with it: at most one per 4 CSS px of plot is asked for. Any other query, and the panel's others with it, has a line's steps ([T07](T07-scene-query-planner.md) §4.3). Steps under 2 CSS px are merged into bars of 4 or more, the same number into each bar: counts of log lines add up; of anything else the step that is drawn highest (its positive values) stays, whole | "Each bar is the highest of n steps" / "Each bar adds up n steps" |
 | Heatmap / status history | Re-bucket/re-bin to pixel width on GPU; worst state wins when merging states; a re-binned cell with any missing constituent is missing (gaps rule below), never a partial sum | "re-binned ×n" |
 | Memory pressure | Raw chunks dropped for rollups ([T04](T04-wire-format-and-data-plane.md)) | "reduced resolution (memory)" |
 | Tier ceiling | T2 ceilings (§4.9) | "density view: WebGL2 tier" |
@@ -476,11 +476,21 @@ f64 before encoding. Values are compared as order-preserving integer keys of the
 both paths give identical instances (T02-029).
 
 **Bars over time (#849).** A bar is a value that existed: never the sum of a gauge's, a rate's or a
-ratio's steps. Only a log volume is known to be counts (`counts` in the spec); an expression that looks
-like a count isn't taken for one. A merged stack is one moment, all its series together. Merged steps are grouped by
+ratio's steps. Only the log volume adds up (`counts` in the spec): its lines are counted per step. A LogQL count
+(`countLike`) has a window of its own, which can be longer or shorter than the step, so its sum would count lines twice or
+miss some. A merged stack is one moment, all its series together. Merged steps are grouped by
 their time, not by pixel column, so every bar has as many steps as the next (a sum has no bar of double height; the
-bars at the window's edges have the part in view) and a pan changes none. The value axis, the tooltip, the keyboard and a click read the
-drawn bar; its time is that of the step it shows. `FrameSummary.binned` has the number of steps and
+bars at the window's edges have the part in view) and a pan changes none.
+
+*Where a bar stands.* A range query's point at t is of what came before it: a count or a rate of (t − step, t], and the log volume
+exactly that. So a bar stands over the step that **ends** at its point (`atStepStart`): the grid's last point, at or after now, has
+a bar, and the newest bar has at least 1 px. The bar's click, its brush and its pivot (its span ± 1 min) cover what it counts.
+A gauge's value is an instant, t itself; its bar stands on the same span, so that the newest value is seen and a line and bars of
+one query end alike. The time that the tooltip, the crosshair and a click give is true for each: the volume's is the start of its
+span, any other value's its own t, the bar's right edge, as on a line. Alert marks and thresholds are at their own time and value.
+
+The value axis has room for the positive values, which are what is drawn. The tooltip, the keyboard and a click read the
+drawn bar, at the time of the step it shows. `FrameSummary.binned` has the number of steps and
 the rule. Both renderers follow this: Canvas 2D now (`mergeBars`), the engine's bars with #69.
 
 **Line area (M2 under M1, #282 Part 2b, [ADR-0036](../adr/0036-line-spec-area.md)).** A line
@@ -967,4 +977,4 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.26-rc | 2026-11-29 | The refresh follow on a board (ADR-0048): T02-007 v1 note (the hold is 3 s; a board's charts glide together after its slowest answer, at most 2.5 s; no stale hatch during a follow) |
 | 1.27-rc | 2026-11-30 | A glide frame is a draw (ADR-0054): T02-007 v1 note (a follow's motion holds the summary and reports each frame in `drawn`; Canvas 2D draws it with no layer blit; off screen only the landed frame; `bench:refresh-glide`) |
 | 1.28-rc | 2026-11-30 | A refresh's window goes with its answer (ADR-0055): T02-007 v1 note (the hold lasts while the answer loads, up to 15 s; under reduced motion the refresh is held too and cuts with its answer, unhatched) |
-| 1.29-rc | 2026-12-25 | #849: §4.4 bars over time: one bar per step, merged steps by the highest total (log counts by their sum), evenly, and said on the panel; they were added up per pixel column |
+| 1.29-rc | 2026-12-25 | #849: §4.4 bars over time: one bar per step, merged steps by the highest total (log counts by their sum), evenly, and said on the panel; they were added up per pixel column. A bar stands over the step that ends at its point |

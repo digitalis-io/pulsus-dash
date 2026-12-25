@@ -97,9 +97,12 @@ export function targetOf(
     (spec.kind === 'bars'
       ? (labels[spec.categoryLabel] ?? seriesName(labels))
       : seriesName(labels));
+  const step = spec.kind === 'bars' ? spec.stepMs : undefined;
+  const from = item.tMs - (spec.kind === 'bars' && spec.counts === true ? 0 : (step ?? 0));
   return {
     type: 'point',
     vis: spec.kind === 'bars' ? 'bars' : 'line',
+    ...(step === undefined ? {} : { span: { fromMs: from, toMs: from + step } }),
     key: item.key,
     labels,
     name,

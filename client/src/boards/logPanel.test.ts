@@ -138,7 +138,7 @@ describe('unit:fetch-log-frame', () => {
   it('F1 bars: the volume starts before the probe settles; the probe is limit 1', async () => {
     const s = spies();
     const o = outer();
-    const done = fetchLogFrame(s.api, 'demo', REQ, true, o.signal);
+    const done = fetchLogFrame(s.api, 'demo', REQ, REQ.widthPx, o.signal);
     expect(s.queryVolume).toHaveBeenCalledTimes(1);
     expect(s.queryVolume.mock.calls[0]?.[0]).toBe('demo');
     expect(s.queryVolume.mock.calls[0]?.[1]).toEqual(REQ);
@@ -158,7 +158,7 @@ describe('unit:fetch-log-frame', () => {
   it('F2 bars, streams: the volume frame', async () => {
     const s = spies();
     const o = outer();
-    const done = fetchLogFrame(s.api, 'demo', REQ, true, o.signal);
+    const done = fetchLogFrame(s.api, 'demo', REQ, REQ.widthPx, o.signal);
     s.logs.resolve(STR);
     s.volume.resolve(VOL);
     expect(await done).toEqual({
@@ -173,7 +173,7 @@ describe('unit:fetch-log-frame', () => {
   it('F3 frame, streams: an empty series result and no volume', async () => {
     const s = spies();
     const o = outer();
-    const done = fetchLogFrame(s.api, 'demo', REQ, false, o.signal);
+    const done = fetchLogFrame(s.api, 'demo', REQ, null, o.signal);
     s.logs.resolve(STR);
     expect(await done).toEqual({
       planned: P(STR.planned),
@@ -190,7 +190,7 @@ describe('unit:fetch-log-frame', () => {
     try {
       const s = spies();
       const o = outer();
-      const done = fetchLogFrame(s.api, 'demo', REQ, true, o.signal);
+      const done = fetchLogFrame(s.api, 'demo', REQ, REQ.widthPx, o.signal);
       s.logs.resolve(SER);
       expect(await done).toEqual({
         planned: P(SER.planned),
@@ -214,7 +214,7 @@ describe('unit:fetch-log-frame', () => {
 
     const a = spies();
     const oa = outer();
-    const da = fetchLogFrame(a.api, 'demo', REQ, true, oa.signal);
+    const da = fetchLogFrame(a.api, 'demo', REQ, REQ.widthPx, oa.signal);
     a.logs.reject(E1);
     await expect(da).rejects.toBe(E1);
     expect(a.volumeSignal()?.aborted).toBe(true);
@@ -222,7 +222,7 @@ describe('unit:fetch-log-frame', () => {
 
     const b = spies();
     const ob = outer();
-    const db = fetchLogFrame(b.api, 'demo', REQ, true, ob.signal);
+    const db = fetchLogFrame(b.api, 'demo', REQ, REQ.widthPx, ob.signal);
     b.logs.resolve(STR);
     b.volume.reject(E2);
     await expect(db).rejects.toBe(E2);
@@ -230,7 +230,7 @@ describe('unit:fetch-log-frame', () => {
 
     const c = spies();
     const oc = outer();
-    const dc = fetchLogFrame(c.api, 'demo', REQ, true, oc.signal);
+    const dc = fetchLogFrame(c.api, 'demo', REQ, REQ.widthPx, oc.signal);
     oc.c.abort();
     expect(c.logsSignal()?.aborted).toBe(true);
     expect(c.volumeSignal()?.aborted).toBe(true);

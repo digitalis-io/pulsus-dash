@@ -4,7 +4,7 @@
  */
 import type { LabelFilter } from '../api/types';
 import type { LogsResult, VolumeResult } from '../data/decode';
-import type { FrameData } from '../data/frames';
+import { atStepStart, type FrameData } from '../data/frames';
 import type { Diagnostic } from '../editor/lang/types';
 import type { VisSpec } from '../engine/api';
 import { formatValue } from '../i18n/format';
@@ -107,7 +107,8 @@ export function layoutOf(
 }
 
 /** Bars: title `explore.logs.volume.title`, unit suffix `explore.logs.volume.unit`, stacking normal,
- *  categoryLabel 'level', categoryOrder VOLUME_STACK, counts; data = the result's series as given. */
+ *  categoryLabel 'level', categoryOrder VOLUME_STACK, counts; data = the
+ *  result's series at their steps' starts (`atStepStart`). */
 export function volumePlan(v: VolumeResult): { readonly spec: VisSpec; readonly data: FrameData } {
   return {
     spec: {
@@ -118,8 +119,9 @@ export function volumePlan(v: VolumeResult): { readonly spec: VisSpec; readonly 
       categoryLabel: 'level',
       categoryOrder: VOLUME_STACK,
       counts: true,
+      stepMs: v.stepMs,
     },
-    data: { kind: 'series', series: v.series },
+    data: { kind: 'series', series: atStepStart(v.series, v.stepMs) },
   };
 }
 

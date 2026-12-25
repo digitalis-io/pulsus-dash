@@ -908,7 +908,7 @@ server, wire or database change.
   `degraded`; with `degraded` and no language every query is a range query. A loaded language
   always wins.
   `runnable(inputs)`: a language (or `degraded`) and the step are known (the step is
-  `chartGrid(fromMs, toMs, widthPx, bars).stepMs`, two points per CSS px, for `vis=bars` a step per 4 px).
+  `chartGrid(fromMs, toMs, widthPx, bars).stepMs`, two points per CSS px, for `vis=bars` of a query with a growing window (`perStep`) a step per 4 px).
 - `refusal = refusalOf(q)`: `queryTooLarge` above 128 KB of UTF-8 (T09-015); nothing else is
   refused here, the server checks the planned size.
 - The query key is `['data', 'explore', tenant, q, kind, rate, fromMs, toMs, step]`; the request

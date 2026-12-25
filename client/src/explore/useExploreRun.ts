@@ -81,6 +81,8 @@ export interface RunInputs {
   /** `chartGrid(fromMs, toMs, widthPx, vis is bars).stepMs`; null while the width is unknown. */
   readonly stepMs: number | null;
   readonly rate: boolean;
+  /** `stepMs` is of bars that have a step per 4 px (`chartGrid`, #849); absent = false. */
+  readonly bars?: boolean;
 }
 
 export interface RunInput {
@@ -169,7 +171,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const queryClient = useQueryClient();
   const { tenant, q, inputs } = a;
   const { fromMs, toMs } = a.window;
-  const { lang, degraded, stepMs, rate } = inputs;
+  const { lang, degraded, stepMs, rate, bars = false } = inputs;
   const filters = a.filters ?? NO_FILTERS;
   const fJson = filtersJson(filters);
   const kind = useMemo(() => runKind(q, lang, degraded), [q, lang, degraded]);
@@ -178,8 +180,6 @@ export function useExploreRun(a: RunInput): ExploreRun {
   // only (#549): Explore's bar chart, pie and stat run as written.
   const vis = a.vis ?? 'auto';
   const rank = kind === 'range' && rankedKind(vis) ? rankToSend(vis, a.rankBy, q) : null;
-  // The step the page chose is of bars (`chartGrid`, #849).
-  const bars = vis === 'bars';
   const refusal = useMemo(() => refusalOf(q), [q]);
   const widthRef = useRef(a.widthPx);
   // The view the query function last loaded from the store: a refetch begun before this render

@@ -1,8 +1,9 @@
 /**
- * `e2e:board-bars-step` (#849, T02 §4.4, T07 §4.3): a bars panel asks for at most one step per 4 px of
- * its plot, first and on a refresh, so every bar is one step's value: the chart has no note that steps
- * were merged, and a click and the axis have the series' one value. The fake's `one_level` series has the same
- * value at every step of a request. On the http-mode BFF; Chromium only.
+ * `e2e:board-bars-step` (#849, T02 §4.4, T07 §4.3): a bars panel asks for one step, first and on a refresh.
+ * With a window that grows with the step it is of at least 4 px of the plot, a bar a step; a gauge has a
+ * line's steps, and the chart says how many each bar is the highest of. Either way the bars and the axis have
+ * the series' one value. The fake's `one_level` series has the same value at every step of a request. On the
+ * http-mode BFF; Chromium only.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -40,15 +41,21 @@ test.describe('e2e:board-bars-step (fake)', () => {
     test.skip(browserName !== 'chromium', 'chromium only (#849)');
   });
 
-  for (const [range, shown, seconds] of [
-    ['1h', '60', 3_600],
-    ['24h', '720', 86_400],
-    ['7d', '7.2k', 604_800],
-  ] as const) {
-    test(`${range}: a bar a step, at the series' value`, async ({ page, request }) => {
-      const query = `one_level{run="${crypto.randomUUID()}"}`;
+  for (const [range, shown, seconds, grows] of [
+    ['1h', '60', 3_600] as const,
+    ['24h', '720', 86_400] as const,
+    ['7d', '7.2k', 604_800] as const,
+  ].flatMap((r) => [[...r, true] as const, [...r, false] as const])) {
+    test(`${range}: bars of ${grows ? 'a growing window' : 'a gauge'} at the series' value`, async ({
+      page,
+      request,
+    }) => {
+      const run = crypto.randomUUID();
+      const query = grows
+        ? `max_over_time(one_level{run="${run}"}[$__interval])`
+        : `one_level{run="${run}"}`;
       const steps = async (): Promise<string[]> =>
-        (await fakeRequests(request, { query })).map((r) => r.step);
+        (await fakeRequests(request, {})).filter((r) => r.query.includes(run)).map((r) => r.step);
       const uid = await createBoard(request, `Bars ${crypto.randomUUID()}`, [
         { id: 'p-1', title: 'Level', text: query, grid: [0, 0, 6, 6], vis: { kind: 'bars' } },
       ]);
@@ -63,9 +70,16 @@ test.describe('e2e:board-bars-step (fake)', () => {
         expect(asked.size, 'one step, first and on a refresh').toBe(1);
         const width = Number(((await host.getAttribute('data-plot')) ?? '').split(',')[2]);
         const px = (width * Number([...asked][0])) / seconds;
-        expect(px, 'CSS px of plot per step').toBeGreaterThanOrEqual(4);
-        expect(px).toBeLessThan(20);
-        await expect(panel(page).locator('[data-bars-note]')).toHaveCount(0);
+        const note = panel(page).locator('[data-bars-note]');
+        if (grows) {
+          expect(px, 'CSS px of plot per step').toBeGreaterThanOrEqual(4);
+          expect(px).toBeLessThan(20);
+          await expect(note).toHaveCount(0);
+        } else {
+          expect(px, 'as a line').toBeLessThan(4);
+          await expect(note).toHaveCount(px < 2 ? 1 : 0);
+          if (px < 2) await expect(note).toHaveText(/^Each bar is the highest of \d+ steps$/);
+        }
         await expect(host.locator('canvas').first()).toHaveAttribute(
           'aria-label',
           new RegExp(`Min ${shown}, max ${shown},`),

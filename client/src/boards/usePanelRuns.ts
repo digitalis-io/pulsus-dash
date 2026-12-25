@@ -8,6 +8,7 @@
  */
 import { useMemo } from 'react';
 import type { DataPanelSpec } from '../api/types';
+import { perStep } from '../data/perStep';
 import { usePanelTime } from './heldTime';
 import { mergeRuns, type RunPart } from './mergeRuns';
 import { runsInstant } from './options';
@@ -15,6 +16,7 @@ import {
   isMultiQuery,
   MAX_PANEL_QUERIES,
   panelQueries,
+  primaryQuery,
   referencedRefs,
   refRuns,
   savedRunTexts,
@@ -124,6 +126,11 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
   // One time for every slot: the board's, held across a tick while the panel has a request in
   // flight (refresh churn).
   const time = usePanelTime(panel.id);
+  // One step for all of a panel's bars (#849): the line's as soon as one query needs it.
+  const { lang } = primaryQuery(panel);
+  const few = refs.every(
+    (r) => r.text.trim() === '' || perStep(r.text, lang === 'logql' ? 'logql' : 'promql'),
+  );
   const slot = (p: DataPanelSpec, r: RefRun | undefined, i: number): PanelRunInput => ({
     ...a,
     time,
@@ -131,6 +138,7 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
     text: r?.text ?? '',
     rank: ranks[i]?.rank ?? null,
     rankFinite: ranks[i]?.finite ?? false,
+    perStep: few,
     // Slot 0 always runs (a one-query panel); B–D only for a ref that can run.
     active:
       i === 0 ? r?.refused === null || r === undefined : r !== undefined && r.refused === null,

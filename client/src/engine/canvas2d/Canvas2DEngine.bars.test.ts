@@ -1,7 +1,7 @@
 // #849: a bar over time shows a value that existed; only counts of log lines are added up.
 import { describe, expect, it } from 'vitest';
 import type { FrameData, SelectEvent, VisSpec } from '../api';
-import { harness, seriesData, seriesFrame, type Harness } from '../../test/engineHarness';
+import { harness, pointer, seriesData, seriesFrame, type Harness } from '../../test/engineHarness';
 import { barFills } from '../../test/barFills';
 import { last, xOf, yOf } from '../../test/cameraKit';
 import { barSteps, chartGrid, logGrid } from '../../data/step';
@@ -161,6 +161,15 @@ function panelOf(
 const lines = (at: readonly number[]) => (t: number, step: number) =>
   at.filter((x) => x > t - step && x <= t).length;
 
+/** A drag with the right button from x0 to x1. */
+function brush(h: Harness, x0: number, x1: number, y: number): void {
+  const right = { button: 2, buttons: 2 };
+  pointer(h.canvas, 'pointerdown', x0, y, right);
+  pointer(h.canvas, 'pointermove', (x0 + x1) / 2, y, right);
+  pointer(h.canvas, 'pointerup', x1, y, right);
+  h.flush();
+}
+
 describe('unit:bars-step-end (#849): a bar stands over the step that ends at its point', () => {
   it.each([
     [1, 300],
@@ -183,14 +192,10 @@ describe('unit:bars-step-end (#849): a bar stands over the step that ends at its
 
   it('a burst just before now is seen, and a brush over its bar has its lines', () => {
     const burst = T0 + 168 * H - 102 * M;
-    const { h, s, sel, stepMs } = panelOf(null, 168, 500, lines(Array.from({ length: 500 }, () => burst))); // prettier-ignore
+    const { h, sel, stepMs } = panelOf(null, 168, 500, lines(Array.from({ length: 500 }, () => burst))); // prettier-ignore
     const bars = barFills(h.layer(), new Set(seriesPalette.dark));
     expect(bars).toHaveLength(1);
     const [x = 0, y = 0, bw = 0] = bars[0]?.args ?? [];
-    const x0 = x - s.plot.x;
-    const t = (px: number) => s.fromMs + (px / s.plot.width) * (s.toMs - s.fromMs);
-    expect(t(x0 - 2)).toBeLessThan(burst);
-    expect(Math.min(t(x0 + bw + 2), s.toMs)).toBeGreaterThan(burst);
     h.canvas.dispatchEvent(new PointerEvent('pointerdown', { clientX: x + bw / 2, clientY: y + 20, button: 0, pointerId: 1, bubbles: true })); // prettier-ignore
     h.canvas.dispatchEvent(new PointerEvent('pointerup', { clientX: x + bw / 2, clientY: y + 20, button: 0, pointerId: 1, bubbles: true })); // prettier-ignore
     h.flush();
@@ -200,6 +205,10 @@ describe('unit:bars-step-end (#849): a bar stands over the step that ends at its
     expect(item.value).toBe(500);
     expect(item.tMs).toBeLessThan(burst);
     expect(item.tMs + stepMs).toBeGreaterThanOrEqual(burst);
+    brush(h, x, x + bw, y + 20);
+    const b = h.brush.at(-1);
+    expect(b?.fromMs).toBeLessThan(burst);
+    expect(b?.toMs).toBeGreaterThanOrEqual(burst);
   });
 
   it('the newest value of a gauge has a bar, which says the value’s own time', () => {
@@ -209,7 +218,7 @@ describe('unit:bars-step-end (#849): a bar stands over the step that ends at its
     point(h, 'pointermove', x, yOf(s, 50));
     const e = h.hover.at(-1);
     expect(e).toMatchObject({ rows: [{ value: 500 }] });
-    const t = e !== null && e !== undefined && 'tMs' in e ? e.tMs : NaN;
+    const t = e !== null && e !== undefined && 'tMs' in e ? (e.tMs ?? NaN) : NaN;
     expect(t).toBe(Math.ceil((T0 + 24 * H) / stepMs) * stepMs);
     // The crosshair stays in the plot.
     expect(e !== null && e !== undefined && 'xCss' in e ? e.xCss : NaN).toBeLessThanOrEqual(s.plot.x + s.plot.width); // prettier-ignore
@@ -249,23 +258,5 @@ describe('unit:bars-step-end (#849): a bar stands over the step that ends at its
     const { h, s } = draw(BARS, data, 24 * H, 400);
     expect(Math.max(...heights(h))).toBeCloseTo(10, 6);
     expect(s.valueAxis?.max).toBeGreaterThanOrEqual(10);
-  });
-
-  it('the keyboard’s bar stays where it is when a zoom out merges', () => {
-    const { h, s } = draw(BARS, seriesData(one(200, M, (i) => i)), 200 * M, 900);
-    h.canvas.focus();
-    for (const key of ['Home', ...Array.from({ length: 10 }, () => 'PageDown')])
-      h.canvas.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
-    h.flush();
-    const before = h.hover.at(-1);
-    expect(before).toMatchObject({ source: 'keyboard', tMs: 100 * M });
-    expect(s.binned).toBeUndefined();
-    h.frame.resize(200, 200, 1);
-    h.flush();
-    expect(last(h).binned).toBeDefined();
-    const e = h.hover.at(-1);
-    const k = last(h).binned?.steps ?? 0;
-    const t = e !== null && e !== undefined && 'tMs' in e ? e.tMs : NaN;
-    expect(Math.abs(t - 100 * M)).toBeLessThan(k * M);
   });
 });

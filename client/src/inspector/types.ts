@@ -92,6 +92,8 @@ export type InspectorTarget =
       readonly name: string;
       readonly tMs: number;
       readonly value: number;
+      /** A bar over time: the step it covers (#849). */
+      readonly span?: TimeWindow;
     }
   | {
       readonly type: 'bucket';
