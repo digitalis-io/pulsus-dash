@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 	"testing/fstest"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static/statictest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
 // lockedBuffer is a bytes.Buffer safe for concurrent writes and reads.
@@ -89,8 +91,8 @@ func TestVersion(t *testing.T) {
 	if strings.Join(keys, ",") != "commit,go,schema,version" {
 		t.Errorf("keys = %v, want exactly commit, go, schema, version", keys)
 	}
-	if m["schema"] != float64(45) {
-		t.Errorf("schema = %v, want 45", m["schema"])
+	if m["schema"] != float64(store.SchemaLatest()) {
+		t.Errorf("schema = %v, want %d", m["schema"], store.SchemaLatest())
 	}
 	if m["go"] != runtime.Version() {
 		t.Errorf("go = %v, want %s", m["go"], runtime.Version())
@@ -100,7 +102,7 @@ func TestVersion(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("version exit %d", r.code)
 	}
-	if !regexp.MustCompile(`^pulsus-dash \S+ \(commit \S+, go\S+, schema 45\)\n$`).MatchString(r.stdout) {
+	if !regexp.MustCompile(fmt.Sprintf(`^pulsus-dash \S+ \(commit \S+, go\S+, schema %d\)\n$`, store.SchemaLatest())).MatchString(r.stdout) {
 		t.Errorf("version output %q", r.stdout)
 	}
 }
