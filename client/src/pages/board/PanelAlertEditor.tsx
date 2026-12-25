@@ -67,6 +67,7 @@ import { canonicalJson } from '../../boards/spec';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
+import { useUnsaved } from '../../state/unsaved';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { ConditionBuilder } from '../alerts/ConditionBuilder';
 import { ErrorSummary, errorsByTarget, focusTarget } from '../alerts/ErrorSummary';
@@ -74,7 +75,6 @@ import { ConflictDialog } from '../alerts/RuleConflict';
 import { BacktestChart } from './BacktestChart';
 import { BacktestFigures } from './BacktestFigures';
 import { RuleSwitcher } from './RuleSwitcher';
-import { useUnsaved } from '../../state/unsaved';
 import { DetailsCard, NotificationsCard, RowsCard } from '../alerts/RuleSideCards';
 import { SeriesMatcher } from '../alerts/SeriesMatcher';
 import styles from './AlertAuthoring.module.css';
@@ -373,7 +373,8 @@ function AlertWindow(
 
   // Re-sync saves the head as it is: unsaved edits, or a save under way, must go first (§4.3).
   const dirty = canonicalJson(specOf(draft)) !== canonicalJson(specOf(opening));
-  useUnsaved(dirty);
+  // Saved, though its answer is hidden: the draft stays on show, and nothing of it is lost.
+  useUnsaved(dirty && phase !== 'savedHidden');
   const resyncBlocked = dirty || phase !== 'idle' ? ta('alerts.drift.saveFirst') : null;
   const onResynced = (r: AlertRule, message: string): void => {
     headRef.current = r;
@@ -606,7 +607,9 @@ function AlertWindow(
           }}
           onLoad={() => {
             headRef.current = conflict;
-            setDraft(draftFromSpec(conflict.spec));
+            const theirs = draftFromSpec(conflict.spec);
+            setOpening(theirs);
+            setDraft(theirs);
             setAnsweredConflict(refused);
           }}
           onSaveMine={() => {
