@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-01 |
+| **Version** | 1.21-rc · 2026-12-25 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -904,6 +904,7 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | Postgres unavailable (BFF read-only) | Read-only banner; forms disable submit with the reason; drafts kept |
 | Async validator timeout | The field shows "couldn't check, will validate on save"; submit is not blocked |
 | Locale bundle fails to load | Fallback to `en-GB` with a toast |
+| A lazy chunk or one of its stylesheets fails to load | The editors, the alert dialogs and the log stream show a notice with Retry, any other view the error page; never an unstyled view. The next view that needs the stylesheet requests it again; no other view waits for it (`e2e:failed-stylesheets`) |
 | Table source > 10k rows | Automatic switch to the GPU grid with a notice. Column state is kept |
 | Tooltip latency gate fails in the risk check | Hover tooltips drawn as GPU text (T08-013); pinned tooltips stay DOM |
 
@@ -982,3 +983,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.18-rc | 2026-12-01 | Owner decision: §4.4 Dialogs: the 3D workspace closes at once, never waiting on the engine |
 | 1.19-rc | 2026-12-01 | Owner decision: §4.4 colour and depth on the modal surfaces: sheens, the dialog header's wash and icon, the popover wash, the primary button's highlight, no dashed borders; the new tokens |
 | 1.20-rc | 2026-12-01 | Owner decision: §4.4 the panel editor is a workspace that fills the viewport: two columns from 1200 px (preview over queries; options), resizable preview and column splits held for the session, a sticky preview in one column below 1200 px, query editors that grow to 40 % of the column and wrap; the widget editor has the same size |
+| 1.21-rc | 2026-12-25 | #769: §9 a lazy chunk's failed stylesheet |

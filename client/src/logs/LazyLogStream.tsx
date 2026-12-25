@@ -5,9 +5,8 @@
  * Until the chunk arrives the body shows the stream's own pending line in the panel's message
  * style, in the same box. The import goes through the shared chunk loader (`app/chunkLoader.ts`):
  * once in, the component is the module's own, so a stream never remounts; a failed import shows a
- * notice in the panel that keeps the board's changes, with Retry, which imports again and first
- * requests any stylesheet whose request failed (review r3). Explore › Logs imports `LogStream`
- * directly: its first view is the stream.
+ * notice in the panel that keeps the board's changes, with Retry, which imports again. Explore › Logs
+ * imports `LogStream` directly: its first view is the stream.
  */
 import { useEffect, useState, type ComponentType, type JSX } from 'react';
 import { chunkLoader } from '../app/chunkLoader';

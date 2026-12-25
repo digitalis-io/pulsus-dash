@@ -106,7 +106,9 @@ describe('unit:chunk-preload', () => {
     const p = preloadChunk(load(), [SHARED, DIALOGS]);
     report(SHARED, 'load');
     await p;
-    const order = [...document.head.querySelectorAll('link')].map((l) => l.getAttribute('href'));
+    const order = [...document.head.querySelectorAll<HTMLLinkElement>('link')].map(
+      (l) => new URL(l.href).pathname,
+    );
     expect(order).toEqual([`/${SHARED}`, `/${DIALOGS}`]);
   });
 
