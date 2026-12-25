@@ -182,7 +182,7 @@ which can be a day later. What its outcome alone doesn't say:
 |---|---|
 | `skipped` | an `expired` message was never sent, as a newer one replaced it (`newer`), its receiver changed (`receiverChanged`), or it was held for a paused rule until its lifetime ended (`rulePaused`) |
 | `waitsFor: rulePaused` | a `retrying` one is held for a paused rule: nobody tries to send it |
-| `mayHaveArrived` | an `expired` or `failed` one had a try whose outcome nobody knows |
+| `mayHaveArrived` | an `expired` or `failed` one had a try whose outcome nobody knows: its worker died (`unknown`), or the try timed out or lost its connection (`errorClass` `timeout`, `connection_reset` or `canceled`), so the receiver may have taken it all the same (#840). It says so also when a newer message then replaced it (`skipped` is still set). A timeout before the connection was made counts too: the record can't tell them apart |
 
 The page has `event`, the event asked for. An answer without it comes from a replica of an older release, which
 ignores the parameter and answers for the instance's last 24 hours: don't use it. When no message carries the event as firing, the first page has
