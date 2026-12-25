@@ -437,17 +437,17 @@ describe('worstIn (#857)', () => {
     for (let k = 0; k < 500; k++) expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 9_500 })).toBeNull(); // prettier-ignore
     // A search per alert took minutes.
     expect(performance.now() - t0).toBeLessThan(1_000);
-    expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 10_000 })).toBe('failing');
+    expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 10_000 }, true)).toBe('failing');
+    expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 10_000 })).toBeNull();
     expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 10_500 })).toBe('failing');
   });
 
-  it('the newest sample: read at the end, or now in a window that reaches now', () => {
+  it('the newest sample: a value of a moment, read at the window’s end', () => {
     const ts = Float64Array.of(0, 1000, 2000);
-    expect(newestIndex(ts, { fromMs: 0, toMs: 2000 })).toBe(2);
-    expect(newestIndex(ts, { fromMs: 0, toMs: 1000 })).toBe(1);
-    expect(newestIndex(ts, { fromMs: 0, toMs: 1500 })).toBe(-1);
-    expect(newestIndex(ts, { fromMs: 0, toMs: 1500 }, 2000)).toBe(2);
-    expect(newestIndex(ts, { fromMs: 0, toMs: 1500 }, 90_000)).toBe(-1);
-    expect(newestIndex(ts, { fromMs: 0, toMs: 500 }, 2000)).toBe(-1);
+    expect(newestIndex(ts, { fromMs: 0, toMs: 2000 }, true)).toBe(2);
+    expect(newestIndex(ts, { fromMs: 0, toMs: 1000 }, true)).toBe(1);
+    expect(newestIndex(ts, { fromMs: 0, toMs: 1500 }, true)).toBe(-1);
+    // One that covers its step is about the step after the window.
+    expect(newestIndex(ts, { fromMs: 0, toMs: 2000 }, false)).toBe(-1);
   });
 });

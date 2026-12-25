@@ -39,7 +39,14 @@ function chart(
   minutes: number,
   width: number,
   series: readonly Labelled[],
-  o: { perStep?: boolean; spec?: Partial<VisSpec>; keys?: HTMLElement } = {},
+  o: {
+    perStep?: boolean;
+    spec?: Partial<VisSpec>;
+    keys?: HTMLElement;
+    /** The window had ended before the request. */
+    past?: boolean;
+    isolated?: string;
+  } = {},
 ) {
   const w = { fromMs: TO - minutes * M, toMs: TO };
   const g = chartGrid(w.fromMs, w.toMs, width, false);
@@ -51,6 +58,7 @@ function chart(
     source: 'range',
     stepMs: g.stepMs,
     completeness: EMPTY,
+    ...(o.past === true ? {} : { asOfMs: TO }),
     series: series.map((s, i) => ({
       key: `000000000000000${String(i + 1)}`,
       labels: s.labels,
@@ -59,7 +67,7 @@ function chart(
     })),
   } as unknown as ExploreResult;
   const plan = framePlan(vis, r, {
-    isolatedKey: null,
+    isolatedKey: o.isolated ?? null,
     title: 'T',
     units: panelUnits(undefined, vis, false),
     ...(o.perStep === undefined ? {} : { perStep: o.perStep }),
@@ -332,6 +340,51 @@ describe('unit:state-newest (#857)', () => {
     expect(px(left(h, s).slice(-Math.floor(own * 4)), 'Down')).toBeGreaterThanOrEqual(own - 0.5);
   });
 
+  it.each([
+    [5, 500],
+    [24 * 60, 500],
+    [30 * 24 * 60, 300],
+  ] as const)(
+    'over %i min on %i px the newest state stays, however long after the request the answer is planned',
+    (minutes, width) => {
+      // The answer took 3 s and 4 min; then its series is isolated, minutes later.
+      for (const [late, isolated] of [
+        [3_000, undefined],
+        [4 * M, undefined],
+        [20 * M, '0000000000000001'],
+      ] as const) {
+        vi.useFakeTimers({ now: TO + late });
+        const o = { spec: HEALTH, ...(isolated === undefined ? {} : { isolated }) };
+        const { h, s } = chart(
+          'stateTimeline',
+          minutes,
+          width,
+          row((t) => (t >= TO ? 1 : 0)),
+          o,
+        );
+        expect(s.states?.pageWorst).toEqual(['failing']);
+        expect(s.facts?.current?.text).toBe('Down');
+        const item = named(h, s.plot.x + s.plot.width - 1, s);
+        expect(item?.part.text).toBe('Down');
+        // Read for the window's end.
+        expect(item?.atMs).toBe(TO);
+        // Drawn wider than it lasted: said.
+        expect(s.states?.widened).toBe(true);
+      }
+    },
+  );
+
+  it('a value that covers its step is not the newest when that step lies after the window', () => {
+    const { h, s, stepMs } = chart('stateTimeline', 15, 500, row((t) => (t >= TO ? 1 : 0)), { perStep: true, spec: HEALTH }); // prettier-ignore
+    // Held data, the window's end back on the grid, at the start of the bad step.
+    const end = Math.floor(TO / stepMs) * stepMs;
+    h.frame.setTimeWindow({ fromMs: end - 15 * M, toMs: end });
+    h.flush();
+    expect(s.states?.pageWorst).toEqual(['failing']);
+    expect(last(h).states?.pageWorst).toEqual([null]);
+    expect(px(left(h, last(h)), 'Down')).toBe(0);
+  });
+
   it('nothing after the end of a past window is its newest state', () => {
     // Now is an hour later; and a live chart panned back.
     vi.useFakeTimers({ now: TO + 60 * M });
@@ -340,7 +393,7 @@ describe('unit:state-newest (#857)', () => {
       15,
       500,
       row((t) => (t >= TO ? 1 : 0)),
-      { spec: HEALTH },
+      { spec: HEALTH, past: true },
     );
     expect(past.s.states?.pageWorst).toEqual([null]);
     expect(past.s.facts?.current?.text).toBe('Ok');
