@@ -1501,7 +1501,7 @@ DASH_ITEST_PG_URLS='pg16=postgres://postgres@localhost:55432/postgres?sslmode=di
 
 **Rootless containers: about 200 ms per message of some sizes (#780).** The published port of a rootless
 Podman container goes through a user-mode proxy (`pasta`), which may hold back every message of some
-sizes, for example 8 to 40 KB, for about 208 ms in each direction. Smaller and larger messages take under
+sizes, for example 8 to 32 KB and some near 40 KB, for about 208 ms in each direction. Smaller and larger messages take under
 1 ms, and so do those of any size inside the container. An incident grouper visit with 60 events sends
 such a message: it took about 220 ms, although no statement took more than 4 ms in the server and none was
 compiled just in time. The Explore read of alert marks for 2,000 matching rules sends four of them: 0.9 s

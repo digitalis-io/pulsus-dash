@@ -762,16 +762,20 @@ func TestExploreOverlaysFailClosed(t *testing.T) {
 	}
 }
 
-// fastest is the shortest time of at least ten reads, and of up to a hundred while it is over budget.
-// Other work on the host only adds time (it doubled a median of five, #827); a read that has become
-// slower is slower at its fastest too.
-func fastest(t *testing.T, budget time.Duration, read func() time.Duration) time.Duration {
+// quickly is the lower quartile of the times of ten reads, and of up to thirty while it is over budget,
+// in 10 s at most, with their median. Other work on the host only adds time (it doubled a median, #827),
+// so the quicker reads count; it takes a quarter of them, not one lucky one, to be within the budget.
+func quickly(t *testing.T, budget time.Duration, read func() time.Duration) (quartile, median time.Duration) {
 	t.Helper()
-	best := read()
-	for i := 1; i < 10 || (best > budget && i < 100); i++ {
-		best = min(best, read())
+	var ds []time.Duration
+	for start := time.Now(); ; {
+		ds = append(ds, read())
+		slices.Sort(ds)
+		quartile, median = ds[len(ds)/4], ds[len(ds)/2]
+		if n := len(ds); n >= 30 || (n >= 10 && quartile <= budget) || (n >= 3 && time.Since(start) > 10*time.Second) {
+			return quartile, median
+		}
 	}
-	return best
 }
 
 // handlerTime is the time of one GET of path.
@@ -861,11 +865,11 @@ func TestExploreOverlaysBudget(t *testing.T) {
 			for _, r := range storetest.QueryRows(t, e.tdb.SuperURL, "SELECT id::text FROM alert_rules WHERE deleted_at IS NULL") {
 				ids = append(ids, uuid.MustParse(r[0]))
 			}
-			wire := fastest(t, time.Hour, func() time.Duration { return e.wireTime(t, ids, from, base) })
+			wire, _ := quickly(t, time.Hour, func() time.Duration { return e.wireTime(t, ids, from, base) })
 			bFew, bAll := 50*time.Millisecond*timeFactor, wire+150*time.Millisecond*timeFactor
-			dFew := fastest(t, bFew, func() time.Duration { return handlerTime(t, h, few) })
-			dAll := fastest(t, bAll, func() time.Duration { return handlerTime(t, h, all) })
-			t.Logf("fastest: 3 matches %v, 2,000 matches %v, of which the connection %v", dFew, dAll, wire)
+			dFew, mFew := quickly(t, bFew, func() time.Duration { return handlerTime(t, h, few) })
+			dAll, mAll := quickly(t, bAll, func() time.Duration { return handlerTime(t, h, all) })
+			t.Logf("3 matches: quartile %v, median %v; 2,000 matches: quartile %v, median %v, of which the connection %v", dFew, mFew, dAll, mAll, wire)
 			if dFew > bFew {
 				t.Errorf("3 matches: %v, over %v", dFew, bFew)
 			}
