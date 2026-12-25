@@ -75,6 +75,10 @@ the same unbroken run counts as told, even when the group ended meanwhile and ha
 comment about it, and may never have named it. It takes two policy edits or more while the alert fires, and other alerts that
 started the new ticket first. When all come back together, the new ticket lists them.
 
+The lookup (`ToldInGroup`) reads the group's own attempts, by `notification_deliveries_group`, and the messages of the alerts
+that it asks about. How much the contact point's other groups send makes no difference (#851); how often these alerts
+were told, in any group, still does.
+
 ## What can still make two
 
 - A create that the receiver finishes, or its search shows, more than 5 minutes later. If the group has ended by
@@ -87,4 +91,5 @@ Implement `notify.Ticketed` (`Ordered`, `IncidentKeyed` and `TicketPlace`), stor
 `ticket.Run` in `Send` with a `ticket.API`; return what it learnt in `Receipt.Ticket` with any error. Before any
 request, return `CreateUnsearched`.
 
-Tests: `TestRun`, `TestSettled`, `TestTicketRows`, `TestJiraDelivery` and `TestJiraLifecycle`.
+Tests: `TestRun`, `TestSettled`, `TestTicketRows`, `TestToldInGroup`, `TestToldInGroupPlan`, `TestJiraDelivery` and
+`TestJiraLifecycle`.

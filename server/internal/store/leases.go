@@ -29,6 +29,9 @@ import (
 const (
 	leaseAcquireTimeout = "500ms"
 	leaseRenewTimeout   = "2s"
+	// leaseIdleTimeout ends a lease transaction whose process stands still before its COMMIT or
+	// ROLLBACK (#848): granted or refused, it holds the lease's row. A release and a yield have it too.
+	leaseIdleTimeout = "2s"
 	// fencedBudget bounds a fenced transaction (ADR-0073 §2): it holds the guard's share lock,
 	// which delays a renewal, for at most this long.
 	fencedBudget    = 2 * time.Second
@@ -133,7 +136,7 @@ func (d *Db) hijackLease(ctx context.Context) (*pgx.Conn, int32, error) {
 }
 
 // LeaseConn is one hijacked connection that runs every TryAcquire and Renew of a lease loop. Each
-// call is BEGIN; SET LOCAL statement_timeout; the statement; COMMIT, one round trip each. After a
+// call is BEGIN; the transaction's limits; the statement; COMMIT, one round trip each. After a
 // connection error the connection is reopened on the next call. Calls are not concurrent (the
 // lease loop is one goroutine); InFlight may be called from any goroutine.
 type LeaseConn struct {
@@ -182,7 +185,7 @@ func (c *LeaseConn) Close() {
 	}
 }
 
-// do runs one lease transaction: stmt between BEGIN (with the statement timeout) and COMMIT.
+// do runs one lease transaction: stmt between BEGIN (with its limits) and COMMIT.
 func (c *LeaseConn) do(ctx context.Context, timeout string, stmt func(context.Context, *dbgen.Queries) error) error {
 	c.mu.Lock()
 	conn := c.conn
@@ -227,8 +230,8 @@ func (c *LeaseConn) do(ctx context.Context, timeout string, stmt func(context.Co
 	if _, err := conn.Exec(ctx, "BEGIN ISOLATION LEVEL READ COMMITTED"); err != nil {
 		return fail(fmt.Errorf("store: lease begin: %w", err))
 	}
-	if _, err := conn.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", timeout); err != nil {
-		return fail(fmt.Errorf("store: lease statement timeout: %w", err))
+	if _, err := conn.Exec(ctx, "SELECT set_config('statement_timeout', $1, true), set_config('idle_in_transaction_session_timeout', $2, true)", timeout, leaseIdleTimeout); err != nil {
+		return fail(fmt.Errorf("store: lease limits: %w", err))
 	}
 	if err := stmt(ctx, dbgen.New(conn)); err != nil {
 		return fail(err)

@@ -1493,9 +1493,10 @@ type ToldInGroupParams struct {
 }
 
 // ToldInGroup is ToldAlerts for one group (#757): only messages with a delivered attempt under the group's key (its
-// SHA-256) count. The group's messages are read first, once, from the contact point's attempts since the earliest
-// run began, and each alert's rows are then matched against them in memory: an alert that has just joined was
-// often told many times elsewhere, and probing the attempts for each of those rows takes seconds at 2,000 alerts.
+// SHA-256) count. The group's messages are read first, once, from its attempts since the earliest run began: its own
+// alone, however many the contact point's other groups made (notification_deliveries_group, #851). Each alert's rows
+// are then matched against them in memory: an alert that has just joined was often told many times elsewhere, and
+// probing the attempts for each of those rows takes seconds at 2,000 alerts.
 func (q *Queries) ToldInGroup(ctx context.Context, arg ToldInGroupParams) ([]int64, error) {
 	rows, err := q.db.Query(ctx, toldInGroup,
 		arg.RuleIds,

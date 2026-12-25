@@ -1958,7 +1958,8 @@ It says, from the top:
   alert since 11:40* means that people know this alert by an earlier start: the rule was paused and resumed,
   or its messages are damped. *Last told at 10:00, before the rule was paused* means that nobody was told
   again. *Waiting: the rule is paused* is sent after the rule goes on, or never. *It isn't known whether it
-  arrived* means that the connection was lost while it was sent. The newest 20 are listed; **Show older** brings
+  arrived* means that the connection was lost while it was sent, or that the receiver didn't answer in time: it
+  may be there all the same, and sometimes nothing had been sent yet. It says so also when a newer message replaced it afterwards. The newest 20 are listed; **Show older** brings
   the rest. *No notification names this alert* doesn't prove that nobody knows: a message can leave alerts out.
 - **Charts and rule**: the panels the rule is linked to, on boards you can open, and the rule itself.
 
