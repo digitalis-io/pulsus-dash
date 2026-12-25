@@ -44,7 +44,12 @@ const panel = (id: string, vis: DataPanelSpec['vis'], lang: 'promql' | 'logql' =
     vis,
   }) satisfies DataPanelSpec;
 
-function mount(api: StubApi, panels: readonly DataPanelSpec[], store?: RangeStore) {
+function mount(
+  api: StubApi,
+  panels: readonly DataPanelSpec[],
+  store?: RangeStore,
+  from = 'now-1h',
+) {
   installResizeObserver();
   const runs = new Map<string, PanelRun>();
   let show: (id: string, on: boolean) => void = () => undefined;
@@ -79,7 +84,7 @@ function mount(api: StubApi, panels: readonly DataPanelSpec[], store?: RangeStor
         ),
       },
     ],
-    { initialEntries: ['/t/demo/x?from=now-1h&to=now&refresh=off'] },
+    { initialEntries: [`/t/demo/x?from=${from}&to=now&refresh=off`] },
   );
   const r = render(
     <Providers
@@ -327,4 +332,19 @@ describe('unit:busy-retry (panels, #813)', () => {
     await act(() => logs.resolve(2, streamsResult(logFrame(pageRows(0, 2)), null)));
     expect(m.run()?.stream?.state?.phase).toBe('streams');
   });
+});
+
+// #849: 24 h at 600 px: a line has a point every 60 s, bars one step per 4 px of plot.
+it.each([
+  ['line', 60_000],
+  ['bars', 900_000],
+] as const)('%s: the step asked for', async (kind, stepMs) => {
+  const api = new StubApi();
+  const sent = vi.spyOn(api, 'queryRange');
+  const m = mount(api, [panel('p', { kind })], undefined, 'now-24h');
+  await waitFor(() => {
+    expect(sent).toHaveBeenCalled();
+  });
+  expect(sent.mock.calls[0]?.[1].stepMs).toBe(stepMs);
+  expect(m.run()?.stepMs).toBe(stepMs);
 });

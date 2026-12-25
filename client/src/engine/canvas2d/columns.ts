@@ -199,6 +199,19 @@ export function mergeBuckets(
   return { ts: new Float64Array(starts), counts: new Float64Array(sums), endMs, binned };
 }
 
+/** Stub (#849): one bar per pixel, always the sum. */
+export function mergeBars(
+  ts: Float64Array,
+  values: Float64Array,
+  stride: number,
+  w: TimeWindow,
+  plot: PlotRect,
+  _by: 'sum' | 'highest',
+) {
+  const m = mergeBuckets(ts, values, stride, w, plot);
+  return { ts: m.ts, at: m.ts, values: m.counts, endMs: m.endMs, steps: m.binned ? 2 : 1 };
+}
+
 const SNAP_UNITS_MS: readonly number[] = [
   1_000, 5_000, 10_000, 15_000, 30_000, 60_000, 300_000, 900_000, 1_800_000, 3_600_000, 86_400_000,
 ];

@@ -204,22 +204,23 @@ describe('bars', () => {
     expect(height(bars()) - height(bars({ ...NO_ALERTS, laneRows: 2 }))).toBe(11);
   });
 
-  // Code review r1 finding 1: more buckets than pixels are added up, so the axis has sums.
+  // Bars that are sums are on another axis than the condition's; a bar that is its highest step is not (#849).
   it.each([
-    ['a bucket or more px each', 60, undefined, 100, 1],
-    ['several buckets a px', 1440, true, 600, 0],
+    ['a bar a step', 60, false, undefined, 1],
+    ['each bar its highest step', 1440, false, 'highest', 1],
+    ['each bar a sum of counts', 1440, true, 'sum', 0],
   ])(
-    '%s: the summary says whether bars are sums, and then no area is drawn',
-    (_, n, binned, max, areas) => {
+    '%s: the summary says so, and areas are drawn unless it is a sum',
+    (_, n, counts, by, areas) => {
       const h = harness(Canvas2DEngine);
       const ts = Array.from({ length: n }, (_x, k) => (k * 60_000) / n);
-      h.frame.setSpec(bars({ ...NO_ALERTS, areas: [{ lo: 5, hi: 15, state: 'watch' }] }));
+      const spec = bars({ ...NO_ALERTS, areas: [{ lo: 5, hi: 15, state: 'watch' }] });
+      h.frame.setSpec(counts ? ({ ...spec, counts } as VisSpec) : spec);
       h.frame.setData(seriesData(seriesFrame(K[0], ts, ts.map(() => 100)))); // prettier-ignore
       h.frame.setTimeWindow({ fromMs: 0, toMs: 60_000 });
       h.frame.resize(400, 200, 1);
       h.flush();
-      expect(h.a11y.at(-1)?.binned).toBe(binned);
-      expect(h.a11y.at(-1)?.valueAxis?.max).toBeGreaterThanOrEqual(max);
+      expect(h.a11y.at(-1)?.binned?.by).toBe(by);
       const drawn = h.layer().ops.filter((x) => x.op === 'fillRect' && x.fillStyle === C.state.watch); // prettier-ignore
       expect(drawn).toHaveLength(areas);
     },

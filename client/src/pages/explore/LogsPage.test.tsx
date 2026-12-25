@@ -121,11 +121,12 @@ describe('unit:logs-page', () => {
       direction: 'backward',
     });
     expect(s.logs[0]?.req.cursor).toBeUndefined();
+    // The volume's bars: a step per 4 px of their plot (#849).
     expect(s.volume[0]?.req).toEqual({
       query: '{app="a"}',
       fromMs: W0,
       toMs: W0 + HOUR,
-      widthPx: 960,
+      widthPx: 225,
     });
   });
 
@@ -388,7 +389,7 @@ describe('unit:logs-page', () => {
       expect(s.volume).toHaveLength(2);
     });
     expect(s.logs[1]?.req.widthPx).toBe(600);
-    expect(s.volume[1]?.req.widthPx).toBe(600);
+    expect(s.volume[1]?.req.widthPx).toBe(135);
   });
 
   it('LP17 a tenant switch aborts the old pager; its volume is not carried over', async () => {

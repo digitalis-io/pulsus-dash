@@ -92,3 +92,18 @@ export function logGrid(fromMs: number, toMs: number, widthPx: number): Grid | n
   const g = align(fromMs, toMs, LOG_LADDER_MS.find((e) => e * w >= span) ?? 86400e3);
   return (g.endMs - g.startMs) / g.stepMs > MAX_STEPS ? null : g;
 }
+
+/** Stub (#849): the steps a bars chart asks for. */
+export function barSteps(widthPx: number): number {
+  return widthPx;
+}
+
+/** Stub (#849): a line's grid, whatever the kind. */
+export function chartGrid(
+  fromMs: number,
+  toMs: number,
+  widthPx: number,
+  _bars: boolean,
+): Grid | null {
+  return promGrid(fromMs, toMs, sampleWidthPx(widthPx));
+}

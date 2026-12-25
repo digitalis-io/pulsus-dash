@@ -103,6 +103,21 @@ describe('MetricsPage runs', () => {
     expect(screen.getByText('Sent query: rate(http_requests_total[1m])')).toBeInTheDocument();
   });
 
+  it('bars ask for a step per 4 px of plot, and a switch from a line loads them (#849)', async () => {
+    const api = new StubApi();
+    const spy = vi.spyOn(api, 'queryRange');
+    const { user } = openExplore(url('http_requests_total'), { api });
+    await ready();
+    const steps = () => new Set(spy.mock.calls.filter((c) => c[1].priority !== 'low').map((c) => c[1].stepMs)); // prettier-ignore
+    await waitFor(() => {
+      expect(steps()).toEqual(new Set([15_000]));
+    });
+    await user.click(await screen.findByRole('radio', { name: 'Bars' }));
+    await waitFor(() => {
+      expect(steps()).toEqual(new Set([15_000, 30_000]));
+    });
+  });
+
   it('MetricsPage does not wait for metadata', async () => {
     const api = new StubApi();
     vi.spyOn(api, 'promMetadata').mockReturnValue(new Promise<PromMetadata>(() => undefined));

@@ -8,7 +8,7 @@ const B = 3_840_000;
 const plan = (
   fromMs: number,
   toMs: number,
-  o: { line?: boolean; anchorMs?: number; text?: string; widthPx?: number } = {},
+  o: { line?: boolean; bars?: boolean; anchorMs?: number; text?: string; widthPx?: number } = {},
 ) =>
   planRangeView({
     tenant: 'demo',
@@ -17,6 +17,7 @@ const plan = (
     vars: '[]',
     rate: true,
     line: o.line ?? true,
+    ...(o.bars === undefined ? {} : { bars: o.bars }),
     window: { fromMs, toMs },
     widthPx: o.widthPx ?? 1200,
     epoch: 0,
@@ -114,5 +115,18 @@ describe('rangeView (#304 §4.1, §A.7)', () => {
       [3, 60_000],
       [9, 300_000],
     ]);
+  });
+
+  // #849: one step for the view, its flanks and what is fetched ahead for a zoom.
+  it('bars: a step per 4 px of plot, on the ladder too, and no coarse pass', () => {
+    const v = plan(100 * B, 100 * B + 24 * H, { bars: true, widthPx: 500 });
+    if (v === null) throw new Error('no view');
+    expect(v.id.stepMs).toBe(900_000);
+    expect(ladderOf(v, 500).map((l) => [l.factor, l.stepMs])).toEqual([
+      [3, 3_600_000],
+      [9, 10_800_000],
+    ]);
+    expect(coarseStep(v, 500)).toBeNull();
+    expect(plan(100 * B, 100 * B + 24 * H, { widthPx: 500 })?.id.stepMs).toBe(120_000);
   });
 });

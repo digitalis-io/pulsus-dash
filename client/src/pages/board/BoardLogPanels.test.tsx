@@ -191,7 +191,8 @@ describe('unit:board-log-panels', () => {
       expect(t.logs).toHaveLength(1);
       expect(t.volume).toHaveLength(1);
     });
-    const body = { query: Q, fromMs: T12, toMs: T13, widthPx: 1000, vars: {} };
+    // A step per 4 px of the plot (#849), not of the chart's 1 000 px.
+    const body = { query: Q, fromMs: T12, toMs: T13, widthPx: 235, vars: {} };
     expect(t.logs[0]?.req).toEqual({ ...body, limit: 1 });
     expect(t.volume[0]?.req).toEqual(body);
     await t.logs[0]?.resolve(lines(1));

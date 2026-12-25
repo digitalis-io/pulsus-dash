@@ -270,6 +270,21 @@ describe('component summary', () => {
     expect(screen.queryAllByRole('slider')).toHaveLength(spec.kind === 'stat' ? 0 : 1);
   });
 
+  it.each([
+    ['highest', 'Each bar is the highest of 8 steps'],
+    ['sum', 'Each bar adds up 8 steps'],
+  ] as const)('says when bars are of several steps: %s (#849)', async (by, text) => {
+    const engine = fakeEngine();
+    renderFrame(engine, BARS30, DATA);
+    await waitFor(() => {
+      expect(engine.frames).toHaveLength(1);
+    });
+    act(() => {
+      lastFrame(engine).emit('a11y', { ...summary('bars', 1, 1, 2, 3), binned: { steps: 8, by } });
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(text);
+  });
+
   it('shows the truncation notice', async () => {
     const engine = fakeEngine();
     renderFrame(engine, LINE, DATA);
