@@ -135,7 +135,7 @@ export function groundOf(
   x: StatTile,
   single: boolean,
 ): Ground | null {
-  if (spec.colourMode !== 'background') return null;
+  if ((spec.colourMode ?? 'background') !== 'background') return null;
   if (x.state === 'watch') return warm(c.state.watch, -6);
   if (x.state === 'degraded') return warm(c.state.degraded, -10);
   if (x.state === 'failing') return deep(c.state.failing, TURN / 2);

@@ -14,7 +14,7 @@ import { themeColours, withAlpha } from './palette';
 import { groundOf, lightOf } from './statGround';
 
 const KEY = '0000000000000003';
-const SPEC: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
+const SPEC: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' }, colourMode: 'value' };
 const SEC = 1_000;
 const MIN = 60 * SEC;
 
@@ -279,14 +279,15 @@ describe('unit:stat-grid-draw', () => {
     for (const x of three) {
       const light = lightOf(c, { ...SPEC, kind: 'stat' }, x, false);
       expect(inkOf(h, String(x.value))).toBe(light);
-      expect(groundOf(c, { title: 'T' }, x, false)).toBeNull();
+      expect(groundOf(c, { title: 'T', colourMode: 'value' }, x, false)).toBeNull();
     }
     expect(texts(h)).toEqual(expect.arrayContaining(['■', '◐']));
     expect(inkOf(h, '■')).toBe(inkOf(h, '9'));
   });
 
   it("background mode fills every tile: with its state's colour, a plain one with its own", () => {
-    const spec = { ...SPEC, colourMode: 'background' } as const;
+    // Filled is the default.
+    const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
     const all = [...three, tile(null, { key: k(8), labels: { job: 'x' }, name: 's8', value: 4 })];
     const h = show(stats(all), w, 300, 200, spec);
     const c = themeColours('dark');

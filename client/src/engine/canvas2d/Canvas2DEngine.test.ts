@@ -321,7 +321,12 @@ describe('engine', () => {
     const W0 = Date.UTC(2026, 10, 19, 12);
     const MIN = 60_000;
     const s = seriesFrame(K(3), [W0, W0 + 30 * MIN, W0 + 60 * MIN], [1, 3, 2]);
-    const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
+    const spec: VisSpec = {
+      kind: 'stat',
+      title: 'T',
+      unit: { kind: 'none' },
+      colourMode: 'value',
+    };
     show(h, spec, seriesData(s), { fromMs: W0, toMs: W0 + 60 * MIN }, [300, 160, 1]);
     const ops = h.layer().ops.filter((o) => ['moveTo', 'lineTo', 'stroke'].includes(o.op));
     // #282 Part 2a: full width under the 104 px head; the area's path, then the line's.
@@ -354,7 +359,12 @@ describe('engine', () => {
     const W0 = Date.UTC(2026, 10, 19, 12);
     const MIN = 60_000;
     const s = seriesFrame(K(3), [W0, W0 + 30 * MIN, W0 + 60 * MIN], [NaN, 3, NaN]);
-    const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
+    const spec: VisSpec = {
+      kind: 'stat',
+      title: 'T',
+      unit: { kind: 'none' },
+      colourMode: 'value',
+    };
     show(h, spec, seriesData(s), { fromMs: W0, toMs: W0 + 60 * MIN }, [300, 160, 1]);
     const layer = h.layer();
     expect(layer.calls('lineTo')).toHaveLength(0);

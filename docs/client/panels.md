@@ -591,7 +591,7 @@ fill in `text-on-tint` (medium weight): `percent` (default), `value`, `name` or 
 patterns preference or forced colours the label sits on a `surface-2` chip instead. A donut's
 labels are always the percent (`labels: none` still hides them): its hole holds the total and its
 legend the names and values. A wedge too thin for its label has none, the thin aggregate included:
-the legend names it. A donut (the default) has a hole of 60 % of the radius with the total in it, its figures
+the legend names it. A donut (the default) has a hole of 70 % of the radius with the total in it, its figures
 sized to the hole (at most the display size, semibold) and the caption `total` under them when the
 hole has room. Nothing is tilted or extruded (T22-001, T29-007).
 
@@ -684,15 +684,16 @@ until the glyph and the name fit, and a name is cut (`fitText`, a prefix and `â€
 not fit at 12 px. `fitText` (`engine/canvas2d/text.ts`) returns a text that fits whole, so no caller
 cuts a short name.
 
-| `colourMode` | Card | Value | Sparkline |
+| `colourMode` | Tile | Value | Sparkline |
 |---|---|---|---|
-| `value` (default) | `surface-2` | non-OK: its state's text colour; OK and no state: `text` | the series colour |
-| `background` | `surface-2` under a wash of the state colour (`WASH`: at the foot 32 % OK, 36 % watch, 46 % degraded, 62 % failing in dark, 40 % OK and 62 % else in light; almost clear at the head) | `text`, as the threshold line and the small text: 4.5:1 on every wash; the glyph in a stronger tone of its state (`glyphColour`) | the state's text colour, lighter |
-| `none` | `surface-2` | `text` | the series colour |
+| `background` (the default) | filled with its state's colour, or its own without thresholds; a single tile's panel header too (`useStatGround`) | white, dark on watch and degraded | as the value |
+| `value` | the plain card | the state's or its own colour, bright on dark and deep on light | as the value |
+| `none` | the plain card | `text` | its own colour |
 
-Every other tile has a faint wash (16 %) of its own colour, and its figures take a little of it towards
-their feet. That colour is the series'; a total (no labels) or a tile on its own takes a calm one (never
-amber, coral or olive) from its panel's title, so it is the same on every load.
+The colours come from `engine/canvas2d/statGround.ts`: `groundOf` for a filled tile, `lightOf` for a plain one,
+each at least 4.5:1 (VL-009). A tile's own
+colour is its series'; a total (no labels) or a tile on its own takes a calm one (never amber, coral or olive)
+from its panel's title, so it is the same on every load.
 
 Every non-OK tile draws its glyph before the value in every mode; forced colours draw no washes. A selection (T25-006) dims the tiles it does not hold to `dimmed` and rings the ones it does.
 

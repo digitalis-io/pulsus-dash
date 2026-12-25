@@ -107,8 +107,11 @@ All three accept PromQL instant/range and LogQL metric results; stat also takes 
   brown under white. They are the only bright grounds and failing the only red one, so problems stand out
   (T22-023). The value, the glyph, the small text, the trend and the header's title and tag are all in that
   text colour, at least 4.5:1 on the ground's head and foot. A series without a name writes none (no `{}`).
-- **Pie and donut finish** (amended 2026-12-03): wedges are parted by a seam of the panel's ground
-  (1.5 px, 1 px below a 48 px radius). A wedge label sits straight on its fill in `text-on-tint`, and
+- **Pie and donut finish** (amended 2026-12-25, owner decision): a wedge is a cut, polished facet in its own
+  colour: the light sweeps round it, 28 % lighter at its first edge and 36 % deeper at its last, a hard bevel
+  (4.5 % of the radius, 3 to 7 px) catches the light along the outer edge, and on a donut a dark one falls
+  away along the inner. No round tube, gloss spot or soft shadow. Wedges are parted by a seam of the panel's
+  ground (1.5 px, 1 px below a 48 px radius). A wedge label sits straight on its fill in `text-on-tint`, and
   on a chip only under the "Patterns on charts" preference or forced colours; a label needs the
   ring's thickness and the arc's length, and a wedge too thin for it has none. A donut's labels are
   the percent whatever `labels` names (but `none`): its hole holds the total and its legend the
@@ -963,7 +966,7 @@ export interface InspectTarget { panelId: string | null; kind: 'barchart' | 'sta
 | Kind | Accepts |
 |---|---|
 | barchart | `categories`, at most 200 |
-| pie | `categories`, at most 6, each ≥ 0 (amended by #175, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): the `other (n)` aggregate keeps the key `other:pie`; a pie part that is negative or not finite is the issue `parts`; every engine lays out with `pieLayout`, wedges clockwise from 12 o'clock, a donut's hole 60 % of the radius; a non-OK part never merges into `other (n)`, T22-023) |
+| pie | `categories`, at most 6, each ≥ 0 (amended by #175, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): the `other (n)` aggregate keeps the key `other:pie`; a pie part that is negative or not finite is the issue `parts`; every engine lays out with `pieLayout`, wedges clockwise from 12 o'clock, a donut's hole 70 % of the radius; a non-OK part never merges into `other (n)`, T22-023) |
 | stat | `scalar` or `series` (as today), or `stats` with 1–64 tiles |
 
 Tiles are laid out in ⌈√n⌉ columns. `horizontal` puts them all in one row and `vertical` all in one column (amended by #174, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): `statGrid`, whole-pixel edges and a `space-1` gap, shared by every engine and the tiles' DOM buttons; with `colourMode: 'value'` every value shines in its state's hue, and `background` fills the tile with it, §4.2).
@@ -1031,7 +1034,7 @@ A later key addition bumps `schema_version`, with an identity upcaster (T11-016)
 | donut, labels | bool; `percent`\|`value`\|`name`\|`none` | true; `percent` | pie |
 | parts | bool (values are parts of a whole) | false; true on an imported pie | auto, pie |
 | layout | `single`\|`grid` (`single` with more than one series after reduction is planned as `grid`, with notice `N series: shown as a grid`; if `textMode` is `value`, it is promoted to `valueAndName` and the notice reads `N series: shown as a grid with names`) | `single` | stat |
-| colourMode | `value`\|`background`\|`none` | `value` | stat |
+| colourMode | `value`\|`background`\|`none` | `background` (`value` before 1.34-rc) | stat |
 | textMode | `auto`\|`value`\|`valueAndName`\|`name` (`auto`: `value` for one tile, `valueAndName` in a grid; `value` with `layout: 'grid'` is invalid) | `auto` | stat |
 | graphMode | `sparkline`\|`none` | `sparkline` | stat |
 
@@ -1174,7 +1177,7 @@ Validated options, plain-text labels (T02-019), `f=` filters, no storage.
 
 | Test | Expected |
 |---|---|
-| `unit:stat-defaults` | a stat panel without `options` → spec `colourMode: 'value'`, `textMode: 'auto'`, `graphMode: 'sparkline'`, `orientation: 'auto'`; its frame equals today's `stat-sparkline` golden; in a grid the text is value and name |
+| `unit:stat-defaults` | a stat panel without `options` → spec `colourMode: 'background'`, `textMode: 'auto'`, `graphMode: 'sparkline'`, `orientation: 'auto'`; its frame equals today's `stat-sparkline` golden; in a grid the text is value and name |
 | `unit:stat-grid-text` | `unit:board-spec`: `layout: 'grid'` with `textMode: 'value'` → `board.options.textMode.invalid`; `layout: 'single'` with `textMode: 'value'` is valid. Import of a multi-value stat with value-only text → `valueAndName`, plus an import note |
 | `unit:stat-tiles` | `stat3`, grid → keys s1, s2, s3; values 9, 5, 1; states failing, watch, ok; labels kept. 70 series with values 70…1 where only value 3 is failing → 64 tiles, including the value-3, value-1 (min) and value-70 (max) keys |
 | `unit:stat-single-multi` | `layout: 'single'` on `stat3` (3 series), with a baseline run of the same 3 series at 6, 5, 2 → planned as a grid of 3 tiles in sort order s1, s2, s3, with notice `3 series: shown as a grid`. Each tile's baseline is matched by key (s1 9 vs 6 → `▲ 50 %`; s2 5 vs 5 → `= 0 %`; s3 1 vs 2 → `▼ 50 %`). `summaryFacts` focuses on s1 (failing). A single series stays `single`, with no notice |
@@ -1271,4 +1274,4 @@ None.
 | 1.31-rc | 2026-12-03 | Gauge and pie finish: T22-001 lets a ring mark take the bar's light across its thickness and a gauge's arc its value-axis ramp; T22-032 the neutral round-ended track carrying the threshold bands, the non-OK halo and wash by severity, the ticks, the value's figures and unit at the optical centre, the named state (caption or glyph by the name), the foot with min, max and the name, the baseline tick, the cards, a 3 % stroke (4 to 10 px), the 16 px inner radius rule and the arc note's chip; §4.2 the pie and donut finish (seams, labels on the fill, the total and its caption, the legend grid and its narrow rules, the lit wedge, the meter only when it discloses) |
 | 1.32-rc | 2026-12-22 | Owner decision 2026-12-22 ([VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)): T22-001 lit marks and grooves in 2D; §4.2 the stat tile centred, its size, wash and colour; T22-006 a chart panel's meter is hidden when nothing is missing; T22-026 columns share the panel's width; T22-029 the bar gauge's pitch (24 to 44 px), track and 2 px ticks; T22-032 the dial's 10 % stroke (6 to 30 px), groove, face, bead and calm halo; T22-033 the bullet's groove and band edges |
 | 1.33-rc | 2026-12-23 | #828: T22-012 the value shows before its baseline, and a refused baseline is asked for again |
-| 1.34-rc | 2026-12-25 | Owner decision 2026-12-25: §4.2 a stat's figures and trend shine in the tile's hue on a plain card; under `background` that colour fills the tile and its header |
+| 1.34-rc | 2026-12-25 | Owner decision 2026-12-25: §4.2 a stat's figures and trend shine in the tile's hue on a plain card; under `background`, now the default, that colour fills the tile and its header; a pie's wedges are cut facets, a donut's hole 70 % |

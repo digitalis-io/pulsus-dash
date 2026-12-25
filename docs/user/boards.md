@@ -521,8 +521,8 @@ in the panel editor's stat options chooses how it is used:
 
 | Colour | A healthy value | Watch, Degraded, Failing |
 |---|---|---|
-| **Value** (the default) | coloured number and trend | the same, in the state's colour |
-| **Background** | the whole tile is filled with the colour, header included | the same: yellow, orange or red |
+| **Value** | coloured number and trend | the same, in the state's colour |
+| **Background** (the default) | the whole tile is filled with the colour, header included | the same: yellow, orange or red |
 | **None** | plain number, coloured trend | plain number with the state's glyph |
 
 ### Pies

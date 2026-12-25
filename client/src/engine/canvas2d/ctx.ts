@@ -19,6 +19,7 @@ export type Ctx2D = Pick<
   | 'clip'
   | 'createPattern'
   | 'createLinearGradient'
+  | 'createConicGradient'
   | 'createRadialGradient'
   | 'createConicGradient'
   | 'shadowBlur'
