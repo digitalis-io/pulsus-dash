@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -20,6 +21,31 @@ func (t *OrgTx) ExecForTest(ctx context.Context, sql string, args ...any) error 
 // COMMIT (itests only; both nil in production). They run on the lease loop's goroutine.
 func (c *LeaseConn) SetLeaseHooks(afterStatement, beforeCommit func()) {
 	c.afterStatement, c.beforeCommit = afterStatement, beforeCommit
+}
+
+// EchoOverlayParamsForTest sends the parameters of RuleInstanceCounts, RuleWindowRows,
+// RuleBoundaryRows and RuleLiveInstances, encoded as those send them, to four statements that do no
+// work (itests only, #827: what the connection alone takes for messages of that size). Each has as
+// many columns as its original: a column adds 2 bytes to the message, and a port that delays
+// messages does so from an exact size on.
+func (t *OrgTx) EchoOverlayParamsForTest(ctx context.Context, rules []uuid.UUID, from, to time.Time, window, boundary int) error {
+	org, ids := pgUUID(t.org), pgUUIDs(rules)
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"SELECT 1, 1, 1, 1 WHERE $1::uuid IS NULL AND $2::uuid[] IS NULL", []any{org, ids}},
+		{"SELECT 1, 1, 1, 1, 1, 1, 1 WHERE $1::uuid[] IS NULL AND $2::uuid IS NULL AND $3::timestamptz IS NULL AND $4::timestamptz IS NULL AND $5::int IS NULL",
+			[]any{ids, org, ts(from), ts(to), limit32(window)}},
+		{"SELECT 1, 1, 1, 1, 1, 1, 1 WHERE $1::uuid[] IS NULL AND $2::uuid IS NULL AND $3::timestamptz IS NULL AND $4::int IS NULL",
+			[]any{ids, org, ts(to), limit32(boundary)}},
+		{"SELECT 1, 1, 1, 1, 1, 1 WHERE $1::uuid IS NULL AND $2::uuid[] IS NULL", []any{org, ids}},
+	} {
+		if err := t.ExecForTest(ctx, q.sql, q.args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // QueryIntForTest runs one single-integer query in the transaction (itests only: the secret
