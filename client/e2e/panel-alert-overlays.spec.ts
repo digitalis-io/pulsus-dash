@@ -590,13 +590,15 @@ test.describe('e2e:panel-alert-overlays part B (fake)', () => {
           'shop/checkout',
         );
 
-        // Bars and stat: the badge only.
-        for (const id of ['p2', 'p4']) {
-          await expect(badge(page, id)).toHaveCount(1);
-          await expect(
-            panel(page, id).locator('[data-alert-line], [data-alert-lane], [data-alert-layer]'),
-          ).toHaveCount(0);
-        }
+        // Time bars (#646): the lane and the chip; three series are a stack, so no line. A stat: the badge only.
+        const p2 = panel(page, 'p2');
+        await expect(badge(page, 'p2')).toHaveCount(1);
+        await expect(p2.locator('[data-alert-lane]')).toHaveCount(1);
+        await expect(p2.locator('[data-alert-line]')).toHaveCount(0);
+        await expect(badge(page, 'p4')).toHaveCount(1);
+        await expect(
+          panel(page, 'p4').locator('[data-alert-line], [data-alert-lane], [data-alert-layer]'),
+        ).toHaveCount(0);
 
         for (const theme of ['dark', 'light'] as const) {
           await page.evaluate((t) => {

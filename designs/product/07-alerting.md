@@ -417,7 +417,8 @@ render each of these badges stays distinguishable by glyph and text.
 #### ALR-092 — The alert line is not a display threshold
 **MUST** · M-UI4 · SRE, Engineer
 
-On line and bar panels, each linked threshold rule MUST draw its condition as an **alert line**: a
+On line and bar panels, each linked threshold rule MUST draw its condition as an **alert line** where the chart's axis has the values that
+the condition compares (not over stacked bars of several series, nor over bars that are sums or counts: there the chip stands alone): a
 solid line in its severity's health colour, with a chip at the plot's right edge naming the
 severity, operator, value and `for` (e.g. "⚠ SEV2 > 1.5 s · 5m"). A range rule MUST draw two such
 lines with a band between (inside) or outside them. Alert lines MUST be distinguishable from display
@@ -434,7 +435,7 @@ horizontal line; and a stat panel with the same rule shows only the badge.
 #### ALR-093 — Firing and resolved spans on the time axis
 **MUST** · M-UI4 · SRE, Engineer, NOC
 
-On time-axis panels, each linked rule MUST draw an **alert lane**, 4 px, directly under the plot:
+On time-axis panels (as built: line and time bars; bars by category have no time axis and show no span), each linked rule MUST draw an **alert lane**, 4 px, directly under the plot:
 Pending hatched, Firing solid in the severity colour, Firing·Silenced at reduced opacity with 🔇,
 NoData and Error hatched Unknown, with ⚠ at each firing onset and ✓ at each resolution; and each
 Firing interval MUST be tinted across the plot behind the series. A multi-instance rule's lane is the
@@ -1874,7 +1875,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc6 | 2026-12-13 | #684: Table 4.3 SLO burn takes its policy inline on an error-ratio ref (objective, 1–4 window pairs of long, short and factor) and fires when both windows of some pair burn the budget faster than the factor; SLO objects that generate the policy are later (T16 §4.1, T16-041) |
 | 1.0-rc7 | 2026-12-13 | #627: ALR-099 Save paused creates the rule paused in the same write, and the editor offers Pause and Resume |
 | 1.0-rc9 | 2026-12-17 | #754 (owner, 2026-12-17): Table 7.1 and ALR-055 drop Opsgenie (end of sale); JSM Operations stays. Acceptance unchanged |
-| 1.0-rc10 | 2026-12-22 | #792, #793, #794 (owner): ALR-105, the alert history: what alerted, linked with the charts, with a link to share. As built: the list, the page of one alert, its link to share, the links of messages that open it, and the way from a line chart's marks to the alert and back (#792, #793) |
+| 1.0-rc10 | 2026-12-22 | #792, #793, #794 (owner): ALR-105, the alert history: what alerted, linked with the charts, with a link to share. As built: the list, the page of one alert, its link to share, the links of messages that open it, and the way from a chart's marks to the alert and back (#792, #793) |
 | 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 
 ## Resolved during formalisation

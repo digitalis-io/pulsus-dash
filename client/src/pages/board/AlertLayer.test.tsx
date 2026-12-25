@@ -92,7 +92,11 @@ function rules(over: Partial<AlertRuleOverlay> = {}) {
   ];
 }
 
-function layer(model: PanelAlertModel | null) {
+function layer(
+  model: PanelAlertModel | null,
+  axis?: 'x' | 'y' | null,
+  summary: FrameSummary = SUMMARY,
+) {
   expect(model).not.toBeNull();
   if (model === null) throw new Error('no model');
   const onOpenRule = vi.fn<(uid: string | null) => void>();
@@ -102,8 +106,9 @@ function layer(model: PanelAlertModel | null) {
       <div>
         <AlertLayer
           model={model}
-          summary={SUMMARY}
+          summary={summary}
           scale={LINEAR}
+          {...(axis === undefined ? {} : { axis })}
           panelId="p-1"
           onOpenRule={onOpenRule}
           claimRef={{ current: null, say, open: () => undefined }}
@@ -297,6 +302,88 @@ describe('AlertLayer', () => {
     // It is of the timeline's focus: without that no card stands over the page.
     fireEvent.blur(box);
     expect(say.mock.lastCall).toEqual([null]);
+  });
+});
+
+// #793, #646: a chart that shows something else than what the condition compares says it by the chip alone.
+describe('AlertLayer on bars', () => {
+  const one = (value: number) =>
+    alertModel(
+      [panelRule({ condition: { type: 'threshold', ref: 'A', op: 'above', value } })],
+      secs,
+      null,
+    );
+  const lineOf = (c: HTMLElement): HTMLElement | null =>
+    c.querySelector<HTMLElement>('[data-value-line]');
+  const chipOf = (c: HTMLElement): HTMLElement | null =>
+    c.querySelector<HTMLElement>('[data-alert-chip]');
+
+  /** A bar chart of these bars; `ends`: how far each reaches with its value. */
+  const bars = (along: boolean, ends: number[]): FrameSummary => ({
+    ...SUMMARY,
+    kind: 'barchart',
+    bars: { along, ends },
+  });
+
+  it('bars that lie: the line stands at its value, and its chip in the rows with room, over its end mark', () => {
+    const { container } = layer(one(1.5), 'x', bars(true, [400, 300, 200, 100]));
+    expect(lineOf(container)?.style.transform).toBe('translate(240px, 10px) rotate(90deg)');
+    expect(lineOf(container)?.style.width).toBe('200px');
+    const h = px(chipOf(container)?.style.height);
+    expect(px(chipOf(container)?.style.top) + h).toBe(202);
+    cleanup();
+    // The shortest first: over the long rows.
+    const up = layer(one(1.5), 'x', bars(true, [100, 200, 300, 400])).container;
+    expect(px(chipOf(up)?.style.top) + h).toBeLessThanOrEqual(110);
+    cleanup();
+    // Off the axis: to the right, not upwards.
+    const off = layer(one(5), 'x', bars(true, [100])).container;
+    expect(lineOf(off)).toBeNull();
+    expect(chipOf(off)?.textContent).toMatch(/^→ /);
+  });
+
+  it('bars that stand: the chip is at the plot’s top, over the bars with room there, in any order', () => {
+    const at = (ends: number[]) => {
+      const { container } = layer(one(1.5), 'y', bars(false, ends));
+      expect(translateY(lineOf(container))).toBe(110);
+      const chip = chipOf(container);
+      const got = chip === null ? null : [px(chip.style.left), px(chip.style.top)];
+      cleanup();
+      return got;
+    };
+    const right = SUMMARY.plot.x + SUMMARY.plot.width;
+    expect(at([12, 60, 120, 180])).toEqual([right - 16, 10]);
+    // The highest last: left of it.
+    expect(at([180, 120, 60, 12])).toEqual([right - SUMMARY.plot.width / 4, 10]);
+    // High all along: the line alone, as the badge leads to the rules.
+    expect(at([12, 14, 13, 12])).toBeNull();
+  });
+
+  it('a stack or a sum: no line, and the chip without a place on the axis', () => {
+    const { container } = layer(one(1.5), null);
+    expect(lineOf(container)).toBeNull();
+    expect(chipOf(container)?.textContent).toBe('⚠ SEV2 > 1.5 s · 5m');
+    expect(px(chipOf(container)?.style.top)).toBe(10);
+    fireEvent.focus(chipOf(container) as Element);
+    expect(lineOf(container)).toBeNull();
+  });
+
+  it('over bars the line has an edge, as a filled bar may have nearly its colour; over lines none', () => {
+    const cased = (kind: FrameSummary['kind']) => {
+      const { container } = layer(alertModel(rules(), secs, null), 'y', { ...SUMMARY, kind });
+      return container.querySelectorAll('[data-alert-line][data-cased]').length;
+    };
+    expect([cased('bars'), cased('barchart'), cased('line')]).toEqual([1, 1, 0]);
+  });
+
+  it('bars by category have no time axis, and so no lane and no mark', () => {
+    const { container } = layer(alertModel(rules(), secs, null), 'y', {
+      ...SUMMARY,
+      kind: 'barchart',
+    });
+    expect(container.querySelector('[data-alert-line]')).not.toBeNull();
+    expect(container.querySelector('[data-alert-lanes], [data-alert-mark]')).toBeNull();
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 });
 

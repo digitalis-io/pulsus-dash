@@ -1564,7 +1564,8 @@ instead (`View3d::hover`, [engine-3d](engine-3d.md#no-default-emphasis-and-the-h
 
 ### A board panel's alerts (#526 part B)
 
-A board line panel's linked rules reach the renderer as the line `VisSpec`'s `alerts?: AlertPaint`
+A board line panel's linked rules reach the renderer as the line `VisSpec`'s `alerts?: AlertPaint` (and the `bars` one's, #646, which
+Canvas 2D draws: the tint before the axes and the bars, and the lanes' band)
 (TS `engine/api.ts`, Rust `dash_scene::AlertPaint`; absent: today's picture). The lines, chips,
 lanes, marks, cues and listbox are a DOM layer
 ([charts](charts.md#a-board-panels-alert-layer-526-part-b)); both renderers draw the rest the same

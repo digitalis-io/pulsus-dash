@@ -163,7 +163,8 @@ describe('the address', () => {
     await waitFor(() => {
       expect(locationOf(s.router)).toContain(pathOf(ago(20)));
     });
-    expect(await within(await head()).findByRole('button', { name: 'Acknowledge' })).toBeTruthy();
+    // The address moves first, then the page is another one: a section found before that stays the old one's.
+    expect(await screen.findByRole('button', { name: 'Acknowledge' })).toBeTruthy();
     expect(screen.queryByText(/It alerted again/)).toBeNull();
   });
 

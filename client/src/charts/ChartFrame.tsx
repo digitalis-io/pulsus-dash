@@ -1472,7 +1472,8 @@ function ChartFrameBody({
   const lanes3d = in3d && spec.kind === 'line';
   const card = hasCard(hover, tip.mode, tip.sort, selected, lanes3d);
   // The alert lanes lie between the plot and the time axis: the hovered time and the card go below them.
-  const laneRows = at2d && spec.kind === 'line' ? (spec.alerts?.laneRows ?? 0) : 0;
+  const laneRows =
+    at2d && (spec.kind === 'line' || spec.kind === 'bars') ? (spec.alerts?.laneRows ?? 0) : 0;
   const lanesH = laneRows === 0 ? 0 : laneRows * (size['alert-lane'] + 1) + 1;
   const note = said !== null && popup === null && at2d && (said.pointed || !card) ? said : null;
   useReadout(
@@ -1867,7 +1868,7 @@ function ChartFrameBody({
       {overlay !== undefined &&
         summary !== null &&
         at2d &&
-        (spec.kind === 'line' || spec.kind === 'bars') &&
+        (spec.kind === 'line' || spec.kind === 'bars' || spec.kind === 'barchart') &&
         overlay(summary, claim)}
       {popup}
       {spec.kind === 'line' &&

@@ -22,7 +22,7 @@ import styles from './AlertShown.module.css';
 import { panelCard } from './panelCard';
 
 /** The kinds that can mark an alert; `auto` may become one of them. */
-const MARKING: readonly string[] = ['line', 'auto'];
+const MARKING: readonly string[] = ['line', 'bars', 'auto'];
 
 export function useAlertShown(p: {
   readonly tenant: string;

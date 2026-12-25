@@ -104,6 +104,11 @@ export interface AlertLayerProps {
   readonly model: PanelAlertModel;
   readonly summary: FrameSummary;
   readonly scale: AxisScale;
+  /**
+   * The value axis: up (`y`, the default) or, of bars that lie, along (`x`). Null: the chart's values are not
+   * what the conditions compare (a stack, a sum), so no line is drawn and no chip has a place on the axis.
+   */
+  readonly axis?: 'x' | 'y' | null;
   readonly panelId: string;
   /**
    * Opens the panel's Alerts list at the rule (null: the whole list). Without it (a deleted rule's own
@@ -328,13 +333,16 @@ function spansText(
   return `${one.title} · ${[...new Set(spans.map((s) => stateName(s.state)))].join(', ')}`;
 }
 
+/** Of a chip whose value lies along: → and ← for ↑ and ↓. */
+const ALONG = { '': '', '↑': '→', '↓': '←', '↑↓': '←→' } as const;
+
 /** Where a rule's chip goes (§4.3), before the overlap push. */
 function chipAnchor(
   values: readonly number[],
   op: string,
   summary: FrameSummary,
   scale: AxisScale,
-): { index: number; y: number; arrow: StaticChip['arrow'] } {
+): { index: number; y: number; arrow: keyof typeof ALONG } {
   const top = summary.plot.y;
   const bottom = summary.plot.y + summary.plot.height;
   const max = summary.valueAxis?.max ?? 0;
@@ -360,8 +368,105 @@ function chipAnchor(
   return { index: 0, y: top, arrow: '↑↓' };
 }
 
+/** The chips' pitch, CSS px. */
+const CHIP_PITCH = CHIP_H + space['0-5'];
+/** A chip of this text is no wider (a glyph is about 6 px). */
+const chipWidth = (text: string): number => 6.5 * text.length + space['4'];
+
+/**
+ * Where a stack of chips of this size hides no bar and no value of a bar chart: its right edge and its top.
+ * Bars that stand are looked through from the right for some that end under the stack at the plot's top;
+ * those that lie from the lower end, over the lines' end marks, for some that end left of it. Null: nowhere.
+ */
+export function chipRoom(
+  { plot, bars }: Pick<FrameSummary, 'plot' | 'bars'>,
+  width: number,
+  height: number,
+): { readonly right: number; readonly y: number } | null {
+  const { along = false, ends = [] } = bars ?? {};
+  const edge = plot.x + plot.width - space['4'];
+  const [from, to, need] = along
+    ? [plot.y, plot.y + plot.height - space['2'], height]
+    : [plot.x, edge, width];
+  const step = (along ? plot.height : plot.width) / Math.max(1, ends.length);
+  // The stack's far edge: at the end, else before each bar in turn.
+  for (let k = ends.length; k >= 0; k -= 1) {
+    const b = Math.min(to, from + k * step);
+    if (b - need < from) return null;
+    const free = ends.every((end, i) => {
+      const lo = from + i * step;
+      if (lo >= b || lo + step <= b - need) return true;
+      return along ? end < edge - width : end > plot.y + height;
+    });
+    if (free) return along ? { right: edge, y: b - height } : { right: b, y: plot.y };
+  }
+  return null;
+}
+
+/** A rule's chip in its place, how many more rules "+n more" stands for, and the chips' right edge. */
+interface PlacedChips {
+  readonly chips: ReadonlyMap<string, Pick<StaticChip, 'y' | 'arrow'> & { readonly index: number }>;
+  readonly more: number;
+  readonly right: number;
+}
+
+function placeChips(
+  model: PanelAlertModel,
+  summary: FrameSummary,
+  scale: AxisScale,
+  axis: 'x' | 'y' | null,
+): PlacedChips {
+  const { plot } = summary;
+  // The chips cover the series: at most half the plot's height of them, and none on a plot that is hardly
+  // wider than one (the panel's badge leads to the rules too).
+  const most =
+    plot.width < CHIP_PLOT_MIN ? 0 : Math.max(1, Math.floor(plot.height / 2 / CHIP_PITCH));
+  // Anchored, then pushed 2 px apart downwards in their top order; and back up from the plot's bottom, as
+  // under it lies what isn't theirs. On a bar chart as many as have room beside the bars.
+  const edge = plot.x + plot.width - space['4'];
+  const moreAt = (n: number): number => model.moreLines + Math.max(0, model.lines.length - n);
+  const place = (n: number) =>
+    model.lines.slice(0, n).map((l) => {
+      const at = chipAnchor(l.values, l.op, summary, scale);
+      if (axis === null) return { rule: l.rule, index: 0, y: plot.y, arrow: '' as const };
+      return {
+        rule: l.rule,
+        ...at,
+        arrow: summary.bars?.along === true ? ALONG[at.arrow] : at.arrow,
+      };
+    });
+  if (summary.kind === 'barchart') {
+    for (let n = Math.min(most, model.lines.length); n > 0; n -= 1) {
+      const placed = place(n);
+      const height = (n + (moreAt(n) > 0 ? 1 : 0)) * CHIP_PITCH - space['0-5'];
+      // An arrow and its space are not in the text.
+      const width = Math.max(...model.lines.slice(0, n).map((l) => chipWidth(l.chip) + space['4']));
+      const room = chipRoom(summary, width, height);
+      if (room === null) continue;
+      const at = placed.map((c, k) => ({ ...c, y: room.y + k * CHIP_PITCH }));
+      return { chips: new Map(at.map((c) => [c.rule, c])), more: moreAt(n), right: room.right };
+    }
+    return { chips: new Map(), more: 0, right: edge };
+  }
+  const more = most === 0 ? 0 : moreAt(most);
+  const placed = place(most);
+  const order = [...placed].sort((a, b) => a.y - b.y);
+  let prev = -Infinity;
+  for (const c of order) {
+    c.y = Math.max(c.y, prev + CHIP_PITCH);
+    prev = c.y;
+  }
+  // "+n more" stands under the last, and over the marks.
+  let lowest = plot.y + plot.height - CHIP_H - (more > 0 ? CHIP_PITCH + MARK_ROW : 0);
+  for (const c of order.reverse()) {
+    c.y = Math.min(c.y, lowest);
+    lowest = c.y - CHIP_PITCH;
+  }
+  return { chips: new Map(placed.map((c) => [c.rule, c])), more, right: edge };
+}
+
 export function AlertLayer(p: AlertLayerProps): JSX.Element {
-  const { model, summary, scale, onOpenRule } = p;
+  const { model, summary, scale, onOpenRule, axis = 'y' } = p;
   const { plot } = summary;
   // Many lines lie close together over the series: past a few, only those of what fires now are drawn, and
   // that of the chip in use.
@@ -376,44 +481,19 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
       ),
     [model.lines],
   );
-  // The chips cover the series: at most half the plot's height of them, and none on a plot that is hardly
-  // wider than one (the panel's badge leads to the rules too).
-  const fit =
-    plot.width < CHIP_PLOT_MIN
-      ? 0
-      : Math.max(1, Math.floor(plot.height / 2 / (CHIP_H + space['0-5'])));
-  const more = fit === 0 ? 0 : model.moreLines + Math.max(0, model.lines.length - fit);
-  // Anchored, then pushed 2 px apart downwards in their top order; and back up from the plot's bottom, as
-  // under it lies what isn't theirs.
-  const chips = useMemo(() => {
-    const pitch = CHIP_H + space['0-5'];
-    const placed = model.lines.slice(0, fit).map((l) => ({
-      rule: l.rule,
-      ...chipAnchor(l.values, l.op, summary, scale),
-    }));
-    const order = [...placed].sort((a, b) => a.y - b.y);
-    let prev = -Infinity;
-    for (const c of order) {
-      c.y = Math.max(c.y, prev + pitch);
-      prev = c.y;
-    }
-    // "+n more" stands under the last, and over the marks.
-    let lowest = plot.y + plot.height - CHIP_H - (more > 0 ? pitch + MARK_ROW : 0);
-    for (const c of order.reverse()) {
-      c.y = Math.min(c.y, lowest);
-      lowest = c.y - pitch;
-    }
-    return new Map(placed.map((c) => [c.rule, c]));
-  }, [model.lines, summary, scale, plot, fit, more]);
+  const { chips, more, right } = useMemo(
+    () => placeChips(model, summary, scale, axis),
+    [model, summary, scale, axis],
+  );
   const lastChip = Math.max(-Infinity, ...[...chips.values()].map((c) => c.y));
   const moreRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const b = moreRef.current;
     if (b === null) return;
-    b.style.left = px(plot.x + plot.width - space['4']);
+    b.style.left = px(right);
     b.style.top = px(Number.isFinite(lastChip) ? lastChip + CHIP_H + space['0-5'] : plot.y);
     b.style.height = px(CHIP_H);
-  }, [plot, lastChip]);
+  }, [plot, right, lastChip]);
   return (
     <div className={cx(styles['layer'])} data-alert-layer="">
       {model.lines.map((l) => {
@@ -430,12 +510,15 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
                 text={l.chip}
                 off="hide"
                 notch
-                line={drawn.has(l.rule) || raised === l.rule}
+                line={axis !== null && (drawn.has(l.rule) || raised === l.rule)}
+                axis={axis ?? 'y'}
+                cased={summary.kind !== 'line'}
                 chip={
                   c?.index !== k
                     ? null
                     : {
                         y: c.y,
+                        right,
                         arrow: c.arrow,
                         onOver: (on) => {
                           setRaised(on ? l.rule : null);
@@ -466,7 +549,8 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
           {ta('alerts.line.more', { n: more })}
         </button>
       )}
-      {model.lanes.length > 0 && <Lanes {...p} />}
+      {/* Bars by category have no time axis: nothing there could lie at a time. */}
+      {model.lanes.length > 0 && summary.kind !== 'barchart' && <Lanes {...p} />}
     </div>
   );
 }

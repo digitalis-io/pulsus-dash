@@ -2003,7 +2003,7 @@ order alerts are listed in or by trying values against the filter.
 ## Alerts on panels
 
 A board shows the alert rules linked to each of its panels (#526): a badge and a list on every
-panel, and on a line panel's chart the alert lines, the alert lanes, their ⚠/✓ marks, the firing
+panel, and on a line or bars panel's chart the alert lines, the alert lanes, their ⚠/✓ marks, the firing
 tint and the problem series ([on the chart](#on-the-chart)).
 
 - **The badge.** A panel with linked rules has a badge in its header: the worst rule's state and,
@@ -2036,9 +2036,16 @@ that was made on the panel or pinned to it. A rule that only asks the same query
 without a mark doesn't say that nothing alerted. [The History page](#the-history-page) has every alert, and
 [Explore](#alerts-in-explore) marks the rules that ask the query on screen. To have a rule on a panel, pin it there.
 
-A line panel draws its linked rules on its chart, apart from the panel's own display thresholds
-(which stay dashed). A bars, stat or other panel shows only its badge for now. Nothing is drawn while
+A line or a bars panel draws its linked rules on its chart, apart from the panel's own display thresholds
+(which stay dashed). Nothing is drawn while
 the board is in **Edit** mode; full screen shows the same as the panel.
+
+| Kind of chart | What it shows of its rules |
+|---|---|
+| Line | everything below |
+| Bars (over time) | the same, with one exception: bars of several series are stacked, so the axis has their sum, which no condition compares. Then there is no alert line, and the chips stand at the top. With one series, or one isolated in the legend, the line is there while each bar is one step of the query. A longer range has more steps than the chart has pixels: a bar is then the sum of several, and there is no line. Bars that count log lines have none either |
+| Bar chart (by category) | the alert line across the bars at its value, and its chip where the bars leave room for it (without room there is the line alone). The line is there when a bar shows one value that its series had: the last, first, lowest or highest of the range. The first, lowest and highest needn't be the present one, so a bar can cross the line though nothing fires now. It has no time axis, so it can't show when an alert was raised: the badge says what fires now, and **History** has the rest. When its bars are means, sums or counts over the range there is no line, as the condition compares single values |
+| Stat, gauge, bar gauge, bullet, pie, table, histogram, heatmap, state timeline, logs, map | the badge in the header, with its list and **History** |
 
 - **Alert lines.** A threshold rule is a solid line at its value on the left axis, in its severity's
   colour (SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch), with a small notch at the plot's right
@@ -2400,7 +2407,7 @@ here.
 | A webhook proxy with destination pinning | coming, [#750](https://github.com/digitalis-io/pulsus-dash/issues/750) |
 | Inhibition, a contact point's used-by and confirmed delete, YAML import and export of the policy (API) | available ([inhibition](#inhibition-one-root-cause-one-page), [importing a route block](#importing-a-route-block), [what uses a contact point](#what-uses-a-contact-point)) |
 | The policy editor screen, the used-by screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
-| The alert history in the app: what alerted, with filters, live | available ([the History page](#the-history-page)); a page per alert, a link to share, the links in messages that open it, and the way from a line chart's marks to the alert and back; bar charts are coming, [#792](https://github.com/digitalis-io/pulsus-dash/issues/792) |
+| The alert history in the app: what alerted, with filters, live | available ([the History page](#the-history-page)); a page per alert, a link to share, the links in messages that open it, and the way from a chart's marks to the alert and back, [#792](https://github.com/digitalis-io/pulsus-dash/issues/792) |
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
 | Acknowledgement per episode, the live alert feed (API) and MTTA | available ([acknowledging an alert](#acknowledging-an-alert)) |
 | Historical replay: the state of every alert at a past time (API) | available ([the state at a past time](#the-state-at-a-past-time)); the replay view in the app is coming |
@@ -2418,7 +2425,7 @@ here.
 | The backtest of SLO burn rules on the chart | available ([SLO burn in the backtest](#slo-burn-in-the-backtest)) |
 | Anomaly conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
 | Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
-| The alert lines, lanes, ⚠/✓ marks, firing tint and problem series on line panel charts | available ([on the chart](#on-the-chart)) |
+| The alert lines, lanes, ⚠/✓ marks and firing tint on line and bars panels, the problem series on line panels, the alert line on bar charts | available ([on the chart](#on-the-chart)) |
 | The same on bars panels and in 3D; Explore charts | coming |
 | Authoring on the chart: Add alert, Create alert from the Inspector (boards and Explore), Promote thresholds, Edit in the panel's window | available ([making an alert on a panel](#making-an-alert-on-a-panel)) |
 | The backtest on the chart, the threshold handle, lanes, the rule switcher, drag to create, and the Re-sync figures | available ([the backtest on the chart](#the-backtest-on-the-chart)) |
