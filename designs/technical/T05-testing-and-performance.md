@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.187-rc · 2026-12-25 |
+| **Version** | 1.188-rc · 2026-12-25 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1255,6 +1255,7 @@ the merge train), nightly (release blocker).
 | `e2e:board-promql-panels` | Create a board with counter, histogram and gauge PromQL panels against the fake: rate line, heatmap and line; an override to Stat survives save and reload |
 | `e2e:board-visible-only` | A 30-panel board with 6 on screen issues exactly 6 range queries on open; scrolling issues queries for newly visible panels only, and none on scrolling back. *#304:* the 6 are the requests that cover the window on open; flank and ladder requests (outside the window) do not count |
 | `e2e:board-overscan` | #304 (ADR-0038), on the http BFF and the PulsusDB fake's generated waves (chromium): O1 after the visible run and both flanks, `]`, `[`, `[` issue no request for the revealed window (none whose newest kept bucket lies in it, #811) and the first summary after each commit has the new window and the wave's max; O2 10 window changes 1 day apart in about 1 s → 9 cancelled, the last painted; O3 12 line panels never put more than 6 requests in flight; O4 a spike in a flank leaves the visible window's max and the auto axis; O5 a relative refresh hatches only the tail and refetches from anchor − 5 min − 4 × 256 steps; O6 Refresh now hatches every held span until the refetch lands |
+| `e2e:board-bars-step` | On the http-mode BFF (#849, T02 §4.4, T07 §4.3): a bars panel over 1 h, 24 h and 7 d asks for one step, first and on a refresh, of at least 4 px of its plot; no note of merged steps; the canvas shows bars of one height, that of the series' value | PR (chromium) |
 | `e2e:board-one-level` | #811 ([ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)), chromium, on the http BFF and the fake's `level` series (its value is the rollup level that a request of its length gets, with PulsusDB's documented defaults): a 24 h line panel has 60 as its lowest and highest value after the load, after two auto-refreshes and after a pan |
 | `e2e:backtest-one-level` | #814 (T16 §4.5.1), chromium, on the http BFF and the fake's `level` series: the rule editor's backtest over 7 d (the default) and 30 d has 60 as its lowest and highest value, all requests of a window have one length, at most three are in flight, and both notes on averaged data show |
 | `unit:backtest-levels` | #814: a stand-in that picks its level by the request's length: one length per window, past and lead; an hour fires alike in the newest request and in an older one; three reads at a time; cancel; a request over 10 s or 504 sent again once; Retry for what is missing; the comparison and its failures |
@@ -1907,7 +1908,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
-| 1.188-rc | 2026-12-25 | #849: §7.1 `unit:bars-one-value` |
+| 1.188-rc | 2026-12-25 | #849: §7.1 `unit:bars-one-value` and `e2e:board-bars-step` |
 | 1.187-rc | 2026-12-25 | #757: §7.1 adds the Jira part of `contract:endpoints-v1`, `itest:jira-delivery`, `itest:jira-lifecycle` and `itest:jira-contact-point` |
 | 1.186-rc | 2026-12-25 | #819: §7.1 `unit:comparison-layers` covers the layers' level of detail |
 | 1.185-rc | 2026-12-23 | #792 part 5 (#646, 2D part): §7.1 `golden:panel-alert-overlays`, `e2e:panel-alert-overlays` and `e2e:alert-chart-link` cover bars and bar charts |
