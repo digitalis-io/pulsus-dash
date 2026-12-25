@@ -7,7 +7,7 @@ import { expect, type Page } from '@playwright/test';
 import { plotOf } from './helpers.ts';
 
 /** Clicks, key presses and drags of `chartGestureScenario` (upper bounds, see the table). */
-export const CHART_SCENARIO_N = 14;
+export const CHART_SCENARIO_N = 18;
 
 export type Step = (label: string, count: number, act: () => Promise<void>) => Promise<void>;
 
@@ -32,7 +32,8 @@ export async function chartGestureScenario(page: Page, step: Step): Promise<void
   };
   const reset = page.getByRole('button', { name: 'Reset Y axis: Request rate' });
 
-  await step('chart wheel', 0, async () => {
+  // A held modifier is a key press of its own: 3 × `Alt`; below `Ctrl`, then `Alt` and `Shift`.
+  await step('chart wheel', 3, async () => {
     for (const d of [-100, 100, -100]) {
       const c = await centre();
       await page.mouse.move(c.x, c.y);
@@ -56,7 +57,7 @@ export async function chartGestureScenario(page: Page, step: Step): Promise<void
     await page.keyboard.up('Control');
     await commit(before);
   });
-  await step('chart value zoom', 1, async () => {
+  await step('chart value zoom', 2, async () => {
     await page.keyboard.down('Alt');
     await page.keyboard.down('Shift');
     for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -100);
