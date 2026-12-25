@@ -282,10 +282,10 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   rounds of opening the editor from the Panel menu, typing in Title, picking a query language,
   typing in Query, picking a visualisation, and Done), and `/t/demo/board/b-1` a fourth time with
   the chart gestures of #93 (`e2e/chartGestureScenario.ts`, at most 18 interactions, all on
-  `Request rate`: three rounds of ten wheels, eight pinch wheels with `Control`, eight `Shift`
-  wheels until **Reset Y axis** shows, a click on it, three left drags of 150 px, three right drags
-  of 120 px and a double-click; each commit is awaited through the URL; wheels are not Event Timing
-  interactions). An init script observes the Event Timing entries (`event`,
+  `Request rate`: three rounds of ten `Alt` wheels, eight pinch wheels with `Control`, eight
+  `Alt`+`Shift` wheels until **Reset Y axis** shows, a click on it, three left drags of 150 px,
+  three right drags of 120 px and a double-click; each commit is awaited through the URL; wheels are
+  not Event Timing interactions, a held modifier is one key press). An init script observes the Event Timing entries (`event`,
   `durationThreshold` 16) in every document the page loads and flushes them before each
   navigation; `scripts/inp.ts` (`aggregateInp`, `gateFailures`) computes **INP per document**
   (each interaction once, at its longest entry; the durations padded with zeros to the
