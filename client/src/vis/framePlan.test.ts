@@ -81,7 +81,8 @@ function plainData(d: FrameData) {
   }
 }
 const seriesOf = (s: readonly SeriesFrame[]) => plainData({ kind: 'series', series: s });
-const heat = (bounds: number[], counts: number[], ts = [0, 5000]) => ({
+// The samples are at 0 and 5 s: a column stands over the 5 s before its sample (#857).
+const heat = (bounds: number[], counts: number[], ts = [-5000, 0]) => ({
   kind: 'heatmap',
   heatmap: { timestamps: ts, bounds, counts },
 });

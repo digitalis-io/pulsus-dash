@@ -368,7 +368,10 @@ export type PickModel =
     }
   | {
       readonly kind: 'heatmap';
+      /** The columns' starts, as drawn (`mergeBuckets`). */
       readonly ref: Float64Array;
+      /** The last column's end. */
+      readonly toMs: number;
       readonly heatmap: HeatmapFrame;
       readonly scale: BucketScale;
       readonly unit: Unit;
@@ -1221,7 +1224,7 @@ export function bucketSpan(
 }
 
 /**
- * `bucketSpan` of a time bar: the newest has at least 1 px, in the gap after the bar before it, so what
+ * `bucketSpan` of a time bar or a heatmap's column: the newest has at least 1 px, in the gap after the bar before it, so what
  * goes on now is seen however short its part of a long window is (#849).
  */
 export function barSpan(
@@ -1473,12 +1476,18 @@ function drawHeatmap(
   let ts = h.timestamps;
   let counts = h.counts;
   let lastEnd: number | undefined;
-  if (ts.length > columnCount(plot))
-    ({ ts, counts, endMs: lastEnd } = mergeBuckets(ts, counts, nb, i.window, plot));
+  // The pointer and the keyboard read the columns drawn (#857).
+  let seen = h;
+  let toMs = bucketEnd(ts, ts.length - 1, i.window.toMs);
+  if (ts.length > columnCount(plot)) {
+    const m = mergeBuckets(ts, counts, nb, i.window, plot);
+    ({ ts, counts, endMs: lastEnd, toMs } = m);
+    seen = { timestamps: m.at, bounds: h.bounds, counts };
+  }
   let maxCount = 0;
   for (const c of counts) if (c > maxCount) maxCount = c;
   for (let t = 0; t < ts.length; t++) {
-    const span = bucketSpan(plot, i.window, ts, t, lastEnd);
+    const span = barSpan(plot, i.window, ts, t, lastEnd);
     if (span === null) continue;
     for (let b = 0; b < nb; b++) {
       const r = rampIndex(counts[t * nb + b] ?? 0, maxCount);
@@ -1498,7 +1507,7 @@ function drawHeatmap(
   return {
     ...base,
     summary: { ...summary, eventLabels },
-    pick: { kind: 'heatmap', ref: h.timestamps, heatmap: h, scale, unit: spec.unit },
+    pick: { kind: 'heatmap', ref: seen.timestamps, heatmap: seen, toMs, scale, unit: spec.unit },
   };
 }
 

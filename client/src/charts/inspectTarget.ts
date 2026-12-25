@@ -2,7 +2,7 @@
  * Inspector targets of the chart kinds (T25 §4.2, T25-002, plan #192 §3): the engine's `HoverItem`
  * of a keyboard row, the `InspectorTarget` an item names, and the selection an inspect writes.
  */
-import { bucketEnd, EMPTY_COVERAGE, seriesName, statValue, type SeriesFrame } from '../data/frames';
+import { EMPTY_COVERAGE, seriesName, statValue, type SeriesFrame } from '../data/frames';
 import type { FrameData, HoverItem, HoverRow, TimeHoverEvent, Unit, VisSpec } from '../engine/api';
 import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
@@ -23,17 +23,6 @@ const EMPTY_SET: GeoRowSet = Object.freeze({
 
 const seriesOf = (d: FrameData): readonly SeriesFrame[] => (d.kind === 'series' ? d.series : []);
 
-/** The index of `tMs` among `ts` (exact), else the last start at or before it; −1 if none. */
-function columnAt(ts: Float64Array, tMs: number): number {
-  let at = -1;
-  for (let i = 0; i < ts.length; i++) {
-    const t = ts[i] ?? NaN;
-    if (t === tMs) return i;
-    if (t <= tMs) at = i;
-  }
-  return at;
-}
-
 /** The keyboard crosshair's selected row as the engine's item (`toMsEnd`: the view's end). */
 export function hoverItemOf(
   spec: VisSpec,
@@ -43,13 +32,11 @@ export function hoverItemOf(
   toMsEnd: number,
 ): Extract<HoverItem, { kind: 'point' | 'bucket' }> {
   if (spec.kind === 'heatmap' && data.kind === 'heatmap') {
-    const ts = data.heatmap.timestamps;
-    const i = columnAt(ts, hover.tMs);
     return {
       kind: 'bucket',
       index: Number(row.key),
       tMs: hover.tMs,
-      toMs: i < 0 ? toMsEnd : bucketEnd(ts, i, toMsEnd),
+      toMs: hover.toMs ?? toMsEnd,
       count: row.value,
     };
   }

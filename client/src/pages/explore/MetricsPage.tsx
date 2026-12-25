@@ -236,6 +236,7 @@ export function MetricsPage() {
       isolatedKey,
       title: t('explore.result.title'),
       units: panelUnits(undefined, vis, shown.planned.rateApplied),
+      perStep: shown.planned.rateApplied || perStep(shown.text, 'promql'),
     });
   }, [shown, vis, isolatedKey]);
   // The pie's plan (#175): its guard may draw it as bars, with the notice.

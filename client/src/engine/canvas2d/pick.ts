@@ -44,6 +44,11 @@ function halfStep(ts: Float64Array): number {
   return n > 1 ? ((ts[n - 1] ?? 0) - (ts[0] ?? 0)) / (n - 1) / 2 : Infinity;
 }
 
+/** The end of heatmap column `i`: the next one's start, or the last one's own end (#857). */
+export function columnEnd(pick: Extract<PickModel, { kind: 'heatmap' }>, i: number): number {
+  return pick.ref[i + 1] ?? pick.toMs;
+}
+
 /** The time shown for bar `i` of `ref` (#849): of the step it shows, its start (counts) or its end. */
 export function barTime(pick: Extract<PickModel, { kind: 'bars' }>, i: number): number {
   const at = pick.series === pick.drawn.series ? pick.drawn.at : pick.ref;
@@ -138,12 +143,14 @@ export function hoverAt(
   if (m.pick.kind === 'stateTimeline') return p === null ? null : stateHoverAt(m.pick, p);
   const { plot } = m.summary;
   // The newest bar's time can lie just past the window (#849): the crosshair stays in the plot.
-  const last = m.pick.kind === 'bars' ? plot.x + plot.width : Infinity;
+  const last = m.pick.kind === 'line' ? Infinity : plot.x + plot.width;
   const xOf = (t: number): number =>
     Math.min(last, plot.x + ((t - v.lo) / (v.hi - v.lo)) * plot.width);
+  const { pick } = m;
+  const span = (i: number) => (pick.kind === 'heatmap' ? { toMs: columnEnd(pick, i) } : {});
   if (keyIndex !== null) {
     const { tMs, rows } = hoverRows(m.pick, keyIndex, 'keyboard', plot.y);
-    return { source: 'keyboard', tMs, xCss: xOf(tMs), yCss: plot.y, rows };
+    return { source: 'keyboard', tMs, xCss: xOf(tMs), yCss: plot.y, rows, ...span(keyIndex) };
   }
   if (p === null) return null;
   const t = v.lo + ((p.x - plot.x) / plot.width) * (v.hi - v.lo);
@@ -160,6 +167,7 @@ export function hoverAt(
     xCss: xOf(tMs),
     yCss: p.y,
     rows,
+    ...span(i),
     ...(lane === null ? {} : { lane }),
     ...(nearest === null ? {} : { nearest: nearest.key }),
   };

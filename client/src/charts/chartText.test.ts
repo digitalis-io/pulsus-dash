@@ -221,7 +221,9 @@ describe('the time of a bar', () => {
   });
   it('a heatmap’s column has the span that the hover gives (#857)', () => {
     const heat: VisSpec = { kind: 'heatmap', title: 'T', unit: { kind: 'none' }, countUnit: { kind: 'none' } }; // prettier-ignore
-    expect(crosshairText(heat, { ...at(T), toMs: T + H }, 'UTC')).toContain('12:00:00 – 13:00:00');
+    expect(crosshairText(heat, { ...at(T), toMs: T + H } as HoverEvent, 'UTC')).toContain(
+      '12:00:00 – 13:00:00',
+    );
   });
   it('has both days when they differ', () => {
     expect(spanText({ fromMs: T - 13 * H, toMs: T }, 'UTC')).toBe(

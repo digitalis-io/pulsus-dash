@@ -302,6 +302,17 @@ export function barSpanOf(
   return { fromMs: tMs, toMs: tMs + spec.stepMs * (binned?.by === 'sum' ? binned.steps : 1) };
 }
 
+/** The span that a hover's time stands for: a heatmap's column (#857) or a bar's step; else null. */
+export function hoverSpan(
+  spec: VisSpec,
+  h: HoverEvent | null,
+  binned?: FrameSummary['binned'],
+): TimeWindow | null {
+  if (h === null || h.tMs === null) return null;
+  const toMs = 'toMs' in h ? h.toMs : undefined;
+  return toMs === undefined ? barSpanOf(spec, h.tMs, binned) : { fromMs: h.tMs, toMs };
+}
+
 /** `12:00:00 – 14:00:00`, with both days when they differ. */
 export function spanText(s: TimeWindow, tz: string): string {
   return formatDate(s.fromMs, tz) === formatDate(s.toMs, tz)
@@ -323,7 +334,7 @@ export function crosshairText(
   if (h === null || h.tMs === null) return t('chart.crosshair.idle');
   // A state timeline's segment (T21 §4.2).
   if ('item' in h) return segmentText(h.item, valueUnit(spec), tz);
-  const span = barSpanOf(spec, h.tMs, binned);
+  const span = hoverSpan(spec, h, binned);
   const time = span === null ? formatTime(h.tMs, tz) : spanText(span, tz);
   const rows = sortedRows(h.rows, tooltipOf(spec).sort);
   const i = Math.min(Math.max(0, selected), rows.length - 1);

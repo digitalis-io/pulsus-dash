@@ -137,6 +137,8 @@ export interface PanelRun {
   readonly diagnostics: readonly Diagnostic[];
   readonly fetching: boolean;
   readonly stepMs: number | null;
+  /** Every window of the panel's queries grows with the step (`perStep`): a state timeline's times (#857). */
+  readonly perStep?: boolean;
   /** `planned.expanded` of the current key's own response only (§3.5); else null. */
   readonly expanded: string | null;
   /** The LogQL stream path's pager and controls (plan #67); else null. */
@@ -254,7 +256,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
                   ? 'langFailed'
                   : null;
 
-  const bars = panel.vis.kind === 'bars' && (a.perStep ?? perStep(text, 'promql'));
+  const covers = a.perStep ?? perStep(text, 'promql');
+  const bars = panel.vis.kind === 'bars' && covers;
   // Nothing is planned before the board's time is set (§4.6).
   const stepMs =
     timeReady && widthPx !== null && widthPx > 0
@@ -748,6 +751,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       stream: null,
       placeholder: false,
       retry: NO_RETRY,
+      perStep: covers,
       store: storeState,
       rank,
       stale,
@@ -766,6 +770,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       diagnostics,
       fetching,
       stepMs,
+      covers,
       expanded,
       storeState,
       rank,

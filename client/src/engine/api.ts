@@ -713,6 +713,8 @@ export interface TimeHoverEvent {
   readonly source: 'pointer' | 'keyboard';
   /** The snapped sample or bucket start. */
   readonly tMs: number;
+  /** A heatmap's column: its end (#857). */
+  readonly toMs?: number;
   readonly xCss: number;
   readonly yCss: number;
   /** Every shown series, in draw order; NaN samples omitted. */

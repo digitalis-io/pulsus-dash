@@ -81,13 +81,33 @@ export function canIsolate(vis: VisKind | null, r: ExploreResult): boolean {
 }
 
 /**
+ * Series read at moments, for a state timeline: the grid's last point can lie ahead of `now`, and what it
+ * has was read now, so it has that time (#857).
+ */
+function readBy(series: readonly SeriesFrame[], now: number): readonly SeriesFrame[] {
+  return series.map((s) => {
+    const n = s.timestamps.length;
+    if (!((s.timestamps[n - 1] ?? 0) > now && (s.timestamps[n - 2] ?? 0) < now)) return s;
+    const timestamps = s.timestamps.slice();
+    timestamps[n - 1] = now;
+    return { ...s, timestamps };
+  });
+}
+
+/**
  * `units` are the panel's resolved units (`panelUnits`, T22-015): `value` on line, bars and stat,
  * the heatmap's bucket bounds `value` and its counts `count`.
  */
 export function framePlan(
   vis: VisKind,
   r: ExploreResult,
-  o: { readonly isolatedKey: string | null; readonly title: string; readonly units: PanelUnits },
+  o: {
+    readonly isolatedKey: string | null;
+    readonly title: string;
+    readonly units: PanelUnits;
+    /** The values cover their step (`perStep`, or a rate the server applied): a state timeline's (#857). */
+    readonly perStep?: boolean;
+  },
 ): FramePlan {
   // A geomap is planned by `vis/geo/plan.ts` (T24-088), never here.
   if (vis === 'geomap') return { spec: null, data: null, notice: 'geomap' };
@@ -142,12 +162,16 @@ export function framePlan(
     }
     // The state timeline's gap threshold is the query step (T21-004, T21 §5).
     if (vis === 'stateTimeline' && r.stepMs !== null) {
-      return { spec, data: { kind: 'series', series, stepMs: r.stepMs }, notice: null };
+      const placed =
+        o.perStep === true ? atStepStart(series, r.stepMs) : readBy(series, Date.now());
+      return { spec, data: { kind: 'series', series: placed, stepMs: r.stepMs }, notice: null };
     }
     return { spec, data: { kind: 'series', series }, notice: null };
   }
+  // A column stands over the step that ends at its sample, as a bar does (#857).
+  const cells = r.stepMs === null ? r.series : atStepStart(r.series, r.stepMs);
   const heatmap =
-    isolated === undefined ? histogramBuckets(r.series) : isolateBucket(r.series, isolated.key);
+    isolated === undefined ? histogramBuckets(cells) : isolateBucket(cells, isolated.key);
   if (heatmap === null) return { spec, data: null, notice: 'noBuckets' };
   return { spec, data: { kind: 'heatmap', heatmap }, notice: null };
 }

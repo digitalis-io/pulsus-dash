@@ -65,9 +65,15 @@ export interface Cue {
   readonly state: HealthState;
 }
 
+/** Where a mark is drawn when that isn't its own extent: the newest run and the mark it is cut from (#857). */
+interface Drawn {
+  readonly from?: number;
+  readonly to?: number;
+}
+
 export type Mark =
-  | { readonly kind: 'run'; readonly run: Run }
-  | {
+  | (Drawn & { readonly kind: 'run'; readonly run: Run })
+  | (Drawn & {
       readonly kind: 'reduction';
       readonly facts: RunFacts;
       /** Every member run, complete, in order. */
@@ -79,7 +85,7 @@ export type Mark =
        * glyph on each (owner decision 2026-11-30: glyphs only where they fit, `stateGlyphs.ts`).
        */
       readonly glyphs: readonly Cue[];
-    };
+    });
 
 export interface Hit {
   readonly selected: Part;
@@ -295,7 +301,24 @@ function partsOf(
   if (cursor < w.toMs && !(covered && w.toMs - cursor < stepMs)) {
     out.push(partOf(c, cursor, w.toMs, null, null, false));
   }
+  // The newest sample, at the window's end or within a step after it: what holds now (T21-004, #857).
+  const k = newestIndex(ts, stepMs, w);
+  const at = ts[k] ?? NaN;
+  if (Number.isFinite(s.values[k])) out.push(partOf(c, at, at, s.values[k] ?? NaN, k, false));
   return out;
+}
+
+/** The first sample at or less than a step after the window's end, or −1. */
+function newestIndex(ts: Float64Array, stepMs: number, w: TimeWindow): number {
+  const k = ts.findIndex((x) => x >= w.toMs);
+  return (ts[k] ?? Infinity) < w.toMs + stepMs ? k : -1;
+}
+
+/** Whether sample `i` has a part in the window: it covers some of it, or is the newest. */
+export function shownIn(ts: Float64Array, i: number, stepMs: number, w: TimeWindow): boolean {
+  const from = ts[i] ?? NaN;
+  if (from >= w.toMs) return i === newestIndex(ts, stepMs, w);
+  return Math.min(from + stepMs, ts[i + 1] ?? Infinity) > w.fromMs;
 }
 
 const strip = (p: Part & { readonly pattern: Pattern }): Part => ({
@@ -391,7 +414,8 @@ export function rowRuns(
   for (const p of partsOf(c, s, stepMs, w)) {
     const k = `${p.displayText}\u0000${colourKey(p.displayColour)}\u0000${p.pattern}`;
     if (group.length > 0 && k === groupKey) {
-      group.push(p);
+      // The newest sample has no length: in the same state it changes nothing.
+      if (p.fromMs < p.toMs) group.push(p);
       continue;
     }
     if (group.length > 0) out.push(runOf(panelId, s.key, series, group));
@@ -537,7 +561,9 @@ function reductionOf(
 
 /**
  * A row's marks at `plotPx` CSS px over `w` (T21-003, T21-005): runs of 6 px or more stay `run`
- * marks; every maximal sequence of shorter runs becomes one `reduction`.
+ * marks; every maximal sequence of shorter runs becomes one `reduction`. The newest run that reaches the
+ * window's end is always its own mark, at least 2 px and, as far as it covers no more than half of the mark
+ * before it, 6 px at the right edge (#857).
  */
 export function reduceRow(
   panelId: string,
@@ -554,21 +580,33 @@ export function reduceRow(
     if (short.length > 0) out.push(reductionOf(panelId, short, x));
     short = [];
   };
+  const tail = row[row.length - 1];
   for (const r of row) {
     const px = (Math.min(r.toMs, w.toMs) - Math.max(r.fromMs, w.fromMs)) * scale;
     if (px < SHORT_PX) {
+      if (r === tail && row.length > 1 && r.samples > 0 && r.toMs >= w.toMs && scale > 0) break;
       short.push(r);
       continue;
     }
     flush();
     out.push({ kind: 'run', run: r });
+    if (r === tail) return out;
   }
   flush();
+  const before = out[out.length - 1];
+  if (tail === undefined || before === undefined) return out;
+  if (before.kind === 'reduction' && before.runs[before.runs.length - 1] === tail) return out;
+  const room = (plotPx - Math.max(0, x(markFrom(before)))) / 2;
+  const from = w.toMs - Math.max(2, Math.min(SHORT_PX, room)) / scale;
+  out[out.length - 1] = { ...before, to: from };
+  out.push({ kind: 'run', run: tail, from });
   return out;
 }
 
-const markFrom = (k: Mark): number => (k.kind === 'run' ? k.run.fromMs : k.facts.fromMs);
-const markTo = (k: Mark): number => (k.kind === 'run' ? k.run.toMs : k.facts.toMs);
+/** A mark's extent as drawn, ms. */
+export const markFrom = (k: Mark): number =>
+  k.from ?? (k.kind === 'run' ? k.run.fromMs : k.facts.fromMs);
+export const markTo = (k: Mark): number => k.to ?? (k.kind === 'run' ? k.run.toMs : k.facts.toMs);
 
 /** The index of the interval covering `at` in sorted, disjoint `xs`, or −1. */
 function covering<T>(
@@ -622,7 +660,8 @@ export function hitTest(marks: readonly Mark[], atMs: number): Hit | null {
         (p) => p.fromMs,
         (p) => p.toMs,
       )
-    ];
+      // The newest run is drawn wider than it is: its first part.
+    ] ?? (mark.from === undefined ? undefined : run.parts[0]);
   if (part === undefined) return null;
   return mark.kind === 'run'
     ? { selected: part, selectedRun: run, displayed: factsOf(run), reason: 'covers' }
@@ -660,7 +699,8 @@ export function segmentOf(
   return {
     kind: 'segment',
     key,
-    atMs,
+    // Within the part: the newest run is drawn from before its time.
+    atMs: Math.max(atMs, h.selected.fromMs),
     part: partFacts(h.selected),
     run: factsOf(h.selectedRun),
     displayed: h.displayed,

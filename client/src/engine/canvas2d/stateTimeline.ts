@@ -7,7 +7,7 @@
  * glyphs only where they fit, once centred on a merged narrow span of one state, never touching); a
  * category with its series colour (its pattern under "Patterns on charts"); "other (n)" in
  * `category-other` (the grid under the preference); no data and Unknown with the subtle hatch; a
- * reduction mark as a neutral half-height bar in `reduced`, with a tick per clustered alert run.
+ * reduction mark as a neutral half-height bar in `reduced`, with each alert run in its own colour over it.
  * Under the preference or forced colours a narrow alert run without a glyph gets a top-edge tick. Healthy runs are drawn quieter than watch, degraded and failing ones,
  * and a row with an alert run names its worst state in the label column, so breaches stand out.
  *
@@ -34,11 +34,14 @@ import {
   hitTest,
   healthRank,
   markAt,
+  markFrom,
+  markTo,
   reduceRow,
   reductionCount,
   rowRuns,
   gapStep,
   segmentOf,
+  shownIn,
   type Categories,
   type Mark,
   type Run,
@@ -80,6 +83,8 @@ const ROUND_MIN = 10;
 /** The glow of a run that is a problem, in its own colour. */
 const GLOW_ALPHA = 0.55;
 const GLOW_BLUR = 10;
+/** The narrowest alert run in a reduction, CSS px (#857). */
+const ALERT_PX = 2;
 /** Ticks: 1 device px wide, this tall (T21-003). */
 const TICK_H = 4;
 const GLYPH_FONT = (px: number): string =>
@@ -122,23 +127,33 @@ function categories(spec: StateTimelineSpec, series: readonly SeriesFrame[]): Ca
   return cats;
 }
 
-/** Per series: its worst mapped state over every sample (the page markers); null when healthy. */
-const worstCache = new WeakMap<SeriesFrame, { key: string; worst: HealthState | null }>();
+/** Per series: its samples in an alert state (the page markers), found once per data. */
+const alertCache = new WeakMap<SeriesFrame, { key: string; alerts: [number, HealthState][] }>();
 
-function seriesWorst(s: SeriesFrame, spec: StateTimelineSpec, key: string): HealthState | null {
-  const hit = worstCache.get(s);
-  if (hit?.key === key) return hit.worst;
-  let worst: HealthState | null = null;
-  for (const v of s.values) {
-    const i = matchMapping(spec.mappings, Number.isFinite(v) ? v : null);
-    const c = i === null ? undefined : spec.mappings[i]?.colour;
-    const st = c?.role === 'state' ? c.state : null;
-    if (healthRank(st) > healthRank(worst)) worst = st;
-    if (worst === 'failing') break;
+/** The worst alert state of `s` in the window, by what its row draws; null when healthy (#857). */
+function seriesWorst(
+  s: SeriesFrame,
+  spec: StateTimelineSpec,
+  key: string,
+  step: number,
+  w: TimeWindow,
+): HealthState | null {
+  let hit = alertCache.get(s);
+  if (hit?.key !== key) {
+    hit = { key, alerts: [] };
+    for (let k = 0; k < s.values.length; k++) {
+      const v = s.values[k] ?? NaN;
+      const c =
+        spec.mappings[matchMapping(spec.mappings, Number.isFinite(v) ? v : null) ?? -1]?.colour;
+      if (c?.role === 'state' && healthRank(c.state) >= 2) hit.alerts.push([k, c.state]);
+    }
+    alertCache.set(s, hit);
   }
-  const w = healthRank(worst) >= 2 ? worst : null;
-  worstCache.set(s, { key, worst: w });
-  return w;
+  let worst: HealthState | null = null;
+  for (const [k, state] of hit.alerts) {
+    if (healthRank(state) > healthRank(worst) && shownIn(s.timestamps, k, step, w)) worst = state;
+  }
+  return worst;
 }
 
 const nameOf = (s: SeriesFrame): string => s.name ?? seriesName(s.labels);
@@ -226,11 +241,17 @@ interface RowDraw {
   readonly x: (ms: number) => number;
 }
 
-function drawRun(d: RowDraw, row: StateRowModel, r: Run, last: boolean): void {
+function drawRun(
+  d: RowDraw,
+  row: StateRowModel,
+  m: Extract<Mark, { kind: 'run' }>,
+  last: boolean,
+): void {
+  const r = m.run;
   const { i, plot, x } = d;
   const { ctx, colours: c } = i;
-  const x0 = Math.max(plot.x, x(r.fromMs));
-  const x1 = Math.min(plot.x + plot.width, x(r.toMs));
+  const x0 = Math.max(plot.x, x(markFrom(m)));
+  const x1 = Math.min(plot.x + plot.width, x(markTo(m)));
   // A 1 px seam between adjacent runs; none after the last.
   const w = Math.max(0, x1 - x0 - (last ? 0 : 1));
   if (!(w > 0)) return;
@@ -294,22 +315,20 @@ function drawReduction(
 ): void {
   const { i, plot, x } = d;
   const { ctx, colours: c } = i;
-  const dpr = i.dpr ?? 1;
-  const x0 = Math.max(plot.x, x(m.facts.fromMs));
-  const x1 = Math.min(plot.x + plot.width, x(m.facts.toMs));
-  const w = Math.max(1 / dpr, x1 - x0);
+  const right = plot.x + plot.width;
+  const x0 = Math.max(plot.x, x(markFrom(m)));
+  const x1 = Math.min(right, x(markTo(m)));
+  const w = Math.max(1 / (i.dpr ?? 1), x1 - x0);
   const h = Math.max(2, row.barH / 2);
   ctx.fillStyle = c.reduced;
   ctx.fillRect(x0, row.barY + (row.barH - h) / 2, w, h);
-  // Ticks above the half bar, in the state colour; glyphs centred on the bar with a halo.
-  for (const t of m.ticks) {
-    ctx.fillStyle = c.state[t.state];
-    ctx.fillRect(
-      plot.x + Math.floor(t.x * dpr) / dpr,
-      row.barY,
-      1 / dpr,
-      Math.min(TICK_H, (row.barH - h) / 2 + 1),
-    );
+  // Every alert run in its place and colour, at least 2 px of the whole bar, the worst on top (#857).
+  const alerts = m.runs.filter((r) => healthRank(r.state) >= 2);
+  alerts.sort((a, b) => healthRank(a.state) - healthRank(b.state));
+  for (const r of alerts) {
+    const from = Math.max(plot.x, Math.min(right - ALERT_PX, Math.floor(x(r.fromMs))));
+    ctx.fillStyle = c.state[r.state ?? 'unknown'];
+    ctx.fillRect(from, row.barY, Math.max(ALERT_PX, Math.min(right, x(r.toMs)) - from), row.barH);
   }
 }
 
@@ -458,7 +477,7 @@ export function drawStateTimeline(
       const alpha = ctx.globalAlpha;
       r.marks.forEach((m, n) => {
         ctx.globalAlpha = alpha;
-        if (m.kind === 'run') drawRun(d, r, m.run, n === r.marks.length - 1);
+        if (m.kind === 'run') drawRun(d, r, m, n === r.marks.length - 1);
         else drawReduction(d, r, m);
       });
       ctx.globalAlpha = alpha;
@@ -486,7 +505,7 @@ export function drawStateTimeline(
   for (let p = 0; p < pages; p++) {
     let worst: HealthState | null = null;
     for (const s of capped.slice(p * per, p * per + per)) {
-      const sw = seriesWorst(s, spec, key);
+      const sw = seriesWorst(s, spec, key, step, w);
       if (healthRank(sw) > healthRank(worst)) worst = sw;
     }
     pageWorst.push(worst);
@@ -551,16 +570,21 @@ export function stateHoverAt(
   const item = segmentAt(pick, k, atMsOf(pick, p.x));
   return item === null
     ? null
-    : { source: 'pointer', tMs: item.atMs, xCss: p.x, yCss: p.y, rows: [], item };
+    : {
+        source: 'pointer',
+        tMs: Math.min(item.atMs, pick.window.toMs),
+        xCss: p.x,
+        yCss: p.y,
+        rows: [],
+        item,
+      };
 }
 
 /** The x extent (CSS px) of mark `m` of a row, clipped to the plot. */
 export function markBox(pick: StatePick, m: Mark): { x0: number; x1: number } {
   const { plot, window: w } = pick;
-  const from = m.kind === 'run' ? m.run.fromMs : m.facts.fromMs;
-  const to = m.kind === 'run' ? m.run.toMs : m.facts.toMs;
   const x = (ms: number): number => plot.x + ((ms - w.fromMs) / (w.toMs - w.fromMs)) * plot.width;
-  return { x0: Math.max(plot.x, x(from)), x1: Math.min(plot.x + plot.width, x(to)) };
+  return { x0: Math.max(plot.x, x(markFrom(m))), x1: Math.min(plot.x + plot.width, x(markTo(m))) };
 }
 
 /**
@@ -580,7 +604,8 @@ export function drawStateOverlay(
       (r) => r.key === hover.item.key && hover.yCss >= r.y && hover.yCss < r.y + r.pitch,
     );
     const row = pick.rows[k >= 0 ? k : pick.rows.findIndex((r) => r.key === hover.item.key)];
-    const mark = row?.marks[markAt(row.marks, hover.item.atMs)];
+    // The newest sample's time can lie after the window's end: its mark is the last.
+    const mark = row?.marks[markAt(row.marks, Math.min(hover.item.atMs, pick.window.toMs - 1))];
     if (hover.source === 'pointer') {
       ctx.fillStyle = c.crosshair;
       ctx.fillRect(Math.round(hover.xCss), plot.y, 1, plot.height);

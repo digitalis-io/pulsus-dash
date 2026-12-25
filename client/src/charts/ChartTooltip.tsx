@@ -52,8 +52,8 @@ export interface ChartTooltipProps {
   /** Each row's field format by key (#421, ADR-0071); absent or null = `unit` for every row. */
   readonly formats?: FieldFormats | null;
   readonly timeZone: string;
-  /** The span that a time stands for: a bar's step (#849); absent or null = an instant. */
-  readonly spanOf?: (tMs: number) => TimeWindow | null;
+  /** The span that the hover's time stands for: a bar's step (#849), a heatmap's column (#857); absent or null = an instant. */
+  readonly span?: TimeWindow | null;
   /** The rows are a stack's (T27-004): a "Stacked total" row follows them. */
   readonly stacked?: boolean;
   /**
@@ -93,7 +93,7 @@ export function ChartTooltip({
   unit,
   formats = null,
   timeZone,
-  spanOf,
+  span = null,
   stacked = false,
   scale = null,
   lanes3d = false,
@@ -125,9 +125,8 @@ export function ChartTooltip({
   const rows = one === null ? ordered : [one];
   const n = rows.length;
   const timeText = (tMs: number): string => {
-    const span = spanOf?.(tMs) ?? { fromMs: tMs, toMs: tMs };
     const zone = formatZoneShort(timeZone, tMs);
-    return span.fromMs < span.toMs
+    return span !== null
       ? `${formatRange(span.fromMs, span.toMs, timeZone)} ${zone}`
       : `${formatDate(tMs, timeZone)}, ${formatTime(tMs, timeZone)} ${zone}`;
   };

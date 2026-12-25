@@ -6,7 +6,7 @@
  * window), and every result goes through the same `hitTest` as a click.
  */
 import type { SelectEvent, StateHoverEvent } from '../api';
-import { markAt } from '../../vis/transforms/stateRuns';
+import { markAt, markFrom } from '../../vis/transforms/stateRuns';
 import { atMsOf, markBox, segmentAt, type StatePick } from './stateTimeline';
 
 interface Focus {
@@ -106,7 +106,7 @@ export class StateKeys {
     const b = markBox(pick, mark);
     return {
       source: 'keyboard',
-      tMs: item.atMs,
+      tMs: Math.min(item.atMs, pick.window.toMs),
       xCss: (b.x0 + b.x1) / 2,
       yCss: row.y + row.pitch / 2,
       rows: [],
@@ -127,8 +127,7 @@ export class StateKeys {
   private startOf(pick: StatePick, f: Focus): number | null {
     const m = pick.rows[f.row]?.marks[f.mark];
     if (m === undefined) return null;
-    const from = m.kind === 'run' ? m.run.fromMs : m.facts.fromMs;
-    return Math.max(from, pick.window.fromMs);
+    return Math.max(markFrom(m), pick.window.fromMs);
   }
 
   private item(pick: StatePick, f: Focus) {

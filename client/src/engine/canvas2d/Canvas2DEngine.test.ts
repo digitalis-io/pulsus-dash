@@ -852,13 +852,14 @@ describe('heatmap missing cells (plan #63 §4.3.1)', () => {
     expect(h.a11y.at(-1)).toMatchObject({ min: 2, max: 4, last: 6 });
   });
 
-  it('Canvas2DEngine heatmap compressed missing: a merged cell with a missing bucket is not drawn', () => {
+  it('Canvas2DEngine heatmap compressed missing: a merged cell is missing only when every bucket is (#857)', () => {
     const target = document.createElement('div');
     const h = harness(Canvas2DEngine, { keyTarget: target });
     const n = 2000;
     const counts = new Float64Array(2 * n);
     for (let i = 0; i < n; i++) {
-      counts[2 * i] = i % 2 === 1 && i < 1000 ? NaN : 4;
+      // Every other bucket missing, then a gap of 200, then all there.
+      counts[2 * i] = (i % 2 === 1 && i < 800) || (i >= 800 && i < 1000) ? NaN : 4;
       counts[2 * i + 1] = 2;
     }
     const bounds = new Float64Array([1, Infinity]);
@@ -883,13 +884,15 @@ describe('heatmap missing cells (plan #63 §4.3.1)', () => {
       .filter((o) => ramp.includes(o.fillStyle));
     const inRow0 = fills.filter((o) => Math.abs(Number(o.args[1]) - row0.y1) < 1e-6);
     const inInf = fills.filter((o) => Math.abs(Number(o.args[1]) - inf.y0) < 1e-6);
-    // (1) Row 0 is drawn only where no merged bucket is missing: the right half.
-    expect(inRow0.length).toBeGreaterThanOrEqual(1);
-    const mid = Math.round(plot.x + plot.width / 2) - 1;
-    expect(inRow0.filter((o) => Number(o.args[0]) < mid).map((o) => Number(o.args[0]))).toEqual([]);
+    // (1) Row 0 is drawn wherever a merged bucket is there, and not over the gap.
+    const at = (ms: number) => plot.x + (ms / 2_000_000) * plot.width;
+    const drawnIn = (a: number, b: number) =>
+      inRow0.filter((o) => Number(o.args[0]) > at(a) + 2 && Number(o.args[0]) < at(b) - 2).length;
+    expect(drawnIn(0, 800_000)).toBeGreaterThan(0.9 * (at(800_000) - at(0)));
+    expect(drawnIn(800_000, 1_000_000)).toBe(0);
     // (2) The +Inf row has no missing bucket and starts at the left edge.
     expect(inInf.some((o) => Number(o.args[0]) === plot.x)).toBe(true);
-    // (3) Keyboard hover lists the raw buckets, never a merged sum.
+    // (3) Keyboard hover lists the drawn column: the highest of its buckets, never a merged sum.
     key(target, 'ArrowRight');
     h.flush();
     expect(rows(h)).toEqual([
@@ -898,7 +901,10 @@ describe('heatmap missing cells (plan #63 §4.3.1)', () => {
     ]);
     key(target, 'ArrowRight');
     h.flush();
-    expect(rows(h)).toEqual([{ key: '1', value: 2 }]);
+    expect(rows(h)).toEqual([
+      { key: '1', value: 2 },
+      { key: '0', value: 4 },
+    ]);
     // (4) The summary reads the raw cells.
     expect(h.a11y.at(-1)).toMatchObject({ max: 4 });
   });

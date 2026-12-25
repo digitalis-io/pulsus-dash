@@ -5,11 +5,10 @@
  * nearest segment edge (ties: lower stack index); heatmap: the bucket under the pointer. Null when
  * there is no mark: the caller clears the selection. Runs once per click, never per frame.
  */
-import { bucketEnd } from '../../data/frames';
 import type { HoverItem } from '../api';
 import type { Span } from './camera';
 import { barSpan, type LayerModel, type PickModel } from './draw';
-import { bucketIndex, hoverRows, nearestIndex, nearestRow } from './pick';
+import { bucketIndex, columnEnd, hoverRows, nearestIndex, nearestRow } from './pick';
 import { stateHoverAt } from './stateTimeline';
 
 interface Point {
@@ -37,7 +36,7 @@ export function pickItem(model: LayerModel, view: Span, p: Point): HoverItem | n
         kind: 'bucket',
         index: Number(row.key),
         tMs,
-        toMs: bucketEnd(pick.ref, i, view.hi),
+        toMs: columnEnd(pick, i),
         count: row.value,
       };
     }
