@@ -553,6 +553,35 @@
   padding: 0;
 }
 
+/* A single filled stat is one lit block: its header stands on the tile's ground (T22 §4.2). */
+.panel[data-stat-ground] {
+  background: var(--stat-ground);
+}
+
+.panel[data-stat-ground] .panelHeader,
+.panel[data-stat-ground] .panelHeader .unit,
+.panel[data-stat-ground] .panelHeader .tool,
+.panel[data-stat-ground] .statThreshold {
+  color: var(--stat-on);
+}
+
+/* The state's tag (`StateGlyph`): its glyph, word and tint in the ground's text colour. */
+.panel[data-stat-ground] .statChip > * {
+  --state-colour: var(--stat-on);
+  --state-text: var(--stat-on);
+  --text: var(--stat-on);
+}
+
+.panel[data-stat-ground] .tools {
+  background: var(--stat-ground);
+}
+
+@media (forced-colors: active) {
+  .panel[data-stat-ground] {
+    background: Canvas;
+  }
+}
+
 /* A panel refetch past 300 ms (plan #64 A.2, VL-015): the #63 Explore shimmer, over the body. */
 .shimmer {
   position: absolute;

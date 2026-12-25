@@ -15,7 +15,8 @@ import { bucketScale } from './bucketScale';
 import { barStats } from './summary';
 import { brushSnapUnit } from './columns';
 import { Canvas2DEngine, ChartUnsupportedError, MAX_SERIES } from './Canvas2DEngine';
-import { seriesColourIndex, withAlpha } from './palette';
+import { withAlpha, themeColours } from './palette';
+import { lightOf } from './statGround';
 import { barFills } from '../../test/barFills';
 
 const K = (i: number): string => `00000000000000${i.toString(16).padStart(2, '0')}`;
@@ -43,9 +44,21 @@ const SPARK_OPS = [
 
 /** A stat's own colour under the title `T`: a total's comes from its panel's title. */
 const statColour = (s: SeriesFrame): string =>
-  Object.keys(s.labels).length > 0
-    ? (seriesPalette.dark[seriesColourIndex(s)] ?? '')
-    : (seriesPalette.dark[[0, 2, 3, 4, 6]['T'.charCodeAt(0) % 5] ?? 0] ?? '');
+  lightOf(
+    themeColours('dark'),
+    { kind: 'stat', title: 'T', unit: { kind: 'none' } },
+    {
+      key: s.key,
+      labels: s.labels,
+      name: '',
+      value: 1,
+      state: null,
+      baseline: null,
+      anomaly: null,
+      spark: null,
+    },
+    true,
+  );
 
 function show(
   h: Harness,

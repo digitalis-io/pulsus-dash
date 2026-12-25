@@ -511,10 +511,19 @@ panels yet". A tile
 draws its number and sparkline again each time it scrolls back into view, so a browser that
 discarded the drawing while the tile was off screen does not leave it blank. With thresholds, the tile also shows:
 
-- a **state chip** above the number: the state of the value (OK when it crosses no threshold,
+- a **state chip** in the panel's header: the state of the value (OK when it crosses no threshold,
   Unknown when there is no value);
 - the **threshold text** under it: the threshold the value crossed, in its state's colour, or else
   the next threshold it would reach, muted.
+
+The number and its trend shine in one colour: the state's with thresholds, else the panel's own. **Colour**
+in the panel editor's stat options chooses how it is used:
+
+| Colour | A healthy value | Watch, Degraded, Failing |
+|---|---|---|
+| **Value** (the default) | coloured number and trend | the same, in the state's colour |
+| **Background** | the whole tile is filled with the colour, header included | the same: yellow, orange or red |
+| **None** | plain number, coloured trend | plain number with the state's glyph |
 
 ### Pies
 

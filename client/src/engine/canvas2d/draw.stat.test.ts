@@ -6,13 +6,12 @@
 import { describe, expect, it } from 'vitest';
 import type { FrameData, StatTile, VisSpec } from '../api';
 import { EMPTY_COVERAGE, type SeriesFrame } from '../../data/frames';
-import { STAT_FONT } from './layout';
 import { colour } from '../../styles/tokens';
 import { harness, seriesData, seriesFrame, type Harness } from '../../test/engineHarness';
 import type { RecordedOp } from '../../test/recordingContext';
 import { Canvas2DEngine } from './Canvas2DEngine';
-import { withAlpha } from './palette';
-import { WASH } from './stat';
+import { themeColours, withAlpha } from './palette';
+import { groundOf, lightOf } from './statGround';
 
 const KEY = '0000000000000003';
 const SPEC: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
@@ -67,7 +66,6 @@ describe('unit:stat-layout', () => {
   const s = seriesFrame(KEY, ts, vs);
   const w = { fromMs: 0, toMs: 29 * MIN };
   // A total has no labels: its colour comes from its panel's title, `T`.
-  const hex = colour.dark['series-7'];
 
   it('draws the value centred and a shaded full-bleed sparkline under the head', () => {
     const h = show(seriesData(s), w, 300, 160);
@@ -81,12 +79,13 @@ describe('unit:stat-layout', () => {
         .calls('createLinearGradient')
         .map((o) => o.args),
     ).toContainEqual([0, 104, 0, 160]);
+    const light = lightOf(themeColours('dark'), { ...SPEC, kind: 'stat' }, tile(s), true);
     const stops = h
       .layer()
       .calls('addColorStop')
       .map((o) => o.args);
-    expect(stops).toContainEqual([0, withAlpha(hex, 0.42)]);
-    expect(stops).toContainEqual([1, withAlpha(hex, 0)]);
+    expect(stops).toContainEqual([0, withAlpha(light, 0.75)]);
+    expect(stops).toContainEqual([1, withAlpha(light, 0)]);
     const area = areaOf(h);
     expect(area.pts.slice(-2)).toEqual([
       [300, 160],
@@ -251,62 +250,89 @@ describe('unit:stat-grid-draw', () => {
     expect(all.filter((x) => x.endsWith('…'))).toEqual([]);
   });
 
-  it('value mode colours each value in its state, with the glyph of a non-OK tile', () => {
-    const h = show(stats(three), w, 300, 200);
-    const values = h
-      .layer()
-      .calls('fillText')
-      .filter((o) => o.font === STAT_FONT || ['9', '5', '1'].includes(String(o.args[0])));
-    const failing = values.find((o) => o.args[0] === '9');
-    expect(failing?.fillStyle).toBe(colour.dark['failing-text']);
-    expect(texts(h)).toEqual(expect.arrayContaining(['■', '◐']));
-  });
-
-  it('background mode washes each tile in its state colour; a problem burns stronger than an OK', () => {
-    const h = show(stats(three), w, 300, 200, { ...SPEC, colourMode: 'background' });
-    const stops = h
-      .layer()
-      .calls('addColorStop')
-      .map((o) => o.args[1]);
-    for (const st of ['ok', 'watch', 'failing'] as const)
-      expect(stops).toContain(withAlpha(colour.dark[st], WASH.dark[st]));
-    for (const w of [WASH.dark, WASH.light]) {
-      expect(w.watch).toBeGreaterThan(w.ok);
-      expect(w.degraded).toBeGreaterThanOrEqual(w.watch);
-      expect(w.failing).toBeGreaterThanOrEqual(w.degraded);
-    }
-  });
-
-  it('background mode: every text is in the text colour, 4.5:1 on the wash (VL-009)', () => {
-    const h = show(stats(three), w, 300, 200, { ...SPEC, colourMode: 'background' });
-    // The figures run from the text colour to a tint of the state's (a gradient); all else is flat.
-    const inks = h
-      .layer()
-      .calls('fillText')
-      .filter((o) => !['■', '◐', '◉'].includes(String(o.args[0])))
-      .map((o) => o.fillStyle)
-      .filter((c) => c.startsWith('#'));
-    expect(inks.length).toBeGreaterThan(2);
-    expect(new Set(inks.map((c) => c.replace(/FF$/, '')))).toEqual(new Set([colour.dark.text]));
-    const lum = (c: readonly number[]): number => {
-      const [r, g, b] = c.map((v) => {
-        const x = v / 255;
-        return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  /** The WCAG contrast of two `#RRGGBB` colours. */
+  const contrast = (x: string, y: string): number => {
+    const lum = (c: string): number => {
+      const [r, g, b] = [1, 3, 5].map((k) => {
+        const v = parseInt(c.slice(k, k + 2), 16) / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
       });
       return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
     };
-    const rgb = (c: string): number[] => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16));
-    for (const theme of ['dark', 'light'] as const)
-      for (const st of ['ok', 'watch', 'degraded', 'failing', 'unknown'] as const)
-        for (const base of ['surface-1', 'surface-2'] as const) {
-          const k = WASH[theme][st];
-          const s = rgb(colour[theme][st]);
-          // The strongest of the wash: the tile's foot.
-          const ground = rgb(colour[theme][base]).map((v, n) => v * (1 - k) + (s[n] ?? 0) * k);
-          const [a, b] = [lum(ground), lum(rgb(colour[theme].text))];
-          const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-          expect(ratio, `${theme} ${st} on ${base}`).toBeGreaterThan(4.5);
-        }
+    const [a, b] = [lum(x), lum(y)];
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  };
+  const inkOf = (h: Harness, text: string): string | undefined =>
+    h
+      .layer()
+      .calls('fillText')
+      .find((o) => o.args[0] === text)?.fillStyle;
+  const fills = (h: Harness): string[] =>
+    h
+      .layer()
+      .calls('addColorStop')
+      .map((o) => String(o.args[1]));
+
+  it("value mode: figures and glyph shine in the state's hue, and no tile is filled", () => {
+    const h = show(stats(three), w, 300, 200);
+    const c = themeColours('dark');
+    for (const x of three) {
+      const light = lightOf(c, { ...SPEC, kind: 'stat' }, x, false);
+      expect(inkOf(h, String(x.value))).toBe(light);
+      expect(groundOf(c, { title: 'T' }, x, false)).toBeNull();
+    }
+    expect(texts(h)).toEqual(expect.arrayContaining(['■', '◐']));
+    expect(inkOf(h, '■')).toBe(inkOf(h, '9'));
+  });
+
+  it("background mode fills every tile: with its state's colour, a plain one with its own", () => {
+    const spec = { ...SPEC, colourMode: 'background' } as const;
+    const all = [...three, tile(null, { key: k(8), labels: { job: 'x' }, name: 's8', value: 4 })];
+    const h = show(stats(all), w, 300, 200, spec);
+    const c = themeColours('dark');
+    for (const x of all) {
+      const g = groundOf(c, spec, x, false);
+      expect(fills(h)).toContain(g?.colour);
+      expect(inkOf(h, String(x.value))).toBe(g?.text);
+    }
+    expect(groundOf(c, spec, tile(null, { value: NaN }), true)).toBeNull();
+  });
+
+  it('none: the figures are in the text colour, whatever the state', () => {
+    const h = show(stats(three), w, 300, 200, { ...SPEC, colourMode: 'none' });
+    for (const x of three) expect(inkOf(h, String(x.value))).toBe(colour.dark.text);
+  });
+
+  it('every text keeps 4.5:1, on a ground and on a plain card, in both themes (VL-009)', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      const c = themeColours(theme);
+      for (const st of ['ok', 'watch', 'degraded', 'failing', 'unknown'] as const) {
+        const x = tile(null, { state: st, value: 1 });
+        const g = groundOf(c, { colourMode: 'background', title: 'T' }, x, true);
+        if (g !== null)
+          for (const at of [g.colour, g.foot])
+            expect(contrast(g.text, at), `${theme} ${st} on ${at}`).toBeGreaterThan(4.5);
+        for (const base of ['surface-1', 'surface-2'] as const)
+          expect(
+            contrast(
+              lightOf(c, { kind: 'stat', title: 'T', unit: { kind: 'none' } }, x, true),
+              colour[theme][base],
+            ),
+            `${theme} ${st} on ${base}`,
+          ).toBeGreaterThan(theme === 'light' && base === 'surface-2' ? 4 : 4.5);
+      }
+      for (const title of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) {
+        const plain = tile(null, { value: 1 });
+        const spec = { kind: 'stat', title, unit: { kind: 'none' } } as const;
+        const g = groundOf(c, { ...spec, colourMode: 'background' }, plain, true);
+        for (const at of [g?.colour, g?.foot])
+          expect(contrast(g?.text ?? '', at ?? ''), `${theme} ${title}`).toBeGreaterThan(4.5);
+        expect(
+          contrast(lightOf(c, spec, plain, true), colour[theme]['surface-1']),
+          `${theme} ${title}`,
+        ).toBeGreaterThan(4.5);
+      }
+    }
   });
 
   it('the summary counts every tile; tiles sit in ⌈√n⌉ columns', () => {

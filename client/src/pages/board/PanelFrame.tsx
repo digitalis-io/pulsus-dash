@@ -18,6 +18,7 @@
 import { swatchPaint, type ColourScale } from '../../charts/colourScale';
 import type { SeriesRow } from '../../explore/seriesRows';
 import {
+  type CSSProperties,
   forwardRef,
   memo,
   useCallback,
@@ -95,6 +96,8 @@ import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import { nextSort, problemRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
+import { themeColours } from '../../engine/canvas2d/palette';
+import { panelGround } from '../../engine/canvas2d/statGround';
 import { statHasTrend } from '../../engine/canvas2d/statLayout';
 import { unitLabel } from '../../i18n/format';
 import { t } from '../../i18n/t';
@@ -120,6 +123,7 @@ import type { BoardFilter } from '../../state/boardParams';
 import { useFollowing } from '../../state/followWindow';
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
+import { useResolvedTheme } from '../../theme/useResolvedTheme';
 import { barAction, type BarAction, type BarContext } from '../../vis/barAction';
 import {
   crossed,
@@ -240,6 +244,22 @@ type FrameView = Extract<PanelView, { kind: 'frame' }>;
 function legendState(t: Thresholds, v: number | null): ThresholdState | null {
   const s = thresholdState(t, v);
   return s === 'watch' || s === 'degraded' || s === 'failing' ? s : null;
+}
+
+/**
+ * The panel of a single stat takes its tile's ground (`background`), so header and tile are one block
+ * (T22 §4.2). The attribute turns the header's text; the colours go in through CSSOM.
+ */
+function useStatGround(view: PanelView) {
+  const theme = useResolvedTheme();
+  if (view.kind !== 'frame' || view.spec.kind !== 'stat') return {};
+  const ground = panelGround(themeColours(theme), view.spec, view.data);
+  return ground === null
+    ? {}
+    : {
+        'data-stat-ground': '',
+        style: { '--stat-ground': ground.colour, '--stat-on': ground.text } as CSSProperties,
+      };
 }
 
 /** The stat tile's chip state and the step its threshold text shows (§4.4). */
@@ -1094,6 +1114,7 @@ export function PanelPreview({
   const unit =
     view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
   const health = panelHealth(view);
+  const ground = useStatGround(view);
   // A bar chart previews with its pick context and no pick (plan #173 Part 3b §4.3).
   const category = useMemo<PanelCategory>(
     () => ({
@@ -1113,6 +1134,7 @@ export function PanelPreview({
       data-panel-vis={visOf(view)}
       data-panel-style={styleAttr(view)}
       data-stat-state={health ?? undefined}
+      {...ground}
     >
       <div className={cx(styles['panelHeader'])}>
         <PanelTitles
@@ -1318,6 +1340,7 @@ const DataPanelFrame = forwardRef<
     view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
   // A stat's state (#282 Part 2a): the header tag, the failing ring and glow, the board's count.
   const health = panelHealth(view);
+  const ground = useStatGround(view);
   useReportHealth(panel.id, health === 'failing');
   const g = panel.grid;
   // The first data ref's text (#204): never an expression listed before it. The board's label
@@ -1506,6 +1529,7 @@ const DataPanelFrame = forwardRef<
       data-panel-style={styleAttr(view)}
       data-selected={selected ? '' : undefined}
       data-stat-state={health ?? undefined}
+      {...ground}
       // #304 §4.2: `held` (the range store), `bypass` (today's single request) or `off`.
       data-store={run.store}
       // Part B §4.3: 0 a fill from other steps, 1 the view's own step; absent without an outcome.
