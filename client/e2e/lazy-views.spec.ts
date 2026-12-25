@@ -43,14 +43,25 @@ const expectFocusIn = (root: Locator): Promise<void> =>
     })
     .toBe(true);
 
-/** The notice of a failed view in `root`; its Retry, pressed by keyboard once `end` lets it load. */
-async function retry(page: Page, root: Locator, end: () => Promise<void>): Promise<void> {
+/**
+ * The notice of a failed view in `root`; its Retry, pressed by keyboard once `end` lets it load. After a
+ * second failure it says that a reload may help and, with `unsaved` changes, that they would be lost.
+ */
+async function retry(
+  page: Page,
+  root: Locator,
+  end: () => Promise<void>,
+  unsaved = false,
+): Promise<void> {
+  const again = root.getByText('A new version may have been released');
   await expect(root.getByRole('alert').filter({ hasText: FAILED })).toBeVisible();
   const button = root.getByRole('button', { name: 'Retry' });
   // Still failing: the notice stays, and so does the focus.
   await button.focus();
   await page.keyboard.press('Enter');
-  await expect(root.getByRole('alert').filter({ hasText: FAILED })).toBeVisible();
+  await expect(again).toBeVisible();
+  await expect(root.getByText('loses your unsaved changes')).toHaveCount(unsaved ? 1 : 0);
+  await expect(root.getByRole('button', { name: 'Reload the page' })).toBeVisible();
   await expect(button).toBeFocused();
   await end();
   await page.keyboard.press('Enter');
@@ -101,7 +112,7 @@ test.describe('e2e:lazy-views', () => {
       await expect(main.getByRole('alert').filter({ hasText: FAILED })).toHaveCount(0);
       await expect(opener).toBeFocused();
       await page.keyboard.press('Enter');
-      await retry(page, main, failing.end);
+      await retry(page, main, failing.end, true);
       const drawer = page.getByRole('dialog', { name: 'Notification preview' });
       await expect(drawer).toBeVisible();
       await expectStyled(
@@ -134,7 +145,7 @@ test.describe('e2e:lazy-views', () => {
     await expect(trigger).toBeFocused();
     await expect(draft).toHaveValue('Unsaved');
     await page.keyboard.press('Enter');
-    await retry(page, dialog, failing.end);
+    await retry(page, dialog, failing.end, true);
     await expect(dialog.getByRole('listbox', { name: 'Quick ranges' })).toBeVisible();
     await expectStyled(dialog, ['TimeRangeDialog'], ['TimeRangeDialog']);
     await expectFocusIn(dialog.getByRole('listbox', { name: 'Quick ranges' }));

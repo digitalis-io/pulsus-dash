@@ -9,6 +9,7 @@ import { useRef, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { LoadFailed } from '../kit/LoadFailed';
 import { chunkLoader, type ChunkLoader } from './chunkLoader';
+import { useUnsaved } from '../state/unsaved';
 import { useChunk } from './useChunk';
 
 function View({ loader }: { loader: ChunkLoader<ComponentType> }) {
@@ -87,6 +88,33 @@ describe('unit:use-chunk', () => {
       expect(screen.getByRole('main')).toHaveFocus();
     });
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('draft');
+  });
+
+  it('after a second failure it says that a reload may help, and what that loses; Retry stays', async () => {
+    const user = userEvent.setup();
+    let online = false;
+    const loader = chunkLoader(() =>
+      online ? Promise.resolve<ComponentType>(Plain) : Promise.reject(new Error('offline')),
+    );
+    function Draft({ dirty }: { dirty: boolean }) {
+      useUnsaved(dirty);
+      return <Page loader={loader} />;
+    }
+    const v = render(<Draft dirty={false} />);
+    expect(await screen.findByRole('alert')).not.toHaveTextContent('new version');
+    expect(screen.queryByRole('button', { name: 'Reload the page' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    const again = await screen.findByRole('alert');
+    expect(again).toHaveTextContent('A new version may have been released');
+    expect(again).not.toHaveTextContent('unsaved');
+    expect(screen.getByRole('button', { name: 'Reload the page' })).toBeInTheDocument();
+    v.rerender(<Draft dirty />);
+    expect(screen.getByRole('alert')).toHaveTextContent('loses your unsaved changes');
+
+    online = true;
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('the view')).toBeInTheDocument();
   });
 
   it('a view that takes the focus keeps it', async () => {

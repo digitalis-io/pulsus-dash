@@ -1,6 +1,6 @@
 /**
- * Failed requests of a build's files (#769), and the state of its stylesheets on a page (#752): how many links each has, whether its
- * rules loaded, and whether one of them styles an element of `root`.
+ * Failed requests of a build's files (#769), and the state of its stylesheets on a page (#752): how
+ * many links each has, whether its rules loaded, and whether one of them styles an element of `root`.
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 
