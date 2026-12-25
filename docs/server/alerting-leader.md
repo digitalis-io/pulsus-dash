@@ -33,20 +33,26 @@ clock only, so replica clocks never decide who leads.
 | acquire | `UPDATE … WHERE expires_at <= now()`: new holder, `fencing + 1`, `expires_at = now() + ttl`. The token increases only here |
 | adopt (same statement) | a live lease that is already this holder's is reported as acquired, unchanged (same token and expiry). The lease adopts it only as the unrecorded outcome of its own acquire: an attempt failed since the last recorded outcome (for example the reply to its `COMMIT` was lost), the token is newer than any term this process has run, and more than 3 s are left. Otherwise it releases that lease. Holder ids are unique per process, so no other holder adopts it |
 | renew | locks the row (`WHERE holder = me AND fencing = f FOR NO KEY UPDATE`), then, if `expires_at > clock_timestamp()`: `expires_at = now() + ttl`, token unchanged, so writes in flight across a renewal stay valid. A lease that ran out since `BEGIN`, or while the renewal waited for the row, is not brought back |
-| release | `expires_at = '-infinity'` for this holder, then `NOTIFY dash_alerting_lease` |
+| release | `expires_at = '-infinity'` for this holder, then `NOTIFY dash_alerting_lease`. It sets the 2 s limits of the guard, as a yield does, also when it released nothing (#848) |
 | guard | `SELECT expires_at … WHERE holder = me AND fencing = f AND expires_at > now() FOR SHARE`, then `expires_at > clock_timestamp()` once it holds the row; the first statement of every leader write. A transaction that begins after the committed expiry is refused at once, also while a renewal is under way |
 
 Each acquire and renew runs in its own transaction on one dedicated connection:
-`BEGIN; SET LOCAL statement_timeout` (500 ms for acquire, 2 s for renew); the statement; `COMMIT`.
+`BEGIN`; the limits (`statement_timeout` of 500 ms for acquire and 2 s for renew,
+`idle_in_transaction_session_timeout` of 2 s); the statement; `COMMIT`. A process that stands still
+before the `COMMIT` gives up the lease's row within 2 s, whether the lease was granted or refused (#848):
+Postgres ends the connection, the call fails, and the next one opens a new connection. A renewal that
+failed so is tried again until the local deadline.
 
 ### Fenced writes
 
 Leader writes go through `store.Db.FencedTx`. The guard runs first and takes a share lock on the
 lease row, so a takeover `UPDATE` waits until every leader transaction in flight has committed or
-rolled back, then re-checks the expiry (T11-011). A guard that finds no row rolls back with
+rolled back, then re-checks the expiry (T11-011). A guard that refuses rolls back with
 `core.ErrFenced` and the term steps down with reason `fenced`. A fenced transaction is bounded to
 2 s: a 2 s context deadline, plus `statement_timeout` and `idle_in_transaction_session_timeout` of
-2 s, so a share lock never holds a renewal back for long, even when the Go side stalls. Its
+2 s, so a share lock never holds a renewal back for long, even when the Go side stalls. The guard sets
+both limits itself, also when it refuses (#848): it may have locked the row then too, and a standby
+couldn't take the lease while the process stood still before its rollback. Its
 rollback, after a failure or a cancellation, runs under its own 2 s deadline (#737), so a stalled
 cleanup never holds the caller longer.
 
@@ -308,7 +314,7 @@ the session check (`internal/store`); the config bounds. Itests (`make itest`):
 `itest:lease-fencing` (`TestLeaseTakeoverWaitsForGuard`, `TestLeaseDeposedWriteRejected`,
 `TestLeaseFencingPaused`, `TestRefusedWriteIsWrittenAgain`, `TestHealthyLeaderIsNeverFenced`; in
 `internal/store` `TestGuardAfterPause`, `TestGuardWaitsPastExpiry`, `TestGuardWaitsForRenewal`,
-`TestRenewAfterPause`, `TestRenewWaitsForRow`, `TestStalledGuardLetsGo`), `itest:lease-renew-keeps-token` (`TestLeaseRenewKeepsToken`),
+`TestRenewAfterPause`, `TestRenewWaitsForRow`, `TestStalledGuardLetsGo`, `TestStalledRenewalLetsGo`, `TestStalledReleaseLetsGo`), `itest:lease-renew-keeps-token` (`TestLeaseRenewKeepsToken`),
 `itest:lease-graceful-handover` (`TestLeaseGracefulHandover`, `TestHandoverWithStalledLeaseLoop`,
 `TestHandoverWithStandbyAcquireBlocked`), `TestSingleReplicaCrashRestart`,
 `TestShutdownTerminatesHeldCommit`, `TestShutdownRightAfterAcquireSent`,

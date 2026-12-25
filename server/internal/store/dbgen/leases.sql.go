@@ -35,9 +35,9 @@ func (q *Queries) DeleteMember(ctx context.Context, instance pgtype.UUID) error 
 const guardLease = `-- name: GuardLease :one
 WITH l AS MATERIALIZED (SELECT expires_at FROM job_leases WHERE job_key = $2 AND holder = $3 AND fencing = $4
    AND expires_at > now() FOR SHARE)
-SELECT set_config('statement_timeout', $1::text, true)::text AS statement_timeout,
+SELECT coalesce((SELECT l.expires_at > clock_timestamp() FROM l), false)::boolean AS held,
+  set_config('statement_timeout', $1::text, true)::text AS statement_timeout,
   set_config('idle_in_transaction_session_timeout', $1::text, true)::text AS idle_timeout
-FROM l WHERE expires_at > clock_timestamp()
 `
 
 type GuardLeaseParams struct {
@@ -48,6 +48,7 @@ type GuardLeaseParams struct {
 }
 
 type GuardLeaseRow struct {
+	Held             bool
 	StatementTimeout string
 	IdleTimeout      string
 }
@@ -57,7 +58,9 @@ type GuardLeaseRow struct {
 // outer query reads the clock after the lock. In the inner one it would run before the wait: Postgres
 // checks a condition again only when the row has changed, and would refuse a leader whose renewal is
 // about to commit. It also sets the transaction's limits, so that the server ends one whose process
-// stalls right after the guard and would hold the row.
+// stalls right after the guard and would hold the row. It always returns one row, with held as its
+// answer (#848): a guard that refuses may have locked the row too, when the lease ran out after BEGIN or
+// when it waited for a takeover, and needs the limits as much.
 func (q *Queries) GuardLease(ctx context.Context, arg GuardLeaseParams) (GuardLeaseRow, error) {
 	row := q.db.QueryRow(ctx, guardLease,
 		arg.Budget,
@@ -66,7 +69,7 @@ func (q *Queries) GuardLease(ctx context.Context, arg GuardLeaseParams) (GuardLe
 		arg.Fencing,
 	)
 	var i GuardLeaseRow
-	err := row.Scan(&i.StatementTimeout, &i.IdleTimeout)
+	err := row.Scan(&i.Held, &i.StatementTimeout, &i.IdleTimeout)
 	return i, err
 }
 
@@ -131,24 +134,35 @@ func (q *Queries) ReachablePeers(ctx context.Context, arg ReachablePeersParams) 
 	return items, nil
 }
 
-const releaseLease = `-- name: ReleaseLease :execrows
-UPDATE job_leases SET expires_at = '-infinity', vacant_since = now() WHERE job_key = $1 AND holder = $2 AND expires_at > now()
+const releaseLease = `-- name: ReleaseLease :one
+WITH r AS (UPDATE job_leases SET expires_at = '-infinity', vacant_since = now()
+   WHERE job_key = $2 AND holder = $3 AND expires_at > now() RETURNING job_key)
+SELECT EXISTS (SELECT 1 FROM r)::boolean AS released,
+  set_config('statement_timeout', $1::text, true)::text AS statement_timeout,
+  set_config('idle_in_transaction_session_timeout', $1::text, true)::text AS idle_timeout
 `
 
 type ReleaseLeaseParams struct {
+	Budget string
 	JobKey string
 	Holder pgtype.UUID
 }
 
+type ReleaseLeaseRow struct {
+	Released         bool
+	StatementTimeout string
+	IdleTimeout      string
+}
+
 // ReleaseLease is by holder, not token: a holder id is unique per process, so this releases
 // whatever this process holds, including a lease whose acquire response was lost. It stamps the
-// vacancy at its own now() (#577: the leader gap).
-func (q *Queries) ReleaseLease(ctx context.Context, arg ReleaseLeaseParams) (int64, error) {
-	result, err := q.db.Exec(ctx, releaseLease, arg.JobKey, arg.Holder)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// vacancy at its own now() (#577: the leader gap). As the guard, it returns one row whatever it found and
+// sets the transaction's limits (#848): it may have locked the row though it released nothing.
+func (q *Queries) ReleaseLease(ctx context.Context, arg ReleaseLeaseParams) (ReleaseLeaseRow, error) {
+	row := q.db.QueryRow(ctx, releaseLease, arg.Budget, arg.JobKey, arg.Holder)
+	var i ReleaseLeaseRow
+	err := row.Scan(&i.Released, &i.StatementTimeout, &i.IdleTimeout)
+	return i, err
 }
 
 const renewLease = `-- name: RenewLease :one
@@ -275,13 +289,17 @@ func (q *Queries) UpsertMember(ctx context.Context, arg UpsertMemberParams) erro
 	return err
 }
 
-const yieldLease = `-- name: YieldLease :execrows
-UPDATE job_leases SET expires_at = '-infinity', vacant_since = now(), successor = $1,
-       handoff_until = now() + $2::bigint * interval '1 millisecond'
- WHERE job_key = $3 AND holder = $4 AND fencing = $5 AND expires_at > now()
+const yieldLease = `-- name: YieldLease :one
+WITH y AS (UPDATE job_leases SET expires_at = '-infinity', vacant_since = now(), successor = $2,
+       handoff_until = now() + $3::bigint * interval '1 millisecond'
+ WHERE job_key = $4 AND holder = $5 AND fencing = $6 AND expires_at > now() RETURNING job_key)
+SELECT EXISTS (SELECT 1 FROM y)::boolean AS yielded,
+  set_config('statement_timeout', $1::text, true)::text AS statement_timeout,
+  set_config('idle_in_transaction_session_timeout', $1::text, true)::text AS idle_timeout
 `
 
 type YieldLeaseParams struct {
+	Budget    string
 	Successor pgtype.UUID
 	TtlMs     int64
 	JobKey    string
@@ -289,19 +307,26 @@ type YieldLeaseParams struct {
 	Fencing   int64
 }
 
+type YieldLeaseRow struct {
+	Yielded          bool
+	StatementTimeout string
+	IdleTimeout      string
+}
+
 // YieldLease hands the live lease of a fence to its successor (#593, ADR-0073 s8): vacated, with
 // the vacancy stamped, and only the successor may acquire it until handoff_until. It runs with
-// NotifyLease in one transaction. No row: the fence holds no live lease, nothing changed.
-func (q *Queries) YieldLease(ctx context.Context, arg YieldLeaseParams) (int64, error) {
-	result, err := q.db.Exec(ctx, yieldLease,
+// NotifyLease in one transaction. Not yielded: the fence holds no live lease, nothing changed. It sets the
+// transaction's limits as ReleaseLease does.
+func (q *Queries) YieldLease(ctx context.Context, arg YieldLeaseParams) (YieldLeaseRow, error) {
+	row := q.db.QueryRow(ctx, yieldLease,
+		arg.Budget,
 		arg.Successor,
 		arg.TtlMs,
 		arg.JobKey,
 		arg.Holder,
 		arg.Fencing,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i YieldLeaseRow
+	err := row.Scan(&i.Yielded, &i.StatementTimeout, &i.IdleTimeout)
+	return i, err
 }
