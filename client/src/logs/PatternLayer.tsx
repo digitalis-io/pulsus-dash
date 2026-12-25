@@ -2,21 +2,25 @@
  * The Patterns layer of `LogStream` (T26-040, T26-041; #376 §4.1, §4.2): laid over the log list's
  * body while Patterns is shown. Showing it asks the pager's `PatternCache` for the baseline (one call
  * per pager and baseline; a remount over the same pager, such as full screen, sends nothing), and
- * shows `PatternList`, a lazy chunk, with "Loading patterns…" until it loads; with a `pipeline`
+ * shows `PatternList`, a lazy chunk, with "Loading patterns…" until it loads, and
+ * a notice with Retry in its place if it fails to (#769); with a `pipeline`
  * answer the list builds the pager's loaded source (#377) from the pager and the api passed on.
  * Nothing of the patterns view is fetched or built until Patterns is first shown (T26-052).
  */
-import { lazy, Suspense, useCallback, useEffect, type JSX } from 'react';
+import { useCallback, useEffect, type JSX } from 'react';
 import type { Api } from '../api/Api';
 import type { PatternBaseline } from '../api/types';
+import { chunkLoader } from '../app/chunkLoader';
+import { useChunk } from '../app/useChunk';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
+import { LoadFailed } from '../kit/LoadFailed';
 import type { LogPager } from './logPager';
 import { usePatternEntry } from './patternCache';
 import type { PatternSort } from './patternMode';
 import styles from './LogStream.module.css';
 
-const PatternList = lazy(() => import('./PatternList'));
+export const patternListLoader = chunkLoader(async () => (await import('./PatternList')).default);
 
 export interface PatternLayerProps {
   readonly pager: LogPager;
@@ -27,6 +31,8 @@ export interface PatternLayerProps {
 }
 
 export function PatternLayer({ pager, api, baseline, sort, fade }: PatternLayerProps): JSX.Element {
+  const list = useChunk(patternListLoader);
+  const PatternList = list.kind === 'ready' ? list.value : null;
   const entry = usePatternEntry(pager, baseline);
   useEffect(() => {
     pager.patterns.ensure(api, baseline);
@@ -35,10 +41,9 @@ export function PatternLayer({ pager, api, baseline, sort, fade }: PatternLayerP
     pager.patterns.retry(api, baseline);
   }, [pager, api, baseline]);
   return (
-    <div className={cx(styles['patternLayer'])}>
-      <Suspense
-        fallback={<p className={cx(styles['patternLoading'])}>{t('logs.patterns.loading')}</p>}
-      >
+    // Focusable by code: a Retry that went leaves the focus here, before the list's tab stop.
+    <div className={cx(styles['patternLayer'])} tabIndex={-1}>
+      {PatternList !== null ? (
         <PatternList
           state={entry}
           baseline={baseline}
@@ -48,7 +53,11 @@ export function PatternLayer({ pager, api, baseline, sort, fade }: PatternLayerP
           pager={pager}
           api={api}
         />
-      </Suspense>
+      ) : list.kind === 'failed' ? (
+        <LoadFailed busy={list.busy} onRetry={list.retry} />
+      ) : (
+        <p className={cx(styles['patternLoading'])}>{t('logs.patterns.loading')}</p>
+      )}
     </div>
   );
 }

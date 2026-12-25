@@ -29,6 +29,9 @@ const LOGS: PanelInput = {
   vis: { kind: 'logs' },
 };
 
+/** 2026-11-19 12:00 UTC: the hour of the fake's patterns answer (`log-patterns.spec.ts`). */
+const LOGS_FROM = 1795089600000;
+
 const css = (chunk: string): RegExp => new RegExp(`/assets/${chunk}-[^/]+\\.css$`);
 const js = (chunk: string): RegExp => new RegExp(`/assets/${chunk}-[^/]+\\.js$`);
 
@@ -51,7 +54,7 @@ async function retry(page: Page, root: Locator, end: () => Promise<void>): Promi
   await expect(button).toBeFocused();
   await end();
   await page.keyboard.press('Enter');
-  await expect(button).toHaveCount(0);
+  await expect(root.getByText(FAILED)).toHaveCount(0);
 }
 
 /** Edit mode with an unsaved section. */
@@ -72,8 +75,8 @@ test.describe('e2e:lazy-views', () => {
     await deleteBoard(request, uid);
     uid = null;
   });
-  const open = async (page: Page, title: string): Promise<void> => {
-    await page.goto(boardUrl(uid ?? '', K_FROM, K_TO));
+  const open = async (page: Page, title: string, from = K_FROM, to = K_TO): Promise<void> => {
+    await page.goto(boardUrl(uid ?? '', from, to));
     await expect(page.getByRole('heading', { level: 3, name: title })).toBeVisible();
     await mark(page);
   };
@@ -140,7 +143,7 @@ test.describe('e2e:lazy-views', () => {
     await expectStayed(page);
   });
 
-  test("the log patterns' stylesheet fails: the panel, the board and its draft stay", async ({
+  test("the log patterns' stylesheet fails: the panel and its board stay", async ({
     page,
     request,
   }) => {
@@ -149,7 +152,7 @@ test.describe('e2e:lazy-views', () => {
       { ...LOGS, grid: [0, 8, 12, 10] },
     ]);
     const failing = await abort(page, css('PatternList'));
-    await open(page, LOGS.title);
+    await open(page, LOGS.title, LOGS_FROM, LOGS_FROM + 3_600_000);
     const p = panel(page, 'p2');
     await p.scrollIntoViewIfNeeded();
     const show = p.getByRole('radiogroup', { name: 'Show' });
@@ -157,7 +160,8 @@ test.describe('e2e:lazy-views', () => {
     await expect(p.getByRole('alert').filter({ hasText: FAILED })).toBeVisible();
     await expect(panel(page, 'p1')).toBeAttached();
     await retry(page, p, failing.end);
-    await expectStyled(p, ['PatternList']);
+    await expect(p.locator('[data-pattern-row]')).toHaveCount(3);
+    await expectStyled(p, ['PatternList'], ['PatternList']);
     await expectFocusIn(p);
     await expect(show.getByRole('radio', { name: 'Patterns' })).toBeChecked();
     await expectStayed(page);

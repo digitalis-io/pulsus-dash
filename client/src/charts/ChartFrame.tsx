@@ -32,8 +32,6 @@
  * non-empty size), so a re-created frame draws in its first animation frame.
  */
 import {
-  lazy,
-  Suspense,
   useCallback,
   useContext,
   useId,
@@ -48,6 +46,8 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { Focusable } from 'react-aria-components';
+import { chunkLoader } from '../app/chunkLoader';
+import { useChunk } from '../app/useChunk';
 import { emptyFrameData, validateFrameData } from '../data/frames';
 import type {
   CategoryRow,
@@ -68,7 +68,11 @@ import type {
   VisSpec,
 } from '../engine/api';
 import { View3DButton } from '../panels/View3DButton';
+import type { Chart3DWorkspaceProps } from './Chart3DWorkspace';
 import { noteClose3d, whenIdle } from './close3d';
+import { ModalDialog } from '../kit/Dialog';
+import { LoadFailed } from '../kit/LoadFailed';
+import { useReturnFocus } from '../kit/returnFocus';
 import { BarsNote, BarsNoteContext, useBarsNote, useReportBars } from './barsNote';
 import { View3dSlotContext, type View3dEntry } from './view3dSlot';
 import type { ComparisonLayer } from '../data/frames';
@@ -529,9 +533,39 @@ export function initialLook(p: ChartFrameProps): 'waterfall' | 'perspective' {
 }
 
 /** The 3D workspace, loaded as it first opens (its own chunk). */
-const Chart3DWorkspace = lazy(() =>
-  import('./Chart3DWorkspace').then((m) => ({ default: m.Chart3DWorkspace })),
-);
+export const workspaceLoader = chunkLoader(async () => {
+  const m = await import('./Chart3DWorkspace');
+  return m.Chart3DWorkspace;
+});
+
+/** The workspace; if it fails to load, a dialog in its place says so, with Retry (#769). */
+function LazyWorkspace(p: Chart3DWorkspaceProps) {
+  const chunk = useChunk(workspaceLoader);
+  useReturnFocus();
+  if (chunk.kind === 'loading') return null;
+  if (chunk.kind === 'ready') {
+    const Workspace = chunk.value;
+    return <Workspace {...p} />;
+  }
+  return (
+    <ModalDialog
+      title={p.title}
+      isOpen={p.isOpen}
+      origin={p.origin}
+      onOpenChange={(open) => {
+        if (!open) p.onBack();
+      }}
+    >
+      <LoadFailed
+        busy={chunk.busy}
+        onRetry={chunk.retry}
+        onClose={() => {
+          p.onBack();
+        }}
+      />
+    </ModalDialog>
+  );
+}
 
 /** The longest a closed 3D workspace stays mounted: its shrink (`motion.zoom-close`) and a frame. */
 const CLOSE_UNMOUNT_MS = motion['zoom-close'] + 40;
@@ -567,45 +601,43 @@ export function ChartFrame(props: ChartFrameProps) {
         }}
       />
       {mounted3d && (
-        <Suspense fallback={null}>
-          <Chart3DWorkspace
-            title={props.spec.title === '' ? t('chart.view3d') : props.spec.title}
-            isOpen={open3d}
-            initialLook={initialLook(props)}
-            onLook={(l) => {
-              looks.set(props.panelId ?? props.spec.title, l);
-            }}
-            initialColour={initialColour(props)}
-            thresholds={
-              props.spec.kind === 'line' &&
-              (props.spec.thresholds ?? []).some((l) => Number.isFinite(l.value))
-            }
-            onColour={(c) => {
-              colours.set(props.panelId ?? props.spec.title, c);
-            }}
-            initialLabels={laneLabelsChoice}
-            onLabels={(l) => {
-              laneLabelsChoice = l;
-            }}
-            origin={() => origin.current}
-            onBack={() => {
-              setOpen3d(false);
-            }}
-            chart={(closing, look, labels, colour) => (
-              <ChartFrameBody
-                {...withoutSizeMemo(props)}
-                fill
-                view3dMode="workspace"
-                workspace={{
-                  closing,
-                  look,
-                  colour,
-                  labels,
-                }}
-              />
-            )}
-          />
-        </Suspense>
+        <LazyWorkspace
+          title={props.spec.title === '' ? t('chart.view3d') : props.spec.title}
+          isOpen={open3d}
+          initialLook={initialLook(props)}
+          onLook={(l) => {
+            looks.set(props.panelId ?? props.spec.title, l);
+          }}
+          initialColour={initialColour(props)}
+          thresholds={
+            props.spec.kind === 'line' &&
+            (props.spec.thresholds ?? []).some((l) => Number.isFinite(l.value))
+          }
+          onColour={(c) => {
+            colours.set(props.panelId ?? props.spec.title, c);
+          }}
+          initialLabels={laneLabelsChoice}
+          onLabels={(l) => {
+            laneLabelsChoice = l;
+          }}
+          origin={() => origin.current}
+          onBack={() => {
+            setOpen3d(false);
+          }}
+          chart={(closing, look, labels, colour) => (
+            <ChartFrameBody
+              {...withoutSizeMemo(props)}
+              fill
+              view3dMode="workspace"
+              workspace={{
+                closing,
+                look,
+                colour,
+                labels,
+              }}
+            />
+          )}
+        />
       )}
     </>
   );

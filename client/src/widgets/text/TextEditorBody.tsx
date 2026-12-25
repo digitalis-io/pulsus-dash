@@ -5,12 +5,13 @@
  * `textVis`, in the head's stored representation. A field shows the draft's live error first (the
  * same rules as a save, `widgetVisErrors`), else the last save's.
  */
-import { lazy, Suspense, useContext, useDeferredValue, useMemo } from 'react';
+import { useContext, useDeferredValue, useMemo, type ComponentProps } from 'react';
 import type { CodeLanguage } from '../../api/types';
 import { BoardRunContext } from '../../boards/boardRunContext';
 import { fieldMessage } from '../../boards/fieldMessages';
 import { OPTION_VALUES } from '../../boards/options';
 import { widgetVisErrors } from '../../boards/spec';
+import { useChunk } from '../../app/useChunk';
 import { t, type MessageId } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
@@ -19,11 +20,16 @@ import { TextArea } from '../../kit/TextArea';
 import type { WidgetEditorBodyProps } from '../registry';
 import { textOptions, type TextOptions } from '../spec';
 import { ChunkBoundary } from './ChunkBoundary';
-import { loadTextMarkdown, TextBody, textLoading, textVars } from './TextBody';
+import { TextBody, textMarkdownLoader, textLoading, textVars } from './TextBody';
 import styles from './Text.module.css';
+import type { TextRemovals } from './TextMarkdown';
 import { textVis } from './textVis';
 
-const TextRemovals = lazy(async () => ({ default: (await loadTextMarkdown()).TextRemovals }));
+/** The removals once the chunk is in; its failure is the preview's to show. */
+function LazyTextRemovals(p: ComponentProps<typeof TextRemovals>) {
+  const chunk = useChunk(textMarkdownLoader);
+  return chunk.kind === 'ready' ? <chunk.value.TextRemovals {...p} /> : null;
+}
 
 const LANGUAGES = OPTION_VALUES.language as readonly CodeLanguage[];
 
@@ -107,9 +113,7 @@ export function TextEditorBody({
         {rendered && (
           <div className={cx(styles['wide'])}>
             <ChunkBoundary fallback={null}>
-              <Suspense fallback={null}>
-                <TextRemovals options={deferredOptions} vars={deferredVars} loading={loading} />
-              </Suspense>
+              <LazyTextRemovals options={deferredOptions} vars={deferredVars} loading={loading} />
             </ChunkBoundary>
           </div>
         )}

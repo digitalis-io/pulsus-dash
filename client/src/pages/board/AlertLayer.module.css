@@ -209,3 +209,11 @@
     border: var(--border-hairline) solid CanvasText;
   }
 }
+
+/* Where the notice of an event picker that failed to load points (#769). */
+.pick {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  pointer-events: none;
+}

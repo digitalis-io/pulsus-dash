@@ -8,11 +8,12 @@
  * notice in the panel that keeps the board's changes, with Retry, which imports again. Explore › Logs
  * imports `LogStream` directly: its first view is the stream.
  */
-import { useEffect, useState, type ComponentType, type JSX } from 'react';
+import type { ComponentType, JSX } from 'react';
 import { chunkLoader } from '../app/chunkLoader';
+import { useChunk } from '../app/useChunk';
 import { t } from '../i18n/t';
-import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
+import { LoadFailed } from '../kit/LoadFailed';
 import styles from '../pages/board/Board.module.css';
 import type { LogStreamProps } from './LogStream';
 
@@ -26,37 +27,13 @@ export function preloadLogStream(): void {
   logStreamLoader.load().catch(() => undefined);
 }
 
-type Phase =
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'failed' }
-  | { readonly kind: 'ready'; readonly Stream: ComponentType<LogStreamProps> };
-
 export function LazyLogStream(props: LogStreamProps): JSX.Element {
-  const [phase, setPhase] = useState<Phase>(() => {
-    const c = logStreamLoader.loaded();
-    return c === null ? { kind: 'loading' } : { kind: 'ready', Stream: c };
-  });
-  const loading = phase.kind === 'loading';
-  useEffect(() => {
-    if (!loading) return undefined;
-    let live = true;
-    logStreamLoader.load().then(
-      (Stream) => {
-        if (live) setPhase({ kind: 'ready', Stream });
-      },
-      () => {
-        if (live) setPhase({ kind: 'failed' });
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [loading]);
-  if (phase.kind === 'ready') {
-    const { Stream } = phase;
+  const chunk = useChunk(logStreamLoader);
+  if (chunk.kind === 'ready') {
+    const Stream = chunk.value;
     return <Stream {...props} />;
   }
-  if (phase.kind === 'loading') {
+  if (chunk.kind === 'loading') {
     return (
       <p className={cx(styles['message'])} aria-busy="true">
         {t('logs.loading')}
@@ -64,15 +41,8 @@ export function LazyLogStream(props: LogStreamProps): JSX.Element {
     );
   }
   return (
-    <div className={cx(styles['message'])}>
-      <p role="alert">{t('panel.logs.loadFailed')}</p>
-      <Button
-        onPress={() => {
-          setPhase({ kind: 'loading' });
-        }}
-      >
-        {t('lazy.retry')}
-      </Button>
-    </div>
+    <LoadFailed busy={chunk.busy} onRetry={chunk.retry}>
+      {t('panel.logs.loadFailed')}
+    </LoadFailed>
   );
 }

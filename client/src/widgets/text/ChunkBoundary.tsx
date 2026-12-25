@@ -1,7 +1,7 @@
 /**
- * The boundary around the lazy Markdown entry (plan #198 Part 3a §4.2, state 4): a chunk that fails
- * to load shows `fallback` instead of breaking the board. There is no retry: React keeps the
- * rejected lazy component, so a reload is the way back (the message says so).
+ * The boundary around the Markdown renderer (plan #198 Part 3a §4.2, state 4): an error while it
+ * renders shows `fallback` instead of breaking the board. A chunk that fails to load does not come
+ * here: `TextBody` shows it, with Retry (#769).
  */
 import { Component, type ReactNode } from 'react';
 

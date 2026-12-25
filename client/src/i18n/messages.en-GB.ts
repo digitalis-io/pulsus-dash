@@ -81,6 +81,8 @@ export const messages = {
   'lazy.loading': 'Loading editor…',
   'lazy.cancel': 'Cancel',
   'lazy.retry': 'Retry',
+  'lazy.failed':
+    "This couldn't be loaded. What you have changed here is kept while this page is open.",
   'lazy.close': 'Close',
   'board.events.truncated': 'Showing the newest 500 events in this time range.',
   'board.events.failed': 'Events could not be loaded.',
