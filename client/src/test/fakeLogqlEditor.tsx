@@ -7,7 +7,7 @@
  * `data-diagnostics` as JSON. `createLogSource` returns a `fakeLogSource` of
  * `fakeLogqlEditorSource.data`; `logql` is the real language module.
  */
-import { useEffect, useImperativeHandle, useRef, type JSX, type KeyboardEvent } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, type JSX, type KeyboardEvent } from 'react';
 import type { LogQLEditorProps } from '../editor/LogQLEditor';
 import type { LogSource } from '../editor/lang/types';
 import { fakeLogSource, type FakeLogData } from './fakeLogSource';
@@ -27,11 +27,11 @@ export function createLogSource(): LogSource {
 export function LogQLEditor({ ref, className, ...p }: LogQLEditorProps): JSX.Element {
   const el = useRef<HTMLTextAreaElement>(null);
   const latest = useRef(p);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = p;
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const t = el.current;
     if (t !== null && t.value !== p.value) {
       t.value = p.value;

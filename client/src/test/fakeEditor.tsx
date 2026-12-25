@@ -8,7 +8,7 @@
  * written to `data-diagnostics` as JSON. `createPromSource` returns a `fakePromSource` of
  * `fakeEditorSource.data` (default `F`); `promql` is the real language module.
  */
-import { useEffect, useImperativeHandle, useRef, type JSX, type KeyboardEvent } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, type JSX, type KeyboardEvent } from 'react';
 import type { PromQLEditorProps } from '../editor/PromQLEditor';
 import type { PromSource } from '../editor/lang/types';
 import { F, fakePromSource, type FakePromData } from './fakePromSource';
@@ -27,11 +27,11 @@ export function createPromSource(): PromSource {
 export function PromQLEditor({ ref, className, ...p }: PromQLEditorProps): JSX.Element {
   const el = useRef<HTMLTextAreaElement>(null);
   const latest = useRef(p);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = p;
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const t = el.current;
     if (t !== null && t.value !== p.value) {
       t.value = p.value;
