@@ -68,6 +68,11 @@ function expectColour(actual: string, hex: string, what: string): void {
 
 const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 
+/** Draws nothing: alpha 0, whatever the colour (a fade's last step keeps the faded colour's). */
+function expectNoFill(actual: string, what: string): void {
+  expect(fromCss(actual)[3], `${what}: ${actual} draws nothing`).toBe(0);
+}
+
 async function css(l: Locator, prop: string): Promise<string> {
   return l.evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop);
 }
@@ -273,6 +278,9 @@ test.describe('kit chrome (#282)', () => {
     const radios = group.getByRole('radio');
     const n = await radios.count();
     expect(n).toBeGreaterThan(1);
+    // The selected item's own fill fades out as the thumb takes over.
+    await expect(group).toHaveAttribute('data-thumb', '');
+    await animationsDone(page);
     for (let i = 0; i < n; i++) {
       const r = radios.nth(i);
       await minBox(r, `segment ${String(i)}`);
@@ -280,12 +288,11 @@ test.describe('kit chrome (#282)', () => {
       if ((await r.getAttribute('aria-checked')) === 'true') {
         // The raised thumb slides under the selected item, which draws no fill of its own.
         const thumb = group.locator(':scope > span[aria-hidden="true"]');
-        await expect(group).toHaveAttribute('data-thumb', '');
         expectColour(await css(thumb, 'background-color'), tok(theme, 'segment-thumb'), 'thumb');
-        expect(await css(r, 'background-color'), 'selected').toBe(TRANSPARENT);
+        expectNoFill(await css(r, 'background-color'), 'selected');
         expectColour(await css(r, 'color'), tok(theme, 'text'), 'selected text');
       } else {
-        expect(await css(r, 'background-color'), `segment ${String(i)}`).toBe(TRANSPARENT);
+        expectNoFill(await css(r, 'background-color'), `segment ${String(i)}`);
       }
     }
     await page.emulateMedia({ forcedColors: 'active' });

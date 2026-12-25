@@ -222,6 +222,27 @@ func TestConditionalAndRange(t *testing.T) {
 	}
 }
 
+// H6b (#847): a revalidated document carries the policy too: the 304 replaces the stored headers, and
+// a part of the document is as much a document.
+func TestDocumentPolicyOnRevalidationAndRange(t *testing.T) {
+	h := assetHandler(t)
+	policy := wantDocumentHeaders[0]
+	for _, enc := range []string{"", "gzip", "br"} {
+		etag := do(h, http.MethodGet, "/t/demo/board/b-1", "Accept", "text/html", "Accept-Encoding", enc).Header().Get("ETag")
+		if etag == "" {
+			t.Fatalf("encoding %q: no ETag on the document", enc)
+		}
+		rec := do(h, http.MethodGet, "/t/demo/board/b-1", "Accept", "text/html", "Accept-Encoding", enc, "If-None-Match", etag)
+		if got := rec.Header().Values(policy[0]); rec.Code != http.StatusNotModified || len(got) != 1 || got[0] != policy[1] {
+			t.Errorf("encoding %q: %d with %s %q, want 304 with the document policy", enc, rec.Code, policy[0], got)
+		}
+	}
+	rec := do(h, http.MethodGet, "/", "Accept", "text/html", "Range", "bytes=0-3")
+	if got := rec.Header().Values(policy[0]); rec.Code != http.StatusPartialContent || len(got) != 1 || got[0] != policy[1] {
+		t.Errorf("range: %d with %s %q, want 206 with the document policy", rec.Code, policy[0], got)
+	}
+}
+
 // H7
 func TestAPIOnlyFallback(t *testing.T) {
 	h := New(Deps{Probe: &fakeProbe{version: 1}, SchemaLatest: 1})

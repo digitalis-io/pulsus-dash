@@ -1,6 +1,6 @@
 /**
  * `e2e:chart-zoom` (plan #93 §5.2, Appendix A §A.9; INT-001, INT-002, INT-006, INT-007, INT-008,
- * INT-025): `Ctrl`+wheel zoom anchored at the pointer, a plain wheel left to the page with the zoom
+ * INT-025): `Alt`+wheel zoom anchored at the pointer, a plain wheel left to the page with the zoom
  * hint, the page-scroll latch, pinch,
  * value-axis zoom and its reset, drag to pan, the context menu on the plot, axis drags, a board's
  * shared window, and a plot that does not move under the pointer through a commit and a refetch.
@@ -284,7 +284,7 @@ test('Z3: a scroll in progress keeps scrolling over a plot', async ({ page }) =>
   expect(gap).toBeLessThan(250);
 });
 
-test('Z4: a pinch and Ctrl+wheel zoom time; the page never zooms', async ({ page }) => {
+test('Z4: a pinch and Alt+wheel zoom time; the page never zooms', async ({ page }) => {
   await page.addInitScript(recordWheels);
   const { f, plot, box } = await gallery(page);
   const view = () =>
@@ -309,7 +309,7 @@ test('Z4: a pinch and Ctrl+wheel zoom time; the page never zooms', async ({ page
   expect(await view()).toEqual({ scale: 1, dpr: v0.dpr });
 });
 
-test('Z5: Ctrl+Shift+wheel pins the value axis; Reset Y axis returns it to auto', async ({
+test('Z5: Alt+Shift+wheel pins the value axis; Reset Y axis returns it to auto', async ({
   page,
 }) => {
   const { f, plot, box } = await gallery(page);
@@ -495,7 +495,7 @@ test('Z10: the plot keeps its place through the commit and the refetch', async (
   expect(Math.abs(plotX(box.x, plot, ta, w.from, w.to) - p.x)).toBeLessThan(1);
 });
 
-test('Z11: Ctrl+wheel zoom-out at the live edge keeps the end at now', async ({ page }) => {
+test('Z11: Alt+wheel zoom-out at the live edge keeps the end at now', async ({ page }) => {
   const url = `${GALLERY}?from=${encodeURIComponent(new Date(T - HOUR).toISOString())}&to=${encodeURIComponent(new Date(T).toISOString())}&refresh=off`;
   await open(page, url, T);
   await galleryReady(page);
@@ -511,3 +511,52 @@ test('Z11: Ctrl+wheel zoom-out at the live edge keeps the end at now', async ({ 
   expect(w.to).toBeLessThanOrEqual(T);
   expect(w.to - w.from).toBeGreaterThan(HOUR);
 });
+
+// #847: the first click opens the Inspector sheet, which zooms out of the pressed point and then
+// covers the right of the board. It must not take the second click: in the middle of the plot (two
+// clicks at once) and under the open sheet (a slow double-click), also when the sheet was collapsed to
+// its tab and the first click expands it.
+for (const [where, fx, gapMs, collapsed] of [
+  ['in the middle of the plot', 0.5, 0, false],
+  ['under the open sheet', 0.9, 300, false],
+  ['under a collapsed sheet that expands', 0.9, 300, true],
+] as const) {
+  test(`Z12: a double-click on a board's line zooms out: ${where}`, async ({ page }) => {
+    const from = Date.UTC(2026, 2, 1, 12);
+    const time = `from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(from + HOUR).toISOString())}&refresh=off`;
+    await page.goto(`/t/demo/board/b-1?${time}`);
+    const f = page.locator('[data-chart-frame]', {
+      has: page.getByRole('slider', { name: 'Crosshair: Request rate', exact: true }),
+    });
+    const plot = await plotOf(f);
+    const p = point(await boxOf(f), plot, fx);
+    const sheet = page.locator('[data-inspector]');
+    if (collapsed) {
+      const left = point(await boxOf(f), plot, 0.3);
+      await page.mouse.click(left.x, left.y);
+      await sheet.getByRole('button', { name: 'Collapse Inspector' }).click();
+      await expect(sheet).toHaveAttribute('data-collapsed', '');
+      // Past the double-click time of the click before.
+      await page.waitForTimeout(600);
+    }
+    const before = page.url();
+    if (gapMs === 0) {
+      await page.mouse.dblclick(p.x, p.y);
+    } else {
+      await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(gapMs);
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+    }
+    await waitUrlChange(page, before);
+    expect(urlWindow(page)).toEqual({ from: from - HOUR / 2, to: from + (3 * HOUR) / 2 });
+    // The first click still inspects the mark, and the open sheet takes clicks again.
+    await expect(sheet).toBeVisible();
+    if (gapMs > 0) {
+      const b = await sheet.boundingBox();
+      expect(b?.x ?? Infinity, 'the sheet covers the pressed point').toBeLessThan(p.x);
+    }
+    await sheet.getByRole('button', { name: 'Close Inspector' }).click();
+    await expect(sheet).toHaveCount(0);
+  });
+}

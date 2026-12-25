@@ -281,11 +281,11 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   scenario of #90 (`e2e/boardEditorScenario.ts`, 43 clicks and key presses: Edit board, then three
   rounds of opening the editor from the Panel menu, typing in Title, picking a query language,
   typing in Query, picking a visualisation, and Done), and `/t/demo/board/b-1` a fourth time with
-  the chart gestures of #93 (`e2e/chartGestureScenario.ts`, at most 14 interactions, all on
-  `Request rate`: three rounds of ten wheels, eight pinch wheels with `Control`, eight `Shift`
-  wheels until **Reset Y axis** shows, a click on it, three left drags of 150 px, three right drags
-  of 120 px and a double-click; each commit is awaited through the URL; wheels are not Event Timing
-  interactions). An init script observes the Event Timing entries (`event`,
+  the chart gestures of #93 (`e2e/chartGestureScenario.ts`, at most 18 interactions, all on
+  `Request rate`: three rounds of ten `Alt` wheels, eight pinch wheels with `Control`, eight
+  `Alt`+`Shift` wheels until **Reset Y axis** shows, a click on it, three left drags of 150 px,
+  three right drags of 120 px and a double-click; each commit is awaited through the URL; wheels are
+  not Event Timing interactions, a held modifier is one key press). An init script observes the Event Timing entries (`event`,
   `durationThreshold` 16) in every document the page loads and flushes them before each
   navigation; `scripts/inp.ts` (`aggregateInp`, `gateFailures`) computes **INP per document**
   (each interaction once, at its longest entry; the durations padded with zeros to the
@@ -309,8 +309,9 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   #64 Part B: Add threshold up to 8 steps on Request rate, then reopen the editor and edit the last
   step's value, state and label), each on `/t/demo/board/b-1` with no fake clock, and in a fourth
   "gallery near-limit" (`e2e/galleryExtremeScenario.ts`, #97): on `GALLERY_URL`, tracing starts
-  once every gallery chart has drawn, then 20 wheel steps (time zoom; the value band is avoided) at
-  the centre of `line-extreme`'s plot, each followed by one animation frame, then its redraw. Around the scenario it records a
+  once every gallery chart has drawn, then 20 `Alt`+wheel steps (time zoom; the value band is
+  avoided) at the centre of `line-extreme`'s plot, each followed by one animation frame, then the
+  zoom's commit and its redraw. Around the scenario it records a
   trace with the categories `devtools.timeline`, `disabled-by-default-devtools.timeline` and
   `blink.user_timing`; each step leaves a `step:<label>` mark. `scripts/longTasks.ts` reads it:
 
@@ -415,7 +416,7 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
       `Shift` wheel pins only `Edge p99`; Back restores every slider's window.
     - Z10: five wheels on `bars` leave its `data-plot` unchanged through each preview, the commit and
       the refetch, and the time under the pointer within 1 px.
-    - Z11: on a `line-1` window ending at the fixed now, a `Ctrl`+wheel zoom-out commits a wider
+    - Z11: on a `line-1` window ending at the fixed now, an `Alt`+wheel zoom-out commits a wider
       window whose end is not later than now.
   - **`e2e:chart-hover`** (`e2e/chart-hover.spec.ts`): the `line-gaps` tooltip lists the time and the
     three series with the values the generator gives; on `line-50` a pointer sweep down the plot

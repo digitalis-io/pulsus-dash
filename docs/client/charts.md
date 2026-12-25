@@ -1270,7 +1270,7 @@ zone under the pointer in `data-zone` and the press in progress in `data-gesture
 
 ### Wheel and page scroll
 
-A plain wheel is never consumed (see above). A `Ctrl`/`⌘`+wheel over a plot is consumed unless the page saw an unconsumed wheel in the last 300 ms: then a
+A plain wheel is never consumed (see above). An `Alt`/`⌘`+wheel over a plot is consumed unless the page saw an unconsumed wheel in the last 300 ms: then a
 scroll already in progress keeps scrolling as it passes over a chart. This holds while the chart's
 own wheel gesture is still pending too (zoom, scroll the page elsewhere, come back within 300 ms:
 the page keeps scrolling, and the pending zoom commits as usual). One passive `wheel` listener
