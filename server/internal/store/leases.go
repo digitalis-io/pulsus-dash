@@ -30,7 +30,7 @@ const (
 	leaseAcquireTimeout = "500ms"
 	leaseRenewTimeout   = "2s"
 	// leaseIdleTimeout ends a lease transaction whose process stands still before its COMMIT or
-	// ROLLBACK (#848): granted or refused, it holds the lease's row.
+	// ROLLBACK (#848): granted or refused, it holds the lease's row. A release and a yield have it too.
 	leaseIdleTimeout = "2s"
 	// fencedBudget bounds a fenced transaction (ADR-0073 §2): it holds the guard's share lock,
 	// which delays a renewal, for at most this long.

@@ -33,7 +33,7 @@ clock only, so replica clocks never decide who leads.
 | acquire | `UPDATE … WHERE expires_at <= now()`: new holder, `fencing + 1`, `expires_at = now() + ttl`. The token increases only here |
 | adopt (same statement) | a live lease that is already this holder's is reported as acquired, unchanged (same token and expiry). The lease adopts it only as the unrecorded outcome of its own acquire: an attempt failed since the last recorded outcome (for example the reply to its `COMMIT` was lost), the token is newer than any term this process has run, and more than 3 s are left. Otherwise it releases that lease. Holder ids are unique per process, so no other holder adopts it |
 | renew | locks the row (`WHERE holder = me AND fencing = f FOR NO KEY UPDATE`), then, if `expires_at > clock_timestamp()`: `expires_at = now() + ttl`, token unchanged, so writes in flight across a renewal stay valid. A lease that ran out since `BEGIN`, or while the renewal waited for the row, is not brought back |
-| release | `expires_at = '-infinity'` for this holder, then `NOTIFY dash_alerting_lease` |
+| release | `expires_at = '-infinity'` for this holder, then `NOTIFY dash_alerting_lease`. It sets the 2 s limits of the guard, as a yield does, also when it released nothing (#848) |
 | guard | `SELECT expires_at … WHERE holder = me AND fencing = f AND expires_at > now() FOR SHARE`, then `expires_at > clock_timestamp()` once it holds the row; the first statement of every leader write. A transaction that begins after the committed expiry is refused at once, also while a renewal is under way |
 
 Each acquire and renew runs in its own transaction on one dedicated connection:
@@ -314,7 +314,7 @@ the session check (`internal/store`); the config bounds. Itests (`make itest`):
 `itest:lease-fencing` (`TestLeaseTakeoverWaitsForGuard`, `TestLeaseDeposedWriteRejected`,
 `TestLeaseFencingPaused`, `TestRefusedWriteIsWrittenAgain`, `TestHealthyLeaderIsNeverFenced`; in
 `internal/store` `TestGuardAfterPause`, `TestGuardWaitsPastExpiry`, `TestGuardWaitsForRenewal`,
-`TestRenewAfterPause`, `TestRenewWaitsForRow`, `TestStalledGuardLetsGo`, `TestStalledRenewalLetsGo`), `itest:lease-renew-keeps-token` (`TestLeaseRenewKeepsToken`),
+`TestRenewAfterPause`, `TestRenewWaitsForRow`, `TestStalledGuardLetsGo`, `TestStalledRenewalLetsGo`, `TestStalledReleaseLetsGo`), `itest:lease-renew-keeps-token` (`TestLeaseRenewKeepsToken`),
 `itest:lease-graceful-handover` (`TestLeaseGracefulHandover`, `TestHandoverWithStalledLeaseLoop`,
 `TestHandoverWithStandbyAcquireBlocked`), `TestSingleReplicaCrashRestart`,
 `TestShutdownTerminatesHeldCommit`, `TestShutdownRightAfterAcquireSent`,

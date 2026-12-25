@@ -485,12 +485,12 @@ func (d *Db) YieldLease(ctx context.Context, f core.Fence, successor uuid.UUID, 
 	yielded := false
 	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
 		q := dbgen.New(tx)
-		n, err := q.YieldLease(ctx, dbgen.YieldLeaseParams{Successor: pgUUID(successor), TtlMs: ttl.Milliseconds(), JobKey: f.JobKey,
-			Holder: pgUUID(f.Holder), Fencing: f.Token})
+		r, err := q.YieldLease(ctx, dbgen.YieldLeaseParams{Successor: pgUUID(successor), TtlMs: ttl.Milliseconds(), JobKey: f.JobKey,
+			Holder: pgUUID(f.Holder), Fencing: f.Token, Budget: leaseIdleTimeout})
 		if err != nil {
 			return fmt.Errorf("store: yield lease: %w", err)
 		}
-		if n == 0 {
+		if !r.Yielded {
 			return nil // no live lease of f: nothing changed, nobody to wake
 		}
 		if err := q.NotifyLease(ctx, f.JobKey); err != nil {
