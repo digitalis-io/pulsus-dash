@@ -6,15 +6,17 @@
 import { useEffect, useState } from 'react';
 
 export function useReturnFocus(): void {
-  const [from] = useState(() => document.activeElement);
+  const [from] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(
     () => () => {
+      if (from === null) return;
+      const page = from.ownerDocument;
       // After the overlay's own restore, which is in an animation frame.
       requestAnimationFrame(() => {
         setTimeout(() => {
-          const el = document.activeElement;
-          const lost = el === null || el === document.body || !el.isConnected;
-          if (lost && from instanceof HTMLElement && from.isConnected) from.focus();
+          const el = page.activeElement;
+          const lost = el === null || el === page.body || !el.isConnected;
+          if (lost && from.isConnected) from.focus();
         }, 0);
       });
     },
