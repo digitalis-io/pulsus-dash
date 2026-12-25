@@ -119,7 +119,7 @@ key is used while the run is blocked, the language or width is unknown, or the b
 set; it is never enabled. The prefix `['data']` puts panels under the shell's refresh rule
 ([Client application › Routes](README.md#routes-adr-0017): every `['data']` key carries the
 resolved window). `vis.kind` is not in the key: the result does not depend on it, so a
-visualisation change is a redraw (`framePlan` of the same outcome), never a request.
+visualisation change is a redraw (`framePlan` of the same outcome), never a request, except to or from `bars`, whose step differs (#849): that loads once.
 
 ### Placeholder and Loading
 
@@ -147,7 +147,7 @@ the new keys. Then:
 | Refresh now, relative window | the window moves: new keys and a new epoch, one request per visible panel; the refresh epoch moves too (`refreshNow`), so a store-backed panel refetches every held bucket |
 | auto-refresh tick | `refreshTick`: every idle panel once, nothing cancelled; a moved window leaves the refresh epoch (the range store refetches only the head); a panel with a request in flight is skipped until it lands (below) |
 | variable change | only the panels whose `vars` element changes (T07-013) |
-| visualisation change | none |
+| visualisation change | none; to or from bars, one for their steps |
 
 Explore's keys keep their own freshness (#63); the epoch covers panel keys only.
 

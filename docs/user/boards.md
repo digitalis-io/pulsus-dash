@@ -1118,7 +1118,7 @@ keeps the text and runs it in the new language. Running the same query again on 
 loads its first page again.
 
 Every other change applies to the draft at once, and the preview follows it: a title shows at
-once, and a visualisation, threshold or legend change redraws the result without a new request.
+once, and a visualisation, threshold or legend change redraws the result without a new request. Only a change to or from **Bars** runs the query again, as bars have [longer time steps](#bars-over-time).
 Changing the visualisation keeps the thresholds and the legend setting. A threshold **Value** that
 is not a number shows "Enter a number", and one outside the range shows "Use 0 or a value between
 1e-9 and 1e15 in size."; either stops the save until it is fixed. The panel on the board
