@@ -15,7 +15,7 @@ import { useChunk } from './useChunk';
 function View({ loader }: { loader: ChunkLoader<ComponentType> }) {
   const chunk = useChunk(loader);
   if (chunk.kind === 'loading') return <p>loading</p>;
-  if (chunk.kind === 'failed') return <LoadFailed busy={chunk.busy} onRetry={chunk.retry} />;
+  if (chunk.kind === 'failed') return <LoadFailed load={chunk} />;
   const Loaded = chunk.value;
   return <Loaded />;
 }

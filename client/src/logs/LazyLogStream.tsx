@@ -40,9 +40,5 @@ export function LazyLogStream(props: LogStreamProps): JSX.Element {
       </p>
     );
   }
-  return (
-    <LoadFailed busy={chunk.busy} onRetry={chunk.retry}>
-      {t('panel.logs.loadFailed')}
-    </LoadFailed>
-  );
+  return <LoadFailed load={chunk}>{t('panel.logs.loadFailed')}</LoadFailed>;
 }

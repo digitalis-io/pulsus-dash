@@ -515,7 +515,7 @@ A board panel of kind `geomap` is drawn by the map host. Its modules:
 
 | Module | What it holds |
 |---|---|
-| `pages/board/GeoMapBody.tsx` | the panel body in the board route: the lazy host inside a panel-local error boundary, and the load-failure state |
+| `pages/board/GeoMapBody.tsx` | the panel body in the board route: the host chunk on demand, and the load-failure notice |
 | `charts/GeoMapFrame.tsx` (+ `.module.css`) | the host, a dynamic entry (default export): the plan, the view hand-off, the events, the states, the list, legend, meter and table |
 | `charts/geo/GeoMarkList.tsx` | the hidden keyboard mark list and `geoMarkName` |
 | `charts/geo/GeoLegend.tsx` | the legend buttons (two groups or more) |
@@ -699,15 +699,13 @@ same Inspector request (the [navigation stack](inspector.md#the-navigation-stack
 
 ### Load failure (`GeoMapBody`)
 
-`GeoMapBody` keeps an attempt count and one lazy host per attempt inside its own error boundary.
-The host chunk's rejection (the boundary) and the scene chunk's (`onLoadFailed`) show one state in
-the panel's error style, focused when focus was in the panel and read politely:
-
-- attempt 0: "Map couldn't load" with **Retry**. Retry remounts the boundary, the lazy host and its
-  chart frame, so both imports run again (Part 2's loader forgets a rejected scene import); no
-  cache-busting URL.
-- attempt 1 and later: "Map couldn't load. Reload the page to try again." with **Reload**
-  (`location.reload()`), for an engine that keeps a failed module.
+`GeoMapBody` loads the host chunk through `useChunk` ([a view that fails](code-splitting.md#a-view-that-fails-leaves-its-page-alone)).
+The host chunk's rejection, the scene chunk's (`onLoadFailed`) and an error while the frame renders (an
+error boundary) show one notice, "Map couldn't load" with **Retry**, announced, and focused when focus was
+in the panel. Retry imports the host chunk again, or mounts a new chart frame, which imports the scene
+again (Part 2's loader forgets a rejected scene import); no cache-busting URL. After a second failure the
+notice also offers **Reload the page**, for an engine that keeps a failed module or a release that removed
+the file, and says when that loses unsaved changes; Retry stays (#769).
 
 The other panels stay usable. `e2e:geomap-chunk` records which path each engine took; see
 [the results](#chunk-failure-paths-by-engine).
@@ -776,7 +774,7 @@ and coverage meter in the three themes; `bench:geomap-markers` pans and zooms th
 | `unit:geo-list`, `unit:geo-list-keys`, `unit:geo-list-repair` | `src/charts/geo/GeoMarkList.test.tsx` | the T24 §10.5 list and G3 blocks on the real scene's marks; the keys (Shift+← 256 px, Shift+→ held at the east edge); repair (a)–(d) |
 | `unit:geo-inspect` | `src/inspector/model.test.ts` | the four kinds' header, facts, members and pivots; k01 with and without `f=env=prod` |
 | `unit:geo-render-failed` (a, b) | `src/engine/canvas2d/Canvas2DEngine.geo.test.ts` | the one `geo: null` summary, and none after a line spec or dispose |
-| `unit:geo-chunk-failed` | `src/pages/board/GeoMapBody.test.tsx` | the host chunk failing once and twice on a board with a line panel |
+| `unit:geo-chunk-failed` | `src/pages/board/GeoMapBody.test.tsx` | the host chunk failing once and twice on a board with a line panel; Retry each time |
 | `unit:geo-preview-members` (c) | `src/inspector/host.test.tsx` | the per-panel resolver stack |
 | `unit:geo-members` | `src/inspector/members.test.ts`, `src/charts/GeoMapFrame.nav.test.tsx` | M12's cluster and N's aggregate and e18 group: the texts with parallel labels, the 12 resolved, `next` to the marker or group; the snapshot after a refresh; bins and state runs keep `next` null |
 | `unit:geo-members-fullscreen` | `src/inspector/host.test.tsx`, `src/charts/GeoMapFrame.nav.test.tsx` | "+4 more" resolving 12 at the root and at e18 before, during and after a full screen of the panel |

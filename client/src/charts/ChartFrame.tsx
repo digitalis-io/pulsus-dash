@@ -557,8 +557,7 @@ function LazyWorkspace(p: Chart3DWorkspaceProps) {
       }}
     >
       <LoadFailed
-        busy={chunk.busy}
-        onRetry={chunk.retry}
+        load={chunk}
         onClose={() => {
           p.onBack();
         }}

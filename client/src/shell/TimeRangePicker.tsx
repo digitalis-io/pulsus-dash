@@ -43,7 +43,7 @@ function prefetch(): void {
 /** The dialog's content, or until it is in its box, or its failure. */
 function LazyTimeRangeDialog(p: TimeRangeDialogProps) {
   const chunk = useChunk(timeRangeLoader);
-  if (chunk.kind === 'failed') return <LoadFailed busy={chunk.busy} onRetry={chunk.retry} />;
+  if (chunk.kind === 'failed') return <LoadFailed load={chunk} />;
   if (chunk.kind === 'loading') return <div className={cx(styles['loading'])} aria-busy="true" />;
   const TimeRangeDialog = chunk.value;
   return <TimeRangeDialog {...p} />;

@@ -1,9 +1,9 @@
 /**
  * The loader of every on-demand chunk (#752): the panel and widget editors, the panel's alert
- * dialogs, the log stream and the views of `useChunk`. It holds one import at a time and keeps the loaded value, so a later
- * use renders it directly. A failed import is forgotten, so the next load imports again (Retry). In a
- * build that import first requests again the chunk's stylesheets whose requests failed
- * (`chunkPreload.ts`, #769).
+ * dialogs, the log stream and the views of `useChunk`. It holds one import at a time and keeps the
+ * loaded value, so a later use renders it directly. A failed import is forgotten, so the next load
+ * imports again (Retry). In a build that import first requests again the chunk's stylesheets whose
+ * requests failed (`chunkPreload.ts`, #769).
  */
 
 export interface ChunkLoader<T> {

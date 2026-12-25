@@ -144,7 +144,7 @@ function LazyTextContent({
   if (chunk.kind === 'failed') {
     return (
       <Phase phase="error" report={report}>
-        <LoadFailed busy={chunk.busy} onRetry={chunk.retry} />
+        <LoadFailed load={chunk} />
       </Phase>
     );
   }

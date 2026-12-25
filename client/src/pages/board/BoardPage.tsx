@@ -101,6 +101,7 @@ import { useBoardParams } from '../../state/useBoardParams';
 import { useIsLeaving } from '../../state/useLeaving';
 import { useVariableLists } from '../../boards/useVariableLists';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
+import { useUnsaved } from '../../state/unsaved';
 import pages from '../pages.module.css';
 import styles from './Board.module.css';
 import { useAlertShown } from './AlertShown';
@@ -358,16 +359,7 @@ function BoardEditor({
     ({ currentLocation, nextLocation }) =>
       dirty && currentLocation.pathname !== nextLocation.pathname,
   );
-  useEffect(() => {
-    if (!dirty) return;
-    const onUnload = (e: BeforeUnloadEvent): void => {
-      e.preventDefault();
-    };
-    window.addEventListener('beforeunload', onUnload);
-    return () => {
-      window.removeEventListener('beforeunload', onUnload);
-    };
-  }, [dirty]);
+  useUnsaved(dirty);
 
   const save = (etag: string = s.head.etag): void => {
     if (busy) return;
@@ -958,7 +950,7 @@ function BoardEditor({
           {empty && !edit ? (
             <EmptyState title={t('board.noPanels')} />
           ) : gridChunk.kind === 'failed' ? (
-            <LoadFailed busy={gridChunk.busy} onRetry={gridChunk.retry} />
+            <LoadFailed load={gridChunk} />
           ) : gridChunk.kind === 'loading' ? (
             <div data-board-grid="" aria-busy="true" />
           ) : (

@@ -5,20 +5,22 @@
  * React would throw to the page's error boundary, and keep the failure until a reload.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import type { FailedLoad } from '../kit/LoadFailed';
 import type { ChunkLoader } from './chunkLoader';
 
 export type Chunk<T> =
   | { readonly kind: 'ready'; readonly value: T }
   | { readonly kind: 'loading' }
-  /** `busy`: Retry was pressed, and its answer is still to come. */
-  | { readonly kind: 'failed'; readonly busy: boolean; readonly retry: () => void };
+  /** For `LoadFailed`. */
+  | (FailedLoad & { readonly kind: 'failed' });
 
 export function useChunk<T>(loader: ChunkLoader<T>): Chunk<T> {
   const value = useSyncExternalStore(loader.subscribe, loader.loaded);
-  const [state, setState] = useState<'loading' | 'failed' | 'retrying'>('loading');
+  /** Null: none has failed. */
+  const [failed, setFailed] = useState<Omit<FailedLoad, 'retry'> | null>(null);
   const load = useCallback(() => {
     loader.load().catch(() => {
-      setState('failed');
+      setFailed((f) => ({ busy: false, again: f !== null && (f.again || f.busy) }));
     });
   }, [loader]);
   const missing = value === null;
@@ -26,11 +28,9 @@ export function useChunk<T>(loader: ChunkLoader<T>): Chunk<T> {
     if (missing) load();
   }, [missing, load]);
   const retry = useCallback(() => {
-    setState('retrying');
+    setFailed((f) => ({ busy: true, again: f?.again === true }));
     load();
   }, [load]);
   if (value !== null) return { kind: 'ready', value };
-  return state === 'loading'
-    ? { kind: 'loading' }
-    : { kind: 'failed', busy: state === 'retrying', retry };
+  return failed === null ? { kind: 'loading' } : { kind: 'failed', ...failed, retry };
 }

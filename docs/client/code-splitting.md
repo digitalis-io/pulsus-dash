@@ -140,17 +140,23 @@ A failure shows `LoadFailed` (`kit/LoadFailed.tsx`) in the view's own place, wit
 | Board grid | in the grid's place, under the board's toolbar |
 | Text widget | in the panel, and in the editor's preview |
 | Log stream | in the panel |
+| Geomap | in the panel, for its chunk and for the map renderer's |
 
-Retry stays and keeps the focus while it loads, and each failure is announced. A view that comes with
-Retry takes the focus as it does when it opens; if it takes none, the focus goes to the nearest element
-around it that can have it. Escape and Close return the focus to what opened the view.
-`e2e:lazy-views` (`e2e/lazy-views.spec.ts`) fails each view's stylesheet in a build, with a draft open where
-there can be one; the event picker's case is in `e2e/alert-chart-link.spec.ts` and the 3D workspace's, which
-needs the GPU engine, in `ChartFrame.workspace3d.test.tsx`.
+Retry stays and keeps the focus while it loads, and each failure is announced. After a second failure the
+notice also says that a new version may have been released, as a release removes the files of the one
+before, and offers **Reload the page** beside Retry. If the page holds unsaved changes it says that a reload
+loses them. A view that holds some says so with `useUnsaved` (`state/unsaved.ts`), which also makes the
+browser ask before a reload or a closed tab: the board, the rule editor, a panel's alert window, the
+contact point editor and the routing page.
 
-`React.lazy` is left in one shipped view, the geomap (`GeoMapBody.tsx`): it has its own error boundary and
-Retry in the panel, and makes a new `lazy` for each try, which also covers a failure the frame reports
-later. The other uses are development pages, which no production build holds.
+A view that comes with Retry takes the focus as it does when it opens; if it takes none, the focus goes to
+the nearest element around it that can have it. Escape and Close return the focus to what opened the view.
+`e2e:lazy-views` (`e2e/lazy-views.spec.ts`) fails each view's stylesheet twice in a build, with a draft open
+where there can be one; the event picker's case is in `e2e/alert-chart-link.spec.ts`, the geomap's in
+`e2e/geomap.spec.ts` and the 3D workspace's, which needs the GPU engine, in
+`ChartFrame.workspace3d.test.tsx`.
+
+No shipped view uses `React.lazy`; only development pages do, which no production build holds.
 
 ## The production build holds no stub API
 

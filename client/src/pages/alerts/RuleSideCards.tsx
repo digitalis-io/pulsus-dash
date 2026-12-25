@@ -293,7 +293,7 @@ function LazyPreviewDrawer(p: NotificationPreviewDrawerProps): JSX.Element | nul
   if (chunk.kind === 'loading') return null;
   if (chunk.kind === 'failed') {
     return (
-      <LoadFailed busy={chunk.busy} onRetry={chunk.retry} onClose={p.onClose}>
+      <LoadFailed load={chunk} onClose={p.onClose}>
         {ta('alerts.notify.previewFailed')}
       </LoadFailed>
     );

@@ -904,7 +904,7 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | Postgres unavailable (BFF read-only) | Read-only banner; forms disable submit with the reason; drafts kept |
 | Async validator timeout | The field shows "couldn't check, will validate on save"; submit is not blocked |
 | Locale bundle fails to load | Fallback to `en-GB` with a toast |
-| A lazy chunk or one of its stylesheets fails to load | A view inside a page (a dialog, an editor, a panel's content) shows a notice with Retry in its own place: the page, its state and an unsaved draft stay, and the focus is never lost. A route shows the error page. No view opens unstyled. The next view that needs the stylesheet requests it again; no other view waits for it (`e2e:failed-stylesheets`, `e2e:lazy-views`) |
+| A lazy chunk or one of its stylesheets fails to load | A view inside a page (a dialog, an editor, a panel's content) shows a notice with Retry in its own place: the page, its state and an unsaved draft stay, and the focus is never lost. After a second failure Reload the page is beside Retry, with a word that it loses unsaved changes if there are any. A route shows the error page. No view opens unstyled. The next view that needs the stylesheet requests it again; no other view waits for it (`e2e:failed-stylesheets`, `e2e:lazy-views`) |
 | Table source > 10k rows | Automatic switch to the GPU grid with a notice. Column state is kept |
 | Tooltip latency gate fails in the risk check | Hover tooltips drawn as GPU text (T08-013); pinned tooltips stay DOM |
 

@@ -54,7 +54,7 @@ export function PatternLayer({ pager, api, baseline, sort, fade }: PatternLayerP
           api={api}
         />
       ) : list.kind === 'failed' ? (
-        <LoadFailed busy={list.busy} onRetry={list.retry} />
+        <LoadFailed load={list} />
       ) : (
         <p className={cx(styles['patternLoading'])}>{t('logs.patterns.loading')}</p>
       )}

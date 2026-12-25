@@ -74,6 +74,7 @@ import { ConflictDialog } from '../alerts/RuleConflict';
 import { BacktestChart } from './BacktestChart';
 import { BacktestFigures } from './BacktestFigures';
 import { RuleSwitcher } from './RuleSwitcher';
+import { useUnsaved } from '../../state/unsaved';
 import { DetailsCard, NotificationsCard, RowsCard } from '../alerts/RuleSideCards';
 import { SeriesMatcher } from '../alerts/SeriesMatcher';
 import styles from './AlertAuthoring.module.css';
@@ -372,6 +373,7 @@ function AlertWindow(
 
   // Re-sync saves the head as it is: unsaved edits, or a save under way, must go first (§4.3).
   const dirty = canonicalJson(specOf(draft)) !== canonicalJson(specOf(opening));
+  useUnsaved(dirty);
   const resyncBlocked = dirty || phase !== 'idle' ? ta('alerts.drift.saveFirst') : null;
   const onResynced = (r: AlertRule, message: string): void => {
     headRef.current = r;

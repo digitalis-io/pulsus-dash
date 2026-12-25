@@ -83,6 +83,11 @@ export const messages = {
   'lazy.retry': 'Retry',
   'lazy.failed':
     "This couldn't be loaded. What you have changed here is kept while this page is open.",
+  'lazy.again':
+    'It failed again. A new version may have been released: reloading the page helps then.',
+  'lazy.againUnsaved':
+    'It failed again. A new version may have been released: reloading the page helps then, but loses your unsaved changes. Save them first.',
+  'lazy.reload': 'Reload the page',
   'lazy.close': 'Close',
   'board.events.truncated': 'Showing the newest 500 events in this time range.',
   'board.events.failed': 'Events could not be loaded.',
@@ -1604,8 +1609,6 @@ export const messages = {
   'geo.meter.loading': 'loading',
   'geo.meter.unavailable': 'unavailable',
   'geo.load.failed': "Map couldn't load",
-  'geo.load.failedReload': "Map couldn't load. Reload the page to try again.",
-  'geo.load.reload': 'Reload',
   'geo.table.select': 'Select {name}',
   'geo.table.inspect': 'Inspect',
   'geo.legend.label': '{title}: legend',

@@ -7,7 +7,8 @@
   color: var(--text-muted);
 }
 
-.notice p {
+.notice p,
+.notice [role='alert'] {
   margin: 0;
 }
 

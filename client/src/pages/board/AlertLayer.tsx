@@ -249,12 +249,16 @@ function LazyEventPicker(p: EventPickerProps): JSX.Element | null {
   useReturnFocus();
   const anchor = useRef<HTMLSpanElement>(null);
   const { x, y } = p;
-  const failed = chunk.kind === 'failed';
-  useLayoutEffect(() => {
-    if (!failed || anchor.current === null) return;
-    anchor.current.style.left = px(x);
-    anchor.current.style.top = px(y);
-  }, [failed, x, y]);
+  // Placed as it mounts: the popover measures it in its own layout effect, before this component's.
+  const place = useCallback(
+    (el: HTMLSpanElement | null) => {
+      anchor.current = el;
+      if (el === null) return;
+      el.style.left = px(x);
+      el.style.top = px(y);
+    },
+    [x, y],
+  );
   if (chunk.kind === 'loading') return null;
   if (chunk.kind === 'ready') {
     const EventPicker = chunk.value;
@@ -262,7 +266,7 @@ function LazyEventPicker(p: EventPickerProps): JSX.Element | null {
   }
   return (
     <>
-      <span ref={anchor} className={cx(styles['pick'])} aria-hidden="true" />
+      <span ref={place} className={cx(styles['pick'])} aria-hidden="true" />
       <Popover
         wash
         triggerRef={anchor}
@@ -273,7 +277,7 @@ function LazyEventPicker(p: EventPickerProps): JSX.Element | null {
         }}
       >
         <Dialog aria-label={ta('alerts.overlay.pick')}>
-          <LoadFailed busy={chunk.busy} onRetry={chunk.retry} />
+          <LoadFailed load={chunk} />
         </Dialog>
       </Popover>
     </>
