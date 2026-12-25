@@ -42,7 +42,7 @@
   visibility: hidden;
 }
 
-/* Just opened: a double-click's second click belongs to the chart below (`Inspector`, #847). */
+/* Just opened by a click: a double-click's second click belongs to the chart below (`Inspector`, #847). */
 .sheet[data-opening] {
   pointer-events: none;
 }

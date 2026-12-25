@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2026-12-17 |
+| **Version** | 1.13-rc · 2026-12-25 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -371,8 +371,8 @@ T07-013, T07-031). The crossfade and the seeding from Context are owed.
 **MUST** · M-UI5 · Engineer, SRE
 
 `Ctrl/⌘+wheel` over the board background (not over a viewport) MUST zoom the board itself out to an
-overview of every viewport's thumbnail and back. Over a viewport, `Ctrl/⌘+wheel` keeps its meaning
-from [03](03-interaction-model.md) (zoom both axes).
+overview of every viewport's thumbnail and back. Over a viewport the wheel keeps its meaning from
+[03](03-interaction-model.md) §4.1 (`Alt`/`⌘`+wheel zooms time; `Ctrl`+wheel is the browser's page zoom).
 
 *Acceptance:* Given an 80-viewport board, when the user `Ctrl+wheel`s over the gutter, then the board
 zooms out to show all 80 thumbnails; clicking one zooms back framed on it.
@@ -1186,6 +1186,7 @@ release and in the team channel.
 | 1.10-rc | 2026-12-01 | #543 (owner decision 2026-12-01): new SRF-079, stable top-k over the visible range (M-UI1), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | 1.11-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): SRF-079 also ranks the reducing kinds (bar chart, pie, bullet, gauge, bar gauge, a range stat or table) by their reducer; acceptance for a bar chart |
 | 1.12-rc | 2026-12-17 | #754 (owner, 2026-12-17): SRF-058 links a PagerDuty or JSM Operations incident; Opsgenie is end of sale |
+| 1.13-rc | 2026-12-25 | #847: SRF-018 and R7 name the wheel zoom's modifier over a viewport as [03](03-interaction-model.md) §4.1 does (#324) |
 
 ## Resolved during formalisation
 
@@ -1197,7 +1198,7 @@ release and in the team channel.
 | R4 | Node colour was a green → amber → red ramp; elsewhere health is the five-state scale and unknown is never green | Five-state scale from 08; no-data grey-hatched (Table 4-2) |
 | R5 | Split was `⌘\` here but `\` in 03 and 15 | `\` |
 | R6 | Board edit mode `E` collides with `Q`/`E` rotate in 03, and boards can hold 3D viewports | Edit mode is `Shift+E` (or the Edit button) |
-| R7 | Board overview `Ctrl+wheel` collides with 03's `Ctrl/⌘+wheel` = zoom both axes | Board zoom applies only over the board background; over a viewport the 03 meaning stands |
+| R7 | Board overview `Ctrl+wheel` collides with 03's wheel zoom (`⌘`+wheel = zoom time; `Ctrl`+wheel = the browser's page zoom) | Board zoom applies only over the board background; over a viewport the 03 meaning stands |
 | R8 | Log stream said "SDF glyph atlas"; 05 says MSDF | MSDF |
 | R9 | Wall mode mixed a basic playlist with the attention-managed wall, but the roadmap only puts the latter in M-UI6 | Playlist, kiosk and readability at M-UI5 (with Boards); salience ladder, wall ↔ desk and handover replay at M-UI6 |
 | R10 | Home and Admin had no milestone | Home M-UI4 (needs alerts and investigations); Admin per feature, with OIDC and data-source binding at M-UI6 (D12) |
