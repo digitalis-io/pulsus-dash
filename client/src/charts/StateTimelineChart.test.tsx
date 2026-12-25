@@ -99,7 +99,9 @@ it('short problems drawn wider are said first, and the whole line is in its titl
   expect(line?.textContent).toMatch(/^Short problems are drawn wider than they lasted · 2 reduced/);
   expect(line).toHaveAttribute('title', line?.textContent ?? '');
   // On a phone the line can still be cut: the info button says it too.
-  await userEvent.setup().hover(screen.getByRole('button', { name: 'About these values' }));
+  await userEvent.setup().tab();
+  while (document.activeElement?.getAttribute('aria-label') !== 'About these values')
+    await userEvent.tab();
   expect((await screen.findByRole('tooltip')).textContent).toContain(
     'drawn wider than they lasted',
   );
