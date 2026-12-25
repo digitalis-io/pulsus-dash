@@ -10,9 +10,11 @@ import {
   coverage,
   hitTest,
   listsOf,
+  newestIndex,
   reduceRow,
   reductionText,
   stateRuns,
+  worstIn,
   type Mark,
   type Run,
 } from './stateRuns';
@@ -423,5 +425,29 @@ describe('member lists', () => {
     expect(p1.facts.runId).toBe(`P1:${K}:r0`);
     expect(p2.facts.runId).toBe(`P2:${K}:r0`);
     expect(p1.runs[1]?.runId).toBe(`P1:${K}:2`);
+  });
+});
+
+describe('worstIn (#857)', () => {
+  it('stops at the window’s end: thousands of alerts after it cost nothing', () => {
+    const n = 50_000;
+    const ts = Float64Array.from({ length: n }, (_, i) => i * STEP);
+    const alerts = Array.from({ length: n - 10 }, (_, i) => [i + 10, 'failing'] as const);
+    const t0 = performance.now();
+    for (let k = 0; k < 500; k++) expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 9_500 })).toBeNull(); // prettier-ignore
+    // A search per alert took minutes.
+    expect(performance.now() - t0).toBeLessThan(1_000);
+    expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 10_000 })).toBe('failing');
+    expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 10_500 })).toBe('failing');
+  });
+
+  it('the newest sample: read at the end, or now in a window that reaches now', () => {
+    const ts = Float64Array.of(0, 1000, 2000);
+    expect(newestIndex(ts, { fromMs: 0, toMs: 2000 })).toBe(2);
+    expect(newestIndex(ts, { fromMs: 0, toMs: 1000 })).toBe(1);
+    expect(newestIndex(ts, { fromMs: 0, toMs: 1500 })).toBe(-1);
+    expect(newestIndex(ts, { fromMs: 0, toMs: 1500 }, 2000)).toBe(2);
+    expect(newestIndex(ts, { fromMs: 0, toMs: 1500 }, 90_000)).toBe(-1);
+    expect(newestIndex(ts, { fromMs: 0, toMs: 500 }, 2000)).toBe(-1);
   });
 });

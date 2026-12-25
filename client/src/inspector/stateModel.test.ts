@@ -8,7 +8,7 @@ import type { ValueMapping } from '../engine/api';
 import { selectionOf } from '../charts/inspectTarget';
 import { stateTarget } from '../charts/stateTarget';
 import { pEnv, pRequest } from '../test/inspectorKit';
-import { hitTest, reduceRow, segmentOf, stateRuns } from '../vis/transforms/stateRuns';
+import { hitTest, markAt, reduceRow, segmentOf, stateRuns } from '../vis/transforms/stateRuns';
 import { inspectorModel } from './model';
 
 const K = '00000000000000a1';
@@ -35,7 +35,9 @@ function target(
   const marks = reduceRow('P1', stateRuns('P1', [s], m, 1000, bw), bw, px);
   const h = hitTest(marks, atMs + B);
   if (h === null) expect.fail('no hit');
-  const item = segmentOf(K, atMs + B, h, marks);
+  const mark = marks[markAt(marks, atMs + B)];
+  if (mark === undefined) expect.fail('no mark');
+  const item = segmentOf(K, atMs + B, h, mark);
   return stateTarget([s], item, 'P1', null);
 }
 

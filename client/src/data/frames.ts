@@ -195,6 +195,8 @@ export type FrameData =
        * between samples, else 1 ms. Other kinds ignore it.
        */
       readonly stepMs?: number;
+      /** State timeline of values read at moments: when the last one was read, now then (#857). */
+      readonly nowMs?: number;
     }
   | { readonly kind: 'heatmap'; readonly heatmap: HeatmapFrame }
   | { readonly kind: 'scalar'; readonly scalar: ScalarFrame }

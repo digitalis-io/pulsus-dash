@@ -86,7 +86,8 @@ describe('unit:state-glyph-fit', () => {
     ];
     const p = glyphPlan(marks, id, 0, 100, H, true);
     expect(p.centred).toEqual([]);
-    expect(p.ticks.map((t) => t.state)).toEqual(['failing', 'watch', 'degraded']);
+    // A reduction's own are drawn with its alert runs (`stateTimeline.ts`, #857).
+    expect(p.ticks.map((t) => t.state)).toEqual(['failing']);
     expect(glyphPlan(marks, id, 0, 100, H, false).ticks).toEqual([]);
   });
 });

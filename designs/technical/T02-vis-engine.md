@@ -497,7 +497,7 @@ number is said once it has stood for half a second (3 s while an answer is await
 
 **Heatmap columns (#857).** A bucket count at t is of (t − step, t], as a bar's value is, so a column stands over the step
 that **ends** at its sample (`atStepStart`). The grid's last sample has a column, at least 1 px wide. What the pointer, the keyboard and a click read
-is the column drawn: its cells and its own span, which on a wide range is all the steps in its pixel. The tooltip, the crosshair's pill and
+is the column drawn: its cells and its own span, which on a wide range is all the steps in its pixel; the tooltip and the Inspector then say "highest of n steps". The tooltip, the crosshair's pill and
 text, the Inspector and its links name that span.
 
 **Line area (M2 under M1, #282 Part 2b, [ADR-0036](../adr/0036-line-spec-area.md)).** A line

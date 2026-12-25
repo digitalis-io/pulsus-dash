@@ -49,6 +49,15 @@ export function columnEnd(pick: Extract<PickModel, { kind: 'heatmap' }>, i: numb
   return pick.ref[i + 1] ?? pick.toMs;
 }
 
+/** The steps heatmap column `i` is the highest of, when more than one. */
+export function columnSteps(
+  pick: Extract<PickModel, { kind: 'heatmap' }>,
+  i: number,
+): { readonly steps?: number } {
+  const steps = pick.steps?.[i] ?? 1;
+  return steps > 1 ? { steps } : {};
+}
+
 /** The time shown for bar `i` of `ref` (#849): of the step it shows, its start (counts) or its end. */
 export function barTime(pick: Extract<PickModel, { kind: 'bars' }>, i: number): number {
   const at = pick.series === pick.drawn.series ? pick.drawn.at : pick.ref;
@@ -147,7 +156,8 @@ export function hoverAt(
   const xOf = (t: number): number =>
     Math.min(last, plot.x + ((t - v.lo) / (v.hi - v.lo)) * plot.width);
   const { pick } = m;
-  const span = (i: number) => (pick.kind === 'heatmap' ? { toMs: columnEnd(pick, i) } : {});
+  const span = (i: number) =>
+    pick.kind === 'heatmap' ? { toMs: columnEnd(pick, i), ...columnSteps(pick, i) } : {};
   if (keyIndex !== null) {
     const { tMs, rows } = hoverRows(m.pick, keyIndex, 'keyboard', plot.y);
     return { source: 'keyboard', tMs, xCss: xOf(tMs), yCss: plot.y, rows, ...span(keyIndex) };

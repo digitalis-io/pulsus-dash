@@ -372,6 +372,8 @@ export type PickModel =
       readonly ref: Float64Array;
       /** The last column's end. */
       readonly toMs: number;
+      /** The steps of each column when some share a pixel. */
+      readonly steps: Uint32Array | undefined;
       readonly heatmap: HeatmapFrame;
       readonly scale: BucketScale;
       readonly unit: Unit;
@@ -1478,10 +1480,11 @@ function drawHeatmap(
   let lastEnd: number | undefined;
   // The pointer and the keyboard read the columns drawn (#857).
   let seen = h;
+  let steps: Uint32Array | undefined;
   let toMs = bucketEnd(ts, ts.length - 1, i.window.toMs);
   if (ts.length > columnCount(plot)) {
     const m = mergeBuckets(ts, counts, nb, i.window, plot);
-    ({ ts, counts, endMs: lastEnd, toMs } = m);
+    ({ ts, counts, steps, endMs: lastEnd, toMs } = m);
     seen = { timestamps: m.at, bounds: h.bounds, counts };
   }
   let maxCount = 0;
@@ -1507,7 +1510,15 @@ function drawHeatmap(
   return {
     ...base,
     summary: { ...summary, eventLabels },
-    pick: { kind: 'heatmap', ref: seen.timestamps, heatmap: seen, toMs, scale, unit: spec.unit },
+    pick: {
+      kind: 'heatmap',
+      ref: seen.timestamps,
+      heatmap: seen,
+      toMs,
+      steps,
+      scale,
+      unit: spec.unit,
+    },
   };
 }
 

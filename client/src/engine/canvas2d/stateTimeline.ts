@@ -33,15 +33,14 @@ import {
   categoriesOf,
   hitTest,
   healthRank,
+  hitOf,
   markAt,
-  markFrom,
-  markTo,
   reduceRow,
   reductionCount,
   rowRuns,
   gapStep,
   segmentOf,
-  shownIn,
+  worstIn,
   type Categories,
   type Mark,
   type Run,
@@ -83,12 +82,27 @@ const ROUND_MIN = 10;
 /** The glow of a run that is a problem, in its own colour. */
 const GLOW_ALPHA = 0.55;
 const GLOW_BLUR = 10;
-/** The narrowest alert run in a reduction, CSS px (#857). */
+/** The narrowest alert run, CSS px: on its own, and nearer than `CLOSE_PX` to another, where 2 px would fill the row. */
 const ALERT_PX = 2;
+const DENSE_PX = 1;
+const CLOSE_PX = 8;
+/** The newest run is at least this wide, where it hides nothing. */
+const NEWEST_PX = 6;
 /** Ticks: 1 device px wide, this tall (T21-003). */
 const TICK_H = 4;
 const GLYPH_FONT = (px: number): string =>
   `${String(font.weight.semibold)} ${String(px)}px ${font.family.ui}`;
+
+/**
+ * A run too narrow for its time that is drawn over the row's marks, in CSS px of the canvas (T21-003, #857): an alert
+ * run of a reduction, or the newest run. The draw, the hover and a click share it.
+ */
+export interface Overlay {
+  readonly x0: number;
+  readonly x1: number;
+  readonly run: Run;
+  readonly mark: Mark;
+}
 
 /** One drawn row: its geometry (CSS px) and its marks at the plot width. */
 export interface StateRowModel {
@@ -100,6 +114,8 @@ export interface StateRowModel {
   readonly barY: number;
   readonly barH: number;
   readonly marks: readonly Mark[];
+  /** What is drawn over the marks, the last on top (`overlays`). */
+  readonly over: readonly Overlay[];
   readonly worst: HealthState | null;
 }
 
@@ -137,6 +153,7 @@ function seriesWorst(
   key: string,
   step: number,
   w: TimeWindow,
+  nowMs: number | undefined,
 ): HealthState | null {
   let hit = alertCache.get(s);
   if (hit?.key !== key) {
@@ -149,11 +166,7 @@ function seriesWorst(
     }
     alertCache.set(s, hit);
   }
-  let worst: HealthState | null = null;
-  for (const [k, state] of hit.alerts) {
-    if (healthRank(state) > healthRank(worst) && shownIn(s.timestamps, k, step, w)) worst = state;
-  }
-  return worst;
+  return worstIn(s.timestamps, hit.alerts, step, w, nowMs);
 }
 
 const nameOf = (s: SeriesFrame): string => s.name ?? seriesName(s.labels);
@@ -241,17 +254,74 @@ interface RowDraw {
   readonly x: (ms: number) => number;
 }
 
+/** The overlays of a row's `marks`: its reductions' alert runs, the worst last, then the newest run (#857). */
+function overlays(
+  marks: readonly Mark[],
+  x: (ms: number) => number,
+  plot: PlotRect,
+  toMs: number,
+  dpr: number,
+): Overlay[] {
+  const right = plot.x + plot.width;
+  const snap = (px: number): number => Math.max(plot.x, Math.floor(px * dpr) / dpr);
+  const alerts: { x0: number; x1: number; run: Run; mark: Mark }[] = [];
+  marks.forEach((mark, n) => {
+    if (mark.kind === 'run') return;
+    // Nothing is drawn over the start of a worse run after it.
+    const next = marks[n + 1];
+    const end = (r: Run): number =>
+      next?.kind === 'run' && healthRank(next.run.state) > healthRank(r.state)
+        ? Math.min(right, x(next.run.fromMs))
+        : right;
+    for (const run of mark.alerts) {
+      const x0 = snap(x(run.fromMs));
+      alerts.push({ x0, x1: Math.min(end(run), x(run.toMs)), run, mark });
+    }
+  });
+  const starts = alerts.map((a) => a.x0);
+  alerts.forEach((a, n) => {
+    const near = Math.min(a.x0 - (starts[n - 1] ?? -Infinity), (starts[n + 1] ?? Infinity) - a.x0);
+    const least = near < CLOSE_PX ? DENSE_PX : ALERT_PX;
+    if (a.x1 - a.x0 >= least) return;
+    a.x0 = Math.max(plot.x, Math.min(a.x0, right - least));
+    a.x1 = a.x0 + least;
+  });
+  const mark = marks[marks.length - 1];
+  const before = marks[marks.length - 2];
+  if (mark?.kind !== 'run' || before === undefined || mark.run.samples === 0) return ranked(alerts);
+  const own = right - Math.max(plot.x, x(mark.run.fromMs));
+  if (own >= NEWEST_PX || mark.run.toMs < toMs) return ranked(alerts);
+  // At most half of what it would hide: the last alert run, or the run before it.
+  const kept = Math.max(
+    alerts[alerts.length - 1]?.x0 ?? plot.x,
+    before.kind === 'run' ? x(before.run.fromMs) : plot.x,
+  );
+  const x0 = snap(right - Math.max(own, ALERT_PX, Math.min(NEWEST_PX, (right - kept) / 2)));
+  // One that would still lie under it more than by half stands beside it.
+  for (const a of alerts) {
+    if ((a.x0 + a.x1) / 2 <= x0) continue;
+    const w = Math.max(DENSE_PX, Math.min(a.x1 - a.x0, ALERT_PX));
+    a.x1 = x0;
+    a.x0 = Math.max(plot.x, Math.min(a.x0, x0 - w));
+  }
+  return [...ranked(alerts), { x0, x1: right, run: mark.run, mark }];
+}
+
+const ranked = (a: readonly Overlay[]): Overlay[] =>
+  [...a].sort((p, q) => healthRank(p.run.state) - healthRank(q.run.state));
+
 function drawRun(
   d: RowDraw,
   row: StateRowModel,
-  m: Extract<Mark, { kind: 'run' }>,
+  r: Run,
+  from: number,
+  to: number,
   last: boolean,
 ): void {
-  const r = m.run;
-  const { i, plot, x } = d;
+  const { i, plot } = d;
   const { ctx, colours: c } = i;
-  const x0 = Math.max(plot.x, x(markFrom(m)));
-  const x1 = Math.min(plot.x + plot.width, x(markTo(m)));
+  const x0 = Math.max(plot.x, from);
+  const x1 = Math.min(plot.x + plot.width, to);
   // A 1 px seam between adjacent runs; none after the last.
   const w = Math.max(0, x1 - x0 - (last ? 0 : 1));
   if (!(w > 0)) return;
@@ -315,19 +385,40 @@ function drawReduction(
 ): void {
   const { i, plot, x } = d;
   const { ctx, colours: c } = i;
-  const right = plot.x + plot.width;
-  const x0 = Math.max(plot.x, x(markFrom(m)));
-  const x1 = Math.min(right, x(markTo(m)));
+  const x0 = Math.max(plot.x, x(m.facts.fromMs));
+  const x1 = Math.min(plot.x + plot.width, x(m.facts.toMs));
   const w = Math.max(1 / (i.dpr ?? 1), x1 - x0);
   const h = Math.max(2, row.barH / 2);
   ctx.fillStyle = c.reduced;
   ctx.fillRect(x0, row.barY + (row.barH - h) / 2, w, h);
-  // Every alert run in its place and colour, at least 2 px of the whole bar, the worst on top (#857).
-  for (const r of m.alerts) {
-    const from = Math.max(plot.x, Math.min(right - ALERT_PX, Math.floor(x(r.fromMs))));
-    ctx.fillStyle = c.state[r.state ?? 'unknown'];
-    ctx.fillRect(from, row.barY, Math.max(ALERT_PX, Math.min(right, x(r.toMs)) - from), row.barH);
+}
+
+/** The row's overlays, after all of its marks, each alert with its tick under the pattern preference (T21-003). */
+function drawOverlays(d: RowDraw, row: StateRowModel): void {
+  const { ctx, colours: c, patterns } = d.i;
+  const dpr = d.i.dpr ?? 1;
+  for (const o of row.over) {
+    if (o.mark.kind === 'run') drawRun(d, row, o.run, o.x0, o.x1, true);
+    else {
+      ctx.fillStyle = c.state[o.run.state ?? 'unknown'];
+      ctx.fillRect(o.x0, row.barY, o.x1 - o.x0, row.barH);
+    }
+    if (patterns !== true || healthRank(o.run.state) < 2) continue;
+    drawTick(ctx, c, o.run.state ?? 'unknown', (o.x0 + o.x1) / 2, row, dpr);
   }
+}
+
+/** A narrow alert run's top-edge tick, knocked out of its fill, so it is seen without colour. */
+function drawTick(
+  ctx: Ctx2D,
+  c: ThemeColours,
+  state: HealthState,
+  at: number,
+  row: StateRowModel,
+  dpr: number,
+): void {
+  ctx.fillStyle = inkOn(c.state[state], c.background, c.text);
+  ctx.fillRect(Math.floor(at * dpr) / dpr, row.barY, 1 / dpr, Math.min(TICK_H, row.barH / 2));
 }
 
 /**
@@ -348,9 +439,7 @@ function drawRowCues(d: RowDraw, row: StateRowModel): void {
     dpr,
   );
   for (const t of plan.ticks) {
-    // Knocked out of the run's own fill, so it is seen without colour (#857).
-    ctx.fillStyle = inkOn(c.state[t.state], c.background, c.text);
-    ctx.fillRect(Math.floor(t.x * dpr) / dpr, row.barY, 1 / dpr, Math.min(TICK_H, row.barH / 2));
+    drawTick(ctx, c, t.state, t.x, row, dpr);
   }
   // Knocked out of the shared state fill, as a wide run's glyph is (no disc).
   ctx.font = GLYPH_FONT(GLYPH_PX);
@@ -433,18 +522,21 @@ export function drawStateTimeline(
   const w = i.window;
   const span = w.toMs - w.fromMs;
   const x = (ms: number): number => plot.x + ((ms - w.fromMs) / span) * plot.width;
+  const nowMs = i.data.kind === 'series' ? i.data.nowMs : undefined;
   const cats = categories(spec, all);
   const step = gapStep(i.data.kind === 'series' ? i.data.stepMs : undefined, all);
   const key = JSON.stringify(spec.mappings);
   const runsOf: Run[] = [];
   const rows: StateRowModel[] = here.map((s, k) => {
     const idx = page * per + k;
-    const runs = span > 0 ? rowRuns(panelId, s, idx, spec.mappings, step, w, spec.unit, cats) : [];
+    const runs =
+      span > 0 ? rowRuns(panelId, s, idx, spec.mappings, step, w, spec.unit, cats, nowMs) : [];
     for (const r of runs) runsOf.push(r);
     const barH = Math.max(4, Math.round(pitch * spec.rowHeight));
     const y = plot.y + k * pitch;
     let worst: HealthState | null = null;
     for (const r of runs) if (healthRank(r.state) > healthRank(worst)) worst = r.state;
+    const marks = reduceRow(panelId, runs, w, plot.width);
     return {
       key: s.key,
       name: names[idx] ?? '',
@@ -452,7 +544,8 @@ export function drawStateTimeline(
       pitch,
       barY: Math.round(y + (pitch - barH) / 2),
       barH,
-      marks: reduceRow(panelId, runs, w, plot.width),
+      marks,
+      over: span > 0 && plot.width > 0 ? overlays(marks, x, plot, w.toMs, i.dpr ?? 1) : [],
       worst: healthRank(worst) >= 2 ? worst : null,
     };
   });
@@ -476,9 +569,12 @@ export function drawStateTimeline(
       const alpha = ctx.globalAlpha;
       r.marks.forEach((m, n) => {
         ctx.globalAlpha = alpha;
-        if (m.kind === 'run') drawRun(d, r, m, n === r.marks.length - 1);
+        if (m.kind === 'run')
+          drawRun(d, r, m.run, x(m.run.fromMs), x(m.run.toMs), n === r.marks.length - 1);
         else drawReduction(d, r, m);
       });
+      ctx.globalAlpha = alpha;
+      drawOverlays(d, r);
       ctx.globalAlpha = alpha;
       drawRowCues(d, r);
       ctx.restore();
@@ -504,7 +600,7 @@ export function drawStateTimeline(
   for (let p = 0; p < pages; p++) {
     let worst: HealthState | null = null;
     for (const s of capped.slice(p * per, p * per + per)) {
-      const sw = seriesWorst(s, spec, key, step, w);
+      const sw = seriesWorst(s, spec, key, step, w, nowMs);
       if (healthRank(sw) > healthRank(worst)) worst = sw;
     }
     pageWorst.push(worst);
@@ -517,6 +613,13 @@ export function drawStateTimeline(
     rows: here.length,
     reduced: red.k,
     reducedParts: red.n,
+    ...(rows.some((r) =>
+      r.over.some(
+        (o) => o.mark.kind === 'reduction' && o.x1 - o.x0 > x(o.run.toMs) - x(o.run.fromMs) + 0.5,
+      ),
+    )
+      ? { widened: true as const }
+      : {}),
     vanished: all.filter((s) => s.vanished === true).length,
     pageWorst,
   };
@@ -554,7 +657,20 @@ export function segmentAt(
   const row = pick.rows[k];
   if (row === undefined) return null;
   const h = hitTest(row.marks, atMs);
-  return h === null ? null : segmentOf(row.key, atMs, h, row.marks);
+  const mark = row.marks[markAt(row.marks, atMs)];
+  return h === null || mark === undefined ? null : segmentOf(row.key, atMs, h, mark);
+}
+
+/** The segment of `run` (default the first) of mark `m` in row `k`, at `atMs` or the nearest time it has. */
+export function segmentIn(
+  pick: StatePick,
+  k: number,
+  m: Mark,
+  atMs: number,
+  run: Run | undefined = m.kind === 'run' ? m.run : m.runs[0],
+): Extract<HoverItem, { kind: 'segment' }> | null {
+  const h = run === undefined ? null : hitOf(m, run, atMs);
+  return h === null ? null : segmentOf(pick.rows[k]?.key ?? '', atMs, h, m);
 }
 
 /** The pointer's segment as a hover (T21 §4.2), or null off the rows or coverage. */
@@ -566,7 +682,10 @@ export function stateHoverAt(
   if (p.x < plot.x || p.x >= plot.x + plot.width) return null;
   const k = rowAt(pick, p.y);
   if (k < 0) return null;
-  const item = segmentAt(pick, k, atMsOf(pick, p.x));
+  const atMs = atMsOf(pick, p.x);
+  // What is on top there, with its own time (#857).
+  const o = pick.rows[k]?.over.findLast((q) => p.x >= q.x0 && p.x < q.x1);
+  const item = o === undefined ? segmentAt(pick, k, atMs) : segmentIn(pick, k, o.mark, atMs, o.run);
   return item === null
     ? null
     : {
@@ -580,10 +699,14 @@ export function stateHoverAt(
 }
 
 /** The x extent (CSS px) of mark `m` of a row, clipped to the plot. */
-export function markBox(pick: StatePick, m: Mark): { x0: number; x1: number } {
+export function markBox(pick: StatePick, row: StateRowModel, m: Mark): { x0: number; x1: number } {
+  const newest = row.over[row.over.length - 1];
+  if (m.kind === 'run' && newest?.mark === m) return newest;
   const { plot, window: w } = pick;
+  const from = m.kind === 'run' ? m.run.fromMs : m.facts.fromMs;
+  const to = m.kind === 'run' ? m.run.toMs : m.facts.toMs;
   const x = (ms: number): number => plot.x + ((ms - w.fromMs) / (w.toMs - w.fromMs)) * plot.width;
-  return { x0: Math.max(plot.x, x(markFrom(m))), x1: Math.min(plot.x + plot.width, x(markTo(m))) };
+  return { x0: Math.max(plot.x, x(from)), x1: Math.min(plot.x + plot.width, x(to)) };
 }
 
 /**
@@ -603,14 +726,15 @@ export function drawStateOverlay(
       (r) => r.key === hover.item.key && hover.yCss >= r.y && hover.yCss < r.y + r.pitch,
     );
     const row = pick.rows[k >= 0 ? k : pick.rows.findIndex((r) => r.key === hover.item.key)];
-    // The newest sample's time can lie after the window's end: its mark is the last.
-    const mark = row?.marks[markAt(row.marks, Math.min(hover.item.atMs, pick.window.toMs - 1))];
+    const mark = row?.marks.find(
+      (m) => (m.kind === 'run' ? m.run : m.facts).runId === hover.item.displayed.runId,
+    );
     if (hover.source === 'pointer') {
       ctx.fillStyle = c.crosshair;
       ctx.fillRect(Math.round(hover.xCss), plot.y, 1, plot.height);
     }
     if (row !== undefined && mark !== undefined) {
-      const b = markBox(pick, mark);
+      const b = markBox(pick, row, mark);
       const keyboard = hover.source === 'keyboard';
       ctx.strokeStyle = keyboard ? c.focus : c.text;
       ctx.lineWidth = keyboard ? 2 : size['chart-line'];

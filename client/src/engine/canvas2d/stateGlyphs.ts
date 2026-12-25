@@ -19,7 +19,7 @@
 import type { HealthState } from '../api';
 import { font, space } from '../../styles/tokens';
 import { NO_DATA_PATTERN } from '../patterns';
-import { healthRank, markFrom, markTo, type Mark, type Run } from '../../vis/transforms/stateRuns';
+import { healthRank, type Mark, type Run } from '../../vis/transforms/stateRuns';
 
 /** The glyph's size, CSS px (the bar font's `xs`). */
 export const GLYPH_PX = font.size.xs;
@@ -102,16 +102,10 @@ export function glyphPlan(
     }
     group = [];
   };
-  const visitTick = (r: Run): void => {
+  // `seam`: the 1 px a run mark leaves before the next one (`drawRun`); none after the last.
+  const visit = (r: Run, seam: number): void => {
     const x0 = Math.max(left, x(r.fromMs));
     const x1 = Math.min(right, x(r.toMs));
-    if (x1 > x0) tick({ x0, x1, state: glyphState(r) });
-  };
-  // `seam`: the 1 px a run mark leaves before the next one (`drawRun`); none after the last.
-  const visit = (m: Extract<Mark, { kind: 'run' }>, seam: number): void => {
-    const r = m.run;
-    const x0 = Math.max(left, x(markFrom(m)));
-    const x1 = Math.min(right, x(markTo(m)));
     if (!(x1 > x0)) return;
     const state = glyphState(r);
     // A wide run of a run mark draws its own glyph (or none, when the bar is too low).
@@ -131,12 +125,12 @@ export function glyphPlan(
   };
   marks.forEach((m, n) => {
     if (m.kind === 'run') {
-      visit(m, n === marks.length - 1 ? 0 : 1);
+      visit(m.run, n === marks.length - 1 ? 0 : 1);
       return;
     }
-    // A reduction claims no state: no glyph on it, and it ends a span; its alert members tick.
+    // A reduction claims no state: no glyph on it, and it ends a span. Its alert runs tick where they
+    // are drawn (`stateTimeline.ts`).
     flush();
-    if (ticks) for (const r of m.runs) visitTick(r);
   });
   flush();
   return { centred, ticks: tickOut };

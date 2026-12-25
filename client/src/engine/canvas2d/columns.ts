@@ -155,7 +155,7 @@ export { bucketEnd } from '../../data/frames';
  * every step's is. A bucket is kept when its interval [start, end) overlaps the window, and is placed at
  * its start clipped to the window (`ts`), so one that begins before `from` still covers the left
  * edge; buckets wholly outside are dropped, never merged into the edge columns. `at` has the columns' own
- * starts, `toMs` the last one's own end and `endMs` that end clipped. Used when there are more
+ * starts, `steps` how many each has, `toMs` the last one's own end and `endMs` that end clipped. Used when there are more
  * buckets than CSS px.
  */
 export function mergeBuckets(
@@ -164,11 +164,19 @@ export function mergeBuckets(
   stride: number,
   w: TimeWindow,
   plot: PlotRect,
-): { ts: Float64Array; at: Float64Array; counts: Float64Array; endMs: number; toMs: number } {
+): {
+  ts: Float64Array;
+  at: Float64Array;
+  counts: Float64Array;
+  steps: Uint32Array;
+  endMs: number;
+  toMs: number;
+} {
   const n = columnCount(plot);
   const starts: number[] = [];
   const at: number[] = [];
   const out: number[] = [];
+  const steps: number[] = [];
   let lastX = -1;
   let toMs = w.toMs;
   for (let i = 0; i < ts.length; i++) {
@@ -181,9 +189,11 @@ export function mergeBuckets(
     if (x !== lastX || starts.length === 0) {
       starts.push(t);
       at.push(start);
+      steps.push(0);
       for (let b = 0; b < stride; b++) out.push(NaN);
       lastX = x;
     }
+    steps[steps.length - 1] = (steps[steps.length - 1] ?? 0) + 1;
     const base = (starts.length - 1) * stride;
     for (let b = 0; b < stride; b++) {
       const c = counts[i * stride + b] ?? NaN;
@@ -194,6 +204,7 @@ export function mergeBuckets(
     ts: new Float64Array(starts),
     at: new Float64Array(at),
     counts: new Float64Array(out),
+    steps: new Uint32Array(steps),
     endMs: Math.min(toMs, w.toMs),
     toMs,
   };

@@ -6,8 +6,8 @@
  * window), and every result goes through the same `hitTest` as a click.
  */
 import type { SelectEvent, StateHoverEvent } from '../api';
-import { markAt, markFrom } from '../../vis/transforms/stateRuns';
-import { atMsOf, markBox, segmentAt, type StatePick } from './stateTimeline';
+import { markAt } from '../../vis/transforms/stateRuns';
+import { atMsOf, markBox, segmentAt, segmentIn, type StatePick } from './stateTimeline';
 
 interface Focus {
   readonly row: number;
@@ -103,7 +103,7 @@ export class StateKeys {
     const row = pick.rows[f.row];
     const mark = row?.marks[f.mark];
     if (item === null || row === undefined || mark === undefined) return null;
-    const b = markBox(pick, mark);
+    const b = markBox(pick, row, mark);
     return {
       source: 'keyboard',
       tMs: Math.min(item.atMs, pick.window.toMs),
@@ -127,18 +127,23 @@ export class StateKeys {
   private startOf(pick: StatePick, f: Focus): number | null {
     const m = pick.rows[f.row]?.marks[f.mark];
     if (m === undefined) return null;
-    return Math.max(markFrom(m), pick.window.fromMs);
+    const from = m.kind === 'run' ? m.run.fromMs : m.facts.fromMs;
+    return Math.max(from, pick.window.fromMs);
   }
 
   private item(pick: StatePick, f: Focus) {
     const at = this.startOf(pick, f);
-    return at === null ? null : segmentAt(pick, f.row, at);
+    const m = pick.rows[f.row]?.marks[f.mark];
+    if (at === null || m === undefined) return null;
+    // The newest run can have no length (#857).
+    return m.kind === 'run' ? segmentIn(pick, f.row, m, at) : segmentAt(pick, f.row, at);
   }
 
   /** The mark of row `r` at the focused mark's start, else the nearest one. */
   private sameInstant(pick: StatePick, f: Focus, r: number): number {
     const marks = pick.rows[r]?.marks ?? [];
     const at = this.startOf(pick, f) ?? atMsOf(pick, pick.plot.x);
+    if (at >= pick.window.toMs) return Math.max(0, marks.length - 1);
     const i = markAt(marks, at);
     return i >= 0 ? i : Math.max(0, Math.min(marks.length - 1, f.mark));
   }

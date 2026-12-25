@@ -461,7 +461,7 @@ also shot in greyscale (`golden:greyscale`).
 - **Heatmap.** A column stands over the step that ends at its sample (#857): `framePlan` moves the times back by
   the step (`atStepStart`), and the newest column has at least 1 px (`barSpan`). With more buckets than CSS px, a cell is the highest of its
   pixel column's (`mergeBuckets`), missing (no fill) only when all of them are. Hover, keyboard and `select` read the column drawn, with its span
-  (`TimeHoverEvent.toMs`, the `bucket` item's `toMs`); the a11y summary reads the raw buckets. A NaN cell is never filled and has no hover row (#63,
+  (`TimeHoverEvent.toMs`, the `bucket` item's `toMs`) and, of several steps, their number (`steps`): "highest of n steps" in the tooltip and the Inspector; the a11y summary reads the raw buckets. A NaN cell is never filled and has no hover row (#63,
   [T02 §4.4](../../designs/technical/T02-vis-engine.md#44-lod-decimation-and-precision) gaps rule).
 - **Stat** (#282 Part 2a, [Panels › Stat tiles](panels.md#stat-tiles-282-part-2a)). The formatted
   value in bold, centred, at 36 % of the frame's height (32 to 80 px, `statValuePx`; smaller when it

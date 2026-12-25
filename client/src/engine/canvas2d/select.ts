@@ -8,7 +8,7 @@
 import type { HoverItem } from '../api';
 import type { Span } from './camera';
 import { barSpan, type LayerModel, type PickModel } from './draw';
-import { bucketIndex, columnEnd, hoverRows, nearestIndex, nearestRow } from './pick';
+import { bucketIndex, columnEnd, columnSteps, hoverRows, nearestIndex, nearestRow } from './pick';
 import { stateHoverAt } from './stateTimeline';
 
 interface Point {
@@ -38,6 +38,7 @@ export function pickItem(model: LayerModel, view: Span, p: Point): HoverItem | n
         tMs,
         toMs: columnEnd(pick, i),
         count: row.value,
+        ...columnSteps(pick, i),
       };
     }
     case 'barchart':

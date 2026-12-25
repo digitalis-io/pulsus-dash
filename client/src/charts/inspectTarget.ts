@@ -37,6 +37,7 @@ export function hoverItemOf(
       index: Number(row.key),
       tMs: hover.tMs,
       toMs: hover.toMs ?? toMsEnd,
+      ...(hover.steps === undefined ? {} : { steps: hover.steps }),
       count: row.value,
     };
   }
@@ -74,6 +75,7 @@ export function targetOf(
       lower,
       upper: bounds[item.index] ?? NaN,
       count: item.count,
+      ...(item.steps === undefined ? {} : { steps: item.steps }),
       countUnit: spec.kind === 'heatmap' ? spec.countUnit : { kind: 'none' },
     };
   }

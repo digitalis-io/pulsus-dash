@@ -311,7 +311,8 @@ describe('unit:state-newest (#857)', () => {
       expect(seen.at(-1)).toBe('Ok');
       expect(seen.at(-7)).toBe('Ok');
       const tail = seen.slice(-14 * 4);
-      expect(px(tail, 'Down')).toBeGreaterThanOrEqual(c > 0 ? 2 : 1);
+      // 2 px, or 1 where another failure is nearer than 8 px.
+      expect(px(tail, 'Down')).toBeGreaterThanOrEqual(c > 0 && minutes === 24 * 60 ? 2 : 1);
       const x = s.plot.x + s.plot.width - (seen.length - seen.lastIndexOf('Down') - 0.5) / 4;
       const item = named(h, x, s);
       expect(item?.part.text).toBe('Down');

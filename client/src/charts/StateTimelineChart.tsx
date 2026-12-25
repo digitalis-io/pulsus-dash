@@ -88,6 +88,7 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
   const selection = useSelection();
   const selected = useMemo(() => new Set(selection?.keys ?? []), [selection]);
   const step = data.kind === 'series' ? data.stepMs : undefined;
+  const nowMs = data.kind === 'series' ? data.nowMs : undefined;
   const rows = useMemo(
     () =>
       table
@@ -98,9 +99,10 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
             gapStep(step, shown),
             win,
             spec.unit,
+            nowMs,
           )
         : null,
-    [table, panelId, shown, spec, step, win],
+    [table, panelId, shown, spec, step, win, nowMs],
   );
 
   // Shift+T flips the table (a native listener: the root is no control of its own).
@@ -139,6 +141,7 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
     if (states.reduced > 0) {
       meter.push(t('state.reducedMeter', { k: states.reduced, n: states.reducedParts }));
     }
+    if (states.widened === true) meter.push(t('state.widenedMeter'));
     if (states.vanished > 0) meter.push(t('state.vanishedMeter', { n: states.vanished }));
   }
   const alerts = (states?.pageWorst ?? [])

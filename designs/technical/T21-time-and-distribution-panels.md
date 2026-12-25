@@ -160,12 +160,15 @@ token (new, T01-010). The bar is never drawn in a member's colour, so it claims 
 identity.
 
 **Alert runs in a reduction** (amended by #857: an isolated one had no mark in its place, and one in a cluster a tick of 1 device px).
-Every member run with healthRank ≥ 2 (watch, degraded or failing) is drawn over the neutral bar at its own place, in its state
-colour and the row's whole bar height, at least 2 CSS px wide, the worst on top where they share a pixel. No glyph is drawn there (2026-11-30); under the
-preference or forced colours each keeps its top-edge tick. The coverage meter's reduction line counts them all (T21-005).
+Every member run with healthRank ≥ 2 (watch, degraded or failing) is drawn at its own place in its state
+colour, over the row's whole bar height and **after all of the row's marks**, so that no neighbour covers it; the worst is on top, and none covers the start of a worse run
+after it. It is at least 2 CSS px wide, or 1 where another alert run begins within 8 px: at 2 px each, 3 % of bad steps coloured a quarter of a dense row.
+The line under the chart says that short problems are drawn wider than they lasted. The hover and a click on it give that run, with its own time. No glyph is drawn there (2026-11-30); under the
+preference or forced colours each has its top-edge tick. The coverage meter's reduction line counts them all (T21-005).
 
-**The newest run** is never part of a reduction when it reaches the window's end (#857): it is its own `run` mark at the right edge, 6 CSS
-px wide, less where that would cover more than half of the mark before it, and at least 2. The hit-test, the hover and the keyboard's last mark give it, with its own time.
+**The newest run** is never part of a reduction when it reaches the window's end (#857): it is its own `run` mark. Narrower than 6 CSS px,
+it is drawn over the row up to the right edge: from its own start or earlier, at least 2 px, and 6 where that hides no more than half of the last alert run, or of the run before it. An
+alert run that would still lie under it stands beside it. The hover and the keyboard's last mark give it, with its own time.
 
 Members are listed in the tooltip and the Inspector ("Shown as: n states"). Both show the first 8,
 then "+k more", which opens the complete list through `resolveMembers`. The table and CSV list every
@@ -194,9 +197,10 @@ value whose window covers its step (`perStep`, T07 §4.3, or a rate that the ser
 the plan moves its times back by the step and it covers the step it is about. A panel's queries go one way: back only when all are such.
 
 **The newest sample is always there.** The grid's last point lies at the window's end or up to a step after it. Read at a
-moment, it covers nothing of the window, though it is what holds now. When it is finite and in another state than the part before it, it is a part of no length at its own time
-(the time of the answer when the grid's point is ahead of now), so the row, its worst state, the summary's current state, the table and
-the page marker all have it. The page marker counts what the rows draw: no sample before the window.
+moment, it covers nothing of the window, though it is what holds at its end. When it is finite and in another state than the part before it, it is a part of no length at its own time,
+so the row, its worst state, the summary's current state, the table and the page marker all have it. It counts when it was read exactly at the window's end, or when the
+window reaches now (it ends at most a minute before the answer) and the grid's last point was not yet past at the answer (`nowMs`): that value was read now, and has that time. In a window that ends in the past, or after a pan
+back, nothing after the end counts. The page marker counts what the rows draw: no sample before the window either.
 
 Adjacent parts with an equal display triple merge into one run, whatever their raw values, mapping
 indices or original texts. The run's `text` is the display text. The run keeps its `parts`. `mixed` is
@@ -1226,4 +1230,4 @@ None.
 | 1.11-rc | 2026-11-30 | Owner decision 2026-11-30: T21-003 identity is the visible name; category patterns are the opt-in "Patterns on charts" preference (off by default, on under forced colours or high contrast); the no-data and stale hatch stays, subtler (half ink, finer strokes); state glyphs only where they fit (19 px wide, 15 px tall), once centred on a merged narrow span of one state, never touching, with a top-edge tick under the preference; the reduction alert cues lose their glyphs |
 | 1.12-rc | 2026-12-02 | #551: §5 option `queryType` on the histogram (board spec v29, T22-020): `instant` is the instant source of T21-012 on a board panel |
 | 1.13-rc | 2026-12-22 | Owner decision 2026-12-22 ([VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)): T21-001 allows lit marks and gives the state timeline's lit runs; T21-014 a stack takes the shared bar fill and the edge labels move in at the frame's edge; the histogram's meter is hidden when nothing is missing |
-| 1.14-rc | 2026-12-25 | #857: T21-004 which way a sample goes and the newest sample; T21-003 alert runs in a reduction in their colour, the newest run its own mark; T21-005 the page marker counts what the rows draw |
+| 1.14-rc | 2026-12-25 | #857: T21-004 which way a sample goes and the newest sample; T21-003 alert runs in a reduction in their colour, over the row's marks, and the newest run its own; T21-005 the page marker counts what the rows draw |

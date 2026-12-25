@@ -162,9 +162,14 @@ export function framePlan(
     }
     // The state timeline's gap threshold is the query step (T21-004, T21 §5).
     if (vis === 'stateTimeline' && r.stepMs !== null) {
-      const placed =
-        o.perStep === true ? atStepStart(series, r.stepMs) : readBy(series, Date.now());
-      return { spec, data: { kind: 'series', series: placed, stepMs: r.stepMs }, notice: null };
+      const { stepMs } = r;
+      if (o.perStep === true) {
+        const placed = atStepStart(series, stepMs);
+        return { spec, data: { kind: 'series', series: placed, stepMs }, notice: null };
+      }
+      const nowMs = Date.now();
+      const read = readBy(series, nowMs);
+      return { spec, data: { kind: 'series', series: read, stepMs, nowMs }, notice: null };
     }
     return { spec, data: { kind: 'series', series }, notice: null };
   }

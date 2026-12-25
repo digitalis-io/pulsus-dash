@@ -130,6 +130,8 @@ export function ChartTooltip({
       ? `${formatRange(span.fromMs, span.toMs, timeZone)} ${zone}`
       : `${formatDate(tMs, timeZone)}, ${formatTime(tMs, timeZone)} ${zone}`;
   };
+  // A heatmap's column of several steps (#857).
+  const steps = shown !== null && 'steps' in shown ? shown.steps : undefined;
   const id = useId();
   useValueGrab(
     shown === null
@@ -248,6 +250,11 @@ export function ChartTooltip({
           <div className={cx(styles['time'])} data-time="">
             {shown.tMs === null ? '' : timeText(shown.tMs)}
           </div>
+          {steps !== undefined && (
+            <div className={cx(styles['range'])} data-steps="">
+              {t('chart.highestOf', { n: steps })}
+            </div>
+          )}
           {rows.slice(start, end).map((r, k) => {
             const paint = swatchPaint(scale, r.value);
             return (
