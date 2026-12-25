@@ -139,7 +139,8 @@ describe('panel runs', () => {
     expect(Array.from(last.heatmap.bounds)).toEqual([0.1, 0.5, Infinity]);
   });
 
-  it('vis change is a redraw', async () => {
+  // Bars have fewer steps than a line, so a change to them asks for those once (#849).
+  it('a change to bars loads their steps, and back is a redraw', async () => {
     const t = openBoard([panel('p-1', 'Requests', 'http_requests_total')]);
     await ready('Requests');
     show('Requests');
@@ -148,13 +149,20 @@ describe('panel runs', () => {
     await t.user.click(within(d).getByRole('button', { name: /Visualisation$/ }));
     expect(await screen.findByRole('option', { name: 'Auto (Line)' })).toBeInTheDocument();
     await t.user.click(screen.getByRole('option', { name: 'Bars' }));
-    expect(t.range).toHaveBeenCalledTimes(1);
-    await waitFor(() => {
-      const p = preview(d);
-      const f = t.engine.frames.findLast((x) => x.disposed === 0 && p.contains(x.canvas));
-      expect((f?.last('setSpec')?.[0] as { kind?: string } | undefined)?.kind).toBe('bars');
-    });
-    expect(t.range).toHaveBeenCalledTimes(1);
+    const drawn = (kind: string) =>
+      waitFor(() => {
+        const p = preview(d);
+        const f = t.engine.frames.findLast((x) => x.disposed === 0 && p.contains(x.canvas));
+        expect((f?.last('setSpec')?.[0] as { kind?: string } | undefined)?.kind).toBe(kind);
+      });
+    await drawn('bars');
+    expect(t.range).toHaveBeenCalledTimes(2);
+    const steps = t.range.mock.calls.map((c) => c[1].stepMs ?? 0);
+    expect(steps[1]).toBeGreaterThan(steps[0] ?? 0);
+    await t.user.click(within(d).getByRole('button', { name: /Visualisation$/ }));
+    await t.user.click(await screen.findByRole('option', { name: 'Auto (Line)' }));
+    await drawn('line');
+    expect(t.range).toHaveBeenCalledTimes(2);
   });
 
   it('scalar panel is an instant query', async () => {

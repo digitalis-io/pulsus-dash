@@ -49,6 +49,8 @@ describe('camera', () => {
       stacking: 'normal',
       categoryLabel: 'level',
       categoryOrder: ['info'],
+      // Sums, whose labels get wider as more steps are merged (#849).
+      counts: true,
     };
     const ts = Array.from({ length: 3_600 }, (_, i) => T0 + i * 1_000);
     const data = seriesData(
