@@ -59,6 +59,7 @@ import { useShellRoute } from '../../shell/useShellRoute';
 import { useTimeContext } from '../../state/useTimeContext';
 import { useArrival } from '../../state/useArrival';
 import { useIsLeaving } from '../../state/useLeaving';
+import { useUnsaved } from '../../state/unsaved';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
 import { ConditionBuilder } from './ConditionBuilder';
@@ -603,16 +604,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     ({ currentLocation, nextLocation }) =>
       !allowNav.current && dirty && currentLocation.pathname !== nextLocation.pathname,
   );
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const onUnload = (e: BeforeUnloadEvent): void => {
-      e.preventDefault();
-    };
-    window.addEventListener('beforeunload', onUnload);
-    return () => {
-      window.removeEventListener('beforeunload', onUnload);
-    };
-  }, [dirty]);
+  useUnsaved(dirty);
 
   /** Read the rule again for an unresolved pin: only the read, never the pin (review r1 #1). */
   const readAgain = async (): Promise<void> => {

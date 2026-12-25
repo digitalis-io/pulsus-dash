@@ -20,7 +20,7 @@ import { fakeEngine, type FakeEngine, type FakeFrame } from '../test/fakeEngine'
 import { installResizeObserver } from '../test/fakeResizeObserver';
 import { T } from '../test/renderApp';
 import { View3dTool } from '../panels/View3DButton';
-import { ChartFrame } from './ChartFrame';
+import { ChartFrame, workspaceLoader } from './ChartFrame';
 import { lanesText } from './chartText';
 import { View3dSlotContext, useView3dSlot } from './view3dSlot';
 import { LATE } from '../test/late';
@@ -190,6 +190,58 @@ describe('unit:workspace-3d', () => {
       expect(document.activeElement).toBe(button);
     });
     expect(views(panel)).toEqual([]);
+  });
+
+  it('a workspace that fails to load says so in its dialog, and the panel stays (#769)', async () => {
+    const user = userEvent.setup();
+    let online = false;
+    workspaceLoader.reset(async () => {
+      if (!online) throw new Error('offline');
+      return (await import('./Chart3DWorkspace')).Chart3DWorkspace;
+    });
+    try {
+      const engine = fakeEngine();
+      mount(engine, new StubApi());
+      const panel = engine.frames[0];
+      if (panel === undefined) throw new Error('no frame');
+      ready(panel);
+      const button = screen.getByRole('button', { name: '3D view' });
+      await user.click(button);
+      const failed = await screen.findByRole('dialog', { name: 'Queries per second' });
+      expect(await screen.findByRole('alert')).toHaveTextContent("couldn't be loaded");
+      expect(failed).toContainElement(document.activeElement as HTMLElement);
+      await user.keyboard('{Escape}');
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+      await waitFor(() => {
+        expect(button).toHaveFocus();
+      });
+      expect(panel.disposed).toBe(0);
+
+      await user.click(button);
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      online = true;
+      retry.focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => {
+        expect(engine.frames).toHaveLength(2);
+      });
+      const dialog = screen.getByRole('dialog', { name: 'Queries per second' });
+      await waitFor(() => {
+        expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      });
+      expect(screen.queryByRole('alert')).toBeNull();
+      await user.keyboard('{Escape}');
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+      await waitFor(() => {
+        expect(button).toHaveFocus();
+      });
+    } finally {
+      workspaceLoader.reset();
+    }
   });
 
   it('`T` on the panel opens it; Close reverses and closes; focus stays in the dialog', async () => {

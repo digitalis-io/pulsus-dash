@@ -5,16 +5,7 @@
  * the saved head as its export document, with Copy).
  */
 import { useQueries } from '@tanstack/react-query';
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type JSX,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import { queryHash } from '../../alerts/links/hash';
 import { ruleYamlDocument } from '../../alerts/ruleYaml';
 import { linkStateTexts } from '../../alerts/links/text';
@@ -25,7 +16,9 @@ import { ruleMeta, useBacktestFirings, type RuleMeta } from '../../alerts/notifi
 import type { BacktestData } from '../../alerts/core/simulate';
 import type { LiveSim } from '../board/backtestLive';
 import type { AlertRule, Board, PreviewDraft } from '../../api/types';
+import { chunkLoader } from '../../app/chunkLoader';
 import { useApi } from '../../app/providers';
+import { useChunk } from '../../app/useChunk';
 import { allPanels } from '../../boards/editorState';
 import { panelQueries } from '../../boards/panelQueries';
 import { ta, type AlertsMessageId } from '../../alerts/t';
@@ -34,11 +27,13 @@ import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
+import { LoadFailed } from '../../kit/LoadFailed';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { TextField } from '../../kit/TextField';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { isDataPanel } from '../../widgets/spec';
 import styles from './Alerts.module.css';
+import type { NotificationPreviewDrawerProps } from './NotificationPreviewDrawer';
 import { RuleDestination } from './RuleDestination';
 
 /** A titled card of the editor. */
@@ -288,7 +283,24 @@ export function RowsCard(p: {
 }
 
 /** The notification preview drawer (#709), loaded on first open. */
-const NotificationPreviewDrawer = lazy(() => import('./NotificationPreviewDrawer'));
+export const previewDrawerLoader = chunkLoader(
+  async () => (await import('./NotificationPreviewDrawer')).default,
+);
+
+/** The drawer; if it fails to load, a notice under its button, and the draft stays (#769). */
+function LazyPreviewDrawer(p: NotificationPreviewDrawerProps): JSX.Element | null {
+  const chunk = useChunk(previewDrawerLoader);
+  if (chunk.kind === 'loading') return null;
+  if (chunk.kind === 'failed') {
+    return (
+      <LoadFailed load={chunk} onClose={p.onClose}>
+        {ta('alerts.notify.previewFailed')}
+      </LoadFailed>
+    );
+  }
+  const Drawer = chunk.value;
+  return <Drawer {...p} />;
+}
 
 /** What the notification preview reads of the editor (#709 §4.3). */
 export interface NotificationPreviewInput {
@@ -316,19 +328,17 @@ function PreviewButton({ input }: { readonly input: NotificationPreviewInput }):
         {ta('alerts.notify.preview')}
       </Button>
       {open && (
-        <Suspense fallback={null}>
-          <NotificationPreviewDrawer
-            head={input.head}
-            dirty={input.dirty}
-            draft={input.draft}
-            meta={input.meta}
-            backtest={firings}
-            onClose={() => {
-              setOpen(false);
-              opener.current?.focus();
-            }}
-          />
-        </Suspense>
+        <LazyPreviewDrawer
+          head={input.head}
+          dirty={input.dirty}
+          draft={input.draft}
+          meta={input.meta}
+          backtest={firings}
+          onClose={() => {
+            setOpen(false);
+            opener.current?.focus();
+          }}
+        />
       )}
     </>
   );
