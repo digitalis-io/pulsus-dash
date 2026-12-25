@@ -1524,7 +1524,7 @@ contact_point_id, group_key, at)`, a group's own attempts at a contact point, bu
 alerts are new to a group's ticket (`ToldInGroup`) is asked within 900 ms, however many messages the
 contact point's other groups sent. The status is not in it, so that the update that ends an attempt can
 leave the indexes alone. A follow-up statement whose lock conflicts with writes (`ON ONLY`, `ATTACH`, `DROP INDEX` of a parent) MUST
-NOT wait for it longer than about 1 s at a time: every later write waits behind it. It is tried again after a
+NOT wait for it longer than about 1.5 s for one lock at a time: every later write waits behind it. It is tried again after a
 pause, within an overall limit (#851).
 
 #### T11-014 — Backfills are jobs

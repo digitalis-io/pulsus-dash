@@ -1704,7 +1704,7 @@ capacity, about 100 ms when all 2,000 rules match; no index or migration of its 
 | `store_unavailable` | Postgres trouble | fix Postgres; the reads are retried by the client |
 
 **Follow-up indexes.** `pulsus-dash migrate` builds these indexes after the migrations, concurrently
-(writers wait for a lock on the parent table, about 1 s at most): `alert_instances_active` (the default
+(writers wait for a lock on the parent table, about 1.5 s at most): `alert_instances_active` (the default
 instance list), `alert_transitions_rule` (a rule's history) and `alert_transitions_open` (the alert
 history page, #792), the last two built on each monthly leaf and attached, and in the same way
 `notification_deliveries_group` (which alerts are new to a [ticket](../server/tickets.md#news), #851). A run that
@@ -1725,8 +1725,8 @@ Measured on PostgreSQL 15 and 16, in memory, with one attempt recorded every 20 
 took 4 to 9 s to build and 8 million 11 s, the longest of these inserts 6 to 12 ms. It takes about 100 MB for each million
 attempts, and recording an attempt takes about 10 µs longer. 
 **A long transaction that has written to `notification_deliveries` or `alert_transitions` keeps `migrate` waiting.** It tries
-for its lock for 1 s every 3 s, so what the others write there, the results of sent messages included, waits for about
-1 s at most. After 5 minutes for one index it fails with `gave up after 5m0s of tries`. Nothing is broken then: find the transaction
+for its lock for 1.5 s every 3.5 s, so what the others write there, the results of sent messages included, waits for about
+1.5 s at most. After 5 minutes for one index it fails with `gave up after 5m0s of tries`. Nothing is broken then: find the transaction
 (`SELECT pid, xact_start, query FROM pg_stat_activity ORDER BY xact_start`), let it end and run `migrate` again.
 
 **The History page** (`GET /api/dash/v1/alerting/events`, #792) is read every 5 s by each open tab

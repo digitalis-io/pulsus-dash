@@ -329,7 +329,8 @@ var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteI
 // claim can run out, and the message goes out twice. So it waits briefly, lets the others pass and tries
 // again. CONCURRENTLY and VALIDATE hold nobody up, and wait for followUpLockTimeout.
 const (
-	briefLockTimeout = "1s"
+	// Over PostgreSQL's default deadlock_timeout of 1 s, at which a waiting statement cancels an autovacuum in its way.
+	briefLockTimeout = "1500ms"
 	briefLockPause   = 2 * time.Second
 	briefLockLimit   = 5 * time.Minute
 )
