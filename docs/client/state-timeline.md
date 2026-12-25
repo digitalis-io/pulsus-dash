@@ -73,7 +73,7 @@ values: the run keeps its parts, `mixed`, `distinct` and `samples`. A run narrow
 is short; consecutive short runs become one **reduction mark**, "n states", drawn as a neutral
 half-height bar in the `reduced` token. The bar never takes a member's colour; watch, degraded and
 failing members are drawn in theirs, each in its place. `overlays` places these and a newest run under 6 px (the widths are T21-003's); they are drawn after all of
-the row's marks, and the pointer and a click ask them first. When one is wider than it lasted, `StateSummary.widened` puts "Short problems are drawn wider than they lasted" first on the meter line, which takes up to two lines and has all of it in its title. A
+the row's marks, and the pointer and a click ask them first. When one is wider than it lasted, `StateSummary.widened` puts "Short problems are drawn wider than they lasted" first on the meter line, which takes up to three lines and has all of it in its title, and in the ⓘ button's tooltip. A
 glyph is drawn only by the fit rule below. The meter line reads "k reduced
 marks (n parts): hover or zoom to identify" while any is drawn.
 

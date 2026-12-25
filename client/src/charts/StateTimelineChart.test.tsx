@@ -1,7 +1,8 @@
 // unit:state-names: a state timeline names its rows as the line legend names its series (#204): by
 // the panel's legend name template, a series' own name (a per-ref template) first; the full label
 // set only without either.
-import { act, cleanup } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FrameData, SeriesFrame } from '../data/frames';
 import type { StateTimelineSpec } from '../engine/api';
@@ -74,7 +75,7 @@ describe('unit:state-names', () => {
   });
 });
 
-it('short problems drawn wider are said first, and the whole line is in its title (#857)', () => {
+it('short problems drawn wider are said first, and the whole line is in its title (#857)', async () => {
   const engine = mount([series({ job: 'a' }, [1, 1])], null);
   act(() => {
     lastFrame(engine).emit('a11y', {
@@ -97,4 +98,9 @@ it('short problems drawn wider are said first, and the whole line is in its titl
   const line = document.querySelector('[data-state-meter]');
   expect(line?.textContent).toMatch(/^Short problems are drawn wider than they lasted · 2 reduced/);
   expect(line).toHaveAttribute('title', line?.textContent ?? '');
+  // On a phone the line can still be cut: the info button says it too.
+  await userEvent.setup().hover(screen.getByRole('button', { name: 'About these values' }));
+  expect((await screen.findByRole('tooltip')).textContent).toContain(
+    'drawn wider than they lasted',
+  );
 });

@@ -129,7 +129,7 @@
   background: var(--reduced);
 }
 
-/* One line where it fits, two in a narrow panel; the rest is in its title. */
+/* One line where it fits, up to three in a narrow panel; the rest is in its title. */
 .meterLine {
   height: auto;
   min-height: var(--size-control);
@@ -142,7 +142,7 @@
   margin: 0;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
 }
 
 .pager {

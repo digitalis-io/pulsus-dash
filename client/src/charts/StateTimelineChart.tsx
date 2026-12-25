@@ -180,7 +180,13 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
       </div>
       <div className={cx(styles['under'])}>
         <StateLegend entries={legend} />
-        <Tooltip label={t('state.info')}>
+        <Tooltip
+          label={
+            states?.widened === true
+              ? `${t('state.info')}. ${t('state.widenedMeter')}`
+              : t('state.info')
+          }
+        >
           <IconButton icon="info" aria-label={t('state.infoLabel')} data-state-info="" />
         </Tooltip>
         {pages > 1 && (

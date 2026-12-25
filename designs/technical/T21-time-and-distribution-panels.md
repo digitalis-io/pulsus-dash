@@ -163,7 +163,7 @@ identity.
 Every member run with healthRank ≥ 2 (watch, degraded or failing) is drawn at its own place in its state
 colour, over the row's whole bar height and **after all of the row's marks**, so that no neighbour covers it; the worst is on top, and none covers the start of a worse run
 after it. It is at least 2 CSS px wide, or 1 where another alert run begins within 8 px: at 2 px each, 3 % of bad steps coloured a quarter of a dense row.
-The line under the chart says first that short problems are drawn wider than they lasted, a newest one included; in a narrow panel it takes two lines, whole in its title. The hover and a click on it give that run, with its own time. No glyph is drawn there (2026-11-30); under the
+The line under the chart says first that short problems are drawn wider than they lasted, a newest one included; in a narrow panel it takes up to three lines, whole in its title, and the ⓘ button says it too. The hover and a click on it give that run, with its own time. No glyph is drawn there (2026-11-30); under the
 preference or forced colours each has its top-edge tick. The coverage meter's reduction line counts them all (T21-005).
 
 **The newest run** is never part of a reduction when it reaches the window's end (#857): it is its own `run` mark. Narrower than 6 CSS px,
