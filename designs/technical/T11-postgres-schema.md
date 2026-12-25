@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.58-rc · 2026-12-25 |
+| **Version** | 1.59-rc · 2026-12-25 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1376,7 +1376,9 @@ be conditional on it: the transaction's first statement reads the lease row by k
 and expiry and locks it `FOR SHARE` ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §2), so a takeover waits for writes
 in flight and a deposed holder's late write is rejected. The expiry MUST be judged by the database's
 current time once the row is locked, not by the start of the transaction (#832). Renewal MUST NOT
-change the token, nor bring back a lease that has run out, judged in the same way.
+change the token, nor bring back a lease that has run out, judged in the same way. A transaction that
+may hold the lease's row MUST have the server's limits (`idle_in_transaction_session_timeout`) by the time
+it holds it, also when its statement is refused (#848), so that a process that stands still gives it up.
 
 ### 4.7 Preferences, AI, secrets, audit
 
@@ -1517,7 +1519,11 @@ created later inherits it. Queries are correct without these indexes, only slowe
 `alert_transitions_rule (org_id, rule_id, at, id)`. #792's is `alert_transitions_open (org_id, at, id)
 WHERE kind = 'state' AND to_state IN ('firing','nodata','error')`, the starts of the alert events
 (T16-043), under every retention class: the class parents that exist are indexed `ON ONLY` and
-attached, and a class created later inherits it.
+attached, and a class created later inherits it. #851's is `notification_deliveries_group (org_id,
+contact_point_id, group_key, at)`, a group's own attempts at a contact point, built in the same way: which
+alerts are new to a group's ticket (`ToldInGroup`) is asked within 900 ms, however many messages the
+contact point's other groups sent. The status is not in it, so that the update that ends an attempt can
+leave the indexes alone.
 
 #### T11-014 — Backfills are jobs
 **MUST** — Data backfills MUST be idempotent, batched jobs (`backfills` table with a cursor), not
@@ -1944,6 +1950,7 @@ CREATE TABLE notification_deliveries (
 CREATE INDEX ON notification_deliveries (org_id, contact_point_id, at);     -- health, "Last 7 d"
 CREATE INDEX ON notification_deliveries (org_id, incident_id, at) WHERE incident_id IS NOT NULL;
 CREATE INDEX ON notification_deliveries (org_id, rule_id, labels_hash, at);
+-- notification_deliveries_group (org_id, contact_point_id, group_key, at): built by migrate, CONCURRENTLY (T11-013 note)
 ```
 
 Row size ≈ 0.5 KB. Same retention domain as transitions (ALR-084).
@@ -2473,6 +2480,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.59-rc | 2026-12-25 | #848: T11-011 a transaction that may hold the lease's row has the server's limits, also when it is refused. #851: T11-013 the follow-up index `notification_deliveries_group` |
 | 1.58-rc | 2026-12-25 | #757 (migration 45, [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md)): §4.6 `notify_tickets`; §4.5 a note at `external_refs` |
 | 1.57-rc | 2026-12-23 | #832: T11-011's guard and the renewal judge the lease's expiry by the current time once they hold the row, not by the start of the transaction; the guard sets the transaction's 2 s limits |
 | 1.55-rc | 2026-12-23 | #771 (migration 44): §4.6 the in-use check by the policy versions that can still send; `pulsus_dispatching`, `pulsus_dispatch_idle`, `pulsus_policy_waits` |

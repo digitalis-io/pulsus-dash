@@ -1703,18 +1703,29 @@ capacity, about 100 ms when all 2,000 rules match; no index or migration of its 
 | `query_timeout` | a statement ran past 5 s | check that the follow-up indexes are built and valid (below); look for a very large window or a busy Postgres |
 | `store_unavailable` | Postgres trouble | fix Postgres; the reads are retried by the client |
 
-**Follow-up indexes.** `pulsus-dash migrate` builds three indexes after the migrations, concurrently
+**Follow-up indexes.** `pulsus-dash migrate` builds these indexes after the migrations, concurrently
 (writers wait only for the short lock on the parent table): `alert_instances_active` (the default
 instance list), `alert_transitions_rule` (a rule's history) and `alert_transitions_open` (the alert
-history page, #792), the last two built on each monthly leaf and attached. A run that
+history page, #792), the last two built on each monthly leaf and attached, and in the same way
+`notification_deliveries_group` (which alerts are new to a [ticket](../server/tickets.md#news), #851). A run that
 was interrupted leaves an `INVALID` index; the next `migrate` drops and builds it again, and
 `migrate` fails until every one is valid. Until they are built the routes are correct, only
 slower. To check:
 
 ```sql
 SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-WHERE c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_transitions_r13_rule', 'alert_transitions_open');
+WHERE c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_transitions_r13_rule', 'alert_transitions_open',
+  'notification_deliveries_group');
 ```
+
+`notification_deliveries_group` belongs to no migration, so the schema version doesn't change with it: **run
+`migrate` with the new binary also when the schema is up to date**. Until it is built, a ticket contact point that
+has sent several million messages can get a comment at every repeat, with `alerting_new_lookup_failed` in the log.
+Measured on PostgreSQL 15 and 16, in memory, with one attempt recorded every 20 ms meanwhile: 3 million attempts
+took 4 to 9 s to build and 8 million 11 s, the longest of these inserts 6 to 12 ms. It takes about 100 MB for each million
+attempts, and recording an attempt takes about 10 µs longer. `migrate` waits up to a minute for the lock on
+`notification_deliveries`, and new attempts wait behind it: don't run it beside a long transaction that
+writes there.
 
 **The History page** (`GET /api/dash/v1/alerting/events`, #792) is read every 5 s by each open tab
 whose range ends now, mostly answered `304`. It says **Alerting has not run since …** when every

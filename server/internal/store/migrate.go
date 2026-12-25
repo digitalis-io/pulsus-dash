@@ -322,7 +322,7 @@ const (
 // followUps are the steps, in order.
 var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule, ensureContactFallback,
 	ensureContactHeartbeat, validateRuleAuthorName, validateRuleLinkCheckedHead, ensureIncidentMemberActive, ensureIncidentsMerged,
-	ensureOwnerRouting, ensureTransitionsOpen}
+	ensureOwnerRouting, ensureTransitionsOpen, ensureDeliveriesGroup}
 
 // ensureFollowUpIndexes runs every follow-up step on one connection of db.
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
@@ -568,51 +568,67 @@ func attachIndex(ctx context.Context, conn *sql.Conn, parent, child string) erro
 	return nil
 }
 
-// The alert event list's index (#792 §3.1, T11 §4.13.6): the rows that begin an event, by time. As the
-// rule history's, but under every retention class.
-const (
-	transitionsOpenIndex = "alert_transitions_open"
-	transitionsOpenOn    = " (org_id, at, id) WHERE kind = 'state' AND to_state IN ('firing','nodata','error')"
-	transitionsOpenDef   = " USING btree (org_id, at, id) WHERE ((kind = 'state'::text) AND (to_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text])))"
-)
+// classIndex is an index of a table that is partitioned by retention class and then by month: on is what
+// it is created on and def how pg_get_indexdef prints that. A class parent's index is named
+// <class><suffix> and a leaf's <leaf><suffix>_idx.
+type classIndex struct{ table, name, suffix, on, def string }
 
-// ensureTransitionsOpen keeps alert_transitions_open: on the parent and on every class parent ON ONLY
-// (metadata, under a short lock), and on each leaf built concurrently and attached; an unattached or
-// invalid leaf index of its name is replaced, and the step fails unless the parent index ends valid.
-// Leaves and classes created later inherit it.
+// transitionsOpen: the alert event list's index (#792 §3.1, T11 §4.13.6): the rows that begin an event, by
+// time.
+var transitionsOpen = classIndex{"alert_transitions", "alert_transitions_open", "_open",
+	"(org_id, at, id) WHERE kind = 'state' AND to_state IN ('firing','nodata','error')",
+	"(org_id, at, id) WHERE ((kind = 'state'::text) AND (to_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text])))"}
+
+// deliveriesGroup: a group's own attempts at a contact point (#851, ToldInGroup). The status is left out: an
+// attempt's changes once, and an update that changes no indexed column writes no index.
+var deliveriesGroup = classIndex{"notification_deliveries", "notification_deliveries_group", "_group",
+	"(org_id, contact_point_id, group_key, at)", "(org_id, contact_point_id, group_key, at)"}
+
 func ensureTransitionsOpen(ctx context.Context, conn *sql.Conn) error {
-	if ok, err := relExists(ctx, conn, "alert_transitions"); err != nil || !ok {
+	return ensureClassIndex(ctx, conn, transitionsOpen)
+}
+
+func ensureDeliveriesGroup(ctx context.Context, conn *sql.Conn) error {
+	return ensureClassIndex(ctx, conn, deliveriesGroup)
+}
+
+// ensureClassIndex keeps x: on the parent and on every class parent ON ONLY (metadata, under a short
+// lock), and on each leaf built concurrently and attached; an unattached or invalid leaf index of its name
+// is replaced, and the step fails unless the parent index ends valid. Leaves and classes created later
+// inherit it.
+func ensureClassIndex(ctx context.Context, conn *sql.Conn, x classIndex) error {
+	if ok, err := relExists(ctx, conn, x.table); err != nil || !ok {
 		return err
 	}
-	fail := func(err error) error { return fmt.Errorf("store: follow-up index %s: %w", transitionsOpenIndex, err) }
-	want := "CREATE INDEX " + transitionsOpenIndex + " ON ONLY public.alert_transitions" + transitionsOpenDef
-	found, valid, def, err := indexState(ctx, conn, transitionsOpenIndex)
+	fail := func(err error) error { return fmt.Errorf("store: follow-up index %s: %w", x.name, err) }
+	want := "CREATE INDEX " + x.name + " ON ONLY public." + x.table + " USING btree " + x.def
+	found, valid, def, err := indexState(ctx, conn, x.name)
 	if err != nil || (found && valid && def == want) {
 		return err
 	}
 	if found && def != want {
 		// Another definition under the name: dropped with its attached children.
-		if _, err := conn.ExecContext(ctx, "DROP INDEX IF EXISTS public."+transitionsOpenIndex); err != nil {
+		if _, err := conn.ExecContext(ctx, "DROP INDEX IF EXISTS public."+x.name); err != nil {
 			return fail(err)
 		}
 	}
-	if _, err := conn.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS "+transitionsOpenIndex+" ON ONLY public.alert_transitions"+transitionsOpenOn); err != nil {
+	if _, err := conn.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS "+x.name+" ON ONLY public."+x.table+" "+x.on); err != nil {
 		return fail(err)
 	}
-	classes, err := unindexedPartitions(ctx, conn, "alert_transitions", transitionsOpenIndex)
+	classes, err := unindexedPartitions(ctx, conn, x.table, x.name)
 	if err != nil {
 		return err
 	}
 	for _, c := range classes {
-		if _, err := conn.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS "+c+"_open ON ONLY public."+c+transitionsOpenOn); err != nil {
+		if _, err := conn.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS "+c+x.suffix+" ON ONLY public."+c+" "+x.on); err != nil {
 			return fail(err)
 		}
-		if err := attachIndex(ctx, conn, transitionsOpenIndex, c+"_open"); err != nil {
+		if err := attachIndex(ctx, conn, x.name, c+x.suffix); err != nil {
 			return err
 		}
 	}
 	// Each class's index, by whatever name it has: one made for a new class is named by the database.
-	rows, err := indexPartitions(ctx, conn, transitionsOpenIndex)
+	rows, err := indexPartitions(ctx, conn, x.name)
 	if err != nil {
 		return err
 	}
@@ -622,8 +638,8 @@ func ensureTransitionsOpen(ctx context.Context, conn *sql.Conn) error {
 			return err
 		}
 		for _, leaf := range leaves {
-			idx := leaf + "_open_idx"
-			for _, q := range []string{"DROP INDEX CONCURRENTLY IF EXISTS public." + idx, "CREATE INDEX CONCURRENTLY " + idx + " ON public." + leaf + transitionsOpenOn} {
+			idx := leaf + x.suffix + "_idx"
+			for _, q := range []string{"DROP INDEX CONCURRENTLY IF EXISTS public." + idx, "CREATE INDEX CONCURRENTLY " + idx + " ON public." + leaf + " " + x.on} {
 				if _, err := conn.ExecContext(ctx, q); err != nil {
 					return fail(err)
 				}
@@ -633,7 +649,7 @@ func ensureTransitionsOpen(ctx context.Context, conn *sql.Conn) error {
 			}
 		}
 	}
-	if _, valid, _, err = indexState(ctx, conn, transitionsOpenIndex); err != nil {
+	if _, valid, _, err = indexState(ctx, conn, x.name); err != nil {
 		return err
 	}
 	if !valid {
