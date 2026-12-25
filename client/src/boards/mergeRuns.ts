@@ -108,6 +108,7 @@ function mergeResults(
     source: ranged === undefined ? 'instant' : 'range',
     series,
     stepMs: ranged?.kind === 'series' ? ranged.stepMs : null,
+    ...(ranged?.kind === 'series' && ranged.asOfMs !== undefined ? { asOfMs: ranged.asOfMs } : {}),
     completeness: completenessOf(results),
     // Every ref a LogQL count of log lines: a step with no sample is 0 by default (T27-002).
     ...(results.every((r) => r.kind === 'series' && r.countLike === true)

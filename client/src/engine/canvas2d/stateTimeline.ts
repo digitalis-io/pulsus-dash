@@ -153,7 +153,7 @@ function seriesWorst(
   key: string,
   step: number,
   w: TimeWindow,
-  nowMs: number | undefined,
+  moments: boolean | undefined,
 ): HealthState | null {
   let hit = alertCache.get(s);
   if (hit?.key !== key) {
@@ -166,7 +166,7 @@ function seriesWorst(
     }
     alertCache.set(s, hit);
   }
-  return worstIn(s.timestamps, hit.alerts, step, w, nowMs);
+  return worstIn(s.timestamps, hit.alerts, step, w, moments);
 }
 
 const nameOf = (s: SeriesFrame): string => s.name ?? seriesName(s.labels);
@@ -522,7 +522,7 @@ export function drawStateTimeline(
   const w = i.window;
   const span = w.toMs - w.fromMs;
   const x = (ms: number): number => plot.x + ((ms - w.fromMs) / span) * plot.width;
-  const nowMs = i.data.kind === 'series' ? i.data.nowMs : undefined;
+  const moments = i.data.kind === 'series' ? i.data.moments : undefined;
   const cats = categories(spec, all);
   const step = gapStep(i.data.kind === 'series' ? i.data.stepMs : undefined, all);
   const key = JSON.stringify(spec.mappings);
@@ -530,7 +530,7 @@ export function drawStateTimeline(
   const rows: StateRowModel[] = here.map((s, k) => {
     const idx = page * per + k;
     const runs =
-      span > 0 ? rowRuns(panelId, s, idx, spec.mappings, step, w, spec.unit, cats, nowMs) : [];
+      span > 0 ? rowRuns(panelId, s, idx, spec.mappings, step, w, spec.unit, cats, moments) : [];
     for (const r of runs) runsOf.push(r);
     const barH = Math.max(4, Math.round(pitch * spec.rowHeight));
     const y = plot.y + k * pitch;
@@ -600,7 +600,7 @@ export function drawStateTimeline(
   for (let p = 0; p < pages; p++) {
     let worst: HealthState | null = null;
     for (const s of capped.slice(p * per, p * per + per)) {
-      const sw = seriesWorst(s, spec, key, step, w, nowMs);
+      const sw = seriesWorst(s, spec, key, step, w, moments);
       if (healthRank(sw) > healthRank(worst)) worst = sw;
     }
     pageWorst.push(worst);
@@ -615,7 +615,7 @@ export function drawStateTimeline(
     reducedParts: red.n,
     ...(rows.some((r) =>
       r.over.some(
-        (o) => o.mark.kind === 'reduction' && o.x1 - o.x0 > x(o.run.toMs) - x(o.run.fromMs) + 0.5,
+        (o) => healthRank(o.run.state) >= 2 && o.x1 - o.x0 > x(o.run.toMs) - x(o.run.fromMs) + 0.5,
       ),
     )
       ? { widened: true as const }

@@ -81,15 +81,15 @@ export function canIsolate(vis: VisKind | null, r: ExploreResult): boolean {
 }
 
 /**
- * Series read at moments, for a state timeline: the grid's last point can lie ahead of `now`, and what it
- * has was read now, so it has that time (#857).
+ * Series read at moments, for a state timeline: the grid's last point can lie ahead of `asOfMs`, the end of a window
+ * that reached now, and what it has was read then, so it has that time (#857).
  */
-function readBy(series: readonly SeriesFrame[], now: number): readonly SeriesFrame[] {
+function readBy(series: readonly SeriesFrame[], asOfMs = Infinity): readonly SeriesFrame[] {
   return series.map((s) => {
     const n = s.timestamps.length;
-    if (!((s.timestamps[n - 1] ?? 0) > now && (s.timestamps[n - 2] ?? 0) < now)) return s;
+    if (!((s.timestamps[n - 1] ?? 0) > asOfMs && (s.timestamps[n - 2] ?? 0) < asOfMs)) return s;
     const timestamps = s.timestamps.slice();
-    timestamps[n - 1] = now;
+    timestamps[n - 1] = asOfMs;
     return { ...s, timestamps };
   });
 }
@@ -167,9 +167,8 @@ export function framePlan(
         const placed = atStepStart(series, stepMs);
         return { spec, data: { kind: 'series', series: placed, stepMs }, notice: null };
       }
-      const nowMs = Date.now();
-      const read = readBy(series, nowMs);
-      return { spec, data: { kind: 'series', series: read, stepMs, nowMs }, notice: null };
+      const read = readBy(series, r.asOfMs);
+      return { spec, data: { kind: 'series', series: read, stepMs, moments: true }, notice: null };
     }
     return { spec, data: { kind: 'series', series }, notice: null };
   }

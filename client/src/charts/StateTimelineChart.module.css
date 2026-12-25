@@ -129,13 +129,20 @@
   background: var(--reduced);
 }
 
+/* One line where it fits, two in a narrow panel; the rest is in its title. */
+.meterLine {
+  height: auto;
+  min-height: var(--size-control);
+}
+
 .meter {
+  display: -webkit-box;
   flex: 0 1 auto;
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .pager {

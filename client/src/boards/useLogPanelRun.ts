@@ -34,6 +34,7 @@ import { withTimeout } from '../data/requestTimeout';
 import { whenFree } from '../data/whenFree';
 import { isApiError } from '../api/types';
 import { perStep } from '../data/perStep';
+import { asOf } from '../vis/autovis';
 import { barSteps, logGrid } from '../data/step';
 import type { Diagnostic } from '../editor/lang/types';
 import { firstPageError } from '../explore/logsRun';
@@ -41,7 +42,7 @@ import { useStepWidth } from '../explore/stepWidth';
 import { refusalOf, type Refusal } from '../explore/useExploreRun';
 import { useLogPager, useLogPagerState } from '../logs/useLogPager';
 import { BoardRunContext } from './boardRunContext';
-import { useTimeContext } from '../state/useTimeContext';
+import { useClock, useTimeContext } from '../state/useTimeContext';
 import { logDisplay } from './logDisplay';
 import { fetchLogFrame, logPanelPath, streamInput, streamMeta, type StreamRun } from './logPanel';
 import { PENDING_KINDS } from './options';
@@ -70,6 +71,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // is bounded (`withTimeout`) from its start, and a refused one is asked for again while `shown`
   // (`whenFree`, #813).
   const scheduler = useRangeStore().scheduler;
+  const clock = useClock();
   const scheduled = useMemo(() => {
     const send = <T>(
       s: AbortSignal | undefined,
@@ -249,6 +251,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     queryFn: async ({ signal, queryKey }): Promise<PanelOutcome> => {
       if (path === 'stream') throw new Error('panel: a frame run on the stream path');
       const width = widthRef.current;
+      const askedMs = clock.now();
       const o = await fetchLogFrame(
         scheduled(() => isShown(queryClient, queryKey)),
         tenant,
@@ -256,7 +259,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
         path === 'logs-bars' ? barSteps(width.panel ?? 0) : null,
         signal,
       );
-      return { key: queryKey, ...o };
+      return { key: queryKey, ...o, result: asOf(o.result, toMs, askedMs) };
     },
   });
 

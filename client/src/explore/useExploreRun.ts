@@ -17,6 +17,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { useClock } from '../state/useTimeContext';
 import { useApi } from '../app/providers';
 import type { RunAt } from '../vis/useComparisonLayers';
 import { layerSeries } from '../boards/comparisonRun';
@@ -29,7 +30,7 @@ import type { PlannedQuery, RankStat } from '../data/decode';
 import { rankedKind, rankToSend, type RankBy } from '../boards/rank';
 import type { LabelFilter } from '../api/types';
 import type { QueryLanguage } from '../editor/lang/types';
-import { fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
+import { asOf, fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
 import { overQueryLimit } from './querySize';
 
@@ -168,6 +169,7 @@ const keyFilters = (k: readonly unknown[]): unknown => (k.length > 10 ? k[10] : 
 
 export function useExploreRun(a: RunInput): ExploreRun {
   const api = useApi();
+  const clock = useClock();
   const queryClient = useQueryClient();
   const { tenant, q, inputs } = a;
   const { fromMs, toMs } = a.window;
@@ -269,10 +271,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
       store.release(owner);
     };
   }, [store, owner, view, enabled]);
-  const fromAssembly = (a: Assembled, durationMs: number): RunOutcome => ({
+  const fromAssembly = (a: Assembled, durationMs: number, askedMs: number): RunOutcome => ({
     text: q,
     planned: a.visible.planned,
-    result: fromRange(a.visible),
+    result: asOf(fromRange(a.visible), toMs, askedMs),
     durationMs,
     scope: view?.id.scope ?? '',
   });
@@ -287,7 +289,9 @@ export function useExploreRun(a: RunInput): ExploreRun {
         ? undefined
         : () => {
             const held = store.peek(view);
-            return held !== null && held.stale.length === 0 ? fromAssembly(held, 0) : undefined;
+            return held !== null && held.stale.length === 0
+              ? fromAssembly(held, 0, clock.now())
+              : undefined;
           },
     placeholderData: (prev: RunOutcome | undefined, prevQuery) =>
       prevQuery?.queryKey[2] === tenant &&
@@ -298,6 +302,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
     queryFn: async ({ signal, queryKey }): Promise<RunOutcome> => {
       if (kind === null || stepMs === null) throw new Error('explore: a run without its inputs');
       const t0 = performance.now();
+      const askedMs = clock.now();
       const done = (planned: PlannedQuery, result: ExploreResult): RunOutcome => ({
         text: q,
         planned,
@@ -311,7 +316,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
           try {
             loadingRef.current = view;
             const held = await store.load(owner, view, signal);
-            return fromAssembly(held, Math.round(performance.now() - t0));
+            return fromAssembly(held, Math.round(performance.now() - t0), askedMs);
           } catch (e) {
             if (!(e instanceof StoreBypass)) throw e;
           }
@@ -338,7 +343,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
         if (r.scope !== undefined && r.scope !== null) {
           store.observeScope(tenant, r.scope, store.now());
         }
-        return done(r.planned, fromRange(r));
+        return done(r.planned, asOf(fromRange(r), toMs, askedMs));
       }
       const r = await whenFree(signal, shown, () =>
         api.queryInstant(

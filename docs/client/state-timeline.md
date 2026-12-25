@@ -63,9 +63,9 @@ step after a sample is not yet due and stays blank; a series with no samples is 
 whole window. A vanished series reads "no longer returned", whatever the `nan` mapping says.
 
 A sample goes forward from its time, as a value read at that moment does. When the query's windows cover the step (`PanelRun.perStep`,
-`perStep` in Explore) or the server applied a rate, `framePlan` moves the times back by the step instead (T21-004, #857). Else the last point, when it is ahead of now,
-gets the time of the plan (`readBy`), and the data has that time (`nowMs`). `newestIndex` finds the sample that holds at the window's end without covering any of it: one read just then, or, in a window
-that reaches now, the last. It is a part of no length when its state differs from the one before. `reduceRow` makes the last run its own mark. The page marker (`pageWorst`)
+`perStep` in Explore) or the server applied a rate, `framePlan` moves the times back by the step instead (T21-004, #857). Else the last point, when it lies past the end of a window that reached now, gets the time of that end
+(`readBy`). `asOf` decides that at the request, with the page's clock, and `ExploreResult.asOfMs` keeps it for every plan of the answer. `newestIndex` finds the sample that holds at the window's end without covering any of it: a value of a moment
+(`FrameData.moments`) read just then. It is a part of no length when its state differs from the one before. `reduceRow` makes the last run its own mark. The page marker (`pageWorst`)
 counts what the rows draw (`worstIn`, one pass per series that stops at the window's end).
 
 Adjacent parts with the same drawn text, colour and pattern merge into a run, whatever their raw
@@ -73,7 +73,7 @@ values: the run keeps its parts, `mixed`, `distinct` and `samples`. A run narrow
 is short; consecutive short runs become one **reduction mark**, "n states", drawn as a neutral
 half-height bar in the `reduced` token. The bar never takes a member's colour; watch, degraded and
 failing members are drawn in theirs, each in its place. `overlays` places these and a newest run under 6 px (the widths are T21-003's); they are drawn after all of
-the row's marks, and the pointer and a click ask them first. When one is wider than it lasted, `StateSummary.widened` puts "Short problems are drawn wider than they lasted" on the meter line. A
+the row's marks, and the pointer and a click ask them first. When one is wider than it lasted, `StateSummary.widened` puts "Short problems are drawn wider than they lasted" first on the meter line, which takes up to two lines and has all of it in its title. A
 glyph is drawn only by the fit rule below. The meter line reads "k reduced
 marks (n parts): hover or zoom to identify" while any is drawn.
 

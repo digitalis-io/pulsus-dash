@@ -49,6 +49,7 @@ function mount(
   panels: readonly DataPanelSpec[],
   store?: RangeStore,
   from = 'now-1h',
+  to = 'now',
 ) {
   installResizeObserver();
   const runs = new Map<string, PanelRun>();
@@ -84,7 +85,7 @@ function mount(
         ),
       },
     ],
-    { initialEntries: [`/t/demo/x?from=${from}&to=now&refresh=off`] },
+    { initialEntries: [`/t/demo/x?from=${from}&to=${to}&refresh=off`] },
   );
   const r = render(
     <Providers
@@ -351,4 +352,21 @@ it.each([
   });
   expect(sent.mock.calls[0]?.[1].stepMs).toBe(stepMs);
   expect(m.run()?.stepMs).toBe(stepMs);
+});
+
+// #857: whether the window reached now is decided at the request, and stays with the answer.
+it.each([
+  ['a relative window', 'now-1h', 'now', true],
+  ['a window that ended before', '2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z', false],
+])('%s: the answer has the time its last point was read for', async (_n, from, to, live) => {
+  const api = new StubApi();
+  const sent = vi.spyOn(api, 'queryRange');
+  const m = mount(api, [panel('p', { kind: 'stateTimeline' })], undefined, from, to);
+  await waitFor(() => {
+    expect(m.run()?.outcome).not.toBeNull();
+  });
+  const r = m.run()?.outcome?.result;
+  const end = sent.mock.calls[0]?.[1].toMs;
+  expect(end).toBeGreaterThan(0);
+  expect(r?.kind === 'series' ? r.asOfMs : null).toBe(live ? end : undefined);
 });

@@ -36,9 +36,22 @@ export type ExploreResult =
        * with no sample as 0 unless the panel sets `nulls` (T27-002). Absent: not a count.
        */
       readonly countLike?: true;
+      /**
+       * The window's end, when the window reached now at the request (`asOf`): the grid's last point, at or up to
+       * a step after it, was read then (#857). Absent: the window had ended before.
+       */
+      readonly asOfMs?: number;
     }
   | { readonly kind: 'scalar'; readonly scalar: ScalarFrame; readonly completeness: Completeness }
   | { readonly kind: 'string'; readonly value: string; readonly completeness: Completeness };
+
+/** A window that ended this long before the request or less reached now. */
+const NOW_MS = 60_000;
+
+/** `r`, asked for at `nowMs` over a window that ends at `toMs`: decided once, kept by every plan of the answer. */
+export function asOf(r: ExploreResult, toMs: number, nowMs: number): ExploreResult {
+  return r.kind === 'series' && nowMs - toMs <= NOW_MS ? { ...r, asOfMs: toMs } : r;
+}
 
 /** Frames on a range grid: a PromQL range result, a log volume or a LogQL metric answer. */
 export function fromRange(r: RangeFrame & { readonly countLike?: true }): ExploreResult {

@@ -1,7 +1,7 @@
 // unit:state-names: a state timeline names its rows as the line legend names its series (#204): by
 // the panel's legend name template, a series' own name (a per-ref template) first; the full label
 // set only without either.
-import { cleanup } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FrameData, SeriesFrame } from '../data/frames';
 import type { StateTimelineSpec } from '../engine/api';
@@ -72,4 +72,29 @@ describe('unit:state-names', () => {
     const engine = mount([series({ job: 'apiserver' }, [1, 1])], null);
     expect(drawnNames(engine)).toEqual([null]);
   });
+});
+
+it('short problems drawn wider are said first, and the whole line is in its title (#857)', () => {
+  const engine = mount([series({ job: 'a' }, [1, 1])], null);
+  act(() => {
+    lastFrame(engine).emit('a11y', {
+      kind: 'stateTimeline',
+      geo: null,
+      seriesTotal: 1,
+      seriesShown: 1,
+      fromMs: 0,
+      toMs: 1,
+      min: null,
+      max: null,
+      last: null,
+      plot: { x: 0, y: 0, width: 100, height: 20 },
+      valueAxis: null,
+      thresholdLabels: [],
+      eventLabels: [],
+      states: { total: 1, capped: 1, page: 0, pages: 1, rows: 1, reduced: 2, reducedParts: 5, widened: true, vanished: 0, pageWorst: [null] }, // prettier-ignore
+    });
+  });
+  const line = document.querySelector('[data-state-meter]');
+  expect(line?.textContent).toMatch(/^Short problems are drawn wider than they lasted · 2 reduced/);
+  expect(line).toHaveAttribute('title', line?.textContent ?? '');
 });

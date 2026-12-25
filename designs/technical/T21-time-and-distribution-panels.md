@@ -163,7 +163,7 @@ identity.
 Every member run with healthRank ≥ 2 (watch, degraded or failing) is drawn at its own place in its state
 colour, over the row's whole bar height and **after all of the row's marks**, so that no neighbour covers it; the worst is on top, and none covers the start of a worse run
 after it. It is at least 2 CSS px wide, or 1 where another alert run begins within 8 px: at 2 px each, 3 % of bad steps coloured a quarter of a dense row.
-The line under the chart says that short problems are drawn wider than they lasted. The hover and a click on it give that run, with its own time. No glyph is drawn there (2026-11-30); under the
+The line under the chart says first that short problems are drawn wider than they lasted, a newest one included; in a narrow panel it takes two lines, whole in its title. The hover and a click on it give that run, with its own time. No glyph is drawn there (2026-11-30); under the
 preference or forced colours each has its top-edge tick. The coverage meter's reduction line counts them all (T21-005).
 
 **The newest run** is never part of a reduction when it reaches the window's end (#857): it is its own `run` mark. Narrower than 6 CSS px,
@@ -198,9 +198,10 @@ the plan moves its times back by the step and it covers the step it is about. A 
 
 **The newest sample is always there.** The grid's last point lies at the window's end or up to a step after it. Read at a
 moment, it covers nothing of the window, though it is what holds at its end. When it is finite and in another state than the part before it, it is a part of no length at its own time,
-so the row, its worst state, the summary's current state, the table and the page marker all have it. It counts when it was read exactly at the window's end, or when the
-window reaches now (it ends at most a minute before the answer) and the grid's last point was not yet past at the answer (`nowMs`): that value was read now, and has that time. In a window that ends in the past, or after a pan
-back, nothing after the end counts. The page marker counts what the rows draw: no sample before the window either.
+so the row, its worst state, the summary's current state, the table and the page marker all have it. When the window reached now at the
+request (it ended at most a minute before), the grid's last point was read then, and has the time of the window's end (`asOfMs` on the answer): this is decided once per answer, by the window asked for, so a later plan of
+it (a series isolated, another kind chosen) and a slow answer say the same. No plan reads the clock. A value read exactly at the window's end holds there too. In a window that had ended before, or after a pan
+back, nothing after the end counts, and a value that covers its step never does: it is about the step after the window. The page marker counts what the rows draw: no sample before the window either.
 
 Adjacent parts with an equal display triple merge into one run, whatever their raw values, mapping
 indices or original texts. The run's `text` is the display text. The run keeps its `parts`. `mixed` is

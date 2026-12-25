@@ -33,11 +33,11 @@ import { whenFree } from '../data/whenFree';
 import type { Diagnostic } from '../editor/lang/types';
 import type { TimeWindow } from '../engine/api';
 import { refusalOf, runKind, type Refusal } from '../explore/useExploreRun';
-import { fromInstant, fromRange } from '../vis/autovis';
+import { asOf, fromInstant, fromRange } from '../vis/autovis';
 import { baselineOffset, OFFSET_MS } from './baseline';
 import { BoardRunContext } from './boardRunContext';
 import type { PanelTime } from './heldTime';
-import { useTimeContext } from '../state/useTimeContext';
+import { useClock, useTimeContext } from '../state/useTimeContext';
 import { PENDING_KINDS, runsInstant } from './options';
 import {
   panelIdleKey,
@@ -223,6 +223,7 @@ export function usePanelRun(a: PanelRunInput): PanelRun {
 /** A PromQL panel's run; inactive (a LogQL panel), an idle key and no language. */
 function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const api = useApi();
+  const clock = useClock();
   const { vars, states, labels, timeReady } = useContext(BoardRunContext);
   // The panel's time: the board's, held across a tick while its request is in flight.
   const board = useTimeContext();
@@ -420,6 +421,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     // Each request is bounded (`withTimeout`, here and in the store) from its start: a stalled one
     // settles as a `timeout` error, and time in the scheduler's queue doesn't count (#811).
     queryFn: async ({ signal, queryKey }): Promise<PanelOutcome> => {
+      const askedMs = clock.now();
       if (kind === null || stepMs === null) throw new Error('panel: a run without its inputs');
       if (view !== null) {
         try {
@@ -492,7 +494,11 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           if (r.scope !== undefined && r.scope !== null) {
             store.observeScope(tenant, r.scope, store.now());
           }
-          return { key: queryKey, planned: r.planned, result: fromRange(r) };
+          return {
+            key: queryKey,
+            planned: r.planned,
+            result: asOf(fromRange(r), req.toMs, askedMs),
+          };
         }
         // The window's length goes with it: `$__range` is the panel's window (#563).
         const req = {

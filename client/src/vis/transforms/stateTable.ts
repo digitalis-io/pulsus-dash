@@ -32,14 +32,14 @@ export function stateTable(
   stepMs: number,
   w: TimeWindow,
   unit: Unit,
-  nowMs?: number,
+  moments?: boolean,
   name: (s: SeriesFrame) => string = (s) => s.name ?? seriesName(s.labels),
 ): TableView {
   const cats = categoriesOf(series, m, unit);
   const rows: { key: string; drawn: boolean; cells: string[] }[] = [];
   series.forEach((s, i) => {
     const n = name(s);
-    rowRuns(panelId, s, i, m, stepMs, w, unit, cats, nowMs).forEach((r, k) => {
+    rowRuns(panelId, s, i, m, stepMs, w, unit, cats, moments).forEach((r, k) => {
       r.parts.forEach((p, j) => {
         rows.push({
           key: `${s.key}:${String(k)}:${String(j)}`,

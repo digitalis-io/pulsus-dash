@@ -255,7 +255,7 @@ function partsOf(
   s: SeriesFrame,
   stepMs: number,
   w: TimeWindow,
-  nowMs?: number,
+  moments?: boolean,
 ): (Part & { readonly pattern: Pattern })[] {
   const out: (Part & { readonly pattern: Pattern })[] = [];
   if (!(w.toMs > w.fromMs)) return out;
@@ -284,7 +284,7 @@ function partsOf(
     out.push(partOf(c, cursor, w.toMs, null, null, false));
   }
   // The newest sample: what holds at the window's end (T21-004, #857).
-  const k = newestIndex(ts, w, nowMs);
+  const k = newestIndex(ts, w, moments);
   const at = ts[k] ?? NaN;
   if (Number.isFinite(s.values[k])) out.push(partOf(c, at, at, s.values[k] ?? NaN, k, false));
   return out;
@@ -302,17 +302,13 @@ function lowerBound(ts: Float64Array, t: number): number {
   return lo;
 }
 
-/** A window that ends this long before now or less reaches now. */
-const NOW_MS = 60_000;
-
 /**
- * The sample that says what holds at the window's end without covering any of the window, or −1: one read just
- * then, or, in a window that reaches now, the last one, read now (`nowMs`). Nothing else after the end counts.
+ * The sample that says what holds at the window's end without covering any of the window, or −1: a value of a
+ * moment (`moments`), read just then. One that covers its step is about the step after the window.
  */
-export function newestIndex(ts: Float64Array, w: TimeWindow, nowMs = NaN): number {
-  const k = lowerBound(ts, w.toMs);
-  if (ts[k] === w.toMs) return k;
-  return k === ts.length - 1 && (ts[k] ?? 0) >= nowMs && nowMs - w.toMs <= NOW_MS ? k : -1;
+export function newestIndex(ts: Float64Array, w: TimeWindow, moments = false): number {
+  const k = moments ? lowerBound(ts, w.toMs) : -1;
+  return ts[k] === w.toMs ? k : -1;
 }
 
 /** The worst of a series' `alerts` (sample, state; in order) in the window, by what its row draws; null: none. */
@@ -321,9 +317,9 @@ export function worstIn(
   alerts: readonly (readonly [number, HealthState])[],
   stepMs: number,
   w: TimeWindow,
-  nowMs?: number,
+  moments?: boolean,
 ): HealthState | null {
-  const newest = newestIndex(ts, w, nowMs);
+  const newest = newestIndex(ts, w, moments);
   let worst: HealthState | null = null;
   for (const [i, state] of alerts) {
     const from = ts[i] ?? NaN;
@@ -423,13 +419,13 @@ export function rowRuns(
   w: TimeWindow,
   unit: Unit,
   cats: Categories,
-  nowMs?: number,
+  moments?: boolean,
 ): Run[] {
   const c = ctxOf(m, unit, cats);
   const out: Run[] = [];
   let group: (Part & { readonly pattern: Pattern })[] = [];
   let groupKey = '';
-  for (const p of partsOf(c, s, stepMs, w, nowMs)) {
+  for (const p of partsOf(c, s, stepMs, w, moments)) {
     const k = `${p.displayText}\u0000${colourKey(p.displayColour)}\u0000${p.pattern}`;
     if (group.length > 0 && k === groupKey) {
       // The newest sample has no length: in the same state it changes nothing.
