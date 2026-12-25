@@ -121,6 +121,25 @@ function outcome(r: RangeResult, facts: { rateApplied?: boolean } = {}) {
 }
 
 describe('panelView', () => {
+  // #857: the value of a query whose window covers its step is of the step before it; one of a moment goes on.
+  it.each([
+    ['a growing window', { perStep: true }, {}, true],
+    ['a rate that the server applied', {}, { rateApplied: true }, true],
+    ['a value of a moment', { perStep: false }, {}, false],
+  ] as const)('a state timeline of %s: where its samples stand', (_n, run, facts, back) => {
+    const v = panelView(
+      { ...BASE, ...run, outcome: outcome(R_A, facts) },
+      { kind: 'stateTimeline' },
+      'T',
+    );
+    if (v.kind !== 'frame' || v.data.kind !== 'series') throw new Error('not a frame');
+    const at = (d: typeof v.data) => d.series[0]?.timestamps[0];
+    const own = R_A.series[0]?.timestamps[0] ?? NaN;
+    expect(at(v.data)).toBe(back ? own - R_A.stepMs : own);
+    const one = panelFrame(v, R_A.series[0]?.key ?? '').data;
+    expect(one.kind === 'series' ? one.series[0]?.timestamps[0] : null).toBe(at(v.data));
+  });
+
   it('a stat carries its graph mode none to the spec (#297); absent is a sparkline (#174)', () => {
     const run = { ...BASE, outcome: outcome(R_A) };
     const none = panelView(run, { kind: 'stat', options: { graphMode: 'none' } }, 'T');
