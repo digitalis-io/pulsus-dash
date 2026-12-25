@@ -40,10 +40,10 @@ test.describe('e2e:board-bars-step (fake)', () => {
     test.skip(browserName !== 'chromium', 'chromium only (#849)');
   });
 
-  for (const [range, level, seconds] of [
-    ['1h', 60, 3_600],
-    ['24h', 720, 86_400],
-    ['7d', 7200, 604_800],
+  for (const [range, shown, seconds] of [
+    ['1h', '60', 3_600],
+    ['24h', '720', 86_400],
+    ['7d', '7.2k', 604_800],
   ] as const) {
     test(`${range}: a bar a step, at the series' value`, async ({ page, request }) => {
       const query = `one_level{run="${crypto.randomUUID()}"}`;
@@ -68,7 +68,7 @@ test.describe('e2e:board-bars-step (fake)', () => {
         await expect(panel(page).locator('[data-bars-note]')).toHaveCount(0);
         await expect(host.locator('canvas').first()).toHaveAttribute(
           'aria-label',
-          new RegExp(`Min ${level.toLocaleString('en-GB')}, max ${level.toLocaleString('en-GB')},`),
+          new RegExp(`Min ${shown}, max ${shown},`),
         );
         // The axis ends just above the value: the bars reach most of the plot, all as high.
         const tops = await Promise.all([0.2, 0.4, 0.6, 0.8].map((x) => barTop(page, x)));

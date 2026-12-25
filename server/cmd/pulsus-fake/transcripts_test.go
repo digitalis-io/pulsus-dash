@@ -72,7 +72,7 @@ func TestE2ETranscripts(t *testing.T) {
 		"logs-checkout-pipeline-range",
 		// The board Logs panel of e2e:log-patterns (#376): its lines, copies of the fake's testdata.
 		"logs-checkout-range",
-		"logs-checkout-volume-1h", "logs-checkout-volume-brushed",
+		"logs-checkout-volume-1h-15s", "logs-checkout-volume-1h", "logs-checkout-volume-brushed",
 		// Context lines on a board Logs panel (#373).
 		"logs-context-1h",
 		// The JSON tree on a board Logs panel (#369).
