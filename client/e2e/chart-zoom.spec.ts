@@ -511,3 +511,42 @@ test('Z11: Alt+wheel zoom-out at the live edge keeps the end at now', async ({ p
   expect(w.to).toBeLessThanOrEqual(T);
   expect(w.to - w.from).toBeGreaterThan(HOUR);
 });
+
+// #847: the first click opens the Inspector sheet, which zooms out of the pressed point and then
+// covers the right of the board. It must not take the second click: in the middle of the plot (two
+// clicks at once) and under the open sheet (a slow double-click).
+for (const [where, fx, gapMs] of [
+  ['in the middle of the plot', 0.5, 0],
+  ['under the open sheet', 0.9, 300],
+] as const) {
+  test(`Z12: a double-click on a board's line zooms out: ${where}`, async ({ page }) => {
+    const from = Date.UTC(2026, 2, 1, 12);
+    const time = `from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(from + HOUR).toISOString())}&refresh=off`;
+    await page.goto(`/t/demo/board/b-1?${time}`);
+    const f = page.locator('[data-chart-frame]', {
+      has: page.getByRole('slider', { name: 'Crosshair: Request rate', exact: true }),
+    });
+    const plot = await plotOf(f);
+    const p = point(await boxOf(f), plot, fx);
+    const before = page.url();
+    if (gapMs === 0) {
+      await page.mouse.dblclick(p.x, p.y);
+    } else {
+      await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(gapMs);
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+    }
+    await waitUrlChange(page, before);
+    expect(urlWindow(page)).toEqual({ from: from - HOUR / 2, to: from + (3 * HOUR) / 2 });
+    // The first click still inspects the mark, and the open sheet takes clicks again.
+    const sheet = page.locator('[data-inspector]');
+    await expect(sheet).toBeVisible();
+    if (gapMs > 0) {
+      const b = await sheet.boundingBox();
+      expect(b?.x ?? Infinity, 'the sheet covers the pressed point').toBeLessThan(p.x);
+    }
+    await sheet.getByRole('button', { name: 'Close Inspector' }).click();
+    await expect(sheet).toHaveCount(0);
+  });
+}

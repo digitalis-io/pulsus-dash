@@ -383,6 +383,33 @@ describe('unit:inspector-zoom (#282)', () => {
   });
 });
 
+// #847: the click that opens the sheet may be the first of a double-click on the chart below it.
+describe('unit:inspector-opening', () => {
+  it.each([true, false])(
+    'takes no pointer for a double-click after it opens (reduced motion %s)',
+    (reduced) => {
+      vi.useFakeTimers();
+      restore = stubReducedMotion(reduced);
+      const h = renderHost();
+      const aside = (): HTMLElement | null =>
+        document.querySelector<HTMLElement>('[data-inspector]');
+      h.inspect(titled('A'));
+      expect(aside()).toHaveAttribute('data-opening');
+      act(() => {
+        vi.advanceTimersByTime(499);
+      });
+      expect(aside()).toHaveAttribute('data-opening');
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(aside()).not.toHaveAttribute('data-opening');
+      // Another mark while it is open: the sheet stays usable.
+      h.inspect(titled('B'));
+      expect(aside()).not.toHaveAttribute('data-opening');
+    },
+  );
+});
+
 // unit:inspector-colour (owner decision 2026-12-01, T25 §4.4): the context accent, the level chip
 // with its glyph and name, the marked line, the query's tokens and the reasons as tooltips.
 describe('unit:inspector-colour', () => {
