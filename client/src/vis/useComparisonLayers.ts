@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { OFFSET_MS, shiftWindow } from '../boards/baseline';
 import type { ComparisonLayer, SeriesFrame } from '../data/frames';
 import type { TimeWindow } from '../engine/api';
+import { t } from '../i18n/t';
 
 export type RunAt = (w: TimeWindow, signal: AbortSignal) => Promise<readonly SeriesFrame[]>;
 
@@ -80,7 +81,7 @@ export class ComparisonRunner {
       const first = series[0];
       layer =
         first === undefined
-          ? { offset, state: 'failed', series: null, reason: 'no data' }
+          ? { offset, state: 'failed', series: null, reason: t('chart.compareNoData') }
           : { offset, state: 'ready', series: shifted(first, ms) };
     } catch (e) {
       layer = { offset, state: 'failed', series: null, reason: reasonOf(e) };

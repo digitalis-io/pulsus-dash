@@ -12,7 +12,7 @@
 import type { VisOptions } from '../api/types';
 import { barchartOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
-import type { CapCounts, CategoryRow, Coverage, FrameData, State } from '../data/frames';
+import type { CapCounts, CategoryRow, Coverage, FrameData, Reducer, State } from '../data/frames';
 import type { BarchartSpec, SummaryFacts, ThresholdState, Unit, ValueRange } from '../engine/api';
 import { barLayout, minPlotPx } from '../engine/canvas2d/barLayout';
 import { categoryExtent } from '../engine/canvas2d/layout';
@@ -85,7 +85,12 @@ export interface GroupedFit {
   }[];
 }
 
+/** The reducers that give a value of the series; a new one is none of them until it is named here. */
+const SINGLE: readonly Reducer[] = ['last', 'first', 'min', 'max'];
+
 export interface BarchartModel {
+  /** Each bar is a value that its series had, as a condition compares it: not a mean, a sum or a count. */
+  readonly single: boolean;
   /** `valueRange` unset here; the title is set per call. */
   readonly spec: BarchartSpec;
   /** `categoryRows(…).rows`, sorted. */
@@ -186,6 +191,8 @@ export function barchartModel(
     exclude: b.groupBy,
   });
   return {
+    // An instant answer and a scalar aren't reduced.
+    single: SINGLE.includes(b.reducer) || r.kind !== 'series' || r.source === 'instant',
     spec,
     all: c.rows,
     label: c.label,

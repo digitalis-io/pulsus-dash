@@ -1244,6 +1244,8 @@ interface BarsModel {
   readonly ts: Float64Array;
   readonly merged: SeriesFrame[];
   readonly lastEnd: number | undefined;
+  /** Some bar is the sum of several buckets. */
+  readonly binned: boolean;
   readonly axis: ValueAxis;
 }
 
@@ -1268,8 +1270,10 @@ function barsModel(
   });
   const first = valueAxis(i, stats.min ?? 0, stats.max ?? 0, spec.unit);
   let lastEnd: number | undefined;
+  let binned = false;
   if (ts.length > columnCount(first.plot)) {
-    ({ ts, counts: grid, endMs: lastEnd } = mergeBuckets(ts, grid, c, i.window, first.plot));
+    const m = mergeBuckets(ts, grid, c, i.window, first.plot);
+    ({ ts, counts: grid, endMs: lastEnd, binned } = m);
   }
   const merged: SeriesFrame[] = shown.map((s, k) => ({
     ...s,
@@ -1284,7 +1288,7 @@ function barsModel(
     thresholdsOf(spec),
   );
   const axis = valueAxis(i, w.min, w.max, spec.unit);
-  return { shown, ref, stats, ts, merged, lastEnd, axis };
+  return { shown, ref, stats, ts, merged, lastEnd, binned, axis };
 }
 
 function drawBars(
@@ -1292,7 +1296,7 @@ function drawBars(
   spec: Extract<VisSpec, { kind: 'bars' }>,
   series: readonly SeriesFrame[],
 ): LayerModel {
-  const { shown, ref, stats, ts, merged, lastEnd, axis } = barsModel(i, spec, series);
+  const { shown, ref, stats, ts, merged, lastEnd, binned, axis } = barsModel(i, spec, series);
   const { plot, y, labels } = axis;
   const base = frameSummary(
     'bars',
@@ -1312,7 +1316,7 @@ function drawBars(
     drawn: { ts, series: merged, lastEnd },
   };
   const model = (summary: FrameSummary): LayerModel => ({
-    summary,
+    summary: binned ? { ...summary, binned } : summary,
     pick,
     labelW: axis.labelW,
     valueDomain: axis.domain,
@@ -1320,6 +1324,11 @@ function drawBars(
   });
   if (isPlotEmpty(plot)) return model(base);
   const plain = i.plain === true;
+  // As a line's (#646): the firing tint behind everything, and the areas, but not on an axis of sums.
+  if (spec.alerts !== undefined) {
+    const under = binned ? { ...spec.alerts, areas: [] } : spec.alerts;
+    drawAlertUnder(i.ctx, i.colours.state, plot, i.window, y, under);
+  }
   drawAxes(i, plot, labels, true);
   // The plot's bottom baseline over the guides (#282 Part 2b §4.2).
   i.ctx.fillStyle = i.colours.axis;

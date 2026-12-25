@@ -239,12 +239,15 @@ export function ValueHandle(p: ValueHandleProps): JSX.Element {
 
 /** A chip button of `StaticValueLine` (#526 part B §3.3): its y, the edge arrow and its action. */
 export interface StaticChip {
-  /** Its top, CSS px in the overlay's box. */
+  /** Its top and its right edge, CSS px in the overlay's box. */
   readonly y: number;
+  readonly right: number;
   /** The edge the value is off: up, down, both (a range straddling the plot), or none. */
-  readonly arrow: '' | '↑' | '↓' | '↑↓';
+  readonly arrow: '' | '↑' | '↓' | '↑↓' | '→' | '←' | '←→';
   /** Null: the chip is text, not a button. */
   readonly onPress: (() => void) | null;
+  /** The pointer or the focus came to the chip (true) or left it. */
+  readonly onOver?: (on: boolean) => void;
 }
 
 /**
@@ -263,14 +266,21 @@ export function StaticValueLine(p: {
   readonly text: string;
   readonly off?: 'pin' | 'hide';
   readonly notch?: boolean;
+  /** False: only the chip (#793: one of many lines). Absent: the line too. */
+  readonly line?: boolean;
+  /** The value axis goes along (`x`), as of bars that lie: the line stands. Absent: up. */
+  readonly axis?: 'x' | 'y';
+  /** An edge in the surface's colour: the line crosses filled bars. */
+  readonly cased?: boolean;
   readonly chip?: StaticChip | null;
 }): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const chipRef = useRef<HTMLButtonElement & HTMLSpanElement>(null);
-  const { summary, scale, value } = p;
+  const { summary, scale, value, axis } = p;
   const onAxis = valueToY(value, summary, scale);
-  const hidden = onAxis === null && p.off === 'hide';
+  const hidden = p.line === false || (onAxis === null && p.off === 'hide');
   const chipY = p.chip?.y ?? null;
+  const chipRight = p.chip?.right ?? 0;
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (root !== null) {
@@ -279,24 +289,38 @@ export function StaticValueLine(p: {
         (value > (summary.valueAxis?.max ?? 0)
           ? summary.plot.y
           : summary.plot.y + summary.plot.height);
-      root.style.left = px(summary.plot.x);
-      root.style.width = px(summary.plot.width);
-      root.style.transform = `translateY(${px(y)})`;
+      const { plot } = summary;
+      if (axis === 'x') {
+        const x = plot.x + (1 - (y - plot.y) / plot.height) * plot.width;
+        root.style.left = px(0);
+        root.style.width = px(plot.height);
+        root.style.transformOrigin = '0 0';
+        root.style.transform = `translate(${px(x)}, ${px(plot.y)}) rotate(90deg)`;
+      } else {
+        root.style.left = px(plot.x);
+        root.style.width = px(plot.width);
+        root.style.transform = `translateY(${px(y)})`;
+      }
     }
     const chip = chipRef.current;
     if (chip !== null && chipY !== null) {
-      chip.style.left = px(summary.plot.x + summary.plot.width - space['4']);
+      chip.style.left = px(chipRight);
       chip.style.top = px(chipY);
       chip.style.height = px(CHIP_H);
     }
-  }, [summary, scale, value, chipY, hidden]);
+  }, [summary, scale, value, chipY, chipRight, hidden, axis]);
   const line = hidden ? null : (
     <div
       ref={rootRef}
       className={cx(styles['handle'], StateEncoding[p.health].className)}
       data-value-line=""
     >
-      <div className={cx(styles['line'])} data-alert-line="" aria-hidden="true" />
+      <div
+        className={cx(styles['line'])}
+        data-alert-line=""
+        data-cased={p.cased === true ? '' : undefined}
+        aria-hidden="true"
+      />
       {p.notch === true && (
         <div className={cx(styles['notchMark'])} data-alert-notch="" aria-hidden="true" />
       )}
@@ -304,7 +328,10 @@ export function StaticValueLine(p: {
     </div>
   );
   if (p.chip === undefined || p.chip === null) return line ?? <></>;
-  const { arrow, onPress } = p.chip;
+  const { arrow, onPress, onOver } = p.chip;
+  const over = (on: boolean) => () => {
+    onOver?.(on);
+  };
   const chip = {
     ref: chipRef,
     className: cx(
@@ -313,6 +340,10 @@ export function StaticValueLine(p: {
       StateEncoding[p.health].className,
     ),
     'data-alert-chip': '',
+    onPointerEnter: over(true),
+    onPointerLeave: over(false),
+    onFocus: over(true),
+    onBlur: over(false),
     children: arrow === '' ? p.text : `${arrow} ${p.text}`,
   };
   return (

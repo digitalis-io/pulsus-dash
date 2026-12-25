@@ -14,6 +14,7 @@ import {
   setVisible,
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
+import { installGridBox } from '../../test/fakeLayout';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { BoardGrid } from './BoardGrid';
 
@@ -37,20 +38,6 @@ function Probe({ id }: { id: string }) {
     mounted.push(id);
   }, [id]);
   return <section data-panel={id}>{id}</section>;
-}
-
-/** The grid's box: `width` wide, its top at 100 px; every other element has none (jsdom). */
-function installGridBox(width: number): () => void {
-  const rect = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect');
-  Element.prototype.getBoundingClientRect = function (this: Element) {
-    if (this.hasAttribute('data-board-grid')) {
-      return DOMRect.fromRect({ x: 0, y: 100, width, height: 4000 });
-    }
-    return DOMRect.fromRect({ x: 0, y: 0, width: 0, height: 0 });
-  };
-  return () => {
-    if (rect !== undefined) Object.defineProperty(Element.prototype, 'getBoundingClientRect', rect);
-  };
 }
 
 function grid() {

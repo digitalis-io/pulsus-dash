@@ -1386,6 +1386,8 @@ export const messages = {
   'chart.compareLoading': 'Loading comparison layers (−1d, −7d)…',
   'chart.compareFailed': 'Comparison {offset} failed: {reason}',
   'chart.compareAllFailed': 'Comparison layers failed: {reason}',
+  'chart.compareNoData': 'no data',
+  'chart.compareTooMuch': 'too much data',
   'chart.crosshair': 'Crosshair: {title}',
   'chart.crosshair.idle': 'Use the arrow keys to read values',
   'chart.crosshair.value': '{time}: {name} {value}, {index} of {total}',

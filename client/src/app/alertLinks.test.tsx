@@ -292,6 +292,19 @@ describe('the alert that a link names', () => {
     });
   });
 
+  it('a slow answer about a later run doesn’t hold back the page that is known', async () => {
+    const a = run(START + 7_120, over(START + 10 * MIN));
+    const api = await apiWith({}, [run(START + 20 * MIN), a]);
+    vi.spyOn(api, 'listAlertEventMessages').mockReturnValue(new Promise(() => undefined));
+    const { router } = follow(full(a.start), api);
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe(at(a));
+      },
+      { timeout: 6_000 },
+    );
+  });
+
   it('the rule is read again by its own page, as it may have changed since', async () => {
     const api = await apiWith({});
     const { queryClient } = follow(full(START), api);

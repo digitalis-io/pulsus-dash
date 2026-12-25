@@ -410,7 +410,7 @@ Every view is deep-linkable and reproducible. The URL encodes Context + scene + 
 | `/t/{tenant}/space/{scene}?e={entityRef,...}&from=…&to=…&cmp=-7d&f={filters}&cam={compact camera}&persp={perspective}` | A Space scene (Atlas, Lens, Edge Lens) with Context and camera |
 | `/t/{tenant}/explore/{signal}?q={queries}&from=…&to=…&f={filters}` | An Explore workbench, `signal` = `metrics` \| `logs` (later `traces` \| `profiles`), with its queries and Context |
 | `/t/{tenant}/boards` | The Boards list |
-| `/t/{tenant}/board/{boardUid}?e={entityRef,...}&var-x=…&f={filters}&collapse={sectionId}&expand={sectionId}&from=…&to=…&vp={focusedViewport}&map={mapView}&geo={mapArea}` | A Board with the entity set, variables, filters, View-mode section state, time, focused viewport, map views and map area |
+| `/t/{tenant}/board/{boardUid}?e={entityRef,...}&var-x=…&f={filters}&collapse={sectionId}&expand={sectionId}&from=…&to=…&vp={focusedViewport}&map={mapView}&geo={mapArea}&panel={panelId}&alert={ruleUid}.{instance}.{at}` | A Board with the entity set, variables, filters, View-mode section state, time, focused viewport, map views and map area; with `panel` and `alert`, that alert marked on that panel (ALR-105) |
 | `/t/{tenant}/inv/{investigationId}#evidence-{n}` | An Investigation, scrolled to evidence item n |
 | `/t/{tenant}/incident/{incidentId}` | The Alert Lens (RCA card) for the incident |
 | `/t/{tenant}/alerts/{view}?…` | The Alerts room, `view` = `map` \| `topology` \| `city` \| `infra` \| `segments` \| `list` \| `timeline` |

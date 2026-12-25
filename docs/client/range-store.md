@@ -18,6 +18,7 @@ and [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md); the user's
 | `src/data/rangeContext.ts` | the page's wiring of [the context gate](#the-context-gate-562): `watchForeground`, `armingEvent`, `armOnGesture`, `markContext` |
 | `src/boards/rangeView.ts` | `planRangeView`, `chunkable`, `usesRangeMacro`, `ladderOf`, `coarseStep` |
 | `src/boards/panelStore.ts` | the panel run's store helpers: `useStoreRun`, `outcomeOf`, the lease gate |
+| `src/boards/comparisonRun.ts` | `layerSeries`: the 3D view's day and week layers through the store ([engine 3D](engine-3d.md#comparison-layers)) |
 | `src/data/useRangeStore.ts` | `useRangeStore`: the store made on first use in the providers' slot (`src/app/providers.tsx`, so none of it is in the initial bundle) and wired there: the session's scope epochs observed at their receipt time, a dropped tenant's queries removed, the lease ticked every second, and the context gate's watchers installed |
 
 ## Buckets and identities
@@ -61,8 +62,6 @@ therefore bring buckets nobody asked for; `need` is the oldest one that was. Lim
   match up to a level of `pad` steps; past it the last points of a join may differ.
 - A panel that sends one request per window may change its level as a whole when its window crosses a
   switch point.
-- The 3D view's day and week layers are single requests of the window, so they can have another level
-  than the line beside them (#819).
 
 **A query too heavy for the fixed length.** At 15 s a request covers 4.5 h, also for a 5 min window, and
 PulsusDB's limits on samples, memory and time grow with the length. When a visible request that is
@@ -73,7 +72,7 @@ once (`bypassed(view)`), so a tick doesn't send the heavy query again; a window 
 uses the store, and so does another step. When the window is as long as the request, the refusal is the
 panel's error. A client timeout (`StalledRequest`: the connection stalled) is always the error. A
 coarse pass refused at such a length is left out and the fine pass goes on. After any refusal for its
-cost, an identity gets no flanks, ladder or coarse pass for the same 5 min.
+cost, but a 3D layer's, an identity gets no flanks, ladder or coarse pass for the same 5 min.
 
 An **identity** is `{tenant, scope, text, vars, rate, rangeMs, stepMs}`: the scope epoch (below),
 the raw text, the variables the text references, the rate chip, the window the range macros see
@@ -246,7 +245,7 @@ N/L depend on how the browser reaches the API (#554):
 |---|---|
 | the **zoom-out ladder** | once [armed](#the-context-gate-562), after a line view's flanks are fresh (`prefetchFresh`): 3× and 9× the window about its centre, each at its own `promGrid` step (two points per CSS px), `background`; a level at the view's step or the previous level's is skipped, and so is one that takes more than `LADDER_MAX_REQUESTS` (3) requests: a zoom-out then loads it as any cold view (24 h at 632 px: the 3× level at 2 min takes 5, so only the 10 min one is prefetched); a relative refresh keeps its volatile head up to `PREFETCH_MAX_AGE_MS` |
 | **coarse first** (PRF-027) | a cold line view (nothing held at its step, no fill covering it): a run at `coarseStep` (`promGrid` at a quarter of the sample width: half a point per CSS px) `interactive`, then the fine run `refine` once the view has been unchanged for 120 ms (T07-011); skipped when the coarse step equals the fine one, and when it would take **two or more requests and at least as many as the fine one** (24 h at 632 px: 2 and 2). The newest fine window then goes in its place, `interactive`; the others follow as `refine` after the same 120 ms, so every panel of a board still has a picture first (most of its window; the rest is a gap until its request lands). A failed coarse pass (or first window) fails the load at once (its error is the panel's), except a refused one (429): the fine pass is sent all the same. Once the fine answer is held, the coarse pass's error counts for nothing |
-| the **fill** | `peekFilled`: missing visible buckets drawn from the family's other steps at their own sample times (never resampled), the step nearest the view's by ratio (a tie to the finer); a span nothing covers is a gap. While less than half of the window on screen is held at the view's step, one other step that covers all of the window draws it alone (a fine block beside a coarse rest reads as a change in the data), unless its last value is older than the held blocks' |
+| the **fill** | `peekFilled` (a panel reads it through `filledOf`, so an answer fetched ahead renders no panel): missing visible buckets drawn from the family's other steps at their own sample times (never resampled), the step nearest the view's by ratio (a tie to the finer); a span nothing covers is a gap. While less than half of the window on screen is held at the view's step, one other step that covers all of the window draws it alone (a fine block beside a coarse rest reads as a change in the data), unless its last value is older than the held blocks' |
 | the **busy retry** (`whenFree` in `data/whenFree.ts`, which the [single requests](boards.md#a-refused-request-is-asked-for-again-813) share) | a run at the view's own step, one of whose needed buckets (`need` to its newest) is on screen, that is refused (429 `busy`) is sent again up to three times, after at least 0.5, 1 and 2 s (`BUSY_WAITS_MS`), or after `Retry-After` when that is longer, at most 5 s, plus up to a fifth. It keeps its scheduler slot while it waits, and a release, a view change or a scope change ends the wait; so does leaving the screen (looked at every 100 ms). Coarse passes, flanks and the ladder aren't sent again, except a flank that a view has come to wait for (its `need` then reaches down to that view's bucket) |
 
 A fill is **rank 0** and is the panel's placeholder; the view's own step is **rank 1**. Ranks never

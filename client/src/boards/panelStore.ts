@@ -58,6 +58,19 @@ export function outcomeOf(
 export const fromStore = (o: PanelOutcome | undefined | null): boolean =>
   o !== undefined && o !== null && o.scope !== undefined;
 
+/**
+ * `store.peekFilled(view)` as a store snapshot: the same object while its visible part is the same, so
+ * an answer fetched ahead (a window beside the view), which changes nothing on screen, renders no panel.
+ */
+export function filledOf(store: RangeStore, view: RangeView | null): () => Assembled | null {
+  let last: Assembled | null = null;
+  return () => {
+    const a = view === null ? null : store.peekFilled(view);
+    if (a === null || a.vsig !== last?.vsig || a.rank !== last.rank) last = a;
+    return last;
+  };
+}
+
 export interface StoreRun {
   readonly store: RangeStore;
   /** This run's owner id (one per hook instance). */

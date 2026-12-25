@@ -4,7 +4,8 @@
  * route, drawn as a line chart (`framePlan` + `ChartFrame`) with the condition's threshold lines
  * in the severity's state. The editor shows it only for a saved condition the backtest cannot
  * simulate (#627 §4.1), below the backtest's notice. The window presets set the page's time range;
- * one over 11 000 steps at the rule's step is disabled.
+ * one over 11 000 steps at the rule's step is disabled. A truncated answer has the boards'
+ * "Partial data" badge, one with warnings "Warnings" (#829, PRF-031).
  */
 import { useId, useMemo, type JSX } from 'react';
 import { conditionChip, previewThresholds, severityState } from '../../alerts/condition';
@@ -20,6 +21,7 @@ import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { framePlan } from '../../vis/framePlan';
 import { panelUnits } from '../../vis/units';
+import { PanelNotices } from '../board/PanelNotices';
 import styles from './Alerts.module.css';
 
 const WINDOWS = [
@@ -93,6 +95,7 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
   const current = WINDOWS.find((w) => search.from === `now-${w.id}` && search.to === 'now')?.id;
   const step = p.candidateStepMs;
   const state = StateEncoding[severityState(p.draft.severity)];
+  const title = ta('alerts.preview.title', { ref: c.ref });
   const noLine = c.type === 'change' || c.type === 'noData';
   const nowMs = win.toMs;
 
@@ -126,12 +129,13 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
     >
       <div className={cx(styles['cardHeader'])}>
         <h2 id={titleId} className={cx(styles['cardTitle'])}>
-          {ta('alerts.preview.title', { ref: c.ref })}
+          {title}
         </h2>
         <span className={cx(styles['conditionChip'], state.className)}>
           {conditionChip(c, p.draft.severity, p.draft.for)}
         </span>
         <span className={cx(styles['spacer'])} />
+        {data !== null && <PanelNotices title={title} completeness={data.completeness} />}
         {p.presets !== false && (
           <SegmentedControl<WindowId>
             label={ta('alerts.preview.window')}

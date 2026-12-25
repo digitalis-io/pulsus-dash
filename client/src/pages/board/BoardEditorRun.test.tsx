@@ -65,10 +65,12 @@ const panel: DataPanelSpec = {
 };
 
 /**
- * At most this many renders of the panel behind the editor for one run of a new text: its loading
- * state, the coarse and the fine answer (#304), the frame they draw. The loop rendered hundreds.
+ * What renders the panel behind the editor in one run of a new text, beside each answer for it: the
+ * text typed, the run, its 3D button off and on again, the shimmer, the answer's own facts and the end
+ * of the load. Each at most once; a busy host only decides which of them share a render. The loop
+ * rendered hundreds.
  */
-const RUN_RENDERS = 12;
+const RUN_STEPS = 7;
 /**
  * At most this many range requests for the new text: a cold line view's coarse pass, its visible
  * part, its flanks and the zoom-out ladder (#304, PRF-027), each once. At this width 24 h has a
@@ -115,6 +117,8 @@ async function openEditor() {
   const api = new StubApi(boardWith([panel]));
   const real = api.queryRange.bind(api);
   const engine = fakeEngine();
+  /** The answers for what the new text shows (none is counted that is fetched ahead). */
+  let answered = 0;
   const range = vi
     .spyOn(api, 'queryRange')
     .mockImplementation(
@@ -127,7 +131,12 @@ async function openEditor() {
           });
         })
           .then(() => real(tenant, req, signal))
-          .then((r) => (req.query === NEW ? marked(r) : r)),
+          .then((r) => {
+            if (req.query !== NEW) return r;
+            if (req.priority === 'low') return marked(r);
+            answered += 1;
+            return marked(r);
+          }),
     );
   const t = renderApp(`/t/demo/board/b-1?${ABS24}`, { api, wrapper: engineWrapper(engine) });
   await ready('Rates');
@@ -143,7 +152,7 @@ async function openEditor() {
   await waitFor(() => {
     expect(range.mock.calls.length).toBeGreaterThan(0);
   });
-  return { t, d, range, engine };
+  return { t, d, range, engine, answered: () => answered };
 }
 
 /** Lets timers and effects run for `ms`, inside `act`. */
@@ -154,9 +163,9 @@ async function idle(ms: number): Promise<void> {
 }
 
 describe('a run with the panel editor open (#596)', () => {
-  it('loads the new text once and renders the panel behind a bounded number of times', async () => {
+  it('loads the new text once and renders the panel behind once for each step of it', async () => {
     const errors = vi.spyOn(console, 'error');
-    const { t, d, range, engine } = await openEditor();
+    const { t, d, range, engine, answered } = await openEditor();
     await idle(4 * DELAY_MS);
     // The frame before the run draws the old text's answer, which never has the new value.
     expect(drawnValues(engine, 'Rates')?.length).toBeGreaterThan(0);
@@ -185,7 +194,7 @@ describe('a run with the panel editor open (#596)', () => {
     expect(sent.length, sent.join('\n')).toBeLessThanOrEqual(RUN_REQUESTS);
     const n = renders.get('Rates') ?? 0;
     expect(n).toBeGreaterThan(0);
-    expect(n).toBeLessThanOrEqual(RUN_RENDERS);
+    expect(n).toBeLessThanOrEqual(answered() + RUN_STEPS);
     // The new text's answer is drawn: the panel behind the editor shows a frame, and its live
     // frame's data is the new answer only, not the frame drawn before the run.
     await waitFor(() => {

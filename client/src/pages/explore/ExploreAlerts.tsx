@@ -17,6 +17,7 @@ import {
 } from '../../alerts/boardAlerts';
 import { EXPLORE_PANEL, type ExploreAlerts } from '../../alerts/exploreAlerts';
 import type { PanelAlertModel } from '../../alerts/overlays';
+import type { PressClaim } from '../../charts/ChartFrame';
 import type { FrameSummary, View3dState, VisSpec } from '../../engine/api';
 import { LINEAR } from '../../vis/axes';
 import { AlertLayer } from '../board/AlertLayer';
@@ -52,7 +53,7 @@ export function useChartAlerts(
 ): {
   readonly list: ReturnType<typeof useAlertsList>;
   readonly chartSpec: VisSpec | null;
-  readonly overlay: ((s: FrameSummary) => ReactNode) | undefined;
+  readonly overlay: ((s: FrameSummary, claim: PressClaim) => ReactNode) | undefined;
 } {
   const list = useAlertsList();
   const { onOpenRule } = list;
@@ -66,13 +67,14 @@ export function useChartAlerts(
     () =>
       model === null
         ? undefined
-        : (s: FrameSummary) => (
+        : (s: FrameSummary, claim: PressClaim) => (
             <AlertLayer
               model={model}
               summary={s}
               scale={scale}
               panelId="explore"
               onOpenRule={onOpenRule}
+              claimRef={claim}
             />
           ),
     [model, scale, onOpenRule],

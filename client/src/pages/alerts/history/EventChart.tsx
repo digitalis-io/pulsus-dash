@@ -12,7 +12,7 @@ import { idOf, type Message, type Messages } from '../../../alerts/history/event
 import { th } from '../../../alerts/history/t';
 import { useEventSeries } from '../../../alerts/history/useEvent';
 import { alertModel } from '../../../alerts/overlays';
-import { ChartFrame } from '../../../charts/ChartFrame';
+import { ChartFrame, type PressClaim } from '../../../charts/ChartFrame';
 import { useView3dSlot, View3dSlotContext } from '../../../charts/view3dSlot';
 import type { EventMarker, FrameSummary } from '../../../engine/api';
 import { t } from '../../../i18n/t';
@@ -119,12 +119,14 @@ export function EventChart(p: {
     () =>
       model === null
         ? undefined
-        : (s: FrameSummary) => (
+        : (s: FrameSummary, claim: PressClaim) => (
             <AlertLayer
               model={model}
               summary={s}
               scale={LINEAR}
               panelId="event"
+              claimRef={claim}
+              opens={false}
               onOpenRule={
                 page === null
                   ? null

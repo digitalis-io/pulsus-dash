@@ -48,12 +48,13 @@ import {
   type PanelState,
   type PanelStream,
 } from './panelRun';
-import { fromStore, outcomeOf, useStoreRun } from './panelStore';
+import { filledOf, fromStore, outcomeOf, useStoreRun } from './panelStore';
 import { chunkable, earlierLoad, sameLoad } from './rangeView';
 import { requestShareOf } from './requestShare';
 import { useLogPanelRun } from './useLogPanelRun';
 import { useQueryLanguage } from './useQueryLanguage';
 import type { RunAt } from '../vis/useComparisonLayers';
+import { layerSeries } from './comparisonRun';
 import { variableBlock } from './variableBlock';
 import { panelVars } from './variableRefs';
 import { primaryQuery, type QueryRef } from './panelQueries';
@@ -156,8 +157,8 @@ export interface PanelRun {
   readonly runAt?: RunAt;
   /**
    * The identity and scope `runAt` answers for (the run key: tenant, panel, expanded query,
-   * variables, step and window; the refresh epoch and the store scope): the comparison layers'
-   * scope.
+   * variables, step and window; the refresh epoch, the store scope and whether the data shown
+   * came from the store): the comparison layers' scope.
    */
   readonly runScope?: string;
 }
@@ -352,7 +353,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // loading between the fill and the answer.
   const filled = useSyncExternalStore(
     (cb) => store.subscribe(view?.idKey ?? '', cb),
-    () => (view === null ? null : store.peekFilled(view)),
+    useMemo(() => filledOf(store, view), [store, view]),
   );
 
   // Read by the query function: a width change within one step does not refetch.
@@ -676,10 +677,15 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const comparing =
     (outcome?.comparing === 'sent' || outcome?.comparing === 'waiting') && !isPlaceholderData;
   const fetching = query.isFetching && !comparing;
-  // #69 Part 1 §4.5: the panel's range query at a shifted window (the comparison layers): the same
-  // request as the panel's own, through the page's scheduler.
+  // #69 Part 1 §4.5: the panel's range query at a shifted window (the comparison layers): in the
+  // store's requests when the data on screen came from it (#819), else the panel's own request. Not by
+  // whether the store admits the view now: the data on screen stays until the next refresh.
+  const layerView = fromStore(outcome) ? sr.view : null;
   const runShifted = useCallback<RunAt>(
     async (w, signal) => {
+      if (layerView !== null) {
+        return layerSeries(store, layerView, w, signal, () => isShown(qc, key));
+      }
       const r = await store.scheduler.exec(signal, (sig, priority) =>
         whenFree(
           sig,
@@ -705,13 +711,16 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       const result = fromRange(r);
       return result.kind === 'series' ? result.series : [];
     },
-    [stepMs, sentPairs, store, api, tenant, text, widthPx, topk, finite, qc, key],
+    [stepMs, sentPairs, store, layerView, api, tenant, text, widthPx, topk, finite, qc, key],
   );
   const runAt: RunAt | undefined =
     kind !== 'range' || stepMs === null || runKey === null ? undefined : runShifted;
+  // The layers follow the data on screen to single requests and back, as its level does.
+  const backed = layerView !== null;
   const runScope = useMemo(
-    () => (runKey === null ? undefined : JSON.stringify([...runKey, refreshEpoch, sr.scope])),
-    [runKey, refreshEpoch, sr.scope],
+    () =>
+      runKey === null ? undefined : JSON.stringify([...runKey, refreshEpoch, sr.scope, backed]),
+    [runKey, refreshEpoch, sr.scope, backed],
   );
 
   const storeState: PanelRun['store'] = sr.view === null ? 'off' : sr.backed ? 'held' : 'bypass';

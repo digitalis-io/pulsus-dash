@@ -392,7 +392,7 @@ nothing is downloaded. **Import**, after it, reads such a file back ([importing 
 | Notifications | **Send notifications**, and where they go: the default contact point by name, or that there is none ("these alerts will not notify"), that it could not be determined or that contact points could not be read |
 | Boards | The charts the rule is pinned to, each with its [link state](#link-states) (**In sync**, **≠ This chart shows a different query**…), or **= Same query** / **≠ Different query** / **Not yet checked** while the server has not checked it; **Pin to a board…**, **Detach** and **Detach all** |
 | Rule as YAML | The saved rule as its document in an export ([rules as code](#rules-as-code)), with **Copy**. It shows the saved version, not your unsaved changes; a new rule shows "Save the rule to see it as YAML" |
-| Backtest | What the rule would have done over the last 7 days (1 or 30 beside it), with its alert line, lanes and four figures ([the backtest in the editor](#the-backtest-in-the-editor)). For a condition it cannot simulate yet, the **Preview** below it: the condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the page's window on the rule's own step ("Step 1m (the rule's)"); 1h, 6h, 24h and 7d set that window |
+| Backtest | What the rule would have done over the last 7 days (1 or 30 beside it), with its alert line, lanes and four figures ([the backtest in the editor](#the-backtest-in-the-editor)). For a condition it cannot simulate yet, the **Preview** below it: the condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the page's window on the rule's own step ("Step 1m (the rule's)"); 1h, 6h, 24h and 7d set that window; **Partial data** or **Warnings** beside the title says that PulsusDB cut the answer or warned about it (press it for its messages) |
 
 **SLO burn** reads an error-ratio query with no comparison: **Objective** in per cent, then the
 window pairs under a **Preset**: Page, Ticket, or Custom when you edit a row. Each row is a
@@ -2072,7 +2072,7 @@ order alerts are listed in or by trying values against the filter.
 ## Alerts on panels
 
 A board shows the alert rules linked to each of its panels (#526): a badge and a list on every
-panel, and on a line panel's chart the alert lines, the alert lanes, their ⚠/✓ marks, the firing
+panel, and on a line or bars panel's chart the alert lines, the alert lanes, their ⚠/✓ marks, the firing
 tint and the problem series ([on the chart](#on-the-chart)).
 
 - **The badge.** A panel with linked rules has a badge in its header: the worst rule's state and,
@@ -2089,7 +2089,8 @@ tint and the problem series ([on the chart](#on-the-chart)).
   query changed ([drift, Compare and Re-sync](#drift-compare-and-re-sync)); **Detach** removes the link to this panel after asking (the rule keeps running, and its
   other links stay; see [who may detach](#who-may-add-edit-and-detach-rules)). A rule managed from
   its source says "This rule is managed from its source and can't be detached here."; without the
-  right to edit the rule or the board the row says so. History and Silence are not available yet.
+  right to edit the rule or the board the row says so. **History** lists the rule's alerts over the board's time
+  range; with several rules, the one on top lists those of all of them. Silence is not available yet.
 - **The Inspector.** Inspecting a panel shows the same rows in its **Alerts** section.
 - **Refresh.** The board reads the rules once for the whole board and again every 15 seconds, and
   at once with **Refresh now**. If the read fails, every badge and row is removed, an open list says
@@ -2099,19 +2100,33 @@ tint and the problem series ([on the chart](#on-the-chart)).
 
 ### On the chart
 
-A line panel draws its linked rules on its chart, apart from the panel's own display thresholds
-(which stay dashed). A bars, stat or other panel shows only its badge for now. Nothing is drawn while
+**Which alerts a chart marks.** Those of the rules that are **linked to that panel** and that you may read: a rule
+that was made on the panel or pinned to it. A rule that only asks the same query isn't marked on a board, so a chart
+without a mark doesn't say that nothing alerted. [The History page](#the-history-page) has every alert, and
+[Explore](#alerts-in-explore) marks the rules that ask the query on screen. To have a rule on a panel, pin it there.
+
+A line or a bars panel draws its linked rules on its chart, apart from the panel's own display thresholds
+(which stay dashed). Nothing is drawn while
 the board is in **Edit** mode; full screen shows the same as the panel.
+
+| Kind of chart | What it shows of its rules |
+|---|---|
+| Line | everything below |
+| Bars (over time) | the same, with one exception: bars of several series are stacked, so the axis has their sum, which no condition compares. Then there is no alert line, and the chips stand at the top. With one series, or one isolated in the legend, the line is there while each bar is one step of the query. A longer range has more steps than the chart has pixels: a bar is then the sum of several, and there is no line. Bars that count log lines have none either |
+| Bar chart (by category) | the alert line across the bars at its value, and its chip where the bars leave room for it (without room there is the line alone). The line is there when a bar shows one value that its series had: the last, first, lowest or highest of the range. The first, lowest and highest needn't be the present one, so a bar can cross the line though nothing fires now. It has no time axis, so it can't show when an alert was raised: the badge says what fires now, and **History** has the rest. When its bars are means, sums or counts over the range there is no line, as the condition compares single values |
+| Stat, gauge, bar gauge, bullet, pie, table, histogram, heatmap, state timeline, logs, map | the badge in the header, with its list and **History** |
 
 - **Alert lines.** A threshold rule is a solid line at its value on the left axis, in its severity's
   colour (SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch), with a small notch at the plot's right
   edge; a range rule draws a line at each bound. A value off the axis draws no line, and the axis is
-  never widened to show it. At most 8 rules draw lines; **+n more** under the last chip lists the
+  never widened to show it. With more than three such rules only the lines of those that fire now are drawn (at most three), and
+  the line of a chip while you point at it. At most 8 rules have a line and a chip; **+n more** under the last chip lists the
   rest.
 - **The chip.** Each rule has one chip at the right edge, for example `⚠ SEV2 > 1.5 s · 5m`: at its
   line, or at the edge its value is off with **↑** or **↓** (a range around the whole plot shows
   **↑↓** at the top). Chips that would overlap are moved down. Pressing a chip opens the panel's
-  alert list at that rule.
+  alert list at that rule. Chips take at most half the height of the plot, and a very narrow chart has none; the lines
+  stay, and the badge leads to every rule.
 - **Range areas and the firing tint.** A range rule's inside (or its two outside sides) is shaded in
   its severity's colour behind the series. Each interval when a rule was firing tints the plot
   behind the series, in the worst firing severity's colour; the series keep their colours over it.
@@ -2119,17 +2134,27 @@ the board is in **Edit** mode; full screen shows the same as the panel.
   Firing solid, Firing·Silenced paler with 🔇, In maintenance paler with a top edge and 🛠, Pending
   hatched grey, NoData and Error hatched, Unknown dotted. Three rules have a lane each; from four
   rules the fourth lane, labelled **+n**, shows the worst state of all the others at each moment.
-  ⚠ marks each start of firing and ✓ each resolution, along the bottom of the plot. Cues and marks
-  too close together are grouped (`🔇3 🛠1`), never dropped.
-- **Details.** Hovering a lane span shows a tip such as "checkout p99 · Firing · since 12:40 · 3
+  ⚠, a badge in the severity's colour, marks each start of firing and ✓ each resolution, along the bottom of the plot. Cues and marks
+  too close together are grouped (`🔇3 🛠1`), never dropped: a chart with hundreds of alerts shows at most 16 marks, each for all
+  that lie there.
+- **From a mark to its alert.** Press a span (a little under it counts too), its ⚠ or its ✓: the
+  [alert's page](#the-page-of-an-alert) opens. When several alerts lie there, choose one from the list (↑ ↓, Enter,
+  Esc); a long list ends with **All in History**. A pending or unknown time opens the panel's rules. A finger reaches a little
+  further than a mouse, over all lanes at once; a tap higher in the plot is the chart's as ever. Dragging the chart zooms and pans as ever, also when it begins on a
+  mark. *The history has no alert at this time* can follow a mark at the edge of the history that is kept.
+- **From an alert to its chart.** On an alert's page, **Charts and rule** opens the board at the alert's time, goes to
+  the panel (and opens its section) and marks the alert there with a bracket. A line over the board names the
+  alert, leads back to it, and closes with **×**. **Back** returns to the alert as well.
+- **Details.** Hovering a lane span or a mark shows in the chart's tooltip a line such as "checkout p99 · Firing · since 12:40 · 3
   firing" ("12:22–12:31" when it ended, "already firing at 12:00" when it started before the
-  window), and "History incomplete" when the history was cut short.
+  window; a time on another day has its date). A ⚠ says "Firing 12:22–12:31" of an alert that is over, "Firing since
+  12:40" of one that fires, and "Began to fire 12:22" when its end isn't known. Then follow "Press for the alert", and "History incomplete" when the history was cut short.
 - **Problem series.** The series a firing, silenced or in-maintenance rule found a problem on are
   drawn again over the others, and lead their ties in the legend with a ⚠ (only when the rule's
   series can be told apart; never while a series is selected or hovered).
 - **Keyboard.** The lanes are one tab stop, **Alert timeline**: ←/→ move through a lane's spans in
-  time, ↑/↓ move between lanes, **Enter** opens the alert list at the span's rule (closing the list
-  returns to the same span), **Esc** clears. A screen reader reads each span, for example "checkout
+  time, ↑/↓ move between lanes, **Enter** opens the alert of the span, or the choice (**Esc**
+  returns to the same span); at a pending or unknown span it opens the rules at that rule. **Esc** clears. A screen reader reads each span, for example "checkout
   p99, Firing, since 12:40, 3 firing".
 
 ## Alerts in Explore
@@ -2153,7 +2178,7 @@ lanes with their ⚠/✓ marks, and ⚠ before each problem series in the table.
 - **The badge and the list.** The badge sits in the Result toolbar after **Rank by** (on Explore ›
   Logs, in a row above a metric chart). Pressing it lists the covering rules: state, title,
   severity, condition chip in the chart's unit, **Matches ref B** when your query is the rule's B
-  rather than its A, the note above, and **Open rule**. A chart chip or a lane span opens the list at
+  rather than its A, the note above, **Open rule** and **History**. A lane span or a mark opens its alert, as on a board; a chart chip opens the list at
   its rule; **Esc** closes it and returns to where you were.
 - **Only for the result on screen.** Typing in the editor reads nothing. While a run is pending
   (another query, the same query again, or a new time range), or after it failed and the old chart
@@ -2460,7 +2485,7 @@ here.
 | A webhook proxy with destination pinning | coming, [#750](https://github.com/digitalis-io/pulsus-dash/issues/750) |
 | Inhibition, a contact point's used-by and confirmed delete, YAML import and export of the policy (API) | available ([inhibition](#inhibition-one-root-cause-one-page), [importing a route block](#importing-a-route-block), [what uses a contact point](#what-uses-a-contact-point)) |
 | The policy editor screen, the used-by screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
-| The alert history in the app: what alerted, with filters, live | available ([the History page](#the-history-page)); a page per alert, a link to share and the links in messages that open it; links from charts are coming, [#792](https://github.com/digitalis-io/pulsus-dash/issues/792) |
+| The alert history in the app: what alerted, with filters, live | available ([the History page](#the-history-page)); a page per alert, a link to share, the links in messages that open it, and the way from a chart's marks to the alert and back, [#792](https://github.com/digitalis-io/pulsus-dash/issues/792) |
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
 | Acknowledgement per episode, the live alert feed (API) and MTTA | available ([acknowledging an alert](#acknowledging-an-alert)) |
 | Historical replay: the state of every alert at a past time (API) | available ([the state at a past time](#the-state-at-a-past-time)); the replay view in the app is coming |
@@ -2478,7 +2503,7 @@ here.
 | The backtest of SLO burn rules on the chart | available ([SLO burn in the backtest](#slo-burn-in-the-backtest)) |
 | Anomaly conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
 | Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
-| The alert lines, lanes, ⚠/✓ marks, firing tint and problem series on line panel charts | available ([on the chart](#on-the-chart)) |
+| The alert lines, lanes, ⚠/✓ marks and firing tint on line and bars panels, the problem series on line panels, the alert line on bar charts | available ([on the chart](#on-the-chart)) |
 | The same on bars panels and in 3D; Explore charts | coming |
 | Authoring on the chart: Add alert, Create alert from the Inspector (boards and Explore), Promote thresholds, Edit in the panel's window | available ([making an alert on a panel](#making-an-alert-on-a-panel)) |
 | The backtest on the chart, the threshold handle, lanes, the rule switcher, drag to create, and the Re-sync figures | available ([the backtest on the chart](#the-backtest-on-the-chart)) |
