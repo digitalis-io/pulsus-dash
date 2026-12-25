@@ -249,6 +249,142 @@ func TestLeaseDeposedWriteRejected(t *testing.T) {
 	}
 }
 
+// TestRefusedWriteIsWrittenAgain (#832): a leader is frozen between BEGIN and the guard, and nobody
+// takes over. Its write is refused, its term ends, and the same process leads again under a new
+// token, whose pass makes the write.
+func TestRefusedWriteIsWrittenAgain(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := setup(t, c)
+			ctx := itestCtx(t)
+			var pause atomic.Bool
+			db, err := store.OpenPausingForTest(ctx, e.tdb.AppURL, 8, "GuardLease", func() {
+				if pause.CompareAndSwap(true, false) {
+					e.waitExpired(t)
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			e.db = db
+			// The process's clock stands still while it is frozen, so its own deadline does not end the term.
+			started := time.Now()
+			var frozen atomic.Bool
+			frozen.Store(true)
+			now := func() time.Time {
+				if frozen.Load() {
+					return started
+				}
+				return time.Now()
+			}
+			a := uuid.New()
+			la := lease.New(lease.FromDB(e.db), key, a, lease.Params{TTL: 5 * time.Second, Renew: time.Hour, Poll: time.Second},
+				lease.Options{Now: now, Logger: quiet()})
+			type outcome struct {
+				token int64
+				err   error
+			}
+			out := make(chan outcome, 2)
+			first, written := true, false // the pass's own: one pass runs at a time
+			cand := leader.New(leader.Deps{DB: e.db, Lease: la, Org: e.org, Logger: quiet(),
+				Self: core.Member{Instance: a, Name: "a", Version: "test", Roles: []string{"all"}, StartedAt: time.Now()},
+				Work: func(ctx context.Context, w *leader.Writer) error {
+					if written {
+						return nil
+					}
+					if first {
+						// A fenced transaction has 2 s: begin it when the lease has about 1 s left.
+						first = false
+						time.Sleep(4 * time.Second)
+						pause.Store(true)
+						defer frozen.Store(false)
+					}
+					err := w.Write(ctx, e.org, e.probe(a, w.Fence().Token, 1))
+					written = err == nil
+					out <- outcome{w.Fence().Token, err}
+					return err
+				}})
+			go cand.Run(ctx)
+			defer func() {
+				sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = cand.Shutdown(sctx)
+			}()
+			next := func() outcome {
+				select {
+				case o := <-out:
+					return o
+				case <-time.After(20 * time.Second):
+					t.Fatal("no write")
+					return outcome{}
+				}
+			}
+			o1 := next()
+			if !errors.Is(o1.err, core.ErrFenced) {
+				t.Fatalf("the frozen leader's write: %v, want ErrFenced", o1.err)
+			}
+			o2 := next()
+			if o2.err != nil || o2.token != o1.token+1 {
+				t.Errorf("the next write: %v with token %d, want it written with token %d", o2.err, o2.token, o1.token+1)
+			}
+			if n1, n2 := e.count(t, o1.token), e.count(t, o1.token+1); n1 != 0 || n2 != 1 {
+				t.Errorf("%d rows with the old token and %d with the new one, want 0 and 1", n1, n2)
+			}
+		})
+	}
+}
+
+// TestHealthyLeaderIsNeverFenced (#832): writes for more than two TTLs, over the renewals, on a
+// process whose clock is hours from the database's. Only the database's clock judges a lease.
+func TestHealthyLeaderIsNeverFenced(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		for _, skew := range []time.Duration{-3 * time.Hour, 3 * time.Hour} {
+			t.Run(c.Name+"/"+skew.String(), func(t *testing.T) {
+				e := setup(t, c)
+				ctx := itestCtx(t)
+				a := uuid.New()
+				la := lease.New(lease.FromDB(e.db), key, a, lease.Params{TTL: 5 * time.Second, Renew: 500 * time.Millisecond, Poll: time.Second},
+					lease.Options{Now: func() time.Time { return time.Now().Add(skew) }, Logger: quiet()})
+				done := make(chan error, 1)
+				cand := leader.New(leader.Deps{DB: e.db, Lease: la, Org: e.org, Logger: quiet(),
+					Self: core.Member{Instance: a, Name: "a", Version: "test", Roles: []string{"all"}, StartedAt: time.Now()},
+					Work: func(ctx context.Context, w *leader.Writer) error {
+						var err error
+						for i, end := 1, time.Now().Add(11*time.Second); err == nil && time.Now().Before(end); i++ {
+							if err = w.Write(ctx, e.org, e.probe(a, w.Fence().Token, i)); err == nil {
+								w.MarkProgress()
+								time.Sleep(50 * time.Millisecond)
+							}
+						}
+						select {
+						case done <- err:
+						default:
+						}
+						return err
+					}})
+				go cand.Run(ctx)
+				defer func() {
+					sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					_ = cand.Shutdown(sctx)
+				}()
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Errorf("a healthy leader's write: %v", err)
+					}
+				case <-time.After(30 * time.Second):
+					t.Fatal("the writes never ended")
+				}
+				if _, token, live := e.row(t); token != 1 || !live {
+					t.Errorf("token %d, live %v; want the first term's, live", token, live)
+				}
+			})
+		}
+	}
+}
+
 // recStore wraps the real store: it installs hooks on the lease connections and records the
 // lease calls' errors and durations.
 type recStore struct {
