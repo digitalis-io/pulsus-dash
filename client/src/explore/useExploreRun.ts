@@ -19,6 +19,7 @@ import {
 } from 'react';
 import { useApi } from '../app/providers';
 import type { RunAt } from '../vis/useComparisonLayers';
+import { layerSeries } from '../boards/comparisonRun';
 import { useRangeStore } from '../data/useRangeStore';
 import { chunkable, earlierLoad, planRangeView } from '../boards/rangeView';
 import { isShown } from '../data/isShown';
@@ -69,7 +70,7 @@ export interface ExploreRun {
   rerun(): void;
   /** #69 Part 1 §4.5: the range query at another window (the 3D comparison layers). */
   readonly runAt?: RunAt;
-  /** The identity and scope `runAt` answers for (the run key, the epoch, the store scope). */
+  /** The identity and scope `runAt` answers for (the run key, the epoch, the store scope, the store). */
   readonly runScope?: string;
 }
 
@@ -404,9 +405,15 @@ export function useExploreRun(a: RunInput): ExploreRun {
   // Not while the store's view is behind (a same-key rerun or refresh before its refetch began).
   const current = held && shown === data && !fetchingNow && !behind && !query.isError;
 
-  // #69 Part 1 §4.5: the same range request at a shifted window, through the page's scheduler.
+  // #69 Part 1 §4.5: the range query at a shifted window: in the store's requests when the data on screen
+  // came from it (#819; not by whether the store admits the view now), else one request, through the
+  // page's scheduler.
+  const layerView = shown?.scope === undefined ? null : planned;
   const runShifted = useCallback<RunAt>(
     async (w, signal) => {
+      if (layerView !== null) {
+        return layerSeries(store, layerView, w, signal, () => isShown(queryClient, key));
+      }
       const r = await store.scheduler.exec(signal, (sig, priority) =>
         whenFree(
           sig,
@@ -432,10 +439,14 @@ export function useExploreRun(a: RunInput): ExploreRun {
       const result = fromRange(r);
       return result.kind === 'series' ? result.series : [];
     },
-    [stepMs, store, api, tenant, q, rate, filters, a.widthPx, rank, queryClient, key],
+    [stepMs, store, layerView, api, tenant, q, rate, filters, a.widthPx, rank, queryClient, key],
   );
   const runAt: RunAt | undefined = kind !== 'range' || stepMs === null ? undefined : runShifted;
-  const runScope = useMemo(() => JSON.stringify([...key, epoch, scope]), [key, epoch, scope]);
+  const backed = layerView !== null;
+  const runScope = useMemo(
+    () => JSON.stringify([...key, epoch, scope, backed]),
+    [key, epoch, scope, backed],
+  );
 
   return useMemo(
     () => ({

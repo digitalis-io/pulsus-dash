@@ -241,6 +241,36 @@ describe('one level per step (#811)', () => {
     expect(b?.visible.series[0]?.values).toEqual(a.visible.series[0]?.values);
   });
 
+  it('a refused layer of the 3D view does not stop the flanks (#819)', async () => {
+    const { api, store, show } = setup();
+    api.auto = leveled(DEFAULT_ROLLUPS);
+    const v = live(D, A0);
+    await show(v);
+    const week = view({ fromMs: A0 - 8 * D, toMs: A0 - 7 * D });
+    const layer: RangeView = { ...week, flanks: [], line: false, layer: () => true };
+    const load = async (): Promise<unknown> => {
+      store.retain('l', layer);
+      const p = store.load('l', layer).catch((e: unknown) => e);
+      await drain();
+      for (const c of api.open()) c.reject(new ApiError('tooBroad', 'too many samples'));
+      const e = await p;
+      store.release('l');
+      await drain();
+      return e;
+    };
+    api.auto = null;
+    const first = await load();
+    expect(first).toBeInstanceOf(ApiError);
+    // Asked for again, it fails with the same reason and no request.
+    const n = api.calls.length;
+    expect(await load()).toEqual(first);
+    expect(api.calls).toHaveLength(n);
+    // The chart goes on: a view far back gets its flanks.
+    api.auto = leveled(DEFAULT_ROLLUPS);
+    await show(view({ fromMs: A0 - 31 * D, toMs: A0 - 30 * D }));
+    expect(at(api.calls.slice(n), MIN).some((c) => c.req.priority === 'low')).toBe(true);
+  });
+
   it('settles after the pad', async () => {
     for (const [stepMs, widthPx, agoMin, again] of [
       [5 * MIN, 144, 19, true],

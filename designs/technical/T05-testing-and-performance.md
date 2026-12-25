@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.185-rc · 2026-12-23 |
+| **Version** | 1.186-rc · 2026-12-25 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -668,7 +668,7 @@ the merge train), nightly (release blocker).
 | `unit:instance-depth` | From #69 Part 1 (VIZ-086): lanes 0..3; `DepthMode::Off` draws today's goldens; at the default pose lane 0 occludes lane 3, at yaw +150° it does not (T1 and T2) |
 | `unit:lanes-2000` | From #69 Part 1 (VIZ-147, VIZ-085): 2 000 seeded series draw 500 in 2D (coverage 500 of 2 000) and 2 000 distinct lanes at every p ≥ 0.25, lanes 0–1 999 at p = 1; the lanes past the cap at alpha 0 for p ≤ 0.5 |
 | `unit:route-rebind`, `unit:route-boot-race` | From #69 Part 1 (ADR-0044 §5): a Canvas 2D frame whose kind joins `ENGINE_KINDS` rebinds to the engine on a fresh canvas with its state replayed, one `hover: null` per swap and ≤ 1 retired canvas, never under `?engine=canvas2d` or after a failure; a frame created while the engine boots reads its latest spec when the boot settles, and nothing after dispose |
-| `unit:comparison-layers` | From #69 Part 1 (VIZ-147): one series in 3D runs at −1d and −7d, its samples shifted forward by the offset; none in 2D or at two series; cancelled on leaving 3D |
+| `unit:comparison-layers` | From #69 Part 1 (VIZ-147): one series in 3D runs at −1d and −7d, its samples shifted forward by the offset; none in 2D or at two series; cancelled on leaving 3D; #819 ([ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)), `comparisonLevel.test.tsx`, on boards and in Explore: the layers have the current data's level at 1 h, 24 h and 7 d, a series that repeats every day lies on itself, two requests at a time at most, none again for a refresh; a refused or too large layer fails alone, the chart, its flanks and its place in the store stay, and it is not asked for again while the refusal lasts; the layers follow the data shown when a refusal ends; a 429 isn't retried off screen |
 | `unit:time-ticks-parity` | From #69 Part 1 (T02-018): `engine/fixtures/time-ticks.json` (widths × spans × five zones and the 2026 DST days): the engine's time ticks and labels equal the client's `timeTicks` |
 | `unit:text-shape`, `unit:text-flow-sanitise` | From #69 Part 1 (T02-006, T02-019): `text-strings.json` in Inter and JetBrains Mono at 11 and 12 px: each advance within 0.5 px of pinned Chromium's (`text-advances.json`), the mono digits share one advance; markup is drawn as literal glyphs |
 | `unit:atlas-font-hash` | From #69 Part 1 (VL-011): `cargo xtask gen-msdf --check` exits 1 naming a font whose bytes differ from the manifest's SHA-384; the client stays on Canvas 2D and warns once when an atlas's hash differs |
@@ -1902,6 +1902,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.186-rc | 2026-12-25 | #819: §7.1 `unit:comparison-layers` covers the layers' level of detail |
 | 1.185-rc | 2026-12-23 | #792 part 5 (#646, 2D part): §7.1 `golden:panel-alert-overlays`, `e2e:panel-alert-overlays` and `e2e:alert-chart-link` cover bars and bar charts |
 | 1.184-rc | 2026-12-23 | #792 part 4 (#793): §7.1 adds `e2e:alert-chart-link`; `itest:alert-events` adds `TestEventsForSpan` |
 | 1.183-rc | 2026-12-23 | #806: §7.1 `itest:rate-limit-digest` covers the short form of a refused digest |

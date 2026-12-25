@@ -531,9 +531,23 @@ The line spec carries the option (`laneLabels: 'facing'`; absent is along).
 
 A line with exactly one series, in 3D, also shows the same query at −1 day and −7 days on lanes
 behind it, its samples shifted forward so they line up in time (VIZ-147). The host runs them
-(`vis/useComparisonLayers.ts`) through the panel's or Explore's own range request, under the same
-tenant and scopes, only while the frame is in 3D; leaving 3D or adding a series cancels them. They
+(`vis/useComparisonLayers.ts`) under the panel's or Explore's own tenant and scopes, only while the
+frame is in 3D; leaving 3D or adding a series cancels them. They
 come in `FrameData.comparison`, each layer `loading`, `ready` or `failed`.
+
+**The same level of detail (#819).** PulsusDB picks the level from a request's length, so a layer is
+asked for as the data on screen was. Data from the [range store](range-store.md#one-length-per-step-811)
+has its layers from there too (`layerSeries`, `src/boards/comparisonRun.ts`), in requests of the same
+length. What the panel holds, such as the window before it, isn't asked for again, nor is a layer on a
+refresh. Each layer sends one request at a time. When the data on screen is a single request of the
+window (a top-k, `@ start()`, a query that the store refused), so is each layer, until a refresh brings
+the data from the store again.
+
+A layer that PulsusDB refuses, or that is too large for the store ("too much data"), fails with its
+notice; the chart isn't asked for again, stays in the store and keeps its prefetch (`RangeView.layer`).
+For `REFUSED_MS` (5 min) after a refusal for its cost, a layer that would need a request fails with that
+reason and sends none. A layer refused with
+429 is tried again only while the panel is on screen.
 
 | State | Shown |
 |---|---|

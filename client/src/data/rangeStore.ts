@@ -77,6 +77,11 @@ export interface RangeView {
   /** Sent as `width_px` (the server still validates it). */
   readonly widthPx: number;
   readonly line: boolean;
+  /**
+   * A comparison layer of the 3D view (#819), and whether its chart is on screen. Refused, it fails alone:
+   * the identity it shares with the chart is not bypassed.
+   */
+  readonly layer?: () => boolean;
 }
 
 export interface Assembled {
@@ -278,15 +283,17 @@ interface Ident {
   bypassed: boolean;
   /** `REFUSED_MS` after a refusal at the fixed length (#811); 0: none. */
   refusedUntil: number;
-  /** Any request was refused for its cost: no flank, ladder or coarse pass before this time. */
+  /** A request but a layer's was refused for its cost: no flank, ladder or coarse pass before this time. */
   heavyUntil: number;
+  /** The last refusal of any request for its cost: before `until` a layer fails with it, unasked (#819). */
+  refusal: { readonly error: unknown; readonly until: number } | null;
   /** The series count of the last stored response (bounds later runs, §A.9). */
   series: number | null;
   /** Flanks and the ladder stop after an admission refusal, until the identity's view changes. */
   flanksStopped: boolean;
 }
 
-type Purpose = 'visible' | 'flank' | 'ladder' | 'coarse';
+type Purpose = 'visible' | 'layer' | 'flank' | 'ladder' | 'coarse';
 type Outcome =
   | { readonly kind: 'stored' }
   | { readonly kind: 'discarded' }
@@ -457,6 +464,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         bypassed: false,
         refusedUntil: 0,
         heavyUntil: 0,
+        refusal: null,
         series: null,
         flanksStopped: false,
       };
@@ -715,6 +723,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         i.bypassed = true;
         return { kind: 'bypass' };
       }
+      if (j.purpose === 'layer') return { kind: 'bypass' };
       i.flanksStopped = true;
       return { kind: 'discarded' };
     };
@@ -831,7 +840,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   const onScreen = (j: JobState): boolean => {
     for (const v of owners.values()) {
       if (v.idKey === j.ident.idKey && j.need < v.visible.k1 && j.run.k1 > v.visible.k0) {
-        return true;
+        if (v.layer?.() !== false) return true;
       }
     }
     return false;
@@ -948,7 +957,11 @@ export function createRangeStore(d: StoreDeps): RangeStore {
             observeScope(id.tenant, e.scope, now());
           }
           if (isApiError(e, 'scopeDenied')) store.dropTenant(id.tenant);
-          if (refusedForCost(e)) i.heavyUntil = now() + REFUSED_MS;
+          if (refusedForCost(e)) {
+            const until = now() + REFUSED_MS;
+            i.refusal = { error: e, until };
+            if (j.purpose !== 'layer') i.heavyUntil = until;
+          }
           j.settle({ kind: 'error', error: e });
           emit(i.idKey);
           return;
@@ -1336,15 +1349,18 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   const overLimit = (i: Ident, v: RangeView): boolean =>
     unionSeries(i, v.visible.k0, v.visible.k1) * runPoints(v.visible) > HELD_CELLS;
 
-  /** `j` was refused for its cost, and is longer than `v`'s window needs. */
+  /** `j` was refused for its cost, and is longer than `v`'s window needs; a layer fails instead. */
   const refusedAtLength = (j: JobState, v: RangeView): boolean =>
+    v.layer === undefined &&
     j.outcome?.kind === 'error' &&
     refusedForCost(j.outcome.error) &&
     longerThan(j.ident.id.stepMs, v);
 
-  const bypass = (i: Ident): never => {
-    i.bypassed = true;
-    emit(i.idKey);
+  const bypass = (i: Ident, v: RangeView): never => {
+    if (v.layer === undefined) {
+      i.bypassed = true;
+      emit(i.idKey);
+    }
     throw new StoreBypass();
   };
 
@@ -1394,7 +1410,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         forced = true;
         continue;
       }
-      if (overLimit(i, v)) bypass(i);
+      if (overLimit(i, v)) bypass(i, v);
       const waiting: JobState[] = [];
       const need: number[] = [];
       for (const k of stale) {
@@ -1406,6 +1422,9 @@ export function createRangeStore(d: StoreDeps): RangeStore {
           scheduler.upgrade(j.key, 'interactive');
           if (!waiting.includes(j)) waiting.push(j);
         }
+      }
+      if (v.layer !== undefined && need.length > 0 && i.refusal !== null) {
+        if (now() < i.refusal.until) throw i.refusal.error;
       }
       let requests = requestsFor(need, v.id.stepMs);
       // The newest window first; the others go behind every panel's newest (#811).
@@ -1431,7 +1450,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
             waiting.push(first);
             requests = others;
             if (others.length > 0) await behind(owner, v, signal, [first]);
-            if (first.outcome?.kind === 'bypass' || overLimit(i, v)) bypass(i);
+            if (first.outcome?.kind === 'bypass' || overLimit(i, v)) bypass(i, v);
           } else {
             if (!ci.bypassed && now() >= ci.heavyUntil) {
               for (const r of coarse) coarseJobs.push(submit(ci, r, v, 'interactive', 'coarse'));
@@ -1442,7 +1461,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         }
       }
       for (const r of requests) {
-        waiting.push(submit(i, r, v, cls, 'visible'));
+        waiting.push(submit(i, r, v, cls, v.layer === undefined ? 'visible' : 'layer'));
         cls = 'refine';
       }
       if (forced) for (const j of waiting) j.forced = true;
@@ -1454,7 +1473,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         signal,
         () => complete() || waiting.some((j) => refusedAtLength(j, v)),
       );
-      if (overLimit(i, v)) bypass(i);
+      if (overLimit(i, v)) bypass(i, v);
       if (complete()) continue;
       if (waiting.some((j) => refusedAtLength(j, v))) {
         // Shorter, the query may pass: the panel's single request asks for the window alone, which
