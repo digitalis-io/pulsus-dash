@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { FrameSummary, HoverEvent, HoverRow, TimeHoverEvent, VisSpec } from '../engine/api';
 import { stackedTotal } from './ChartTooltip';
 import {
+  barSpanOf,
+  spanText,
   crosshairText,
   emphasisKey,
   nearestLanes,
@@ -183,5 +185,43 @@ describe('unit:tooltip-options chartText', () => {
     expect(keys(nearestLanes(live, 'b', 'desc')?.near ?? [])).toEqual(['c', 'a']);
     expect(keys(nearestLanes(live, 'b', 'asc')?.near ?? [])).toEqual(['a', 'c']);
     expect(keys(nearestLanes(live, 'b', 'none')?.near ?? [])).toEqual(['a', 'c']);
+  });
+});
+
+// #849: a bar over time names the step it covers: a count's time is its start, any other value's its end.
+describe('the time of a bar', () => {
+  const H = 3_600_000;
+  const T = Date.UTC(2026, 0, 5, 12);
+  const bars: VisSpec = {
+    kind: 'bars',
+    title: 'T',
+    unit: { kind: 'none' },
+    stacking: 'normal',
+    categoryLabel: '',
+    categoryOrder: [],
+    stepMs: 2 * H,
+  };
+  const at = (tMs: number): HoverEvent => ({
+    source: 'keyboard',
+    tMs,
+    xCss: 0,
+    yCss: 0,
+    rows: [{ key: 'a', name: 'a', colourIndex: 0, value: 3 }],
+  });
+  it('is its span, in the crosshair text too', () => {
+    expect(barSpanOf(bars, T)).toEqual({ fromMs: T - 2 * H, toMs: T });
+    expect(barSpanOf({ ...bars, counts: true }, T)).toEqual({ fromMs: T, toMs: T + 2 * H });
+    // A sum of merged steps covers them all; the highest of several is one of them.
+    const steps = 3;
+    expect(barSpanOf({ ...bars, counts: true }, T, { steps, by: 'sum' })?.toMs).toBe(T + 6 * H);
+    expect(barSpanOf(bars, T, { steps, by: 'highest' })?.fromMs).toBe(T - 2 * H);
+    expect(barSpanOf({ kind: 'line', title: 'T', unit: { kind: 'none' } }, T)).toBeNull();
+    expect(crosshairText(bars, at(T), 'UTC')).toContain('10:00:00 – 12:00:00');
+    expect(crosshairText({ ...bars, counts: true }, at(T), 'UTC')).toContain('12:00:00 – 14:00:00');
+  });
+  it('has both days when they differ', () => {
+    expect(spanText({ fromMs: T - 13 * H, toMs: T }, 'UTC')).toBe(
+      '4 Jan 2026, 23:00:00 – 5 Jan 2026, 12:00:00',
+    );
   });
 });

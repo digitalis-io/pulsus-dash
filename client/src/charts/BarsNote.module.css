@@ -1,0 +1,55 @@
+/* The note of merged time bars (#849): a panel's unit subtitle's look, never the badge's. */
+.note {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.short {
+  display: none;
+}
+
+/* A panel's header is too narrow for its title and the sentence. */
+@container bars-note (max-width: 560px) {
+  .long {
+    display: none;
+  }
+
+  .short {
+    display: inline;
+  }
+}
+
+/* Beside a top-k note there is less room still. */
+@container bars-note (max-width: 760px) {
+  [data-rank-note] ~ .note > .long {
+    display: none;
+  }
+
+  [data-rank-note] ~ .note > .short {
+    display: inline;
+  }
+}
+
+/* Explore's toolbar: what is left of the row holds the sentence, or not. */
+@container bars-note-slot (max-width: 196px) {
+  .long {
+    display: none;
+  }
+
+  .short {
+    display: inline;
+  }
+}
+
+/* On a phone the title goes first: the note ends in an ellipsis. */
+@container bars-note (max-width: 220px) {
+  .note {
+    flex: 0 1000 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

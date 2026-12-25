@@ -8,6 +8,7 @@
  */
 import { useRef, type ReactNode } from 'react';
 import type { PanelView } from '../../boards/panelRun';
+import { BarsNote, BarsNoteContext, useBarsNote } from '../../charts/barsNote';
 import type { FrameSize } from '../../charts/ChartFrame';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
@@ -51,6 +52,8 @@ export function PanelFullScreen({
 }) {
   // Its own size memo, kept across close and reopen (#90).
   const frameSize = useRef<FrameSize | null>(null);
+  // The note of merged bars stands beside Close, clear of the bars (#849).
+  const barsNote = useBarsNote();
   return (
     <ModalDialog
       title={title}
@@ -63,20 +66,23 @@ export function PanelFullScreen({
     >
       <div className={cx(styles['fullBody'])}>
         {isOpen && (
-          <PanelBody
-            title={title}
-            view={view}
-            sizeMemo={frameSize}
-            onNarrow={onNarrow}
-            {...(category === undefined ? {} : { category })}
-            {...(geo === undefined ? {} : { geo })}
-            {...(table === undefined ? {} : { table })}
-            alerts={alerts}
-          />
+          <BarsNoteContext.Provider value={barsNote}>
+            <PanelBody
+              title={title}
+              view={view}
+              sizeMemo={frameSize}
+              onNarrow={onNarrow}
+              {...(category === undefined ? {} : { category })}
+              {...(geo === undefined ? {} : { geo })}
+              {...(table === undefined ? {} : { table })}
+              alerts={alerts}
+            />
+          </BarsNoteContext.Provider>
         )}
       </div>
       {over}
       <div className={cx(styles['dialogActions'])}>
+        <BarsNote store={barsNote} className={cx(styles['fullNote'])} />
         <Button variant="primary" slot="close">
           {t('panel.close')}
         </Button>

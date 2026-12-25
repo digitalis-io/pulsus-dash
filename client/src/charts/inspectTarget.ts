@@ -10,6 +10,7 @@ import type { InspectorTarget, Selection } from '../inspector/types';
 import type { GeoFrame, GeoRow, GeoRowSet } from '../vis/geo/frame';
 import { geoPlace, geoTarget, seedOrdered, worstState } from '../vis/geo/targets';
 import type { SeriesNames } from '../vis/legendFormat';
+import { barSpanOf } from './chartText';
 import { stateTarget } from './stateTarget';
 
 /** No rows: the target of a geo item on data that is not a geomap's (never drawn). */
@@ -97,12 +98,11 @@ export function targetOf(
     (spec.kind === 'bars'
       ? (labels[spec.categoryLabel] ?? seriesName(labels))
       : seriesName(labels));
-  const step = spec.kind === 'bars' ? spec.stepMs : undefined;
-  const from = item.tMs - (spec.kind === 'bars' && spec.counts === true ? 0 : (step ?? 0));
+  const span = barSpanOf(spec, item.tMs);
   return {
     type: 'point',
     vis: spec.kind === 'bars' ? 'bars' : 'line',
-    ...(step === undefined ? {} : { span: { fromMs: from, toMs: from + step } }),
+    ...(span === null ? {} : { span }),
     key: item.key,
     labels,
     name,

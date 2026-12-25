@@ -15,8 +15,9 @@ import type {
   TooltipSort,
   Unit,
   VisSpec,
+  TimeWindow,
 } from '../engine/api';
-import { formatRangeShort, formatTime, formatValue } from '../i18n/format';
+import { formatDate, formatRange, formatRangeShort, formatTime, formatValue } from '../i18n/format';
 import { space } from '../styles/tokens';
 import { t, type MessageId } from '../i18n/t';
 import { segmentText } from './stateText';
@@ -288,6 +289,27 @@ function summaryBase(
 }
 
 /**
+ * The step that the bar with the time `tMs` covers (#849, T02 §4.4): from it for counts, else up to it; a sum
+ * of merged steps covers them all. Null for another kind, and without a step.
+ */
+export function barSpanOf(
+  spec: VisSpec,
+  tMs: number,
+  binned?: FrameSummary['binned'],
+): TimeWindow | null {
+  if (spec.kind !== 'bars' || spec.stepMs === undefined) return null;
+  if (spec.counts !== true) return { fromMs: tMs - spec.stepMs, toMs: tMs };
+  return { fromMs: tMs, toMs: tMs + spec.stepMs * (binned?.by === 'sum' ? binned.steps : 1) };
+}
+
+/** `12:00:00 – 14:00:00`, with both days when they differ. */
+export function spanText(s: TimeWindow, tz: string): string {
+  return formatDate(s.fromMs, tz) === formatDate(s.toMs, tz)
+    ? `${formatTime(s.fromMs, tz)} – ${formatTime(s.toMs, tz)}`
+    : formatRange(s.fromMs, s.toMs, tz);
+}
+
+/**
  * The slider's value text: the selected row of `sortedRows` in the spec's tooltip sort (T27-016)
  * at the crosshair, or the idle hint. Every tooltip mode reads it, `hidden` included.
  */
@@ -296,11 +318,13 @@ export function crosshairText(
   h: HoverEvent | null,
   tz: string,
   selected = 0,
+  binned?: FrameSummary['binned'],
 ): string {
   if (h === null || h.tMs === null) return t('chart.crosshair.idle');
   // A state timeline's segment (T21 §4.2).
   if ('item' in h) return segmentText(h.item, valueUnit(spec), tz);
-  const time = formatTime(h.tMs, tz);
+  const span = barSpanOf(spec, h.tMs, binned);
+  const time = span === null ? formatTime(h.tMs, tz) : spanText(span, tz);
   const rows = sortedRows(h.rows, tooltipOf(spec).sort);
   const i = Math.min(Math.max(0, selected), rows.length - 1);
   const row = rows[i];

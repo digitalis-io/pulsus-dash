@@ -484,14 +484,16 @@ bars at the window's edges have the part in view) and a pan changes none.
 
 *Where a bar stands.* A range query's point at t is of what came before it: a count or a rate of (t − step, t], and the log volume
 exactly that. So a bar stands over the step that **ends** at its point (`atStepStart`): the grid's last point, at or after now, has
-a bar, and the newest bar has at least 1 px. The bar's click, its brush and its pivot (its span ± 1 min) cover what it counts.
+a bar, and the newest bar has at least 1 px. The bar's click and its pivot (its span ± 1 min) cover what it counts, as a brush over it does where the snap unit divides the step.
 A gauge's value is an instant, t itself; its bar stands on the same span, so that the newest value is seen and a line and bars of
-one query end alike. The time that the tooltip, the crosshair and a click give is true for each: the volume's is the start of its
-span, any other value's its own t, the bar's right edge, as on a line. Alert marks and thresholds are at their own time and value.
+one query end alike. The time of a hover and a click is true for each: the volume's is the start of its
+span, any other value's its own t, the bar's right edge, as on a line. What the user reads is the span itself, "12:00:00 – 14:00:00", in the tooltip,
+the crosshair's pill and text and the Inspector, as the newest step can end after now. Alert marks and thresholds are at their own time and value.
 
 The value axis has room for the positive values, which are what is drawn. The tooltip, the keyboard and a click read the
 drawn bar, at the time of the step it shows. `FrameSummary.binned` has the number of steps and
-the rule. Both renderers follow this: Canvas 2D now (`mergeBars`), the engine's bars with #69.
+the rule. The note of it stands in the panel's header or Explore's toolbar, never over the newest bars, in quiet text; a new
+number is said once it has stood for half a second (3 s while an answer is awaited), so a zoom doesn't make it flicker. Both renderers follow this: Canvas 2D now (`mergeBars`), the engine's bars with #69.
 
 **Line area (M2 under M1, #282 Part 2b, [ADR-0036](../adr/0036-line-spec-area.md)).** A line
 spec with `area: true` is shaded under 1–4 shown series (none under any selection, lanes, forced

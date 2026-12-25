@@ -451,7 +451,10 @@ also shot in greyscale (`golden:greyscale`).
   that is highest by its positive values, whole. The axis, hover, keyboard and `select` read the drawn bar, at the time of its step. The plans of bars
   (`framePlan`, `volumePlan`) move the times back by the step (`atStepStart`, the spec's `stepMs`), as a point's value is of the step that
   ends there; the time reported is the step's start for `counts`, else its end, the value's own.
-  `FrameSummary.binned` is `{ steps, by: 'sum' | 'highest' }`, and `ChartFrame` says it in a notice (`data-bars-note`). A bucket whose
+  `FrameSummary.binned` is `{ steps, by: 'sum' | 'highest' }`, and the note of it (`barsNote.tsx`, `data-bars-note`) stands where the host has a place for it: `BarsNoteContext`, a store that
+  the panel header, the editor's preview, full screen (beside Close) and Explore's toolbar show with `BarsNote`, so a change renders the note alone. Without a host it
+  stands over the oldest bars. `useReportBars` says a new number when it has stood for 500 ms, or 3 s while fetching. It is short under a 560 px
+  container. `barSpanOf` gives the step that a bar's time stands for: the tooltip, the pill, the crosshair text and the Inspector show that. A bucket whose
   interval (its start to the next start; the last one by the previous step) overlaps the window is
   kept and clipped to it, and buckets wholly outside the window are dropped, never merged into the
   edge columns.

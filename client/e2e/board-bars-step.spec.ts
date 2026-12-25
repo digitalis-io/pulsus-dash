@@ -78,7 +78,13 @@ test.describe('e2e:board-bars-step (fake)', () => {
         } else {
           expect(px, 'as a line').toBeLessThan(4);
           await expect(note).toHaveCount(px < 2 ? 1 : 0);
-          if (px < 2) await expect(note).toHaveText(/^Each bar is the highest of \d+ steps$/);
+          if (px < 2) {
+            await expect(note).toHaveAttribute('title', /^Each bar is the highest of \d+ steps$/);
+            // In the header, clear of the bars.
+            await expect(panel(page).locator('[data-panel-titles] [data-bars-note]')).toHaveCount(
+              1,
+            );
+          }
         }
         await expect(host.locator('canvas').first()).toHaveAttribute(
           'aria-label',

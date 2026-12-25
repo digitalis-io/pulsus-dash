@@ -271,20 +271,21 @@ query as the server does and answers with seeded synthetic series.
 ### Bars over time
 
 A panel with the visualisation **Bars** shows its query's values as bars over time. A bar stands over the time that its value is about: the
-step that ends at the value. So the newest bar reaches up to now, and a brush over a bar has what the bar counts.
+step that ends at the value. So the newest bar reaches up to now. The tooltip, the keyboard's crosshair and the Inspector name that
+time, as **12:00:00 – 14:00:00**; the newest bar's step can end a little after now.
 
 | Query | Bars |
 |---|---|
-| All its windows are `$__interval` or `$__rate_interval`, as `rate(x_total[$__rate_interval])` | one bar per time step. The steps are long enough for bars that can be told apart (15 minutes over 24 hours on a half-width panel), and the window covers the whole step, so nothing is skipped |
-| Any other: a gauge such as `temperature`, a window of your own as `[5m]`, a bare counter, several queries of both kinds | the time steps of a line, and each bar is the **highest** of the steps it covers: the chart says, for example, **Each bar is the highest of 14 steps**. So a short peak is seen, as on a line |
+| All its windows are `$__interval` or `$__rate_interval`, in a function that reads all of them, as `rate(x_total[$__rate_interval])` or `max_over_time(temperature[$__interval])` | one bar per time step. The steps are long enough for bars that can be told apart (15 minutes over 24 hours on a half-width panel), and the window covers the whole step, so nothing is skipped |
+| Any other: a gauge such as `temperature`, a window of your own as `[5m]`, a bare counter, several queries of both kinds, and functions that read only a sample or two of their window or compare its ends (`irate`, `idelta`, `delta`, `last_over_time`, `first_over_time`) | the time steps of a line, and each bar is the **highest** of the steps it covers. The panel's header says so after the title, for example **Each bar is the highest of 14 steps** (in Explore, the row above the chart). So a short peak is seen, as on a line. In a narrow panel the header says **highest of 14**, with the sentence in its tooltip |
 | The log volume | one bar per time step, with the lines counted in it |
 
 A bar that is the highest of several steps is the value as it was at that moment, with all its series, never a mixture; low values
-between can't be seen, so use a line for those. The tooltip has the time of that value; for the log volume, the time at which the bar begins.
+between can't be seen, so use a line for those. The tooltip has the step of that value.
 The legend's numbers come from all steps.
 
 While you zoom out, steps can be too narrow to draw until the new answer is in. Then bars are merged the same way; only the log volume adds
-up, because it counts lines: **Each bar adds up 4 steps**. The tooltip, a click, the thresholds and an alert line agree with the bars.
+up, because it counts lines: **Each bar adds up 4 steps**. The note comes only when a merge stays, not while a zoom goes on. The tooltip, a click, the thresholds and an alert line agree with the bars.
 
 ### Top-k over the range
 

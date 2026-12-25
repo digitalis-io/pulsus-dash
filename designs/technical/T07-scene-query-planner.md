@@ -379,7 +379,7 @@ alone still gives one point per px. At one per px a quarter-width panel over 6 h
 renderers keep each pixel column's min and max, so the extra points cost no peak.
 
 *v1, bars over time (#849).* A bar can't be reduced so: two steps on one px are one value too many. A query whose
-windows all grow with the step (`$__interval`, `$__rate_interval`), and the log volume, asks for at most one step per 4 CSS
+windows all grow with the step (`$__interval`, `$__rate_interval`) and are read whole, and the log volume, asks for at most one step per 4 CSS
 px of plot, taken as the chart's width less 100 px for the value labels (`barSteps`): the first ladder entry at least range /
 that number, for PromQL sent as `step_ms`, for LogQL as `width_px`. So a rate over 24 h on 500 px has a 15 min step, 96 bars,
 where a line has 1 min, and its window covers all of it. The zoom-out ladder of Explore's bars has the same rule; they have no coarse pass.
@@ -387,7 +387,8 @@ where a line has 1 min, and its window covers all of it. The zoom-out ladder of 
 Any other query (a gauge, `[5m]`, `[$__range]`) would be read at a few instants only, and a short peak between them lost: 93 % of
 the 1 min peaks in that panel. It asks for a line's steps, and the chart keeps the highest of those in each bar and says so ([T02](T02-vis-engine.md)
 §4.4). `perStep` decides by the query's text, before anything is sent; in doubt it takes a line's steps: a variable outside a
-string, a plain selector beside a rate, a subquery, and a bare counter, as only the answer says whether the server applied a rate.
+string, a plain selector beside a rate, a subquery, a function that isn't on its list of those that take in every sample of their window
+(`irate`, `idelta`, `last_over_time` and `first_over_time` read one or two, `delta` compares the ends), and a bare counter, as only the answer says whether the server applied a rate.
 A panel's queries have one step: a line's as soon as one of them needs it.
 
 **Level-split refine.** At 2 d, the level caps the chart at 240 points across 1 600 px. When the

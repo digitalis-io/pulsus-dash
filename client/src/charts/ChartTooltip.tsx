@@ -14,8 +14,9 @@ import type {
   TooltipMode,
   TooltipSort,
   Unit,
+  TimeWindow,
 } from '../engine/api';
-import { formatDate, formatTime, formatValue, formatZoneShort } from '../i18n/format';
+import { formatDate, formatRange, formatTime, formatValue, formatZoneShort } from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
@@ -51,6 +52,8 @@ export interface ChartTooltipProps {
   /** Each row's field format by key (#421, ADR-0071); absent or null = `unit` for every row. */
   readonly formats?: FieldFormats | null;
   readonly timeZone: string;
+  /** The span that a time stands for: a bar's step (#849); absent or null = an instant. */
+  readonly spanOf?: (tMs: number) => TimeWindow | null;
   /** The rows are a stack's (T27-004): a "Stacked total" row follows them. */
   readonly stacked?: boolean;
   /**
@@ -90,6 +93,7 @@ export function ChartTooltip({
   unit,
   formats = null,
   timeZone,
+  spanOf,
   stacked = false,
   scale = null,
   lanes3d = false,
@@ -120,6 +124,13 @@ export function ChartTooltip({
       : null;
   const rows = one === null ? ordered : [one];
   const n = rows.length;
+  const timeText = (tMs: number): string => {
+    const span = spanOf?.(tMs) ?? { fromMs: tMs, toMs: tMs };
+    const zone = formatZoneShort(timeZone, tMs);
+    return span.fromMs < span.toMs
+      ? `${formatRange(span.fromMs, span.toMs, timeZone)} ${zone}`
+      : `${formatDate(tMs, timeZone)}, ${formatTime(tMs, timeZone)} ${zone}`;
+  };
   const id = useId();
   useValueGrab(
     shown === null
@@ -207,9 +218,7 @@ export function ChartTooltip({
             </span>
           </div>
           <div className={cx(styles['time'])} data-time="">
-            {shown.tMs === null
-              ? ''
-              : `${formatDate(shown.tMs, timeZone)}, ${formatTime(shown.tMs, timeZone)} ${formatZoneShort(timeZone, shown.tMs)}`}
+            {shown.tMs === null ? '' : timeText(shown.tMs)}
           </div>
           {mode !== 'single' &&
             nearby.near.map((r) => (
@@ -238,9 +247,7 @@ export function ChartTooltip({
       {shown !== null && nearby === null && !('item' in shown && shown.item.kind === 'segment') && (
         <>
           <div className={cx(styles['time'])} data-time="">
-            {shown.tMs === null
-              ? ''
-              : `${formatDate(shown.tMs, timeZone)}, ${formatTime(shown.tMs, timeZone)} ${formatZoneShort(timeZone, shown.tMs)}`}
+            {shown.tMs === null ? '' : timeText(shown.tMs)}
           </div>
           {rows.slice(start, end).map((r, k) => {
             const paint = swatchPaint(scale, r.value);

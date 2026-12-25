@@ -486,6 +486,11 @@
   font-size: var(--font-size-sm);
 }
 
+/* Over the oldest bars, not the newest (#849). */
+.barsNotice {
+  right: auto;
+}
+
 /* The gauge's `Arc hidden` note: a quiet chip in the bottom corner, clear of the tiles' values,
    which stay centred in their tiles. */
 .arcNote {

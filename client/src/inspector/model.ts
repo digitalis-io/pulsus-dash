@@ -75,17 +75,28 @@ function body(req: InspectRequest, tz: string): Body {
     case 'point': {
       // A line's series in its field format (#421, ADR-0071); missing: its no-value text.
       const f = origin.formats?.[target.key];
+      // A bar over time covers a step (#849).
+      const { span } = target;
+      const clock =
+        span === undefined
+          ? formatClockMs(target.tMs, tz)
+          : `${formatTime(span.fromMs, tz)} – ${formatTime(span.toMs, tz)}`;
       const primary =
         f === undefined
           ? shown(target.value, unit)
           : formatField(target.value, f, t('inspector.noValue'));
       return {
         ...base,
-        subheading: formatClockMs(target.tMs, tz),
+        subheading: clock,
         primary,
         facts: [
           { label: t('inspector.fact.raw'), value: String(target.value) },
-          { label: t('inspector.fact.time'), value: stamp(target.tMs, tz) },
+          span === undefined
+            ? { label: t('inspector.fact.time'), value: stamp(target.tMs, tz) }
+            : {
+                label: t('inspector.fact.interval'),
+                value: `${stamp(span.fromMs, tz)} – ${stamp(span.toMs, tz)}`,
+              },
         ],
         labels: byKey(target.labels),
         announce: announce(primary, target.tMs),

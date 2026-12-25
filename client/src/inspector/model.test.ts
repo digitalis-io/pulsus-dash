@@ -48,6 +48,16 @@ const bucket = (index: number, lower: number | null, upper: number): InspectorTa
 });
 
 describe('unit:inspector-model', () => {
+  it('a bar over time: the step it covers, not an instant (#849)', () => {
+    const p = pRequest();
+    if (p.target.type !== 'point') throw new Error('not a point');
+    const span = { fromMs: p.target.tMs - 60_000, toMs: p.target.tMs };
+    const m = inspectorModel({ ...p, target: { ...p.target, vis: 'bars', span } }, pEnv());
+    expect(m.subheading).toBe('13:40:20 – 13:41:20');
+    expect(factLines(m).some((l) => l.startsWith('Time '))).toBe(false);
+    expect(fact(m, 'From – to')).toBe('2026-11-19 13:40:20.000 UTC – 2026-11-19 13:41:20.000 UTC');
+  });
+
   it('fixture P: the fixed sections', () => {
     const m = inspectorModel(pRequest(), pEnv());
     expect(m.heading).toBe('p99 latency');

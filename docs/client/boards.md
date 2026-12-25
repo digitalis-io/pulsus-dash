@@ -88,7 +88,7 @@ more than 11 000 steps, `promGrid` takes the next ladder entry.
 ### Bars: one step per 4 px
 
 Bars over time (saved vis `bars`, Explore's `vis=bars`, the log volume) can't be reduced per pixel as a line is.
-`perStep(text, lang)` (`data/perStep.ts`) says whether every window of a query is `$__interval` or `$__rate_interval`; in doubt it is
+`perStep(text, lang)` (`data/perStep.ts`) says whether every window of a query is `$__interval` or `$__rate_interval`, in a function that takes in all of it (`COVERING`); in doubt it is
 false. If so, and for the log volume, they ask for fewer steps (#849, T07 §4.3): at most `barSteps(widthPx)` = (width − 100) / 4, the 100 px being the
 value labels and margins at their widest. `chartGrid(…, true)` takes the first ladder entry that fits and sends it as `step_ms`.
 LogQL has no `step_ms`: `useLogPanelRun` and `LogsPage` send `barSteps` as the `width_px` of the volume

@@ -69,6 +69,7 @@ import type {
 } from '../engine/api';
 import { View3DButton } from '../panels/View3DButton';
 import { noteClose3d, whenIdle } from './close3d';
+import { BarsNote, BarsNoteContext, useBarsNote, useReportBars } from './barsNote';
 import { View3dSlotContext, type View3dEntry } from './view3dSlot';
 import type { ComparisonLayer } from '../data/frames';
 import { ChartUnsupportedError } from '../engine/canvas2d/Canvas2DEngine';
@@ -100,6 +101,7 @@ import { useWheelHint } from './WheelHint';
 import { useFixedViewHint } from './FixedViewHint';
 import {
   axisNoteText,
+  barSpanOf,
   crosshairText,
   emphasisKey,
   hasCard,
@@ -107,6 +109,7 @@ import {
   issueText,
   lanesText,
   sortedRows,
+  spanText,
   summaryLabel,
   tooltipLeft,
   valueUnit,
@@ -860,6 +863,9 @@ function ChartFrameBody({
   const selectedKeys = useMemo(() => new Set(selection?.keys ?? []), [selection]);
 
   const [summary, setSummary] = useState<FrameSummary | null>(null);
+  const noteHost = useContext(BarsNoteContext);
+  const ownNote = useBarsNote();
+  useReportBars(noteHost ?? ownNote, spec.kind, summary, fetching);
   // ADR-0044 (#69 Part 1): the frame's 3D view, as its engine reports it.
   const [view3d, setView3d] = useState<View3dState>(NO_3D);
   // T30-002: the value axis's last auto domain, the value ramp's default (never the pin).
@@ -1618,6 +1624,8 @@ function ChartFrameBody({
         sortedRows(hover.rows, tip.sort)[0]?.value ??
         null)
       : null;
+  const hoverSpan =
+    hover === null || hover.tMs === null ? null : barSpanOf(spec, hover.tMs, summary?.binned);
   const geoItem =
     isGeo && hover !== null && 'item' in hover && hover.item.kind === 'geo' ? hover.item : null;
   const geoLines =
@@ -1703,7 +1711,7 @@ function ChartFrameBody({
           aria-valuemin={summary?.fromMs ?? fromMs}
           aria-valuemax={summary?.toMs ?? toMs}
           aria-valuenow={hover?.tMs ?? summary?.toMs ?? toMs}
-          aria-valuetext={crosshairText(spec, hover, tz, selected)}
+          aria-valuetext={crosshairText(spec, hover, tz, selected, summary?.binned)}
           onKeyDown={(e) => {
             // The engine's controller may already have prevented the key (End, Escape): the
             // slider's own handling still runs unless the key was the 3D view's.
@@ -1810,7 +1818,7 @@ function ChartFrameBody({
             data-hover-time=""
             aria-hidden="true"
           >
-            {formatTime(hover.tMs, tz)}
+            {hoverSpan === null ? formatTime(hover.tMs, tz) : spanText(hoverSpan, tz)}
           </div>
         )}
       {!noCrosshair && (
@@ -1824,6 +1832,7 @@ function ChartFrameBody({
           unit={valueUnit(spec)}
           formats={spec.kind === 'line' ? (spec.fieldFormat ?? null) : null}
           timeZone={tz}
+          spanOf={(tMs) => barSpanOf(spec, tMs, summary?.binned)}
           stacked={spec.kind === 'line' && spec.style?.stack != null}
           scale={colourScale}
           lanes3d={lanes3d}
@@ -1934,10 +1943,12 @@ function ChartFrameBody({
             {t('chart.truncated', { shown: summary.seriesShown, total: summary.seriesTotal })}
           </p>
         )}
-      {spec.kind === 'bars' && summary?.binned !== undefined && (
-        <p className={cx(styles['notice'])} role="status" data-bars-note="">
-          {t(`chart.binned.${summary.binned.by}`, { n: summary.binned.steps })}
-        </p>
+      {noteHost === null && spec.kind === 'bars' && (
+        <BarsNote
+          store={ownNote}
+          className={cx(styles['notice'], styles['barsNotice'])}
+          left={summary?.plot.x ?? 0}
+        />
       )}
       {spec.kind === 'line' && summary?.excluded !== undefined && (
         // T27-006 (#408): what the axes do not show, "N ≤ 0 not shown", "K values outside …".
