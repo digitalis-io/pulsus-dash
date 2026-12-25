@@ -206,18 +206,22 @@ function line(f: LoadFinding): string {
 
 const lines = (w: LoadWatch): string[] => w.findings().map(line).sort();
 
-/** Opens `url` in a watched page and waits for the Text content; the navigation's CSP header. */
+/**
+ * Opens `url` in a watched page and waits for the Text content; the navigation's CSP header (also
+ * when the content never comes: the header and the `setup` finding are two results).
+ */
 async function openCase(w: Watched, url: string): Promise<string | null> {
+  let csp: string | null = null;
   try {
     const resp = await w.page.goto(url);
+    csp = resp?.headers()['content-security-policy'] ?? null;
     await w.page.locator('html[data-shell-ready="true"]').waitFor({ timeout: 20_000 });
     // Attached, not visible: a case whose every block is removed renders an empty content.
     await w.page.locator('[data-text-content]').waitFor({ state: 'attached', timeout: 20_000 });
-    return resp?.headers()['content-security-policy'] ?? null;
   } catch (e) {
     w.watch.add({ kind: 'setup', message: `navigation: ${String(e).split('\n')[0] ?? ''}` });
-    return null;
   }
+  return csp;
 }
 
 /** Records the twin's load (the inert content "x") and compares it with the committed map. */
@@ -370,6 +374,7 @@ test.describe('Text widget', () => {
       w.watch.begin(readBaseline(project), []);
       const csp = await openCase(w, boardUrl(uid, [['env', 'prod']]));
       expect(csp).toBe(CSP);
+      expect(w.watch.findings(), 'the board loads within the committed requests').toEqual([]);
       await learnMarkdownClasses(w.page);
       expect(await checkCase(w.page, [])).toEqual([]);
       await expect(w.page.locator('[data-text-content]')).toHaveText('ok');
