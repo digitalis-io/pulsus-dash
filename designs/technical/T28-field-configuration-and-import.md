@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.1-rc · 2026-12-02 |
+| **Version** | 1.2-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -153,6 +153,16 @@ table (Type, Match, Text, Colour, Icon) with inline editing. Keyboard: every con
 `Alt+↑/↓` moves the focused override or mapping; `Delete` on a focused card asks once; `Enter` in the menu
 adds. Invalid values show the field message and are not applied; the preview redraws in the next frame.
 
+**First part (F-1c, #565)**, named **Overrides**, on `line` (after Style) and `stat` (after Thresholds): the
+defaults card (All series, All tiles) and the override cards with F-1's matchers and properties, in one
+ungrouped menu. A property added stores nothing until it has a value. A card without a valid matcher or
+without a value is a **draft**: marked, never stored, never dropped in silence; closing the editor with one
+asks once. A matcher made invalid keeps the last valid one in force, and the card says so. A card's menu
+moves, duplicates and removes it; Remove leaves an Undo in its place and asks nothing. Focus goes to the
+next step after each action. The card shows its matched fields' series colours beside the count, which is
+always in text. The limit of 32 is said when it is reached. In a narrow column the count goes under the
+matcher and the properties take one column.
+
 ### 4.3 Import mapping (field level)
 
 | Standard field config | Target | Note |
@@ -295,12 +305,13 @@ Filed with this design, in build order:
 | # | Issue | Depends | IDs | Tests |
 |---|---|---|---|---|
 | F-1 (#421) | Field config model, board spec v31 on `line` and `stat`: defaults, overrides by name, regex, type and query; per-field unit, decimals, min/max, no-value text, display name and axis placement (ADR-0071) | #405 | VIZ-140, VIZ-057 | F1, F2, F5, F6 |
+| F-1c (#565) | Panel editor Overrides section for F-1's properties on `line` and `stat`; Canvas 2D stacks per axis | F-1 | VIZ-140, VIZ-144 (first part) | F9 |
 | F-1b | Override `style` drawn per series by both renderers; `fields` on every other data kind and `auto`; table column types | F-1 | VIZ-140, VIZ-057 | F1, F6 |
 | F-2 (#422) | Colour modes and schemes; percent and per-field thresholds | F-1 | VIZ-057, VIZ-067 | F1, F4 |
 | F-3 (#423) | Value and range mappings with text, colour and icon; no-value text | F-1 | VIZ-141 | F3, F4, F5 |
 | F-4 (#425) | Value matcher and hide-from | F-1 | VIZ-140 | F1 |
 | F-5 (#426) | Data links | F-1 | VIZ-143 | F8 |
-| F-6 (#427) | Panel editor Fields section | F-1 (grows with each) | VIZ-144 | F9 |
+| F-6 (#427) | Panel editor Fields section, complete (colour, mappings, links, `Alt+↑/↓`) | F-1c (grows with each) | VIZ-144 | F9 |
 | F-7 (#428) | Field-level import conversion with disclosed notes | F-1 to F-5, #411 | VIZ-142, VIZ-060 | F7 |
 
 ## 12. Alternatives considered
@@ -320,3 +331,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 |---|---|---|
 | 1.0-rc | 2026-11-29 | #158: first version |
 | 1.1-rc | 2026-12-02 | #421 (F-1): T28-002 normalised names, label text, the portable regex subset R1 to R7 and linear matching; T28-003 rating per producing ref, `1.20k`, the zero time `0.00 s`; §5 types per part; §6 field-config versions (v31) and the F-1 rows; §11 F-1b; ADR-0071 |
+| 1.2-rc | 2026-12-26 | #565: §4.2 the first part of the editor (Overrides: drafts, undo, focus, narrow column); §11 F-1c, and F-6 completes it |
