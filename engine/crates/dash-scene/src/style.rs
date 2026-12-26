@@ -177,9 +177,13 @@ fn on_times(own: &[f64], values: &[f64], times: &[f64]) -> Vec<f64> {
     out
 }
 
+/// A series' times and values with its stack: the axis group it is on (0 left) and its mode and
+/// group. None: unstacked.
+pub type StackInput = (Vec<f64>, Vec<f64>, Option<(u8, StackStyle)>);
+
 /// TS `stackSeries`: each series' (times, values) with its stack (None: unstacked), in legend
-/// order; groups are (mode, group).
-pub fn stack_series(series: &[(Vec<f64>, Vec<f64>, Option<StackStyle>)]) -> Vec<StackedSeries> {
+/// order; groups are (axis, mode, group), so each axis piles on its own (T27-004).
+pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
     let mut out: Vec<StackedSeries> = series
         .iter()
         .map(|(t, v, _)| StackedSeries {
@@ -189,7 +193,7 @@ pub fn stack_series(series: &[(Vec<f64>, Vec<f64>, Option<StackStyle>)]) -> Vec<
             raw: v.clone(),
         })
         .collect();
-    let mut groups: Vec<(&StackStyle, Vec<usize>)> = Vec::new();
+    let mut groups: Vec<(&(u8, StackStyle), Vec<usize>)> = Vec::new();
     for (i, (_, _, st)) in series.iter().enumerate() {
         let Some(st) = st else { continue };
         match groups.iter_mut().find(|(g, _)| *g == st) {
@@ -205,7 +209,7 @@ pub fn stack_series(series: &[(Vec<f64>, Vec<f64>, Option<StackStyle>)]) -> Vec<
             .iter()
             .map(|&i| on_times(&series[i].0, &series[i].1, &times))
             .collect();
-        let pct = g.mode == StackMode::Percent;
+        let pct = g.1.mode == StackMode::Percent;
         let mut sum = vec![0.0f64; n];
         if pct {
             for v in &values {
@@ -351,7 +355,7 @@ pub fn stack_chunk_in(
     let zero = style.nulls == Nulls::Zero;
     let gap = gap_above_of(style);
     let shown = shown.min(c.series.len());
-    let input: Vec<(Vec<f64>, Vec<f64>, Option<StackStyle>)> = (0..c.series.len())
+    let input: Vec<StackInput> = (0..c.series.len())
         .map(|s| {
             let v = c.series_values(s);
             let v = if zero { zero_nulls(v) } else { v.to_vec() };
@@ -360,14 +364,8 @@ pub fn stack_chunk_in(
             } else {
                 v
             };
-            // A second axis's series stack in a group of their own.
-            let own = st.clone().filter(|_| s < shown).map(|g| match axes.get(s) {
-                Some(&a) if a > 0 => StackStyle {
-                    group: format!("{}\u{1f}axis{a}", g.group),
-                    ..g
-                },
-                _ => g,
-            });
+            let axis = axes.get(s).copied().unwrap_or(0);
+            let own = st.clone().filter(|_| s < shown).map(|g| (axis, g));
             (times_of(c, s), v, own)
         })
         .collect();

@@ -2,6 +2,8 @@
  * unit:style-geometry, the stacks (T27 §10 S2; #405, T27-004): groups apart, a missing sample adds
  * 0, percent shares, sum 0, negative piles; and the style the panel options resolve to (T27-003).
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { SeriesFrame } from '../data/frames';
 import type { LineStyle } from '../engine/api';
@@ -126,6 +128,43 @@ describe('unit:style-geometry stacks (S2)', () => {
     // Cached per side: the same sides give the same frame, other sides another.
     expect(stackedOf(s, style('normal'), right)).toBe(f);
     expect(arr(stackedOf(s, style('normal')).series[2]?.values)).toEqual([34, 64]);
+  });
+
+  // The engine's `dash-scene/tests/style.rs` holds the same rows.
+  type Nums = (number | 'NaN' | 'Infinity' | '-Infinity')[];
+  interface StackCase {
+    case: string;
+    series: {
+      t: Nums;
+      v: Nums;
+      axis?: 'right';
+      stack: { mode: 'normal' | 'percent'; group: string } | null;
+    }[];
+    out: { t: Nums; top: Nums; base: Nums | null; raw: Nums }[];
+  }
+  const rows = JSON.parse(
+    readFileSync(join(process.cwd(), '..', 'engine', 'fixtures', 'style-stack.json'), 'utf8'),
+  ) as StackCase[];
+
+  it.each(rows.map((r) => [r.case, r] as const))('style-stack.json: %s', (_n, r) => {
+    const s = r.series.map((x, i) => series(String(i), x.t.map(Number), x.v.map(Number)));
+    const f = stackSeries(
+      s,
+      (k) => ({ fill: 'auto', stack: r.series[Number(k)]?.stack ?? null }),
+      (k) => r.series[Number(k)]?.axis === 'right',
+    );
+    r.out.forEach((o, i) => {
+      expect(arr(f.series[i]?.timestamps)).toEqual(o.t.map(Number));
+      expect(arr(f.series[i]?.values)).toEqual(o.top.map(Number));
+      expect(f.bases[i] === null ? null : arr(f.bases[i])).toEqual(o.base?.map(Number) ?? null);
+      expect(arr(f.raw[i])).toEqual(o.raw.map(Number));
+    });
+  });
+
+  it('the fixture holds a stack per axis', () => {
+    expect(rows.map((r) => r.case)).toEqual(
+      expect.arrayContaining(['per-axis', 'per-axis-percent']),
+    );
   });
 
   it('an unstacked series is drawn as it is, with no base', () => {

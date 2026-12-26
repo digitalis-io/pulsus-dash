@@ -22,16 +22,17 @@ use dash_tokens::Rgba8;
 use dash_wire::{ChunkBuilder, ChunkId, SeriesMeta};
 use serde_json::Value;
 
-fn stack_of(v: &Value) -> Option<StackStyle> {
+/// The mode and group of a fixture series on its axis (`"axis": "right"`, absent: left).
+fn stack_of(series: &Value) -> Option<(u8, StackStyle)> {
+    let v = &series["stack"];
+    let axis = u8::from(series["axis"] == "right");
     let mode = match v["mode"].as_str()? {
         "normal" => StackMode::Normal,
         "percent" => StackMode::Percent,
         _ => return None,
     };
-    Some(StackStyle {
-        mode,
-        group: v["group"].as_str().unwrap_or_default().to_owned(),
-    })
+    let group = v["group"].as_str().unwrap_or_default().to_owned();
+    Some((axis, StackStyle { mode, group }))
 }
 
 fn same_all(a: &[f64], b: &[f64], what: &str) {
@@ -44,20 +45,14 @@ fn same_all(a: &[f64], b: &[f64], what: &str) {
 #[test]
 fn stacks_equal_the_fixture() {
     let rows = fixture::load("style-stack.json");
-    assert!(rows.len() >= 8, "style-stack.json: {} rows", rows.len());
+    assert!(rows.len() >= 10, "style-stack.json: {} rows", rows.len());
     for r in &rows {
         let name = r["case"].as_str().unwrap_or_default();
         let input: Vec<_> = r["series"]
             .as_array()
             .into_iter()
             .flatten()
-            .map(|s| {
-                (
-                    fixture::nums(&s["t"]),
-                    fixture::nums(&s["v"]),
-                    stack_of(&s["stack"]),
-                )
-            })
+            .map(|s| (fixture::nums(&s["t"]), fixture::nums(&s["v"]), stack_of(s)))
             .collect();
         let out = stack_series(&input);
         let want = r["out"].as_array().cloned().unwrap_or_default();
@@ -89,21 +84,15 @@ fn stacks_equal_the_fixture() {
 #[test]
 fn stacks_s2() {
     let a = || {
-        Some(StackStyle {
-            mode: StackMode::Normal,
-            group: "A".into(),
-        })
+        let (mode, group) = (StackMode::Normal, "A".into());
+        Some((0, StackStyle { mode, group }))
     };
     let p = || {
-        Some(StackStyle {
-            mode: StackMode::Percent,
-            group: "A".into(),
-        })
+        let (mode, group) = (StackMode::Percent, "A".into());
+        Some((0, StackStyle { mode, group }))
     };
-    let b = Some(StackStyle {
-        mode: StackMode::Normal,
-        group: "B".into(),
-    });
+    let (mode, group) = (StackMode::Normal, "B".into());
+    let b = Some((0, StackStyle { mode, group }));
     let t = vec![0.0, 1.0];
     let out = stack_series(&[
         (t.clone(), vec![1.0, 2.0], a()),
