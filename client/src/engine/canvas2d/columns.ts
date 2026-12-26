@@ -338,8 +338,10 @@ export function brushSpan(
     return t === s || left < Math.min(s + stepMs, w.toMs) - t ? s : s + stepMs;
   };
   const fromMs = edge(a);
-  const toMs = edge(b);
+  // No later than the window: a range up to now can't show a time after it, and the page would move it back.
+  const end = (t: number): number => Math.min(t, w.toMs);
+  const toMs = end(edge(b));
   if (toMs > fromMs) return { fromMs, toMs };
   const only = start((a + b) / 2);
-  return { fromMs: only, toMs: only + stepMs };
+  return { fromMs: only, toMs: end(only + stepMs) };
 }

@@ -720,7 +720,7 @@ and placement of #408. Every member but `side` is optional, and an absent member
 - `label`: drawn level above the axis's tick labels.
 - `decimals`: the tick labels' fraction digits (absent or null: the unit's three significant
   digits). Ticks closer together than that get as few more as tell them apart (`tickTexts`, up to
-  10), so no two ticks of an axis have the same label.
+  10; past that the unit's own digits), so ticks have the same label only when they differ by less than either shows.
 - `placement`: `auto` (the default) or `hidden` (the axis scales its series with no tick band).
 
 An axis with the defaults only is **plain**, and draws today's axis.
@@ -1252,7 +1252,7 @@ which drops a running gesture when the stage is withdrawn and restores the commi
 | Wheel anywhere else                                                          | Not consumed: the page scrolls                                                                                                                     | —                                                                 |
 | Left or middle drag of 4 px or more (plot, x-axis band)                      | Pan time; the content follows the pointer                                                                                                          | `{ window, gesture: 'pan' }` (plot) or `'axis'` (band) on release |
 | Left drag of 4 px or more (y-axis band; line, bars)                          | Pan values, from the auto domain when unpinned                                                                                                     | `{ value, gesture: 'axis' }` on release                           |
-| Right drag, or `Alt`+left drag, of 4 px or more (plot)                       | Box zoom: on release the dragged span, both ends snapped to the brush unit (the smallest of 1 s … 1 d that is at least 4 px of time), at least 1 s; over bars of a known step at least 4 px wide, to the bars' edges, one whole bar at least | `brush { gesture: 'drag' }`                                       |
+| Right drag, or `Alt`+left drag, of 4 px or more (plot)                       | Box zoom: on release the dragged span, both ends snapped to the brush unit (the smallest of 1 s … 1 d that is at least 4 px of time), at least 1 s; over bars of a known step at least 4 px wide, to the bars' edges, one whole bar at least, and no later than the window's end | `brush { gesture: 'drag' }`                                       |
 | A press that moves less than 4 px                                            | Nothing (a click)                                                                                                                                  | —                                                                 |
 | Double-click (plot)                                                          | Zoom out: twice the window, around its centre                                                                                                      | `brush { gesture: 'zoomOut' }`                                    |
 | Double-click (y-axis band; line, bars)                                       | Value axis back to auto, when pinned                                                                                                               | `{ value: 'auto', gesture: 'fit' }`                               |
