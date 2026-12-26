@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -554,8 +553,7 @@ func TestBoardMoveLockTimeout(t *testing.T) {
 			release := storetest.InTx(t, e.db.SuperURL, "SELECT 1 FROM boards WHERE uid = $1 FOR UPDATE", b.UID)
 			defer release()
 			for _, to := range []string{core.RootFolder, e.folder(t, "G", core.RootFolder)} {
-				var pg *pgconn.PgError
-				if err := e.svc.MoveBoard(ctx, e.rc(e.org), b.UID, to); !errors.As(err, &pg) || pg.Code != "55P03" {
+				if err := e.svc.MoveBoard(ctx, e.rc(e.org), b.UID, to); err == nil || !strings.Contains(err.Error(), "55P03") {
 					t.Errorf("move to %s beside a held row: %v, want the lock timeout 55P03", to, err)
 				}
 			}
