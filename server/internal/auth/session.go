@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,7 +32,9 @@ func (s *Session) Actor() core.Actor {
 }
 
 const (
-	// freshFor is how long an answer about a session or the switch is used without asking again: within it, a
+	// switchEvery is how often Watch reads the switch.
+	switchEvery = time.Second
+	// freshFor is how long an answer about a session is used without asking again: within it, a
 	// sign-out, a disabling or a new role on another node holds here too.
 	freshFor = 2 * time.Second
 	// staleFor is how long a session is taken for live while the database doesn't answer.
@@ -50,57 +53,59 @@ type entry struct {
 
 // cache holds what the process knows about sessions and the switch. One question is in flight for each session.
 type cache struct {
-	db     *store.Db
-	org    core.OrgID
-	now    func() time.Time
-	warn   func(ctx context.Context, what string, err error)
-	flight singleflight.Group
+	db      *store.Db
+	org     core.OrgID
+	lookups *places
+	now     func() time.Time
+	warn    func(ctx context.Context, what string, err error)
+	flight  singleflight.Group
 
 	mu       sync.Mutex
 	sessions map[[32]byte]entry
 	gen      uint64    // counts the drops: an answer asked for before one is neither used nor kept after it
 	failed   time.Time // the last question about a session that wasn't answered
-	on       bool
-	onAt     time.Time // when the switch was last asked, answered or not
+
+	on atomic.Bool // the switch, as Watch last read it
 }
 
-func newCache(o Options) *cache {
-	return &cache{db: o.DB, org: o.Org, now: o.Elapsed, sessions: map[[32]byte]entry{}, on: o.On, onAt: o.Elapsed(),
+func newCache(o Options, lookups *places) *cache {
+	c := &cache{db: o.DB, org: o.Org, lookups: lookups, now: o.Elapsed, sessions: map[[32]byte]entry{},
 		warn: func(ctx context.Context, what string, err error) {
 			o.Logger.WarnContext(ctx, what, "error", err.Error())
 		}}
+	c.on.Store(o.On)
+	return c
 }
 
-// On reports whether sign-in is required. The answer is at most 2 s old; while the database doesn't answer it
-// stays what it was, and never falls back to off.
-func (s *Service) On(ctx context.Context) bool { return s.cache.switchOn(ctx) }
+// On reports whether sign-in is required, as last read by Watch. It never waits. While the database doesn't answer
+// it stays what it was, and never falls back to off.
+func (s *Service) On() bool { return s.cache.on.Load() }
 
-func (c *cache) switchOn(ctx context.Context) bool {
-	c.mu.Lock()
-	on, fresh := c.on, c.now().Sub(c.onAt) < freshFor
-	c.mu.Unlock()
-	if fresh {
-		return on
+// Watch reads the switch every second until ctx ends, so that a change holds here within 2 s. It doesn't wait for
+// requests to ask: the first one after a quiet night would else go by yesterday's answer.
+func (s *Service) Watch(ctx context.Context) {
+	t := time.NewTicker(switchEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
 	}
-	v, _, _ := c.flight.Do("switch", func() (any, error) {
-		asked := c.now()
-		qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
-		defer cancel()
-		on, err := c.db.SignInOn(qctx)
-		if err != nil {
+}
+
+func (c *cache) readSwitch(ctx context.Context) {
+	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	on, err := c.db.SignInOn(qctx)
+	if err != nil {
+		if ctx.Err() == nil {
 			c.warn(ctx, "sign_in_switch", err)
 		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		c.onAt = asked
-		if err != nil {
-			c.onAt = c.now()
-			return c.on, nil
-		}
-		c.on = on
-		return on, nil
-	})
-	return v.(bool)
+		return
+	}
+	c.on.Store(on)
 }
 
 // Session returns the live session of a cookie, ErrNoSession, or ErrUnavailable when the database doesn't answer
@@ -144,7 +149,17 @@ func (c *cache) ask(ctx context.Context, t Token, gen uint64) (*Session, error) 
 	asked := c.now()
 	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()
-	row, err := c.db.LookupSession(qctx, t.hash)
+	var row *store.SessionRow
+	asking := false
+	err := c.lookups.do(qctx, false, func() error {
+		asking = true
+		var err error
+		row, err = c.db.LookupSession(qctx, t.hash)
+		return err
+	})
+	if err != nil && !asking { // too many look-ups at once, which says nothing of the database
+		return nil, err
+	}
 	if err != nil {
 		c.warn(ctx, "session_lookup", err)
 		c.mu.Lock()

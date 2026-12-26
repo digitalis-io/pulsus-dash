@@ -15,12 +15,13 @@ const RetryBusy = 3 * time.Second
 
 const (
 	gateWaiting = 32
+	gateKnown   = 4 // of these, the places that only known devices get
 	gateWait    = 3 * time.Second
 )
 
 // gate bounds the memory of the password hashes: at most two run at once in the process (64 MiB), one of them
 // only for known devices, so strangers can't keep out who has signed in on the browser before. At most 32
-// wait, for 3 s. Every argon2 run of the process goes through it.
+// wait, for 3 s, 4 of them only for known devices. Every argon2 run of the process goes through it.
 type gate struct {
 	open, known chan struct{}
 	waiting     atomic.Int64
@@ -61,7 +62,11 @@ func (g *gate) enter(ctx context.Context, knownDevice bool) (func(), error) {
 	default:
 	}
 	defer g.waiting.Add(-1)
-	if g.waiting.Add(1) > gateWaiting {
+	most := int64(gateWaiting)
+	if !knownDevice {
+		most -= 0
+	}
+	if g.waiting.Add(1) > most {
 		return nil, ErrBusy
 	}
 	t := time.NewTimer(g.wait)

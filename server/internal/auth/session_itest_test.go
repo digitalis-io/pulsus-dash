@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -330,7 +331,7 @@ func TestSessionDBAway(t *testing.T) {
 			if _, err := s.Session(itestCtx(t), ParseToken(x.Session)); err != nil {
 				t.Errorf("within 60 s: %v", err)
 			}
-			if !s.On(itestCtx(t)) {
+			if s.cache.readSwitch(itestCtx(t)); !s.On() {
 				t.Error("sign-in is taken for off")
 			}
 		}
@@ -340,7 +341,7 @@ func TestSessionDBAway(t *testing.T) {
 			clock.add(time.Millisecond)
 			_, err = s.Session(itestCtx(t), ParseToken(x.Session))
 			wantErr(t, "after 60 s", err, ErrUnavailable)
-			if !s.On(itestCtx(t)) {
+			if s.cache.readSwitch(itestCtx(t)); !s.On() {
 				t.Error("sign-in is taken for off after 60 s")
 			}
 			clock.add(time.Hour)
@@ -352,17 +353,121 @@ func TestSessionDBAway(t *testing.T) {
 	})
 }
 
-// The switch holds on every server within 2 s, both ways, and pulls no answer from a stale one.
+// The switch holds within 2 s, also where nobody asks. A question the database leaves open delays no request.
 func TestSwitch(t *testing.T) {
 	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
-		clock := newClock()
-		s := node(t, tdb.AppURL, Options{Elapsed: clock.now})
+		s := node(t, tdb.AppURL, Options{})
+		ctx, stop := context.WithCancel(itestCtx(t))
+		ended := make(chan struct{})
+		go func() {
+			defer close(ended)
+			s.Watch(ctx)
+		}()
+		quick := func() bool {
+			t.Helper()
+			begun := time.Now()
+			on := s.On()
+			if d := time.Since(begun); d > 100*time.Millisecond {
+				t.Errorf("the question took %v", d)
+			}
+			return on
+		}
+		follows := func(want bool, within time.Duration) {
+			t.Helper()
+			for deadline := time.Now().Add(within); quick() != want; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the switch isn't %v after %v", want, within)
+				}
+			}
+		}
 		for _, on := range []bool{true, false, true} {
 			setSwitch(t, tdb, on)
-			clock.add(2 * time.Second)
-			if got := s.On(itestCtx(t)); got != on {
-				t.Errorf("the switch reads %v after 2 s, want %v", got, on)
+			follows(on, 2*time.Second)
+		}
+		// The database hangs: what was known stays, at once.
+		commit := storetest.InTx(t, tdb.SuperURL, "LOCK TABLE install_state IN ACCESS EXCLUSIVE MODE")
+		for range 30 {
+			if !quick() {
+				t.Fatal("sign-in is taken for off")
 			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		commit()
+		setSwitch(t, tdb, false)
+		follows(false, 5*time.Second)
+		stop()
+		<-ended
+	})
+}
+
+// Strangers can't take the pool that boards and alert rules use: with every sign-in and every look-up of a session
+// stuck in the database, a quarter of the pool each is the most they hold, and the evaluator's transactions
+// go on at once. Who finds no place is refused, and nothing is left behind.
+func TestPoolShare(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+		s := nodeOf(t, tdb.AppURL, Options{}, 8)
+		if _, err := signIn(t, s, adaMail, wrong, home, ""); !errors.Is(err, ErrSignIn) {
+			t.Fatal(err)
+		}
+		commit := storetest.InTx(t, tdb.SuperURL, "LOCK TABLE sign_in_failures, sessions IN ACCESS EXCLUSIVE MODE")
+		var wg sync.WaitGroup
+		var busy atomic.Int64
+		for i := range 200 {
+			wg.Go(func() {
+				_, err := signIn(t, s, adaMail, wrong, addr(i), "")
+				var throttled *ThrottledError
+				switch {
+				case errors.Is(err, ErrBusy):
+					busy.Add(1)
+				case !errors.Is(err, ErrSignIn) && !errors.As(err, &throttled):
+					t.Errorf("a sign-in: %v", err)
+				}
+			})
+			wg.Go(func() {
+				v, _, err := newToken()
+				if err == nil {
+					_, err = s.Session(itestCtx(t), ParseToken(v))
+				}
+				if !errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrNoSession) {
+					t.Errorf("a look-up: %v", err)
+				}
+			})
+		}
+		const stuck = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+		for deadline := time.Now().Add(10 * time.Second); storetest.QueryInt(t, tdb.SuperURL, stuck) < 4; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the four places aren't taken")
+			}
+		}
+		for range 20 { // the evaluator's share: four transactions side by side, again and again
+			var ev sync.WaitGroup
+			for range 4 {
+				ev.Go(func() {
+					ctx, cancel := context.WithTimeout(itestCtx(t), time.Second)
+					defer cancel()
+					err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+						_, err := tx.AuthClock(ctx)
+						return err
+					})
+					if err != nil {
+						t.Errorf("a transaction beside them: %v", err)
+					}
+				})
+			}
+			ev.Wait()
+			if n := storetest.QueryInt(t, tdb.SuperURL, stuck); n > 4 {
+				t.Fatalf("they hold %d of 8 connections, want 4 at most", n)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if busy.Load() < 200-2-64 {
+			t.Errorf("%d sign-ins are refused at once, want at least 134", busy.Load())
+		}
+		commit()
+		wg.Wait()
+		mustSignIn(t, s, benMail, benPass)
+		if s.attempts.waiting.Load() != 0 || len(s.attempts.c) != 0 || len(s.lookups.c) != 0 {
+			t.Error("a place isn't free again")
 		}
 	})
 }

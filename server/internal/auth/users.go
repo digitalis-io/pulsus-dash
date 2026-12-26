@@ -267,3 +267,23 @@ const signInLive = time.Minute
 func NodesWithoutProxies(ctx context.Context, db *store.Db) ([]string, error) {
 	return db.LiveMembersLacking(ctx, core.CapTrustedProxies, signInLive)
 }
+
+// hostMismatchSeen is how long a request whose Origin wasn't its Host is reported.
+const hostMismatchSeen = 24 * time.Hour
+
+// SawHostMismatch notes such a request; the heartbeat carries HostMismatchAt to the other nodes and commands.
+func (s *Service) SawHostMismatch(at time.Time) { s.hostMismatch.Store(at.UnixMilli()) }
+
+// HostMismatchAt is when the last one came; the zero time is never.
+func (s *Service) HostMismatchAt() time.Time {
+	if ms := s.hostMismatch.Load(); ms > 0 {
+		return time.UnixMilli(ms)
+	}
+	return time.Time{}
+}
+
+// NodesWithHostMismatch names the live nodes that got one in the last 24 hours, since their start. While sign-in is
+// on they refuse such requests, so a proxy there has to pass on Host first.
+func NodesWithHostMismatch(ctx context.Context, db *store.Db) ([]string, error) {
+	return db.LiveMembersHostMismatch(ctx, signInLive, hostMismatchSeen)
+}

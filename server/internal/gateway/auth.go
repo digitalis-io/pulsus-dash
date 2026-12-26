@@ -47,7 +47,7 @@ func (a *authRoutes) available(w http.ResponseWriter, r *http.Request, on bool) 
 		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
 		return false
 	}
-	if on && !a.d.Auth.On(r.Context()) {
+	if on && !a.d.Auth.On() {
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: "sign-in is off", Hint: hint("reason", "sign_in.off")})
 		return false
 	}
@@ -86,7 +86,7 @@ func (a *authRoutes) options(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, "options", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, signInOptionsJSON{SignIn: a.d.Auth.On(r.Context()), Ready: ready, Methods: []string{"password"}})
+	writeJSON(w, http.StatusOK, signInOptionsJSON{SignIn: a.d.Auth.On(), Ready: ready, Methods: []string{"password"}})
 }
 
 // authBody reads a body strictly into v. The refusal names no property: a password may stand in place of one.

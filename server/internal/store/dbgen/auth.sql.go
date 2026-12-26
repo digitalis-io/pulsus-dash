@@ -197,6 +197,37 @@ func (q *Queries) ListUsers(ctx context.Context, orgID pgtype.UUID) ([]ListUsers
 	return items, nil
 }
 
+const liveMembersHostMismatch = `-- name: LiveMembersHostMismatch :many
+SELECT name FROM members WHERE heartbeat > now() - $1::bigint * interval '1 millisecond'
+  AND (stats->>'hostMismatchAtMs')::bigint > extract(epoch FROM now()) * 1000 - $2::bigint ORDER BY name, instance
+`
+
+type LiveMembersHostMismatchParams struct {
+	LiveMs int64
+	SeenMs int64
+}
+
+// LiveMembersHostMismatch names the live processes that a request reached within the window whose Origin wasn't its Host.
+func (q *Queries) LiveMembersHostMismatch(ctx context.Context, arg LiveMembersHostMismatchParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, liveMembersHostMismatch, arg.LiveMs, arg.SeenMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const liveMembersLacking = `-- name: LiveMembersLacking :many
 SELECT name FROM members WHERE heartbeat > now() - $1::bigint * interval '1 millisecond'
   AND NOT ($2::text = ANY (capabilities)) ORDER BY name, instance

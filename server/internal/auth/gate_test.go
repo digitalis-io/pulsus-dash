@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// unit:hash-gate (#60 §3): 200 strangers at once run one at a time, a known device beside them; 32 wait, the
-// others are refused at once; who waits is refused after 3 s.
+// unit:hash-gate (#60 §3): 200 strangers at once run one at a time, a known device beside them; 28 wait, the
+// others are refused at once; 4 more places to wait are for known devices; who waits is refused after 3 s.
 func TestHashGate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := newGate()
@@ -36,8 +36,8 @@ func TestHashGate(t *testing.T) {
 			})
 		}
 		synctest.Wait()
-		if running.Load() != 1 || busy.Load() != 200-1-gateWaiting {
-			t.Errorf("%d run and %d are refused at once, want 1 and %d", running.Load(), busy.Load(), 200-1-gateWaiting)
+		if running.Load() != 1 || busy.Load() != 200-1-28 {
+			t.Errorf("%d run and %d are refused at once, want 1 and %d", running.Load(), busy.Load(), 200-1-28)
 		}
 		var known error
 		wg.Go(func() { known = run(true) })
@@ -45,13 +45,25 @@ func TestHashGate(t *testing.T) {
 		if running.Load() != 2 {
 			t.Errorf("with a known device %d run, want 2", running.Load())
 		}
+		var late atomic.Int64
+		for range 4 {
+			wg.Go(func() {
+				if errors.Is(run(true), ErrBusy) {
+					late.Add(1)
+				}
+			})
+		}
+		synctest.Wait()
+		if late.Load() != 0 {
+			t.Errorf("%d known devices find no place to wait", late.Load())
+		}
 		if err := run(true); !errors.Is(err, ErrBusy) {
 			t.Errorf("the 33rd to wait: %v, want ErrBusy", err)
 		}
 		time.Sleep(gateWait + time.Millisecond)
 		synctest.Wait()
-		if busy.Load() != 199 {
-			t.Errorf("after 3 s %d are refused, want 199", busy.Load())
+		if busy.Load() != 199 || late.Load() != 4 {
+			t.Errorf("after 3 s %d and %d are refused, want 199 and 4", busy.Load(), late.Load())
 		}
 		close(hold)
 		wg.Wait()

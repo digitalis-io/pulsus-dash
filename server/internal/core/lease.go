@@ -48,7 +48,8 @@ type AcquireResult struct {
 
 // Member is a live serve process (members row, T11 §4.6). Stats is the JSON of members.stats (nil
 // is NULL), built per heartbeat: "querySourceWedged": true after the evaluator abdicated (#569),
-// and "pulsusdb": {"okAtMs", "failingSinceMs"}, the prober's object, while candidacy lasts (#593).
+// "pulsusdb": {"okAtMs", "failingSinceMs"}, the prober's object, while candidacy lasts (#593), and
+// "hostMismatchAtMs", when a request last came with an Origin that isn't its Host (#60).
 type Member struct {
 	Instance             uuid.UUID
 	Name, Version        string

@@ -139,19 +139,24 @@ func newPassword(ctx context.Context, e runEnv, stdin bool) (string, error) {
 	}
 	first, ok, err := ask.Ask(ctx, "New password: ")
 	if err != nil {
-		return "", err
+		return "", stopped(err)
 	}
 	if !ok {
 		return "", usageErr("there is no terminal to ask for the password; use --password-stdin")
 	}
 	second, _, err := ask.Ask(ctx, "The same again: ")
 	if err != nil {
-		return "", err
+		return "", stopped(err)
 	}
-	if first != second {
+	if first != second { // the form that is hashed
 		return "", errors.New("the two passwords are not the same; nothing was changed")
 	}
 	return first, nil
+}
+
+// stopped words an end by Ctrl-C.
+func stopped(err error) error {
+	return err
 }
 
 // usersErr words a refusal for the person at the terminal.
@@ -346,6 +351,13 @@ func cmdSignInStatus(ctx context.Context, e runEnv, args []string) int {
 		out("sign-in is off: everyone who reaches the server is the local administrator")
 	}
 	out("active administrators with a password of their own: %d", admins)
+	mismatch, err := auth.NodesWithHostMismatch(ctx, u.db)
+	if err != nil {
+		return failErr(e, err)
+	}
+	if len(mismatch) > 9999 {
+		out("live nodes that got requests whose Origin isn't their Host in the last 24 hours, which sign-in would refuse: %s; the reverse proxy must pass on Host", strings.Join(mismatch, ", "))
+	}
 	if len(nodes) > 0 {
 		out("live nodes without server.trusted_proxies, where nobody could sign in: %s", strings.Join(nodes, ", "))
 	}

@@ -91,6 +91,9 @@ func (e *authEnv) serve(p auth.Proxies) (*auth.Service, *httptest.Server) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	ctx, stop := context.WithCancel(context.Background())
+	e.t.Cleanup(stop)
+	go svc.Watch(ctx)
 	bs := boardsvc.New(db, nil)
 	srv := httptest.NewServer(New(Deps{Logger: log, Auth: svc, Org: e.org, Bootstrap: db.BootstrapView, Boards: bs, Folders: bs, Now: time.Now,
 		AlertFeed: feed.New(feed.Options{RuleRead: core.AllRuleIDsReadable})}))
@@ -102,7 +105,7 @@ func (e *authEnv) serve(p auth.Proxies) (*auth.Service, *httptest.Server) {
 func (e *authEnv) turn(on bool) {
 	e.t.Helper()
 	storetest.Exec(e.t, e.tdb.SuperURL, "UPDATE install_state SET sign_in_since = CASE WHEN $1 THEN now() END", on)
-	for deadline := time.Now().Add(5 * time.Second); e.svc.On(context.Background()) != on; time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); e.svc.On() != on; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			e.t.Fatal("the server doesn't see the switch")
 		}
@@ -223,8 +226,12 @@ func TestSignInOn(t *testing.T) {
 				t.Errorf("%s: %d %s", what, a.status, a.raw)
 			}
 		}
-		if a := e.send(nil, "POST", authPasswordPath, signInBody(adaMail, strings.Repeat("x", maxAuthBody))); a.status != 413 {
-			t.Errorf("a body over the limit: %d", a.status)
+		// 8 KB is the limit, and one byte more is refused.
+		full := signInBody(adaMail, "x")
+		full += strings.Repeat(" ", 8192-len(full))
+		e.want("a body of 8 KB", e.send(nil, "POST", authPasswordPath, full), 401, "sign_in.failed")
+		if a := e.send(nil, "POST", authPasswordPath, full+" "); a.status != 413 {
+			t.Errorf("a body over 8 KB: %d", a.status)
 		}
 		// itest:sign-in-same-answer over HTTP: equal but the request's id.
 		wrong, unknown := e.send(nil, "POST", authPasswordPath, signInBody(adaMail, "not the password")), e.send(nil, "POST", authPasswordPath, signInBody("nobody@example.org", "not the password"))

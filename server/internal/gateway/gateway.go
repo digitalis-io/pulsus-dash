@@ -147,7 +147,7 @@ func New(d Deps) http.Handler {
 	}
 	r := chi.NewRouter()
 	a := assets{set: d.Assets}
-	r.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), crossOrigin, session(d, a), bodyLimit, boardBody, requestCtx(d))
+	r.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), crossOrigin(d), session(d, a), bodyLimit, boardBody, requestCtx(d))
 	r.NotFound(a.fallback)
 	r.Handle("/assets/*", http.HandlerFunc(a.serveAsset))
 	if d.Types == nil && d.PulsusDB != nil {

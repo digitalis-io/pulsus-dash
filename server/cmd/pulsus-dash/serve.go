@@ -210,8 +210,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
-	// Sign-in (#60): whether it is required is read from the database, now and then every 2 s. Every replica
-	// prunes ended sessions once an hour.
+	// Sign-in (#60): whether it is required is read from the database, now and then every second. Every
+	// replica prunes ended sessions once an hour.
 	signIn, err := newAuth(ctx, cfg, auth.Options{DB: db, Org: install.BootstrapOrg, Logger: logger, Registerer: reg})
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
@@ -220,6 +220,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	pruneDone := make(chan struct{})
 	go func() {
 		defer close(pruneDone)
+		go signIn.Watch(pruneCtx)
 		signIn.Prune(pruneCtx, time.Hour)
 	}()
 	defer func() {
@@ -438,7 +439,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			return fail(e, exitRuntime, err.Error())
 		}
 	}
-	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, dispRun, hb, pgClock, reg, logger)
+	cand, err := startCandidate(ctx, e, cfg, db, install, roles, pdb, dispRun, hb, pgClock, signIn.HostMismatchAt, reg, logger)
 	if err != nil {
 		_ = srv.Close()
 		return fail(e, exitRuntime, err.Error())
@@ -601,7 +602,7 @@ type candidate struct {
 // does not cancel (Shutdown ends them after the release).
 func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store.Db,
 	install store.InstallState, roles []string, pdb *pulsusdb.Client, disp *dispatch.Dispatcher, hb *provision.Heartbeat, pgClock *clockRef,
-	reg prometheus.Registerer, logger *slog.Logger) (*candidate, error) {
+	hostMismatch func() time.Time, reg prometheus.Registerer, logger *slog.Logger) (*candidate, error) {
 	lc := cfg.Alerting.Lease
 	self, err := selfMember(roles, cfg.Server.TrustedProxies != nil)
 	if err != nil {
@@ -724,7 +725,7 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 	// With the evaluator wired, the lease's liveness is its progress (ADR-0084): only its commits
 	// and confirmed idles mark it, never the other steps' return.
 	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger,
-		SyncStandby: db.SyncStandby, SchedulerProgress: source != nil}
+		SyncStandby: db.SyncStandby, SchedulerProgress: source != nil, HostMismatch: hostMismatch}
 	if prober != nil {
 		// The PulsusDB-partition yield (#593): the watcher reads the health window; the members row
 		// carries the prober's okAtMs.

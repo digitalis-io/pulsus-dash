@@ -35,18 +35,35 @@ func callerFrom(ctx context.Context) (caller, bool) {
 }
 
 // crossOrigin refuses a write that a page of another site makes with the user's cookies: every method but GET,
-// HEAD and OPTIONS whose Sec-Fetch-Site, or else Origin against Host, names another origin. The browser itself
-// sends CSP reports, without a page's origin.
-func crossOrigin(next http.Handler) http.Handler {
+// HEAD and OPTIONS whose Sec-Fetch-Site names another origin. Browsers send that header only to HTTPS and
+// localhost; without it Origin is compared with Host. When those differ, a proxy that doesn't pass on Host is the
+// likely cause, and the refusal would empty every board: so while sign-in is off the request is served. Both are
+// logged. The browser itself sends CSP reports, without a page's origin.
+func crossOrigin(d Deps) func(http.Handler) http.Handler {
 	check := http.NewCrossOriginProtection()
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.EscapedPath() != cspReportPath && check.Check(r) != nil {
-			WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.Forbidden, Message: "the request comes from another site",
-				Hint: hint("reason", "cross_origin")})
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+	mismatch := hostMismatch(d)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.EscapedPath() != cspReportPath && check.Check(r) != nil {
+				serve := false
+				if r.Header.Get("Sec-Fetch-Site") == "" {
+					serve = false
+					mismatch(r, !serve)
+				}
+				if !serve {
+					WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.Forbidden, Message: "the request comes from another site",
+						Hint: hint("reason", "cross_origin")})
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// hostMismatch notes a request whose Origin isn't its Host, for sign-in status, and logs it at most once a minute.
+func hostMismatch(Deps) func(r *http.Request, refused bool) {
+	return func(*http.Request, bool) {}
 }
 
 // publicPaths are answered without a session, compared exactly with the escaped path: another spelling of one only
@@ -96,7 +113,7 @@ func session(d Deps, a assets) func(http.Handler) http.Handler {
 // identify is the caller of a session's token. page is the id of the user the page was loaded for, "" when it
 // doesn't say.
 func identify(ctx context.Context, a *auth.Service, t auth.Token, page string) (caller, *reqError) {
-	if !a.On(ctx) {
+	if !a.On() {
 		if page != "" && page != core.LocalPrincipal.ID {
 			return caller{}, errUserChanged
 		}

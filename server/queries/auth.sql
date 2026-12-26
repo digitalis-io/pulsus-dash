@@ -71,6 +71,11 @@ ON CONFLICT (org_id, user_id, device_hash) DO UPDATE SET last_used_at = now();
 -- name: ForgetDevices :exec
 DELETE FROM known_devices WHERE org_id = $1 AND user_id = $2;
 
+-- LiveMembersHostMismatch names the live processes that a request reached within the window whose Origin wasn't its Host.
+-- name: LiveMembersHostMismatch :many
+SELECT name FROM members WHERE heartbeat > now() - sqlc.arg(live_ms)::bigint * interval '1 millisecond'
+  AND (stats->>'hostMismatchAtMs')::bigint > extract(epoch FROM now()) * 1000 - sqlc.arg(seen_ms)::bigint ORDER BY name, instance;
+
 -- LiveMembersLacking names the live processes whose heartbeat doesn't declare a capability.
 -- name: LiveMembersLacking :many
 SELECT name FROM members WHERE heartbeat > now() - sqlc.arg(live_ms)::bigint * interval '1 millisecond'

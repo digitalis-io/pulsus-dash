@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,10 +37,14 @@ type Options struct {
 
 // Service is sign-in for one organisation in one process.
 type Service struct {
-	o       Options
-	gate    *gate
-	cache   *cache
-	results *prometheus.CounterVec
+	o    Options
+	gate *gate
+	// attempts bound the connections of sign-ins, lookups those of questions about sessions.
+	attempts, lookups *places
+	deviceLooks       atomic.Int64 // the questions for known devices
+	hostMismatch      atomic.Int64 // when the last one was seen, in Unix ms; 0 is never
+	cache             *cache
+	results           *prometheus.CounterVec
 }
 
 // The refusals of a sign-in and of a password change.
@@ -71,7 +76,9 @@ func New(o Options) (*Service, error) {
 	}
 	s := &Service{o: o, gate: newGate(), results: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_sign_ins_total",
 		Help: "Sign-ins and password changes, by result."}, []string{"result"})}
-	s.cache = newCache(o)
+	pool := o.DB.MaxConns()
+	s.attempts, s.lookups = newPlaces(pool, attemptsWaiting), newPlaces(pool, 0)
+	s.cache = newCache(o, s.lookups)
 	if o.Registerer != nil {
 		if err := o.Registerer.Register(s.results); err != nil {
 			return nil, fmt.Errorf("auth: metrics: %w", err)
@@ -143,21 +150,38 @@ func (s *Service) now(ctx context.Context, tx *store.OrgTx) (time.Time, error) {
 	return t.UTC(), err
 }
 
+// tx is a transaction of a sign-in, in one of the places for them.
+func (s *Service) tx(ctx context.Context, finishing bool, f func(context.Context, *store.OrgTx) error) error {
+	return s.attempts.do(ctx, finishing, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
+}
+
+// knownDevice says whether the user has signed in on the browser. It always asks the database, also for nobody and
+// without a cookie, so that the time doesn't tell who has an account.
+func (s *Service) knownDevice(ctx context.Context, tx *store.OrgTx, pw store.PasswordRow, found bool, device Token) (bool, error) {
+	user := pw.User
+	if !found {
+		user = uuid.New()
+	}
+	if !found || !device.ok {
+		return false, nil
+	}
+	s.deviceLooks.Add(1)
+	known, err := tx.KnownDevice(ctx, user, device.hash)
+	return known && found && pw.Active && device.ok, err
+}
+
 // begin counts an attempt before its password is checked, or refuses it with a ThrottledError, which counts
 // nothing. An e-mail that nobody has is held to the same counters.
 func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, device Token) (*attempt, error) {
 	a := &attempt{email: email, device: device}
-	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.tx(ctx, false, func(ctx context.Context, tx *store.OrgTx) error {
 		var found bool
 		var err error
 		if a.pw, found, err = tx.Password(ctx, email); err != nil {
 			return err
 		}
-		a.known = false
-		if found && a.pw.Active && device.ok {
-			if a.known, err = tx.KnownDevice(ctx, a.pw.User, device.hash); err != nil {
-				return err
-			}
+		if a.known, err = s.knownDevice(ctx, tx, a.pw, found, device); err != nil {
+			return err
 		}
 		var dev *[32]byte
 		if a.known {
@@ -231,7 +255,7 @@ func (a *attempt) settle(ctx context.Context, tx *store.OrgTx, success bool) err
 func (s *Service) takeBack(ctx context.Context, a *attempt, success bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()
-	if err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error { return a.settle(ctx, tx, success) }); err != nil {
+	if err := s.tx(ctx, true, func(ctx context.Context, tx *store.OrgTx) error { return a.settle(ctx, tx, success) }); err != nil {
 		s.o.Logger.WarnContext(ctx, "sign_in_counters", "error", err.Error())
 	}
 }
@@ -346,7 +370,7 @@ func (s *Service) signIn(ctx context.Context, a *attempt, in SignIn) (SignedIn, 
 		}
 	}
 	var out SignedIn
-	err = s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err = s.tx(ctx, true, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := a.settle(ctx, tx, true); err != nil {
 			return err
 		}
@@ -424,7 +448,7 @@ func (s *Service) ownPassword(ctx context.Context, a *attempt, password, tempora
 
 func (s *Service) nameOf(ctx context.Context, user uuid.UUID) (string, error) {
 	var name string
-	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.tx(ctx, true, func(ctx context.Context, tx *store.OrgTx) error {
 		u, err := tx.UserForUpdate(ctx, user)
 		name = u.Name
 		return err
@@ -471,7 +495,7 @@ func (s *Service) rehash(ctx context.Context, a *attempt, password string) {
 	}
 	h, err := s.hash(ctx, a.known, password)
 	if err == nil {
-		err = s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		err = s.tx(ctx, true, func(ctx context.Context, tx *store.OrgTx) error {
 			_, _, err := tx.SetPassword(ctx, a.pw.User, h, nil, a.pw.Version)
 			return err
 		})
@@ -531,7 +555,7 @@ func (s *Service) change(ctx context.Context, a *attempt, in Change) (SignedIn, 
 		return SignedIn{}, err
 	}
 	var out SignedIn
-	err = s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err = s.tx(ctx, true, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := a.settle(ctx, tx, true); err != nil {
 			return err
 		}
@@ -563,21 +587,13 @@ func (s *Service) SignOut(ctx context.Context, t Token, everywhere bool, request
 	if !t.ok {
 		return nil
 	}
-	row, err := s.o.DB.LookupSession(ctx, t.hash)
-	if err != nil {
-		return err
-	}
-	err = s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		closed, err := tx.CloseSession(ctx, t.hash)
-		if err != nil || row == nil || row.Org != s.o.Org || !closed {
+	var row *store.SessionRow
+	err := s.lookups.do(ctx, false, func() error {
+		var err error
+		if row, err = s.o.DB.LookupSession(ctx, t.hash); err != nil {
 			return err
 		}
-		if everywhere {
-			if _, err := tx.CloseUserSessions(ctx, row.User); err != nil {
-				return err
-			}
-		}
-		return audit(ctx, tx, core.Actor{Kind: core.ActorUser, ID: row.User}, "session.close", row.User, requestID, map[string]any{"everywhere": everywhere})
+		return s.closeSession(ctx, t, row, everywhere, requestID)
 	})
 	if err != nil {
 		return err
@@ -589,13 +605,30 @@ func (s *Service) SignOut(ctx context.Context, t Token, everywhere bool, request
 	return nil
 }
 
+func (s *Service) closeSession(ctx context.Context, t Token, row *store.SessionRow, everywhere bool, requestID string) error {
+	return s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		closed, err := tx.CloseSession(ctx, t.hash)
+		if err != nil || row == nil || row.Org != s.o.Org || !closed {
+			return err
+		}
+		if everywhere {
+			if _, err := tx.CloseUserSessions(ctx, row.User); err != nil {
+				return err
+			}
+		}
+		return audit(ctx, tx, core.Actor{Kind: core.ActorUser, ID: row.User}, "session.close", row.User, requestID, map[string]any{"everywhere": everywhere})
+	})
+}
+
 // Ready says whether there is an active administrator who could sign in.
 func (s *Service) Ready(ctx context.Context) (bool, error) {
 	var ok bool
-	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		var err error
-		ok, err = tx.HasActiveAdmin(ctx)
-		return err
+	err := s.lookups.do(ctx, false, func() error {
+		return s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+			var err error
+			ok, err = tx.HasActiveAdmin(ctx)
+			return err
+		})
 	})
 	return ok, err
 }

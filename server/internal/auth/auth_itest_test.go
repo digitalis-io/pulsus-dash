@@ -4,6 +4,7 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/netip"
 	"os"
@@ -58,7 +59,13 @@ func migrate(t *testing.T, tdb *storetest.TestDB) {
 // node is one server's service on its own pool.
 func node(t *testing.T, url string, o Options) *Service {
 	t.Helper()
-	db, err := store.Open(itestCtx(t), url, 16)
+	return nodeOf(t, url, o, 16)
+}
+
+// nodeOf is node with a pool of that size.
+func nodeOf(t *testing.T, url string, o Options, pool int32) *Service {
+	t.Helper()
+	db, err := store.Open(itestCtx(t), url, pool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,15 +162,25 @@ func TestSignInSameAnswer(t *testing.T) {
 		if err := s.SetActive(itestCtx(t), system, ben.ID, false, ""); err != nil {
 			t.Fatal(err)
 		}
-		for _, c := range [][3]string{{"unknown", "nobody@example.org", wrong}, {"disabled, right password", benMail, benPass}, {"wrong", adaMail, wrong},
-			{"expired temporary", cleo.Email, temporary}, {"unusable hash", dora.Email, adaPass}, {"not an e-mail", "\x00", wrong}} {
+		madeUp := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+		for i, c := range [][3]string{{"unknown", "nobody@example.org", wrong}, {"disabled, right password", benMail, benPass}, {"wrong", adaMail, wrong},
+			{"expired temporary", cleo.Email, temporary}, {"unusable hash", dora.Email, adaPass}, {"not an e-mail", "\x00", wrong}, {"unknown again", "nobody@example.org", wrong}, {"wrong again", adaMail, wrong}} {
+			device := ""
+			if i%2 == 0 {
+				device = madeUp
+			}
 			before := s.gate.runs.Load()
-			_, err := signIn(t, s, c[1], c[2], home, "")
+			looks := s.deviceLooks.Load()
+			_, err := signIn(t, s, c[1], c[2], home, device)
 			if err != ErrSignIn { //nolint:errorlint // the very same error, nothing wrapped that could tell
 				t.Errorf("%s: %v", c[0], err)
 			}
 			if n := s.gate.runs.Load() - before; n != 1 {
 				t.Errorf("%s: %d hash runs, want 1", c[0], n)
+			}
+			// A made-up cookie must not cost a question only for those who have an account.
+			if n := s.deviceLooks.Load() - looks; n != 1 {
+				t.Errorf("%s with device %q: %d questions for the device, want 1", c[0], device, n)
 			}
 		}
 		if n := storetest.QueryInt(t, tdb.SuperURL, "SELECT count(*) FROM sessions"); n != 0 {

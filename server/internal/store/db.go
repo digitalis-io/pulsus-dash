@@ -103,6 +103,9 @@ func Open(ctx context.Context, url string, maxConns int32) (*Db, error) {
 	return &Db{pool: pool, password: cfg.ConnConfig.Password, lease: lease, leasePassword: cfg.ConnConfig.Password}, nil
 }
 
+// MaxConns is the size of the main pool.
+func (d *Db) MaxConns() int32 { return d.pool.Config().MaxConns }
+
 // Close closes every connection of both pools.
 func (d *Db) Close() {
 	d.pool.Close()
@@ -727,6 +730,16 @@ func (d *Db) LiveMembersLacking(ctx context.Context, capability string, live tim
 	names, err := dbgen.New(d.pool).LiveMembersLacking(ctx, dbgen.LiveMembersLackingParams{LiveMs: live.Milliseconds(), Cap: capability})
 	if err != nil {
 		return nil, scrub(authErr("live members", err), d.password)
+	}
+	return names, nil
+}
+
+// LiveMembersHostMismatch names the processes with a heartbeat within live that a request reached within seen whose
+// Origin wasn't its Host.
+func (d *Db) LiveMembersHostMismatch(ctx context.Context, live, seen time.Duration) ([]string, error) {
+	names, err := dbgen.New(d.pool).LiveMembersHostMismatch(ctx, dbgen.LiveMembersHostMismatchParams{LiveMs: live.Milliseconds(), SeenMs: seen.Milliseconds()})
+	if err != nil {
+		return nil, scrub(authErr("host mismatches", err), d.password)
 	}
 	return names, nil
 }
