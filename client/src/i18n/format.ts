@@ -310,13 +310,24 @@ export function formatTick(v: number, unit: Unit, decimals: number | null): stri
   return decimals === null ? formatValue(v, unit) : formatValue(v, unit, { fixed: decimals });
 }
 
-/** The labels of one axis's ticks (T27-006). */
+/**
+ * The labels of one axis's ticks (T27-006): `formatTick` with the axis's `decimals`, or with as few
+ * more (up to 10) as tell every tick apart (#866: `0.05` between `0.0` and `0.1`; `-0.0` reads as
+ * `0.0`). The engine's `dash_units::tick_texts` is the same.
+ */
 export function tickTexts(
   ticks: readonly number[],
   unit: Unit,
   decimals: number | null,
 ): readonly string[] {
-  return ticks.map((t) => formatTick(t, unit, decimals));
+  const texts = (d: number | null): string[] => ticks.map((t) => formatTick(t, unit, d));
+  if (decimals === null) return texts(null);
+  for (let d = decimals; d <= 10; d++) {
+    const out = texts(d);
+    const zero = formatTick(0, unit, d);
+    if (new Set(out.map((x) => (x === `-${zero}` ? zero : x))).size === out.length) return out;
+  }
+  return texts(decimals);
 }
 
 /**

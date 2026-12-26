@@ -1189,7 +1189,7 @@ The groups:
 | **Stack** | **Stacking** (None, Normal, 100 %); **Stack group** names the stack a panel's series join (A when blank) |
 | **Points** | **Show points** (Auto, Always, Never) and **Point size** (1–40). Not shown for Bars |
 | **Missing data** | **Missing values**: **Gaps** leaves a gap, **Connect** joins across it, **Connect below** joins only gaps shorter than its duration, **Zero** draws 0. **Break above** always breaks the line across a gap longer than its duration (blank: never) |
-| **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10) |
+| **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10; an axis whose steps are finer than that shows as many more as it needs) |
 | **Tooltip** | **Mode**: **All** (the default) lists every series at the crosshair's time; **Single** shows only the series under the pointer, or the one drawn nearest it; **Hidden** shows no card. **Sort**: **Descending** (the default) puts the highest value first, **Ascending** the lowest, **None** keeps the legend's order |
 
 Each group's name shows a dot while it holds a change, and its **Reset** returns it to the

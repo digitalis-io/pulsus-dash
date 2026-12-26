@@ -718,7 +718,8 @@ and placement of #408. Every member but `side` is optional, and an absent member
 - `min`, `max`: hard limits; they fix the domain.
 - `label`: drawn level above the axis's tick labels.
 - `decimals`: the tick labels' fraction digits (absent or null: the unit's three significant
-  digits).
+  digits). Ticks closer together than that get as few more as tell them apart (`tickTexts`, up to
+  10), so no two ticks of an axis have the same label.
 - `placement`: `auto` (the default) or `hidden` (the axis scales its series with no tick band).
 
 An axis with the defaults only is **plain**, and draws today's axis.
