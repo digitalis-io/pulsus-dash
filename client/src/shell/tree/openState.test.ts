@@ -1,5 +1,5 @@
 /** `unit:board-tree-open-state` and the state half of `unit:board-tree-current` (#877, plan §4.5). */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardTree } from '../../api/types';
 import { readTreeMemory, TREE_KEY, writeTreeMemory } from '../boardsNavState';
 import { buildModel } from './model';
@@ -114,5 +114,53 @@ describe('unit:board-tree-current (state)', () => {
     expect(v.active).toBe('b:deep');
     v.setOpen(['a'], false);
     expect(v.active).toBe('f:a');
+  });
+});
+
+describe('unit:board-tree-row-listeners', () => {
+  /** Which rows are told of what `act` does. */
+  const told = (v: TreeView, act: () => void): string[] => {
+    const rows = ['f:a', 'f:b', 'f:c', 'b:deep', 'b:other', 'b:top'];
+    const calls = rows.map((key) => ({ key, call: vi.fn() }));
+    const ends = calls.map(({ key, call }) => v.subscribeRow(key, call));
+    act();
+    for (const end of ends) end();
+    for (const { call } of calls) expect(call.mock.calls.length).toBeLessThanOrEqual(1);
+    return calls.filter(({ call }) => call.mock.calls.length > 0).map(({ key }) => key);
+  };
+
+  it('only the rows that a change touches are told', () => {
+    const v = view();
+    v.settle(model, null, true);
+    v.setActive('f:a');
+    expect(
+      told(v, () => {
+        v.setActive('b:top');
+      }),
+    ).toEqual(['f:a', 'b:top']);
+    expect(
+      told(v, () => {
+        v.setOpen(['c'], true);
+      }),
+    ).toEqual(['f:c']);
+    // The folders open and lead to the board, which has the mark and the tab stop.
+    expect(told(v, () => v.settle(model, 'deep', true))).toEqual(['f:a', 'f:b', 'b:deep', 'b:top']);
+    expect(told(v, () => v.settle(buildModel(TREE), 'deep', true))).toEqual([]);
+    expect(
+      told(v, () => {
+        v.setOpen(['a'], false);
+      }),
+    ).toEqual(['f:a', 'f:b', 'b:deep']);
+  });
+
+  it('a row that is gone is not told; the whole tree is, once a change', () => {
+    const v = view();
+    v.settle(model, null, true);
+    const [gone, all] = [vi.fn(), vi.fn()];
+    v.subscribeRow('f:c', gone)();
+    v.subscribe(all);
+    v.setOpen(['c'], true);
+    expect(gone).not.toHaveBeenCalled();
+    expect(all).toHaveBeenCalledTimes(1);
   });
 });

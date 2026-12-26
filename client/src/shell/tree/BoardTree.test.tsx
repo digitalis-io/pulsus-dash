@@ -148,13 +148,13 @@ describe('unit:board-tree-keys', () => {
       row('Shop').focus();
     });
     await user.keyboard('{F2}');
-    expect(await screen.findByRole('dialog', { name: 'Rename folder' })).toBeVisible();
+    expect(await dialog('Rename folder')).toBeVisible();
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(focused()).toBe('Shop');
     });
     await user.keyboard('{Delete}');
-    expect(await screen.findByRole('dialog', { name: 'Delete folder' })).toBeVisible();
+    expect(await dialog('Delete folder')).toBeVisible();
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(focused()).toBe('Shop');

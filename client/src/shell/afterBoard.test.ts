@@ -14,7 +14,11 @@ describe('unit:board-tree-after-board', () => {
   });
 
   const board = ['board', 'demo', 'b-1'];
-  const panels = (n: number) => ({ spec: { panels: Array.from({ length: n }, () => ({})) } });
+  /** A board with `n` panels, and `inSection` more in a section. */
+  const panels = (n: number, inSection = 0) => {
+    const list = (k: number) => Array.from({ length: k }, () => ({}));
+    return { spec: { panels: list(n), sections: [{ panels: list(inSection) }] } };
+  };
   const start = () => {
     const qc = new QueryClient();
     const go = vi.fn();
@@ -32,6 +36,16 @@ describe('unit:board-tree-after-board', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(go).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(BOARD_MAX_MS);
+    expect(go).toHaveBeenCalledTimes(1);
+  });
+
+  it('a board with all its panels in sections waits too', async () => {
+    const { qc, go } = start();
+    qc.setQueryData(board, panels(0, 2));
+    await vi.advanceTimersByTimeAsync(QUERIES_MAX_MS - 1);
+    expect(go).not.toHaveBeenCalled();
+    void qc.query({ queryKey: ['data', 'panel', 'demo', 'p1'], queryFn: never });
+    await vi.advanceTimersByTimeAsync(0);
     expect(go).toHaveBeenCalledTimes(1);
   });
 

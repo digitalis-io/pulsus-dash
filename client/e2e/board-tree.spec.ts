@@ -178,6 +178,47 @@ test.describe('e2e:board-tree-selection', () => {
     await expect.poll(() => filledOutside(page, rgb)).toBeGreaterThan(20);
   });
 
+  test('a board in closed folders, below the rows in view: its row comes into view', async ({
+    page,
+  }) => {
+    const many = flat(30);
+    const seed = {
+      folders: [
+        ['z', 'Zone'],
+        ['zz', 'Inner', 'z'],
+        ...Array.from({ length: 24 }, (_, i) => [`f-${String(i)}`, `Folder ${String(i)}`] as const),
+      ] as const,
+      boards: [
+        ...many.boards,
+        ...many.boards.map(([uid, title]) => [`z${uid}`, `Zone ${title}`, 'zz'] as const),
+      ],
+    };
+    await seedTree(page, seed);
+    // From a link.
+    await openTree(page, '/t/demo/board/zm-20');
+    await expect.poll(() => currentRows(page)).toEqual(['row Zone Board 020']);
+    await expect(rowOf(page, 'Zone Board 020')).toBeInViewport({ ratio: 1 });
+    // Within the app, with its folders closed again: Back to the board from another.
+    await rowOf(page, 'Board 029').scrollIntoViewIfNeeded();
+    await rowOf(page, 'Board 029').click();
+    await expect.poll(() => currentRows(page)).toEqual(['row Board 029']);
+    await rowOf(page, 'Zone').scrollIntoViewIfNeeded();
+    await rowOf(page, 'Zone').click();
+    await expect(item(page, 'Zone Board 020')).toHaveCount(0);
+    await page.goBack();
+    await expect.poll(() => currentRows(page)).toEqual(['row Zone Board 020']);
+    await expect(rowOf(page, 'Zone Board 020')).toBeInViewport({ ratio: 1 });
+    // With Boards closed meanwhile: as it opens.
+    await page.goForward();
+    await rowOf(page, 'Zone').scrollIntoViewIfNeeded();
+    await rowOf(page, 'Zone').click();
+    await menu(page).getByRole('button', { name: 'List of boards' }).click();
+    await page.goBack();
+    await menu(page).getByRole('button', { name: 'List of boards' }).click();
+    await expect.poll(() => currentRows(page)).toEqual(['row Zone Board 020']);
+    await expect(rowOf(page, 'Zone Board 020')).toBeInViewport({ ratio: 1 });
+  });
+
   test('a folder opened above: fill and row are one box in every frame', async ({ page }) => {
     await seedTree(page, DEEP);
     await openTree(page, '/t/demo/board/t-1');

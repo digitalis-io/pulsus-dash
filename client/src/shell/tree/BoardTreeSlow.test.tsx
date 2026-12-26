@@ -1,6 +1,6 @@
 /**
  * The board tree when answers are slow or missing (#877): `unit:board-tree-focus`,
- * `unit:board-tree-slow`. The stub answers at once, so each case delays what it is about.
+ * `unit:board-tree-slow`, `unit:board-tree-reveal`. The stub answers at once, so each case delays what it is about.
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -61,6 +61,29 @@ describe('unit:board-tree-focus', () => {
     await noDialog();
     await settle();
     expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: 'Boards' }));
+  });
+
+  it('once the focus went to Boards, a later change leaves it alone', async () => {
+    const { user, api: a, router, queryClient } = await show('/t/demo/admin');
+    slowTree(a, 20);
+    await user.click(press(await pick(user, 'Payments', 'Delete…'), 'Delete'));
+    await noDialog();
+    await settle();
+    expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: 'Boards' }));
+    act(() => {
+      (document.activeElement as HTMLElement).blur();
+    });
+    await act(() => a.createFolder('demo', 'Redis', 'root'));
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(names()).toContain('Redis');
+    });
+    expect(document.activeElement).toBe(document.body);
+    await act(() => router.navigate('/t/demo/board/over'));
+    await waitFor(() => {
+      expect(current()).toEqual(['row Overview']);
+    });
+    expect(document.activeElement).not.toBe(within(nav()).getByRole('link', { name: 'Boards' }));
   });
 
   it('a moved row: the row where it is now, else the closed folder it went to', async () => {
@@ -201,6 +224,34 @@ describe('unit:board-tree-slow', () => {
     expect(names()).toContain('Overview 2');
   });
 
+  it('a late answer to a delete moves only who is still on that board', async () => {
+    const { user, api: a, router } = await show('/t/demo/board/over');
+    const drop = a.deleteBoard.bind(a);
+    vi.spyOn(a, 'deleteBoard').mockImplementation(async (...p) => {
+      await new Promise((r) => setTimeout(r, 300));
+      return drop(...p);
+    });
+    const at = () => router.state.location.pathname;
+    const remove = async (name: string): Promise<void> => {
+      const d = await pick(user, name, 'Delete…');
+      await user.click(press(d, 'Delete'));
+      await user.click(press(d, 'Cancel'));
+      await noDialog();
+    };
+    await remove('Overview');
+    await act(() => router.navigate('/t/demo/board/pay'));
+    await settle(500);
+    expect(names()).not.toContain('Overview');
+    expect(at()).toBe('/t/demo/board/pay');
+
+    // Asked for on another page; the user is on the board when the answer comes.
+    await act(() => router.navigate('/t/demo/admin'));
+    await remove('Payments');
+    await act(() => router.navigate('/t/demo/board/pay'));
+    await settle(500);
+    expect(at()).toBe('/t/demo/boards');
+  });
+
   it('a new board whose folder, the only one, was deleted: says so and goes to the top', async () => {
     const a = api();
     for (const f of ['kafka', 'empty', 'infra']) await a.deleteFolder('demo', f);
@@ -242,5 +293,64 @@ describe('unit:board-tree-slow', () => {
     });
     await user.click(within(nav()).getByRole('button', { name: 'List of boards' }));
     expect(current()).toEqual(['Boards']);
+  });
+});
+
+describe('unit:board-tree-reveal', () => {
+  /** The names of the rows scrolled to the middle, in turn. */
+  const scrolls = (): (string | null | undefined)[] => {
+    const to: (string | null | undefined)[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
+      this: Element,
+      o?: boolean | ScrollIntoViewOptions,
+    ) {
+      if (typeof o === 'object' && o.block === 'center')
+        to.push(this.querySelector('[id$="-name"]')?.textContent);
+    });
+    return to;
+  };
+
+  it('on load: a board in closed folders, once', async () => {
+    const to = scrolls();
+    const { queryClient } = await show('/t/demo/board/lag');
+    await waitFor(() => {
+      expect(to).toEqual(['Lag']);
+    });
+    await act(() => queryClient.invalidateQueries());
+    await settle(50);
+    expect(to).toEqual(['Lag']);
+  });
+
+  it('on navigation: closed folders, open ones, and none for a page without a board', async () => {
+    const to = scrolls();
+    const { router } = await show('/t/demo/board/over');
+    await act(() => router.navigate('/t/demo/board/topics'));
+    await waitFor(() => {
+      expect(to).toEqual(['Overview', 'Topics']);
+    });
+    await act(() => router.navigate('/t/demo/board/lag'));
+    await waitFor(() => {
+      expect(to).toEqual(['Overview', 'Topics', 'Lag']);
+    });
+    await act(() => router.navigate('/t/demo/admin'));
+    await settle(50);
+    expect(to).toHaveLength(3);
+  });
+
+  it('a board whose row comes late: scrolled to then, unless the user has gone on', async () => {
+    const to = scrolls();
+    const { user, router } = await show('/t/demo/board/over');
+    await user.click(within(nav()).getByRole('button', { name: 'List of boards' }));
+    await act(() => router.navigate('/t/demo/board/lag'));
+    await act(() => router.navigate('/t/demo/admin'));
+    await user.click(within(nav()).getByRole('button', { name: 'List of boards' }));
+    await settle(50);
+    expect(to).toEqual(['Overview']);
+    await user.click(within(nav()).getByRole('button', { name: 'List of boards' }));
+    await act(() => router.navigate('/t/demo/board/carts'));
+    await user.click(within(nav()).getByRole('button', { name: 'List of boards' }));
+    await waitFor(() => {
+      expect(to).toEqual(['Overview', 'Carts']);
+    });
   });
 });
