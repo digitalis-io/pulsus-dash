@@ -73,8 +73,9 @@ describe('unit:newest-age', () => {
     expect(stat(undefined)).toBeNull();
     expect(stat({ ...range(MIN, 3 * H), source: 'instant' } as ExploreResult)).toBeNull();
     // Not asked for up to now.
-    const { asOfMs: _, ...past } = range(MIN, 3 * H) as Extract<ExploreResult, { kind: 'series' }>;
-    expect(stat(past)).toBeNull();
+    expect(
+      stat({ ...range(MIN, 3 * H), asOfMs: undefined } as unknown as ExploreResult),
+    ).toBeNull();
     expect(stat({ kind: 'string', value: 'x', completeness: EMPTY })).toBeNull();
     expect(stat(range(MIN))).toBeNull();
   });
