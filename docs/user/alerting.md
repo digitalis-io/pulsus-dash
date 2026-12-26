@@ -2073,8 +2073,8 @@ order alerts are listed in or by trying values against the filter.
 ## Alerts on panels
 
 A board shows the alert rules linked to each of its panels (#526): a badge and a list on every
-panel, and on a line or bars panel's chart the alert lines, the alert lanes, their ⚠/✓ marks, the firing
-tint and the problem series ([on the chart](#on-the-chart)).
+panel, and on the chart, where it has a time axis, the alert lanes with their ⚠/✓ marks; on lines and bars also the alert
+lines, the firing tint and the problem series ([on the chart](#on-the-chart)).
 
 - **The badge.** A panel with linked rules has a badge in its header: the worst rule's state and,
   with more than one rule, their count, for example **● Firing 2**. Firing is coloured by the worst
@@ -2094,7 +2094,7 @@ tint and the problem series ([on the chart](#on-the-chart)).
   range; with several rules, the one on top lists those of all of them. Silence is not available yet.
 - **The Inspector.** Inspecting a panel shows the same rows in its **Alerts** section.
 - **Refresh.** The board reads the rules once for the whole board and again every 15 seconds, and
-  at once with **Refresh now**. If the read fails, every badge and row is removed, an open list says
+  at once with **Refresh now**. A refresh or a zoom in keeps the alerts on screen while they are read again; another time range shows them once they are read. If the read fails, every badge and row is removed, an open list says
   **Alerts unavailable** and the board says **Alerts could not be loaded.**; the chart's lines,
   lanes and tint go too, and the plot takes its full height again. They return with the next read
   that succeeds. Rules you may not read are never shown.
@@ -2106,7 +2106,7 @@ that was made on the panel or pinned to it. A rule that only asks the same query
 without a mark doesn't say that nothing alerted. [The History page](#the-history-page) has every alert, and
 [Explore](#alerts-in-explore) marks the rules that ask the query on screen. To have a rule on a panel, pin it there.
 
-A line or a bars panel draws its linked rules on its chart, apart from the panel's own display thresholds
+A panel whose chart has a time axis draws its linked rules on it, apart from the panel's own display thresholds
 (which stay dashed). Nothing is drawn while
 the board is in **Edit** mode; full screen shows the same as the panel.
 
@@ -2115,7 +2115,8 @@ the board is in **Edit** mode; full screen shows the same as the panel.
 | Line | everything below |
 | Bars (over time) | the same, with one exception: bars of several series are stacked, so the axis has their sum, which no condition compares. Then there is no alert line, and the chips stand at the top. With one series, or one isolated in the legend, the line is there at every range: a bar is one step of the query, or the highest of a few. Bars that count log lines have no line |
 | Bar chart (by category) | the alert line across the bars at its value, and its chip where the bars leave room for it (without room there is the line alone). The line is there when a bar shows one value that its series had: the last, first, lowest or highest of the range. The first, lowest and highest needn't be the present one, so a bar can cross the line though nothing fires now. It has no time axis, so it can't show when an alert was raised: the badge says what fires now, and **History** has the rest. When its bars are means, sums or counts over the range there is no line, as the condition compares single values |
-| Stat, gauge, bar gauge, bullet, pie, table, histogram, heatmap, state timeline, logs, map | the badge in the header, with its list and **History** |
+| Heatmap, state timeline | the lanes and the ⚠/✓ marks, in rows of their own under the plot, so that they hide no cell: a click on a cell, its tooltip and a selection work to the last row. There is no alert line and no chip, as these axes don't show the value that a condition compares: the badge leads to the rules. On a heatmap the firing tint lies behind the cells, seen where a cell is empty; a state timeline has none, as its rows have the same colours. A very low panel keeps its room for the cells and shows no lanes and no marks, also when you come to it from an alert: then the line over the board and the badge say what there is, and full screen shows the marks |
+| Stat, gauge, bar gauge, bullet, pie, table, histogram, logs, map | the badge in the header, with its list and **History** |
 
 - **Alert lines.** A threshold rule is a solid line at its value on the left axis, in its severity's
   colour (SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch), with a small notch at the plot's right
@@ -2135,7 +2136,7 @@ the board is in **Edit** mode; full screen shows the same as the panel.
   Firing solid, Firing·Silenced paler with 🔇, In maintenance paler with a top edge and 🛠, Pending
   hatched grey, NoData and Error hatched, Unknown dotted. Three rules have a lane each; from four
   rules the fourth lane, labelled **+n**, shows the worst state of all the others at each moment.
-  ⚠, a badge in the severity's colour, marks each start of firing and ✓ each resolution, along the bottom of the plot. Cues and marks
+  ⚠, a badge in the severity's colour, marks each start of firing and ✓ each resolution, along the bottom of the plot (on a heatmap and a state timeline under it). Cues and marks
   too close together are grouped (`🔇3 🛠1`), never dropped: a chart with hundreds of alerts shows at most 16 marks, each for all
   that lie there.
 - **From a mark to its alert.** Press a span (a little under it counts too), its ⚠ or its ✓: the
@@ -2160,9 +2161,10 @@ the board is in **Edit** mode; full screen shows the same as the panel.
 
 ## Alerts in Explore
 
-Explore draws the alert rules that cover the query it shows (#647, ALR-040), as a line panel draws
-its linked rules ([on the chart](#on-the-chart)): the firing tint, the alert lines and chips, the
-lanes with their ⚠/✓ marks, and ⚠ before each problem series in the table.
+Explore draws the alert rules that cover the query it shows (#647, ALR-040), as a board panel draws
+its linked rules ([on the chart](#on-the-chart)), on a line, bars, a heatmap and a state timeline: each what its kind
+shows there. Under a line, ⚠ stands before each problem series in the table. A bar chart by category and a pie have the badge
+and its list without marks; a stat shows neither.
 
 - **Which rules.** A rule covers the query when one of its queries (any of A to D) is the same
   query: the same language and exactly the same text, byte for byte. The rule must query the tenant
@@ -2184,7 +2186,7 @@ lanes with their ⚠/✓ marks, and ⚠ before each problem series in the table.
 - **Only for the result on screen.** Typing in the editor reads nothing. While a run is pending
   (another query, the same query again, or a new time range), or after it failed and the old chart
   is still shown, every alert band, line, lane and badge is hidden at once; they come back when the
-  new result arrives. A bars, stat or heatmap chart, and the 3D view, read and show none.
+  new result arrives; choosing another kind of chart can run the query again. A stat and the 3D view read and show none.
 - **Refresh.** The rules are read once per query and window and again every 15 seconds. If a read
   fails, everything is removed and the toolbar shows **Alerts unavailable** (its tooltip says they
   return with the next read that succeeds).
@@ -2504,8 +2506,9 @@ here.
 | The backtest of SLO burn rules on the chart | available ([SLO burn in the backtest](#slo-burn-in-the-backtest)) |
 | Anomaly conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
 | Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
-| The alert lines, lanes, ⚠/✓ marks and firing tint on line and bars panels, the problem series on line panels, the alert line on bar charts | available ([on the chart](#on-the-chart)) |
-| The same on bars panels and in 3D; Explore charts | coming |
+| The alert lines, lanes, ⚠/✓ marks and firing tint on line and bars panels, the lanes and marks on heatmaps and state timelines, the problem series on line panels, the alert line on bar charts | available ([on the chart](#on-the-chart)) |
+| The same in Explore | available ([alerts in Explore](#alerts-in-explore)) |
+| The same in 3D | coming |
 | Authoring on the chart: Add alert, Create alert from the Inspector (boards and Explore), Promote thresholds, Edit in the panel's window | available ([making an alert on a panel](#making-an-alert-on-a-panel)) |
 | The backtest on the chart, the threshold handle, lanes, the rule switcher, drag to create, and the Re-sync figures | available ([the backtest on the chart](#the-backtest-on-the-chart)) |
 | Drift, Compare and Re-sync on the chart | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |

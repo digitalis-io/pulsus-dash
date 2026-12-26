@@ -16,9 +16,9 @@ import {
   type BoardAlerts,
 } from '../../alerts/boardAlerts';
 import { EXPLORE_PANEL, type ExploreAlerts } from '../../alerts/exploreAlerts';
-import type { PanelAlertModel } from '../../alerts/overlays';
+import { alertedSpec, sumsOf, type PanelAlertModel } from '../../alerts/overlays';
 import type { PressClaim } from '../../charts/ChartFrame';
-import type { FrameSummary, View3dState, VisSpec } from '../../engine/api';
+import type { FrameData, FrameSummary, View3dState, VisSpec } from '../../engine/api';
 import { LINEAR } from '../../vis/axes';
 import { AlertLayer } from '../board/AlertLayer';
 import { ta } from '../../alerts/t';
@@ -30,7 +30,7 @@ import listStyles from '../board/PanelAlerts.module.css';
 import styles from './Explore.module.css';
 
 /**
- * Whether the chart shows its 2D view, and its `onView3d` (T16-035: alerts are a 2D line chart's;
+ * Whether the chart shows its 2D view, and its `onView3d` (T16-035: alerts are a 2D chart's;
  * the 3D view and its morph read and show none, #647).
  */
 export function useFlat(): readonly [boolean, (s: View3dState) => void] {
@@ -44,12 +44,13 @@ export function useFlat(): readonly [boolean, (s: View3dState) => void] {
 }
 
 /**
- * A chart's alerts (#647): its spec with the model's underlay (a line only), the model's
+ * A chart's alerts (#647): its spec with what its kind draws of the model (`alertedSpec`), the model's
  * `AlertLayer` as `ChartFrame`'s overlay (panel `explore`), and the list the layer opens.
  */
 export function useChartAlerts(
   model: PanelAlertModel | null,
   spec: VisSpec | null,
+  data: FrameData | null,
 ): {
   readonly list: ReturnType<typeof useAlertsList>;
   readonly chartSpec: VisSpec | null;
@@ -57,9 +58,10 @@ export function useChartAlerts(
 } {
   const list = useAlertsList();
   const { onOpenRule } = list;
+  const sums = spec !== null && sumsOf(spec, data);
   const chartSpec = useMemo(
-    () => (spec?.kind === 'line' && model !== null ? { ...spec, alerts: model.underlay } : spec),
-    [spec, model],
+    () => (spec === null ? null : alertedSpec(spec, model?.underlay, sums)),
+    [spec, model, sums],
   );
   const scale =
     spec?.kind === 'line' ? (spec.axes?.find((a) => a.side === 'left')?.scale ?? LINEAR) : LINEAR;
@@ -72,12 +74,13 @@ export function useChartAlerts(
               model={model}
               summary={s}
               scale={scale}
+              axis={sums || s.binned?.by === 'sum' ? null : 'y'}
               panelId="explore"
               onOpenRule={onOpenRule}
               claimRef={claim}
             />
           ),
-    [model, scale, onOpenRule],
+    [model, scale, sums, onOpenRule],
   );
   return { list, chartSpec, overlay };
 }

@@ -939,7 +939,7 @@ backtest's lanes and a board panel's alert lanes).
 
 ### A board panel's alert layer (#526 part B)
 
-`AlertLayer` (`src/pages/board/AlertLayer.tsx`, `AlertLayer.module.css`) is a board line panel's
+`AlertLayer` (`src/pages/board/AlertLayer.tsx`, `AlertLayer.module.css`) is a board panel's
 linked rules over its 2D plot, in the `overlay` under the display thresholds' handles; the model is
 `alertModel`'s ([alerts](alerts.md#the-chart-layer-526-part-b)). The renderer draws the tint and
 the range areas and reserves the lanes' band ([engine](engine.md#a-board-panels-alerts-526-part-b)).
@@ -956,6 +956,12 @@ the range areas and reserves the lanes' band ([engine](engine.md#a-board-panels-
 | Note | said through `PressClaim.say` in the chart's own card, as its first line (`[data-alert-tip]`), so there is one card and it lies outside the plot and the time axis: on hover (a mark, a cue's box, else the span under the pointer ± 2 px) and on the active option while the timeline has the focus: "title · State · since 12:40 · 3 firing" ("12:22–12:31"; "already firing at 12:00"), "Press for the alert", "History incomplete" after a truncated read; a mark's, over the plot, too. Times on another day than the window's end have their date |
 | Presses | by the frame's `PressClaim`, never a DOM target over the plot ([alerts](alerts.md#the-chart-layer-526-part-b)); `[data-over-alert]` on the frame gives the pointer |
 | Bracket | `[data-alert-focus]`, 2 px in `accent`, round the alert that the board was opened for, from the marks' row to its lane |
+
+**Cells (#856).** On a heatmap and a state timeline the whole plot is cells. What the table measures from the plot's bottom (the marks' row, lanes, cues, fold
+label, bracket, listbox, the picker) is measured from `footOf`, 12 px lower (`markRowOf`); on the other kinds that is the plot's bottom. There are no lines and chips.
+`hit` answers nothing down to the plot's bottom, for a finger too, so the lowest row's hover, press, selection and brush are the chart's; a finger has the marks' row, the
+lanes and 19 px under them. The renderer says how much room it left (`FrameSummary.alertBand`): with 0, or before it has drawn with the alerts, there are no lanes, no marks and no tab stop.
+`ChartFrame` puts the hovered time's pill and the card's foot under that band.
 
 Placement is in layout effects through refs and data attributes (no React state per summary);
 marks and cues are written as DOM nodes; each placement is a `performance.measure('alert-layer')`

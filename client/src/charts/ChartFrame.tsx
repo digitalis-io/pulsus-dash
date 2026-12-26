@@ -126,7 +126,7 @@ import { tooltipOf, withoutTooltip } from '../vis/tooltip';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
-import { BOTTOM } from '../engine/canvas2d/layout';
+import { BOTTOM, laneBandOf, marksTime } from '../engine/canvas2d/layout';
 import { glideTo } from './glide';
 import { useReadout } from './readout';
 import {
@@ -1509,9 +1509,8 @@ function ChartFrameBody({
   const lanes3d = in3d && spec.kind === 'line';
   const card = hasCard(hover, tip.mode, tip.sort, selected, lanes3d);
   // The alert lanes lie between the plot and the time axis: the hovered time and the card go below them.
-  const laneRows =
-    at2d && (spec.kind === 'line' || spec.kind === 'bars') ? (spec.alerts?.laneRows ?? 0) : 0;
-  const lanesH = laneRows === 0 ? 0 : laneRows * (size['alert-lane'] + 1) + 1;
+  // Under cells as many px as were left there; none until they are drawn with the alerts.
+  const lanesH = at2d ? (summary?.alertBand ?? laneBandOf(spec, 0)) : 0;
   const note = said !== null && popup === null && at2d && (said.pointed || !card) ? said : null;
   useReadout(
     tooltipRef,
@@ -1907,7 +1906,7 @@ function ChartFrameBody({
       {overlay !== undefined &&
         summary !== null &&
         at2d &&
-        (spec.kind === 'line' || spec.kind === 'bars' || spec.kind === 'barchart') &&
+        (marksTime(spec.kind) || spec.kind === 'barchart') &&
         overlay(summary, claim)}
       {popup}
       {spec.kind === 'line' &&

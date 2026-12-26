@@ -27,7 +27,7 @@ with board spec v18; Explore offers it too, and its auto-vis picks it for state-
 
 ## Spec and data
 
-`StateTimelineSpec` is `{kind, title, unit, mappings, showValues, rowHeight, perPage, page?}`.
+`StateTimelineSpec` is `{kind, title, unit, mappings, showValues, rowHeight, perPage, page?, alerts?}`.
 `page` is the pager's, not a board key. The data is a `series` frame; its optional `stepMs` is
 the query step and the gap threshold (T21-004). Without it the frame uses the smallest step
 between samples. `validateFrameData` accepts series and refuses a non-positive step.
@@ -73,13 +73,15 @@ values: the run keeps its parts, `mixed`, `distinct` and `samples`. A run narrow
 is short; consecutive short runs become one **reduction mark**, "n states", drawn as a neutral
 half-height bar in the `reduced` token. The bar never takes a member's colour; watch, degraded and
 failing members are drawn in theirs, each in its place. `overlays` places these and a newest run under 6 px (the widths are T21-003's); they are drawn after all of
-the row's marks, and the pointer and a click ask them first. When one is wider than it lasted, `StateSummary.widened` puts "Short problems are drawn wider than they lasted" first on the meter line, which takes up to three lines and has all of it in its title, and in the ⓘ button's tooltip. A
+the row's marks, and the pointer and a click ask them first. When one is wider than it lasted, `StateSummary.widened` puts "Short problems are drawn wider than they lasted" first on the meter line, which takes up to three lines and has all of it in its title, and in the ⓘ button's tooltip. The line takes its height from the rows, so it could push the row it is about to the next page and go with it. So once shown its room stays (the most it needed, for this size and query) until a page has every row and none needs it (#856). A
 glyph is drawn only by the fit rule below. The meter line reads "k reduced
 marks (n parts): hover or zoom to identify" while any is drawn.
 
 ## Drawing
 
-Rows are 16 to 28 CSS px; a page holds at most `perPage` rows that fit. Past 500 series the
+Rows are 16 to 28 CSS px; a page holds at most `perPage` rows that fit. With linked alert rules (#856) the marks and lanes
+have a band under the last row (`laneBandOf`, 18 to 33 px): the rows shrink first, and only at 16 px do up to three move to the next page. Where
+`min(48, 16 × rows)` px wouldn't be left for them there is no band. Past 500 series the
 frame draws the first 500, and the frame's notice reads "Showing 500 of N series". The label
 column (at most 168 px, or 30 % of the frame) names each row, with the glyph of its worst alert
 state; healthy rows are muted. A row's name is the one the line legend gives its series (T22-018):

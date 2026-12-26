@@ -53,7 +53,7 @@ import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import { drawAxes } from './draw';
 import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
-import { BAR_FONT, BOTTOM } from './layout';
+import { BAR_FONT, BOTTOM, CELLS_MIN, laneBandOf } from './layout';
 import { withAlpha, type ThemeColours } from './palette';
 import type { PatternTiles } from './patternTiles';
 import { GLYPH_PAD, GLYPH_PX, glyphPlan, glyphState, runFits } from './stateGlyphs';
@@ -478,9 +478,9 @@ function drawLabels(i: LayerInput, rows: readonly StateRowModel[], labelW: numbe
   }
 }
 
-/** The frame's layout: the label column, the plot and the rows a page holds. */
-function layout(i: LayerInput, names: readonly string[], rows: number) {
-  const band = eventBandOf('stateTimeline', i.events);
+/** The frame's layout: the label column, the plot, the alerts' band and the rows a page holds. */
+function layout(i: LayerInput, names: readonly string[], perPage: number) {
+  const events = eventBandOf('stateTimeline', i.events);
   let labelW = 0;
   if (i.cssW >= LABEL_MIN_FRAME && names.length > 0) {
     i.ctx.font = BAR_FONT;
@@ -490,10 +490,14 @@ function layout(i: LayerInput, names: readonly string[], rows: number) {
     labelW = Math.ceil(Math.min(LABEL_MAX, i.cssW * LABEL_SHARE, widest + glyphW + space['3']));
   }
   const x = labelW + space['2'];
-  const top = space['2'] + band;
-  const avail = Math.max(0, i.cssH - top - BOTTOM);
+  const top = space['2'] + events;
+  const room = Math.max(0, i.cssH - top - BOTTOM);
+  // A few rows need less than cells of any height do (#856).
+  const rows = Math.max(1, Math.min(names.length, perPage));
+  const band = laneBandOf(i.spec, room, Math.min(CELLS_MIN, ROW_MIN * rows));
+  const avail = room - band;
   const fit = Math.max(1, Math.floor(avail / ROW_MIN));
-  return { labelW, x, top, avail, fit, width: Math.max(0, i.cssW - x - space['2']), rows };
+  return { labelW, x, top, avail, band, fit, width: Math.max(0, i.cssW - x - space['2']) };
 }
 
 /** The `a11y` summary's state part and facts, with the pick, of a drawn state timeline. */
@@ -508,7 +512,7 @@ export function drawStateTimeline(
   const perPage = Math.max(1, Math.min(spec.perPage, 100));
   // Names of every capped row, so the label column keeps its width from page to page.
   const names = capped.map(nameOf);
-  const l = layout(i, names, capped.length);
+  const l = layout(i, names, perPage);
   const per = Math.max(1, Math.min(perPage, l.fit));
   const pages = Math.max(1, Math.ceil(capped.length / per));
   const page = Math.min(Math.max(0, Math.floor(spec.page ?? 0)), pages - 1);
@@ -598,7 +602,7 @@ export function drawStateTimeline(
     }
   }
   drawLabels(i, rows, l.labelW);
-  drawAxes(i, plot, [], false);
+  drawAxes(i, plot, [], false, l.band);
   const events = layoutEventLabels(ctx, plot, w, i.events ?? []);
   drawEventLines(i, plot, events.lines);
   const eventLabels = drawEventLabels(i, events.labels);
@@ -634,6 +638,7 @@ export function drawStateTimeline(
   const summary: FrameSummary = {
     ...frameSummary('stateTimeline', w, plot, all.length, capped.length, NONE, null),
     eventLabels,
+    ...(spec.alerts === undefined ? {} : { alertBand: l.band }),
     states,
     facts: summaryFacts(spec.title, runsOf, w, (k) => byKey.get(k) ?? k),
   };

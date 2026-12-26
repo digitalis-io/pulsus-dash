@@ -13,6 +13,7 @@ import { ALERT_KEY, eventPath, PANEL_KEY, readAlertKey, refOf } from '../../aler
 import { ta } from '../../alerts/t';
 import { useApi } from '../../app/providers';
 import { allPanels } from '../../boards/editorState';
+import { marksTime } from '../../engine/canvas2d/layout';
 import { formatMoment } from '../../i18n/format';
 import { cx } from '../../kit/cx';
 import { IconButton } from '../../kit/IconButton';
@@ -20,9 +21,6 @@ import { contextSearchString } from '../../state/contextSearch';
 import { useTimeContext } from '../../state/useTimeContext';
 import styles from './AlertShown.module.css';
 import { panelCard } from './panelCard';
-
-/** The kinds that can mark an alert; `auto` may become one of them. */
-const MARKING: readonly string[] = ['line', 'bars', 'auto'];
 
 export function useAlertShown(p: {
   readonly tenant: string;
@@ -110,6 +108,7 @@ export function useAlertShown(p: {
   if (event === undefined) return { shown: null, line: null };
   const moment = (ms: number): string => formatMoment(ms, anchorMs, timeZone);
   const { title } = event.rule;
+  const kind = place?.panel.vis.kind ?? 'auto';
   const start = moment(event.start);
   const from = event.startsBefore ? ta('alerts.shown.before', { time: start }) : start;
   const line = (
@@ -126,7 +125,8 @@ export function useAlertShown(p: {
       {place === undefined ? (
         <span>{ta('alerts.shown.gone')}</span>
       ) : (
-        !MARKING.includes(place.panel.vis.kind) && <span>{ta('alerts.shown.unmarked')}</span>
+        // `auto` may become a kind that marks them.
+        !marksTime(kind) && kind !== 'auto' && <span>{ta('alerts.shown.unmarked')}</span>
       )}
       <Link to={eventPath(tenant, refOf(event))} className={cx(styles['back'])}>
         {ta('alerts.shown.back')}

@@ -5,7 +5,9 @@
  * The key is `['data', 'alerts', tenant, scope epoch, board, fromMs, toMs]`: a window or epoch
  * change is a new key, so an old window's late answer fills only its own entry, and Refresh now
  * (every `['data']` query) reads it again. Each read sends the key's own last answer, whose ETag
- * goes as `If-None-Match`; a 304 resolves to that same object, so nothing re-renders. Entries of
+ * goes as `If-None-Match`; a 304 resolves to that same object, so nothing re-renders. While a new
+ * window's first read runs, the board's last answer stays where it covers that window (#856): else each
+ * refresh would take the lanes' band from the charts and give it back. Entries of
  * windows no longer shown go after a minute. The first failure that is not an abort hides every
  * rule at once (no retry), although the cache keeps the last answer.
  */
@@ -81,6 +83,8 @@ export const AlertShownContext = createContext<AlertShown | null>(null);
 export const ALERTS_POLL_MS = 15_000;
 /** An entry of a window no longer shown is dropped after this long. */
 const ALERTS_GC_MS = 60_000;
+/** An answer that ends so long before the new window still stands for it: a refresh every minute, a little late. */
+const KEPT_GAP_MS = 65_000;
 
 function isAbort(e: unknown): boolean {
   return typeof e === 'object' && e !== null && 'name' in e && e.name === 'AbortError';
@@ -90,7 +94,9 @@ function isAbort(e: unknown): boolean {
  * An overlay read (the board's, #526, and Explore's, #647) under `['data', 'alerts', ...key,
  * fromMs, toMs]` of the shown window: polled, kept a minute, never retried; each read gets the
  * key's own last answer as `prior` (a 304 resolves to it). `failed`: the last read failed, not by
- * an abort (fail closed).
+ * an abort (fail closed). `keep`: until a new window's first read settles, `data` is what the key's
+ * window before answered (where the new one ends later, as `keep` gives it with the end of what was read), if that covers the new one but for
+ * its last minute and didn't fail. Elsewhere an empty lane would say that nothing fired.
  */
 export function useOverlayRead<T>(
   key: readonly unknown[],
@@ -100,6 +106,7 @@ export function useOverlayRead<T>(
     signal: AbortSignal,
   ) => Promise<T>,
   enabled: boolean,
+  keep: ((last: T, readTo: number) => T) | null = null,
 ): { readonly data: T | undefined; readonly failed: boolean } {
   const queryClient = useQueryClient();
   const { fromMs, toMs } = useTimeContext().window;
@@ -115,7 +122,27 @@ export function useOverlayRead<T>(
     staleTime: 0,
     retry: false,
   });
-  return { data: q.data, failed: q.isError && !isAbort(q.error) };
+  // The newest settled read of another window; at the same moment a failure counts.
+  let at = 0;
+  let last: { readonly data: T; readonly to: number } | null = null;
+  if (keep !== null && enabled && q.isPending) {
+    const others = queryClient.getQueryCache().findAll({ queryKey: queryKey.slice(0, -2) });
+    for (const { state, queryKey: k } of others) {
+      const failure = state.status === 'error' && !isAbort(state.error);
+      const settled = failure ? state.errorUpdatedAt : state.dataUpdatedAt;
+      if (settled < at || (settled === at && !failure)) continue;
+      at = settled;
+      const [from, to] = k.slice(-2).map(Number) as [number, number];
+      const covers = from <= fromMs && to >= toMs - KEPT_GAP_MS;
+      last = failure || !covers ? null : { data: state.data as T, to };
+    }
+  }
+  const [kept, keptTo] = [last?.data, last?.to ?? 0];
+  const shown = useMemo(
+    () => (kept === undefined || keep === null || keptTo >= toMs ? kept : keep(kept, keptTo)),
+    [keep, kept, keptTo, toMs],
+  );
+  return { data: q.data ?? shown, failed: q.isError && !isAbort(q.error) };
 }
 
 /** Each panel's rules, in display order. */
@@ -133,6 +160,19 @@ export function rulesByPanel(
   return new Map([...by].map(([id, list]) => [id, orderRules(list)]));
 }
 
+/** A kept answer: from the end of what was read each rule's state is unknown, unless one runs on. */
+const sinceRead = (last: BoardAlertOverlays, readTo: number): BoardAlertOverlays => ({
+  ...last,
+  rules: last.rules.map((r) =>
+    r.spans.at(-1)?.to === null
+      ? r
+      : {
+          ...r,
+          spans: [...r.spans, { from: readTo, to: null, clipped: false, state: 'unknown' }],
+        },
+  ),
+});
+
 /** The board's linked rules in the shown window; no request while `enabled` is false. */
 export function useBoardAlerts(tenant: Tenant, boardUid: string, enabled: boolean): BoardAlerts {
   const api = useApi();
@@ -140,6 +180,7 @@ export function useBoardAlerts(tenant: Tenant, boardUid: string, enabled: boolea
     [tenant.slug, tenant.scopeEpoch ?? '', boardUid],
     (w, prior, signal) => api.getBoardAlertOverlays(boardUid, w, prior, signal),
     enabled && boardUid !== '',
+    sinceRead,
   );
   // Stable across renders: the panels write their format and title in, the list reads them.
   const [formats] = useState(() => new Map<string, (v: number) => string>());

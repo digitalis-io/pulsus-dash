@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.81-rc · 2026-12-23 |
+| **Version** | 1.82-rc · 2026-12-26 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -2832,7 +2832,9 @@ MUST pass the rule read filter before any other read of them; rules the caller c
 absent from rows, counts and `truncated`. A restricted data scope MUST answer `200 {rules: []}`.
 The read is one `READ ONLY REPEATABLE READ` snapshot with a 5 s statement timeout; `503` as the
 history routes. Its weak ETag MUST be computed after the scope, the rule filter and the redaction
-have produced the body, and `304` answered only when that fresh tag matches `If-None-Match`.
+have produced the body, and `304` answered only when that fresh tag matches `If-None-Match`. While
+the client reads a new window of the board it keeps the last answer where that covers the window but for its last minute, which is Unknown, so a refresh moves no
+chart; over time that wasn't read it draws nothing, and a failed read hides every rule at once (#856).
 
 **Explore** (#647): `GET …/alerting/explore/overlays?tenant&hash&from&to` (`x-permission:
 alert.rule.read`) checks, in order, the tenant (`400 tenant.invalid`), the window (as above), one to
@@ -2845,7 +2847,8 @@ of their counts, instances or history, and answers every readable match in uid o
 as `{tenant, from, to, rules}`: each rule the board read's image above with exactly one synthetic
 panel `{panel: "explore", refs: <matched refs, asc>, link: {state: inSync}}`, never any query text,
 with the same caps, redaction, restricted-scope answer, `503` reasons and ETag order. The client
-reads only the query of the displayed result while it is the URL's query and the chart a 2D line,
+reads only the query of the displayed result while it is the URL's query and the chart is in 2D and has a time axis (#856: line, bars, heatmap,
+state timeline; a bar chart and a pie, planned as a line, for their badge),
 keyed by tenant, scope epoch, language, the hash of ref A and the window, polled every 15 s and
 failing closed; nothing is read per keystroke, and a pending or failed run of another query hides
 every rule. A rule matched on a ref its condition does not compare draws its lane, tint and marks
@@ -3445,6 +3448,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.82-rc | 2026-12-26 | #856: T16-035 the Explore read runs for every chart with a time axis (line, bars, heatmap, state timeline); the board keeps the last answer while a refreshed window's is read |
 | 1.81-rc | 2026-12-23 | #757 ([ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md), Proposed): §4.9 tickets (the stamp, the hold, the flow) and Jira as built; T16-014 its 409 and its several requests; §4.10 and §3 ALR-055: ServiceNow events through the webhook, its incidents not built (#833); §4.11 the wiki mode |
 | 1.80-rc | 2026-12-23 | #806 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §9, [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md) §4): T16-015 a digest that its receiver refuses is sent once more in a short form |
 | 1.79-rc | 2026-12-23 | #792 part 3 (#794, #795 part 2): §4.11 the links of messages open the alert itself |

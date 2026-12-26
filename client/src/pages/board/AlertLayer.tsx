@@ -14,7 +14,7 @@
  *   Pending hatched in `text-muted`, NoData and Error hatched in `unknown`, Unknown dotted; spans
  *   merged per pixel. The fold's "+n" label left of lane 4.
  * - **Marks**: ⚠ at each onset (a badge filled in its rule's health), ✓ at each resolution (one outlined in
- *   `ok`), in a 12 px row on the plot's bottom; marks under 12 px apart merge and ⚠ wins.
+ *   `ok`), in a 12 px row on the plot's bottom, or under it where the plot is cells (#856); marks under 12 px apart merge and ⚠ wins.
  * - **Cues**: 🔇 for each silenced span, 🛠 for each maintenance span (centred under 10 px, else at
  *   its start), 16 px targets; cues under 12 px apart group by kind (`🔇3 🛠1`), never dropped.
  * - **Listbox**: one tab stop over the lanes, an option per span and per fold label, named from the
@@ -59,6 +59,7 @@ import { CHIP_H, StaticValueLine, type StaticChip } from '../../charts/ValueHand
 import type { OverlayNote, PressClaim } from '../../charts/ChartFrame';
 import { px, timeToX, valueToY } from '../../charts/valueY';
 import type { AxisScale, FrameSummary, ThresholdState } from '../../engine/api';
+import { markRowOf } from '../../engine/canvas2d/layout';
 import { formatMoment, formatValue, type Unit } from '../../i18n/format';
 import { cx } from '../../kit/cx';
 import { Dialog } from '../../kit/Dialog';
@@ -98,6 +99,11 @@ const STRIP = 7;
 const SLACK = 3;
 /** A finger reaches so much further, to a target of about 40 px. */
 const FINGER = 12;
+/**
+ * The bottom of the marks' row, from which the lanes hang: the plot's; under a plot that is all cells the marks
+ * have a row of their own (#856).
+ */
+const footOf = ({ plot, kind }: FrameSummary): number => plot.y + plot.height + markRowOf(kind);
 /** The most rules one question to the history takes. */
 const MAX_RULES = 50;
 /** Spans narrower than this carry their cue at their centre. */
@@ -110,7 +116,8 @@ export interface AlertLayerProps {
   readonly scale: AxisScale;
   /**
    * The value axis: up (`y`, the default) or, of bars that lie, along (`x`). Null: the chart's values are not
-   * what the conditions compare (a stack, a sum), so no line is drawn and no chip has a place on the axis.
+   * what the conditions compare (a stack, a sum), so no line is drawn and no chip has a place on the axis. On
+   * cells (#856) neither is drawn, whatever this says: the axis is another one, and a chip would cover them.
    */
   readonly axis?: 'x' | 'y' | null;
   readonly panelId: string;
@@ -463,7 +470,9 @@ function placeChips(
   // The chips cover the series: at most half the plot's height of them, and none on a plot that is hardly
   // wider than one (the panel's badge leads to the rules too).
   const most =
-    plot.width < CHIP_PLOT_MIN ? 0 : Math.max(1, Math.floor(plot.height / 2 / CHIP_PITCH));
+    plot.width < CHIP_PLOT_MIN || markRowOf(summary.kind) > 0
+      ? 0
+      : Math.max(1, Math.floor(plot.height / 2 / CHIP_PITCH));
   // Anchored, then pushed 2 px apart downwards in their top order; and back up from the plot's bottom, as
   // under it lies what isn't theirs. On a bar chart as many as have room beside the bars.
   const edge = plot.x + plot.width - space['4'];
@@ -509,7 +518,9 @@ function placeChips(
 }
 
 export function AlertLayer(p: AlertLayerProps): JSX.Element {
-  const { model, summary, scale, onOpenRule, axis = 'y' } = p;
+  const { model, summary, scale, onOpenRule, axis: own = 'y' } = p;
+  const cells = markRowOf(summary.kind) > 0;
+  const axis = cells ? null : own;
   const { plot } = summary;
   // Many lines lie close together over the series: past a few, only those of what fires now are drawn, and
   // that of the chip in use.
@@ -592,8 +603,10 @@ export function AlertLayer(p: AlertLayerProps): JSX.Element {
           {ta('alerts.line.more', { n: more })}
         </button>
       )}
-      {/* Bars by category have no time axis: nothing there could lie at a time. */}
-      {model.lanes.length > 0 && summary.kind !== 'barchart' && <Lanes {...p} />}
+      {/* Bars by category have no time axis: nothing there could lie at a time. Cells may have left no band. */}
+      {model.lanes.length > 0 &&
+        summary.kind !== 'barchart' &&
+        (!cells || (summary.alertBand ?? 0) > 0) && <Lanes {...p} />}
     </div>
   );
 }
@@ -695,7 +708,7 @@ function Lanes(p: AlertLayerProps): JSX.Element {
   useLayoutEffect(() => {
     performance.mark('alert-layer:start');
     const { plot } = summary;
-    const top = plot.y + plot.height + 1;
+    const top = footOf(summary) + 1;
     const right = plot.x + plot.width;
     const svg = svgRef.current;
     if (svg !== null) {
@@ -804,16 +817,18 @@ function Lanes(p: AlertLayerProps): JSX.Element {
       touch = false,
     ): { marks: MarkGroup } | { spans: readonly LaneSpan[] } | null => {
       const { plot } = summary;
-      const bottom = plot.y + plot.height;
+      const foot = footOf(summary);
       const reach = touch ? FINGER : 0;
-      if (yIn <= bottom && yIn >= bottom - MARK_BOX - reach) {
+      // Cells are the chart's to their last row, for a finger too.
+      if (yIn <= plot.y + plot.height && markRowOf(summary.kind) > 0) return null;
+      if (yIn <= foot && yIn >= foot - MARK_BOX - reach) {
         const near = markGroups.current.filter((g) => Math.abs(g.x - xIn) <= MARK_BOX / 2 + reach);
         const [first] = near.sort((a, b) => Math.abs(a.x - xIn) - Math.abs(b.x - xIn));
         if (first !== undefined) return { marks: first };
       }
       // Above the lanes the plot is the chart's, but for a finger that is meant for them.
-      if (yIn < bottom + 1 - reach || !(plot.width > 0)) return null;
-      const y0 = Math.max(yIn - bottom - 1, 0);
+      if (yIn < foot + 1 - reach || !(plot.width > 0)) return null;
+      const y0 = Math.max(yIn - foot - 1, 0);
       if (y0 >= rows * PITCH + STRIP + reach) return null;
       const cue = cueBoxes.current.find(
         (c) =>
@@ -1006,9 +1021,8 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         choose(at.lane, at.i);
         if (o.span === null) onOpenRule?.(null);
         else {
-          const { plot } = summary;
           const x = timeToX(summary, Math.max(o.span.fromMs, summary.fromMs));
-          openSpans([o.span], x, plot.y + plot.height + 1 + o.lane * PITCH);
+          openSpans([o.span], x, footOf(summary) + 1 + o.lane * PITCH);
         }
         return;
       }
@@ -1137,7 +1151,7 @@ function placeMarks(
 ): readonly MarkGroup[] {
   if (marks === null) return [];
   const { plot } = summary;
-  marks.style.top = px(plot.y + plot.height - MARK_ROW);
+  marks.style.top = px(footOf(summary) - MARK_ROW);
   marks.setAttribute('width', String(Math.max(0, plot.x + plot.width)));
   const all = model.lanes
     .flatMap((lane) =>

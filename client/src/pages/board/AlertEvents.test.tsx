@@ -104,7 +104,7 @@ async function open(
   events: AlertEvent[],
   rules: AlertRuleOverlay[] = [RULE],
   o: Parameters<typeof openBoard>[1] = {},
-  kind: 'line' | 'bars' = 'line',
+  kind: 'line' | 'bars' | 'heatmap' | 'stateTimeline' = 'line',
   query = 'up',
 ) {
   const t = openBoard([panel('p-1', 'Latency', query, kind)], o);
@@ -114,15 +114,22 @@ async function open(
   await ready('Latency');
   show('Latency');
   await settled(t, 'Latency');
-  draw(t);
+  draw(t, kind);
   await waitFor(() => {
     expect(document.querySelector('[data-alert-lanes]')).not.toBeNull();
   });
   return { ...t, stub, overlays };
 }
-const draw = (t: Board): void => {
+/** The kinds whose whole plot is cells: their marks stand under it (#856). */
+const CELLS = ['heatmap', 'stateTimeline'] as const;
+const draw = (t: Board, kind: FrameSummary['kind'] = 'line'): void => {
+  const cells = (CELLS as readonly string[]).includes(kind);
   act(() => {
-    frameOf(t, 'Latency')?.emit('a11y', SUMMARY);
+    frameOf(t, 'Latency')?.emit('a11y', {
+      ...SUMMARY,
+      kind,
+      ...(cells ? { alertBand: 18, valueAxis: null } : {}),
+    });
   });
 };
 /** A press at the point, as the browser and then the engine tell it; `to`: where it is let go. */
@@ -503,13 +510,56 @@ describe('from a mark to its alert', () => {
       t.clock.tick();
     });
     await waitFor(() => {
-      expect(document.querySelector('[data-alert-lanes]')).toBeNull();
+      expect(t.overlays).toHaveBeenCalledTimes(2);
     });
+    expect(document.querySelector('[data-alert-lanes]')).not.toBeNull();
     expect(screen.getByRole('dialog', { name: 'Alerts at this time' })).toBeTruthy();
     expect(document.activeElement?.tagName).toBe('A');
     await t.user.click(link);
     await goes(t, ONE);
   });
+
+  // #856: without the alerts the plot is higher, so its cells would jump twice a refresh.
+  it.each(['line', 'bars', 'heatmap', 'stateTimeline'] as const)(
+    '%s: a refresh with a slow read of the alerts keeps them in the spec',
+    async (kind) => {
+      let now = at(13, 0);
+      const query =
+        kind === 'heatmap' ? 'sum(rate(http_request_duration_seconds_bucket[5m])) by (le)' : 'up';
+      const o = { search: 'from=now-1h&to=now&refresh=off', now: () => now };
+      const t = await open([ONE], [RULE], o, kind, query);
+      const frame = frameOf(t, 'Latency');
+      const specs = (): VisSpec[] =>
+        (frame?.calls ?? []).filter((c) => c.method === 'setSpec').map((c) => c.args[0] as VisSpec);
+      const before = specs().length;
+      let answer: (v: ReturnType<typeof boardOverlays>) => void = () => undefined;
+      t.overlays.mockReturnValue(
+        new Promise((r) => {
+          answer = r;
+        }),
+      );
+      const reads = t.range.mock.calls.length;
+      now += 10_000;
+      act(() => {
+        t.clock.tick();
+      });
+      await waitFor(() => {
+        expect(t.overlays).toHaveBeenCalledTimes(2);
+        expect(t.range.mock.calls.length).toBeGreaterThan(reads);
+      });
+      await settled(t, 'Latency');
+      expect(document.querySelector('[data-alert-lanes]')).not.toBeNull();
+      await act(async () => {
+        answer(boardOverlays([{ ...RULE, title: 'renamed' }]));
+        await new Promise((r) => setTimeout(r, 5));
+      });
+      expect(frameOf(t, 'Latency')).toBe(frame);
+      for (const s of specs().slice(before)) {
+        expect(s).toMatchObject({ kind, alerts: { laneRows: 1 } });
+      }
+      expect(screen.getAllByRole('option')[0]?.textContent).toContain('renamed');
+    },
+  );
 
   it('a drag that comes back to where it began is no press (code review r1 finding 9)', async () => {
     const t = await open([ONE, LIVE]);
@@ -582,6 +632,71 @@ describe('on bars (#646)', () => {
     expect(lines()).toBe(0);
     expect(document.querySelector('[data-alert-chip]')).not.toBeNull();
     expect(document.querySelector('[data-alert-lanes]')).not.toBeNull();
+  });
+});
+
+describe('on cells (#856)', () => {
+  const BUCKETS = 'sum(rate(http_request_duration_seconds_bucket[5m])) by (le)';
+  const openCells = (kind: (typeof CELLS)[number], extra = {}) =>
+    open([ONE, LIVE], [RULE], extra, kind, kind === 'heatmap' ? BUCKETS : 'up');
+
+  it.each(
+    CELLS.flatMap((kind) => [
+      [kind, 'its ⚠', 'mouse', at(12, 20), 216, ONE] as const,
+      [kind, 'its ✓', 'touch', at(12, 30), 216, ONE] as const,
+      [kind, 'its span', 'mouse', at(12, 25), 226, ONE] as const,
+      [kind, 'its span', 'touch', at(12, 55), 240, LIVE] as const,
+    ]),
+  )('%s: a press on %s by %s opens the alert', async (kind, _, by, t0, y, want) => {
+    const t = await openCells(kind);
+    press(t, xOf(t0), y, undefined, by);
+    await goes(t, want);
+  });
+
+  it.each(CELLS)('%s: the lowest row is the chart’s, for a finger too', async (kind) => {
+    const t = await openCells(kind);
+    for (const by of ['mouse', 'touch']) press(t, xOf(at(12, 20)), 207, undefined, by);
+    await act(() => Promise.resolve());
+    expect(t.stub.asked).toHaveLength(0);
+    expect(document.querySelector('[data-over-alert]')).toBeNull();
+    expect(locationOf(t.router)).toContain('/t/demo/board/b-1');
+  });
+
+  it.each(CELLS)('%s: by keyboard, as on a line', async (kind) => {
+    const t = await openCells(kind);
+    act(() => {
+      screen.getByRole('listbox', { name: 'Alert timeline' }).focus();
+    });
+    await t.user.keyboard('{ArrowRight}{ArrowRight}{Enter}');
+    await goes(t, LIVE);
+  });
+
+  it.each(CELLS)('%s: brackets the alert that its board was opened for', async (kind) => {
+    const extra = `&alert=r-1.${ONE.instance}.${String(ONE.at)}&panel=p-1`;
+    await openCells(kind, { extra });
+    const line = await screen.findByRole('status', { name: 'Alert shown on this board' });
+    expect(line.textContent).not.toContain('marks no alerts');
+    await waitFor(() => {
+      const m = document.querySelector('[data-alert-focus]');
+      expect(m?.getAttribute('visibility')).toBe('visible');
+      expect(Number(m?.getAttribute('data-x0'))).toBeCloseTo(xOf(at(12, 20)));
+    });
+  });
+
+  it('display thresholds get no handles on cells', async () => {
+    const p = panel('p-1', 'Latency', BUCKETS, 'heatmap');
+    const steps = [{ value: 1, state: 'degraded' as const, label: '' }];
+    const vis = { ...p.vis, thresholds: { direction: 'above' as const, steps } };
+    const t = openBoard([{ ...p, vis }]);
+    vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(boardOverlays([RULE]));
+    await ready('Latency');
+    show('Latency');
+    await settled(t, 'Latency');
+    draw(t, 'heatmap');
+    await waitFor(() => {
+      expect(document.querySelector('[data-alert-lanes]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-threshold-layer]')).toBeNull();
   });
 });
 
