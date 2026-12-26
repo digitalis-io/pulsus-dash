@@ -340,7 +340,7 @@ test.describe('e2e:alert-chart-link (fake)', () => {
       await expect(name).toBeHidden();
     });
 
-    test('on a heatmap and a state timeline a finger opens the alert, and the lowest cell', async ({
+    test('on a heatmap and a state timeline a finger opens the alert, not from the lowest row', async ({
       page,
       request,
     }) => {
@@ -351,8 +351,9 @@ test.describe('e2e:alert-chart-link (fake)', () => {
           await page.goto(boardUrl(cells, K_FROM, K_TO));
           const low = await pointOf(page, A0, LOWEST);
           await page.touchscreen.tap(low.x, low.y);
-          await expect(aside(page)).toBeVisible();
+          await page.waitForTimeout(300);
           expect(asked).toHaveLength(0);
+          expect(pathOf(page)).toBe(`/t/demo/board/${cells}`);
           await page.goto(boardUrl(cells, K_FROM, K_TO));
           const p = await pointOf(page, MIDDLE, CELL_LANE + 14);
           await page.touchscreen.tap(p.x, p.y);
