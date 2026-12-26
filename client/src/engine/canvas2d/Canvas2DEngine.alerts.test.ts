@@ -3,8 +3,8 @@
 // them, and the problem series stroked again after every other series on its drawn geometry (the
 // fills, the stack and the first strokes unchanged), never under a hover emphasis.
 import { describe, expect, it } from 'vitest';
-import { opacity } from '../../styles/tokens';
-import type { AlertPaint, VisSpec } from '../api';
+import { opacity, size } from '../../styles/tokens';
+import type { AlertPaint, FrameData, FrameSummary, VisSpec } from '../api';
 import { harness, seriesData, seriesFrame } from '../../test/engineHarness';
 import type { RecordedOp } from '../../test/recordingContext';
 import { Canvas2DEngine } from './Canvas2DEngine';
@@ -228,5 +228,160 @@ describe('bars', () => {
 
   it('without alerts nothing changes', () => {
     expect(ops(bars(NO_ALERTS))).toEqual(ops(bars()));
+  });
+});
+
+// #856: kinds whose whole plot is cells. The marks and lanes have a band under the plot; nothing lies over a cell.
+describe('cells', () => {
+  const none = { kind: 'none' } as const;
+  const TINT = [{ fromMs: 10_000, toMs: 40_000, state: 'failing' as const }];
+  const lanes = (laneRows: number, tint: AlertPaint['tint'] = []): AlertPaint => ({
+    ...NO_ALERTS,
+    tint,
+    laneRows,
+  });
+  const heatmap = (alerts?: AlertPaint): VisSpec => ({
+    kind: 'heatmap',
+    title: 'T',
+    unit: none,
+    countUnit: none,
+    ...(alerts === undefined ? {} : { alerts }),
+  });
+  const states = (alerts?: AlertPaint): VisSpec => ({
+    kind: 'stateTimeline',
+    title: 'T',
+    unit: none,
+    mappings: [
+      { match: { kind: 'value', value: 0 }, text: 'ok', colour: { role: 'state', state: 'ok' } },
+    ],
+    showValues: 'auto',
+    rowHeight: 0.9,
+    perPage: 20,
+    ...(alerts === undefined ? {} : { alerts }),
+  });
+  /** Six columns of three buckets; every other cell is empty. */
+  const CELLS: FrameData = {
+    kind: 'heatmap',
+    heatmap: {
+      timestamps: Float64Array.from([0, 1, 2, 3, 4, 5], (k) => k * 10_000),
+      bounds: Float64Array.from([1, 2, 4]),
+      counts: Float64Array.from({ length: 18 }, (_, k) => (k % 2) * (k + 1)),
+    },
+  };
+  const NO_CELLS: FrameData = {
+    kind: 'heatmap',
+    heatmap: {
+      timestamps: new Float64Array(0),
+      bounds: new Float64Array(0),
+      counts: new Float64Array(0),
+    },
+  };
+  const rows = (n: number): FrameData =>
+    seriesData(
+      ...Array.from({ length: n }, (_, k) =>
+        seriesFrame(
+          `00000000000000b${String(k)}`,
+          TS,
+          TS.map(() => 0),
+        ),
+      ),
+    );
+  function draw(spec: VisSpec, data: FrameData, cssH = 200) {
+    const h = harness(Canvas2DEngine);
+    h.frame.setSpec(spec);
+    h.frame.setData(data);
+    h.frame.setTimeWindow({ fromMs: 0, toMs: 60_000 });
+    h.frame.resize(400, cssH, 1);
+    h.flush();
+    const s = h.a11y.at(-1) as FrameSummary;
+    const ops = [...h.layer().ops];
+    const ticks = ops.filter(
+      (o) => o.op === 'fillRect' && o.args[2] === 1 && o.args[3] === size['chart-tick'],
+    );
+    return { s, ops, ticks: new Set(ticks.map((o) => o.args[1])) };
+  }
+  const ramp = (o: readonly RecordedOp[]) =>
+    o.filter((x) => x.op === 'fillRect' && C.ramp.includes(String(x.fillStyle)));
+  const tinted = (o: readonly RecordedOp[]): number =>
+    o.findIndex((x) => x.op === 'fillRect' && x.globalAlpha === opacity['alert-span']);
+  /** What the frame leaves around the plot: the height at which the cells have `room`. */
+  const around = (spec: VisSpec, data: FrameData): number => 200 - draw(spec, data).s.plot.height;
+
+  it('heatmap: the tint lies behind the cells and the ticks start under the band', () => {
+    const plain = draw(heatmap(), CELLS);
+    const { s, ops: o, ticks } = draw(heatmap(lanes(1, TINT)), CELLS);
+    expect(tinted(o)).toBeGreaterThanOrEqual(0);
+    expect(tinted(o)).toBeLessThan(o.indexOf(ramp(o)[0] as RecordedOp));
+    // A cell has its own colour, whole.
+    const paint = (x: readonly RecordedOp[]) => ramp(x).map((c) => [c.fillStyle, c.globalAlpha]);
+    expect(paint(o)).toEqual(paint(plain.ops));
+    expect(paint(o).length).toBe(9);
+    expect(plain.s.plot.height - s.plot.height).toBe(18);
+    expect(s.alertBand).toBe(18);
+    expect([...ticks]).toEqual([s.plot.y + s.plot.height + 18]);
+    // Every cell lies in the shorter plot.
+    for (const c of ramp(o)) {
+      expect(Number(c.args[1]) + Number(c.args[3])).toBeLessThanOrEqual(
+        s.plot.y + s.plot.height + 0.01,
+      );
+    }
+  });
+
+  it('an empty heatmap has its tint and band', () => {
+    const { s, ops: o } = draw(heatmap(lanes(1, TINT)), NO_CELLS);
+    expect(tinted(o)).toBeGreaterThanOrEqual(0);
+    expect(s.alertBand).toBe(18);
+  });
+
+  it('state timeline: rows shrink before they move to another page; no tint', () => {
+    const extra = around(states(), rows(8));
+    // Five rows of 28 px that just fill the panel.
+    const at28 = extra + 5 * 28;
+    expect(draw(states(), rows(5), at28).s.plot.height).toBe(140);
+    const one = draw(states(lanes(1)), rows(5), at28);
+    expect(one.s).toMatchObject({ alertBand: 18, states: { rows: 5, pages: 1 } });
+    expect(one.s.plot.height).toBeCloseTo(122);
+    expect([...one.ticks]).toEqual([one.s.plot.y + one.s.plot.height + 18]);
+    expect(tinted(one.ops)).toBe(-1);
+    // At 16 px they can't shrink.
+    const at16 = extra + 5 * 16;
+    expect(draw(states(), rows(5), at16).s.states?.pages).toBe(1);
+    expect(draw(states(lanes(1)), rows(5), at16).s.states).toMatchObject({ rows: 3, pages: 2 });
+    // The band is under the last row, though the rows don't fill the panel.
+    const few = draw(states(lanes(1)), rows(2));
+    expect(few.s.plot.height).toBe(56);
+    expect([...few.ticks]).toEqual([few.s.plot.y + 56 + 18]);
+  });
+
+  it('a low panel keeps its cells', () => {
+    for (const [spec, data] of [
+      [heatmap, CELLS],
+      [states, rows(5)],
+    ] as const) {
+      const cssH = around(spec(), spec === heatmap ? data : rows(8)) + 60;
+      const { s, ticks } = draw(spec(lanes(1)), data, cssH);
+      expect(s.alertBand).toBe(0);
+      expect(s.plot).toEqual(draw(spec(), data, cssH).s.plot);
+      expect([...ticks]).toEqual([s.plot.y + s.plot.height]);
+    }
+  });
+
+  it('a timeline of few rows needs no more than they do (plan review r1 finding 2)', () => {
+    const cssH = around(states(), rows(8)) + 58;
+    const two = draw(states(lanes(1)), rows(2), cssH).s;
+    expect(two).toMatchObject({ alertBand: 18, states: { rows: 2, pages: 1 } });
+    expect(two.plot.height).toBe(40);
+    expect(draw(states(lanes(1)), rows(3), cssH).s.alertBand).toBe(0);
+  });
+
+  it('without alerts nothing changes', () => {
+    for (const [spec, data] of [
+      [heatmap, CELLS],
+      [states, rows(3)],
+    ] as const) {
+      const plain = draw(spec(), data);
+      expect(plain.s).not.toHaveProperty('alertBand');
+      expect(draw(spec(NO_ALERTS), data).ops).toEqual(plain.ops);
+    }
   });
 });

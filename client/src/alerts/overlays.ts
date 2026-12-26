@@ -17,7 +17,8 @@
  *   lane, marks and tint stay, and its spans (a fold's pieces too) carry the note.
  */
 import type { AlertOverlaySpan, AlertRuleOverlay } from '../api/types';
-import type { AlertPaint, ThresholdState } from '../engine/api';
+import type { FrameData } from '../data/frames';
+import type { AlertPaint, ThresholdState, VisSpec } from '../engine/api';
 import type { PanelRule } from './boardAlerts';
 import { overlayCondition, ruleChip } from './ruleChip';
 import { orderRules, severityHealth } from './states';
@@ -344,6 +345,17 @@ function areasOf(lines: readonly AlertLineModel[]): AlertPaint['areas'] {
     }
     return [];
   });
+}
+
+export function sumsOf(_spec: VisSpec, _data: FrameData | null): boolean {
+  return false;
+}
+export function alertedSpec(
+  spec: VisSpec,
+  _paint: AlertPaint | undefined,
+  _sums: boolean,
+): VisSpec {
+  return spec;
 }
 
 /** The displayed series keys of a `problem: 'exact'` rule's problem series. */

@@ -453,6 +453,8 @@ export interface StateTimelineSpec {
   readonly perPage: number;
   /** The page shown, from 0; absent = 0 (clamped to the last page). */
   readonly page?: number;
+  /** A panel's alerts (#856): the band under the plot alone; no tint, areas or problem. */
+  readonly alerts?: AlertPaint;
 }
 
 /** One part of a state row (T21-004): a sample's cover or uncovered time, its mapping resolved. */
@@ -660,6 +662,8 @@ export type VisSpec =
       readonly title: string;
       readonly unit: Unit;
       readonly countUnit: Unit;
+      /** A panel's alerts (#856): the tint behind the cells and the band under the plot; no areas, no problem. */
+      readonly alerts?: AlertPaint;
     }
   /**
    * With series data, a sparkline of the first series is drawn under the value (ADR-0022); with
@@ -961,6 +965,11 @@ export interface FrameSummary {
   readonly namesHidden?: true;
   /** Barchart: no value labels were drawn (the spec's `valueLabels` is false). */
   readonly valuesHidden?: true;
+  /**
+   * Heatmap and state timeline with `alerts` (#856): the band left under the plot for their marks and lanes,
+   * CSS px; 0: the cells need the room. Absent otherwise.
+   */
+  readonly alertBand?: number;
   /** State timeline: what the frame drew (T21-005, T21-008); absent on the other kinds. */
   readonly states?: StateSummary;
   /** Histogram: what the frame drew (ADR-0045); absent on the other kinds. */

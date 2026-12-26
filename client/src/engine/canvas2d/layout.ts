@@ -113,7 +113,10 @@ export const MAX_ALERT_LANES = 4;
  * T27-013 (b); the engine's `lane_band`): `rows × (size.alert-lane + 1) + 1` CSS px for 1–4 lanes,
  * 0 for none and for the other kinds. Canvas 2D draws no 3D (the engine reserves none there).
  */
-export function laneBandOf(spec: VisSpec): number {
+export const marksTime = (kind: string): boolean => kind === 'line' || kind === 'bars';
+export const markRowOf = (_kind: string): number => 0;
+export const CELLS_MIN = 48;
+export function laneBandOf(spec: VisSpec, _room = Infinity, _least = CELLS_MIN): number {
   if (spec.kind !== 'line' && spec.kind !== 'bars') return 0;
   const r = spec.alerts?.laneRows ?? 0;
   const n = r >= MAX_ALERT_LANES ? MAX_ALERT_LANES : r > 0 ? Math.floor(r) : 0;

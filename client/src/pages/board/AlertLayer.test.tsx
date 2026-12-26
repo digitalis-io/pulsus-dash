@@ -479,3 +479,79 @@ it('without a rule to open it is a picture: nothing to press, no stop (#792 code
   expect(container.querySelectorAll('[data-alert-chip]').length).toBeGreaterThan(0);
   expect(container.querySelector('[data-alert-lanes]')).not.toBeNull();
 });
+
+// #856: one alert is at one time, whatever the kind of chart; on cells the marks stand under the plot.
+describe('AlertLayer on cells', () => {
+  const CELLS: FrameSummary = { ...SUMMARY, kind: 'heatmap', valueAxis: null, alertBand: 33 };
+  const at0 = (c: HTMLElement, by: string, name: string): number =>
+    Number(c.querySelector(by)?.getAttribute(name));
+
+  it('the same alert at the same time on every kind', () => {
+    const seen = (
+      [
+        ['line', { x: 40, y: 10, width: 400, height: 200 }],
+        ['bars', { x: 60, y: 10, width: 300, height: 150 }],
+        ['heatmap', { x: 80, y: 20, width: 700, height: 90 }],
+        ['stateTimeline', { x: 170, y: 8, width: 520, height: 56 }],
+      ] as const
+    ).map(([kind, plot]) => {
+      const model = alertModel(rules().slice(0, 1), secs, null);
+      const { container } = layer(model, null, { ...CELLS, kind, plot });
+      const share = (x: number): number => (x - plot.x) / plot.width;
+      const span = container.querySelector('[data-alert-paint="solid"]')?.getAttribute('d') ?? '';
+      const got = {
+        px: 1 / plot.width,
+        x: [
+          at0(container, '[data-alert-mark="onset"]', 'x'),
+          at0(container, '[data-alert-mark="resolved"]', 'x'),
+          Number(/^M([\d.]+)/.exec(span)?.[1]),
+        ].map(share),
+        names: screen.getAllByRole('option').map((o) => o.textContent),
+      };
+      cleanup();
+      return got;
+    });
+    for (const { px: tol, x, names } of seen) {
+      [22 / 60, 31 / 60, 22 / 60].forEach((want, k) => {
+        expect(Math.abs((x[k] ?? NaN) - want)).toBeLessThanOrEqual(tol);
+      });
+      expect(names).toEqual(seen[0]?.names);
+      expect(names).toHaveLength(2);
+    }
+  });
+
+  it.each(['heatmap', 'stateTimeline'] as const)(
+    '%s: the marks stand under the plot, and there is no line or chip',
+    (kind) => {
+      const nine = Array.from({ length: 9 }, (_, k) =>
+        panelRule({
+          uid: `r-${String(k)}`,
+          title: `rule ${String(k)}`,
+          state: 'firing',
+          spans: [span(at(12, 22), null, 'firing')],
+          marks: [{ at: at(12, 22), kind: 'onset' }],
+        }),
+      );
+      const { container } = layer(alertModel(nine, secs, null), null, { ...CELLS, kind });
+      const top = (by: string): number => px(container.querySelector<HTMLElement>(by)?.style.top);
+      const marks = container.querySelector('[data-alert-mark]')?.closest('svg');
+      expect(px(marks?.style.top)).toBe(210);
+      expect(top('[data-alert-lanes]')).toBe(223);
+      expect(top('[role="listbox"]')).toBe(223);
+      expect(top('[data-alert-fold]')).toBe(223 + 15 + 2);
+      for (const by of ['line', 'chip', 'more']) {
+        expect(container.querySelector(`[data-alert-${by}]`)).toBeNull();
+      }
+    },
+  );
+
+  // Until it is drawn with its alerts the summary has no band (plan review r1 finding 6).
+  it.each([0, undefined])('a band of %s: no lanes, no marks and no tab stop', (alertBand) => {
+    const { alertBand: _, ...plain } = CELLS;
+    const summary = alertBand === undefined ? plain : { ...plain, alertBand };
+    const { container } = layer(alertModel(rules(), secs, null), null, summary);
+    expect(container.querySelector('[data-alert-layer]')).not.toBeNull();
+    expect(container.querySelector('[data-alert-lanes], [data-alert-mark]')).toBeNull();
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+});
