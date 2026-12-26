@@ -394,19 +394,19 @@ describe('editor: the Style section (#411)', () => {
 
   it('K4: a right axis on a new panel', async () => {
     const e = await editor({ kind: 'line' });
-    await styleRegion(e);
+    const style = await styleRegion(e);
     await e.t.user.click(within(e.d).getByRole('button', { name: 'Add right axis' }));
     await e.t.user.type(within(e.d).getByRole('textbox', { name: 'Axis label' }), 'ms');
-    await e.t.user.type(within(e.d).getByRole('textbox', { name: 'Decimals' }), '2');
+    await e.t.user.type(within(style).getByRole('textbox', { name: 'Decimals' }), '2');
     await saveNow(e, 1);
     const saved = e.save()[0];
     expect(saved?.axes).toEqual({ right: { label: 'ms', decimals: 2 } });
     cleanup();
     if (saved === undefined) return;
     const again = await editor(saved);
-    await styleRegion(again);
+    const styleAgain = await styleRegion(again);
     await again.t.user.click(radio(again, 'Axis', 'Right'));
     expect(within(again.d).getByRole('textbox', { name: 'Axis label' })).toHaveValue('ms');
-    expect(within(again.d).getByRole('textbox', { name: 'Decimals' })).toHaveValue('2');
+    expect(within(styleAgain).getByRole('textbox', { name: 'Decimals' })).toHaveValue('2');
   });
 });
