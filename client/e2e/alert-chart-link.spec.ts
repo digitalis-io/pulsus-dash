@@ -3,13 +3,14 @@
  * back. On the http-mode BFF with the overlay read and the history answered by `page.route`: a press on a
  * firing span and on its marks, by mouse, by touch and by keyboard, opens the alert; of two at once the
  * reader chooses; a drag from a mark still zooms. The alert's link opens the board with its time marked on
- * the panel, and Back returns. A real alert's page is `e2e:alert-event`'s; that the history answers a span
+ * the panel, and Back returns. The same on a heatmap and a state timeline, whose marks stand under their
+ * cells (#856). A real alert's page is `e2e:alert-event`'s; that the history answers a span
  * with its runs is `TestEventsForSpan`'s. Chromium only.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
-import { boardUrl, K_FROM, K_TO, P99, panel } from './inspectorBoards.ts';
+import { aside, boardUrl, HIST, K_FROM, K_TO, P99, panel } from './inspectorBoards.ts';
 import { abort, expectStayed, expectStyled, mark } from './sheets.ts';
 
 const API = '/api/dash/v1/alerting';
@@ -137,6 +138,13 @@ const LANE = 3;
 const MARK = -6;
 const pathOf = (page: Page): string => new URL(page.url()).pathname;
 
+/** #856: the kinds whose plot is cells: their marks and lanes stand under it. */
+const CELLS: PanelInput[] = [
+  { ...LINE, text: HIST, vis: { kind: 'heatmap' } },
+  { ...LINE, vis: { kind: 'stateTimeline' } },
+];
+const [CELL_MARK, CELL_LANE, LOWEST] = [6, 15, -3];
+
 test.describe('e2e:alert-chart-link (fake)', () => {
   test.skip(PREVIEW, NEEDS_BFF);
   test.use({ baseURL: HTTP_BFF, viewport: { width: 1440, height: 900 } });
@@ -196,6 +204,40 @@ test.describe('e2e:alert-chart-link (fake)', () => {
       await expect.poll(() => pathOf(page)).toContain(`/alerts/history/r-1/${id(1)}/`);
     } finally {
       await deleteBoard(request, bars);
+    }
+  });
+
+  test('on a heatmap and a state timeline', async ({ page, request }) => {
+    for (const input of CELLS) {
+      const cells = await createBoard(request, `Alert cells ${crypto.randomUUID()}`, [input]);
+      try {
+        await serve(page, [event(1, A0, A1)], cells);
+        const path = `/t/demo/alerts/history/r-1/${id(1)}/${String(A0)}`;
+        for (const [t, dy] of [
+          [MIDDLE, CELL_LANE],
+          [A0, CELL_MARK],
+        ] as const) {
+          await page.goto(boardUrl(cells, K_FROM, K_TO));
+          const p = await pointOf(page, t, dy);
+          await page.mouse.move(p.x, p.y);
+          await expect(page.locator('[data-alert-tip]')).toContainText('Press for the alert');
+          await page.mouse.click(p.x, p.y);
+          await expect.poll(() => pathOf(page)).toBe(path);
+        }
+        const links = page.getByRole('region', { name: 'Charts and rule' });
+        await links.getByRole('link', { name: LINE.title }).click();
+        await expect.poll(() => pathOf(page)).toBe(`/t/demo/board/${cells}`);
+        await expect(page.locator('[data-alert-focus]')).toHaveAttribute('visibility', 'visible');
+        await expect(page.getByText('This kind of chart marks no alerts.')).toHaveCount(0);
+        // The lowest row is the chart's, under a mark too.
+        const low = await pointOf(page, A0, LOWEST);
+        await page.mouse.click(low.x, low.y);
+        await expect(aside(page)).toBeVisible();
+        expect(pathOf(page)).toBe(`/t/demo/board/${cells}`);
+      } finally {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        await deleteBoard(request, cells);
+      }
     }
   });
 
@@ -296,6 +338,30 @@ test.describe('e2e:alert-chart-link (fake)', () => {
       await page.goto(`/t/demo/alerts/history/r-1/${id(1)}/${String(A0)}`);
       await expect(page.getByRole('heading', { level: 1, name: RULE.title })).toBeVisible();
       await expect(name).toBeHidden();
+    });
+
+    test('on a heatmap and a state timeline a finger opens the alert, and the lowest cell', async ({
+      page,
+      request,
+    }) => {
+      for (const input of CELLS) {
+        const cells = await createBoard(request, `Alert cells ${crypto.randomUUID()}`, [input]);
+        try {
+          const asked = await serve(page, [event(1, A0, A1)], cells);
+          await page.goto(boardUrl(cells, K_FROM, K_TO));
+          const low = await pointOf(page, A0, LOWEST);
+          await page.touchscreen.tap(low.x, low.y);
+          await expect(aside(page)).toBeVisible();
+          expect(asked).toHaveLength(0);
+          await page.goto(boardUrl(cells, K_FROM, K_TO));
+          const p = await pointOf(page, MIDDLE, CELL_LANE + 14);
+          await page.touchscreen.tap(p.x, p.y);
+          await expect.poll(() => pathOf(page)).toContain(`/alerts/history/r-1/${id(1)}/`);
+        } finally {
+          await page.unrouteAll({ behavior: 'ignoreErrors' });
+          await deleteBoard(request, cells);
+        }
+      }
     });
 
     test('a finger opens the alert beside its mark too; dragging the chart does not', async ({

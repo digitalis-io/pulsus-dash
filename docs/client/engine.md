@@ -1565,7 +1565,7 @@ instead (`View3d::hover`, [engine-3d](engine-3d.md#no-default-emphasis-and-the-h
 ### A board panel's alerts (#526 part B)
 
 A board line panel's linked rules reach the renderer as the line `VisSpec`'s `alerts?: AlertPaint` (and the `bars` one's, #646, which
-Canvas 2D draws: the tint before the axes and the bars, and the lanes' band)
+Canvas 2D draws: the tint before the axes and the bars, and the lanes' band; a heatmap's and a state timeline's, #856, below)
 (TS `engine/api.ts`, Rust `dash_scene::AlertPaint`; absent: today's picture). The lines, chips,
 lanes, marks, cues and listbox are a DOM layer
 ([charts](charts.md#a-board-panels-alert-layer-526-part-b)); both renderers draw the rest the same
@@ -1587,6 +1587,11 @@ interface AlertPaint {
 | Under rects | `alertUnderRects` / `text_layer::alert_under_rects`: each area on the left axis as drawn (`ax?.yData ?? y`; in the engine `axis.y(to_scale(v))`), null = the plot's edge, clamped, full width, its state colour at `opacity.alert-band`; then the tint's runs, full height, at `opacity.alert-span`. Canvas 2D fills them before the grid and the marks (`drawAlertUnder`); the engine pushes them after the T27-007 shapes in the under-series `MarkItem::Overlay` (not in 3D) |
 | Tint raster | `tintRects` / `text_layer::tint_rects`: column i of `0 … ceil(width) − 1` is `[i, i + 1)`; an interval `[x0, x1)` (plot-relative, clamped; open = the right edge) touches i when `x0 < i + 1 ∧ x1 > i`, a zero-width one `floor(x0)`, one wholly outside the window none; a column takes the worst state (failing > degraded > watch); equal runs are one rect, the last column clipped to the plot. At most `ceil(width)` rects; no visible interval dropped |
 | Problem pass | after every other series' strokes and points, unless a selection or a hover emphasis is active, and never while a reveal (Canvas 2D) or a crossfade or sweep (`Viewport::fade`, split charts included) runs: each drawn problem series stroked again (own colour, width, dash, points) on its drawn geometry (stack tops); no fill again. Canvas 2D: `draw` / `styledMarks` for those series. Engine: one more `MarkItem::Line` after the main one(s), from `forms::subset` of the drawn chunk tagged `PROBLEM_TAG` (and the points' `Marks`), `area` and `emphasis` None; its `Marks` flagged `problem: true` (a style that replaces the stroke has only those); `emphasise_2d` removes the whole pass when a hover emphasis applies |
+
+**Cells (#856, Canvas 2D only: the engine draws neither kind).** `laneBandOf(spec, room, least)` adds the marks' row for a heatmap and a state timeline: 18, 23, 28, 33 px for 1–4
+lanes. It is 0 when the plot, `room` px high without the band, would keep less than `least`: `CELLS_MIN` (48 px), or on a timeline of one or two rows 16 px a row. The renderer
+decides once and reports it as `FrameSummary.alertBand` (absent without `alerts`). The heatmap's tint is filled before its axes and cells, so a filled cell has exactly its ramp's
+colour; it is there without any cell and without a band. A state timeline gets no tint.
 
 `engine/fixtures/alert-under.json` and the `lane-*` rows of `layout.json` hold TS and Rust together;
 `layer.json` and `dash-golden`'s `LAYER_PAGES` carry the gallery page `line-alerts`

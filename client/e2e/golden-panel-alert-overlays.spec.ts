@@ -11,7 +11,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import type { PanelInput } from './boardApi.ts';
-import { boardUrl, P99, panel, withBoard } from './inspectorBoards.ts';
+import { boardUrl, HIST, P99, panel, withBoard } from './inspectorBoards.ts';
 
 const OVERLAYS = '**/api/dash/v1/alerting/boards/*/overlays?*';
 const H = (h: number, m: number, s = 0): number => Date.UTC(2026, 10, 19, h, m, s);
@@ -60,6 +60,32 @@ const BARS: PanelInput[] = [
     text: P99,
     grid: [4 * i, 8, 4, 8],
     vis: { kind: 'barchart', unit: SECONDS, options: { orientation, reducer: 'last' } },
+  })),
+];
+
+/** #856: the kinds whose plot is cells, each large and small. */
+const STATE = (from: number, to: number, text: string, state: string) => ({
+  match: { kind: 'range', from, to },
+  text,
+  colour: { role: 'state', state },
+});
+const CELLS: PanelInput[] = [
+  ...([8, 4] as const).map((size, i): PanelInput => ({
+    id: `c${String(i + 1)}`,
+    title: 'latency buckets',
+    text: HIST,
+    grid: [0, 8 * i, size, size],
+    vis: { kind: 'heatmap' },
+  })),
+  ...([8, 4] as const).map((size, i): PanelInput => ({
+    id: `c${String(i + 3)}`,
+    title: 'p99 state',
+    text: P99,
+    grid: [4 * i, 12 - 4 * i, size, size],
+    vis: {
+      kind: 'stateTimeline',
+      options: { mappings: [STATE(-1, 0.5, 'Ok', 'ok'), STATE(0.5, 99, 'Degraded', 'degraded')] },
+    },
   })),
 ];
 
@@ -163,6 +189,37 @@ function barsBody(): Rule {
         condition: { type: 'threshold', ref: 'A', op: 'above', value: 0.5 },
         panels: ['b1', 'b2', 'b3'].map((panel) => ({ panel, refs: ['A'], link })),
       },
+    ],
+  };
+}
+
+/** The cells' rules: firing, silenced, no data and a fold; one alone on the small panels. */
+function cellsBody(): Rule {
+  const [first, , , four, error] = body()['rules'] as Rule[];
+  const link = { state: 'inSync' };
+  const on = (...ids: string[]) => ids.map((panel) => ({ panel, refs: ['A'], link }));
+  return {
+    ...body(),
+    rules: [
+      { ...first, problemKeys: [], panels: on('c1', 'c2', 'c3', 'c4') },
+      {
+        ...four,
+        uid: 'r-2',
+        title: 'checkout silenced',
+        state: 'silenced',
+        spans: [span(H(12, 5), H(12, 15), 'silenced')],
+        panels: on('c1', 'c3'),
+      },
+      {
+        ...four,
+        uid: 'r-3',
+        title: 'checkout scrape',
+        state: 'nodata',
+        spans: [span(H(12, 45), null, 'nodata')],
+        panels: on('c1', 'c3'),
+      },
+      { ...four, panels: on('c1', 'c3') },
+      { ...error, panels: on('c1', 'c3') },
     ],
   };
 }
@@ -397,6 +454,54 @@ test.describe('golden:panel-alert-overlays (fake)', () => {
             await expect
               .soft(panel(page, id))
               .toHaveScreenshot(`panel-alert-${names[id]}-${theme}.png`);
+          }
+        }
+      },
+    );
+  });
+
+  test('golden:panel-alert-overlays cells', async ({ page, request }) => {
+    test.setTimeout(180_000);
+    await page.route(OVERLAYS, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(cellsBody()),
+      }),
+    );
+    await withBoard(
+      page,
+      request,
+      'alerts golden cells',
+      CELLS,
+      (uid) => boardUrl(uid, FROM, TO),
+      async () => {
+        const names = {
+          c1: 'heatmap',
+          c2: 'heatmap-small',
+          c3: 'states',
+          c4: 'states-small',
+        } as const;
+        for (const theme of ['dark', 'light'] as const) {
+          await page.evaluate((t) => {
+            document.documentElement.dataset['theme'] = t;
+          }, theme);
+          for (const id of ['c1', 'c2', 'c3', 'c4'] as const) {
+            const p = panel(page, id);
+            // Clear of the header that stays on top.
+            await p.evaluate((el) => {
+              el.scrollIntoView({ block: 'center' });
+            });
+            // The marks under the plot; no alert line or chip over the cells.
+            await expect(p.locator('[data-alert-lane]')).toHaveCount(
+              id === 'c1' || id === 'c3' ? 4 : 1,
+              {
+                timeout: 30_000,
+              },
+            );
+            await expect(p.locator('[data-alert-line], [data-alert-chip]')).toHaveCount(0);
+            await settle(page);
+            await expect.soft(p).toHaveScreenshot(`panel-alert-${names[id]}-${theme}.png`);
           }
         }
       },

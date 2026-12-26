@@ -4,7 +4,7 @@
  * acceptance: a rule on checkout's error ratio that fired twice in the window draws two ⚠ at the
  * onsets, its alert line and chip, a tint behind each firing interval and the lane's options. No
  * request per keystroke; another query's run hides everything while pending and reads once when
- * shown; a failed read says "Alerts unavailable"; a LogQL metric query draws its layer too; axe
+ * shown; the chart as bars marks the same (#856); a failed read says "Alerts unavailable"; a LogQL metric query draws its layer too; axe
  * clean in both themes. The fake's ratio rises from 0 to 4.13 % through hour 12, so the threshold
  * here is 0.03.
  */
@@ -273,5 +273,32 @@ test.describe('e2e:viewport-firing-bands (fake)', () => {
     await expect(layer(page)).toHaveCount(1, { timeout: 30_000 });
     expect(s.requests.at(-1)).toEqual(hashes('logql', LOGQL));
     await axeClean(page);
+  });
+
+  // #856: another kind of chart, the same alert at the same time.
+  test('bars', async ({ page }) => {
+    const s: Served = { fail: false, requests: [] };
+    await serve(page, s);
+    await page.goto(metricsUrl(T));
+    await expect(layer(page)).toHaveCount(1, { timeout: 30_000 });
+    await page.getByRole('radio', { name: 'Bars' }).click();
+    await expect(frame(page).locator('canvas').first()).toHaveAttribute('aria-label', /bar chart/);
+    await expect(page.locator('[data-alert-mark="onset"]')).toHaveCount(2);
+    await expect(badge(page)).toHaveText(/○ Normal/);
+    const b = await plotBox(page);
+    const onsets = await page
+      .locator('[data-alert-mark="onset"]')
+      .evaluateAll((els) => els.map((e) => Number(e.getAttribute('x'))));
+    [H(12, 10), H(12, 35)].forEach((t, k) => {
+      const x = b.x + ((t - FROM) / (TO - FROM)) * b.w;
+      expect(Math.abs((onsets[k] ?? 0) - x)).toBeLessThanOrEqual(1);
+    });
+    await expect(page.locator('[data-alert-line]')).toHaveCount(1);
+    for (const theme of ['dark', 'light'] as const) {
+      await page.evaluate((t) => {
+        document.documentElement.dataset['theme'] = t;
+      }, theme);
+      await axeClean(page);
+    }
   });
 });

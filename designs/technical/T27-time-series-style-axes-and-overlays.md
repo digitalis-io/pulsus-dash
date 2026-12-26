@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.38-rc · 2026-12-25 |
+| **Version** | 1.39-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -232,6 +232,10 @@ axis has a sum that no condition compares, so no alert line or range area is dra
 volume and when a bar adds up several steps (`FrameSummary.binned.by` is `sum`). A bar that is the highest of several (T02 §4.4) is a value of its series and keeps them. A bar chart by category has no time
 axis: it draws the alert line on its value axis, in either orientation, and its chip, and no lane, mark or tint; unless each bar is a
 value of its series (`last`, `first`, `min`, `max`, or an instant answer), the chip alone. The chip stands where the bars and their values leave room, else there is none. Over bars the alert line has a 1 px edge of `surface-1` on each side. No problem series is drawn on bars.
+*Cells, as built (#856):* on a heatmap and a state timeline the whole plot is cells, so nothing is drawn over it. The marks have a row of `space.3` under the plot and the lanes hang from its foot:
+the band is `space.3 + rows × (size.alert-lane + 1) + 1`, the time axis below it. No line, area, chip or problem series: these axes don't have the compared value. A press down to the
+plot's bottom is the chart's, for a finger too. The tint lies behind a heatmap's cells, whose colours stay exactly their values'; a state timeline has none, as its rows are in the same colours. Where the
+cells would keep under min(48 px, 16 px a row of a timeline) no band is left (`FrameSummary.alertBand` 0) and the layer draws nothing. Canvas 2D draws both kinds.
 T27-009 (c) as built: each problem series is stroked again, on its drawn geometry (stack tops) with
 its own style, after every other series, unless a selection or a hover emphasis is active.
 
@@ -425,6 +429,8 @@ export interface RegionBand { readonly id: string; readonly label: string; reado
 //       hi: number | null; state: ThresholdState }[]; (≤ 16, left axis; null = the edge)
 //       laneRows: number; (0–4) problem: readonly string[] }  (series keys stroked last)
 //   The lines, chips, lanes, marks and cues are the DOM overlay's (T27-013 (a), (b)).
+//   bars, heatmap and stateTimeline have `alerts` too, each with what it draws of it (T27-013); FrameSummary gains
+//   alertBand?: number (heatmap, stateTimeline with alerts: the px left under the plot; 0: no room).
 // bars and heatmap gain thresholdDisplay, thresholdDirection, regions; bars gains style.
 // ChartFrame gains setCursor(tMs: number | null): void (I-5, board cursor sync, no event back)
 // and setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void (I-6 with #94, T27-012).
@@ -597,3 +603,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.36-rc | 2026-12-23 | #793: T27-013 (b) a press on a lane span or a mark opens its alert in the history, claimed by the overlay without a DOM target; the bracket of an alert that a board was opened for |
 | 1.37-rc | 2026-12-23 | #646 (2D part): T27-013 the alerts of time bars, and the alert line of bar charts both ways; none over a stack, merged buckets, a mean, a sum or a count |
 | 1.38-rc | 2026-12-25 | #849: T27-013 the alert line stays when a time bar is the highest of several steps: it is a value of its series |
+| 1.39-rc | 2026-12-26 | #856: T27-013 the alerts of heatmaps and state timelines: marks and lanes under the cells, no line, the tint behind a heatmap's cells only, no band on a low plot; §5 `alerts` on both specs and `alertBand` |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc10 · 2026-12-22 |
+| **Version** | 1.0-rc11 · 2026-12-26 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -423,7 +423,7 @@ solid line in its severity's health colour, with a chip at the plot's right edge
 severity, operator, value and `for` (e.g. "⚠ SEV2 > 1.5 s · 5m"). A range rule MUST draw two such
 lines with a band between (inside) or outside them. Alert lines MUST be distinguishable from display
 thresholds (dashed lines or areas, T27-007) by line style and chip, also in greyscale and in forced
-colours. With more than three such rules on a panel only the lines of those that fire now (at most three) and that of the chip in use are
+colours. A heatmap and a state timeline draw no line and no chip: their axes don't have the compared value (#856). With more than three such rules on a panel only the lines of those that fire now (at most three) and that of the chip in use are
 drawn, so that they don't cover the series (#793). Change, absence, anomaly and SLO burn rules draw no line; their chip sits in the badge's
 list (ALR-094). Other data kinds (stat, gauge, table and the rest) show the badge only.
 
@@ -435,10 +435,12 @@ horizontal line; and a stat panel with the same rule shows only the badge.
 #### ALR-093 — Firing and resolved spans on the time axis
 **MUST** · M-UI4 · SRE, Engineer, NOC
 
-On time-axis panels (as built: line and time bars; bars by category have no time axis and show no span), each linked rule MUST draw an **alert lane**, 4 px, directly under the plot:
+On time-axis panels (as built: line, time bars, heatmap and state timeline; bars by category have no time axis and show no span), each linked rule MUST draw an **alert lane**, 4 px, directly under the plot:
 Pending hatched, Firing solid in the severity colour, Firing·Silenced at reduced opacity with 🔇,
 NoData and Error hatched Unknown, with ⚠ at each firing onset and ✓ at each resolution; and each
-Firing interval MUST be tinted across the plot behind the series. A multi-instance rule's lane is the
+Firing interval MUST be tinted across the plot behind the series. On a heatmap and a state timeline (#856) the marks and lanes MUST stand under the plot and
+hide no cell; a heatmap's tint lies behind its cells, and a state timeline has none, as its rows are in the same health colours. Where the cells would keep under
+48 px (a timeline of fewer than three rows: 16 px a row) they keep the room and the badge alone tells of the rules. A multi-instance rule's lane is the
 union of its instances; hovering a lane MUST show the rule, state, start, end and "n firing" where
 that count is proven (no total: instances are not counted over the window).
 A series whose labels equal a firing instance's labels MUST be drawn as a problem series
@@ -1111,9 +1113,10 @@ Every time-series viewport covered by a rule MUST show that rule's firing interv
 along the x-axis, its threshold line, drawn when the viewport's query is the query the threshold
 compares (else the rule's lane and list row say which query the threshold applies to, e.g.
 "Threshold on query C"; no query text is shown), and a ⚠ glyph at each onset. A board panel is covered by the
-rules linked to it (ALR-089, ALR-101) and draws them as ALR-092 and ALR-093 specify; an Explore
+rules linked to it (ALR-089, ALR-101); an Explore
 viewport is covered by the rules whose query hash equals its query's
-([T16](../technical/T16-alert-evaluator.md) T16-032).
+([T16](../technical/T16-alert-evaluator.md) T16-032). Both draw them as ALR-092 and ALR-093 specify for the kind of chart: which
+kinds have the line, and which the tint.
 
 *Acceptance:* Given a rule on checkout error rate that fired twice in the window, when a viewport of
 that series is open, then two tinted bands, the threshold line and two ⚠ glyphs are drawn at the
@@ -1876,6 +1879,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc7 | 2026-12-13 | #627: ALR-099 Save paused creates the rule paused in the same write, and the editor offers Pause and Resume |
 | 1.0-rc9 | 2026-12-17 | #754 (owner, 2026-12-17): Table 7.1 and ALR-055 drop Opsgenie (end of sale); JSM Operations stays. Acceptance unchanged |
 | 1.0-rc10 | 2026-12-22 | #792, #793, #794 (owner): ALR-105, the alert history: what alerted, linked with the charts, with a link to share. As built: the list, the page of one alert, its link to share, the links of messages that open it, and the way from a chart's marks to the alert and back (#792, #793) |
+| 1.0-rc11 | 2026-12-26 | #856: ALR-093 heatmaps and state timelines show marks and lanes under their cells; ALR-092 no line there; ALR-040 refers to both for Explore too |
 | 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 
 ## Resolved during formalisation

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-12-26 |
+| **Version** | 1.15-rc · 2026-12-26 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0045](../adr/0045-histogram-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -148,7 +148,8 @@ in the `category-other` token (new, T01-010) with `OTHER_PATTERN`. Its legend en
 texts. Hover, the Inspector and the table show the real value and text, plus "(in other)".
 
 **Rows** are at least 16 CSS px tall, so with `rowHeight` ≥ 0.5 a pattern tile (6 × 6 px) always fits
-vertically. Rows that do not fit are paged (`perPage`; page control in the panel footer).
+vertically. Rows that do not fit are paged (`perPage`; page control in the panel footer). A panel's alerts take their band
+under the last row (T27-013, #856): the rows shrink to 16 px first, then move to the next page.
 
 **Reduction marks** (the owner's "other (n)" principle, applied to width). Reduction applies to the
 **runs** of T21-004, after equal display parts have merged, never to individual samples. A run
@@ -1235,3 +1236,4 @@ None.
 | 1.12-rc | 2026-12-02 | #551: §5 option `queryType` on the histogram (board spec v29, T22-020): `instant` is the instant source of T21-012 on a board panel |
 | 1.13-rc | 2026-12-22 | Owner decision 2026-12-22 ([VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)): T21-001 allows lit marks and gives the state timeline's lit runs; T21-014 a stack takes the shared bar fill and the edge labels move in at the frame's edge; the histogram's meter is hidden when nothing is missing |
 | 1.14-rc | 2026-12-26 | #857: T21-004 which way a sample goes and the newest sample; T21-003 alert runs in a reduction in their colour, over the row's marks, and the newest run its own; T21-005 the page marker counts what the rows draw |
+| 1.15-rc | 2026-12-26 | #856: T21-003 rows give way to the band of the panel's alerts |

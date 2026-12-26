@@ -801,7 +801,8 @@ rule's single query ref) there is none. Part B draws them.
 
 ## The chart layer (#526 part B)
 
-A board line or bars panel draws its linked rules on its chart (a bar chart its lines and chips, [below](#bars-646)): the alert lines and chips, the alert lanes
+A board panel whose chart has a time axis draws its linked rules on it (a bar chart its lines and chips, [below](#bars-646); a heatmap and a state timeline
+no line, [below](#cells-856)): the alert lines and chips, the alert lanes
 with their ⚠/✓ marks and 🔇/🛠 cues, the firing tint and range areas behind the series, and the
 problem series stroked last. How to use it is in
 [Alerting](../user/alerting.md#on-the-chart); the renderers' part is in
@@ -812,7 +813,7 @@ T27-009 (c) and T27-010 in [T27](../../designs/technical/T27-time-series-style-a
 
 | Path | What it holds |
 |---|---|
-| `src/alerts/overlays.ts` | `alertModel(rules, fmt, problemsOf, noteOf?)`, `foldLane`, `ruleRef`, `PanelAlertModel`, `LaneSpan.note` |
+| `src/alerts/overlays.ts` | `alertModel(rules, fmt, problemsOf, noteOf?)`, `foldLane`, `ruleRef`, `PanelAlertModel`, `LaneSpan.note`; `alertedSpec`, `sumsOf` ([kinds](#cells-856)) |
 | `src/pages/board/AlertLayer.tsx` | `AlertLayer`, `useUnitFormat`, `useExploreAlertModel`, `PanelChartAlerts` |
 | `src/pages/board/EventPicker.tsx` | the alerts of a pressed mark (#793), lazy |
 | `src/pages/board/AlertShown.tsx` | the alert that a board was opened for (#793) |
@@ -837,10 +838,10 @@ T27-009 (c) and T27-010 in [T27](../../designs/technical/T27-time-series-style-a
 | `truncated` | Any rule hit a cap of the read |
 
 **Where it is drawn.** `DataPanelFrame` computes the model with `usePanelAlertModel(rules, unit,
-outcome, line)` (memoised on the rules object, so a `304` keeps the model, the spec and the layer)
+outcome, drawn)` (memoised on the rules object, so a `304` keeps the model, the spec and the layer)
 and passes it to the board body and to full screen; the editor preview and the alert window get
-none. `PanelChart` drops it in Edit mode and for every kind but line. With a model, the spec sent to
-the renderer gains `alerts: model.underlay`, the `overlay` adds an `AlertLayer` under the display
+none. `PanelChart` drops it in Edit mode and for every kind without a time axis (`marksTime`). With a model, the spec sent to
+the renderer gains `alerts` (`alertedSpec`), the `overlay` adds an `AlertLayer` under the display
 thresholds' handles, and the legend sorts with the problem keys as `lead` and prefixes those rows'
 names with `⚠`.
 
@@ -856,7 +857,19 @@ steps (`highest`, #849) is a value of the series, so the line and the areas stay
 `CategoryChart`'s `overlay`: only lines and chips, as there is no time axis (`summary.kind`). `axis` is `x` for bars that lie: `StaticValueLine`
 turns the line upright and off the axis its chip has → or ←. `chipRoom` places the chips by `FrameSummary.bars`, how far each bar
 and its value reach: at the top of upright bars, in the rows of lying ones, where they hide nothing; as many as have room, else none.
-A model that isn't `single` (a reducer other than `last`, `first`, `min` and `max` over a range) has `axis` null. Over both kinds the line has an edge in the surface's colour (`cased`), to be seen on a filled bar. Every other kind has the badge only.
+A model that isn't `single` (a reducer other than `last`, `first`, `min` and `max` over a range) has `axis` null. Over both kinds the line has an edge in the surface's colour (`cased`), to be seen on a filled bar.
+
+<a id="cells-856"></a>**Heatmap and state timeline (#856).** Their whole plot is cells, so nothing stands over it: the marks have a 12 px row of
+their own under the plot (`markRowOf`), and the lanes hang from its foot. `AlertLayer` draws no line and no chip there, and nothing without
+`FrameSummary.alertBand` ([charts](charts.md#a-board-panels-alert-layer-526-part-b)). Which kind takes part is said in two places:
+
+- `marksTime(kind)` (`engine/canvas2d/layout.ts`): line, bars, heatmap, state timeline. The board, the frame's `overlay`, `AlertShown` and Explore ask it.
+- `alertedSpec(spec, paint, sums)`: what the kind's renderer gets. Line: everything. Bars: no problem series, and no areas when `sumsOf` says that the axis
+  has sums (a stack, counts of log lines). Heatmap: the tint and the lanes' band. State timeline: the band alone, as a tint would be in its
+  rows' colours. Any other kind, and a panel without rules, keeps the very same object.
+
+A further kind joins with a linear time axis from the summary's `fromMs` to `toMs`, drawn by Canvas 2D in 2D: give its spec `alerts`, its name to both
+functions, and pass the band to its layout. A kind without a time axis (stat, gauge, pie, histogram) has the badge only.
 
 **From a mark to its alert (#793).** The marks are drawn from the overlay read alone, one a board, whatever the number of its panels:
 nothing else is read until a mark is pressed. `ChartFrame` hands its `overlay` a `PressClaim`. When a pointer goes up
@@ -887,7 +900,7 @@ list puts focus back on the opener; the timeline keeps its active option.
 ## Alerts in Explore (#647)
 
 Explore shows the rules covering the query on screen (ALR-040): the badge and list in the Result
-toolbar, and on a line chart the board panel's alert layer and underlay. How to use it is in
+toolbar, and on a chart with a time axis (`marksTime`) the board panel's alert layer and underlay. How to use it is in
 [Alerting](../user/alerting.md#alerts-in-explore); the route is the
 [Explore overlay read](../server/alert-history-api.md#explore-overlay-read). Designs: ALR-040 in
 [07 Alerting](../../designs/product/07-alerting.md); T16-032 and T16-035 in
@@ -896,8 +909,8 @@ toolbar, and on a line chart the board panel's alert layer and underlay. How to 
 
 | Path | What it holds |
 |---|---|
-| `src/alerts/exploreAlerts.ts` | `EXPLORE_REFS`, `exploreHashes(lang, text)`, `useExploreAlerts(tenant, lang, shown, current, line)`, `exploreNote(rule)` |
-| `src/pages/board/AlertLayer.tsx` | `useExploreAlertModel(rules, unit, result, line)` |
+| `src/alerts/exploreAlerts.ts` | `EXPLORE_REFS`, `exploreHashes(lang, text)`, `useExploreAlerts(tenant, lang, shown, current, timed)`, `exploreNote(rule)` |
+| `src/pages/board/AlertLayer.tsx` | `useExploreAlertModel(rules, unit, result, timed)` |
 | `src/pages/explore/ExploreAlerts.tsx` | `ExploreAlertsTool` (badge, list, unavailable chip), `useChartAlerts` (the spec's underlay, the layer as `overlay`, the list state) |
 | `src/pages/explore/ResultCard.tsx`, `LogsMetricCard.tsx` | the tool, the spec's `alerts`, the `overlay` with `AlertLayer` (panel id `explore`) |
 | `src/pages/explore/MetricsPage.tsx`, `LogsPage.tsx` | the shown query, the read, the table's lead and ⚠ (Metrics) |
@@ -912,8 +925,8 @@ forms differ in one ASCII byte: the text is escaped and encoded once and only th
 travels.
 
 **The read.** `useExploreAlerts` is enabled only while `shown` (the query of the displayed result)
-equals `current` (the URL's `q`) and the chart is a line in its 2D view (`useFlat`, from the
-chart's `onView3d`: the 3D view and its morph read and show nothing). The pages pass `shown` only
+equals `current` (the URL's `q`) and the chart has a time axis (`marksTime`, #856) and shows its 2D view (`useFlat`, from the
+chart's `onView3d`: the 3D view and its morph read and show nothing). A bar chart and a pie are planned as a line, so they have the badge; a stat reads nothing. The pages pass `shown` only
 for the run's own settled answer: on Metrics while `run.current` (the shown outcome is the current
 key's data, not a kept or placeholder one, with no fetch in flight, no error, and the range store's
 view not behind: a same-key rerun or refresh reads nothing before its refetch begins), on Logs while the
@@ -940,7 +953,7 @@ when the matched refs are not exactly `[A]`, the note, and **Open rule**
 (`/t/{tenant}/alerts/rules/{uid}`). Explore holds no link, so there is no Edit, Detach or Re-sync. A
 failed read renders the `role="status"` chip **Alerts unavailable** (its `title` the hint) instead,
 and an open list closes when the rules go. `useChartAlerts` gives the card the spec with the
-underlay, the `AlertLayer` overlay and `useAlertsList`'s state: the layer's `onOpenRule` remembers
+underlay (`alertedSpec`), the `AlertLayer` overlay and `useAlertsList`'s state: the layer's `onOpenRule` remembers
 the focused element and opens the list at the rule, whose row takes focus a frame later; closing
 returns focus there and forgets it, so a later opening from the badge returns to the badge. On Logs the tool sits in a row above the chart, shown with rules, after a
 failure, or while its list is open.
