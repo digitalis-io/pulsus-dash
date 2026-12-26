@@ -13,6 +13,7 @@ const range = (stepMs: number, ...ages: number[]): ExploreResult => ({
   kind: 'series',
   source: 'range',
   stepMs,
+  asOfMs: NOW,
   completeness: EMPTY,
   series: ages.map((age, i) => ({
     key: String(i),
@@ -21,7 +22,9 @@ const range = (stepMs: number, ...ages: number[]): ExploreResult => ({
     values: new Float64Array([1, 2, NaN]),
   })),
 });
-const stat = (r: ExploreResult | undefined) => oldNewest('stat', undefined, r, NOW);
+/** What `oldNewest` gives: the value's time and how long before the answer's end that is. */
+const old = (ageMs: number) => ({ atMs: NOW - ageMs, ageMs });
+const stat = (r: ExploreResult | undefined) => oldNewest('stat', undefined, r);
 
 describe('unit:newest-age', () => {
   it.each([
@@ -35,40 +38,43 @@ describe('unit:newest-age', () => {
     'table',
     'stateTimeline',
   ])('%s: the newest value is 3 h old', (vis) => {
-    expect(oldNewest(vis, undefined, range(H, 3 * H), NOW)).toBe(NOW - 3 * H);
+    expect(oldNewest(vis, undefined, range(H, 3 * H))).toEqual(old(3 * H));
   });
 
   it.each(['line', 'bars', 'heatmap', 'histogram', undefined])('%s shows its times', (vis) => {
-    expect(oldNewest(vis, undefined, range(H, 3 * H), NOW)).toBeNull();
+    expect(oldNewest(vis, undefined, range(H, 3 * H))).toBeNull();
   });
 
   it('older than two steps and than 10 minutes', () => {
     // 24 h: about 5 min. 7 d: 10 to 20 min in steps of 10. 30 d: 2 to 3 h in steps of 30 min.
     expect(stat(range(2 * MIN, 5.5 * MIN))).toBeNull();
     expect(stat(range(10 * MIN, 19 * MIN))).toBeNull();
-    expect(stat(range(30 * MIN, 2.5 * H))).toBe(NOW - 2.5 * H);
+    expect(stat(range(30 * MIN, 2.5 * H))).toEqual(old(2.5 * H));
     expect(stat(range(2 * MIN, 10 * MIN))).toBeNull();
-    expect(stat(range(2 * MIN, 12 * MIN))).toBe(NOW - 12 * MIN);
+    expect(stat(range(2 * MIN, 12 * MIN))).toEqual(old(12 * MIN));
   });
 
   it('one series that goes on is enough', () => {
     expect(stat(range(MIN, 3 * H, 0))).toBeNull();
-    expect(stat(range(MIN, 3 * H, 2 * H))).toBe(NOW - 2 * H);
+    expect(stat(range(MIN, 3 * H, 2 * H))).toEqual(old(2 * H));
   });
 
   it('only a last value: any other reducer is of the whole range', () => {
     const r = range(MIN, 3 * H);
-    expect(oldNewest('stat', { reducer: 'mean' }, r, NOW)).toBeNull();
-    expect(oldNewest('stat', { reducer: 'last' }, r, NOW)).toBe(NOW - 3 * H);
-    expect(oldNewest('table', { reducers: ['max', 'mean'] }, r, NOW)).toBeNull();
-    expect(oldNewest('table', { reducers: ['max', 'last'] }, r, NOW)).toBe(NOW - 3 * H);
+    expect(oldNewest('stat', { reducer: 'mean' }, r)).toBeNull();
+    expect(oldNewest('stat', { reducer: 'last' }, r)).toEqual(old(3 * H));
+    expect(oldNewest('table', { reducers: ['max', 'mean'] }, r)).toBeNull();
+    expect(oldNewest('table', { reducers: ['max', 'last'] }, r)).toEqual(old(3 * H));
     // A row per time has its time.
-    expect(oldNewest('table', { rows: 'time' }, r, NOW)).toBeNull();
+    expect(oldNewest('table', { rows: 'time' }, r)).toBeNull();
   });
 
   it('nothing without a range answer or a value', () => {
     expect(stat(undefined)).toBeNull();
     expect(stat({ ...range(MIN, 3 * H), source: 'instant' } as ExploreResult)).toBeNull();
+    // Not asked for up to now.
+    const { asOfMs: _, ...past } = range(MIN, 3 * H) as Extract<ExploreResult, { kind: 'series' }>;
+    expect(stat(past)).toBeNull();
     expect(stat({ kind: 'string', value: 'x', completeness: EMPTY })).toBeNull();
     expect(stat(range(MIN))).toBeNull();
   });

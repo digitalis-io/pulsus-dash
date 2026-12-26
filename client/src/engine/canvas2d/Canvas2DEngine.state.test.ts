@@ -215,6 +215,43 @@ describe('a mark the keyboard has focused keeps through a refresh (#869)', () =>
     c.target.remove();
   });
 
+  it('refreshes for longer than the window: the focus ends with its time, never on a gap', () => {
+    const c = focusEnd();
+    const heard = c.h.hover.length;
+    for (let k = 1; k <= 20; k++) {
+      const from = k * 10 * S;
+      c.refresh(
+        at(60).map((x) => x + from),
+        from,
+      );
+      c.glide();
+      // Focused on 50 s to 60 s: held while that is in the window, then the view goes on.
+      expect(c.from(), String(k)).toBe(k < 6 ? 0 : from);
+      if (k < 6) expect(c.said()).toEqual(['failing', 50 * S]);
+    }
+    expect(c.said()).toBeNull();
+    const said = c.h.hover.slice(heard) as (StateHoverEvent | null)[];
+    expect(said.map((e) => e?.item.displayed.text)).not.toContain('no data');
+    c.target.remove();
+  });
+
+  it('a value that is nearly gone, and a key, don’t go to the gap the held view leaves', () => {
+    const c = focusEnd();
+    c.key('ArrowLeft');
+    expect(c.said()).toEqual(['ok', 0]);
+    // The samples start after the window does, so the held view has a gap until 48 s.
+    c.refresh(
+      at(60).map((x) => x + 48 * S),
+      44 * S,
+    );
+    expect(c.said()).toEqual(['ok', 48 * S]);
+    c.key('ArrowLeft');
+    expect(c.said()).toEqual(['ok', 48 * S]);
+    c.key('Home');
+    expect(c.said()).toEqual(['ok', 48 * S]);
+    c.target.remove();
+  });
+
   it('new marks before or after it don’t move the focus', () => {
     const c = focusEnd();
     // The same window: the first ok run is now missing its start, so a mark is added before it.

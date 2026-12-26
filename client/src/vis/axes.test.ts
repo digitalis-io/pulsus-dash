@@ -212,6 +212,14 @@ describe('fixed decimals (#866)', () => {
     expect(tickTexts([-0.04, 0], CORES, 1)).toEqual(['-0.04 cores', '0.00 cores']);
   });
 
+  it('past ten decimals the ticks have the unit’s own digits', () => {
+    expect(tickTexts([1e-12, 1e-11, 1e-10], CORES, 2)).toEqual([
+      '1e-12 cores',
+      '1e-11 cores',
+      '1e-10 cores',
+    ]);
+  });
+
   it('keeps the chosen decimals when they tell the ticks apart, and with nothing to tell', () => {
     expect(tickTexts([0, 0.2, 0.4], CORES, 1)).toEqual(['0.0 cores', '0.2 cores', '0.4 cores']);
     expect(tickTexts([0, 20], CORES, 0)).toEqual(['0 cores', '20 cores']);

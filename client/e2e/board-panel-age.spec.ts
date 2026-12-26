@@ -67,8 +67,11 @@ test.describe('e2e:board-panel-age (fake)', () => {
       for (const kind of kinds) {
         const note = panel(page, `Now ${kind}`).locator('[data-age-note]');
         await note.scrollIntoViewIfNeeded();
-        await expect(note).toHaveText(/^(8|9|1[0-2]) h ago$/);
-        await expect(note).toHaveAttribute('title', /^Newest value: .+ UTC \(\d+ h ago\)$/);
+        await expect(note).toHaveText(/^(8|9|1[0-2]) h behind$/);
+        await expect(note).toHaveAttribute(
+          'title',
+          /^Newest value: .+ UTC \(\d+ h before the end of the time range\)$/,
+        );
       }
       for (const title of ['Mean', 'Line']) {
         const p = panel(page, title);

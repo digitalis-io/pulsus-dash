@@ -11,6 +11,7 @@ import { fromRange } from '../../vis/autovis';
 import { framePlan } from '../../vis/framePlan';
 import { panelUnits } from '../../vis/units';
 import type { VolumeResult } from '../../data/decode';
+import { contextReducer } from '../../state/contextReducer';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { seriesPalette } from '../../styles/tokens';
 
@@ -326,10 +327,26 @@ describe('a drag over bars selects them whole (#855)', () => {
       const seen = Math.min(t + step, w.toMs) - Math.max(t, w.fromMs);
       // A drag is 4 px or more, so a bar the window cuts to less can't be dragged over alone.
       const wide = (seen / step) * px;
-      if (wide >= 4.01) expect(d.over(t, t + step)).toEqual([t, t + step]);
-      if (wide >= 8) expect(d.over(t, t + step, 0.2 * wide)).toEqual([t, t + step]);
+      const end = Math.min(t + step, w.toMs);
+      if (wide >= 4.01) expect(d.over(t, t + step)).toEqual([t, end]);
+      if (wide >= 8) expect(d.over(t, t + step, 0.2 * wide)).toEqual([t, end]);
       if (t + 3 * step <= w.toMs) expect(d.over(t, t + 3 * step)).toEqual([t, t + 3 * step]);
     }
+  });
+
+  it.each([1, 3])('the newest %i of a range up to now: the page shows no older bar', (n) => {
+    const now = Date.UTC(2026, 10, 19, 12, 50);
+    const first = Date.UTC(2026, 10, 19, 12) - (n - 1) * 2 * H;
+    const d = drag(BARS, 2 * H, { fromMs: now - 168 * H, toMs: now }, 500);
+    // The newest bar is under 4 px: the drag starts in the older one, nearer to its end.
+    const span = d.over(first - (50 / 60) * H, now);
+    expect(span).toEqual([first, now]);
+    const next = contextReducer(
+      { from: 'now-7d', to: 'now', refresh: 'off' },
+      { type: 'chartWindow', fromMs: span?.[0] ?? 0, toMs: span?.[1] ?? 0 },
+      { nowMs: now, timeZone: 'UTC' },
+    );
+    expect([next.from, next.to].map((x) => Date.parse(x))).toEqual([first, now]);
   });
 
   it('a drag inside a wide bar selects that bar, not nothing', () => {
