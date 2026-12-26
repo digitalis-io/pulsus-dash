@@ -119,7 +119,7 @@ func (f *folders) MoveBoard(ctx context.Context, req api.MoveBoardRequestObject)
 	if !uidPattern.MatchString(req.Body.Folder) {
 		return folderRefusal(&core.FolderError{Pointer: "/folder", Key: core.BoardFolderUnknown}), nil
 	}
-	if err := f.b.deps.Folders.MoveBoard(ctx, rcFrom(ctx), req.Uid, req.Body.Folder); err != nil {
+	if err := f.b.deps.Folders.MoveBoard(ctx, rcFrom(ctx), req.Uid, core.BoardMove{Folder: req.Body.Folder}); err != nil {
 		return f.b.fail(ctx, "move_board", err, nil), nil
 	}
 	return api.MoveBoard204Response{}, nil

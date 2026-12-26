@@ -355,7 +355,8 @@ func boardFolder(ctx context.Context, tx *store.OrgTx, uid string) (uuid.UUID, e
 
 // MoveBoard puts a live board into a folder, with a board.move audit event. Its version, ETag,
 // stars, recent views and rule links stay, so an open editor gets no conflict.
-func (s *Service) MoveBoard(ctx context.Context, rc *core.RequestCtx, uid, folder string) error {
+func (s *Service) MoveBoard(ctx context.Context, rc *core.RequestCtx, uid string, m core.BoardMove) error {
+	folder := m.Folder
 	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		// boardFolder sets it for a folder only; the board's row is waited for in both cases.
 		if err := tx.FolderLockTimeout(ctx); err != nil {

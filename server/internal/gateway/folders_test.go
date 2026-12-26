@@ -17,6 +17,7 @@ type fakeFolders struct {
 	board  core.Board
 	tree   core.BoardTree
 	change core.FolderChange
+	move   core.BoardMove
 }
 
 func (f *fakeFolders) Tree(context.Context, *core.RequestCtx) (core.BoardTree, error) {
@@ -39,8 +40,8 @@ func (f *fakeFolders) DeleteFolder(_ context.Context, _ *core.RequestCtx, uid st
 	return core.FolderDeleted{Parent: "root", Boards: 2, Folders: 1}, f.err
 }
 
-func (f *fakeFolders) MoveBoard(_ context.Context, _ *core.RequestCtx, uid, folder string) error {
-	f.calls = append(f.calls, "move "+uid+" to "+folder)
+func (f *fakeFolders) MoveBoard(_ context.Context, _ *core.RequestCtx, uid string, m core.BoardMove) error {
+	f.calls, f.move = append(f.calls, "move "+uid+" to "+m.Folder), m
 	return f.err
 }
 
@@ -98,7 +99,7 @@ func TestFolderRoutes(t *testing.T) {
 		{"move of an unknown board", "PUT", boardsPath + "/b1/folder", `{"folder":"f1"}`, core.ErrNotFound, 404, `{"error":{"code":"not_found","message":"board not found"}}`, []string{"move b1 to f1"}},
 		{"move with trailing data", "PUT", boardsPath + "/b1/folder", `{"folder":"f1"}x`, nil, 400,
 			`{"error":{"code":"invalid","message":"invalid request","fields":[{"pointer":"","message_key":"board.json.invalid"}]}}`, nil},
-		{"empty tree", "GET", treePath, "", nil, 200, `{"folders":[],"boards":[],"truncated":false}`, []string{"tree"}},
+		{"empty tree", "GET", treePath, "", nil, 200, `{"folders":[],"boards":[],"truncated":false,"private":false}`, []string{"tree"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeFolders{err: tc.err}
@@ -119,7 +120,7 @@ func TestFolderRoutes(t *testing.T) {
 		f := &fakeFolders{tree: core.BoardTree{Folders: []core.Folder{{UID: "f1", Title: "Kafka", Parent: "root"}},
 			Boards: []core.TreeBoard{{UID: "b1", Title: "Lag", Folder: "f1"}}, Truncated: true}}
 		r := call(t, folderServer(f), http.MethodGet, treePath, nil)
-		if r.code != 200 || !jsonEqual(t, r.raw, []byte(`{"folders":[{"uid":"f1","title":"Kafka","parent":"root"}],"boards":[{"uid":"b1","title":"Lag","folder":"f1"}],"truncated":true}`)) {
+		if r.code != 200 || !jsonEqual(t, r.raw, []byte(`{"folders":[{"uid":"f1","title":"Kafka","parent":"root"}],"boards":[{"uid":"b1","title":"Lag","folder":"f1"}],"truncated":true,"private":false}`)) {
 			t.Errorf("tree = %d %s", r.code, r.raw)
 		}
 	})

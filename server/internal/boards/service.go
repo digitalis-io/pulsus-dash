@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
@@ -40,6 +41,10 @@ type Service struct {
 	// or the previous release's in the test that proves its refusal of a newer row (§4.7).
 	schemaMax int64
 	logger    *slog.Logger
+	// authz answers which of the rules a move is about the caller may read (#879).
+	authz core.Authorizer
+	// private is core.PersonalPrivate; the tests set it for the day people sign in.
+	private bool
 	// afterRepair runs between the repair and the list transactions of ListBoards (tests only).
 	afterRepair func()
 	// afterInsert runs in CreateBoard's transaction after the board's insert, before its link
@@ -49,12 +54,18 @@ type Service struct {
 
 var _ core.Boards = (*Service)(nil)
 
+// Options are a service's options: Authz, nil for authz.Local.
+type Options struct{ Authz core.Authorizer }
+
 // New returns the service over db (the pulsus_app pool); a nil logger discards.
-func New(db *store.Db, logger *slog.Logger) *Service {
+func New(db *store.Db, logger *slog.Logger) *Service { return NewWith(db, logger, Options{}) }
+
+// NewWith is New with options.
+func NewWith(db *store.Db, logger *slog.Logger, o Options) *Service {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: db, now: time.Now, newUID: NewUID, schemaMax: spec.BoardSchemaVersion, logger: logger}
+	return &Service{db: db, now: time.Now, newUID: NewUID, schemaMax: spec.BoardSchemaVersion, logger: logger, authz: authz.Or(o.Authz), private: core.PersonalPrivate}
 }
 
 // toBoard converts a head into the API's board: the spec upcast to the current version and in

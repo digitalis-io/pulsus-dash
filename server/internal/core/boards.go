@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// ErrNotFound is returned when a board does not exist, is deleted, or belongs to another
-// organisation.
+// ErrNotFound is returned when a board does not exist, is deleted, belongs to another organisation,
+// or is in another person's Personal area (#879).
 var ErrNotFound = errors.New("not found")
 
 // BoardSummary is a board's head as the list shows it. Tags are the head spec's tags when
@@ -22,6 +22,8 @@ type BoardSummary struct {
 	UpdatedBy  Actor
 	Tags       []string
 	TagsFresh  bool
+	// Personal: the board is in the caller's own area (#879). Set by the list alone.
+	Personal bool
 }
 
 // BoardFilter is the search of GET /boards (T24-021): Q a title substring or an exact fresh tag
@@ -53,7 +55,11 @@ type SaveResult struct {
 }
 
 // BoardRef names a board in the starred and recent lists.
-type BoardRef struct{ UID, Title string }
+type BoardRef struct {
+	UID, Title string
+	// Personal: the board is in the caller's own area (#879).
+	Personal bool
+}
 
 // ConflictError is returned when If-Match does not equal the board's ETag (T11-005). Current is
 // the head the caller must merge with.
