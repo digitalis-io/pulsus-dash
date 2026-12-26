@@ -38,7 +38,9 @@ func TestFoldersOldBinary(t *testing.T) {
 				t.Fatalf("create a folder = %d %s", code, b)
 			}
 			f, _ := obj(t, b)["uid"].(string)
-			board := func(title string) []byte { return []byte(`{"spec":{"title":"` + title + `","panels":[],"sections":[]}}`) }
+			board := func(title string) []byte {
+				return []byte(`{"spec":{"title":"` + title + `","panels":[],"sections":[]}}`)
+			}
 			code, _, b = doAt(t, old, "POST", boardsURL, board("Lag"))
 			if code != 201 {
 				t.Fatalf("old create = %d %s", code, b)
