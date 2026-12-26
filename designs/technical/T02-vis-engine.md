@@ -484,7 +484,9 @@ bars at the window's edges have the part in view) and a pan changes none.
 
 *Where a bar stands.* A range query's point at t is of what came before it: a count or a rate of (t − step, t], and the log volume
 exactly that. So a bar stands over the step that **ends** at its point (`atStepStart`): the grid's last point, at or after now, has
-a bar, and the newest bar has at least 1 px. The bar's click and its pivot (its span ± 1 min) cover what it counts, as a brush over it does where the snap unit divides the step.
+a bar, and the newest bar has at least 1 px. The bar's click and its pivot (its span ± 1 min) cover what it counts, as a brush over it does.
+A brush over bars at least 4 px wide selects whole bars: each end goes to the nearer edge of its bar as drawn, and a brush within one bar
+selects it (#855). Merged bars and every other kind snap to a unit of time.
 A gauge's value is an instant, t itself; its bar stands on the same span, so that the newest value is seen and a line and bars of
 one query end alike. The time of a hover and a click is true for each: the volume's is the start of its
 span, any other value's its own t, the bar's right edge, as on a line. What the user reads is the span itself, "12:00:00 – 14:00:00", in the tooltip,

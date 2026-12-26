@@ -306,3 +306,34 @@ const SNAP_UNITS_MS: readonly number[] = [
 export function brushSnapUnit(msPerPx: number): number {
   return SNAP_UNITS_MS.find((u) => u >= 4 * msPerPx) ?? 86_400_000;
 }
+
+/**
+ * The span a drag from `a` to `b` (a ≤ b, both in `w`) over a plot `widthPx` wide selects (T02 §4.3): both ends
+ * to the nearest `brushSnapUnit`. Over time bars of a known step (`stepMs`, #855) at least 4 px wide, whole bars:
+ * each end goes to the nearer edge of its bar as drawn (cut by the window's edge or not), and a drag
+ * within one bar selects it. Bars stand on multiples of their step.
+ */
+export function brushSpan(
+  a: number,
+  b: number,
+  w: TimeWindow,
+  widthPx: number,
+  stepMs: number | undefined,
+): TimeWindow {
+  const msPerPx = (w.toMs - w.fromMs) / widthPx;
+  if (stepMs === undefined || stepMs < 4 * msPerPx) {
+    const u = brushSnapUnit(msPerPx);
+    return { fromMs: Math.round(a / u) * u, toMs: Math.round(b / u) * u };
+  }
+  const start = (t: number): number => Math.floor(t / stepMs) * stepMs;
+  const edge = (t: number): number => {
+    const s = start(t);
+    const left = t - Math.max(s, w.fromMs);
+    return t === s || left < Math.min(s + stepMs, w.toMs) - t ? s : s + stepMs;
+  };
+  const fromMs = edge(a);
+  const toMs = edge(b);
+  if (toMs > fromMs) return { fromMs, toMs };
+  const only = start((a + b) / 2);
+  return { fromMs: only, toMs: only + stepMs };
+}

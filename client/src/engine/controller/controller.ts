@@ -49,7 +49,7 @@ import {
   zoomAbout,
   type Span,
 } from '../canvas2d/camera';
-import { brushSnapUnit } from '../canvas2d/columns';
+import { brushSpan } from '../canvas2d/columns';
 import { FOLLOW, FOLLOW_HOLD_MS, MORPH, RangeTween, SpanTween, type Timing } from './morph';
 import {
   gestureScale,
@@ -916,7 +916,7 @@ export class FrameController {
     }
   }
 
-  /** The box zoom: the dragged span, snapped as the brush always was (≥ 1 s). */
+  /** The box zoom: the dragged span, snapped to whole bars or a unit of time (≥ 1 s). */
   private boxZoom(x0: number, x: number): void {
     const plot = this.host.model()?.plot;
     const w = this.window;
@@ -924,10 +924,9 @@ export class FrameController {
     const span = w.toMs - w.fromMs;
     const at = (px: number): number =>
       Math.min(w.toMs, Math.max(w.fromMs, w.fromMs + ((px - plot.x) / plot.width) * span));
-    const u = brushSnapUnit(span / plot.width);
-    const snap = (t: number): number => Math.round(t / u) * u;
-    const fromMs = snap(Math.min(at(x0), at(x)));
-    const toMs = snap(Math.max(at(x0), at(x)));
+    const step = this.spec?.kind === 'bars' ? this.spec.stepMs : undefined;
+    const [a, b] = [at(Math.min(x0, x)), at(Math.max(x0, x))];
+    const { fromMs, toMs } = brushSpan(a, b, w, plot.width, step);
     if (toMs - fromMs >= MIN_BRUSH_MS) this.deps.emit('brush', { fromMs, toMs, gesture: 'drag' });
   }
 
