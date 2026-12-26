@@ -197,20 +197,22 @@ function onTimes(s: SeriesFrame, times: Float64Array): Float64Array {
 }
 
 /**
- * The stacks of `series` (T27-004): each group (`mode` and `group`) in legend order (the order of
- * `series`), on its union times, in f64. A value that is not finite adds 0 and leaves its own top
+ * The stacks of `series` (T27-004): each group (axis, `mode` and `group`; `right` tells the series
+ * of the right axis, as the engine's `axis_groups`) in legend order (the order of `series`), on its
+ * union times, in f64. A value that is not finite adds 0 and leaves its own top
  * NaN; `percent` divides by the group's sum of |v| at that time (×100; sum 0 → 0), each pile held
  * within ±100; a value ≥ 0 piles up from 0, one < 0 down from 0 in its own pile.
  */
 export function stackSeries(
   series: readonly SeriesFrame[],
   styles: (key: string) => LineStyle,
+  right?: (key: string) => boolean,
 ): StackedFrame {
   const groups = new Map<string, number[]>();
   series.forEach((s, i) => {
     const st = styles(s.key).stack;
     if (st === null) return;
-    const g = `${st.mode}\u0000${st.group}`;
+    const g = `${st.mode}\u0000${right?.(s.key) === true ? 'right' : 'left'}\u0000${st.group}`;
     const list = groups.get(g);
     if (list === undefined) groups.set(g, [i]);
     else list.push(i);
@@ -318,7 +320,8 @@ function withMissing(out: StackedFrame, style: LineStyle): StackedFrame {
 const stacked = new WeakMap<readonly SeriesFrame[], Map<string, StackedFrame>>();
 
 /**
- * `stackSeries` of `series` under one panel-level `style`, cached per series list and style; the
+ * `stackSeries` of `series` under one panel-level `style`, each axis on its own (`right`, T27-004),
+ * cached per series list, style and sides; the
  * series as they are (null bases) when the style neither stacks nor transforms the values. The
  * order (T27-002, T27-004, T27-005): `zero` draws a NaN as 0, the values are negated, stacked,
  * and then `connect` and the break-above apply to the series as drawn; the raw values stay the
@@ -327,7 +330,7 @@ const stacked = new WeakMap<readonly SeriesFrame[], Map<string, StackedFrame>>()
 export function stackedOf(
   series: readonly SeriesFrame[],
   style: LineStyle,
-  _right?: (key: string) => boolean,
+  right?: (key: string) => boolean,
 ): StackedFrame {
   const negate = style.negateY === true;
   if (!transformsValues(style)) {
@@ -344,14 +347,17 @@ export function stackedOf(
     stacked.set(series, byStyle);
   }
   const st = style.stack;
-  const k = `${st === null ? '' : `${st.mode}\u0000${st.group}`}\u0000${negate ? 'neg' : ''}\u0000${missingKey(style)}`;
+  // Only a stack depends on the sides.
+  const sides =
+    st === null || right === undefined ? '' : series.map((s) => (right(s.key) ? 1 : 0)).join('');
+  const k = `${sides}\u0000${st === null ? '' : `${st.mode}\u0000${st.group}`}\u0000${negate ? 'neg' : ''}\u0000${missingKey(style)}`;
   let f = byStyle.get(k);
   if (f === undefined) {
     const zero = nullsOf(style).mode === 'zero';
     const zeroed = zero ? series.map((s) => ({ ...s, values: zeroNulls(s.values) })) : series;
     // T27-005: the values are negated before they stack.
     const src = negate ? negatedSeries(zeroed) : zeroed;
-    const out = stackSeries(src, () => style);
+    const out = stackSeries(src, () => style, right);
     // The raw values are the data's own on the drawn times: never zeroed, never negated.
     const own =
       zero || negate

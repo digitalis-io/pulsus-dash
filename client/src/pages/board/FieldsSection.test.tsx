@@ -51,7 +51,7 @@ describe('Overrides section (#565)', () => {
     await m.add();
     const card = m.card(1);
     await m.property(1, 'Unit');
-    await m.choose(card, /Unit$/, /^Bits \(SI\)/);
+    await m.choose(card, /^(?!Remove).*Unit$/, /^Bits \(SI\)/);
     await m.property(1, 'Axis');
     await m.user.click(within(card).getByRole('radio', { name: 'Right' }));
     await m.property(1, 'Min');
@@ -76,7 +76,7 @@ describe('Overrides section (#565)', () => {
     const m = mountFields(LINE);
     await m.add();
     await m.property(1, 'Unit');
-    await m.choose(m.card(1), /Unit$/, /^Custom/);
+    await m.choose(m.card(1), /^(?!Remove).*Unit$/, /^Custom/);
     expect(m.calls).toEqual([]);
     await m.user.type(within(m.card(1)).getByRole('textbox', { name: 'Suffix' }), 'req');
     expect(m.last()?.overrides?.[0]?.set).toEqual({ unit: { id: 'custom', suffix: 'req' } });

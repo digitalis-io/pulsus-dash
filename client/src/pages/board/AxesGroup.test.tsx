@@ -125,7 +125,7 @@ describe('Axes group (#411)', () => {
       }),
     ).toBeChecked();
     expect(
-      screen.getByText('No series is on this axis yet. Field overrides will place series here.'),
+      screen.getByText('No series is on this axis yet. Place one here under Overrides.'),
     ).toBeInTheDocument();
     await m.user.type(m.box('Axis label'), 'ms');
     expect(m.axes()).toEqual({ right: { label: 'ms' } });

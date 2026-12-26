@@ -4,7 +4,8 @@
  * limits, placement, label and decimals; every choice is stored as made (Linear and Auto too), so
  * a stored Linear left axis beats VIZ-014's auto log, and only the group's Reset or emptying the
  * left axis returns to the automatic default. With nothing stored, Scale names what the preview
- * draws (`Auto (Log 10)`). Each edit is checked by the board validator before it is applied.
+ * draws (`Auto (Log 10)`). The right side says so while no series is on it (`rightDrawn`), and a
+ * right axis an override or a second unit already draws is offered to edit, not to add. Each edit is checked by the board validator before it is applied.
  */
 import { useState, type JSX } from 'react';
 import type { DataPanelSpec, PanelAxis } from '../../api/types';
@@ -153,10 +154,12 @@ export function AxesGroup(p: AxesGroupProps): JSX.Element {
             if (apply(addRightAxis(vis), 'right')) setChosen('right');
           }}
         >
-          {t('editor.style.addRightAxis')}
+          {t(p.rightDrawn === true ? 'editor.style.editRightAxis' : 'editor.style.addRightAxis')}
         </Button>
       )}
-      {side === 'right' && <Note data="right-empty">{t('editor.style.rightEmpty')}</Note>}
+      {side === 'right' && p.rightDrawn === false && (
+        <Note data="right-empty">{t('editor.style.rightEmpty')}</Note>
+      )}
       <div className={cx(styles['axisFields'])} key={side}>
         <Select
           label={t('editor.style.scale')}
