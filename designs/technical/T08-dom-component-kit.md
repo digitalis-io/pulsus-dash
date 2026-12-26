@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-12-25 |
+| **Version** | 1.22-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -78,9 +78,9 @@ This document fixes:
 | [IA-015](../product/02-information-architecture.md#ia-015--rooms-are-conventional-accessible-dom) | §4.3, §4.4, §4.5, T08-007 | `a11y:axe-rooms` (Playwright + axe-core: 0 serious/critical in every room) and `e2e:keyboard-only-rooms` (every control reachable and operable by keyboard) |
 | [IA-016](../product/02-information-architecture.md#ia-016--application-layout) | §4.3 (application layout) | `e2e:app-layout`: at 1440×900 the sidebar, the page header with the title left and the time range picker, refresh control and user menu right, and no other persistent chrome |
 | [IA-020](../product/02-information-architecture.md#ia-020--time-range-in-the-page-header) | §4.3 (time range picker and refresh control) | `e2e:time-range-header` |
-| [VL-017](../product/08-visual-language.md#vl-017--application-layout-dimensions) | §4.3, §4.7 (layout tokens) | `e2e:app-layout` (sidebar 240/56 px, header 56 px, padding 24 px, panel gap 16 px); `e2e:chrome-layout` (Ribbon 40 px and translucent in Space scenes, from M-UI3) |
+| [VL-017](../product/08-visual-language.md#vl-017--application-layout-dimensions) | §4.3, §4.7 (layout tokens) | `e2e:app-layout` (sidebar 212/56 px, header 56 px, padding 24 px, panel gap 16 px); `e2e:chrome-layout` (Ribbon 40 px and translucent in Space scenes, from M-UI3) |
 | [SRF-001](../product/04-surfaces.md#srf-001--every-surface-uses-the-application-layout) | §4.3 (layout always mounted; Wall exception) | `e2e:chrome-every-surface`: each surface of Table 4-1 available at the build shows the sidebar and page header (time range picker on time-dependent surfaces; Ribbon on Atlas and Lens); Wall mode shows none |
-| [IA-021](../product/02-information-architecture.md#ia-021--left-navigation-sidebar) | §4.3 (sidebar), §4.8 (`g` chords), §4.4.3 | `e2e:rooms-reachable`: the sidebar lists the build's destinations for the role and marks the current page; collapse persists; each destination opens from the sidebar, ⌘K and its `g` chord; `e2e:board-prefs`: Starred and Recent of one user appear in a fresh browser context, another tab hears a change at once and another context on its next visibility |
+| [IA-021](../product/02-information-architecture.md#ia-021--left-navigation-sidebar) | §4.3 (sidebar), §4.8 (`g` chords), §4.4.3 | `e2e:rooms-reachable`: the sidebar lists the build's destinations for the role and marks the current page; collapse persists; each destination opens from the sidebar, ⌘K and its `g` chord; `e2e:board-prefs`: Starred and Recent of one user appear in a fresh browser context, another tab hears a change at once and another context on its next visibility; `e2e:board-tree`, `e2e:board-tree-selection`, `e2e:board-tree-layout` |
 | [IA-002](../product/02-information-architecture.md#ia-002--context-is-the-one-state-every-view-reads) | §4.2 (`AppState.context`) | `unit:reducer-context`: every Context member change emits `ContextChanged` to all subscribed slices |
 | [PRN-006](../product/01-vision-and-principles.md#prn-006--context-is-sticky) | §4.2, §4.3 (Context in `Route` and pivots) | `e2e:pivot-keeps-context` (T07/[T12](T12-entity-catalogue.md) co-own the translation) |
 | [IA-022](../product/02-information-architecture.md#ia-022--deep-links-reproduce-the-view) | §4.3 (`Route` codec), T08-005 | `prop:route-roundtrip` (`parse(print(r)) == r`, fuzzed) and `e2e:deep-link-fresh-session` for each URL pattern |
@@ -260,7 +260,7 @@ pub enum Route {
 
 - The **application layout** is always mounted (SRF-001; [02](../product/02-information-architecture.md)
   §3.1, [ADR-0014](../adr/0014-typescript-react-web-client.md) §10): the left navigation sidebar
-  (240 px, collapsible to a 56 px icon rail; IA-021), the page header (56 px: page title or
+  (212 px, VL-017; collapsible to a 56 px icon rail; IA-021), the page header (56 px: page title or
   breadcrumb on the left; ⌘K entry, alert count and AI dock toggle once they exist, the time range
   picker, the refresh control and the user menu on the right; IA-016, IA-020), the page content
   (24 px padding), the dock host and the overlay host (tooltips, palette, dialogs, toasts). Sidebar
@@ -276,6 +276,14 @@ pub enum Route {
   best effort and subject to clock skew; ties on an equal timestamp are broken by the later write;
   clamped views use the server transaction start time (`now()`), best effort. A timed-out or
   ambiguous view triggers one reconciling refetch 15 s after the send.
+- **Boards is a tree** (#877, IA-006): under its row, folders first, then boards, in natural order. The
+  ARIA tree pattern, nested, with one tab stop; a board's row holds a real link. The tree is a lazy
+  chunk that loads when the browser is idle, and the space of its rows is kept from the last visit.
+  It has at most the height left by the groups below it and scrolls by itself, with edges that fade.
+  Rows are 28 px, 12 px of indent per level; folders are two-layer accent glyphs whose front opens;
+  the guides beside the rows are lit on the way to the current board. Exactly one row carries the
+  current fill: the board's, or Boards when a closed folder hides it, which then has a softer mark.
+  Open folders are kept per browser; those opened to show the current board, for the session.
 - The **user menu** holds preferences (theme, density, time zone), the Perspective switcher once
   Perspectives exist, and sign-out.
 - **Space routes** (Atlas, Lens) render the scene in the page content, with the minimap and the
@@ -984,3 +992,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.19-rc | 2026-12-01 | Owner decision: §4.4 colour and depth on the modal surfaces: sheens, the dialog header's wash and icon, the popover wash, the primary button's highlight, no dashed borders; the new tokens |
 | 1.20-rc | 2026-12-01 | Owner decision: §4.4 the panel editor is a workspace that fills the viewport: two columns from 1200 px (preview over queries; options), resizable preview and column splits held for the session, a sticky preview in one column below 1200 px, query editors that grow to 40 % of the column and wrap; the widget editor has the same size |
 | 1.21-rc | 2026-12-25 | #769: §9 a lazy chunk that fails to load, and its stylesheets |
+| 1.22-rc | 2026-12-26 | #877 part 1b: §4.3 Boards in the sidebar is a tree of folders and boards; the sidebar is 212 px, as VL-017 |

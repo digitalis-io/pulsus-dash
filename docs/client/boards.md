@@ -26,6 +26,42 @@ widget never reaches anything on this page.
 | `src/pages/board/PanelFrame.tsx`, `PanelNotices.tsx`, `PanelEditor.tsx` | the panel chrome (a widget's `WidgetFrame`, else `DataPanelFrame`), the completeness badge, the editor |
 | `src/pages/board/PanelQueryField.tsx`, `PanelLogqlField.tsx`, `useQueryFieldRun.ts` | the editor's Query field per language and their shared run rules |
 
+## The tree in the menu (#877)
+
+`shell/BoardsNav.tsx` is the Boards row, in the initial load: the link, "+" and the chevron. The rest is
+`shell/tree/`, one lazy chunk ([Code splitting](code-splitting.md)):
+
+| File | What |
+|---|---|
+| `model.ts` | `GET /board-tree` nested. Every folder and board has a parent, a folder or an **area** (`AreaNode`): the top level, one today. An unknown parent becomes the first area |
+| `openState.ts` | `TreeView`: open folders, the marked row, the tab stop. A store outside React: a row listens by its key (`subscribeRow`) and is told only of its own changes |
+| `BoardTree.tsx` | All events of the rows, the hint, the menu and the dialog in use |
+| `TreeRows.tsx`, `useUnfold.ts` | The rows, and a folder's opening and closing |
+| `TreeScroller.tsx` | The tree's own scrolling: a thumb over the margin, fading edges |
+| `TreeMenu.tsx` | A row's menu |
+| `dialogs.ts`, `TreeDialogs.tsx`, `FolderPicker.tsx` | The dialogs, a chunk of their own that loads as a menu opens; the choice of a folder |
+
+- **The current row.** `settle(model, board, shown)` runs when the tree, the page or Boards' state changes.
+  Another board opens the folders around it once, when its row exists; a refetch or a reload doesn't,
+  so a folder the user closed stays closed. Its row is then `due`: once it is in the page, scrolled to the middle
+  unless it is wholly in view (a row under a faded edge isn't), and forgotten if the user goes elsewhere first. `marked` is the board's row when it shows, `soft` the closed folder
+  that hides it. The tree tells `Sidebar` whether it has the current row: then the sliding indicator is off and the
+  row draws its own fill, else Boards is current.
+- **What is kept.** `localStorage` `pulsus-dash.boardTree`: Boards open or closed, the folders the user opened, the
+  number of rows (the space kept until the tree is in). `sessionStorage` `pulsus-dash.boardTree.view`: the
+  folders opened to show a board, and that board.
+- **After a change** `invalidateBoardFolders` reads the tree again and the rule list's Board filter, and other tabs
+  hear of it (`announceBoardTree`); another browser reads it when it has the focus again.
+- **The focus over a change.** A dialog closes before the tree is read again. The focus goes back to the row at
+  once; when the new tree has moved that row, it has the focus again where it is now, and when the row is gone or
+  hidden, the nearest folder around it that shows, else Boards, and then the tree lets go of it. A new folder takes the focus only from where its dialog left it:
+  who has gone on keeps it. An answer that comes after Cancel closes nothing and moves no focus; a deleted board's
+  page is left only if it is still the page.
+- **"+"** is there once the tree's data is, so nothing asked for waits for it. A folder made while Boards is
+  closed opens it. The status line is always in the page, so a screen reader hears its first text.
+- **Indent** comes from `data-depth`, the levels inside the area, not from `aria-level`.
+- Strings are in `i18n/messages.boardTree.ts`, read with `tt`, so they are not in the initial load.
+
 ## What a panel sends (ADR-0021)
 
 A panel sends **inputs, never a planned text** (T06-029): the server's `prom.Plan` (#112)

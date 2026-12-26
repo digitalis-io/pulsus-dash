@@ -5,6 +5,47 @@ sees the same boards, whichever tenant they are in. The tenant in the address on
 source the panels query. This page is for people who use and edit boards; the API behind them is
 in [Boards API](../server/boards-api.md).
 
+## Folders in the menu
+
+Under **Boards** in the sidebar are all folders and boards, as a tree. Folders can hold folders, up to five
+levels, and come first; both are in name order. The arrow at the right of **Boards** closes and opens the tree, and
+a click on a folder opens or closes it. What you leave open is open again next time, in this browser. When
+you go to a board, the folders around it open and its row is marked. If you then close one of them, that folder keeps a
+lighter mark.
+
+A folder with nothing in it is drawn as an outline.
+
+**+** beside **Boards** makes a **New board** or a **New folder** at the top level. Everything else is in the menu of
+a row: point at the row and press **…**, right-click it, or hold it on a touch screen.
+
+| Row | Menu |
+|---|---|
+| Folder | **New board here**, **New folder here**, **Rename**, **Move to…**, **Delete…** |
+| Board | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Delete…** |
+
+- **Moving** a board keeps its link, its versions, its stars and its alert rules. **Move to…** shows all folders; one that
+  can't take it says why ("Too deep", "Name in use").
+- **Deleting a folder deletes no board.** What is in it moves to the folder around it, and the dialog says how much
+  that is. If that folder already has a folder with the same name as one inside, rename or move one of the two first.
+- Folder names have at most 100 characters and are unique within their folder, whatever the case. There can be
+  500 folders. An alert rule has a folder name of its own, which these folders don't change.
+
+**With the keyboard** the tree is one Tab stop:
+
+| Key | What it does |
+|---|---|
+| **↑** **↓**, **Home**, **End** | The row above or below, the first, the last |
+| **→** | Opens a folder; on an open one, goes to its first row |
+| **←** | Closes a folder; else goes to the folder around the row |
+| **Enter** | Opens the board, or opens or closes the folder. With Ctrl (⌘), the board opens in a new tab |
+| **Space** | As Enter |
+| A letter, or several | The next row whose name starts so; a space typed right after a letter is part of the name |
+| **\*** | Opens all folders beside this one |
+| **F2**, **Delete** | Rename, delete |
+| **Shift+F10** or the menu key | The row's menu |
+
+In **Move to…**, the arrows choose a folder and **Enter** moves.
+
 ## The board list
 
 **Boards** in the sidebar opens the list of all boards, most recently updated first. The table has
@@ -17,7 +58,7 @@ it, and an **Actions for `<name>`** menu with:
 - **Delete**: **Delete** removes the board and its versions from the list. If the board changed
   since you opened the dialog, the dialog asks you to confirm; **Delete** again removes it.
 
-**New board** (above the table) asks for a **Name** and **Create**s an empty board, which opens in
+**New board** (above the table) asks for a **Name** and, once there are folders, a **Folder**, and **Create**s an empty board, which opens in
 Edit mode. A name is required and can be at most 200 characters.
 
 The list shows at most the 1 000 most recently updated boards; when there are more, a note under the

@@ -81,9 +81,9 @@ Sizes come from the tokens, at a 1440 × 900 reference:
 |---|---|
 | Skip link | First tab stop, "Skip to main content"; moves focus to `<main id="main">` |
 | Sidebar, 212 px (56 px collapsed) | Full height. Top block 56 px, its bottom hairline continuing the header's: product mark (link to Boards) and the org and tenant block. With two or more tenant bindings the tenant name is a menu button (`Switch tenant, current: <name>`) listing the bindings; choosing one opens that tenant's Boards with the current time range (push). With one binding the block is static text. Collapsed: the mark, and a 32 px org-initial menu button named "`<initial>`, switch tenant, current: `<name>`", so its name starts with the letter it shows (with a blank org name it is "Switch tenant, current: `<name>`"), when there are two or more bindings |
-| Sidebar navigation (`nav` "Main") | Boards; Explore with Metrics and Logs; Starred (the user's starred boards, from the BFF, in title order, empty text "No starred boards", "Could not load starred boards" on failure); Recent (the last five boards the user opened, from the BFF, newest first, empty text "No recent boards", "Could not load recent boards" on failure). Both are per user, the same in every browser and tenant (IA-021), and refetch on every return to the tab. Collapsed: icon links with tooltips; Starred and Recent hidden. The current page is marked with `aria-current="page"` (Boards also on a board page). Links carry the current `from`, `to` and `refresh`, and preload their page on hover and focus |
+| Sidebar navigation (`nav` "Main") | Boards, with its [tree of folders and boards](boards.md#the-tree-in-the-menu-877); Explore with Metrics and Logs; Starred (the user's starred boards, from the BFF, in title order, empty text "No starred boards", "Could not load starred boards" on failure); Recent (the last five boards the user opened, from the BFF, newest first, empty text "No recent boards", "Could not load recent boards" on failure). Both are per user, the same in every browser and tenant (IA-021), and refetch on every return to the tab. Collapsed: icon links with tooltips; Starred and Recent hidden. The current page is marked with `aria-current="page"` (on a board page the board’s row in the tree, or Boards while that row does not show). Links carry the current `from`, `to` and `refresh`, and preload their page on hover and focus |
 | Sidebar footer | Admin (administrators only); the data-source line "Data source: `<tenant slug>` · `<state>`" for the current tenant (expanded sidebar only, IA-021; nothing when the tenant has no data-source state): the result of the data-source check, "Connected", "Unreachable", "Not authorised" or "Error", and "Not checked" while it is pending or when it fails (`useQuery` key `['datasource', tenant]`, reused for 60 s, no retry); and "Collapse sidebar" / "Expand sidebar" (`aria-expanded`). There is no keyboard shortcut for the toggle: `[` is the window-step key (INT-032). The state persists in `localStorage` |
-| Page header, 56 px | Left: a breadcrumb (`Boards` link on a board, `Explore` text on Explore pages, none elsewhere), the page title `<h1>` (22 px bold; truncates with an ellipsis, full title in `title`), and on a board the "Star board" toggle. Right, in this order: the time range group (the 15m, 1h, 6h, 24h and 7d presets from 1280 px wide, then the trigger), refresh split control, user menu. No command palette entry until the palette exists |
+| Page header, 56 px | Left: a breadcrumb (`Boards` link on a board, `Explore` text on Explore pages, none elsewhere), the page title `<h1>` (22 px bold; truncates with an ellipsis, full title in `title`), and on a board the "Star board" toggle. Right, in this order: the time range group (the 15m, 1h, 6h, 24h and 7d presets from 1280 px wide, then the trigger), refresh split control, user menu. Beside a phone's open menu the range and the interval are icons; their text stays the buttons' names. No command palette entry until the palette exists |
 | Page body | Scrolls; 12 px padding above, 20 px at the sides and below (#282 Part 2a) |
 
 The grid is `var(--size-sidebar) minmax(0, 1fr)`, so the content column shrinks instead of
@@ -381,7 +381,10 @@ h1 text and the topmost overlay in one `evaluate`; `routeOf` maps the URL path a
 route pattern without touching the page). The cost of a stable read is that one extra state read
 per collect, per operating keystroke and per drain step.
 Before Enter, Space, the arrow keys, Home, End, PageUp, PageDown, a typed text, and Escape in an
-overlay, it records the focused control as operated; Tab never counts. The test fails if any
+overlay, it records the focused control as operated; Tab never counts. A grid, and a tree, is one control
+whatever it holds: `e2e:board-tree` and `unit:board-tree-keys` test a row's own keys, menu and link. The menu,
+its tree included, isn't operated on the pages of one alert, one rule, one contact point, the history and
+routing: no part goes through their chrome, and it is the same `Sidebar` as on the pages that are operated. The test fails if any
 collected control was never operated by any part, or if a required state (every route, Not found,
 Signed out, the session error, the chart gallery `/t/:tenant/dev/gallery`, and the Rules room and the new-rule editor; `REQUIRED_STATES` in
 `e2e/keyboardParts.ts`) was never visited by any part, and prints the missing keys. L20 operates the header and sidebar on the gallery too (the time dialog's Keep
@@ -541,7 +544,10 @@ from `api/openapi.yaml` (ADR-0014 §1, ADR-0015); requests go to the page's orig
 | `getSession` | `GET /api/dash/v1/bootstrap` | `principal` → `user`, `org.name`, tenants with `dataSource.state` `notChecked`, `default_tenant`, `server`, `can_sign_out` → `canSignOut` |
 | `listBoards` | `GET /api/dash/v1/boards` | `updated_at` → `updatedAt`, `updated_by.name` → `updatedBy`, `truncated` |
 | `getBoard` | `GET /api/dash/v1/boards/{uid}` | 404 → `notFound` |
-| `createBoard` | `POST /api/dash/v1/boards` `{spec}` | 201 → `Board`; 400 → `invalid` with the envelope's `fields` |
+| `getBoardTree` | `GET /api/dash/v1/board-tree` | `{folders, boards, truncated}` |
+| `createFolder`, `updateFolder`, `deleteFolder` | `POST /api/dash/v1/folders`, `PATCH` and `DELETE …/folders/{uid}` | the folder, or the counts of what a delete moved; 400 → `invalid`, a name clash with its title in `detail.hint` |
+| `moveBoard` | `PUT /api/dash/v1/boards/{uid}/folder` `{folder}` | 204 |
+| `createBoard` | `POST /api/dash/v1/boards` `{spec}`, `folder` unless the top level | 201 → `Board`; 400 → `invalid` with the envelope's `fields` |
 | `saveBoard` | `PUT /api/dash/v1/boards/{uid}` `{spec}`, `If-Match: "<etag>"` | 200 → `{board, changed}`; 409 → `BoardConflictError(current)`; 400 → `invalid`; 404 → `notFound` |
 | `deleteBoard` | `DELETE /api/dash/v1/boards/{uid}`, `If-Match: "<etag>"` | 204; 409 → `BoardConflictError`; 404 → `notFound` |
 | `listStarred` | `GET /api/dash/v1/me/starred-boards` | 200 → `items` |
@@ -651,6 +657,8 @@ changed save; a save of the same canonical spec is `changed: false`; a stale eta
 `BoardConflictError`; an invalid spec is `invalid` with the fields of `checkBoardSpec`; new uids are
 `b-<n>`; the list is most recently updated first. Board panels query through `queryRange` and
 `queryInstant`, as against the BFF (plan #64; `Api.panelData` and `stubPanels.ts` are gone).
+The `pulsus-dash.stub.folders` hook gives the boards folders (`{folders, boards: {uid: folder}}`), and
+`pulsus-dash.stub.failTree` fails that many reads of the tree (`stub/folders.ts`).
 `b-1` saves the time range `now-6h` to `now`; `b-3`'s queries reference the variables `region` and
 `env`.
 

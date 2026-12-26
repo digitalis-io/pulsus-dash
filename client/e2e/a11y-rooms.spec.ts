@@ -6,6 +6,7 @@ import { scanLabelInName } from '../src/test/labelInName.ts';
 import { createAnnotation, deleteAnnotations } from './annotationApi.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
+import { DEEP, openTree, rowOf, seedTree } from './boardTreeKit.ts';
 import {
   ALL_PAGES,
   EXPLORE_RESULT,
@@ -71,7 +72,14 @@ async function seriousViolations(
   const include = o.include;
   const builder = new AxeBuilder({ page }).withTags(TAGS).disableRules(skip);
   const r = await (include === undefined ? builder : builder.include(include)).analyze();
+  // The strict scan below knows that the items inside a tree's folder are not its label (#877). The
+  // folder's item itself only: what is in its row stays.
+  const label = r.violations.find((v) => v.id === LABEL_RULE);
+  if (label !== undefined) {
+    label.nodes = label.nodes.filter((n) => !/^#board-tree-f[^\s>]*$/.test(String(n.target[0])));
+  }
   const out = r.violations
+    .filter((v) => v.nodes.length > 0)
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
   const ran = [r.violations, r.passes, r.incomplete, r.inapplicable].some((l) =>
@@ -273,6 +281,30 @@ test.describe('e2e:a11y-rooms axe', () => {
     });
   }
 
+  // The board tree (#877): rows, a row's menu, and the dialogs.
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} board tree, menu and dialogs`, async ({ page }) => {
+      await seedTree(page, DEEP, ['infra', 'kafka'], theme);
+      await openTree(page, '/t/demo/board/k-1');
+      const check = async (what: string): Promise<void> => {
+        expect(await seriousViolations(page), what).toEqual([]);
+        expect(await smallTargets(page), what).toEqual([]);
+      };
+      await check('five levels');
+      for (const what of ['Rename', 'Move to…', 'Delete…']) {
+        await rowOf(page, 'Postgres').click({ button: 'right' });
+        await page.getByRole('menu', { name: 'Actions for Postgres' }).waitFor();
+        if (what === 'Rename') await check('menu');
+        await page.getByRole('menuitem', { name: what }).click();
+        await page.getByRole('dialog').waitFor();
+        await expect(page.locator('[data-lazy-dialog]')).toHaveCount(0);
+        await check(what);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+      }
+    });
+  }
+
   test('dark, picker and user menu open', async ({ page }) => {
     await open(page, '/t/demo/boards');
     await openPicker(page);
@@ -354,7 +386,7 @@ test.describe('e2e:a11y-rooms axe, board with markers', () => {
  */
 async function boardStates(page: Page, check: (state: string) => Promise<void>): Promise<void> {
   await open(page, '/t/demo/boards');
-  await page.getByRole('button', { name: 'New board' }).click();
+  await page.getByRole('button', { name: 'New board', exact: true }).click();
   await page.getByRole('dialog', { name: 'New board' }).waitFor();
   await check('boards, New board dialog');
 

@@ -26,7 +26,8 @@ export const VIEW_TIMEOUT_MS = 10_000;
 export const RECONCILE_DELAY_MS = 5_000;
 
 export interface PrefsMessage {
-  readonly kind: 'starred' | 'recent';
+  /** The first part of the query key that changed; an older tab ignores a kind it doesn't know. */
+  readonly kind: 'starred' | 'recent' | 'boardTree';
 }
 
 export interface PrefsChannel {
@@ -38,7 +39,7 @@ export interface PrefsChannel {
 function isPrefsMessage(v: unknown): v is PrefsMessage {
   if (typeof v !== 'object' || v === null) return false;
   const kind = (v as Record<string, unknown>)['kind'];
-  return kind === 'starred' || kind === 'recent';
+  return kind === 'starred' || kind === 'recent' || kind === 'boardTree';
 }
 
 /** `new BroadcastChannel(PREFS_CHANNEL)` wrapped; null when `BroadcastChannel` is absent. */
@@ -59,6 +60,14 @@ export function openPrefsChannel(): PrefsChannel | null {
       c.close();
     },
   };
+}
+
+/** The open channels of this page's apps (one, outside tests). */
+const channels = new Set<PrefsChannel>();
+
+/** Tells the other tabs that boards or their folders changed (#877). Dropped without a channel. */
+export function announceBoardTree(): void {
+  for (const c of channels) c.post({ kind: 'boardTree' });
 }
 
 export interface BoardPrefs {
@@ -166,11 +175,13 @@ export function createBoardPrefs(
       const ch = open();
       if (ch === null) return () => undefined;
       channel = ch;
+      channels.add(ch);
       ch.onMessage((m) => {
         void qc.invalidateQueries({ queryKey: [m.kind] });
       });
       return () => {
         if (channel === ch) channel = null;
+        channels.delete(ch);
         ch.close();
       };
     },
@@ -179,6 +190,7 @@ export function createBoardPrefs(
       disposed = true;
       if (reconcileTimer !== null) clearTimeout(reconcileTimer);
       reconcileTimer = null;
+      if (channel !== null) channels.delete(channel);
       channel?.close();
       channel = null;
     },

@@ -80,7 +80,7 @@ test.describe('e2e:board-promql (fake)', () => {
     try {
       await page.goto('/t/demo/boards');
       await page.locator('html[data-shell-ready="true"]').waitFor();
-      await page.getByRole('button', { name: 'New board' }).click();
+      await page.getByRole('button', { name: 'New board', exact: true }).click();
       const create = page.getByRole('dialog', { name: 'New board' });
       await create.getByRole('textbox', { name: 'Name' }).fill(title);
       await create.getByRole('button', { name: 'Create' }).click();

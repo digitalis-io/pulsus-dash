@@ -24,8 +24,17 @@ async function rowTitles(): Promise<string[]> {
   return bodyRows(await table()).map((r) => within(r).getByRole('link').textContent);
 }
 
+/** The page itself: the menu lists the boards too (#877). */
+const page = async () => within(await screen.findByRole('main'));
+
 async function dialog(name: string) {
   return screen.findByRole('dialog', { name });
+}
+
+/** The New board dialog, once its code is there. */
+async function newBoardDialog() {
+  await screen.findByRole('textbox', { name: 'Name' });
+  return dialog('New board');
 }
 
 /** A conflict as the stub would raise it for `uid`. */
@@ -57,7 +66,7 @@ describe('board list', () => {
   it('creates a board and opens it in edit mode', async () => {
     const { user, router } = renderApp('/t/demo/boards');
     await user.click(await screen.findByRole('button', { name: 'New board' }));
-    const d = await dialog('New board');
+    const d = await newBoardDialog();
     await user.type(within(d).getByRole('textbox', { name: 'Name' }), 'Latency');
     await user.click(within(d).getByRole('button', { name: 'Create' }));
     await waitFor(() => {
@@ -72,7 +81,7 @@ describe('board list', () => {
   it('name is required', async () => {
     const { user, router } = renderApp('/t/demo/boards');
     await user.click(await screen.findByRole('button', { name: 'New board' }));
-    const d = await dialog('New board');
+    const d = await newBoardDialog();
     await user.click(within(d).getByRole('button', { name: 'Create' }));
     const name = within(d).getByRole('textbox', { name: 'Name' });
     await waitFor(() => {
@@ -84,7 +93,7 @@ describe('board list', () => {
   it('renames and deletes', async () => {
     const { user } = renderApp('/t/demo/boards');
     await table();
-    await user.click(screen.getByRole('button', { name: 'Actions for Checkout latency' }));
+    await user.click((await page()).getByRole('button', { name: 'Actions for Checkout latency' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
     const r = await dialog('Rename board');
     const name = within(r).getByRole('textbox', { name: 'Name' });
@@ -97,7 +106,7 @@ describe('board list', () => {
       expect(await rowTitles()).toEqual(['Checkout p99', 'Service overview', EDGE]);
     });
 
-    await user.click(screen.getByRole('button', { name: 'Actions for Checkout p99' }));
+    await user.click((await page()).getByRole('button', { name: 'Actions for Checkout p99' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     const d = await dialog('Delete board?');
     expect(d).toHaveTextContent('“Checkout p99” and its versions will be removed from the list.');
@@ -121,7 +130,7 @@ describe('board list', () => {
     await waitFor(() => {
       expect(starred()).toEqual(['Service overview']);
     });
-    await user.click(screen.getByRole('button', { name: 'Actions for Service overview' }));
+    await user.click((await page()).getByRole('button', { name: 'Actions for Service overview' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
     const r = await dialog('Rename board');
     const name = within(r).getByRole('textbox', { name: 'Name' });
@@ -135,8 +144,8 @@ describe('board list', () => {
 
   it('empty and truncated', async () => {
     const empty = renderApp('/t/demo/boards', { api: new StubApi(seedWith({ boards: [] })) });
-    expect(await screen.findByText('No boards yet')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New board' })).toBeInTheDocument();
+    expect(await (await page()).findByText('No boards yet')).toBeInTheDocument();
+    expect((await page()).getByRole('button', { name: 'New board' })).toBeInTheDocument();
     empty.view.unmount();
 
     class Truncated extends StubApi {
@@ -163,7 +172,7 @@ describe('list flow failures', () => {
     });
     const { user, router } = renderApp('/t/demo/boards', { api });
     await user.click(await screen.findByRole('button', { name: 'New board' }));
-    const d = await dialog('New board');
+    const d = await newBoardDialog();
     const name = within(d).getByRole('textbox', { name: 'Name' });
     await user.type(name, 'Latency');
     const create = within(d).getByRole('button', { name: 'Create' });
@@ -185,7 +194,7 @@ describe('list flow failures', () => {
     const api = failingApi({ saveBoard: [await conflictFor('b-2')] });
     const { user } = renderApp('/t/demo/boards', { api });
     await table();
-    await user.click(screen.getByRole('button', { name: 'Actions for Checkout latency' }));
+    await user.click((await page()).getByRole('button', { name: 'Actions for Checkout latency' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
     const r = await dialog('Rename board');
     const name = within(r).getByRole('textbox', { name: 'Name' });
@@ -212,7 +221,7 @@ describe('list flow failures', () => {
     const api = failingApi({ getBoard: [new ApiError('notFound', 'gone')] });
     const { user } = renderApp('/t/demo/boards', { api });
     await table();
-    await user.click(screen.getByRole('button', { name: 'Actions for Checkout latency' }));
+    await user.click((await page()).getByRole('button', { name: 'Actions for Checkout latency' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
     const r = await dialog('Rename board');
     await user.type(within(r).getByRole('textbox', { name: 'Name' }), ' 2');
@@ -233,7 +242,7 @@ describe('list flow failures', () => {
     });
     const { user } = renderApp('/t/demo/boards', { api });
     await table();
-    await user.click(screen.getByRole('button', { name: 'Actions for Checkout latency' }));
+    await user.click((await page()).getByRole('button', { name: 'Actions for Checkout latency' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     const d = await dialog('Delete board?');
     const del = within(d).getByRole('button', { name: 'Delete' });
@@ -251,7 +260,7 @@ describe('list flow failures', () => {
       expect(screen.queryByRole('dialog', { name: 'Delete board?' })).toBeNull();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Actions for Checkout latency' }));
+    await user.click((await page()).getByRole('button', { name: 'Actions for Checkout latency' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     const d2 = await dialog('Delete board?');
     await user.click(within(d2).getByRole('button', { name: 'Delete' }));

@@ -217,7 +217,7 @@ test.describe('kit chrome (#282)', () => {
     const h1 = page.getByRole('heading', { level: 1 });
     expect(await css(h1, 'font-size')).toBe('15px');
     expect(await css(h1, 'font-weight')).toBe('600');
-    await page.getByRole('button', { name: 'New board' }).click();
+    await page.getByRole('button', { name: 'New board', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'New board' });
     await dialog.waitFor();
     // Measured once the zoom open (#308) has played.
@@ -316,7 +316,7 @@ test.describe('kit chrome (#282)', () => {
     test.setTimeout(120_000);
     const theme: Theme = 'dark';
     await open(page, '/t/demo/boards');
-    const newBoard = page.getByRole('button', { name: 'New board' });
+    const newBoard = page.getByRole('button', { name: 'New board', exact: true });
     await tabTo(page, newBoard);
     await expectRing(newBoard, theme, '1px', 'Button');
     await page.keyboard.press('Enter');
@@ -469,7 +469,7 @@ test.describe('kit chrome (#282)', () => {
         }
       }
 
-      await page.getByRole('button', { name: 'New board' }).click();
+      await page.getByRole('button', { name: 'New board', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'New board' });
       await dialog.waitFor();
       const modal = dialog.locator('xpath=..');
