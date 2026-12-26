@@ -270,7 +270,8 @@ query as the server does and answers with seeded synthetic series.
 
 **Long ranges end a little before now.** The database leaves the newest part out of an answer over a long range: about 5
 minutes at 24 hours, 2 to 3 hours at 30 days. Use 6 hours or less for the current value. A panel that shows only its last
-value says "2 h ago" in its header when that is clearly out of date; hover it for the exact time.
+value says "2 h behind" in its header when that is clearly out of date: 2 hours before the end of the time range. Hover it for the
+exact time.
 
 ### Bars over time
 
@@ -605,8 +606,8 @@ see them. The legend lists every state, category and the merged mark.
 Hover a segment to see its value and what is drawn there. Click it (or focus the chart, move with
 the arrow keys and press Enter) to open the Inspector with the value at that instant, "Shown as"
 for what is drawn (with "(reduced: n parts)" on a merged mark, and its members), and the run's
-time range selected on every chart of the board. While a segment has the keyboard's focus the chart waits with a refresh;
-Escape lets it go on. **Shift+T** shows every part as a table, with
+time range selected on every chart of the board. While a segment has the keyboard's focus the chart waits with a refresh
+until the segment is older than the time range; Escape lets it go on at once. **Shift+T** shows every part as a table, with
 **Export CSV**. At most 500 series are drawn ("Showing 500 of N series").
 
 ### Table panels

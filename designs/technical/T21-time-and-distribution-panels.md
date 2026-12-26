@@ -234,9 +234,9 @@ by mark over what is drawn, wide runs and reduction marks alike. atMs is the foc
 the result is computed by the same `hitTest(atMs)`. On a reduction mark this gives the covering part,
 the reduction as `displayed`, and `reason` `reduced`.
 
-While a mark has the keyboard's focus a refresh waits, as it does under the pointer, until Escape or the focus goes elsewhere (#869). The focus
+While a mark has the keyboard's focus a refresh waits, as it does under the pointer, until Escape, the focus goes elsewhere, or its time is no longer in the window the refresh goes to (#869). The focus
 is kept by its row's key and its span of time: in new data it is on the mark of that row that shares most of that time, and it ends
-when its row or its time is no longer in view.
+when its row or its time is no longer in view. A value's focus never goes to the gap that a held view has before its data.
 
 #### T21-006 — 3D forms
 **MUST** — §4.3 maps 2D kinds to 3D forms. `T` and the 3D control (#94) appear only when the engine is

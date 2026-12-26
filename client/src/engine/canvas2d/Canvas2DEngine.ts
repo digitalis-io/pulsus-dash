@@ -1281,7 +1281,7 @@ class Canvas2DFrame implements ChartFrame {
     if (m === null || v === null) return null;
     // A state timeline: the pointer's segment, else the keyboard's focused mark (T21 §4.2).
     if (m.pick?.kind === 'stateTimeline' && this.ctl.pointer === null && this.stateKeys.active) {
-      const h = this.stateKeys.hover(m.pick);
+      const h = this.stateKeys.hover(m.pick, this.ahead());
       // Its row or its time has gone: what it held goes on.
       if (h === null) this.ctl.releaseFollow();
       return h;
@@ -1289,11 +1289,16 @@ class Canvas2DFrame implements ChartFrame {
     return hoverAt(m, v, this.ctl.keyIndex, this.ctl.pointer);
   }
 
+  /** The window a held refresh waits to go to; null: none waits. */
+  private ahead(): TimeWindow | null {
+    return this.ctl.followHeld ? this.ctl.baseWindow : null;
+  }
+
   /** A key on a state timeline (T21-005, T21-009): false for any other kind or key. */
   private stateKey(e: KeyboardEvent): boolean {
     const pick = this.model?.pick;
     if (this.spec?.kind !== 'stateTimeline' || pick?.kind !== 'stateTimeline') return false;
-    const r = this.stateKeys.key(e, pick);
+    const r = this.stateKeys.key(e, pick, this.ahead());
     if (!r.taken) return false;
     this.hoverDirty = true;
     this.schedule();

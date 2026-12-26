@@ -6,10 +6,11 @@
  * window), and every result goes through the same `hitTest` as a click.
  *
  * While a mark is focused a refresh waits, as under the pointer (`Stage.focused`). The focus is kept by its row's key and its
- * span of time, not by number, so new data or another window leaves it on the same state (#869); once its row or its time is out of view it ends.
+ * span of time, not by number, so new data or another window leaves it on the same state (#869). It ends once its row is gone or its time is out of view, or out of
+ * the window a held refresh waits to go to (`ahead`): the held view has a gap there that the data doesn't.
  */
-import type { SelectEvent, StateHoverEvent } from '../api';
-import { markAt, markFrom, markTo } from '../../vis/transforms/stateRuns';
+import type { SelectEvent, StateHoverEvent, TimeWindow } from '../api';
+import { markAt, markFrom, markTo, type Mark } from '../../vis/transforms/stateRuns';
 import { atMsOf, markBox, segmentAt, segmentIn, type StatePick } from './stateTimeline';
 
 interface Focus {
@@ -24,6 +25,18 @@ interface Kept extends Focus {
   readonly fromMs: number;
   readonly toMs: number;
 }
+
+/** Whether every value of `m` is missing. */
+const isGap = (m: Mark | undefined): boolean =>
+  m !== undefined && (m.kind === 'run' ? m.run.noData : m.runs.every((r) => r.noData));
+
+/**
+ * Whether the row's first mark is only the gap a held view has before its data: that is of the window `ahead` already.
+ */
+const isLeft = (marks: readonly Mark[], ahead: TimeWindow | null): boolean => {
+  const m = marks[0];
+  return ahead !== null && m !== undefined && isGap(m) && markFrom(m) < ahead.fromMs;
+};
 
 const kept = (pick: StatePick, { row, mark }: Focus): Kept | null => {
   const r = pick.rows[row];
@@ -49,16 +62,17 @@ export class StateKeys {
 
   /**
    * Handles `e` on `pick`: true when it was a state timeline key (`hover` then follows), with the
-   * `select` to emit, if any.
+   * `select` to emit, if any. `ahead`: the window a held refresh waits to go to.
    */
   key(
     e: KeyboardEvent,
     pick: StatePick,
+    ahead: TimeWindow | null,
   ): { readonly taken: boolean; readonly select: SelectEvent | null } {
     const rows = pick.rows;
     const no = { taken: false, select: null };
     if (rows.length === 0) return no;
-    const f = this.found(pick);
+    const f = this.found(pick, ahead);
     const marksOf = (r: number): number => rows[r]?.marks.length ?? 0;
     let next: Focus;
     switch (e.key) {
@@ -109,13 +123,18 @@ export class StateKeys {
     }
     if (marksOf(next.row) === 0) return no;
     e.preventDefault();
+    // Not onto the gap of a held view: the mark after it, else where it is.
+    if (next.mark === 0 && isLeft(rows[next.row]?.marks ?? [], ahead)) {
+      if (marksOf(next.row) < 2) return { taken: true, select: null };
+      next = { row: next.row, mark: 1 };
+    }
     this.focus = kept(pick, next);
     return { taken: true, select: null };
   }
 
-  /** The keyboard hover of the focused mark, or null. */
-  hover(pick: StatePick): StateHoverEvent | null {
-    const f = this.found(pick);
+  /** The keyboard hover of the focused mark, or null; `ahead` as for `key`. */
+  hover(pick: StatePick, ahead: TimeWindow | null): StateHoverEvent | null {
+    const f = this.found(pick, ahead);
     if (f === null) return null;
     const item = this.item(pick, f);
     const row = pick.rows[f.row];
@@ -132,20 +151,27 @@ export class StateKeys {
     };
   }
 
-  /** The focused mark in `pick`: of its row, the one that has the most of its time; null ends the focus. */
-  private found(pick: StatePick): Focus | null {
+  /**
+   * The focused mark in `pick`: of its row, the one that has the most of its time in both windows, but not a held view's
+   * gap for a value; null ends the focus.
+   */
+  private found(pick: StatePick, ahead: TimeWindow | null): Focus | null {
     const f = this.focus;
     if (f === null || f.pick === pick) return f;
-    const { fromMs, toMs } = pick.window;
+    const { toMs } = pick.window;
+    const fromMs = Math.max(pick.window.fromMs, ahead?.fromMs ?? -Infinity);
     const row = pick.rows.findIndex((r) => r.key === f.key);
     const marks = pick.rows[row]?.marks ?? [];
-    const seen = f.toMs >= fromMs && f.fromMs <= toMs;
+    const seen = (f.toMs > fromMs || f.fromMs >= fromMs) && f.fromMs <= toMs;
+    const gap = isGap(f.pick.rows[f.row]?.marks[f.mark]);
+    const skipped = !gap && isLeft(marks, ahead) ? 0 : -1;
     let mark = seen ? markAt(marks, Math.max(f.fromMs, fromMs)) : -1;
+    if (mark === skipped) mark = -1;
     let best = 0;
     if (seen) {
       marks.forEach((m, i) => {
-        const shared = Math.min(markTo(m), f.toMs) - Math.max(markFrom(m), f.fromMs);
-        if (shared > best) [best, mark] = [shared, i];
+        const shared = Math.min(markTo(m), f.toMs) - Math.max(markFrom(m), f.fromMs, fromMs);
+        if (i !== skipped && shared > best) [best, mark] = [shared, i];
       });
     }
     this.focus = kept(pick, { row, mark });

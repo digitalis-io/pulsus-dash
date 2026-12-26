@@ -17,7 +17,7 @@ with board spec v18; Explore offers it too, and its auto-vis picks it for state-
 | `src/vis/transforms/stateTable.ts` | The table and CSV rows (one per part) and the legend entries. |
 | `src/boards/vanished.ts` | The key memory of T21-008 (b): series a complete refresh no longer returned. |
 | `src/engine/canvas2d/stateTimeline.ts` | The Canvas 2D layout, marks, labels, summary and pick. |
-| `src/engine/canvas2d/stateInput.ts` | The keyboard: mark by mark, row by row, Enter and Escape. The focus holds a refresh and is kept by row and time, so it stays on the same mark in new data. |
+| `src/engine/canvas2d/stateInput.ts` | The keyboard: mark by mark, row by row, Enter and Escape. The focus holds a refresh and is kept by row and time, so it stays on the same mark in new data; it ends once its time is out of the window the refresh goes to, and never goes to the gap that the held view has before its data. |
 | `src/engine/canvas2d/patternTiles.ts` | The 6 × 6 px pattern tiles, shared with the geomap. |
 | `src/charts/StateTimelineChart.tsx` | The chart in its cell: the frame, the legend, the info button, the pager, the meter and the table (Shift+T). |
 | `src/charts/StateLegend.tsx`, `StateTooltip.tsx`, `stateText.ts`, `stateTarget.ts`, `useStateMembers.ts` | The legend, the readout, the slider's text, the Inspector target and the panel's member lists. |
