@@ -301,7 +301,7 @@ describe('cells', () => {
     return { s, ops, ticks: new Set(ticks.map((o) => o.args[1])) };
   }
   const ramp = (o: readonly RecordedOp[]) =>
-    o.filter((x) => x.op === 'fillRect' && C.ramp.includes(String(x.fillStyle)));
+    o.filter((x) => x.op === 'fillRect' && C.ramp.includes(x.fillStyle));
   const tinted = (o: readonly RecordedOp[]): number =>
     o.findIndex((x) => x.op === 'fillRect' && x.globalAlpha === opacity['alert-span']);
   /** What the frame leaves around the plot: the height at which the cells have `room`. */

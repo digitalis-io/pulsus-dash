@@ -532,7 +532,7 @@ describe('AlertLayer on cells', () => {
           marks: [{ at: at(12, 22), kind: 'onset' }],
         }),
       );
-      const { container } = layer(alertModel(nine, secs, null), null, { ...CELLS, kind });
+      const { container } = layer(alertModel(nine, secs, null), undefined, { ...CELLS, kind });
       const top = (by: string): number => px(container.querySelector<HTMLElement>(by)?.style.top);
       const marks = container.querySelector('[data-alert-mark]')?.closest('svg');
       expect(px(marks?.style.top)).toBe(210);
@@ -547,8 +547,8 @@ describe('AlertLayer on cells', () => {
 
   // Until it is drawn with its alerts the summary has no band (plan review r1 finding 6).
   it.each([0, undefined])('a band of %s: no lanes, no marks and no tab stop', (alertBand) => {
-    const { alertBand: _, ...plain } = CELLS;
-    const summary = alertBand === undefined ? plain : { ...plain, alertBand };
+    const cells = { ...SUMMARY, kind: 'heatmap' as const, valueAxis: null };
+    const summary = alertBand === undefined ? cells : { ...cells, alertBand };
     const { container } = layer(alertModel(rules(), secs, null), null, summary);
     expect(container.querySelector('[data-alert-layer]')).not.toBeNull();
     expect(container.querySelector('[data-alert-lanes], [data-alert-mark]')).toBeNull();

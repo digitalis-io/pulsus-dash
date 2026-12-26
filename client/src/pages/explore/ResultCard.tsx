@@ -175,7 +175,11 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const inspect = useChartInspect(origin);
   const { onInspect, onEmptyClick, onSelect } = inspect;
   // #647: the alert underlay and layer; the layer opens the list at a rule.
-  const { list, chartSpec, overlay } = useChartAlerts(p.alertModel ?? null, p.plan?.spec ?? null);
+  const { list, chartSpec, overlay } = useChartAlerts(
+    p.alertModel ?? null,
+    p.plan?.spec ?? null,
+    p.plan?.data ?? null,
+  );
   // The bar chart (§4.4): its table view, its pick context and the pick's action. Explore never
   // filters: a click inspects, a brush selects, an empty pick clears.
   const [table, setTable] = useState(false);
@@ -316,10 +320,11 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               notice={p.notice ?? null}
             />
           </div>
-        ) : p.plan?.spec?.kind === 'stateTimeline' && p.plan.data !== null && shown !== null ? (
+        ) : chartSpec?.kind === 'stateTimeline' && p.plan?.data != null && shown !== null ? (
           <StateTimelineChart
-            spec={p.plan.spec}
+            spec={chartSpec}
             data={p.plan.data}
+            {...(overlay === undefined ? {} : { overlay })}
             completeness={shown.result.completeness}
             query={q}
             fetching={p.run.fetching}

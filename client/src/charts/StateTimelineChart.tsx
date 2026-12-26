@@ -33,7 +33,7 @@ import styles from './StateTimelineChart.module.css';
 
 export interface StateTimelineChartProps extends Pick<
   ChartFrameProps,
-  'onInspect' | 'onEmptyClick' | 'pending' | 'fetching'
+  'onInspect' | 'onEmptyClick' | 'pending' | 'fetching' | 'overlay'
 > {
   readonly spec: StateTimelineSpec;
   readonly data: FrameData;
@@ -172,6 +172,7 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
             {...(p.fetching === undefined ? {} : { fetching: p.fetching })}
             {...(p.legendFormat === undefined ? {} : { legendFormat: p.legendFormat })}
             {...(panelId === undefined ? {} : { panelId })}
+            {...(p.overlay === undefined ? {} : { overlay: p.overlay })}
             {...(p.onInspect === undefined ? {} : { onInspect: p.onInspect })}
             {...(p.onEmptyClick === undefined ? {} : { onEmptyClick: p.onEmptyClick })}
             onSummary={setSummary}

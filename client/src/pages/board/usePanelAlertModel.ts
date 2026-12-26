@@ -11,7 +11,7 @@ import type { Unit } from '../../i18n/format';
 import { useUnitFormat } from './AlertLayer';
 
 /**
- * A line, time bars or bar chart panel's alert model (`alertModel`), memoised on its rules, unit and outcome, so a
+ * The alert model of a panel with a time axis or a bar chart (`alertModel`), memoised on its rules, unit and outcome, so a
  * 304 (the same rules object) keeps the model, the spec and the layer as they are; null without
  * rules or for another kind.
  */

@@ -513,14 +513,15 @@ function axisTexts(
 }
 
 /**
- * Value labels (and grid lines when `grid`), then the time axis along the plot bottom (under a
- * line's alert lanes' band, #526 part B).
+ * Value labels (and grid lines when `grid`), then the time axis along the plot bottom, under the alert
+ * lanes' `band` (#526 part B).
  */
 export function drawAxes(
   i: LayerInput,
   plot: PlotRect,
   values: readonly AxisLabel[],
   grid: boolean,
+  band = laneBandOf(i.spec),
 ): void {
   const { ctx, colours } = i;
   ctx.font = AXIS_FONT;
@@ -541,8 +542,7 @@ export function drawAxes(
     measure: (s) => ctx.measureText(s).width,
     minGapPx: space['2'],
   });
-  // A line's alert lanes take their band between the plot and the ticks (#526 part B).
-  const bottom = plot.y + plot.height + laneBandOf(i.spec);
+  const bottom = plot.y + plot.height + band;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   for (const t of ticks) {
@@ -1430,14 +1430,15 @@ function drawBars(
   return model({ ...base, thresholdLabels, eventLabels });
 }
 
-/** The heatmap's bucket-axis labels and the band they need (`+Inf` last when there is one). */
+/** The heatmap's alert band, bucket-axis labels and the width they need (`+Inf` last when there is one). */
 function heatmapAxis(i: LayerInput, h: HeatmapFrame, unit: Unit) {
   const empty = h.bounds.length === 0 || h.timestamps.length === 0;
-  const plot0 = layoutPlot('heatmap', i.cssW, i.cssH, 0, bandOf(i));
+  const band = laneBandOf(i.spec, layoutPlot('heatmap', i.cssW, i.cssH, 0, bandOf(i)).height);
+  const plot0 = layoutPlot('heatmap', i.cssW, i.cssH, 0, bandOf(i), band);
   const scale0 = empty ? null : bucketScale(h.bounds, plot0, LABEL_HEIGHT);
   const inf = scale0 !== null && scale0.infBand !== null ? ['+Inf'] : [];
   const { width, held } = axisTexts(i, scale0?.ticks ?? [], unit, inf);
-  return { empty, width, held };
+  return { empty, width, held, band };
 }
 
 function emptyHeatmap(): HeatmapFrame {
@@ -1455,11 +1456,18 @@ function drawHeatmap(
 ): LayerModel {
   const nb = h.bounds.length;
   const stats = heatmapStats(h);
-  const { empty, width, held } = heatmapAxis(i, h, spec.unit);
-  const plot = layoutPlot('heatmap', i.cssW, i.cssH, width, bandOf(i));
-  const summary = frameSummary('heatmap', i.window, plot, nb, nb, stats, null);
+  const { empty, width, held, band } = heatmapAxis(i, h, spec.unit);
+  const plot = layoutPlot('heatmap', i.cssW, i.cssH, width, bandOf(i), band);
+  const summary: FrameSummary = {
+    ...frameSummary('heatmap', i.window, plot, nb, nb, stats, null),
+    ...(spec.alerts === undefined ? {} : { alertBand: band }),
+  };
   const base = { summary, labelW: width, valueDomain: null, bandHeld: held };
   if (isPlotEmpty(plot)) return { ...base, pick: null };
+  // Behind the cells, as their colour is their value (#856). No area: a value has no one place on this axis.
+  if (spec.alerts !== undefined) {
+    drawAlertUnder(i.ctx, i.colours.state, plot, i.window, () => 0, spec.alerts);
+  }
   if (empty) {
     // No cells to draw, but every in-view event is still a line, a label and a hit (§4.2).
     const events = layoutEventLabels(i.ctx, plot, i.window, i.events ?? []);
@@ -1476,7 +1484,7 @@ function drawHeatmap(
   }));
   if (scale.infBand !== null)
     labels.push({ y: (scale.infBand.y0 + scale.infBand.y1) / 2, label: '+Inf', chip: false });
-  drawAxes(i, plot, labels, false);
+  drawAxes(i, plot, labels, false, band);
   let ts = h.timestamps;
   let counts = h.counts;
   let lastEnd: number | undefined;

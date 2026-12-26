@@ -68,7 +68,7 @@ export function LogsMetricCard({
   const spec = plan?.spec ?? null;
   const line = spec?.kind === 'line' && plan?.data != null;
   const model = useExploreAlertModel(alerts.rules, unit, result, line);
-  const { list, chartSpec, overlay } = useChartAlerts(model, spec);
+  const { list, chartSpec, overlay } = useChartAlerts(model, spec, plan?.data ?? null);
   return (
     <Card title={t('explore.result.card')}>
       {/* Mounted while the list is open too, so the tool closes it when the rules go. */}

@@ -38,6 +38,7 @@ import { Link, useHref, useNavigate } from 'react-router';
 import type { DataPanelSpec, PanelSpec } from '../../api/types';
 import { BoardEventsContext } from '../../boards/boardEvents';
 import { useAlertsList, usePanelAlerts } from '../../alerts/boardAlerts';
+import { alertedSpec, sumsOf } from '../../alerts/overlays';
 import { ta } from '../../alerts/t';
 import { PanelAlertsList, PanelAlertsTool } from './PanelAlerts';
 import { AlertWindowPanelContext } from '../../alerts/authoring';
@@ -95,6 +96,7 @@ import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import { nextSort, problemRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
+import { marksTime } from '../../engine/canvas2d/layout';
 import { statHasTrend } from '../../engine/canvas2d/statLayout';
 import { unitLabel } from '../../i18n/format';
 import { t } from '../../i18n/t';
@@ -494,21 +496,16 @@ const PanelChart = memo(function PanelChart({
   // linked rules (#526 part B §4.1), none in Edit mode.
   const mode = useContext(BoardModeContext);
   const { kind } = frame.spec;
-  const alerted = mode === 'edit' || (kind !== 'line' && kind !== 'bars') ? undefined : alerts;
+  const alerted = mode === 'edit' || !marksTime(kind) ? undefined : alerts;
   // Bars of several series are stacked: the axis has their sum, which no condition compares. A log volume's
   // are counts of lines, which none does either.
-  const stacked =
-    kind === 'bars' &&
-    (view.volume === true || (frame.data.kind === 'series' && frame.data.series.length > 1));
+  const sums = sumsOf(frame.spec, frame.data);
   const underlay = alerted?.model.underlay;
   // The renderer's part of the alerts (tint, areas, the lanes' band, the problem pass).
-  const spec = useMemo(() => {
-    const own = { ...frame.spec, title };
-    if (underlay === undefined) return own;
-    if (own.kind === 'line') return { ...own, alerts: underlay };
-    if (own.kind !== 'bars') return own;
-    return { ...own, alerts: { ...underlay, problem: [], ...(stacked ? { areas: [] } : {}) } };
-  }, [frame.spec, title, underlay, stacked]);
+  const spec = useMemo(
+    () => alertedSpec({ ...frame.spec, title }, underlay, sums),
+    [frame.spec, title, underlay, sums],
+  );
   // #69 Part 1 §4.5: a single series in 3D runs the panel query at −1d and −7d.
   const [v3, setV3] = useState<View3dState | null>(null);
   // T30-007: the frame's colour scale: the legend's swatches at each series' Last value.
@@ -561,7 +558,9 @@ const PanelChart = memo(function PanelChart({
     spec.kind === 'line' ? (spec.axes?.find((a) => a.side === 'left')?.scale ?? LINEAR) : LINEAR;
   const overlay = useMemo(() => {
     const drag =
-      thresholdPanel !== undefined && (thresholdPanel.vis.thresholds?.steps.length ?? 0) > 0
+      (kind === 'line' || kind === 'bars') &&
+      thresholdPanel !== undefined &&
+      (thresholdPanel.vis.thresholds?.steps.length ?? 0) > 0
         ? thresholdPanel
         : undefined;
     if (drag === undefined && alerted === undefined) return undefined;
@@ -572,7 +571,7 @@ const PanelChart = memo(function PanelChart({
             model={alerted.model}
             summary={s}
             scale={scale}
-            axis={stacked || s.binned?.by === 'sum' ? null : 'y'}
+            axis={sums || s.binned?.by === 'sum' ? null : 'y'}
             panelId={alerted.panelId}
             onOpenRule={alerted.onOpenRule}
             claimRef={claim}
@@ -583,7 +582,7 @@ const PanelChart = memo(function PanelChart({
         )}
       </>
     );
-  }, [thresholdPanel, alerted, scale, mode, stacked]);
+  }, [thresholdPanel, alerted, scale, mode, sums, kind]);
   const chart = (
     <ChartFrame
       fill
@@ -621,6 +620,7 @@ const PanelChart = memo(function PanelChart({
         events={markers}
         fetching={view.fetching === true}
         legendFormat={view.legendFormat}
+        {...(overlay === undefined ? {} : { overlay })}
         {...(selectPanelId === undefined ? {} : { panelId: selectPanelId })}
         {...(inspect?.onInspect === undefined ? {} : { onInspect: inspect.onInspect })}
         {...(inspect?.onEmptyClick === undefined ? {} : { onEmptyClick: inspect.onEmptyClick })}
@@ -1364,8 +1364,7 @@ const DataPanelFrame = forwardRef<
     alertRules,
     view.kind === 'frame' ? view.spec.unit : view.kind === 'category' ? view.model.spec.unit : null,
     run.outcome,
-    view.kind === 'category' ||
-      (view.kind === 'frame' && (view.spec.kind === 'line' || view.spec.kind === 'bars')),
+    view.kind === 'category' || (view.kind === 'frame' && marksTime(view.spec.kind)),
   );
   const chartAlerts = useMemo(
     () => (alertModel === null ? undefined : { model: alertModel, panelId: panel.id, onOpenRule }),

@@ -21,6 +21,7 @@ import { perStep } from '../../data/perStep';
 import { chartGrid } from '../../data/step';
 import type { PromQLEditorHandle } from '../../editor/PromQLEditor';
 import type { Diagnostic } from '../../editor/lang/types';
+import { marksTime } from '../../engine/canvas2d/layout';
 import { promMetadataQuery } from '../../explore/promMetadata';
 import { overQueryLimit } from '../../explore/querySize';
 import {
@@ -263,26 +264,27 @@ export function MetricsPage() {
     });
   }, [vis, shown, pie]);
   // The rules covering the shown query (#647 §4.1): read only while the displayed result is the
-  // URL query's and the chart a line; typing writes the draft only.
+  // URL query's and the chart has a time axis (#856); typing writes the draft only.
   const tenantInfo = useSessionTenant(tenant);
   // Bound to the run: only the current key's settled answer (its text, window and run) in 2D.
   const [flat, onView3d] = useFlat();
-  const line = flat && plan?.spec?.kind === 'line' && plan.data !== null;
+  const kind = plan?.data == null ? undefined : plan.spec.kind;
+  const timed = flat && kind !== undefined && marksTime(kind);
   const alerts = useExploreAlerts(
     tenantInfo,
     'promql',
     run.current ? (shown?.text ?? null) : null,
     q,
-    line,
+    timed,
   );
   const alertModel = useExploreAlertModel(
     alerts.rules,
     plan?.spec?.unit ?? null,
     shown?.result ?? null,
-    line,
+    timed,
   );
-  // T27-009 (c): the problem series lead the table's ties and show ⚠.
-  const problem = alertModel?.problemKeys;
+  // T27-009 (c): a line's problem series lead the table's ties and show ⚠.
+  const problem = kind === 'line' ? alertModel?.problemKeys : undefined;
   const rows = useMemo(
     () => (shown === null ? [] : problemRows(seriesRows(shown.result), sort, problem)),
     [shown, sort, problem],
