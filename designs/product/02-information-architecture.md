@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-12-22 |
+| **Version** | 1.15-rc · 2026-12-26 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -94,7 +94,8 @@ Lens with the six listed elements, comparing the current window with the baselin
 #### IA-006 — Boards
 **MUST** · M-UI5 · Platform, Engineer, NOC, Business
 
-A Board MUST live in a folder and MUST have owners, a version history and variables.
+A Board MUST live in a folder and MUST have owners, a version history and variables. Folders MUST nest, up
+to five levels.
 
 *Acceptance:* Creating a Board in a folder, editing it twice and opening its history shows three
 versions with author and time, each restorable; its variables appear in the Board header.
@@ -611,3 +612,4 @@ tenant table, with the acceptance unchanged.
 | 1.12-rc | 2026-12-22 | #763: §4 adds the contact point list, new-contact-point and contact point URLs |
 | 1.13-rc | 2026-12-22 | #764: §4 adds the Routing URL |
 | 1.14-rc | 2026-12-22 | #792: §4 adds the alert history URL; IA-021 names the entries under Alerts, History first (owner) |
+| 1.15-rc | 2026-12-26 | #877: IA-006 folders nest, up to five levels |
