@@ -17,12 +17,7 @@ import type {
   VisSpec,
   TimeWindow,
 } from '../engine/api';
-import {
-  formatClockSpan,
-  formatRangeShort,
-  formatTime,
-  formatValue,
-} from '../i18n/format';
+import { formatClockSpan, formatRangeShort, formatTime, formatValue } from '../i18n/format';
 import { minStep } from '../engine/canvas2d/columns';
 import { space } from '../styles/tokens';
 import { t, type MessageId } from '../i18n/t';
