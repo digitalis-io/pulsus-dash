@@ -802,8 +802,8 @@ func TestMigration46(t *testing.T) {
 					|| (SELECT string_agg(relname || relfilenode, ',' ORDER BY relname) FROM pg_class WHERE relkind = 'r' AND relname IN ('folders', 'boards', 'alert_rules'))`)
 			}
 			before := state()
-			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
-				t.Fatalf("migrate: %v", err)
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 46), Seed: seed}); err != nil {
+				t.Fatalf("migrate to 46: %v", err)
 			}
 			if after := state(); after != before {
 				t.Errorf("rows or files changed:\n%s\n%s", before, after)
