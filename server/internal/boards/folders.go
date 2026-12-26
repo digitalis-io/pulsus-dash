@@ -273,6 +273,12 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 		if err := tx.SetFolder(ctx, f.ID, title, to.ID); err != nil {
 			return err
 		}
+		// The subfolders' rows come before the audit lock: a board write holds its folder and then wants it.
+		if moved {
+			if err := tx.MoveFolderPaths(ctx, f.Path, to.Path+uid+"/"); err != nil {
+				return err
+			}
+		}
 		if renamed {
 			if err := s.change(ctx, tx, rc, "folder", "folder.rename", uid, replaced("/title", f.Title, title)...); err != nil {
 				return err
@@ -280,9 +286,6 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 		}
 		if !moved {
 			return nil
-		}
-		if err := tx.MoveFolderPaths(ctx, f.Path, to.Path+uid+"/"); err != nil {
-			return err
 		}
 		return s.change(ctx, tx, rc, "folder", "folder.move", uid, replaced("/parent", from.UID, to.UID)...)
 	})
@@ -354,6 +357,10 @@ func boardFolder(ctx context.Context, tx *store.OrgTx, uid string) (uuid.UUID, e
 // stars, recent views and rule links stay, so an open editor gets no conflict.
 func (s *Service) MoveBoard(ctx context.Context, rc *core.RequestCtx, uid, folder string) error {
 	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		// boardFolder sets it for a folder only; the board's row is waited for in both cases.
+		if err := tx.FolderLockTimeout(ctx); err != nil {
+			return err
+		}
 		to, err := boardFolder(ctx, tx, folder)
 		if err != nil {
 			return err

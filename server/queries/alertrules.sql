@@ -234,7 +234,8 @@ UPDATE alert_rules SET deleted_at = NULL, paused = true, head_version = $3, titl
 WHERE org_id = $1 AND id = $2 AND deleted_at IS NOT NULL;
 
 -- name: FolderIDByUID :one
-SELECT id FROM folders WHERE org_id = $1 AND uid = $2;
+-- A deleted folder (#877) too: the rules in it stay.
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM folders WHERE org_id = $1 AND uid = $2;
 
 -- name: RuleFacets :one
 -- The link facets over the readable rules matching every filter of ListRules but link, states and
