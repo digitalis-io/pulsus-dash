@@ -1,5 +1,5 @@
 /**
- * What a change of the board tree did (#877): a line over the end of the list, announced, with Undo after
+ * What a change of the board tree did (#877): a line under the list, announced, with Undo after
  * a move (#879). It goes by itself, but not while it is pointed at or has the focus.
  */
 import { useEffect, useState } from 'react';

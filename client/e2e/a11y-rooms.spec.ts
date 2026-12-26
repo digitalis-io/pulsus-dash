@@ -6,7 +6,7 @@ import { scanLabelInName } from '../src/test/labelInName.ts';
 import { createAnnotation, deleteAnnotations } from './annotationApi.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { DEEP, openTree, rowOf, seedTree } from './boardTreeKit.ts';
+import { AREAS, DEEP, openTree, rowOf, seedTree } from './boardTreeKit.ts';
 import {
   ALL_PAGES,
   EXPLORE_RESULT,
@@ -302,6 +302,52 @@ test.describe('e2e:a11y-rooms axe', () => {
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog')).toHaveCount(0);
       }
+    });
+  }
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} Shared and Personal, the question and Undo`, async ({ page }) => {
+      await seedTree(page, { ...AREAS, private: true }, ['drafts'], theme);
+      await openTree(page, '/t/demo/board/n-1');
+      const check = async (what: string): Promise<void> => {
+        expect(await seriousViolations(page), what).toEqual([]);
+        expect(await smallTargets(page), what).toEqual([]);
+      };
+      const move = async (name: string, to: string): Promise<void> => {
+        await rowOf(page, name).click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Move to…' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByRole('treeitem', { name: to, exact: true }).click();
+        await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+      };
+      await check('both areas');
+      await move('Infrastructure', 'Personal');
+      await expect(page.getByRole('button', { name: 'Move to Personal' })).toBeEnabled();
+      await check('the question');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await move('My morning look', 'Shared');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      // Undo stays while it is pointed at.
+      await page.getByRole('button', { name: 'Undo' }).hover();
+      await check('Undo');
+    });
+  }
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} Personal and what says that it is not private`, async ({ page }) => {
+      await seedTree(page, AREAS, [], theme);
+      await openTree(page, '/t/demo/boards');
+      await rowOf(page, 'Personal').locator('[data-tree-about]').click();
+      await page.getByRole('tooltip').waitFor();
+      expect(await seriousViolations(page), 'the notice').toEqual([]);
+      await rowOf(page, 'Personal').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'New folder here' }).click();
+      await expect(page.getByRole('dialog', { name: 'New folder' })).toContainText(
+        'Not private yet.',
+      );
+      expect(await seriousViolations(page), 'New folder').toEqual([]);
+      expect(await smallTargets(page), 'New folder').toEqual([]);
     });
   }
 

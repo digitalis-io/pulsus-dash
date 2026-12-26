@@ -55,9 +55,19 @@ const SCENES: Readonly<Record<string, Scene>> = {
     act: async (page) => {
       await page.locator('[data-tree-pin]').click();
       await page.mouse.move(700, 500);
-      await expect(page.locator('[data-tree-pin]')).toBeHidden();
-      await page.locator('[data-tree-area]').evaluate((a) => {
-        a.scrollTop += 100;
+      const area = page.locator('[data-tree-area]');
+      const top = (): Promise<number> => area.evaluate((a) => a.scrollTop);
+      let last = -1;
+      // The scrolling has ended.
+      await expect
+        .poll(async () => {
+          const before = last;
+          last = await top();
+          return last > 0 && last === before;
+        })
+        .toBe(true);
+      await area.evaluate((a) => {
+        a.scrollTop += 98;
       });
     },
   },

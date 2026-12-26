@@ -50,6 +50,11 @@
 .folder[data-personal] {
   --folder-front: var(--section-hue-3);
   --folder-back:
+    linear-gradient(var(--shadow-ambient), var(--shadow-ambient)), var(--section-hue-3);
+}
+
+:global(:root[data-theme='light']) .folder[data-personal] {
+  --folder-back:
     linear-gradient(var(--shadow-ambient), var(--shadow-ambient)),
     linear-gradient(var(--shadow-key), var(--shadow-key)), var(--section-hue-3);
 }
