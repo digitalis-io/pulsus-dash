@@ -596,6 +596,10 @@ export function BoardTree(p: BoardTreeProps) {
       aria-hidden="true"
       className={cx(styles['standIn'])}
       data-tree-pin=""
+      onMouseDown={(e) => {
+        // It is hidden from assistive technology, so it never takes the focus.
+        e.preventDefault();
+      }}
       onClick={() => {
         const item = row(personal.key);
         const area = item?.closest('[data-tree-area]');
