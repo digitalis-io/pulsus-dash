@@ -26,6 +26,33 @@ widget never reaches anything on this page.
 | `src/pages/board/PanelFrame.tsx`, `PanelNotices.tsx`, `PanelEditor.tsx` | the panel chrome (a widget's `WidgetFrame`, else `DataPanelFrame`), the completeness badge, the editor |
 | `src/pages/board/PanelQueryField.tsx`, `PanelLogqlField.tsx`, `useQueryFieldRun.ts` | the editor's Query field per language and their shared run rules |
 
+## The tree in the menu (#877)
+
+`shell/BoardsNav.tsx` is the Boards row, in the initial load: the link, "+" and the chevron. The rest is
+`shell/tree/`, one lazy chunk ([Code splitting](code-splitting.md)):
+
+| File | What |
+|---|---|
+| `model.ts` | `GET /board-tree` nested. Every folder and board has a parent, a folder or an **area** (`AreaNode`): the top level, one today. An unknown parent becomes the first area |
+| `openState.ts` | `TreeView`: open folders, the marked row, the tab stop. A store outside React, so one change renders the rows it touches |
+| `BoardTree.tsx` | All events of the rows, the hint, the menu and the dialog in use |
+| `TreeRows.tsx`, `useUnfold.ts` | The rows, and a folder's opening and closing |
+| `TreeScroller.tsx` | The tree's own scrolling: a thumb over the margin, fading edges |
+| `TreeMenu.tsx`, `TreeDialogs.tsx`, `FolderPicker.tsx` | A row's menu, the dialogs, the choice of a folder |
+
+- **The current row.** `settle(model, board, shown)` runs when the tree, the page or Boards' state changes.
+  Another board opens the folders around it once, when its row exists; a refetch or a reload doesn't,
+  so a folder the user closed stays closed. `marked` is the board's row when it shows, `soft` the closed folder
+  that hides it. The tree tells `Sidebar` whether it has the current row: then the sliding indicator is off and the
+  row draws its own fill, else Boards is current.
+- **What is kept.** `localStorage` `pulsus-dash.boardTree`: Boards open or closed, the folders the user opened, the
+  number of rows (the space kept until the tree is in). `sessionStorage` `pulsus-dash.boardTree.view`: the
+  folders opened to show a board, and that board.
+- **After a change** `invalidateBoardFolders` reads the tree again and the rule list's Board filter, and other tabs
+  hear of it (`announceBoardTree`); another browser reads it when it has the focus again.
+- **Indent** comes from `data-depth`, the levels inside the area, not from `aria-level`.
+- Strings are in `i18n/messages.boardTree.ts`, read with `tt`, so they are not in the initial load.
+
 ## What a panel sends (ADR-0021)
 
 A panel sends **inputs, never a planned text** (T06-029): the server's `prom.Plan` (#112)

@@ -18,6 +18,7 @@ Markdown packages).
 |---|---|---|
 | Initial | `index.html`'s static closure, one chunk (`INITIAL_GROUP`, #263): React, the router, the shell, the API client, the message catalogue | the first request |
 | Route | each page (`app/routeModules.ts`): `BoardsPage`, `BoardPage`, `MetricsPage`, `LogsPage`, `RulesPage`, `RuleEditorPage`, `AdminPage` | on navigation, or on hover and focus of a link to it (`preloadRoute`) |
+| Boards in the menu (#877) | `BoardTree` (`shell/tree/`) with its menus and dialogs; `BoardDialogs`, which it shares with the Boards page | when the browser is idle after the first load, or as the pointer or the focus reaches Boards; not in the collapsed menu |
 | Board grid | `BoardGrid` (react-grid-layout) | as the board route's module arrives (#652) |
 | Panel kinds | the Text widget's Markdown (`TextMarkdown`), the geomap host (`GeoMapFrame`) and scene, the 3D workspace | as a panel of that kind mounts |
 | Query languages | `editor-*` chunks: the PromQL and LogQL languages (`LANGUAGES`, `useQueryLanguage`) | PromQL at route start on Explore › Metrics and on a board, beside the board's read (#649), unless a cached copy of that board (the page's board query cache) shows no PromQL panel (#752). Another language (LogQL) starts as its first panel mounts |

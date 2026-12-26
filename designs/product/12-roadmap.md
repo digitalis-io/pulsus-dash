@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-03 |
+| **Version** | 1.18-rc · 2026-12-26 |
 | **Requirement area** | — (milestones; no requirements) |
 | **Source draft** | plans/12-roadmap-and-open-questions.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [15](15-estate-navigation.md), [designs README](../README.md), [ADR index](../adr/README.md) |
@@ -103,7 +103,7 @@ BFF serves a fixed local principal.
 | SRF-014 Board layout | M-UI5 | 12-column grid (step 5) | free-form canvas, 3D viewports |
 | SRF-016 Lazy collapsed sections | M-UI5 | collapsible sections that do not query (step 5, #61) | anomaly strip of a collapsed section |
 | SRF-017 Variables | M-UI5 | filter bar with URL values (step 5, #61); M-UI1 subset: values in the URL substitute into PromQL panels and re-query only their panels (step 8, #64) | definitions, values from Context, crossfade |
-| SRF-026 Board library | M-UI5 | starred and recently viewed boards in the sidebar (step 5, #61) | folders, tags, search, owners, incident ranking |
+| SRF-026 Board library | M-UI5 | starred and recently viewed boards in the sidebar (step 5, #61); folders of five levels, as a tree in the sidebar (#877) | tags, search, owners, incident ranking |
 | ENT-022 Versioned content | M-UI5 | version rows on every save (step 5) | diff and restore |
 | VL-002 Neutral series palette with stable identity colours | M-UI1 | stable colours: level table, else key hash (step 2, #58) | `ci:palette-check` |
 | VL-012 Numbers for humans | M-UI1 | `2.84 s`, `1.2k rps`, `%`, IEC bytes (step 2, #58) | currency, relative times |
@@ -237,3 +237,4 @@ product owner can confirm them at sign-off.
 | 1.15-rc | 2026-11-23 | #64 Part C: Table 2.1c VIZ-011 adds event markers (step 8); new INT-031 row with the M-UI1 subset (markers on board time panels from Postgres annotations) and the rest; milestones unchanged (D6) |
 | 1.16-rc | 2026-11-30 | AI observability track: milestones M-UI7 to M-UI9 added ([17](17-ai-observability.md), [17a](17a-ai-observability-quality-and-intelligence.md)), design only until the owner schedules them |
 | 1.17-rc | 2026-12-03 | #583: Table 2.1c VIZ-057 moves tooltip mode and sort on line panels (T27-016) to delivered; milestone unchanged (D6) |
+| 1.18-rc | 2026-12-26 | #877: Table 2.1c SRF-026 delivers folders |

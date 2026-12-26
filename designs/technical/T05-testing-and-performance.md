@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.196-rc · 2026-12-26 |
+| **Version** | 1.197-rc · 2026-12-26 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1099,6 +1099,21 @@ the merge train), nightly (release blocker).
 | `itest:folder-rules-unchanged` | #877: A rule in a deleted folder: list filter, export and re-import answer as before | PR | yes |
 | `itest:folders-migration` | #877: Schema 45 with boards and rules to 46: every row and `relfilenode` unchanged; the constraints hold for new rows | PR | yes |
 | `itest:folders-old-binary` | #877: `make itest-old-binary`: on schema 46 the previous release lists, creates, saves and deletes boards, and its save leaves a board's folder | local | yes |
+| `unit:board-tree-model` | #877: Nesting, natural order, folders first, a missing parent or a ring → the top level, where a folder can move | PR | yes |
+| `unit:board-tree-open-state` | #877: What is open comes back; broken storage and folders that are gone | PR | yes |
+| `unit:board-tree-keys` | #877: Every key of the tree, its markup, one tab stop, a link’s own clicks | PR | yes |
+| `unit:board-tree-current` | #877: The one current row; a board opens its folders once, not on a refetch or a reload | PR | yes |
+| `unit:board-tree-states` | #877: A failed chunk, a failed read and Retry; empty, cut; the menu does not read `GET /boards` | PR | yes |
+| `unit:folder-dialogs` | #877: Texts with counts, refusals by their field, one request per dialog, where the focus goes | PR | yes |
+| `unit:stub-folder-parity` | #877: The stub answers `api/fixtures/folders/cases.json` as the server does | PR | yes |
+| `unit:rule-filter-folder` | #877: A move and a folder’s rename refetch the rule list’s Board filter | PR | yes |
+| `e2e:board-tree` | #877: Open, reload, open a board by pointer and by keyboard, Back, a middle click; folders made, renamed, deleted | PR | yes |
+| `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; link and star stay; a second browser sees it | PR | yes |
+| `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out and in every frame of an unfold | PR | yes |
+| `e2e:board-tree-layout` | #877: 30 and 300 boards at 1440×900 and 1280×640: Explore and Alerts in view; nothing below moves as the tree arrives (< 1 px) | PR | yes |
+| `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu | PR | yes |
+| `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none; the Move and Delete dialogs | PR | yes |
+| `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3 | PR | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
 | `itest:annotations-scope` | C + c10 + c11: full → 10 rows; P_eu in pages of 3 → `[c11, c6, c2]`, `[c1, c5]`; P_shop → c11, c6, c2 with c11's text and tag unchanged and its entity `service shop / payments`; P_shop with checkout@e1 → `[]`, `"orgWideHidden": null`; c10 and checkout@e2 in no structured field, page, cursor, count, CSV entity cell or Inspector fact; unset → 403; P_shop creates checkout@e1 → 403 `annotations.entity.scope`, no entity → 403 `annotations.scope`, payments@e1 → 201 (T12-018; #181) | PR | yes |
@@ -1978,3 +1993,4 @@ Meta-testing:
 | 1.153-rc | 2026-12-16 | #635: §7.1 adds `itest:contact-point-used-by`, `itest:policy-yaml-roundtrip`, `bench:policy-cutover` (the chunked cut's budgets, blocking local) and `bench:policy-route` (report); `itest:routing-parity` delivers the inhibition fixtures 14–17, `itest:routing-simulator-parity` adds the inhibition, `itest:alert-ha-failover` the chunked cut killed after a chunk and before its last commit, the planned cut, its durable freeze, the stuck-cut watchdog and the sources guard |
 | 1.152-rc | 2026-12-16 | #593: §7.1 adds `itest:alerting-pulsusdb-yield` (PostgreSQL 15 and 16; the seven yield and handoff cases) |
 | 1.151-rc | 2026-12-16 | #563: §7.1 `itest:plan-authority`: the PromQL instant route substitutes the range macros from `range_ms` and refuses them (`query.no_window`) only without it |
+| 1.197-rc | 2026-12-26 | #877 part 1b: §7.1 adds the board tree’s gates, `unit:board-tree-model` to `perf:board-tree` |
