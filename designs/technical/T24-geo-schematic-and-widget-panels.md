@@ -1381,6 +1381,7 @@ gate whatever its number).
 | log-view version | a Logs panel's `vis.options` `minimap`, `prettify` ([T26](T26-log-panel.md) §5.3) | #370, landed | v16 |
 | log-dedupe version | a Logs panel's `vis.options` `dedupe` ([T26](T26-log-panel.md) §5.3; rule `board.options.dedupe.invalid`) | #372, landed | v17 |
 | log-patterns version | a Logs panel's `vis.options` `mode`, `patternBaseline` ([T26](T26-log-panel.md) §5.3; rules `board.options.<key>.invalid`) | #376, landed | v33 |
+| series-style version | a line's `vis.fields.overrides[].set.style` ([T28](T28-field-configuration-and-import.md) §6) | #565 part B | v34 |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
 | stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
 | state-timeline version | the kind `stateTimeline` and its `vis.options` `mappings`, `showValues`, `rowHeight`, `perPage` ([T21](T21-time-and-distribution-panels.md) §5) | #170, landed | v18 |
@@ -3322,3 +3323,4 @@ None.
 | 1.50-rc | 2026-12-22 | Owner decision 2026-12-22 (VL-004): T24-001 and T24-090 a geomap's markers are lit in their own colour with a soft ring, a problem's the strongest |
 | 1.51-rc | 2026-12-22 | #810: §5.12 `basemap.json` version 2, each ring stored as the coast, border and seam lines it runs along (the same decoded map, about 22 % smaller compressed), and T24-087's checks of it; §10.3 adds its packing and B1 to B15 |
 | 1.52-rc | 2026-12-25 | #769: §5.14 a map that failed to load keeps Retry after a second failure, beside Reload the page |
+| 1.53-rc | 2026-12-26 | #565 part B: §5.0 gains the series-style version, v34; the pending versions are the next free from v35 |

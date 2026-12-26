@@ -53,7 +53,8 @@ and its upload UI (#17, SRF-025), pivot chips (T25).
 **MUST** — A field's resolved properties are, lowest first: the built-in defaults; the panel properties
 (`vis.unit`, `vis.thresholds`, `vis.legendFormat`, the kind's `vis.options` including T27's style keys,
 `vis.axes`); `vis.fields.defaults`; then every override whose matcher selects the field, in list order.
-A later source replaces a property whole; `style` and `hideFrom` merge key by key. Each panel default
+A later source replaces a property whole; `style` and `hideFrom` merge key by key; a `style` that sets
+`nulls` brings its own `connectBelowMs`, or none. Each panel default
 has exactly one home: `vis.fields.defaults` holds no unit, thresholds, display name or style key (those
 are refused there with `board.json.unknownKey`), while overrides may set any property. One pure function,
 `resolveFields(vis, kind, fields)` (`client/src/vis/fields.ts`, main thread; each field carries its source's rate), gives every
@@ -164,6 +165,13 @@ always in text. A refused value is kept and applied with the edit that makes it 
 of a newer version survive every edit. The labels say series on a line and tiles on a stat. The limit of 32 is said when it is reached. In a narrow column the count goes under the
 matcher and the properties take one column.
 
+**A style per series (#565 part B)**, on `line`: the property **Style** holds T27 §4.4's groups Graph to
+Missing data behind one strip of names, one group open at a time, a dot on each that sets something. Each
+field shows what the matched series have without the card, outlined or as the placeholder ("Mixed" where
+they differ); choosing that very value stores it. Each group has its own Reset. Changing the panel's kind
+holds back what the new kind refuses, in the editor's state and never in the board, says so, and puts it
+back when the kind returns; saving drops it.
+
 ### 4.3 Import mapping (field level)
 
 | Standard field config | Target | Note |
@@ -187,7 +195,7 @@ Units: `none`/`short` → `none`; `bytes` → `bytes`; `decbytes` → `bytesSI`;
 
 The types grow per part (§11): F-1 (#421) has the matchers `name`, `regex`, `type` and `query`,
 `FieldDefaults` `{ decimals, min, max, noValue }`, `FieldProps` `{ unit, decimals, min, max,
-noValue, displayName, axisPlacement }` and `ResolvedField` `{ key, unit, decimals, min, max,
+noValue, displayName, axisPlacement }` (on a line also `style`, `LineStyleOptions`, from v34) and `ResolvedField` `{ key, unit, decimals, min, max,
 noValue, displayName, axisPlacement, placementSet, matchedBy }`, resolved from `FieldInfo` `{ key,
 shownName, labelText, labels, type, source: { ref, rateApplied } }`; the rate is the field's
 source's, not an argument. The members below are the full design; a later part's key is
@@ -239,11 +247,13 @@ engine colours points in the shader on T1 and T2 and Canvas 2D by the same ramp 
 ## 6. Data & storage
 
 Board spec, the **field-config versions**, one per part ([T24](T24-geo-schematic-and-widget-panels.md)
-§5.0): **v31** (F-1, #421) gives `line` and `stat` `vis.fields` with F-1's members (§5); later parts
-add their keys and kinds (F-1b every other data kind, F-2 `Thresholds.mode`), each a version.
+§5.0): **v31** (F-1, #421) gives `line` and `stat` `vis.fields` with F-1's members (§5); **v34** (#565 part B)
+gives a line's overrides `style`, `LineStyleOptions`: T27 §6's keys without `tooltip`, `colourBy` and the
+axes. Later parts add their keys and kinds (F-1b every other data kind, F-2 `Thresholds.mode`), each a
+version.
 `additionalProperties: false` at every level. Identity upcast
 ([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested)); an older server refuses
-`vis.fields` with `board.json.unknownKey`, shown as "This server does not support field overrides yet".
+`vis.fields` with `board.json.unknownKey`, shown as "This server does not support field overrides yet" (`style`: "… a style per series yet").
 Rules, after `vis.options`:
 
 | Condition | Pointer | Key |
@@ -255,6 +265,9 @@ Rules, after `vis.options`:
 | `defaults.min`/`max` on a stat (home `options.min`/`max`) | the member | `board.json.unknownKey` |
 | `noValue` > 64; `displayName` 0 or > 256 code points | the member | `board.fields.noValue.invalid`, `board.fields.displayName.invalid` |
 | `set.unit` | `…/set/unit…` | `vis.unit`'s rules and keys |
+| `style` on a stat or in `defaults`; a key in it that is not of `LineStyleOptions` | the member | `board.json.unknownKey` |
+| `style` without a key | `…/set/style` | `board.fields.style.invalid` |
+| a `style` key its T27 §6 rule refuses; a key that needs another needs it in the same `style` | `…/set/style/<key>` | `board.options.<key>.invalid` |
 | > 32 overrides; an override with 0 or > 24 properties | `…/fields/overrides`, `…/overrides/<i>/set` | `board.fields.overrides.count`, `board.fields.set.count` |
 | a regex that fails either engine, or > 200 chars | `…/match/pattern` | `board.fields.regex.invalid` |
 | decimals not an integer 0–10; min ≥ max; \|v\| > 1e15 | the member | `board.fields.<key>.invalid` |
@@ -307,7 +320,7 @@ Filed with this design, in build order:
 |---|---|---|---|---|
 | F-1 (#421) | Field config model, board spec v31 on `line` and `stat`: defaults, overrides by name, regex, type and query; per-field unit, decimals, min/max, no-value text, display name and axis placement (ADR-0071) | #405 | VIZ-140, VIZ-057 | F1, F2, F5, F6 |
 | F-1c (#565) | Panel editor Overrides section for F-1's properties on `line` and `stat`; Canvas 2D stacks per axis | F-1 | VIZ-140, VIZ-144 (first part) | F9 |
-| F-1b | Override `style` drawn per series by both renderers; `fields` on every other data kind and `auto`; table column types | F-1 | VIZ-140, VIZ-057 | F1, F6 |
+| F-1b (#565) | Part B: a line's override `style` drawn per series by every renderer, board spec v34 (ADR-0089). Parts C and D: `fields` on every other data kind and `auto`; table column types | F-1 | VIZ-140, VIZ-057 | F1, F6 |
 | F-2 (#422) | Colour modes and schemes; percent and per-field thresholds | F-1 | VIZ-057, VIZ-067 | F1, F4 |
 | F-3 (#423) | Value and range mappings with text, colour and icon; no-value text | F-1 | VIZ-141 | F3, F4, F5 |
 | F-4 (#425) | Value matcher and hide-from | F-1 | VIZ-140 | F1 |
@@ -333,3 +346,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.0-rc | 2026-11-29 | #158: first version |
 | 1.1-rc | 2026-12-02 | #421 (F-1): T28-002 normalised names, label text, the portable regex subset R1 to R7 and linear matching; T28-003 rating per producing ref, `1.20k`, the zero time `0.00 s`; §5 types per part; §6 field-config versions (v31) and the F-1 rows; §11 F-1b; ADR-0071 |
 | 1.2-rc | 2026-12-26 | #565: §4.2 the first part of the editor (Overrides: drafts, undo, focus, narrow column); §11 F-1c, and F-6 completes it |
+| 1.3-rc | 2026-12-26 | #565 part B: §4.2 the Style property and parts held over a change of kind; T28-001 `nulls` brings its span; §5, §6 `style` (v34) and its rules; §11 F-1b by part; ADR-0089 |

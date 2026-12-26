@@ -139,6 +139,16 @@ and, stacked, `drawn` (the top), where the overlay's dots and the click's neares
 `Stacked` keeps every layer in data space (times, tops, bases) for the depth layers of T27 §4.3,
 which land with the 3D work (#69, #410).
 
+**A style per series** (#565, [ADR-0089](../../designs/adr/0089-a-line-style-per-series.md)).
+`dash_scene::style::style_groups` splits each axis's drawn chunk into groups, each a chunk of its own
+(`subset`, its id a hash of the parent's id and the indices, so none is uploaded twice), and `build`
+pushes the passes over all of them: fills, sweeps, bars, then a Line item (and points) per group.
+`Emphasis.layer` puts the unmatched lines of several Line items into one dim layer, composited at the
+first of them; `Line.hover_layer` does it per axis for the hover. The stack cache's key holds a hash of
+the `own` styles. The deferred total and its read-back are per Line item (`TotalKey`: axis and stack
+group), and a frame is `Complete` only when every item's total fits, else it is drawn again. The column
+ranges are cached per drawn item.
+
 #### Colour by (#484, T30, ADR-0056)
 
 The line spec's `colourBy`, `colourDomain` and `bandPatterns` (`dash-scene::spec`) pick the 2D view's
