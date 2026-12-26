@@ -17,7 +17,8 @@ import type {
   VisSpec,
   TimeWindow,
 } from '../engine/api';
-import { formatDate, formatRange, formatRangeShort, formatTime, formatValue } from '../i18n/format';
+import { formatClockSpan, formatRangeShort, formatTime, formatValue } from '../i18n/format';
+import { minStep } from '../engine/canvas2d/columns';
 import { space } from '../styles/tokens';
 import { t, type MessageId } from '../i18n/t';
 import { segmentText } from './stateText';
@@ -288,37 +289,54 @@ function summaryBase(
   return `${text} ${t('chart.valueAxis.pinned', { min: v(a.min), max: v(a.max) })}`;
 }
 
+/** What the drawn bars say of a merged one: how, the drawn window's end and the steps there are. */
+export interface BarsDrawn {
+  readonly binned?: FrameSummary['binned'] | undefined;
+  readonly toMs: number;
+  readonly ts: Float64Array;
+}
+
+/** The bars of `data` as the summary `s` has them; null: not drawn, or no series. */
+export function barsDrawn(data: FrameData, s: FrameSummary | null): BarsDrawn | null {
+  if (s === null || data.kind !== 'series') return null;
+  return { binned: s.binned, toMs: s.toMs, ts: data.series[0]?.timestamps ?? new Float64Array(0) };
+}
+
 /**
  * The step that the bar with the time `tMs` covers (#849, T02 §4.4): from it for counts, else up to it; a sum
- * of merged steps covers them all. Null for another kind, and without a step.
+ * of merged steps covers those it has (#854): `mergeBars` groups them at multiples of their number, and one cut by the
+ * window's or the data's edge has fewer. Null for another kind, and without a step.
  */
 export function barSpanOf(
   spec: VisSpec,
   tMs: number,
-  binned?: FrameSummary['binned'],
+  drawn: BarsDrawn | null = null,
 ): TimeWindow | null {
   if (spec.kind !== 'bars' || spec.stepMs === undefined) return null;
   if (spec.counts !== true) return { fromMs: tMs - spec.stepMs, toMs: tMs };
-  return { fromMs: tMs, toMs: tMs + spec.stepMs * (binned?.by === 'sum' ? binned.steps : 1) };
+  let last = tMs;
+  if (drawn?.binned?.by === 'sum') {
+    const group = drawn.binned.steps * minStep(drawn.ts);
+    const end = Math.min((Math.floor(tMs / group) + 1) * group, drawn.toMs);
+    for (const t of drawn.ts) if (t > last && t < end) last = t;
+  }
+  return { fromMs: tMs, toMs: last + spec.stepMs };
 }
 
 /** The span that a hover's time stands for: a heatmap's column (#857) or a bar's step; else null. */
 export function hoverSpan(
   spec: VisSpec,
   h: HoverEvent | null,
-  binned?: FrameSummary['binned'],
+  drawn: BarsDrawn | null = null,
 ): TimeWindow | null {
   if (h === null || h.tMs === null) return null;
   const toMs = 'toMs' in h ? h.toMs : undefined;
-  return toMs === undefined ? barSpanOf(spec, h.tMs, binned) : { fromMs: h.tMs, toMs };
+  return toMs === undefined ? barSpanOf(spec, h.tMs, drawn) : { fromMs: h.tMs, toMs };
 }
 
-/** `12:00:00 – 14:00:00`, with both days when they differ. */
-export function spanText(s: TimeWindow, tz: string): string {
-  return formatDate(s.fromMs, tz) === formatDate(s.toMs, tz)
-    ? `${formatTime(s.fromMs, tz)} – ${formatTime(s.toMs, tz)}`
-    : formatRange(s.fromMs, s.toMs, tz);
-}
+/** The span's times (`formatClockSpan`). */
+export const spanText = (s: TimeWindow, tz: string): string =>
+  formatClockSpan(s.fromMs, s.toMs, tz);
 
 /**
  * The slider's value text: the selected row of `sortedRows` in the spec's tooltip sort (T27-016)
@@ -329,12 +347,12 @@ export function crosshairText(
   h: HoverEvent | null,
   tz: string,
   selected = 0,
-  binned?: FrameSummary['binned'],
+  drawn: BarsDrawn | null = null,
 ): string {
   if (h === null || h.tMs === null) return t('chart.crosshair.idle');
   // A state timeline's segment (T21 §4.2).
   if ('item' in h) return segmentText(h.item, valueUnit(spec), tz);
-  const span = hoverSpan(spec, h, binned);
+  const span = hoverSpan(spec, h, drawn);
   const time = span === null ? formatTime(h.tMs, tz) : spanText(span, tz);
   const rows = sortedRows(h.rows, tooltipOf(spec).sort);
   const i = Math.min(Math.max(0, selected), rows.length - 1);

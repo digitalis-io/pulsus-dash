@@ -1,5 +1,5 @@
 //! unit:axis-scales and unit:engine-fixtures (#408; T27 §10 S4 and S7, T27-006, T27-010): the
-//! Rust value axes (`dash_axes::scale`) equal the client's (`vis/axes.ts`, `formatTick`) on
+//! Rust value axes (`dash_axes::scale`) equal the client's (`vis/axes.ts`, `tickTexts`) on
 //! `engine/fixtures/axes.json`: domains in data units, ticks and labels exactly; scale positions
 //! within 1e-12 (each runtime's own logarithm).
 #[path = "../../../tests-common/fixture.rs"]
@@ -7,7 +7,7 @@ mod fixture;
 
 use dash_axes::scale::{AxisInput, AxisScale, ScaleSpec, pow_scale, resolve_axis, to_scale};
 use dash_scales::Range64;
-use dash_units::{Unit, format_tick};
+use dash_units::{Unit, format_tick, tick_texts};
 use serde_json::Value;
 
 fn range(v: &Value) -> Option<Range64> {
@@ -75,11 +75,7 @@ fn axes_equal_the_fixture() {
         );
         let unit: Unit = serde_json::from_value(r["unit"].clone()).unwrap_or(Unit::None);
         let decimals = i["spec"]["decimals"].as_f64();
-        let labels: Vec<String> = m
-            .ticks
-            .iter()
-            .map(|t| format_tick(*t, &unit, decimals))
-            .collect();
+        let labels = tick_texts(&m.ticks, &unit, decimals);
         let want_labels: Vec<String> = r["labels"]
             .as_array()
             .into_iter()

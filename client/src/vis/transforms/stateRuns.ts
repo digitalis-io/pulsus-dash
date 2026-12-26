@@ -577,8 +577,8 @@ export function reduceRow(
   return out;
 }
 
-const markFrom = (k: Mark): number => (k.kind === 'run' ? k.run.fromMs : k.facts.fromMs);
-const markTo = (k: Mark): number => (k.kind === 'run' ? k.run.toMs : k.facts.toMs);
+export const markFrom = (k: Mark): number => (k.kind === 'run' ? k.run.fromMs : k.facts.fromMs);
+export const markTo = (k: Mark): number => (k.kind === 'run' ? k.run.toMs : k.facts.toMs);
 
 /** The index of the interval covering `at` in sorted, disjoint `xs`, or −1. */
 function covering<T>(

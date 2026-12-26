@@ -71,6 +71,25 @@ describe('unit:inspect-target', () => {
     expect(pivotWindow(t, { fromMs: 0, toMs: 1 })).toEqual(window);
   });
 
+  it('a volume’s merged bar: the target and its pivot have every step it has (#854)', () => {
+    const spec: VisSpec = {
+      kind: 'bars',
+      title: 'T',
+      unit: NONE,
+      stacking: 'normal',
+      categoryLabel: 'level',
+      categoryOrder: [],
+      stepMs: 60_000,
+      counts: true,
+    };
+    const ts = Float64Array.from({ length: 60 }, (_, i) => i * 60_000);
+    const drawn = { binned: { steps: 10, by: 'sum' }, toMs: 3_600_000, ts } as const;
+    const item = { kind: 'point', key: K1, tMs: 600_000, value: 1 } as const;
+    const t = targetOf(spec, series({ level: 'error' }), item, null, '', drawn);
+    expect(t).toMatchObject({ span: { fromMs: 600_000, toMs: 1_200_000 } });
+    expect(pivotWindow(t, { fromMs: 0, toMs: 1 })).toEqual({ fromMs: 540_000, toMs: 1_260_000 });
+  });
+
   // #204: the Inspector names a point or a stat by the legend name template; labels and key stay.
   it('a legend name template names the point and the stat', () => {
     const labels = { instance: 'n1', job: 'a' };

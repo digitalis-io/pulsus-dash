@@ -61,6 +61,7 @@ import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import type { RankEntry } from '../../boards/rank';
+import { PanelAgeNote } from './PanelAgeNote';
 import { PanelInstantNote, PanelUnitsNote } from './PanelInstantNote';
 import { BarsNote, BarsNoteContext, useBarsNote } from '../../charts/barsNote';
 import { PanelRankNote } from './PanelRankNote';
@@ -205,6 +206,11 @@ function visOf(v: PanelView): string | undefined {
   }
   return v.kind === 'frame' ? v.vis : v.kind === 'category' ? 'barchart' : undefined;
 }
+
+/** The age of the panel's newest value (#865), in its header and beside Close at full screen. */
+const ageNote = (p: DataPanelSpec, view: PanelView, run: PanelRun): ReactNode => (
+  <PanelAgeNote vis={visOf(view)} options={p.vis.options} result={run.outcome?.result} />
+);
 
 /** What a geomap body needs of its panel (plan #234 Part 3 §4.7). */
 export interface PanelGeo {
@@ -1128,6 +1134,7 @@ export function PanelPreview({
           <PanelInstantNote shown={instantIgnored(panel.vis, primaryQuery(panel).lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
           <BarsNote store={barsNote} />
+          {ageNote(panel, view, run)}
         </PanelTitles>
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
@@ -1527,6 +1534,7 @@ const DataPanelFrame = forwardRef<
           <PanelInstantNote shown={instantIgnored(panel.vis, lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
           <BarsNote store={barsNote} />
+          {ageNote(panel, view, run)}
         </PanelTitles>
         {/* Always shown (#526): the tools appear on hover and focus only. */}
         <PanelAlertsTool
@@ -1734,6 +1742,7 @@ const DataPanelFrame = forwardRef<
             />
           )
         }
+        note={ageNote(panel, view, run)}
         origin={() => panelCard(document, panel.id)}
         onClose={() => {
           setFull(false);

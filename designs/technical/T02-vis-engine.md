@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2026-12-25 |
+| **Version** | 1.32-rc · 2026-12-26 |
 | **Milestone** | M-UI0 (L0 runtime, M1/M3/M4/M8, decimation) → M-UI1 (axis system, overlays, band, gallery) → M-UI3 (Time Ribbon in Space scenes, §0) → M-UI5 (panel parity breadth) |
 | **Related ADRs** | [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0001](../adr/0001-rust-wasm-everywhere.md), [ADR-0002](../adr/0002-no-js-ui-framework.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0048](../adr/0048-board-refresh-follow-glides-together.md), [ADR-0054](../adr/0054-refresh-glide-frames-hold-the-summary.md), [ADR-0055](../adr/0055-refresh-window-goes-with-its-answer.md) |
 | **Source draft** | plans/tech/T02-vis-engine.md (not tracked) |
@@ -484,11 +484,14 @@ bars at the window's edges have the part in view) and a pan changes none.
 
 *Where a bar stands.* A range query's point at t is of what came before it: a count or a rate of (t − step, t], and the log volume
 exactly that. So a bar stands over the step that **ends** at its point (`atStepStart`): the grid's last point, at or after now, has
-a bar, and the newest bar has at least 1 px. The bar's click and its pivot (its span ± 1 min) cover what it counts, as a brush over it does where the snap unit divides the step.
+a bar, and the newest bar has at least 1 px. The bar's click and its pivot (its span ± 1 min) cover what it counts, as a brush over it does.
+A brush over bars at least 4 px wide selects whole bars: each end goes to the nearer edge of its bar as drawn, and a brush within one bar
+selects it, and no selection ends after the window (#855). Merged bars and every other kind snap to a unit of time.
 A gauge's value is an instant, t itself; its bar stands on the same span, so that the newest value is seen and a line and bars of
 one query end alike. The time of a hover and a click is true for each: the volume's is the start of its
 span, any other value's its own t, the bar's right edge, as on a line. What the user reads is the span itself, "12:00:00 – 14:00:00", in the tooltip,
-the crosshair's pill and text and the Inspector, as the newest step can end after now. Alert marks and thresholds are at their own time and value.
+the crosshair's pill and text, the Inspector and its announcement, as the newest step can end after now (#854). It has both days when they differ, and both zones over the hour when the clock changes. The
+span of a merged sum is of the steps it has, fewer at an edge of the window or of the data. Alert marks and thresholds are at their own time and value.
 
 The value axis has room for the positive values, which are what is drawn. The tooltip, the keyboard and a click read the
 drawn bar, at the time of the step it shows. `FrameSummary.binned` has the number of steps and
@@ -987,3 +990,4 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.29-rc | 2026-12-25 | #847: the input mapping names `Alt`/`⌘` as the wheel zoom's modifier, as [03](../product/03-interaction-model.md) §4.1 does (#324) |
 | 1.30-rc | 2026-12-25 | #849: §4.4 bars over time: one bar per step, merged steps by the highest total (log counts by their sum), evenly, and said on the panel; they were added up per pixel column. A bar stands over the step that ends at its point |
 | 1.31-rc | 2026-12-25 | #857: §4.4 a heatmap's column stands over the step that ends at its sample, the newest is seen, and a cell of several steps is the highest of them (it was their sum, missing when one was) |
+| 1.32-rc | 2026-12-26 | #855: §4.4 a brush over bars selects whole bars; #854: a merged sum's span is of the steps it has, and names both zones when the clock changes in it |

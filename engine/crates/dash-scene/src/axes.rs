@@ -153,10 +153,7 @@ pub fn group_model(g: &GroupIn<'_>) -> AxisModel {
 
 /// The tick texts of `m` under `a`'s decimals.
 fn texts(m: &AxisModel, a: &AxisSpec, unit: &dash_units::Unit) -> Vec<String> {
-    m.ticks
-        .iter()
-        .map(|t| dash_units::format_tick(*t, unit, a.decimals))
-        .collect()
+    dash_units::tick_texts(&m.ticks, unit, a.decimals)
 }
 
 /// What [`primary_axis`] reads.

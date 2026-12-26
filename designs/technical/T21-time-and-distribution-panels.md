@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-26 |
+| **Version** | 1.16-rc · 2026-12-26 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0045](../adr/0045-histogram-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -203,6 +203,7 @@ moment, it covers nothing of the window, though it is what holds at its end. Whe
 so the row, its worst state, the summary's current state, the table and the page marker all have it. When the window is one up to now
 (its `to` is `now`, whenever it is asked for), the grid's last point was read then, and has the time of the window's end (`asOfMs` on the answer): this is decided once per answer, so a later plan of
 it (a series isolated, another kind chosen) and a slow answer say the same. No plan reads the clock. A value read exactly at the end of a fixed window holds there too (`asOfMs` is that end); nothing after it counts.
+A window up to now that is asked for again long after it was set (another kind, a retry) still gives that point the window's end as its time, up to a step before the moment it is about.
 
 The newest sample counts at the **drawn** window's right edge, with its own time, while the window that the frame is **set to** reaches `asOfMs` (`newestAt`): on the first load, in every frame of a refresh's glide,
 and as long as the pointer or the keyboard holds that glide. A pan or zoom away from `asOfMs` drops it, under the hand and after, and the way back brings it again. After a refused refresh the window goes on past `asOfMs`, and
@@ -232,6 +233,10 @@ with `reason` `reduced`; otherwise it is `selectedRun`, with `reason` `covers`. 
 by mark over what is drawn, wide runs and reduction marks alike. atMs is the focused mark's start, and
 the result is computed by the same `hitTest(atMs)`. On a reduction mark this gives the covering part,
 the reduction as `displayed`, and `reason` `reduced`.
+
+While a mark has the keyboard's focus a refresh waits, as it does under the pointer, until Escape, the focus goes elsewhere, or its time is no longer in the window the refresh goes to (#869). The focus
+is kept by its row's key and its span of time: in new data it is on the mark of that row that shares most of that time, and it ends
+when its row or its time is no longer in view. A value's focus never goes to the gap that a held view has before its data.
 
 #### T21-006 — 3D forms
 **MUST** — §4.3 maps 2D kinds to 3D forms. `T` and the 3D control (#94) appear only when the engine is
@@ -1238,3 +1243,4 @@ None.
 | 1.13-rc | 2026-12-22 | Owner decision 2026-12-22 ([VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)): T21-001 allows lit marks and gives the state timeline's lit runs; T21-014 a stack takes the shared bar fill and the edge labels move in at the frame's edge; the histogram's meter is hidden when nothing is missing |
 | 1.14-rc | 2026-12-26 | #857: T21-004 which way a sample goes and the newest sample; T21-003 alert runs in a reduction in their colour, over the row's marks, and the newest run its own; T21-005 the page marker counts what the rows draw |
 | 1.15-rc | 2026-12-26 | #856: T21-003 rows give way to the band of the panel's alerts |
+| 1.16-rc | 2026-12-26 | #869: T21-004 the last value's time when a window up to now is asked for again; T21-005 a mark focused by the keyboard holds a refresh and stays the same mark |

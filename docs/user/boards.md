@@ -172,7 +172,7 @@ Point at a chart's plot (the area with the lines or bars) and:
 | **Alt** + wheel, or **⌘** + wheel | Zoom both axes around the pointer |
 | Swipe sideways with two fingers | Move the time range earlier or later |
 | Drag (left or middle button) | Move the time range; the chart follows the pointer |
-| Right drag, or **Alt** + drag | Zoom into the time span you dragged across |
+| Right drag, or **Alt** + drag | Zoom into the time span you dragged across; over bars, into whole bars |
 | Drag on the time axis (below the plot) | Move the time range |
 | Drag on the value axis (left of the plot) | Move the value range |
 | Double-click the plot | Zoom out: twice the time range, around its centre |
@@ -267,6 +267,11 @@ such as UTC or Europe/London."
 
 In the development build (`npm run dev`) the panels run against the in-app stub, which plans the
 query as the server does and answers with seeded synthetic series.
+
+**Long ranges end a little before now.** The database leaves the newest part out of an answer over a long range: about 5
+minutes at 24 hours, 2 to 3 hours at 30 days. Use 6 hours or less for the current value. A panel that shows only its last
+value says "2 h behind" in its header when that is clearly out of date: 2 hours before the end of the time range. Hover it for the
+exact time.
 
 ### Bars over time
 
@@ -601,7 +606,8 @@ see them. The legend lists every state, category and the merged mark.
 Hover a segment to see its value and what is drawn there. Click it (or focus the chart, move with
 the arrow keys and press Enter) to open the Inspector with the value at that instant, "Shown as"
 for what is drawn (with "(reduced: n parts)" on a merged mark, and its members), and the run's
-time range selected on every chart of the board. **Shift+T** shows every part as a table, with
+time range selected on every chart of the board. While a segment has the keyboard's focus the chart waits with a refresh
+until the segment is older than the time range; Escape lets it go on at once. **Shift+T** shows every part as a table, with
 **Export CSV**. At most 500 series are drawn ("Showing 500 of N series").
 
 ### Table panels
@@ -1189,7 +1195,7 @@ The groups:
 | **Stack** | **Stacking** (None, Normal, 100 %); **Stack group** names the stack a panel's series join (A when blank) |
 | **Points** | **Show points** (Auto, Always, Never) and **Point size** (1–40). Not shown for Bars |
 | **Missing data** | **Missing values**: **Gaps** leaves a gap, **Connect** joins across it, **Connect below** joins only gaps shorter than its duration, **Zero** draws 0. **Break above** always breaks the line across a gap longer than its duration (blank: never) |
-| **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10) |
+| **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10; an axis whose steps are finer than that shows as many more as it needs) |
 | **Tooltip** | **Mode**: **All** (the default) lists every series at the crosshair's time; **Single** shows only the series under the pointer, or the one drawn nearest it; **Hidden** shows no card. **Sort**: **Descending** (the default) puts the highest value first, **Ascending** the lowest, **None** keeps the legend's order |
 
 Each group's name shows a dot while it holds a change, and its **Reset** returns it to the

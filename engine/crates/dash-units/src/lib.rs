@@ -481,6 +481,40 @@ pub fn format_tick(v: f64, unit: &Unit, decimals: Option<f64>) -> String {
     }
 }
 
+/// TS `tickTexts`: the labels of one axis's ticks (T27-006): `format_tick` with the axis's
+/// `decimals`, or with as few more (up to 10) as tell every tick apart (#866; `-0.0` reads as
+/// `0.0`), else in the unit's own digits when those do.
+pub fn tick_texts(ticks: &[f64], unit: &Unit, decimals: Option<f64>) -> Vec<String> {
+    let texts = |d: Option<f64>| -> Vec<String> {
+        ticks.iter().map(|t| format_tick(*t, unit, d)).collect()
+    };
+    let Some(chosen) = decimals else {
+        return texts(None);
+    };
+    let mut d = chosen;
+    while d <= 10.0 {
+        let out = texts(Some(d));
+        let zero = format_tick(0.0, unit, Some(d));
+        let read = |x: &str| -> String {
+            match x.strip_prefix('-') {
+                Some(r) if r == zero => zero.clone(),
+                _ => x.to_owned(),
+            }
+        };
+        let distinct: std::collections::BTreeSet<String> = out.iter().map(|x| read(x)).collect();
+        if distinct.len() == out.len() {
+            return out;
+        }
+        d += 1.0;
+    }
+    let own = texts(None);
+    let distinct: std::collections::BTreeSet<&String> = own.iter().collect();
+    if distinct.len() == own.len() {
+        return own;
+    }
+    texts(decimals)
+}
+
 /// `format_value` in `digits`.
 fn format_digits(v: f64, unit: &Unit, digits: Digits) -> String {
     if v.is_nan() {

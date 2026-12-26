@@ -450,7 +450,8 @@ also shot in greyscale (`golden:greyscale`).
   grouped by their time, so a pan changes none. A spec with `counts` (the log volume) adds them up; any other draws the step
   that is highest by its positive values, whole. The axis, hover, keyboard and `select` read the drawn bar, at the time of its step. The plans of bars
   (`framePlan`, `volumePlan`) move the times back by the step (`atStepStart`, the spec's `stepMs`), as a point's value is of the step that
-  ends there; the time reported is the step's start for `counts`, else its end, the value's own.
+  ends there; the time reported is the step's start for `counts`, else its end, the value's own. What is shown and said is the span (`barSpanOf`), of a
+  merged sum every step it has: tooltip, crosshair, Inspector and pivots take it from the drawn bars (`barsDrawn`, #854), and `formatClockSpan` names both zones over a clock change.
   `FrameSummary.binned` is `{ steps, by: 'sum' | 'highest' }`, and the note of it (`barsNote.tsx`, `data-bars-note`) stands where the host has a place for it: `BarsNoteContext`, a store that
   the panel header, the editor's preview, full screen (beside Close) and Explore's toolbar show with `BarsNote`, so a change renders the note alone. Without a host it
   stands over the oldest bars. `useReportBars` says a new number when it has stood for 500 ms, or 3 s while fetching. It is short under a 560 px
@@ -718,7 +719,8 @@ and placement of #408. Every member but `side` is optional, and an absent member
 - `min`, `max`: hard limits; they fix the domain.
 - `label`: drawn level above the axis's tick labels.
 - `decimals`: the tick labels' fraction digits (absent or null: the unit's three significant
-  digits).
+  digits). Ticks closer together than that get as few more as tell them apart (`tickTexts`, up to
+  10; past that the unit's own digits), so ticks have the same label only when they differ by less than either shows.
 - `placement`: `auto` (the default) or `hidden` (the axis scales its series with no tick band).
 
 An axis with the defaults only is **plain**, and draws today's axis.
@@ -1250,7 +1252,7 @@ which drops a running gesture when the stage is withdrawn and restores the commi
 | Wheel anywhere else                                                          | Not consumed: the page scrolls                                                                                                                     | —                                                                 |
 | Left or middle drag of 4 px or more (plot, x-axis band)                      | Pan time; the content follows the pointer                                                                                                          | `{ window, gesture: 'pan' }` (plot) or `'axis'` (band) on release |
 | Left drag of 4 px or more (y-axis band; line, bars)                          | Pan values, from the auto domain when unpinned                                                                                                     | `{ value, gesture: 'axis' }` on release                           |
-| Right drag, or `Alt`+left drag, of 4 px or more (plot)                       | Box zoom: on release the dragged span, both ends snapped to the brush unit (the smallest of 1 s … 1 d that is at least 4 px of time), at least 1 s | `brush { gesture: 'drag' }`                                       |
+| Right drag, or `Alt`+left drag, of 4 px or more (plot)                       | Box zoom: on release the dragged span, both ends snapped to the brush unit (the smallest of 1 s … 1 d that is at least 4 px of time), at least 1 s; over bars of a known step at least 4 px wide, to the bars' edges, one whole bar at least, and no later than the window's end | `brush { gesture: 'drag' }`                                       |
 | A press that moves less than 4 px                                            | Nothing (a click)                                                                                                                                  | —                                                                 |
 | Double-click (plot)                                                          | Zoom out: twice the window, around its centre                                                                                                      | `brush { gesture: 'zoomOut' }`                                    |
 | Double-click (y-axis band; line, bars)                                       | Value axis back to auto, when pinned                                                                                                               | `{ value: 'auto', gesture: 'fit' }`                               |

@@ -227,6 +227,16 @@ export interface MergedBars {
   readonly steps: number;
 }
 
+/** The least time between two of `ts`; Infinity with fewer. */
+export function minStep(ts: Float64Array): number {
+  let step = Infinity;
+  for (let i = 1; i < ts.length; i++) {
+    const d = (ts[i] ?? 0) - (ts[i - 1] ?? 0);
+    if (d > 0 && d < step) step = d;
+  }
+  return step;
+}
+
 /**
  * The time bars of the window (T02 §4.4, #849), as `mergeBuckets` keeps and clips them. Steps under
  * 2 CSS px are merged into bars of 4 or more, the same number into every bar (those at the window's edges have the part in view) and
@@ -242,11 +252,7 @@ export function mergeBars(
   plot: PlotRect,
   by: 'sum' | 'highest',
 ): MergedBars {
-  let step = Infinity;
-  for (let i = 1; i < ts.length; i++) {
-    const d = (ts[i] ?? 0) - (ts[i - 1] ?? 0);
-    if (d > 0 && d < step) step = d;
-  }
+  const step = minStep(ts);
   const px = columnCount(plot);
   const stepPx = (px * step) / (w.toMs - w.fromMs);
   const steps = px === 0 || stepPx >= MIN_STEP_PX ? 1 : Math.ceil(MERGED_BAR_PX / stepPx - 1e-9);
@@ -305,4 +311,37 @@ const SNAP_UNITS_MS: readonly number[] = [
 /** The brush snap unit: the smallest of 1 s … 1 d that is at least 4 CSS px of time (§4.3). */
 export function brushSnapUnit(msPerPx: number): number {
   return SNAP_UNITS_MS.find((u) => u >= 4 * msPerPx) ?? 86_400_000;
+}
+
+/**
+ * The span a drag from `a` to `b` (a ≤ b, both in `w`) over a plot `widthPx` wide selects (T02 §4.3): both ends
+ * to the nearest `brushSnapUnit`. Over time bars of a known step (`stepMs`, #855) at least 4 px wide, whole bars:
+ * each end goes to the nearer edge of its bar as drawn (cut by the window's edge or not), and a drag
+ * within one bar selects it. Bars stand on multiples of their step.
+ */
+export function brushSpan(
+  a: number,
+  b: number,
+  w: TimeWindow,
+  widthPx: number,
+  stepMs: number | undefined,
+): TimeWindow {
+  const msPerPx = (w.toMs - w.fromMs) / widthPx;
+  if (stepMs === undefined || stepMs < 4 * msPerPx) {
+    const u = brushSnapUnit(msPerPx);
+    return { fromMs: Math.round(a / u) * u, toMs: Math.round(b / u) * u };
+  }
+  const start = (t: number): number => Math.floor(t / stepMs) * stepMs;
+  const edge = (t: number): number => {
+    const s = start(t);
+    const left = t - Math.max(s, w.fromMs);
+    return t === s || left < Math.min(s + stepMs, w.toMs) - t ? s : s + stepMs;
+  };
+  const fromMs = edge(a);
+  // No later than the window: a range up to now can't show a time after it, and the page would move it back.
+  const end = (t: number): number => Math.min(t, w.toMs);
+  const toMs = end(edge(b));
+  if (toMs > fromMs) return { fromMs, toMs };
+  const only = start((a + b) / 2);
+  return { fromMs: only, toMs: end(only + stepMs) };
 }

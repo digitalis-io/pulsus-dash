@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.39-rc · 2026-12-26 |
+| **Version** | 1.40-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -118,7 +118,8 @@ outside the fixed range"), a `label` (≤ 64 chars) and `decimals` (0–10 on ti
 omits values ≤ 0, and the coverage meter reads "N ≤ 0 not shown". The camera pin (#93) wins for the
 session; double-click on a band restores the stored limits. With two axes each takes its first series'
 colour and the legend shows the ownership glyph (VIZ-019). Tick labels with `decimals` keep a zero
-time as `0.00 s` (T22-016). Each axis's ticks are in the unit of its first visible field (T28-003,
+time as `0.00 s` (T22-016). An axis whose ticks are closer together than its `decimals` shows as few
+more (at most 10 in all, then the unit's own digits) as tell every tick apart, the same on each; values elsewhere keep theirs. Each axis's ticks are in the unit of its first visible field (T28-003,
 ADR-0071's `AxisSpec.unit`); the field `min`/`max` of every field on its scale (a hidden field is on
 the left scale) give its least min and greatest max where `vis.axes` stores none, and none when
 min ≥ max. When no field on the left is visible, the left axis is `hidden` whatever its stored
@@ -604,3 +605,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.37-rc | 2026-12-23 | #646 (2D part): T27-013 the alerts of time bars, and the alert line of bar charts both ways; none over a stack, merged buckets, a mean, a sum or a count |
 | 1.38-rc | 2026-12-25 | #849: T27-013 the alert line stays when a time bar is the highest of several steps: it is a value of its series |
 | 1.39-rc | 2026-12-26 | #856: T27-013 the alerts of heatmaps and state timelines: marks and lanes under the cells, no line, the tint behind a heatmap's cells only, no band on a low plot; §5 `alerts` on both specs and `alertBand` |
+| 1.40-rc | 2026-12-26 | #866: T27-006 an axis shows more decimals than chosen when its ticks need them to differ |

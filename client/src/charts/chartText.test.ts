@@ -211,13 +211,41 @@ describe('the time of a bar', () => {
   it('is its span, in the crosshair text too', () => {
     expect(barSpanOf(bars, T)).toEqual({ fromMs: T - 2 * H, toMs: T });
     expect(barSpanOf({ ...bars, counts: true }, T)).toEqual({ fromMs: T, toMs: T + 2 * H });
-    // A sum of merged steps covers them all; the highest of several is one of them.
-    const steps = 3;
-    expect(barSpanOf({ ...bars, counts: true }, T, { steps, by: 'sum' })?.toMs).toBe(T + 6 * H);
-    expect(barSpanOf(bars, T, { steps, by: 'highest' })?.fromMs).toBe(T - 2 * H);
+    // The highest of several steps is one of them.
+    const drawn = {
+      binned: { steps: 3, by: 'highest' },
+      toMs: T,
+      ts: new Float64Array([T]),
+    } as const;
+    expect(barSpanOf(bars, T, drawn)?.fromMs).toBe(T - 2 * H);
     expect(barSpanOf({ kind: 'line', title: 'T', unit: { kind: 'none' } }, T)).toBeNull();
     expect(crosshairText(bars, at(T), 'UTC')).toContain('10:00:00 – 12:00:00');
     expect(crosshairText({ ...bars, counts: true }, at(T), 'UTC')).toContain('12:00:00 – 14:00:00');
+  });
+  it('a sum of merged steps covers those it has (#854)', () => {
+    const counts: VisSpec = { ...bars, counts: true };
+    // Groups of three steps of 2 h begin at 6, 12 and 18 h; the data ends at 22 h.
+    const ts = Float64Array.from([-2, -1, 0, 1, 2, 3, 4], (k) => T + k * 2 * H);
+    const drawn = { binned: { steps: 3, by: 'sum' }, toMs: T + 24 * H, ts } as const;
+    const end = (tMs: number, d: Parameters<typeof barSpanOf>[2] = drawn) =>
+      ((barSpanOf(counts, tMs, d)?.toMs ?? NaN) - T) / H;
+    expect(end(T)).toBe(6);
+    // Its first step is not in the window: from the next one to the end of the group.
+    expect(end(T - 4 * H)).toBe(0);
+    // The newest: as far as there is data, or the window.
+    expect(end(T + 6 * H)).toBe(10);
+    expect(end(T, { ...drawn, toMs: T + 3 * H })).toBe(4);
+    expect(end(T, { ...drawn, ts: new Float64Array(0) })).toBe(2);
+  });
+  it('a bar over the hour when the clock goes back names both zones (#854)', () => {
+    const back = Date.UTC(2026, 9, 25, 1);
+    expect(spanText({ fromMs: back - H, toMs: back }, 'Europe/London')).toBe(
+      '01:00:00 BST – 01:00:00 GMT',
+    );
+    expect(spanText({ fromMs: back - 3 * H, toMs: back + H }, 'Europe/London')).toBe(
+      '24 Oct 2026, 23:00:00 BST – 25 Oct 2026, 02:00:00 GMT',
+    );
+    expect(spanText({ fromMs: back, toMs: back + H }, 'Europe/London')).toBe('01:00:00 – 02:00:00');
   });
   it('a heatmap’s column has the span that the hover gives (#857)', () => {
     const heat: VisSpec = { kind: 'heatmap', title: 'T', unit: { kind: 'none' }, countUnit: { kind: 'none' } }; // prettier-ignore

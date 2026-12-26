@@ -53,6 +53,14 @@ describe('unit:tooltip-options ChartTooltip', () => {
     ]);
   });
 
+  it('a bar over the hour when the clock goes back names both zones (#854)', () => {
+    const back = Date.UTC(2026, 9, 25, 1);
+    const time = (fromMs: number, toMs: number) =>
+      card({ hover: pointer(), span: { fromMs, toMs } }).querySelector('[data-time]')?.textContent;
+    expect(time(back - 3_600_000, back)).toBe('25 Oct 2026, 01:00:00 BST – 01:00:00 GMT');
+    expect(time(back, back + 3_600_000)).toBe('25 Oct 2026, 01:00:00 – 02:00:00 GMT');
+  });
+
   it("single shows the hovered line's row only", () => {
     const el = card({ hover: pointer({ lane: 'c' }), mode: 'single', stacked: true });
     expect(names(el)).toEqual(['c']);

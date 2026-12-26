@@ -16,7 +16,13 @@ import type {
   Unit,
   TimeWindow,
 } from '../engine/api';
-import { formatDate, formatRange, formatTime, formatValue, formatZoneShort } from '../i18n/format';
+import {
+  formatClockSpan,
+  formatDate,
+  formatTime,
+  formatValue,
+  formatZoneShort,
+} from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
@@ -126,9 +132,13 @@ export function ChartTooltip({
   const n = rows.length;
   const timeText = (tMs: number): string => {
     const zone = formatZoneShort(timeZone, tMs);
-    return span !== null
-      ? `${formatRange(span.fromMs, span.toMs, timeZone)} ${zone}`
-      : `${formatDate(tMs, timeZone)}, ${formatTime(tMs, timeZone)} ${zone}`;
+    const day = formatDate(tMs, timeZone);
+    if (span === null) return `${day}, ${formatTime(tMs, timeZone)} ${zone}`;
+    const text = formatClockSpan(span.fromMs, span.toMs, timeZone);
+    // It has the days and the zones itself when its ends differ in them.
+    const whole = formatDate(span.fromMs, timeZone) !== formatDate(span.toMs, timeZone);
+    const zones = formatZoneShort(timeZone, span.fromMs) !== formatZoneShort(timeZone, span.toMs);
+    return `${whole ? '' : `${formatDate(span.fromMs, timeZone)}, `}${text}${zones ? '' : ` ${zone}`}`;
   };
   // A heatmap's column of several steps (#857).
   const steps = shown !== null && 'steps' in shown ? shown.steps : undefined;

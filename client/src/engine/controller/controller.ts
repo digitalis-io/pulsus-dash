@@ -49,7 +49,7 @@ import {
   zoomAbout,
   type Span,
 } from '../canvas2d/camera';
-import { brushSnapUnit } from '../canvas2d/columns';
+import { brushSpan } from '../canvas2d/columns';
 import { FOLLOW, FOLLOW_HOLD_MS, MORPH, RangeTween, SpanTween, type Timing } from './morph';
 import {
   gestureScale,
@@ -283,15 +283,21 @@ export class FrameController {
   }
 
   /**
-   * The user is working the chart: a gesture, the pointer on the plot, the keyboard crosshair, or
+   * The user is working the chart: a gesture, the pointer on the plot, the keyboard crosshair or mark, or
    * the pointer over a stat's tile.
    */
   private interacting(): boolean {
-    return this.gesture !== null || this.pointerAt !== null || this.keyAt !== null || this.overTile;
+    return (
+      this.gesture !== null ||
+      this.pointerAt !== null ||
+      this.keyAt !== null ||
+      this.overTile ||
+      this.host.focused?.() === true
+    );
   }
 
   /** A ready follow glides from the view on screen to the base window, unless the user interacts. */
-  private releaseFollow(): void {
+  releaseFollow(): void {
     const f = this.follow;
     if (f === null || !f.ready || this.interacting() || this.disposed) return;
     this.deps.clearTimer(f.timer);
@@ -916,7 +922,7 @@ export class FrameController {
     }
   }
 
-  /** The box zoom: the dragged span, snapped as the brush always was (≥ 1 s). */
+  /** The box zoom: the dragged span, snapped to whole bars or a unit of time (≥ 1 s). */
   private boxZoom(x0: number, x: number): void {
     const plot = this.host.model()?.plot;
     const w = this.window;
@@ -924,10 +930,9 @@ export class FrameController {
     const span = w.toMs - w.fromMs;
     const at = (px: number): number =>
       Math.min(w.toMs, Math.max(w.fromMs, w.fromMs + ((px - plot.x) / plot.width) * span));
-    const u = brushSnapUnit(span / plot.width);
-    const snap = (t: number): number => Math.round(t / u) * u;
-    const fromMs = snap(Math.min(at(x0), at(x)));
-    const toMs = snap(Math.max(at(x0), at(x)));
+    const step = this.spec?.kind === 'bars' ? this.spec.stepMs : undefined;
+    const [a, b] = [at(Math.min(x0, x)), at(Math.max(x0, x))];
+    const { fromMs, toMs } = brushSpan(a, b, w, plot.width, step);
     if (toMs - fromMs >= MIN_BRUSH_MS) this.deps.emit('brush', { fromMs, toMs, gesture: 'drag' });
   }
 
@@ -998,7 +1003,10 @@ export class FrameController {
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // A frame's own marks (the state timeline, T21-005) take their keys first.
-    if (this.host.key?.(e) === true) return;
+    if (this.host.key?.(e) === true) {
+      this.releaseFollow();
+      return;
+    }
     const n = this.host.model()?.pickCount ?? 0;
     const i = this.keyAt;
     let next: number | null | undefined;
@@ -1052,9 +1060,10 @@ export class FrameController {
       return;
     }
     this.host.blur?.();
-    if (this.keyAt === null) return;
-    this.keyAt = null;
-    this.host.hover();
+    if (this.keyAt !== null) {
+      this.keyAt = null;
+      this.host.hover();
+    }
     this.releaseFollow();
   }
 }
