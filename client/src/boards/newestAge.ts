@@ -12,16 +12,22 @@ const KINDS = /^(stat|gauge|bullet|bargauge|barchart|pie|geomap|table|stateTimel
 const OLD_MS = 600_000;
 
 /**
- * See the module comment: `r` is the answer of a panel drawn as `vis`, for a range that ends at `nowMs`. Null when a
+ * See the module comment: the time of the newest value of `r`, the answer of a panel drawn as `vis`, and how long before
+ * the end of the window it was asked for (`asOfMs`) that is, so it stays the same until another answer shows. Null when a
  * series goes on, for a reducer other than `last`, an instant answer and a kind that shows its times.
  */
 export function oldNewest(
   vis: string | undefined,
   options: PanelVis['options'],
   r: ExploreResult | undefined,
-  nowMs: number,
-): number | null {
-  if (vis === undefined || !KINDS.test(vis) || r?.kind !== 'series' || r.source !== 'range') {
+): { readonly atMs: number; readonly ageMs: number } | null {
+  if (
+    vis === undefined ||
+    !KINDS.test(vis) ||
+    r?.kind !== 'series' ||
+    r.source !== 'range' ||
+    r.asOfMs === undefined
+  ) {
     return null;
   }
   const by = vis === 'table' ? options?.reducers : [options?.reducer ?? 'last'];
@@ -33,6 +39,7 @@ export function oldNewest(
     while (i >= 0 && !Number.isFinite(s.values[i])) i -= 1;
     newest = Math.max(newest, s.timestamps[i] ?? -Infinity);
   }
-  const old = nowMs - newest > Math.max(OLD_MS, 2 * (r.stepMs ?? 0));
-  return old && newest > -Infinity ? newest : null;
+  const ageMs = r.asOfMs - newest;
+  const old = ageMs > Math.max(OLD_MS, 2 * (r.stepMs ?? 0));
+  return old && newest > -Infinity ? { atMs: newest, ageMs } : null;
 }

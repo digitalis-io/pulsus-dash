@@ -1,6 +1,6 @@
 /**
- * The header note "2 h ago" of a panel whose newest value is out of date though its range reaches now (`oldNewest`,
- * #865), in the unit subtitle's look; the exact time is its name and tooltip. Nothing otherwise.
+ * The header note "2 h behind" of a panel whose newest value is out of date though its range reaches now (`oldNewest`,
+ * #865), against the range's end, so it stays true on a board left open; in the unit subtitle's look; the exact time is its name and tooltip. Nothing otherwise.
  */
 import { useMemo, type JSX } from 'react';
 import type { PanelVis } from '../../api/types';
@@ -24,16 +24,17 @@ export function PanelAgeNote(p: {
   readonly options: PanelVis['options'];
   readonly result: ExploreResult | undefined;
 }): JSX.Element | null {
-  const { search, window: w, timeZone: tz } = useTimeContext();
+  const { search, timeZone: tz } = useTimeContext();
   const { vis, options, result } = p;
-  const at = useMemo(
-    () => (search.to === 'now' ? oldNewest(vis, options, result, w.toMs) : null),
-    [search.to, vis, options, result, w.toMs],
+  const old = useMemo(
+    () => (search.to === 'now' ? oldNewest(vis, options, result) : null),
+    [search.to, vis, options, result],
   );
-  if (at === null) return null;
-  const ago = t('panel.age', { age: ageText(w.toMs - at) });
+  if (old === null) return null;
+  const { atMs: at, ageMs } = old;
+  const age = ageText(ageMs);
   const time = `${formatDate(at, tz)}, ${formatTime(at, tz)} ${formatZoneShort(tz, at)}`;
-  const full = t('panel.age.full', { time, ago });
+  const full = t('panel.age.full', { time, age });
   return (
     <span
       role="note"
@@ -42,7 +43,7 @@ export function PanelAgeNote(p: {
       className={cx(styles['unit'])}
       data-age-note=""
     >
-      {ago}
+      {t('panel.age', { age })}
     </span>
   );
 }
