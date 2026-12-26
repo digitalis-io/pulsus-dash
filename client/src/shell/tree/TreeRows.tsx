@@ -4,7 +4,7 @@
  * `TreeView`, so opening a folder or moving the focus renders no other row. The tree handles every
  * event (`BoardTree.tsx`).
  */
-import { createContext, memo, useContext, useSyncExternalStore } from 'react';
+import { createContext, memo, useCallback, useContext, useSyncExternalStore } from 'react';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { FolderGlyph } from './FolderGlyph';
@@ -57,13 +57,14 @@ interface RowProps {
 
 const Row = memo(function Row({ node, at, of, lit }: RowProps) {
   const { view } = useTree();
-  const stop = useSyncExternalStore(view.subscribe, () => view.active === node.key);
-  const marked = useSyncExternalStore(view.subscribe, () => view.marked === node.key);
-  const soft = useSyncExternalStore(view.subscribe, () => view.soft === node.key);
-  const open = useSyncExternalStore(
-    view.subscribe,
-    () => node.kind === 'folder' && view.isOpen(node.uid),
+  const subscribe = useCallback(
+    (changed: () => void) => view.subscribeRow(node.key, changed),
+    [view, node.key],
   );
+  useSyncExternalStore(subscribe, () => view.rowState(node.key));
+  const stop = view.active === node.key;
+  const marked = view.marked === node.key;
+  const open = node.kind === 'folder' && view.isOpen(node.uid);
   const id = rowId(node.key);
   return (
     <div
@@ -81,7 +82,7 @@ const Row = memo(function Row({ node, at, of, lit }: RowProps) {
       data-depth={node.level}
       data-tree-key={node.key}
       data-lit={lit}
-      data-soft={soft ? '' : undefined}
+      data-soft={view.soft === node.key ? '' : undefined}
     >
       {node.kind === 'folder' ? (
         <FolderRow node={node} id={id} open={open} />
@@ -124,7 +125,6 @@ function BoardRow({ node, id }: { node: BoardNode; id: string }) {
 
 function FolderRow({ node, id, open }: { node: FolderNode; id: string; open: boolean }) {
   const { view } = useTree();
-  const way = useSyncExternalStore(view.subscribe, () => view.wayFrom(node.key));
   const rows = visibleNodes(node.items, view.isOpen).length;
   const moving = view.animate && rows <= MOVING_ROWS_MAX;
   const { inPage, phase } = useUnfold(open, moving);
@@ -152,7 +152,7 @@ function FolderRow({ node, id, open }: { node: FolderNode; id: string; open: boo
               }}
               className={cx(styles['group'], styles['rows'])}
             >
-              <Rows items={node.items} way={way} />
+              <Rows items={node.items} way={view.wayFrom(node.key)} />
             </div>
           )}
         </div>

@@ -34,7 +34,7 @@ widget never reaches anything on this page.
 | File | What |
 |---|---|
 | `model.ts` | `GET /board-tree` nested. Every folder and board has a parent, a folder or an **area** (`AreaNode`): the top level, one today. An unknown parent becomes the first area |
-| `openState.ts` | `TreeView`: open folders, the marked row, the tab stop. A store outside React, so one change renders the rows it touches |
+| `openState.ts` | `TreeView`: open folders, the marked row, the tab stop. A store outside React: a row listens by its key (`subscribeRow`) and is told only of its own changes |
 | `BoardTree.tsx` | All events of the rows, the hint, the menu and the dialog in use |
 | `TreeRows.tsx`, `useUnfold.ts` | The rows, and a folder's opening and closing |
 | `TreeScroller.tsx` | The tree's own scrolling: a thumb over the margin, fading edges |
@@ -43,7 +43,8 @@ widget never reaches anything on this page.
 
 - **The current row.** `settle(model, board, shown)` runs when the tree, the page or Boards' state changes.
   Another board opens the folders around it once, when its row exists; a refetch or a reload doesn't,
-  so a folder the user closed stays closed. `marked` is the board's row when it shows, `soft` the closed folder
+  so a folder the user closed stays closed. Its row is then `due`: scrolled to the middle once it is in the page,
+  and forgotten if the user goes elsewhere first. `marked` is the board's row when it shows, `soft` the closed folder
   that hides it. The tree tells `Sidebar` whether it has the current row: then the sliding indicator is off and the
   row draws its own fill, else Boards is current.
 - **What is kept.** `localStorage` `pulsus-dash.boardTree`: Boards open or closed, the folders the user opened, the
@@ -53,8 +54,9 @@ widget never reaches anything on this page.
   hear of it (`announceBoardTree`); another browser reads it when it has the focus again.
 - **The focus over a change.** A dialog closes before the tree is read again. The focus goes back to the row at
   once; when the new tree has moved that row, it has the focus again where it is now, and when the row is gone or
-  hidden, the nearest folder around it that shows, else Boards. A new folder takes the focus only from where its dialog left it:
-  who has gone on keeps it. An answer that comes after Cancel closes nothing and moves no focus.
+  hidden, the nearest folder around it that shows, else Boards, and then the tree lets go of it. A new folder takes the focus only from where its dialog left it:
+  who has gone on keeps it. An answer that comes after Cancel closes nothing and moves no focus; a deleted board's
+  page is left only if it is still the page.
 - **"+"** is there once the tree's data is, so nothing asked for waits for it. A folder made while Boards is
   closed opens it. The status line is always in the page, so a screen reader hears its first text.
 - **Indent** comes from `data-depth`, the levels inside the area, not from `aria-level`.

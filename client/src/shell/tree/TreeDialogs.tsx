@@ -15,6 +15,7 @@ import { ModalDialog, type ModalDialogProps } from '../../kit/Dialog';
 import { TextField } from '../../kit/TextField';
 import { BoardDialogs } from '../../pages/boards/BoardDialogs';
 import { contextSearchString } from '../../state/contextSearch';
+import { useIsLeaving } from '../../state/useLeaving';
 import { useTimeContext } from '../../state/useTimeContext';
 import { NEW_BOARD_STATE } from '../SidebarBoards';
 import type { TreeAsk } from './asks';
@@ -37,8 +38,6 @@ export interface TreeDialogsProps {
   readonly model: TreeModel;
   /** False: the tree was cut, so its counts may be short. */
   readonly whole: boolean;
-  /** The board on the page. */
-  readonly current: string | null;
   readonly onClose: () => void;
   /** What was done, for the status line, and the folder it made. */
   readonly onDone: (text: string, made?: Folder) => void;
@@ -294,6 +293,7 @@ export function TreeDialogs(p: TreeDialogsProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { search } = useTimeContext();
+  const isLeaving = useIsLeaving();
   const go = (path: string, state?: unknown): void => {
     void navigate(
       { pathname: `/t/${tenant}/${path}`, search: contextSearchString(search) },
@@ -334,8 +334,9 @@ export function TreeDialogs(p: TreeDialogsProps) {
             onClose();
           }}
           onDeleted={() => {
-            // The page of a deleted board has nothing to show.
-            if (ask.node.uid === p.current) go('boards');
+            // The page of a deleted board has nothing to show. The answer may come long after the
+            // dialog closed: the page that is open now decides.
+            if (!isLeaving(`/t/${tenant}/board/${ask.node.uid}`)) go('boards');
           }}
         />
       );

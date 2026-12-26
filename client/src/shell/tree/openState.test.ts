@@ -20,6 +20,13 @@ const TREE: BoardTree = {
 };
 const model = buildModel(TREE);
 const view = () => new TreeView(localStorage, sessionStorage);
+/** Settles, and answers with the row to scroll to, as the tree does. */
+const settle = (v: TreeView, ...p: Parameters<TreeView['settle']>): string | null => {
+  v.settle(...p);
+  const { due } = v;
+  if (due !== null) v.scrolled();
+  return due;
+};
 const stored = () => readTreeMemory(localStorage).folders;
 
 beforeEach(() => {
@@ -58,48 +65,54 @@ describe('unit:board-tree-open-state', () => {
 describe('unit:board-tree-current (state)', () => {
   it('another board opens its folders, for this session only', () => {
     const v = view();
-    expect(v.settle(model, 'deep', true)).toBe('b:deep');
+    expect(settle(v, model, 'deep', true)).toBe('b:deep');
     expect([v.marked, v.soft]).toEqual(['b:deep', null]);
     expect(stored()).toEqual([]);
     expect(sessionStorage.getItem(TREE_VIEW_KEY)).toContain('"revealed":["a","b"]');
     // On to another: the first one's folders stay open.
-    expect(v.settle(model, 'other', true)).toBe('b:other');
+    expect(settle(v, model, 'other', true)).toBe('b:other');
     expect(v.isOpen('b')).toBe(true);
   });
 
   it('a refetch and a reload open nothing the user closed', () => {
     const v = view();
-    v.settle(model, 'deep', true);
+    settle(v, model, 'deep', true);
     v.setOpen(['a'], false);
     expect([v.marked, v.soft]).toEqual([null, 'f:a']);
-    expect(v.settle(buildModel(TREE), 'deep', true)).toBeNull();
+    expect(settle(v, buildModel(TREE), 'deep', true)).toBeNull();
     expect(v.isOpen('a')).toBe(false);
     const reloaded = view();
-    expect(reloaded.settle(model, 'deep', true)).toBeNull();
+    expect(settle(reloaded, model, 'deep', true)).toBeNull();
     expect([reloaded.marked, reloaded.soft]).toEqual([null, 'f:a']);
   });
 
   it('waits for the row of a board just created, and for the tree of a first load', () => {
     const v = view();
-    expect(v.settle(buildModel({ ...TREE, boards: [] }), 'deep', true)).toBeNull();
-    expect(v.settle(model, 'deep', true)).toBe('b:deep');
+    expect(settle(v, buildModel({ ...TREE, boards: [] }), 'deep', true)).toBeNull();
+    expect(settle(v, model, 'deep', true)).toBe('b:deep');
   });
 
   it('is dropped when the user goes elsewhere first', () => {
     const v = view();
     v.settle(buildModel({ ...TREE, boards: [] }), 'deep', true);
-    expect(v.settle(model, null, true)).toBeNull();
+    expect(settle(v, model, null, true)).toBeNull();
     expect(v.isOpen('a')).toBe(false);
+    // Also when its row is still to be drawn; a refetch keeps it.
+    v.settle(model, 'deep', true);
+    v.settle(buildModel(TREE), 'deep', true);
+    expect(v.due).toBe('b:deep');
+    v.settle(model, null, true);
+    expect(v.due).toBeNull();
   });
 
   it('closed Boards stays closed; opening it shows the board once', () => {
     const v = view();
-    expect(v.settle(model, 'deep', false)).toBeNull();
+    expect(settle(v, model, 'deep', false)).toBeNull();
     expect(v.isOpen('a')).toBe(false);
-    expect(v.settle(model, 'deep', true)).toBe('b:deep');
+    expect(settle(v, model, 'deep', true)).toBe('b:deep');
     v.setOpen(['a'], false);
     v.settle(model, 'deep', false);
-    expect(v.settle(model, 'deep', true)).toBeNull();
+    expect(settle(v, model, 'deep', true)).toBeNull();
   });
 
   it('the lit way leads from each open folder to the board', () => {
@@ -144,8 +157,16 @@ describe('unit:board-tree-row-listeners', () => {
       }),
     ).toEqual(['f:c']);
     // The folders open and lead to the board, which has the mark and the tab stop.
-    expect(told(v, () => v.settle(model, 'deep', true))).toEqual(['f:a', 'f:b', 'b:deep', 'b:top']);
-    expect(told(v, () => v.settle(buildModel(TREE), 'deep', true))).toEqual([]);
+    expect(
+      told(v, () => {
+        v.settle(model, 'deep', true);
+      }),
+    ).toEqual(['f:a', 'f:b', 'b:deep', 'b:top']);
+    expect(
+      told(v, () => {
+        v.settle(buildModel(TREE), 'deep', true);
+      }),
+    ).toEqual([]);
     expect(
       told(v, () => {
         v.setOpen(['a'], false);

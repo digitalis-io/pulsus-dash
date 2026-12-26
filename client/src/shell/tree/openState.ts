@@ -36,6 +36,9 @@ export class TreeView {
   private readonly revealed: Set<string>;
   private at: string | null;
   private readonly listeners = new Set<() => void>();
+  private readonly rowListeners = new Map<string, Set<() => void>>();
+  /** What each row showed at the last change; a row that shows nothing special isn't in it. */
+  private told: ReadonlyMap<string, string>;
   private stop: string | null = null;
   /** The folder's child on the way to the marked board, by folder key. */
   private way = new Map<string, string>();
@@ -44,6 +47,8 @@ export class TreeView {
   marked: string | null = null;
   /** The closed folder that hides the current board. */
   soft: string | null = null;
+  /** The current board's row, until it is in the page and scrolled to. */
+  due: string | null = null;
   /** The last change was the user's: folders unfold with motion. */
   animate = false;
 
@@ -55,14 +60,31 @@ export class TreeView {
     const v = readView(session);
     this.at = v.at;
     this.revealed = new Set(v.revealed);
+    this.told = this.states();
   }
 
+  /** Every change. A row uses `subscribeRow`. */
   readonly subscribe = (changed: () => void): (() => void) => {
     this.listeners.add(changed);
     return () => {
       this.listeners.delete(changed);
     };
   };
+
+  /** Only the changes of the row `key`: a tree may have a thousand rows, and a change touches few. */
+  subscribeRow(key: string, changed: () => void): () => void {
+    const own = this.rowListeners.get(key) ?? new Set();
+    this.rowListeners.set(key, own.add(changed));
+    return () => {
+      own.delete(changed);
+      if (own.size === 0 && this.rowListeners.get(key) === own) this.rowListeners.delete(key);
+    };
+  }
+
+  /** Differs whenever the row `key` has to be drawn again. */
+  rowState(key: string): string {
+    return this.told.get(key) ?? '';
+  }
 
   readonly isOpen = (folder: string): boolean =>
     this.opened.has(folder) || this.revealed.has(folder);
@@ -95,26 +117,30 @@ export class TreeView {
 
   /**
    * Takes the tree as read, the board on the page (null: none) and whether Boards is open. Going to
-   * another board opens its folders, once, as soon as Boards is open and its row exists; the answer
-   * is then the row to scroll to, else null.
+   * another board opens its folders, once, as soon as Boards is open and its row exists; the row to
+   * scroll to is then `due`.
    */
-  settle(model: TreeModel, current: string | null, shown: boolean): string | null {
+  settle(model: TreeModel, current: string | null, shown: boolean): void {
     this.model = model;
     this.current = current;
     this.shown = shown;
     this.animate = false;
     for (const set of [this.opened, this.revealed])
       for (const uid of set) if (!model.folders.has(uid)) set.delete(uid);
-    let to: string | null = null;
     const board = current === null ? undefined : model.boards.get(current);
     if (shown && board !== undefined && this.at !== current) {
       this.at = current;
       for (const f of ancestors(board)) if (!this.isOpen(f.uid)) this.revealed.add(f.uid);
       this.stop = board.key;
-      to = board.key;
-    }
+      this.due = board.key;
+    } else if (this.due !== board?.key) this.due = null;
     this.changed();
-    return to;
+  }
+
+  /** The row that was due has been scrolled to. */
+  scrolled(): void {
+    this.due = null;
+    this.emit();
   }
 
   setOpen(folders: readonly string[], open: boolean): void {
@@ -174,7 +200,25 @@ export class TreeView {
     this.stop = (ancestors(node).find((f) => !this.isOpen(f.uid)) ?? node).key;
   }
 
+  private states(): Map<string, string> {
+    const states = new Map<string, string>();
+    const add = (key: string | null, what: string): void => {
+      if (key !== null) states.set(key, `${states.get(key) ?? ''}${what} `);
+    };
+    for (const uid of new Set([...this.opened, ...this.revealed])) add(`f:${uid}`, 'open');
+    for (const [key, to] of this.way) add(key, to);
+    add(this.stop, 'stop');
+    add(this.marked, 'marked');
+    add(this.soft, 'soft');
+    return states;
+  }
+
   private emit(): void {
+    const before = this.told;
+    this.told = this.states();
+    for (const key of new Set([...before.keys(), ...this.told.keys()]))
+      if (before.get(key) !== this.told.get(key))
+        for (const changed of this.rowListeners.get(key) ?? []) changed();
     for (const changed of this.listeners) changed();
   }
 }

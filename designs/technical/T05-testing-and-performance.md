@@ -1106,7 +1106,9 @@ the merge train), nightly (release blocker).
 | `unit:board-tree-states` | #877: A failed chunk, a failed read and Retry; empty, cut; the menu does not read `GET /boards` | PR | yes |
 | `unit:folder-dialogs` | #877: Texts with counts, refusals by their field, one request per dialog, where the focus goes | PR | yes |
 | `unit:board-tree-focus` | #877: With a tree read slower than the dialog's close: the focus after a delete, a move and a new folder, and none taken from who has gone on | PR | yes |
-| `unit:board-tree-slow` | #877: "+" only with the tree, no dialog that opens later; two quick Enters; an answer after Cancel; a folder that is gone; one current row while Boards closes | PR | yes |
+| `unit:board-tree-slow` | #877: "+" only with the tree, no dialog that opens later; two quick Enters; an answer after Cancel, and a delete's once on another board; a folder that is gone; one current row while Boards closes | PR | yes |
+| `unit:board-tree-reveal` | #877: The current board's row is scrolled to once it is drawn: on load and navigation, from closed folders, with Boards closed, not after going elsewhere | PR | yes |
+| `unit:board-tree-row-listeners` | #877: A change of the tree tells only the rows it touches | PR | yes |
 | `unit:board-tree-after-board` | #877: On a board's page the tree waits for the first panel query, within limits | PR | yes |
 | `unit:stub-folder-parity` | #877: The stub answers `api/fixtures/folders/cases.json` as the server does | PR | yes |
 | `unit:rule-filter-folder` | #877: A move and a rename, of a folder or a board, refetch the rule list’s Board filter | PR | yes |
@@ -1961,7 +1963,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
-| 1.200-rc | 2026-12-26 | #877 part 1b: §7.1 adds the board tree’s gates, `unit:board-tree-model` to `perf:board-tree`, and `unit:board-tree-focus`, `-slow` and `-after-board` |
+| 1.200-rc | 2026-12-26 | #877 part 1b: §7.1 adds the board tree’s gates, `unit:board-tree-model` to `perf:board-tree`, and `unit:board-tree-focus`, `-slow`, `-reveal`, `-row-listeners` and `-after-board` |
 | 1.199-rc | 2026-12-26 | #565 ([T28](T28-field-configuration-and-import.md) F-1c): §7.1 `e2e:panel-fields-editor` and `golden:panel-fields-editor` name their first part (Overrides) |
 | 1.198-rc | 2026-12-26 | #879 part A, code review: §7.1 `itest:area-move` and `itest:area-move-race` cover the limit and the lock order |
 | 1.197-rc | 2026-12-26 | #879 part A: §7.1 adds the gates of the areas Shared and Personal, `itest:board-visibility` to `itest:personal-old-binary` |

@@ -7,6 +7,10 @@ import { expect, test } from '@playwright/test';
 import { longTasks, type TraceEvent } from '../scripts/longTasks.ts';
 import { item, openTree, rowOf, seedTree } from './boardTreeKit.ts';
 
+// The runner's own recording copies all 1,100 rows at every input, on the page's main thread: its tasks
+// (20 to 70 ms) would be measured, not the tree's.
+test.use({ trace: 'off' });
+
 test('perf:board-tree 1,000 boards in 100 folders', async ({ page, browser }, info) => {
   test.setTimeout(120_000);
   const uids = Array.from({ length: 100 }, (_, i) => `f-${String(i)}`);

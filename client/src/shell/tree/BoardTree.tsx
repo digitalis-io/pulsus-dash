@@ -211,6 +211,8 @@ export function BoardTree(p: BoardTreeProps) {
     [view, row, show],
   );
 
+  /** The row that has the focus and the folders around it. */
+  const held = useRef<readonly string[]>([]);
   /** Focuses the first of `keys` that has a row, else Boards. */
   const focusFirst = useCallback(
     (keys: readonly string[]): void => {
@@ -219,8 +221,12 @@ export function BoardTree(p: BoardTreeProps) {
       const key = [...(now === null ? [] : around(now)), ...keys].find(
         (k) => view.shows(k) && row(k) !== null,
       );
-      if (key === undefined) focusBoards();
-      else focus(key);
+      if (key !== undefined) focus(key);
+      else {
+        // Out of the tree: no row has the focus to keep any more.
+        held.current = [];
+        focusBoards();
+      }
     },
     [view, row, focus, focusBoards],
   );
@@ -229,8 +235,6 @@ export function BoardTree(p: BoardTreeProps) {
   // has the focus may go, or come back under another folder, and a new folder come, later.
   /** The dialog that is open; an answer to an earlier one moves no focus. */
   const asked = useRef<TreeAsk | null>(null);
-  /** The row that has the focus and the folders around it. */
-  const held = useRef<readonly string[]>([]);
   /** The folder just made, which takes the focus once it has a row. */
   const wanted = useRef<string | null>(null);
   /** Where the dialog left the focus: who has gone on from there keeps it. Undefined: still open. */
@@ -257,12 +261,18 @@ export function BoardTree(p: BoardTreeProps) {
   }, [view, focus]);
 
   useLayoutEffect(() => {
-    const to = view.settle(model, current, shown);
-    if (to !== null) reveal(to);
+    view.settle(model, current, shown);
     focusMade();
     if (held.current.length === 0 || !focusLost()) return;
     focusFirst(held.current);
-  }, [view, model, current, shown, reveal, focusMade, focusFirst]);
+  }, [view, model, current, shown, focusMade, focusFirst]);
+  // The folders that `settle` opened draw their rows with the next render, which this one is in.
+  const due = useSyncExternalStore(view.subscribe, () => view.due);
+  useLayoutEffect(() => {
+    if (due === null || row(due) === null) return;
+    view.scrolled();
+    reveal(due);
+  }, [view, due, model, shown, row, reveal]);
 
   const marked = useSyncExternalStore(view.subscribe, () => view.marked !== null);
   useLayoutEffect(() => {
@@ -587,7 +597,6 @@ export function BoardTree(p: BoardTreeProps) {
             tenant,
             model,
             whole: !tree.truncated,
-            current,
             onClose: closeAsk,
             onDone: (text, folder) => {
               setNote(text);

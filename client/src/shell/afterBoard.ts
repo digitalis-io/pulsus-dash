@@ -10,6 +10,10 @@ export const QUERIES_MAX_MS = 2_000;
 /** The board itself is awaited this long. */
 export const BOARD_MAX_MS = 10_000;
 
+/** The board has panels, in a section or outside one. */
+const hasPanels = ({ spec }: Board): boolean =>
+  spec.panels.length > 0 || spec.sections.some((s) => s.panels.length > 0);
+
 /**
  * Calls `go` once: when a panel of the board has sent its query, or when there is none to wait for
  * (no panels, no board, or the limits above). The answer ends the wait.
@@ -31,7 +35,8 @@ export function afterBoard(
       .findAll({ queryKey: ['data', 'panel', tenant] })
       .some(({ state: s }) => s.fetchStatus !== 'idle' || s.status !== 'pending');
     const board = qc.getQueryState<Board>(['board', tenant, uid]);
-    if (sent || board?.status === 'error' || board?.data?.spec.panels.length === 0) done();
+    const empty = board?.data !== undefined && !hasPanels(board.data);
+    if (sent || board?.status === 'error' || empty) done();
     else if (board?.status === 'success' && queries === 0)
       queries = window.setTimeout(done, QUERIES_MAX_MS);
   };
