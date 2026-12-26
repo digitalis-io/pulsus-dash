@@ -425,6 +425,16 @@ block. Custom properties inherit into the shadow tree, so the theme follows `dat
 | `label`, `placeholder`  | Read at mount (`aria-label` on `.cm-content`, which has `role="textbox"`) |
 | `ref`                   | `{focus(), insert(text)}`, no-ops before mount                            |
 
+The host compares `value` with the document in the commit that brings it (a layout effect, #863). In a
+later effect, a text typed in between would pass for an old one and be replaced.
+
+**Quick edits (#863).** An edit of a list (the queries of a panel or a rule, thresholds, overrides)
+writes the whole list as it was last rendered, so it must be made on the latest. It is: every such edit
+comes from an event of the browser, and React renders it, with anything still pending, before it hands on
+the next one. An edit made from a timer, a frame or an answer has no such event: write it as a function of
+the current state. `e2e:quick-edits` (`e2e/quick-edits.spec.ts`) checks it on a build whose own tasks are
+held back; `unit:quick-edits` is in `src/editor/quickEdits.test.tsx`.
+
 `setDocument` and `insertAtSelection` are each one undo event in the same history as typing
 (T09-006): `setDocument` puts the caret at the end, `insertAtSelection` after the inserted text.
 Neither moves focus. `showDiagnostics` shows run diagnostics with severity `error`, clamped to the
