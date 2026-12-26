@@ -68,6 +68,7 @@ pub fn emphasis(matched: Vec<bool>, theme: Theme) -> Emphasis {
         focus: colour(theme, ColourRole::Focus),
         underlay_extra_css: 4.0,
         mode: EmphasisMode::Selection,
+        layer: None,
     }
 }
 
@@ -81,6 +82,7 @@ pub fn hover_emphasis(matched: Vec<bool>, theme: Theme) -> Emphasis {
         focus: colour(theme, ColourRole::Focus),
         underlay_extra_css: 0.0,
         mode: EmphasisMode::Hover,
+        layer: None,
     }
 }
 

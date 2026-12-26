@@ -356,6 +356,7 @@ fn a_stacked_fill_builds_before_its_strokes_with_raw_hover_values() {
             dash_marks::MarkItem::Guides { .. } => "Guides",
             dash_marks::MarkItem::Fill { .. } => "Fill",
             dash_marks::MarkItem::Marks { .. } => "Marks",
+            dash_marks::MarkItem::Sweep => "Sweep",
             dash_marks::MarkItem::Line { .. } => "Line",
             dash_marks::MarkItem::Overlay { .. } => "Overlay",
             dash_marks::MarkItem::Text { .. } => "Text",

@@ -242,3 +242,37 @@ fn defer_two_items_complete() {
     assert_eq!(r.render(&ctx, &l, &mut t), Some(DRAWN));
     assert_eq!(r.poll(), Pending::Idle);
 }
+
+/// The same with a sweep (#565, review r3 row 1): the items' areas first, then their strokes, each
+/// item drawn twice in a frame. The first `poll` asks for a rerun; the next frame is the blocking
+/// one, with nothing more to read.
+#[test]
+fn defer_checks_every_swept_item() {
+    let max = Some(4096);
+    let ctx = ctx(Tier::T1);
+    let mut l = two_items(GalleryLine::Line600);
+    for i in &mut l.items {
+        if let MarkItem::Line { area, .. } = i {
+            *area = Some(dash_marks::desc::Area { alpha_top: 0.1 });
+        }
+    }
+    let Some(at) = l
+        .items
+        .iter()
+        .position(|i| matches!(i, MarkItem::Line { .. }))
+    else {
+        panic!("no line")
+    };
+    l.items.insert(at, MarkItem::Sweep);
+    let mut block = renderer(&ctx, Sync::Block, max);
+    let (want, ev) = render(&ctx, &mut block, &l);
+    assert_eq!(ev, Some(DRAWN));
+    let mut r = renderer(&ctx, Sync::Defer, max);
+    let mut t = target(&ctx, &l);
+    assert_eq!(r.render(&ctx, &l, &mut t), None);
+    settle(&ctx);
+    assert_eq!(r.poll(), Pending::Rerun);
+    assert_eq!(r.render(&ctx, &l, &mut t), Some(DRAWN));
+    assert!(t.read(&ctx) == want, "the rerun frame differs");
+    assert_eq!(r.poll(), Pending::Idle);
+}

@@ -442,6 +442,12 @@ pub enum MarkItem {
         /// list it is the 2D fill.
         lanes: Option<LaneFill>,
     },
+    /// The under passes of the Line items after it, up to the next `Sweep` or the list's end, before
+    /// any stroke of theirs (#565, ADR-0089: a panel of several styles draws one Line item per
+    /// style, and no area may lie over another's line). In 2D every item's area (ADR-0036), in 3D
+    /// every item's depth prepass and ribbon, then after the last item their veils. Without one
+    /// each item draws its own under passes with its strokes.
+    Sweep,
     /// A line's draw-style shapes (T27-001; #406): its dashes, dots, bars or points, in CSS px,
     /// drawn in item order (after the fills and strokes before it) by the shape pipeline, clipped
     /// to `clip` (the plot, x, y, w, h). With `reveal_x_css`, only left of that x. `series` is how
@@ -481,6 +487,9 @@ pub struct LaneMarks {
     /// The marks fade with their Line item (a comparison layer's); false: they keep their own
     /// alpha whichever item they are drawn with.
     pub follow_item: bool,
+    /// The Line item it belongs to (its view, depth and alpha), counted among the list's Line
+    /// items (#565): the marks are drawn at the Marks item's own place. None: the one before it.
+    pub owner: Option<u32>,
 }
 
 /// How deep a bar's M11 box is, lanes, centred on its lane (#410): its front face lies half of it
@@ -606,6 +615,9 @@ pub struct LaneFill {
     /// The fill fades with its Line item (a comparison layer's); false: it keeps its own alpha
     /// whichever item it is drawn with (a single series' fill across the ribbon's crossfade).
     pub follow_item: bool,
+    /// The Line item it belongs to, counted among the list's Line items (#565, as
+    /// [`LaneMarks::owner`]): the fill is drawn at the Fill item's own place. None: the next one.
+    pub owner: Option<u32>,
     /// Per vertex: CSS px from its series' line at its x into the band, either way (0 on the
     /// line; a negative stack's band lies above it). Within the line's own
     /// stroke and halo the fill hides nothing of what lies behind it ([`FILL_OCCLUSION`]), so the
@@ -644,6 +656,10 @@ pub struct Emphasis {
     pub underlay_extra_css: f32,
     /// What the emphasis is (#535): a selection (the underlay) or a hover (wider, no underlay).
     pub mode: EmphasisMode,
+    /// The Line items of one layer (#565): their unmatched series are dimmed together, composited
+    /// once at the first of them, and their matched series are drawn after the list's last item.
+    /// None: the item is dimmed on its own.
+    pub layer: Option<u8>,
 }
 
 /// What a Line item's [`Emphasis`] is (#535).

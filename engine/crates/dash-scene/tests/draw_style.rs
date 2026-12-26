@@ -274,6 +274,7 @@ fn kinds(v: &Viewport) -> Vec<&'static str> {
             dash_marks::MarkItem::Guides { .. } => "Guides",
             dash_marks::MarkItem::Fill { .. } => "Fill",
             dash_marks::MarkItem::Marks { .. } => "Marks",
+            dash_marks::MarkItem::Sweep => "Sweep",
             dash_marks::MarkItem::Line { .. } => "Line",
             dash_marks::MarkItem::Overlay { .. } => "Overlay",
             dash_marks::MarkItem::Text { .. } => "Text",
