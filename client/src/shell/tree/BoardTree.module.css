@@ -1,0 +1,401 @@
+/* The board tree in the menu (#877, plan §4.5). Rows are the menu's: 28 px, 6 px corners, 8 px in
+   from both edges, whatever the level; only their content steps in, 12 px a level. */
+.tree {
+  margin: 0;
+  padding: 0 var(--space-2);
+  list-style: none;
+}
+
+.group {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+
+/* A folder's rows out of view cost no layout or paint, and keep their height. */
+.rows {
+  content-visibility: auto;
+  contain-intrinsic-height: auto calc(var(--rows) * var(--size-control));
+}
+
+/* The list runs to the menu's edges, so its thumb lies over the margin of the rows. */
+.body {
+  position: relative;
+  margin: 0 calc(var(--space-2) * -1);
+}
+
+.item {
+  --in: calc(var(--space-3) * var(--level));
+
+  position: relative;
+  outline: none;
+}
+
+.item[data-depth='1'] {
+  --level: 1;
+}
+
+.item[data-depth='2'] {
+  --level: 2;
+}
+
+.item[data-depth='3'] {
+  --level: 3;
+}
+
+.item[data-depth='4'] {
+  --level: 4;
+}
+
+.item[data-depth='5'] {
+  --level: 5;
+}
+
+.item[data-depth='6'] {
+  --level: 6;
+}
+
+/* The guides: one hairline a level, under the middle of the open folder's chevron. The way to the
+   marked board is lit, down to its row. */
+.group > .item::before,
+.group > .item[data-lit]::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--in) - var(--space-3) / 2);
+  width: var(--border-hairline);
+  background: var(--hairline);
+  transition: background-color var(--motion-hover) var(--motion-easing-out);
+  content: '';
+}
+
+.tree:hover .group > .item::before {
+  background: var(--border-control);
+}
+
+.group > .item[data-lit]::after {
+  background: var(--accent);
+  opacity: var(--opacity-glow-selected);
+}
+
+.group > .item[data-lit='to']::after {
+  bottom: auto;
+  height: var(--size-control);
+}
+
+.row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: var(--size-control);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--font-size-md);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-hover) var(--motion-easing-out),
+    color var(--motion-hover) var(--motion-easing-out);
+}
+
+.row:hover,
+.item[data-menu] > .row {
+  background: var(--row-hover);
+}
+
+.face {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-2) 0 var(--in);
+  border-radius: var(--radius);
+  outline: none;
+  color: inherit;
+  text-decoration: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chevron {
+  width: var(--space-3);
+  height: var(--space-3);
+  margin-right: calc(var(--space-1) * -1);
+  color: var(--text-muted);
+  transition: transform var(--motion-slide) var(--motion-easing-spring);
+}
+
+.item[aria-expanded='true'] > .row .chevron {
+  transform: rotate(90deg);
+}
+
+.board {
+  margin-left: var(--space-4);
+  color: var(--text-muted);
+  opacity: var(--opacity-icon);
+}
+
+.more {
+  position: absolute;
+  top: var(--space-0-5);
+  right: var(--space-0-5);
+  display: grid;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0;
+  cursor: pointer;
+  place-items: center;
+  transition: opacity var(--motion-hover) var(--motion-easing-out);
+}
+
+.more:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+.row:hover .more,
+.item:focus-visible > .row .more,
+.more:focus,
+.item[data-menu] > .row .more {
+  opacity: 1;
+}
+
+.row:hover .face,
+.item:focus-visible > .row .face,
+.item[data-menu] > .row .face {
+  padding-right: calc(var(--size-target-min) + var(--space-1));
+}
+
+@media (hover: none) {
+  .more {
+    opacity: 1;
+  }
+
+  .face {
+    padding-right: calc(var(--size-target-min) + var(--space-1));
+  }
+}
+
+/* The marked row paints its own fill, so it is clipped by the list and moves with its rows. */
+.item[aria-current='page'] > .row {
+  background: var(--row-selected);
+  color: var(--text-on-row-selected);
+}
+
+.item[aria-current='page'] > .row .board,
+.item[aria-current='page'] > .row .more {
+  color: inherit;
+}
+
+.item[aria-current='page'] > .row .board {
+  opacity: 1;
+}
+
+/* The solid accent while the menu has the keyboard's focus, as its other rows. */
+:global(aside):has(:focus-visible) .item[aria-current='page'] > .row {
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
+}
+
+/* The closed folder that hides the current board. */
+.item[data-soft] > .row {
+  background: var(--accent-wash);
+}
+
+.item[data-soft] > .row::before {
+  position: absolute;
+  top: var(--space-1);
+  bottom: var(--space-1);
+  left: 0;
+  width: var(--space-0-5);
+  border-radius: var(--radius-tag);
+  background: var(--accent);
+  content: '';
+}
+
+.item:focus-visible > .row,
+.face:focus-visible,
+.more:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+/* On the accent fill the ring is light, and in from the edge, so it shows in both themes. */
+.item[aria-current='page']:focus-visible > .row,
+.item[aria-current='page'] > .row :focus-visible {
+  outline: var(--space-0-5) solid var(--text-on-accent);
+  outline-offset: calc(var(--space-1) * -1);
+}
+
+/* A folder opens in place: its rows unfold and fade in; closing is the reverse. */
+.unfold {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.unfold[data-phase='opening'] {
+  animation: unfold var(--motion-slide) var(--motion-easing-smooth);
+}
+
+.unfold[data-phase='closing'] {
+  animation: unfold var(--motion-slide) var(--motion-easing-smooth) reverse forwards;
+  pointer-events: none;
+}
+
+.unfold[data-phase='opening'] > * {
+  animation: appear var(--motion-slide) var(--motion-easing-out);
+}
+
+.unfold[data-phase='closing'] > * {
+  animation: appear var(--motion-hover) var(--motion-easing-out) reverse forwards;
+}
+
+@keyframes unfold {
+  from {
+    grid-template-rows: 0fr;
+  }
+
+  to {
+    grid-template-rows: 1fr;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.empty,
+.cut {
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--size-control);
+}
+
+/* Under the names of the folder's rows. */
+.empty {
+  padding-left: calc(var(--in) + var(--space-3) + var(--space-4) + var(--space-6));
+}
+
+.cut {
+  padding: 0 var(--space-5);
+}
+
+.none {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-control);
+  padding: 0 var(--space-4) 0 var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* A button that reads as the text beside it. */
+.none > .quiet {
+  min-width: 0;
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-1);
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+}
+
+/* What a change did: a small lifted note over the end of the list. */
+.note {
+  position: absolute;
+  right: 0;
+  bottom: var(--space-1);
+  left: 0;
+  margin: 0;
+  z-index: 2;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--tooltip-sheen), transparent 70%), var(--tooltip);
+  box-shadow: var(--elevation-2);
+  color: var(--tooltip-text);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+  animation: appear var(--motion-standard) var(--motion-easing-out);
+}
+
+.unseen {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.anchor {
+  position: fixed;
+  top: calc(var(--at-y, 0) * var(--border-hairline));
+  left: calc(var(--at-x, 0) * var(--border-hairline));
+}
+
+/* The row menus. */
+.menuIcon {
+  color: var(--accent);
+}
+
+.menuStar {
+  display: inline-grid;
+  width: var(--size-icon);
+  color: var(--accent);
+  line-height: 1;
+  place-items: center;
+}
+
+[data-focused] .menuIcon,
+[data-focused] .menuStar {
+  color: inherit;
+}
+
+[data-disabled] .menuIcon {
+  color: inherit;
+}
+
+.reason {
+  display: block;
+  font-size: var(--font-size-xs);
+}
+
+@media (forced-colors: active) {
+  .item[aria-current='page'] > .row,
+  :global(aside):has(:focus-visible) .item[aria-current='page'] > .row {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .group > .item::before,
+  .group > .item[data-lit]::after {
+    background: CanvasText;
+  }
+
+  .note {
+    border: var(--border-hairline) solid CanvasText;
+  }
+}

@@ -476,6 +476,25 @@ export function isApiError(e: unknown, kind?: ApiErrorKind): e is ApiError {
   return e instanceof ApiError && (kind === undefined || e.kind === kind);
 }
 
+/** A folder of boards (#877): `parent` is `ROOT_FOLDER` at the top level. */
+export type Folder = Readonly<S['Folder']>;
+/** A board in the folder tree: `folder` is `ROOT_FOLDER` at the top level. */
+export type TreeBoard = Readonly<S['TreeBoard']>;
+/** Every folder and board of the organisation; `truncated` when boards past the first 2,000 were cut. */
+export interface BoardTree {
+  readonly folders: readonly Folder[];
+  readonly boards: readonly TreeBoard[];
+  readonly truncated: boolean;
+}
+export interface FolderChange {
+  readonly title?: string;
+  readonly parent?: string;
+}
+/** Where a deleted folder's contents went and how many. */
+export type FolderDeleted = Readonly<S['FolderDeleted']>;
+/** The top level: never listed as a folder. */
+export const ROOT_FOLDER = 'root';
+
 /** An alert rule head (#528 §3.1): the route's `AlertRule` with the client's spec type. */
 export type AlertRule = Omit<S['AlertRule'], 'spec'> & { readonly spec: AlertRuleSpec };
 

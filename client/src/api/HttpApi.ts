@@ -50,6 +50,11 @@ import {
   type BoardRef,
   type RefPage,
   type BoardSpec,
+  type BoardTree,
+  type Folder,
+  type FolderChange,
+  type FolderDeleted,
+  ROOT_FOLDER,
   type DataSourceStatus,
   type InstantRequest,
   type LabelFilter,
@@ -454,7 +459,11 @@ async function call<T>(request: () => Promise<Result<T>>, ok: number): Promise<T
   if (status === ok) return r.data;
   if (status === 404) throw new ApiError('notFound', messageOf(r.error, status));
   if (status === 400) {
-    throw new ApiError('invalid', messageOf(r.error, status), { fields: fieldsOf(r.error) });
+    const hint = (r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint;
+    throw new ApiError('invalid', messageOf(r.error, status), {
+      fields: fieldsOf(r.error),
+      ...(hint === undefined ? {} : { detail: { hint } }),
+    });
   }
   if (status === 409) {
     const current = (r.error as Partial<WireConflict> | undefined)?.current;
@@ -705,10 +714,42 @@ export class HttpApi implements Api {
     return toBoard(required(b));
   }
 
-  async createBoard(tenant: string, spec: BoardSpec): Promise<Board> {
+  /** `folder` is sent only when it isn't the top level: a server without folders refuses it (#877). */
+  async createBoard(tenant: string, spec: BoardSpec, folder = ROOT_FOLDER): Promise<Board> {
     this.checkTenant(tenant);
-    const b = await call(() => this.client.POST('/api/dash/v1/boards', { body: { spec } }), 201);
+    const body = folder === ROOT_FOLDER ? { spec } : { spec, folder };
+    const b = await call(() => this.client.POST('/api/dash/v1/boards', { body }), 201);
     return toBoard(required(b));
+  }
+
+  async getBoardTree(tenant: string, signal?: AbortSignal): Promise<BoardTree> {
+    this.checkTenant(tenant);
+    const init = signal === undefined ? {} : { signal };
+    return required(await call(() => this.client.GET('/api/dash/v1/board-tree', init), 200));
+  }
+
+  async createFolder(tenant: string, title: string, parent: string): Promise<Folder> {
+    this.checkTenant(tenant);
+    const body = { title, parent };
+    return required(await call(() => this.client.POST('/api/dash/v1/folders', { body }), 201));
+  }
+
+  async updateFolder(tenant: string, uid: string, change: FolderChange): Promise<Folder> {
+    this.checkTenant(tenant);
+    const init = { params: { path: { uid } }, body: change };
+    return required(await call(() => this.client.PATCH('/api/dash/v1/folders/{uid}', init), 200));
+  }
+
+  async deleteFolder(tenant: string, uid: string): Promise<FolderDeleted> {
+    this.checkTenant(tenant);
+    const init = { params: { path: { uid } } };
+    return required(await call(() => this.client.DELETE('/api/dash/v1/folders/{uid}', init), 200));
+  }
+
+  async moveBoard(tenant: string, uid: string, folder: string): Promise<void> {
+    this.checkTenant(tenant);
+    const init = { params: { path: { uid } }, body: { folder } };
+    await call(() => this.client.PUT('/api/dash/v1/boards/{uid}/folder', init), 204);
   }
 
   async saveBoard(tenant: string, uid: string, etag: string, spec: BoardSpec): Promise<SaveResult> {

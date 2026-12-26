@@ -98,7 +98,7 @@ describe('starred and recent groups', () => {
     expect(await screen.findByText('Could not load recent boards')).toBeInTheDocument();
   });
 
-  it('sidebar does not list every board', async () => {
+  it('the menu does not read `GET /boards`', async () => {
     const api = new StubApi();
     const list = vi.spyOn(api, 'listBoards');
     renderApp('/t/demo/admin', { api });

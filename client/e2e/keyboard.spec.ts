@@ -14,7 +14,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { E2E_TIMEOUTS } from '../config/e2eShards.ts';
 import { boardSteps } from './keyboardBoards.ts';
 import { exploreLoops } from './keyboardExplore.ts';
-import { keyboardHarness, type KeyboardHarness } from './keyboardCoverage.ts';
+import { keyboardHarness, OUTSIDE_TREE, type KeyboardHarness } from './keyboardCoverage.ts';
 import {
   COVERAGE_DIR,
   coverageFileName,
@@ -202,6 +202,9 @@ async function shellLoops(s: Script): Promise<void> {
       'link "Pulsus Dash home"',
       'button "Switch tenant, current: Demo"',
       'link "Boards"',
+      'button "New board or folder"',
+      'button "List of boards"',
+      'tree "Boards"',
       'link "Metrics"',
       'link "Logs"',
       'link "History"',
@@ -267,7 +270,9 @@ async function shellLoops(s: Script): Promise<void> {
       await s.goto('/t/demo/boards?from=now-6h&to=now&refresh=30s');
       const link = page.getByRole('main').getByRole('link').nth(i);
       const title = await link.textContent();
-      const links = page.getByRole('link', { name: title ?? '', exact: true });
+      const links = page
+        .getByRole('link', { name: title ?? '', exact: true })
+        .and(page.locator(OUTSIDE_TREE));
       const n = await links.count();
       await s.on(n === 1 ? `link "${title ?? ''}"` : `link "${title ?? ''}" #${String(n)}`);
       await expect.poll(() => s.path()).toBe(`/t/demo/board/${uid}`);
@@ -922,6 +927,20 @@ async function chrome(s: Script, url: string): Promise<void> {
     await expect(star).toBeEnabled();
     await s.on('button "Star board"');
     await press('Enter');
+  }
+
+  // The boards in the menu (#877): the tree's own keys, its button, and the two dialogs of "+".
+  await s.focus('tree "Boards"');
+  await press('ArrowDown');
+  await s.on('button "List of boards"');
+  await press('Enter');
+  for (const [i, name] of ['New board', 'New folder'].entries()) {
+    await s.menuItem('button "New board or folder"', i);
+    await expect(page.getByRole('dialog', { name })).toBeVisible();
+    await s.on('textbox "Name"', 'End');
+    await s.on('button "Create"');
+    await s.on('button "Cancel"');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   }
 
   // Sidebar toggle. Collapsed: the org-initial tenant badge (named apart from the expanded

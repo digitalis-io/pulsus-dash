@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-26 |
+| **Version** | 1.17-rc · 2026-12-26 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -266,7 +266,7 @@ board panel gap.
 
 | Element | Behaviour | Requirement |
 |---|---|---|
-| Left navigation sidebar | Top: product mark and the org and tenant switcher; groups Boards, Explore (Metrics, Logs; Traces and Profiles when they exist), Starred, Recent, Alerts and Investigations when they exist; footer: Admin and the collapse control; collapsible to an icon rail | IA-021 |
+| Left navigation sidebar | Top: product mark and the org and tenant switcher; groups Boards (a tree of folders and boards), Explore (Metrics, Logs; Traces and Profiles when they exist), Starred, Recent, Alerts and Investigations when they exist; footer: Admin and the collapse control; collapsible to an icon rail | IA-021 |
 | Page header, left | Breadcrumb of ancestors, page title (truncates first), star toggle on boards; in the Space, the depth-gauge breadcrumb | IA-016, IA-017 |
 | Page header, right | ⌘K entry, alert count, AI dock toggle, time range picker, refresh control, user menu | IA-016 |
 | Breadcrumb | Depth gauge; each crumb is a dropdown of siblings | IA-017 |
@@ -366,8 +366,9 @@ The application MUST have a left navigation sidebar. Its top block (56 px, align
 header) shows the product mark and the org and current tenant; with two or more tenant bindings it
 is a menu of the user's bindings that switches tenant and keeps the time Context, and with one it is
 static text. Below it, the sidebar lists the rooms and workbenches that exist at the milestone and
-that the user's role may open, in groups: Boards, with the areas Shared and Personal (IA-029); Explore with Metrics and Logs (Traces and Profiles
-when they exist); Starred, the user's starred boards; Recent, the last five boards the user opened,
+that the user's role may open, in groups: Boards, with every
+folder and board as a tree under it that opens and closes from its row, in the areas Shared and Personal (IA-029); Explore with Metrics and Logs
+(Traces and Profiles when they exist); Starred, the user's starred boards; Recent, the last five boards the user opened,
 newest first; and Alerts, with History first, then Rules, Routing and Contact points, and
 Investigations when they exist. Starred and Recent are stored per user
 by the server, so they are the same after reload, in every browser and under every tenant. Recent
@@ -376,7 +377,8 @@ app instances the order is best effort and subject to clock skew; ties on an equ
 broken by the later write; clamped views use the server transaction start time (`now()`), best
 effort. Its footer holds Admin, for administrators
 only, the collapse control and, once a data-source health call exists, a data-source status line.
-The current page MUST be marked. The sidebar MUST collapse to an icon rail, and its state MUST
+The current page MUST be marked, a board by its row in the tree, and going to a board MUST open the
+folders around it. The groups below the tree MUST stay in reach however many boards it has. The sidebar MUST collapse to an icon rail, and its state MUST
 persist per user. Every sidebar destination MUST also be reachable from the command palette and by
 its `g` chord (`g b` Boards, `g m` Metrics, `g l` Logs; the full set is in
 [03](03-interaction-model.md) §4.2).
@@ -634,3 +636,4 @@ tenant table, with the acceptance unchanged.
 | 1.14-rc | 2026-12-22 | #792: §4 adds the alert history URL; IA-021 names the entries under Alerts, History first (owner) |
 | 1.15-rc | 2026-12-26 | #877: IA-006 folders nest, up to five levels |
 | 1.16-rc | 2026-12-26 | #879: IA-029 the areas Shared and Personal; IA-021 names them |
+| 1.17-rc | 2026-12-26 | #877: IA-021 Boards is a tree of folders and boards |

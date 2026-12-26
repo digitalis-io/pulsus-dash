@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.199-rc · 2026-12-26 |
+| **Version** | 1.200-rc · 2026-12-26 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1099,6 +1099,26 @@ the merge train), nightly (release blocker).
 | `itest:folder-rules-unchanged` | #877: A rule in a deleted folder: list filter, export and re-import answer as before; a new rule for that folder is refused `unknownFolder` | PR | yes |
 | `itest:folders-migration` | #877: Schema 45 with boards and rules to 46: every row and `relfilenode` unchanged; the constraints hold for new rows | PR | yes |
 | `itest:folders-old-binary` | #877: `make itest-old-binary`: on schema 46 the previous release lists, creates, saves and deletes boards, and its save leaves a board's folder | local | yes |
+| `unit:board-tree-model` | #877: Nesting, natural order, folders first, a missing parent or a ring → the top level, where a folder can move | PR | yes |
+| `unit:board-tree-open-state` | #877: What is open comes back; broken storage and folders that are gone | PR | yes |
+| `unit:board-tree-keys` | #877: Every key of the tree, its markup, one tab stop, a link’s own clicks | PR | yes |
+| `unit:board-tree-current` | #877: The one current row; a board opens its folders once, not on a refetch or a reload | PR | yes |
+| `unit:board-tree-states` | #877: A failed chunk, a failed read and Retry; empty, cut; the menu does not read `GET /boards` | PR | yes |
+| `unit:folder-dialogs` | #877: Texts with counts, refusals by their field, one request per dialog, where the focus goes | PR | yes |
+| `unit:board-tree-focus` | #877: With a tree read slower than the dialog's close: the focus after a delete, a move and a new folder, and none taken from who has gone on | PR | yes |
+| `unit:board-tree-slow` | #877: "+" only with the tree, no dialog that opens later; two quick Enters; an answer after Cancel, and a delete's once on another board; a folder that is gone; one current row while Boards closes | PR | yes |
+| `unit:board-tree-reveal` | #877: The current board's row is scrolled to once it is drawn: on load and navigation, from closed folders, with Boards closed, not after going elsewhere, not when it is wholly in view | PR | yes |
+| `unit:board-tree-row-listeners` | #877: A change of the tree tells only the rows it touches | PR | yes |
+| `unit:board-tree-after-board` | #877: On a board's page the tree waits for the first panel query, within limits | PR | yes |
+| `unit:stub-folder-parity` | #877: The stub answers `api/fixtures/folders/cases.json` as the server does | PR | yes |
+| `unit:rule-filter-folder` | #877: A move and a rename, of a folder or a board, refetch the rule list’s Board filter | PR | yes |
+| `e2e:board-tree` | #877: Open, reload, open a board by pointer and by keyboard, Back, a middle click; folders made, renamed, deleted; a row's menu and dialog by keyboard | PR | yes |
+| `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; link and star stay; a second browser sees it; a slow board's first query goes before the tree | PR | yes |
+| `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out in every frame of an unfold; a board in closed folders comes into view from a link, by Back and as Boards opens; a click on a row in view moves nothing | PR | yes |
+| `e2e:board-tree-layout` | #877: 30 and 300 boards at 1440×900 and 1280×640: Explore and Alerts in view; nothing below moves as the tree arrives (< 1 px) | PR | yes |
+| `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu; the header's time range is not over the refresh control | PR | yes |
+| `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none; the Move and Delete dialogs | PR | yes |
+| `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
 | `itest:board-visibility` | #879: A second user against a personal board, deleted and once shared too, a personal folder and the area's root: every board, folder, star and recent route answers byte for byte as for an unused uid, and no list, count or filter changes; every alerting route the same, for the owner too (IA-029, ALR-101) | PR | yes |
 | `unit:board-query-audience` | #879: `TestBoardQueryAudience`, `TestNoBoardSQLInCode`: every statement on boards or folders names its audience and has its filter; planted ones without fail; none outside `server/queries` | PR | yes |
 | `itest:personal-tree` | #879: `TestPersonalTree`, `TestPersonalRootRace`: three first writes at once, 50 rounds, make one root and all succeed; depth, names, 500 folders and 2 000 boards count per area; no request can use the root's uid | PR | yes |
@@ -1943,6 +1963,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.200-rc | 2026-12-26 | #877 part 1b: §7.1 adds the board tree’s gates, `unit:board-tree-model` to `perf:board-tree`, and `unit:board-tree-focus`, `-slow`, `-reveal`, `-row-listeners` and `-after-board` |
 | 1.199-rc | 2026-12-26 | #565 ([T28](T28-field-configuration-and-import.md) F-1c): §7.1 `e2e:panel-fields-editor` and `golden:panel-fields-editor` name their first part (Overrides) |
 | 1.198-rc | 2026-12-26 | #879 part A, code review: §7.1 `itest:area-move` and `itest:area-move-race` cover the limit and the lock order |
 | 1.197-rc | 2026-12-26 | #879 part A: §7.1 adds the gates of the areas Shared and Personal, `itest:board-visibility` to `itest:personal-old-binary` |

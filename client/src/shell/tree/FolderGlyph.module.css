@@ -1,0 +1,59 @@
+/* A small solid folder (#877): a darker back with its tab, and a lit front flap over it. Opening
+   tilts the flap down about its lower edge, so the back shows behind it. */
+.folder {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+}
+
+.folder::before,
+.flap {
+  position: absolute;
+  inset: 0;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+  content: '';
+}
+
+.folder::before {
+  background: var(--folder-back, var(--accent-pressed));
+  mask-image: url('./folder-back.svg');
+}
+
+.flap {
+  background:
+    linear-gradient(180deg, transparent 35%, var(--accent-sheen) 35%, transparent),
+    var(--folder-front, var(--accent));
+  mask-image: url('./folder-front.svg');
+  transform-origin: 50% 86%;
+  transition: transform var(--motion-slide) var(--motion-easing-spring);
+}
+
+.folder[data-open] > .flap {
+  transform: skewX(-16deg) scaleY(0.78);
+}
+
+/* Nothing in it: only its outline. */
+.folder[data-empty]::before {
+  background: var(--folder-front, var(--accent));
+  mask-image: url('./folder-empty.svg');
+}
+
+.folder[data-empty] > .flap {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .folder::before,
+  .flap {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .folder::before {
+    opacity: var(--opacity-glow-selected);
+  }
+}

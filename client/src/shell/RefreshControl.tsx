@@ -30,7 +30,7 @@ export function RefreshControl() {
       <MenuTrigger>
         <Button aria-label={t('refresh.interval', { label })} className={cx(styles['interval'])}>
           {!off && <span className={cx(styles['live'])} aria-hidden="true" />}
-          <span>{label}</span>
+          <span className={cx(styles['label'])}>{label}</span>
           <Icon name="chevron-down" className={cx(styles['chevron'])} />
         </Button>
         <Popover placement="bottom end" wash>

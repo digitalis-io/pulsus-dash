@@ -22,6 +22,7 @@ export interface BoardLinkState {
 }
 
 export const BOARD_LINK_STATE: BoardLinkState = { applySavedTime: true };
+export const NEW_BOARD_STATE: BoardLinkState = { applySavedTime: true, edit: true };
 
 export function useBoards(tenant: string) {
   const api = useApi();
@@ -42,6 +43,20 @@ export function useStarred(tenant: string) {
     queryKey: ['starred', tenant],
     queryFn: ({ signal }) => api.listStarred(tenant, signal),
     refetchOnWindowFocus: 'always',
+  });
+}
+
+/**
+ * Every folder and board (#877), for the tree and the folder fields; refetched as Starred is. Without
+ * `read` it only looks: it has what another reader got.
+ */
+export function useBoardTree(tenant: string, read = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['boardTree', tenant],
+    queryFn: ({ signal }) => api.getBoardTree(tenant, signal),
+    refetchOnWindowFocus: 'always',
+    enabled: read,
   });
 }
 

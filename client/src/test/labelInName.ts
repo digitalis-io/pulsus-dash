@@ -52,7 +52,12 @@ export function scanLabelInName(root: ParentNode = document.body): string[] {
     if (SKIP_TAGS.has(node.tagName.toLowerCase())) return '';
     if (hiddenSelf(node) || getComputedStyle(node).clipPath === 'inset(50%)') return '';
     let text = '';
-    for (const c of node.childNodes) text += visibleText(c);
+    // The items inside a tree's item have names of their own.
+    const inner = (c: Node): boolean =>
+      node.closest('[role="treeitem"]') !== null &&
+      c instanceof Element &&
+      (c.getAttribute('role') === 'group' || c.querySelector('[role="group"]') !== null);
+    for (const c of node.childNodes) if (!inner(c)) text += visibleText(c);
     return text;
   };
   const tokens = (s: string): string[] =>
