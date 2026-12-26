@@ -23,17 +23,17 @@ export async function thresholdsEditorScenario(page: Page, step: Step): Promise<
     // The stub's Request rate has two thresholds (B.9): six more make 8.
     const add = d.getByRole('button', { name: 'Add threshold' });
     for (let i = 0; i < 6; i++) await add.click();
-    await expect(d.getByRole('textbox', { name: 'Value' })).toHaveCount(8);
+    await expect(d.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(8);
     await expect(add).toBeDisabled();
     await d.getByRole('button', { name: 'Done' }).click();
     await expect(d).toBeHidden();
   });
   await step('thresholds editor reopen', 2, async () => {
     await openEditor();
-    await expect(d.getByRole('textbox', { name: 'Value' })).toHaveCount(8);
+    await expect(d.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(8);
   });
   await step('thresholds value', 6, async () => {
-    await d.getByRole('textbox', { name: 'Value' }).nth(7).click();
+    await d.getByRole('textbox', { name: 'Value', exact: true }).nth(7).click();
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.type('9999');
   });
