@@ -199,7 +199,7 @@ test.describe('bench:inp-rooms', () => {
         const d = page.getByRole('dialog', { name: 'Add filter' });
         await expect(d.getByRole('textbox', { name: 'Label' })).toBeFocused();
         await page.keyboard.type(key);
-        await d.getByRole('textbox', { name: 'Value' }).click();
+        await d.getByRole('textbox', { name: 'Value', exact: true }).click();
         await page.keyboard.type('v');
         await d.getByRole('button', { name: 'Add' }).click();
         await expect(d).toBeHidden();

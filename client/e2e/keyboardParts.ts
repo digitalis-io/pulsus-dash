@@ -431,11 +431,12 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
  * Regions of the page (CSS selectors) whose controls one part alone drains (#411). Every other part's
  * drains pass over a control inside such a region: they still collect it, and the coverage rule
  * over the union of the part files still requires its owner to operate it. The panel editor's Style
- * section (about 60 controls) is K8's: drained in K2's editor states, each costs a replay, and K2
+ * section (about 60 controls) and its Overrides section (#565) are K8's: drained in K2's editor states, each costs a replay, and K2
  * ran past its 30-minute timeout.
  */
 export const DRAIN_OWNED: Readonly<Record<string, KeyboardPart>> = {
   '[data-style-section]': 'K8',
+  '[data-overrides-section]': 'K8',
 };
 
 /** The selector of the regions `part`'s drains pass over (others own them), or undefined. */

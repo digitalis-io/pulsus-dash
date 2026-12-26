@@ -22,6 +22,7 @@ import {
   memo,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -1057,7 +1058,7 @@ function styleAttr(view: PanelView): string | undefined {
  * The editor's live preview (#90): the panel's header text and body, from the editor's run.
  * `bodyRef` measures the preview body (the run's width when the panel has none yet).
  */
-export function PanelPreview({
+export const PanelPreview = memo(function PanelPreview({
   panel,
   run,
   refs,
@@ -1160,7 +1161,7 @@ export function PanelPreview({
       </div>
     </section>
   );
-}
+});
 
 /** The header; the drag handle in Edit mode (the board mode, not a prop: #111). */
 export function PanelHeader({ children }: { children: ReactNode }) {
@@ -1230,14 +1231,23 @@ function assignRef<T>(ref: ForwardedRef<T>, value: T | null): void {
  * mode, opening the panel editor, an edit to another panel) does not render it. The page passes
  * stable callbacks, the draft keeps the objects of the panels an edit does not touch, and the mode
  * reaches only the Edit chrome, through `BoardModeContext`.
+ *
+ * Behind its own open editor (`runTexts`), a panel follows an edit in a render of its own, after the
+ * dialog's, so one edit never draws the form, the preview and the panel in one task (#864). New
+ * run texts bring the latest spec at once: a Run is not late, and a removed query never runs again.
  */
 export const PanelFrame = memo(
   forwardRef<HTMLElement, PanelFrameProps>(function PanelFrame(props, ref) {
-    const panel = props.panel;
+    const settled = useDeferredValue(props);
+    const { runTexts, runSeq } = props;
+    const follows =
+      runTexts !== undefined && settled.runTexts === runTexts && settled.runSeq === runSeq;
+    const shown = follows ? settled : props;
+    const panel = shown.panel;
     return isWidgetPanel(panel) ? (
-      <WidgetFrame {...props} panel={panel} ref={ref} />
+      <WidgetFrame {...shown} panel={panel} ref={ref} />
     ) : (
-      <DataPanelFrame {...props} panel={panel} ref={ref} />
+      <DataPanel {...shown} panel={panel} ref={ref} />
     );
   }),
 );
@@ -1769,3 +1779,6 @@ const DataPanelFrame = forwardRef<
     </section>
   );
 });
+
+/** Memoised: the render that only starts to follow an edit leaves it alone (#864). */
+const DataPanel = memo(DataPanelFrame);

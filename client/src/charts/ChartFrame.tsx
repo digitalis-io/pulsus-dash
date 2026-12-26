@@ -96,7 +96,7 @@ import { BandList, ColourBar } from './ColourBar';
 import { BAR_MIN_PLOT, barModel, colourScaleOf, sameScale, type ColourScale } from './colourScale';
 import stateStyles from '../theme/stateEncoding.module.css';
 import styles from './ChartFrame.module.css';
-import { ChartTooltip } from './ChartTooltip';
+import { ChartTooltip, stackSides } from './ChartTooltip';
 import { BarList } from './BarList';
 import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
@@ -1568,6 +1568,20 @@ function ChartFrameBody({
     s.style.height = px(Math.max(0, p.height));
   }, [summary]);
 
+  // The corner's 3D key and notices keep clear of the right axis's labels (#565): over the plot.
+  const sides = useMemo(() => stackSides(spec), [spec]);
+  const rightAxis = sides !== null && at2d;
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    const canvas = canvasRef.current;
+    if (host === null || canvas === null || summary === null || !rightAxis) return undefined;
+    const { x, width } = summary.plot;
+    host.style.setProperty('--right-axis', px(Math.max(0, canvas.offsetWidth - x - width)));
+    return () => {
+      host.style.removeProperty('--right-axis');
+    };
+  }, [summary, rightAxis]);
+
   // The Reset Y axis button over the plot's top-left corner (CSSOM, T08-023).
   useLayoutEffect(() => {
     const b = resetRef.current;
@@ -1876,6 +1890,7 @@ function ChartFrameBody({
           timeZone={tz}
           span={span}
           stacked={spec.kind === 'line' && spec.style?.stack != null}
+          sides={sides}
           scale={colourScale}
           lanes3d={lanes3d}
           emphasis={ownEmphasis}

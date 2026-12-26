@@ -396,8 +396,24 @@ async function boardStates(page: Page, check: (state: string) => Promise<void>):
   await check('b-1 edit, compact legend table');
 
   await edit();
-  await expect(editor.getByRole('textbox', { name: 'Value' })).toHaveCount(2);
+  await expect(editor.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(2);
   await check('b-1 edit, thresholds');
+
+  // #565: an override with a unit chosen from its list, and a new one that is not saved yet.
+  const overrides = editor.locator('[data-overrides-section]');
+  for (const n of [1, 2]) {
+    await overrides.getByRole('button', { name: 'Add override' }).click();
+    // On from the name: its list closes, if it is open.
+    await expect(overrides.getByRole('combobox', { name: 'Name' }).last()).toBeFocused();
+    await page.keyboard.press('Tab');
+    if (n === 2) break;
+    await overrides.getByRole('button', { name: 'Add property' }).click();
+    await page.getByRole('menuitem', { name: 'Unit' }).click();
+    await overrides.getByRole('button', { name: /^(?!Remove).*Unit$/ }).click();
+    await page.getByRole('option', { name: /^Bits \(SI\)/ }).click();
+  }
+  await expect(overrides.getByText(/^Not saved yet/)).toHaveCount(1);
+  await check('b-1 edit, overrides');
 
   // Plan #67: the LogQL stream panel (the stub's 30 lines), then its editor with Bars chosen.
   await open(page, '/t/demo/board/b-1');
