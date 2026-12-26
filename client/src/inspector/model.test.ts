@@ -63,6 +63,13 @@ describe('unit:inspector-model', () => {
     expect(m.subheading).toBe('13:40:20 – 13:41:20');
     expect(factLines(m).some((l) => l.startsWith('Time '))).toBe(false);
     expect(fact(m, 'From – to')).toBe('2026-11-19 13:40:20.000 UTC – 2026-11-19 13:41:20.000 UTC');
+    // What is said is what the heading shows, not the step's end alone (#854).
+    expect(m.announce).toMatch(/ at 13:40:20 – 13:41:20$/);
+    const back = Date.UTC(2026, 9, 25, 1);
+    const hour = { fromMs: back - 3_600_000, toMs: back };
+    const env = { ...pEnv(), timeZone: 'Europe/London' };
+    const b = inspectorModel({ ...p, target: { ...p.target, vis: 'bars', span: hour } }, env);
+    expect(b.subheading).toBe('01:00:00 BST – 01:00:00 GMT');
   });
 
   it('fixture P: the fixed sections', () => {
