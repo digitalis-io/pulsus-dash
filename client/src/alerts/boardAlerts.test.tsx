@@ -1,12 +1,12 @@
 /**
  * `useBoardAlerts` (#526 §4.1, §4.5): one request per board and window, a 15 s poll with the key's
- * own ETag, a 304 that commits nothing, at most two cache entries a minute after 50 windows, a late
+ * own ETag, a 304 that commits nothing, the last answer kept while the next window's read runs (#856), at most two cache entries a minute after 50 windows, a late
  * answer of an old window never shown, and the first failure clearing every rule at once (fail
  * closed) even under the production query client's retry.
  */
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
 import { ApiError, type BoardAlertOverlays, type Tenant } from '../api/types';
@@ -46,7 +46,9 @@ function hold(api: StubApi) {
 function renderBoardAlerts(api: StubApi, queryClient: QueryClient) {
   const result: { current: BoardAlerts | null } = { current: null };
   function Probe() {
-    result.current = useBoardAlerts(TENANT, 'b-1', true);
+    const { pathname, hash } = useLocation();
+    const tenant = hash === '' ? TENANT : { ...TENANT, scopeEpoch: hash };
+    result.current = useBoardAlerts(tenant, pathname.split('/').at(-1) ?? '', true);
     return null;
   }
   const router = createMemoryRouter([{ path: '*', element: <Probe /> }], {
@@ -141,6 +143,57 @@ describe('board alerts', () => {
     expect(qc.getQueryCache().findAll({ queryKey: ['data', 'alerts'] }).length).toBeLessThanOrEqual(
       2,
     );
+    v.unmount();
+  });
+
+  // #856: else every refresh takes the lanes' band from the charts and gives it back.
+  it('keeps the last answer until the next window answers or fails', async () => {
+    const api = new StubApi();
+    const h = hold(api);
+    const v = renderBoardAlerts(api, createQueryClient());
+    const go = async (to: string, n: number): Promise<void> => {
+      await act(async () => {
+        await v.router.navigate(to);
+      });
+      await waitFor(() => {
+        expect(h.calls).toHaveLength(n);
+      });
+    };
+    const answer = async (n: number, uid: string | null): Promise<void> => {
+      await act(async () => {
+        if (uid === null) h.calls[n]?.reject(new ApiError('unavailable', 'down'));
+        else h.calls[n]?.resolve(boardOverlays([overlayRule({ uid })]));
+        await new Promise((r) => setTimeout(r, 5));
+      });
+    };
+    const uid = () => v.current().byPanel.get('p-1')?.[0]?.rule.uid;
+    const at = (i: number, board = 'b-1'): string =>
+      `/t/demo/board/${board}?${windowOf(T12 + i * HOUR)}`;
+    await waitFor(() => {
+      expect(h.calls).toHaveLength(1);
+    });
+    await answer(0, 'r-1');
+    await go(at(1), 2);
+    expect(uid()).toBe('r-1');
+    // Another window's answer is no 304 of this one.
+    expect(h.calls[1]?.prior).toBeUndefined();
+    await answer(1, 'r-2');
+    expect(uid()).toBe('r-2');
+    // A failed read hides everything at once, and the next window shows nothing until it answers.
+    await go(at(2), 3);
+    expect(uid()).toBe('r-2');
+    await answer(2, null);
+    expect(v.current().failed).toBe(true);
+    expect(uid()).toBeUndefined();
+    await go(at(3), 4);
+    expect(uid()).toBeUndefined();
+    await answer(3, 'r-3');
+    expect(uid()).toBe('r-3');
+    // Neither another board nor another scope has them.
+    await go(at(3, 'b-2'), 5);
+    expect(uid()).toBeUndefined();
+    await go(`${at(4)}#e2`, 6);
+    expect(uid()).toBeUndefined();
     v.unmount();
   });
 

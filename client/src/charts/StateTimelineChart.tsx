@@ -226,7 +226,7 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
         )}
       </div>
       {meter.length > 0 && (
-        <div className={cx(styles['under'], styles['meterLine'])}>
+        <div className={cx(styles['under'], styles['meterLine'])} data-state-meter-line="">
           <p
             className={cx(styles['meter'])}
             role="status"

@@ -510,13 +510,56 @@ describe('from a mark to its alert', () => {
       t.clock.tick();
     });
     await waitFor(() => {
-      expect(document.querySelector('[data-alert-lanes]')).toBeNull();
+      expect(t.overlays).toHaveBeenCalledTimes(2);
     });
+    expect(document.querySelector('[data-alert-lanes]')).not.toBeNull();
     expect(screen.getByRole('dialog', { name: 'Alerts at this time' })).toBeTruthy();
     expect(document.activeElement?.tagName).toBe('A');
     await t.user.click(link);
     await goes(t, ONE);
   });
+
+  // #856: without the alerts the plot is higher, so its cells would jump twice a refresh.
+  it.each(['line', 'bars', 'heatmap', 'stateTimeline'] as const)(
+    '%s: a refresh with a slow read of the alerts keeps them in the spec',
+    async (kind) => {
+      let now = at(13, 0);
+      const query =
+        kind === 'heatmap' ? 'sum(rate(http_request_duration_seconds_bucket[5m])) by (le)' : 'up';
+      const o = { search: 'from=now-1h&to=now&refresh=off', now: () => now };
+      const t = await open([ONE], [RULE], o, kind, query);
+      const frame = frameOf(t, 'Latency');
+      const specs = (): VisSpec[] =>
+        (frame?.calls ?? []).filter((c) => c.method === 'setSpec').map((c) => c.args[0] as VisSpec);
+      const before = specs().length;
+      let answer: (v: ReturnType<typeof boardOverlays>) => void = () => undefined;
+      t.overlays.mockReturnValue(
+        new Promise((r) => {
+          answer = r;
+        }),
+      );
+      const reads = t.range.mock.calls.length;
+      now += 10_000;
+      act(() => {
+        t.clock.tick();
+      });
+      await waitFor(() => {
+        expect(t.overlays).toHaveBeenCalledTimes(2);
+        expect(t.range.mock.calls.length).toBeGreaterThan(reads);
+      });
+      await settled(t, 'Latency');
+      expect(document.querySelector('[data-alert-lanes]')).not.toBeNull();
+      await act(async () => {
+        answer(boardOverlays([{ ...RULE, title: 'renamed' }]));
+        await new Promise((r) => setTimeout(r, 5));
+      });
+      expect(frameOf(t, 'Latency')).toBe(frame);
+      for (const s of specs().slice(before)) {
+        expect(s).toMatchObject({ kind, alerts: { laneRows: 1 } });
+      }
+      expect(screen.getAllByRole('option')[0]?.textContent).toContain('renamed');
+    },
+  );
 
   it('a drag that comes back to where it began is no press (code review r1 finding 9)', async () => {
     const t = await open([ONE, LIVE]);
