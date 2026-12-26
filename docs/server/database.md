@@ -77,7 +77,7 @@ leads with `org_id`, and every integer column is `bigint`.
 
 | Table | Key | Contents |
 |---|---|---|
-| `folders` | `(org_id, id)`; `(org_id, uid)` unique | `uid`, `title`, `path`, `owner_team_id`, `managed_by`. Every organisation has a root folder (`uid` `root`, path `/`), written by the seed and ensured by the first board |
+| `folders` | `(org_id, id)`; `(org_id, uid)` unique | `uid`, `title`, `path`, `parent_id`, `deleted_at` ([migration 46](#schema-migration-46)), `owner_team_id`, `managed_by`. Every organisation has a root folder (`uid` `root`, path `/`), written by the seed and ensured by the first board |
 | `boards` | `(org_id, id)`; `(org_id, uid)` unique | the head: `uid` (`^[a-z0-9-]{1,40}$`), `folder_id`, `title` (1–200 characters), `head_version`, `etag`, `deleted_at` (soft delete) |
 | `board_versions` | `(org_id, board_id, version)` | immutable versions (T11-006): `spec` (canonical JSON, `jsonb`), `schema_version`, `content_hash` (SHA-256, 32 bytes), `author_kind` (`local`, `user`, `service_account`), `author_id`, `message` (≤ 500), `source` (`ui` for now), `source_ref`, `created_at` |
 | `audit_events` | `(org_id, rclass, at, id)` | partitioned, see [audit partitions](#audit-partitions): `actor_kind`, `actor_id`, `on_behalf_of`, `action`, `resource_kind`, `resource_id`, `reason`, `diff` (an RFC 6902 patch), `ip`, `request_id`, `prev_hash`, `hash`. Indexed on `(org_id, actor_id, at)`, `(org_id, action, at)` and `(org_id, resource_kind, resource_id, at)` |
@@ -1371,6 +1371,24 @@ receiver that makes the id itself.
 
 A new table: metadata only. A schema-44 binary serves schema 45: it never reads the table, and fails a job of the kind that
 uses it. There is no Down section; the reverse drops the table.
+
+## Schema (migration 46)
+
+`server/migrations/00046_board_folders.sql` (#877, T11 §4.3) gives [boards folders of several levels](boards-api.md#folders).
+
+| Object | Detail |
+|---|---|
+| `folders.parent_id` | the folder it is in; null for the root alone. `folders_parent` references `(org_id, id)`, `folders_not_own_parent` refuses a folder in itself; deeper cycles are refused by the service under the tree lock |
+| `folders.path` | the uids from the top, `/<uid>/<uid>/`, rewritten for the whole subtree by a move; a rename leaves it |
+| `folders.deleted_at` | a soft delete |
+| `folders_title_len` | 1 to 100 characters |
+| `folders_sibling_title` | unique `(org_id, parent_id, lower(title))` of the live rows; `lower` follows the database's locale |
+
+The constraints are `NOT VALID`: they hold for every row written from here on, and a later release validates
+them. Metadata only, no backfill, no rewrite (`TestMigration46`); it gives up after 5 s when a table is locked. A
+schema-45 binary serves schema 46: it creates boards in the root, and its save of a board leaves the folder
+(`TestFoldersOldBinary`, in `make itest-old-binary`). There is no Down section; the reverse drops the index, the
+constraints and the two columns.
 
 ## Row-level security
 

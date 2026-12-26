@@ -288,6 +288,11 @@ roll back ([details](alerting.md#upgrading-to-schema-22)).
 browser's `Origin` and the original `Host`, and allow 60 s idle sockets; each replica opens one more
 lease connection ([details](alerting.md#the-live-alert-feed), [schema 23](alerting.md#upgrading-to-schema-23)).
 
+Migration 46 (#877) brings the folders of boards. It is metadata only and gives up after 5 s when a table is
+locked: run `pulsus-dash migrate` again. While replicas of both releases run, the older one answers the folder
+routes 404, creates boards at the top level and leaves a moved board in its folder
+([details](../server/database.md#schema-migration-46)).
+
 Upgrade one release at a time. A binary refuses a schema more than one version ahead
 (`database schema version N is newer than this binary supports`), and `migrate` refuses to touch
 one (`refusing to migrate outside the N+1 window`). Concurrent `migrate` runs are safe: they wait

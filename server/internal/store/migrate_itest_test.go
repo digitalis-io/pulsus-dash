@@ -774,3 +774,79 @@ func TestMigration36(t *testing.T) {
 		})
 	}
 }
+
+// TestMigration46 (itest:folders-migration, T11-012, T11-013, #877): boards and rules of schema 45 keep
+// every column, no table is rewritten, and the new constraints hold for the rows written from here on.
+func TestMigration46(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 45), Seed: seed}); err != nil {
+				t.Fatalf("migrate to 45: %v", err)
+			}
+			storetest.Exec(t, db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES (gen_random_uuid(), 'other', 'Other')")
+			storetest.Exec(t, db.SuperURL, `INSERT INTO folders (org_id, id, uid, title, path) SELECT id, gen_random_uuid(), 'root', 'Root', '/' FROM orgs ON CONFLICT DO NOTHING`)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag)
+				SELECT org_id, gen_random_uuid(), 'b-' || g, id, 'b ' || g, 1, 1 FROM folders, generate_series(1, 500) g`)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard)
+				SELECT org_id, gen_random_uuid(), 'r-' || g, id, gen_random_uuid(), 'r', 'threshold', 1, 1, 0 FROM folders, generate_series(1, 50) g`)
+			state := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT (SELECT string_agg((to_jsonb(f) - 'parent_id' - 'deleted_at')::text, ',' ORDER BY id) FROM folders f)
+					|| (SELECT md5(string_agg(b::text, ',' ORDER BY id)) FROM boards b) || (SELECT md5(string_agg(r::text, ',' ORDER BY id)) FROM alert_rules r)
+					|| (SELECT string_agg(relname || relfilenode, ',' ORDER BY relname) FROM pg_class WHERE relkind = 'r' AND relname IN ('folders', 'boards', 'alert_rules'))`)
+			}
+			before := state()
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			if after := state(); after != before {
+				t.Errorf("rows or files changed:\n%s\n%s", before, after)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, "SELECT count(*) || ' ' || count(parent_id) || ' ' || count(deleted_at) FROM folders WHERE uid = 'root'"); got != "2 0 0" {
+				t.Errorf("roots, their parents and deletes %q, want 2 0 0", got)
+			}
+			org := uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state"))
+			const insert = `INSERT INTO folders (org_id, id, uid, title, path, parent_id) SELECT $1, $2, 'f', $3, '/f/', `
+			own := func(where string) string { return "(SELECT id FROM folders WHERE " + where + ")" }
+			id := uuid.New()
+			for _, x := range []struct{ name, parent, title, code string }{
+				{"in the root", own("uid = 'root'"), "Kafka", ""},
+				{"in another organisation's folder", "$4::uuid", "Kafka", "23503"},
+				{"in itself", "$2", "Kafka", "23514"},
+				{"no title", own("uid = 'root'"), "", "23514"},
+				{"101 characters", own("uid = 'root'"), strings.Repeat("é", 101), "23514"},
+			} {
+				args := []any{org, id, x.title}
+				if strings.Contains(x.parent, "$4") {
+					args = append(args, storetest.QueryString(t, db.SuperURL, "SELECT id::text FROM folders WHERE org_id <> $1", org))
+				}
+				sql := insert + x.parent
+				if x.code == "23503" {
+					// The key is checked at the end of the statement, as the superuser too.
+					if got := storetest.ExecCode(t, db.SuperURL, sql, args...); got != x.code {
+						t.Errorf("%s: SQLSTATE %q, want %q", x.name, got, x.code)
+					}
+					continue
+				}
+				if got := storetest.OrgExecCode(t, db.AppURL, org, sql, args...); got != x.code {
+					t.Errorf("%s: SQLSTATE %q, want %q", x.name, got, x.code)
+				}
+			}
+			storetest.Exec(t, db.SuperURL, insert+own("uid = 'root' AND org_id = $1"), org, id, "Kafka")
+			const twin = `INSERT INTO folders (org_id, id, uid, title, path, parent_id) SELECT org_id, gen_random_uuid(), 'g', 'kafka', '/g/', parent_id FROM folders WHERE uid = 'f'`
+			if got := storetest.ExecCode(t, db.SuperURL, twin); got != "23505" {
+				t.Errorf("a sibling of the same title: SQLSTATE %q, want 23505", got)
+			}
+			storetest.Exec(t, db.SuperURL, "UPDATE folders SET deleted_at = now() WHERE uid = 'f'")
+			if got := storetest.ExecCode(t, db.SuperURL, twin); got != "" {
+				t.Errorf("the title of a deleted folder: SQLSTATE %q", got)
+			}
+		})
+	}
+}

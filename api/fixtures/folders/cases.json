@@ -1,0 +1,103 @@
+{
+  "about": "The rules of the board folders (#877), run by the server's service and by the client's stub. Each case starts with no folder and no board. A step's \"as\" names what it made; \"folder\", \"parent\" and \"board\" take such a name or \"root\", and any other text is sent as it is. \"error\" is the field pointer and the message key, or \"notFound\". \"clash\" is the title a refused delete names. \"tree\" is GET /board-tree afterwards, in its order: [name, title, parent] and [name, title, folder].",
+  "cases": [
+    {
+      "name": "three levels, and boards in them",
+      "steps": [
+        { "do": "createFolder", "as": "infra", "title": "  Infrastructure ", "parent": "root" },
+        { "do": "createFolder", "as": "kafka", "title": "kafka", "parent": "infra" },
+        { "do": "createFolder", "as": "prod", "title": "Production", "parent": "kafka" },
+        { "do": "createBoard", "as": "lag", "title": "Consumer lag", "folder": "prod" },
+        { "do": "createBoard", "as": "brokers", "title": "Brokers", "folder": "kafka" },
+        { "do": "createBoard", "as": "overview", "title": "Service overview" },
+        { "do": "createBoard", "title": "Lost", "folder": "nope", "error": "/folder boards.folder.unknown" }
+      ],
+      "tree": {
+        "folders": [["infra", "Infrastructure", "root"], ["kafka", "kafka", "infra"], ["prod", "Production", "kafka"]],
+        "boards": [["brokers", "Brokers", "kafka"], ["lag", "Consumer lag", "prod"], ["overview", "Service overview", "root"]]
+      }
+    },
+    {
+      "name": "titles",
+      "steps": [
+        { "do": "createFolder", "as": "a", "title": "Kafka", "parent": "root" },
+        { "do": "createFolder", "title": "kafka", "parent": "root", "error": "/title folders.title.taken" },
+        { "do": "createFolder", "as": "b", "title": "Kafka", "parent": "a" },
+        { "do": "createFolder", "title": "   ", "parent": "root", "error": "/title folders.title.required" },
+        { "do": "createFolder", "title": "tab\tinside", "parent": "root", "error": "/title folders.title.invalid" },
+        { "do": "createFolder", "title": "1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890x", "parent": "root", "error": "/title folders.title.tooLong" },
+        { "do": "createFolder", "title": "Lost", "parent": "nope", "error": "/parent folders.parent.unknown" },
+        { "do": "updateFolder", "folder": "a", "title": "KAFKA" },
+        { "do": "createFolder", "as": "c", "title": "Postgres", "parent": "root" },
+        { "do": "updateFolder", "folder": "c", "title": "kafka", "error": "/title folders.title.taken" },
+        { "do": "updateFolder", "folder": "b", "parent": "root", "error": "/parent folders.title.taken" },
+        { "do": "updateFolder", "folder": "b", "title": "Streams", "parent": "root" }
+      ],
+      "tree": { "folders": [["a", "KAFKA", "root"], ["c", "Postgres", "root"], ["b", "Streams", "root"]], "boards": [] }
+    },
+    {
+      "name": "five levels, and no more",
+      "steps": [
+        { "do": "createFolder", "as": "l1", "title": "L1", "parent": "root" },
+        { "do": "createFolder", "as": "l2", "title": "L2", "parent": "l1" },
+        { "do": "createFolder", "as": "l3", "title": "L3", "parent": "l2" },
+        { "do": "createFolder", "as": "l4", "title": "L4", "parent": "l3" },
+        { "do": "createFolder", "as": "l5", "title": "L5", "parent": "l4" },
+        { "do": "createFolder", "title": "L6", "parent": "l5", "error": "/parent folders.parent.tooDeep" },
+        { "do": "createFolder", "as": "x", "title": "X", "parent": "root" },
+        { "do": "createFolder", "as": "y", "title": "Y", "parent": "x" },
+        { "do": "updateFolder", "folder": "x", "parent": "l4", "error": "/parent folders.parent.tooDeep" },
+        { "do": "deleteFolder", "folder": "y", "result": { "parent": "x", "boards": 0, "folders": 0 } },
+        { "do": "updateFolder", "folder": "x", "parent": "l4" }
+      ],
+      "tree": {
+        "folders": [["l1", "L1", "root"], ["l2", "L2", "l1"], ["l3", "L3", "l2"], ["l4", "L4", "l3"], ["l5", "L5", "l4"], ["x", "X", "l4"]],
+        "boards": []
+      }
+    },
+    {
+      "name": "moves",
+      "steps": [
+        { "do": "createFolder", "as": "a", "title": "A", "parent": "root" },
+        { "do": "createFolder", "as": "b", "title": "B", "parent": "a" },
+        { "do": "createFolder", "as": "c", "title": "C", "parent": "root" },
+        { "do": "createBoard", "as": "m", "title": "M", "folder": "b" },
+        { "do": "updateFolder", "folder": "a", "parent": "a", "error": "/parent folders.parent.ownSubtree" },
+        { "do": "updateFolder", "folder": "a", "parent": "b", "error": "/parent folders.parent.ownSubtree" },
+        { "do": "updateFolder", "folder": "a", "parent": "nope", "error": "/parent folders.parent.unknown" },
+        { "do": "updateFolder", "folder": "a", "error": " folders.change.required" },
+        { "do": "updateFolder", "folder": "root", "title": "Top", "error": " folders.root" },
+        { "do": "updateFolder", "folder": "nope", "title": "Top", "error": "notFound" },
+        { "do": "updateFolder", "folder": "a", "parent": "c" },
+        { "do": "createBoard", "as": "n", "title": "N" },
+        { "do": "moveBoard", "board": "n", "folder": "a" },
+        { "do": "moveBoard", "board": "n", "folder": "nope", "error": "/folder boards.folder.unknown" },
+        { "do": "moveBoard", "board": "nope", "folder": "a", "error": "notFound" },
+        { "do": "moveBoard", "board": "m", "folder": "root" }
+      ],
+      "tree": { "folders": [["a", "A", "c"], ["b", "B", "a"], ["c", "C", "root"]], "boards": [["m", "M", "root"], ["n", "N", "a"]] }
+    },
+    {
+      "name": "a delete moves what is inside up",
+      "steps": [
+        { "do": "createFolder", "as": "infra", "title": "Infrastructure", "parent": "root" },
+        { "do": "createFolder", "as": "kafka", "title": "Kafka", "parent": "infra" },
+        { "do": "createFolder", "as": "inner", "title": "kafka", "parent": "kafka" },
+        { "do": "createFolder", "as": "prod", "title": "Production", "parent": "kafka" },
+        { "do": "createFolder", "as": "other", "title": "production", "parent": "infra" },
+        { "do": "createBoard", "as": "lag", "title": "Lag", "folder": "kafka" },
+        { "do": "deleteFolder", "folder": "kafka", "error": " folders.delete.nameTaken", "clash": "Production" },
+        { "do": "updateFolder", "folder": "other", "title": "Staging" },
+        { "do": "deleteFolder", "folder": "kafka", "result": { "parent": "infra", "boards": 1, "folders": 2 } },
+        { "do": "deleteFolder", "folder": "kafka", "error": "notFound" },
+        { "do": "deleteFolder", "folder": "root", "error": " folders.root" },
+        { "do": "moveBoard", "board": "lag", "folder": "kafka", "error": "/folder boards.folder.unknown" },
+        { "do": "createFolder", "title": "Lost", "parent": "kafka", "error": "/parent folders.parent.unknown" }
+      ],
+      "tree": {
+        "folders": [["infra", "Infrastructure", "root"], ["inner", "kafka", "infra"], ["prod", "Production", "infra"], ["other", "Staging", "infra"]],
+        "boards": [["lag", "Lag", "infra"]]
+      }
+    }
+  ]
+}

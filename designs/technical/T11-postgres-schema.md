@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.59-rc · 2026-12-25 |
+| **Version** | 1.60-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -58,7 +58,7 @@ conventions of §4.0.
 | [IA-001](../product/02-information-architecture.md#ia-001--object-vocabulary-and-persistence) | §4.0–§4.13, §6.1 object map | `itest:schema-object-map` (every §2 object of 02 maps to a table); `itest:no-pulsusdb-writes` on the storyboard run |
 | [IA-003](../product/02-information-architecture.md#ia-003--scenes-are-trees-of-viewports) | §4.3 versioned `spec` documents hold the viewport tree | `itest:spec-roundtrip` (viewport moved between scenes keeps its four properties) |
 | [IA-004](../product/02-information-architecture.md#ia-004--lens-templates) | §4.3 `lens_templates` + `lens_overrides` per org/team, versioned | `itest:versions-diff-restore` (team edit → new version used by that team only; restore) |
-| [IA-006](../product/02-information-architecture.md#ia-006--boards) | §4.3 `boards` in `folders`, owners, versions, variables in `spec` | `itest:versions-diff-restore` |
+| [IA-006](../product/02-information-architecture.md#ia-006--boards) | §4.3 `boards` in `folders`, owners, versions, variables in `spec` | `itest:versions-diff-restore`; `itest:folder-tree`, `itest:folder-delete` |
 | [IA-007](../product/02-information-architecture.md#ia-007--investigations) | §4.5 `investigations`, `evidence`, `timeline_events`, `participants` | `itest:investigation-store` (time-ordered items, post-mortem export contains all) |
 | [IA-008](../product/02-information-architecture.md#ia-008--waypoints) | §4.4 `waypoints` with `visibility` personal/team | `itest:waypoint-visibility` |
 | [IA-009](../product/02-information-architecture.md#ia-009--incident-and-investigation-identifiers) | §4.5 `org_sequences`: one number for `INC-n` and `INV-n` | `itest:incident-numbering` (concurrent creation, no gaps reused, INV shares INC number) |
@@ -344,8 +344,12 @@ CREATE TABLE identity_links (org_id uuid, provider text, external_user text, use
 ### 4.3 Content: folders, boards, versions
 
 ```sql
-CREATE TABLE folders (org_id uuid, id uuid, uid text, title text, path text NOT NULL,   -- '/payments/checkout/'
-  owner_team_id uuid, managed_by text, PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
+CREATE TABLE folders (org_id uuid, id uuid, uid text, title text, path text NOT NULL,   -- uids: '/k3x…/9fa…/'; the root's is '/'
+  parent_id uuid CHECK (parent_id <> id),  -- the truth; null for the root alone
+  deleted_at timestamptz, CHECK (char_length(title) BETWEEN 1 AND 100),
+  owner_team_id uuid, managed_by text, PRIMARY KEY (org_id, id), UNIQUE (org_id, uid),
+  FOREIGN KEY (org_id, parent_id) REFERENCES folders (org_id, id));
+CREATE UNIQUE INDEX folders_sibling_title ON folders (org_id, parent_id, lower(title)) WHERE deleted_at IS NULL;
 CREATE INDEX ON folders (org_id, path text_pattern_ops);
 
 -- Generic versioned-content pattern: one head table + one versions table per kind.
@@ -364,6 +368,15 @@ CREATE TABLE board_versions (org_id uuid, board_id uuid, version int,
   created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (org_id, board_id, version));
 ALTER TABLE board_versions ALTER COLUMN spec SET COMPRESSION lz4;
 ```
+
+**Folders (#877, migration 46).** At most five levels and 500 live folders per organisation. `parent_id` is
+the truth and `path` is derived from it: made of uids, so a rename changes no path and a move rewrites those of
+its subtree in one transaction. Every folder write first takes the **tree lock**, the organisation's root row
+`FOR NO KEY UPDATE`, and checks parent, cycle, depth, limit and title under it. A board write into another folder than
+the root holds that folder `FOR SHARE`; the folder's delete takes it `FOR NO KEY UPDATE`, so the two exclude each
+other and foreign key checks pass. Lock order: root, folder, board, audit chain. A delete is soft and moves the
+folder's folders and boards, deleted ones too, to its parent; alert rules keep their `folder_id`. The index on
+`path` above comes with the per-folder grants (ENT-005).
 
 (`array_to_string` on a nullable `tags` is wrapped with `coalesce` in the real migration.)
 
@@ -2482,6 +2495,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.60-rc | 2026-12-26 | #877 part 1a (migration 46): §4.3 `folders.parent_id`, `deleted_at`, the sibling-title index, paths of uids, the soft delete that moves the contents up, the tree lock |
 | 1.59-rc | 2026-12-25 | #848: T11-011 a transaction that may hold the lease's row has the server's limits, also when it is refused. #851: T11-013 the follow-up index `notification_deliveries_group`; a follow-up's lock that writes wait behind is tried briefly and again |
 | 1.58-rc | 2026-12-25 | #757 (migration 45, [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md)): §4.6 `notify_tickets`; §4.5 a note at `external_refs` |
 | 1.57-rc | 2026-12-23 | #832: T11-011's guard and the renewal judge the lease's expiry by the current time once they hold the row, not by the start of the transaction; the guard sets the transaction's 2 s limits |

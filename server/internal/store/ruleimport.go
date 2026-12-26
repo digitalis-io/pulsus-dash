@@ -87,14 +87,15 @@ func (t *OrgTx) RestoreRule(ctx context.Context, id uuid.UUID, version int64, ti
 	return n == 1, nil
 }
 
-// FolderID is the id of the organisation's folder with the uid, or core.ErrNotFound.
-func (t *OrgTx) FolderID(ctx context.Context, uid string) (uuid.UUID, error) {
-	id, err := t.q.FolderIDByUID(ctx, dbgen.FolderIDByUIDParams{OrgID: pgUUID(t.org), Uid: uid})
+// FolderID is the id of the organisation's folder with the uid and whether it is deleted, or
+// core.ErrNotFound.
+func (t *OrgTx) FolderID(ctx context.Context, uid string) (id uuid.UUID, deleted bool, err error) {
+	r, err := t.q.FolderIDByUID(ctx, dbgen.FolderIDByUIDParams{OrgID: pgUUID(t.org), Uid: uid})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.UUID{}, core.ErrNotFound
+		return uuid.UUID{}, false, core.ErrNotFound
 	}
 	if err != nil {
-		return uuid.UUID{}, fmt.Errorf("store: folder by uid: %w", err)
+		return uuid.UUID{}, false, fmt.Errorf("store: folder by uid: %w", err)
 	}
-	return uuid.UUID(id.Bytes), nil
+	return uuid.UUID(r.ID.Bytes), r.Deleted, nil
 }

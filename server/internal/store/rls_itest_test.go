@@ -397,3 +397,58 @@ func TestTransitionsUpdateOnlyIncident(t *testing.T) {
 		})
 	}
 }
+
+// TestFolderRLS (itest:folder-rls, T11-001, #877): the statements of the folder routes, run by the app
+// role for one organisation with the ids of another, change nothing there.
+func TestFolderRLS(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			a, b := twoOrgs(t, db)
+			theirs := uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT id::text FROM folders WHERE org_id = $1 ORDER BY id LIMIT 1", uuid.UUID(b)))
+			state := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT (SELECT string_agg(f::text, ',' ORDER BY id) FROM folders f WHERE org_id = $1)
+					|| (SELECT string_agg(b::text, ',' ORDER BY id) FROM boards b WHERE org_id = $1)`, uuid.UUID(b))
+			}
+			before := state()
+			d, err := Open(itestCtx(t), db.AppURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			err = d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
+				for _, sql := range []string{
+					"SELECT 1 FROM folders WHERE id = $1 FOR NO KEY UPDATE",
+					"SELECT 1 FROM folders WHERE id = $1 FOR SHARE",
+					"UPDATE folders SET title = 'x' WHERE id = $1",
+					"UPDATE folders SET deleted_at = now() WHERE id = $1",
+					"UPDATE folders SET parent_id = NULL, path = '/x/' WHERE parent_id = $1 OR id = $1",
+					"UPDATE boards SET folder_id = folder_id WHERE folder_id = $1",
+				} {
+					tag, err := tx.tx.Exec(ctx, sql, theirs)
+					if err != nil {
+						return err
+					}
+					if tag.RowsAffected() != 0 {
+						t.Errorf("%s: %d rows of another organisation", sql, tag.RowsAffected())
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, sql := range []string{
+				"UPDATE folders SET parent_id = $2 WHERE org_id = $1",
+				"UPDATE boards SET folder_id = $2 WHERE org_id = $1",
+			} {
+				if code := storetest.OrgExecCode(t, db.AppURL, uuid.UUID(a), sql, uuid.UUID(a), theirs); code != "23503" {
+					t.Errorf("%s with another organisation's folder: SQLSTATE %q, want 23503", sql, code)
+				}
+			}
+			if after := state(); after != before {
+				t.Errorf("another organisation's rows changed:\n%s\n%s", before, after)
+			}
+		})
+	}
+}

@@ -52,6 +52,9 @@ type Deps struct {
 	Types promplan.TypesSource
 	// Boards is the boards service; nil (or a zero Org) answers every board route with 503.
 	Boards core.Boards
+	// Folders is the folder half of the boards service (#877); nil (or a zero Org) answers every
+	// folder route, and a board create into a folder, with 503.
+	Folders core.Folders
 	// Annotations is the annotations service; nil (or a zero Org) answers every annotation route
 	// with 503.
 	Annotations core.Annotations
@@ -193,7 +196,7 @@ func New(d Deps) http.Handler {
 		}
 		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
 	}
-	strict := api.NewStrictHandlerWithOptions(&routes{health: health{deps: d}, meta: meta{deps: d}, boards: boards{deps: d}, prom: prom{deps: d}, logs: logs{deps: d}, datasource: datasource{deps: d}}, nil, api.StrictHTTPServerOptions{
+	strict := api.NewStrictHandlerWithOptions(&routes{health: health{deps: d}, meta: meta{deps: d}, boards: boards{deps: d}, folders: folders{boards{deps: d}}, prom: prom{deps: d}, logs: logs{deps: d}, datasource: datasource{deps: d}}, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: badRequest,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			d.Logger.ErrorContext(r.Context(), "response error", "error", err.Error())
@@ -203,12 +206,13 @@ func New(d Deps) http.Handler {
 	return api.HandlerWithOptions(strict, api.ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: badRequest})
 }
 
-// routes implements every generated operation: the probes, the meta routes, the boards, the
+// routes implements every generated operation: the probes, the meta routes, the boards, their folders, the
 // PulsusDB completion routes (PromQL and LogQL) and the data-source check.
 type routes struct {
 	health
 	meta
 	boards
+	folders
 	prom
 	logs
 	datasource
@@ -240,16 +244,16 @@ type requestIDKey struct{}
 // cspReportPath is the hand-written csp-report route.
 const cspReportPath = "/api/dash/v1/csp-report"
 
-// maxRequestBody bounds every POST and PUT body (T06-021); the csp-report route and the rule
+// maxRequestBody bounds every POST, PUT and PATCH body (T06-021); the csp-report route and the rule
 // import have their own limits.
 const maxRequestBody = 2 << 20
 
-// bodyLimit caps POST and PUT bodies at maxRequestBody; reading past it fails with
+// bodyLimit caps POST, PUT and PATCH bodies at maxRequestBody; reading past it fails with
 // *http.MaxBytesError, which the request error handler answers with 413. The csp-report route and
 // the rule import (16 MiB, #682, T06-021) apply their own limits.
 func bodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (r.Method == http.MethodPost || r.Method == http.MethodPut) && r.URL.Path != cspReportPath && r.URL.Path != importRoute {
+		if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) && r.URL.Path != cspReportPath && r.URL.Path != importRoute {
 			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		}
 		next.ServeHTTP(w, r)
