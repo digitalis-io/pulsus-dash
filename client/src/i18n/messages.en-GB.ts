@@ -719,6 +719,7 @@ export const messages = {
   'editor.fields.matchesNone.line': 'matches 0 series',
   'editor.fields.matchesNone.stat': 'matches 0 tiles',
   'editor.fields.unknownMatch': 'Chosen in a way this version cannot show. It is kept as it is.',
+  'editor.fields.newer': 'Set by a newer version. Reload the page to edit this board.',
   'editor.fields.keeps': 'Still applies to {name} until this is set',
   'editor.fields.addProperty': 'Add property',
   'editor.fields.unit': 'Unit',

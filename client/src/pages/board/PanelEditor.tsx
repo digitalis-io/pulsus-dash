@@ -222,7 +222,7 @@ interface VisExtrasProps {
   infos: readonly FieldInfo[] | null;
   /** The Overrides section's cards, its drafts included, and whether closing asked about them. */
   cards: readonly FieldCard[];
-  onCards: (next: readonly FieldCard[]) => void;
+  onCards: (next: readonly FieldCard[], kind: DataVisKind) => void;
   asked: boolean;
   /** The panel's primary language: the Query type's Instant is PromQL's (#551). */
   lang: QueryLang;
@@ -739,6 +739,13 @@ export function PanelEditor({
     typing.current = o?.typing === true;
     latestOnChange.current({ vis: next });
   }, []);
+  const onCards = useCallback(
+    (next: readonly FieldCard[], kind: DataVisKind) => {
+      // As `onVis`: a card of the old kind's fields goes with them.
+      if (kind === latestVis.current.kind) setCards(next);
+    },
+    [setCards],
+  );
   const onKind = useCallback((kind: DataVisKind) => {
     typing.current = false;
     latestOnChange.current({ vis: withKind(latestVis.current, kind) });
@@ -893,7 +900,7 @@ export function PanelEditor({
                 rightDrawn={rightDrawn}
                 infos={infos}
                 cards={cards}
-                onCards={setCards}
+                onCards={onCards}
                 asked={askedOf === cards}
                 labels={labels}
                 refs={refList}

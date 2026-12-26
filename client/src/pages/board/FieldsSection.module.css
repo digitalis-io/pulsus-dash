@@ -211,6 +211,10 @@
   color: var(--state-text);
 }
 
+.refused {
+  color: var(--state-text);
+}
+
 .unknown {
   padding-top: calc(var(--space-5) + var(--border-hairline));
 }

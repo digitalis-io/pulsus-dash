@@ -6,6 +6,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { fieldMessage } from '../../boards/fieldMessages';
+import { t } from '../../i18n/t';
 import { info, mountFields, type Vis } from '../../test/fieldsSectionKit';
 
 const LINE: Vis = { kind: 'line' };
@@ -233,8 +234,15 @@ describe('Overrides section (#565)', () => {
 
   it('with every property shown, the cross still gives the focus a place', async () => {
     const m = mountFields(over('rx0'));
-    for (const p of ['Unit', 'Min', 'Max', 'No value', 'Display name', 'Axis'])
-      await m.property(1, p);
+    for (const id of ['unit', 'min', 'max', 'noValue', 'displayName', 'axisPlacement'] as const) {
+      await m.property(1, t(`editor.fields.${id}`));
+      // The new control takes the focus once the menu has gone.
+      await waitFor(() => {
+        expect(m.card(1).querySelector(`[data-part="${id}"]`)).toContainElement(
+          document.activeElement as HTMLElement,
+        );
+      });
+    }
     expect(within(m.card(1)).queryByRole('button', { name: 'Add property' })).toBeNull();
     await m.user.click(within(m.card(1)).getByRole('button', { name: 'Remove Max' }));
     await waitFor(() => {

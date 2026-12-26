@@ -178,7 +178,8 @@ shows "This server does not support field overrides yet" (`fieldsUnsupported`).
   section focuses what the first draft lacks. The next close drops it.
 - **Another version's keys** stay: `fitCard` drops only properties it knows the kind refuses, a card
   keeps the unknown members of its override (`other`), and `propError` judges known keys only. An
-  unknown kind of matcher is shown as such and stored again as it was.
+  unknown kind of matcher is shown as such and stored again as it was. Such a card (and All series, for a default)
+  says that a newer version set it and to reload the page, in red once a save is refused for it.
 - **Checks.** `matchError` and `propError` run the board validator on the edit alone
   (`visErrors`), so an invalid value is shown and never stored. `usePropEdits` keeps a refused
   value and applies it with the edit that makes it valid (a limit once the other allows it). An

@@ -29,6 +29,8 @@ import {
   fitCard,
   isDraft,
   knownMatcher,
+  newerIn,
+  newerProps,
   matchedFields,
   matchError,
   matcherOf,
@@ -73,7 +75,8 @@ export interface FieldsSectionProps {
   readonly vis: Vis;
   /** The cards (`useFieldCards`): the stored overrides and the drafts between them. */
   readonly cards: readonly FieldCard[];
-  readonly onCards: (next: readonly FieldCard[]) => void;
+  /** The next cards, of a panel of `kind`. */
+  readonly onCards: (next: readonly FieldCard[], kind: Vis['kind']) => void;
   /** The preview's fields, as the matchers read them (`fieldInfosOf`); null before a result. */
   readonly fields: readonly FieldInfo[] | null;
   /** The refs in use. */
@@ -172,7 +175,8 @@ interface Refused {
 function usePropEdits(p: {
   readonly set: FieldProps;
   readonly check: (next: FieldProps) => string | null;
-  readonly onSet: (next: FieldProps, typing: boolean) => void;
+  /** `removed`: the property whose control goes with this edit. */
+  readonly onSet: (next: FieldProps, typing: boolean, removed?: FieldPropId) => void;
 }) {
   const { set } = p;
   const [refused, setRefused] = useState<Partial<Record<FieldPropId, Refused>>>({});
@@ -181,7 +185,12 @@ function usePropEdits(p: {
     (Object.entries(refused) as [FieldPropId, Refused][]).filter(
       ([k, r]) => k !== id && r.at === set[k],
     );
-  const settle = (start: FieldProps, left: [FieldPropId, Refused][], typing: boolean): void => {
+  const settle = (
+    start: FieldProps,
+    left: [FieldPropId, Refused][],
+    typing: boolean,
+    removed?: FieldPropId,
+  ): void => {
     let next = start;
     const still = left.filter(([k, r]) => {
       if (r.value === undefined) return true;
@@ -191,7 +200,7 @@ function usePropEdits(p: {
       return false;
     });
     setRefused(Object.fromEntries(still));
-    p.onSet(next, typing);
+    p.onSet(next, typing, removed);
   };
   return {
     errorOf: (id: FieldPropId): string | null => {
@@ -215,9 +224,21 @@ function usePropEdits(p: {
       else refuse({ message, value: v });
     },
     remove: (id: FieldPropId): void => {
-      settle(withoutProp(set, id), others(id), false);
+      settle(withoutProp(set, id), others(id), false, id);
     },
   };
+}
+
+/** Says that a newer version set something here, as an error once a save was refused for it. */
+function NewerNote(p: { readonly refused: boolean }): JSX.Element {
+  return (
+    <p
+      className={cx(styles['note'], p.refused && styles['refused'])}
+      role={p.refused ? 'alert' : undefined}
+    >
+      {t('editor.fields.newer')}
+    </p>
+  );
 }
 
 /** One property's control. */
@@ -426,9 +447,9 @@ function Card(p: {
   const edits = usePropEdits({
     set: card.set,
     check: (next) => propError(vis, 'override', next),
-    onSet: (set, typing) => {
-      // A cleared property stays on the card, without a value.
-      p.onCard({ ...card, set, rows: shown }, typing);
+    onSet: (set, typing, removed) => {
+      // A cleared property stays on the card, without a value; a removed one goes.
+      p.onCard({ ...card, set, rows: shown.filter((id) => id !== removed) }, typing);
     },
   });
   const noteId = useId();
@@ -439,6 +460,7 @@ function Card(p: {
   const offered = propsOf(vis.kind, 'override');
   const shown = offered.filter((id) => card.set[id] !== undefined || card.rows.includes(id));
   const addable = offered.filter((id) => !shown.includes(id));
+  const newer = newerIn(card);
   const hues = matched === null || !p.bySeries ? [] : huesOf(matched);
   const onMatch = (match: FieldMatcher, typing: boolean): void => {
     const ok = matchError(vis, match) === null;
@@ -591,6 +613,7 @@ function Card(p: {
           ))}
         </div>
       )}
+      {newer.length > 0 && <NewerNote refused={newer.some((s) => p.errorAt(s) !== null)} />}
       {(addable.length > 0 || note !== null) && (
         <div className={cx(styles['foot'])}>
           {addable.length > 0 && (
@@ -678,7 +701,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
   /** The cards and what they store; `typing` for a keystroke. */
   const commit = (next: readonly FieldCard[], typing = false): void => {
     const fitted = next.map((c) => fitCard(c, kind));
-    onCards(fitted);
+    onCards(fitted, vis.kind);
     const overrides = overridesOf(fitted);
     if (sameOverrides(overrides, vis.fields?.overrides ?? [])) return;
     onVis(
@@ -749,6 +772,12 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     },
   });
   const saved = overridesOf(cards).length;
+  const newer = [
+    ...newerProps(defaults).map((k) => `/defaults/${k}`),
+    ...Object.keys(vis.fields ?? {})
+      .filter((k) => k !== 'defaults' && k !== 'overrides')
+      .map((k) => `/${k}`),
+  ];
   const items: ReactNode[] = cards.map((card, i) => {
     const draft = isDraft(card);
     // Its place among the stored overrides.
@@ -866,6 +895,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
                 </div>
               ))}
             </div>
+            {newer.length > 0 && <NewerNote refused={newer.some((s) => p.errorAt(s) !== null)} />}
           </div>
           {items}
           {items.length === 0 && (

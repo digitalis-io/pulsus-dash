@@ -90,6 +90,17 @@ const isKnown = (k: string): boolean => (FIELD_PROPS as readonly string[]).inclu
 export const knownMatcher = (by: string): boolean =>
   by === 'name' || by === 'regex' || by === 'type' || by === 'query';
 
+/** The pointers, under an override, of what only a newer version knows in `c`. */
+export const newerIn = (c: FieldCard): readonly string[] => [
+  ...(knownMatcher(c.match.by) ? [] : ['/match/by']),
+  ...newerProps(c.set).map((k) => `/set/${k}`),
+  ...Object.keys(c.other ?? {}).map((k) => `/${k}`),
+];
+
+/** The properties of `set` that only a newer version knows. */
+export const newerProps = (set: FieldProps): readonly string[] =>
+  Object.keys(set).filter((k) => !isKnown(k));
+
 /**
  * `c` without the known values a panel of `kind` refuses (a draft moved from a line to a stat). A key
  * of another version stays, so an edit never deletes what this client cannot show.
