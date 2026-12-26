@@ -949,29 +949,8 @@ func (v *validator) options(pointer, kind string, o Options) {
 	// A Logs panel's patterns baseline (board spec v33, #376).
 	enum("patternBaseline", o.PatternBaseline, patternBaselines)
 	v.stateOptions(pointer, o)
-	// A line's fill and stacking (board spec v20, the style version, #405, T27 §6): an integer
-	// opacity 0 to 100; a gradient only with it; the stack mode and its group.
-	if x := o.FillOpacity; x != nil && (*x != math.Trunc(*x) || *x < 0 || *x > 100) {
-		v.add(pointer+"/fillOpacity", optionKey("fillOpacity"))
-	}
-	if o.GradientMode != nil {
-		v.str(pointer+"/gradientMode", *o.GradientMode, func(s string) string {
-			if o.FillOpacity == nil || !slices.Contains(gradientModes, s) {
-				return optionKey("gradientMode")
-			}
-			return ""
-		})
-	}
-	enum("stack", o.Stack, stackModes)
-	if o.StackGroup != nil {
-		v.str(pointer+"/stackGroup", *o.StackGroup, func(s string) string {
-			if !stackGroupPattern.MatchString(s) {
-				return optionKey("stackGroup")
-			}
-			return ""
-		})
-	}
-	v.drawStyle(pointer, o)
+	v.lineStyleRules(pointer, o)
+	v.lineOwn(pointer, o)
 	// The table's and the bar gauge's own keys (the table version, #414), in OPTION_ORDER.
 	if kind == "table" {
 		v.tableOptions(pointer, o)
@@ -1230,6 +1209,39 @@ func mappingIssue(m ValueMapping) string {
 	return ""
 }
 
+// lineStyleRules checks a line's style in OPTION_ORDER: a panel's vis.options, or one series' own
+// (an override's set.style, board spec v34, #565).
+func (v *validator) lineStyleRules(pointer string, o Options) {
+	enum := func(key string, s *string, set []string) {
+		if s != nil {
+			v.str(pointer+"/"+key, *s, oneOf(set, optionKey(key)))
+		}
+	}
+	// A line's fill and stacking (board spec v20, the style version, #405, T27 §6): an integer
+	// opacity 0 to 100; a gradient only with it; the stack mode and its group.
+	if x := o.FillOpacity; x != nil && (*x != math.Trunc(*x) || *x < 0 || *x > 100) {
+		v.add(pointer+"/fillOpacity", optionKey("fillOpacity"))
+	}
+	if o.GradientMode != nil {
+		v.str(pointer+"/gradientMode", *o.GradientMode, func(s string) string {
+			if o.FillOpacity == nil || !slices.Contains(gradientModes, s) {
+				return optionKey("gradientMode")
+			}
+			return ""
+		})
+	}
+	enum("stack", o.Stack, stackModes)
+	if o.StackGroup != nil {
+		v.str(pointer+"/stackGroup", *o.StackGroup, func(s string) string {
+			if !stackGroupPattern.MatchString(s) {
+				return optionKey("stackGroup")
+			}
+			return ""
+		})
+	}
+	v.drawStyle(pointer, o)
+}
+
 // drawStyle checks a line's draw style (board spec v22, the draw-style version, #406, T27 §6): a
 // width 0 to 10 in 0.5 steps; the dash, two integers 1 to 64, only with the dash line style; a
 // point size 1 to 40; a bar width 0.1 to 1.
@@ -1282,6 +1294,10 @@ func (v *validator) interpolation(pointer string, o Options) {
 	if x := o.GapAboveMs; x != nil && !wholeMs(*x) {
 		v.add(pointer+"/gapAboveMs", optionKey("gapAboveMs"))
 	}
+}
+
+// lineOwn checks what only the panel sets, never one series: colour by and the tooltip.
+func (v *validator) lineOwn(pointer string, o Options) {
 	// The colour-by version (board spec v27, #484, T30-001): a line's key only, checked with its other keys.
 	if s := o.ColourBy; s != nil {
 		v.str(pointer+"/colourBy", *s, oneOf(colourSources, optionKey("colourBy")))

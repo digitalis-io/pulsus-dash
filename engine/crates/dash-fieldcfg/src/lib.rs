@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use dash_units::{Prefix, TimeBase, Unit, format_tick, format_value};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// A regex subject over this many code points never matches.
 pub const MAX_SUBJECT: usize = 256;
@@ -64,6 +64,9 @@ pub struct ResolvedField {
     pub axis_placement: AxisPlacement,
     pub placement_set: bool,
     pub matched_by: Vec<usize>,
+    /// A line series' own style (#565): the option keys its overrides set, merged one by one.
+    #[serde(default)]
+    pub style: Option<Map<String, Value>>,
 }
 
 /// A field's value format (the seam's `FieldFormat`, ADR-0071).
@@ -503,6 +506,7 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 axis_placement: AxisPlacement::Left,
                 placement_set: false,
                 matched_by: Vec::new(),
+                style: None,
             };
             let shown = normalise_name(&f.shown_name);
             let label = normalise_name(&f.label_text);
@@ -532,6 +536,10 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 if line && let Some(p) = placement(&set["axisPlacement"]) {
                     r.axis_placement = p;
                     r.placement_set = true;
+                }
+                if line && let Some(own) = set["style"].as_object() {
+                    let style = r.style.get_or_insert_default();
+                    style.extend(own.iter().map(|(k, v)| (k.clone(), v.clone())));
                 }
             }
             r

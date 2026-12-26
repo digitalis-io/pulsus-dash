@@ -96,7 +96,14 @@ var (
 		{"pattern", false, tString}, {"type", false, tString}, {"ref", false, tString}}
 	fieldSetShape = []field{{"unit", false, valueType{kind: kObject, shape: unitShape}},
 		{"decimals", false, tNumber}, {"min", false, tNumber}, {"max", false, tNumber},
-		{"noValue", false, tString}, {"displayName", false, tString}, {"axisPlacement", false, tString}}
+		{"noValue", false, tString}, {"displayName", false, tString}, {"axisPlacement", false, tString},
+		// Board spec v34 (#565, T28 §6): a line series' own style.
+		{"style", false, valueType{kind: kObject, shape: lineStyleShape}}}
+	// lineStyleShape is a line's options but colourBy and tooltip, the panel's own (the client's
+	// LINE_STYLE_KEYS).
+	lineStyleShape = slices.DeleteFunc(optionShape("line"), func(f field) bool {
+		return f.name == "colourBy" || f.name == "tooltip"
+	})
 	fieldOverrideShape = []field{{"match", true, valueType{kind: kObject, shape: fieldMatchShape}},
 		{"set", true, valueType{kind: kObject, shape: fieldSetShape}}}
 	fieldsShape = []field{{"defaults", false, valueType{kind: kObject, shape: fieldDefaultsShape}},

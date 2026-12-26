@@ -14,7 +14,7 @@
  * matched (no cycles). Precedence, lowest first: the built-in and panel properties, `defaults`,
  * then every matching override in list order, each property replaced whole.
  */
-import type { FieldConfig, FieldMatcher, PanelVis } from '../api/types';
+import type { FieldConfig, FieldMatcher, LineStyleOptions, PanelVis } from '../api/types';
 import { seriesName, type Labels, type StatTile } from '../data/frames';
 import type { FieldFormat } from '../engine/api';
 import type { Unit } from '../i18n/format';
@@ -323,7 +323,8 @@ function selects(
  * Every field's resolved properties (T28-001): the panel unit (`panelUnits`, rated per the field's
  * own ref, T22-017), a stat's `options.min`/`max`, then `defaults` (min and max on a line only),
  * then each matching override in order; an override's unit is rated when its field's ref was; a
- * display name renders its `{{label}}`s on the field's labels; the axis placement is a line's.
+ * display name renders its `{{label}}`s on the field's labels; the axis placement is a line's, as is
+ * the style, whose keys merge one by one (T28 §6, #565).
  */
 export function resolveFields(
   vis: PanelVis,
@@ -348,6 +349,7 @@ export function resolveFields(
     let displayName = f.shownName;
     let axisPlacement: ResolvedField['axisPlacement'] = 'left';
     let placementSet = false;
+    let style: LineStyleOptions | null = null;
     const matchedBy: number[] = [];
     if (overrides.length > 0) {
       const shown = normaliseName(f.shownName);
@@ -368,6 +370,7 @@ export function resolveFields(
           axisPlacement = s.axisPlacement;
           placementSet = true;
         }
+        if (line && s.style !== undefined) style = { ...style, ...s.style };
       });
     }
     return {
@@ -381,6 +384,7 @@ export function resolveFields(
       axisPlacement,
       placementSet,
       matchedBy,
+      style,
     };
   });
 }

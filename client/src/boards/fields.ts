@@ -9,6 +9,7 @@ import type {
   FieldDefaults,
   FieldMatcher,
   FieldProps,
+  LineStyleOptions,
   PanelVis,
   PanelVisKind,
 } from '../api/types';
@@ -38,6 +39,8 @@ export interface FieldRules {
   readonly str: (pointer: string, s: string, rule: (s: string) => string | null) => void;
   /** `vis.unit`'s rules (board spec v8) at `pointer`. */
   readonly unit: (pointer: string, u: PanelUnit) => void;
+  /** A line's style rules (board spec v34, #565) at `pointer`. */
+  readonly style: (pointer: string, s: LineStyleOptions) => void;
 }
 
 const runes = (s: string): number => Array.from(s).length;
@@ -114,7 +117,8 @@ function matcher(r: FieldRules, mp: string, m: FieldMatcher): void {
 }
 
 function props(r: FieldRules, sp: string, s: FieldProps, stat: boolean): void {
-  const n = [s.unit, s.decimals, s.min, s.max, s.noValue, s.displayName, s.axisPlacement].filter(
+  const { unit, decimals, min, max, noValue, displayName, axisPlacement, style } = s;
+  const n = [unit, decimals, min, max, noValue, displayName, axisPlacement, style].filter(
     (x) => x !== undefined,
   ).length;
   if (n === 0 || n > MAX_FIELD_PROPS) r.add(sp, 'board.fields.set.count');
@@ -140,6 +144,12 @@ function props(r: FieldRules, sp: string, s: FieldProps, stat: boolean): void {
         PLACEMENTS.includes(x) ? null : 'board.fields.axisPlacement.invalid',
       );
     }
+  }
+  // Last: a line's style (board spec v34, #565), at least one key, each by its option's rule.
+  if (style !== undefined) {
+    if (stat) r.add(`${sp}/style`, 'board.json.unknownKey');
+    else if (Object.keys(style).length === 0) r.add(`${sp}/style`, 'board.fields.style.invalid');
+    else r.style(`${sp}/style`, style);
   }
 }
 
@@ -170,7 +180,7 @@ export function checkFields(r: FieldRules, pointer: string, vis: PanelVis): void
 
 /**
  * The field configuration `kind` keeps (#421): line and stat keep it, a stat minus what it refuses
- * (`axisPlacement`, `defaults.min` and `max`) and any override left with nothing to set; any other
+ * (`axisPlacement`, `style`, `defaults.min` and `max`) and any override left with nothing to set; any other
  * kind none. Undefined when none is left.
  */
 export function keepFields(
@@ -190,6 +200,7 @@ export function keepFields(
     .map((o) => {
       const set: FieldProps = { ...o.set };
       delete set.axisPlacement;
+      delete set.style;
       return { ...o, set };
     })
     .filter((o) => Object.keys(o.set).length > 0);

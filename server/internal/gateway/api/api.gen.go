@@ -2084,6 +2084,198 @@ func (e LegendValue) Valid() bool {
 	}
 }
 
+// Defines values for LineStyleOptionsBarAlignment.
+const (
+	LineStyleOptionsBarAlignmentAfter  LineStyleOptionsBarAlignment = "after"
+	LineStyleOptionsBarAlignmentBefore LineStyleOptionsBarAlignment = "before"
+	LineStyleOptionsBarAlignmentCentre LineStyleOptionsBarAlignment = "centre"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsBarAlignment enum.
+func (e LineStyleOptionsBarAlignment) Valid() bool {
+	switch e {
+	case LineStyleOptionsBarAlignmentAfter:
+		return true
+	case LineStyleOptionsBarAlignmentBefore:
+		return true
+	case LineStyleOptionsBarAlignmentCentre:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsDrawStyle.
+const (
+	LineStyleOptionsDrawStyleBars   LineStyleOptionsDrawStyle = "bars"
+	LineStyleOptionsDrawStyleLine   LineStyleOptionsDrawStyle = "line"
+	LineStyleOptionsDrawStylePoints LineStyleOptionsDrawStyle = "points"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsDrawStyle enum.
+func (e LineStyleOptionsDrawStyle) Valid() bool {
+	switch e {
+	case LineStyleOptionsDrawStyleBars:
+		return true
+	case LineStyleOptionsDrawStyleLine:
+		return true
+	case LineStyleOptionsDrawStylePoints:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsGradientMode.
+const (
+	LineStyleOptionsGradientModeHue     LineStyleOptionsGradientMode = "hue"
+	LineStyleOptionsGradientModeNone    LineStyleOptionsGradientMode = "none"
+	LineStyleOptionsGradientModeOpacity LineStyleOptionsGradientMode = "opacity"
+	LineStyleOptionsGradientModeScheme  LineStyleOptionsGradientMode = "scheme"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsGradientMode enum.
+func (e LineStyleOptionsGradientMode) Valid() bool {
+	switch e {
+	case LineStyleOptionsGradientModeHue:
+		return true
+	case LineStyleOptionsGradientModeNone:
+		return true
+	case LineStyleOptionsGradientModeOpacity:
+		return true
+	case LineStyleOptionsGradientModeScheme:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsLineInterpolation.
+const (
+	LineStyleOptionsLineInterpolationLinear     LineStyleOptionsLineInterpolation = "linear"
+	LineStyleOptionsLineInterpolationSmooth     LineStyleOptionsLineInterpolation = "smooth"
+	LineStyleOptionsLineInterpolationStepAfter  LineStyleOptionsLineInterpolation = "stepAfter"
+	LineStyleOptionsLineInterpolationStepBefore LineStyleOptionsLineInterpolation = "stepBefore"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsLineInterpolation enum.
+func (e LineStyleOptionsLineInterpolation) Valid() bool {
+	switch e {
+	case LineStyleOptionsLineInterpolationLinear:
+		return true
+	case LineStyleOptionsLineInterpolationSmooth:
+		return true
+	case LineStyleOptionsLineInterpolationStepAfter:
+		return true
+	case LineStyleOptionsLineInterpolationStepBefore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsLineStyle.
+const (
+	LineStyleOptionsLineStyleDash  LineStyleOptionsLineStyle = "dash"
+	LineStyleOptionsLineStyleDot   LineStyleOptionsLineStyle = "dot"
+	LineStyleOptionsLineStyleSolid LineStyleOptionsLineStyle = "solid"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsLineStyle enum.
+func (e LineStyleOptionsLineStyle) Valid() bool {
+	switch e {
+	case LineStyleOptionsLineStyleDash:
+		return true
+	case LineStyleOptionsLineStyleDot:
+		return true
+	case LineStyleOptionsLineStyleSolid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsNulls.
+const (
+	LineStyleOptionsNullsConnect LineStyleOptionsNulls = "connect"
+	LineStyleOptionsNullsGap     LineStyleOptionsNulls = "gap"
+	LineStyleOptionsNullsZero    LineStyleOptionsNulls = "zero"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsNulls enum.
+func (e LineStyleOptionsNulls) Valid() bool {
+	switch e {
+	case LineStyleOptionsNullsConnect:
+		return true
+	case LineStyleOptionsNullsGap:
+		return true
+	case LineStyleOptionsNullsZero:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsShowPoints.
+const (
+	LineStyleOptionsShowPointsAlways LineStyleOptionsShowPoints = "always"
+	LineStyleOptionsShowPointsAuto   LineStyleOptionsShowPoints = "auto"
+	LineStyleOptionsShowPointsNever  LineStyleOptionsShowPoints = "never"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsShowPoints enum.
+func (e LineStyleOptionsShowPoints) Valid() bool {
+	switch e {
+	case LineStyleOptionsShowPointsAlways:
+		return true
+	case LineStyleOptionsShowPointsAuto:
+		return true
+	case LineStyleOptionsShowPointsNever:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsStack.
+const (
+	LineStyleOptionsStackNone    LineStyleOptionsStack = "none"
+	LineStyleOptionsStackNormal  LineStyleOptionsStack = "normal"
+	LineStyleOptionsStackPercent LineStyleOptionsStack = "percent"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsStack enum.
+func (e LineStyleOptionsStack) Valid() bool {
+	switch e {
+	case LineStyleOptionsStackNone:
+		return true
+	case LineStyleOptionsStackNormal:
+		return true
+	case LineStyleOptionsStackPercent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsTransform.
+const (
+	LineStyleOptionsTransformNegativeY LineStyleOptionsTransform = "negativeY"
+	LineStyleOptionsTransformNone      LineStyleOptionsTransform = "none"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsTransform enum.
+func (e LineStyleOptionsTransform) Valid() bool {
+	switch e {
+	case LineStyleOptionsTransformNegativeY:
+		return true
+	case LineStyleOptionsTransformNone:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogDirection.
 const (
 	Backward LogDirection = "backward"
@@ -3886,19 +4078,19 @@ func (e VisKind) Valid() bool {
 
 // Defines values for VisOptionsBarAlignment.
 const (
-	After  VisOptionsBarAlignment = "after"
-	Before VisOptionsBarAlignment = "before"
-	Centre VisOptionsBarAlignment = "centre"
+	VisOptionsBarAlignmentAfter  VisOptionsBarAlignment = "after"
+	VisOptionsBarAlignmentBefore VisOptionsBarAlignment = "before"
+	VisOptionsBarAlignmentCentre VisOptionsBarAlignment = "centre"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsBarAlignment enum.
 func (e VisOptionsBarAlignment) Valid() bool {
 	switch e {
-	case After:
+	case VisOptionsBarAlignmentAfter:
 		return true
-	case Before:
+	case VisOptionsBarAlignmentBefore:
 		return true
-	case Centre:
+	case VisOptionsBarAlignmentCentre:
 		return true
 	default:
 		return false
@@ -4315,19 +4507,19 @@ func (e VisOptionsLineInterpolation) Valid() bool {
 
 // Defines values for VisOptionsLineStyle.
 const (
-	Dash  VisOptionsLineStyle = "dash"
-	Dot   VisOptionsLineStyle = "dot"
-	Solid VisOptionsLineStyle = "solid"
+	VisOptionsLineStyleDash  VisOptionsLineStyle = "dash"
+	VisOptionsLineStyleDot   VisOptionsLineStyle = "dot"
+	VisOptionsLineStyleSolid VisOptionsLineStyle = "solid"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsLineStyle enum.
 func (e VisOptionsLineStyle) Valid() bool {
 	switch e {
-	case Dash:
+	case VisOptionsLineStyleDash:
 		return true
-	case Dot:
+	case VisOptionsLineStyleDot:
 		return true
-	case Solid:
+	case VisOptionsLineStyleSolid:
 		return true
 	default:
 		return false
@@ -4381,19 +4573,19 @@ func (e VisOptionsMode) Valid() bool {
 
 // Defines values for VisOptionsNulls.
 const (
-	Connect VisOptionsNulls = "connect"
-	Gap     VisOptionsNulls = "gap"
-	Zero    VisOptionsNulls = "zero"
+	VisOptionsNullsConnect VisOptionsNulls = "connect"
+	VisOptionsNullsGap     VisOptionsNulls = "gap"
+	VisOptionsNullsZero    VisOptionsNulls = "zero"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsNulls enum.
 func (e VisOptionsNulls) Valid() bool {
 	switch e {
-	case Connect:
+	case VisOptionsNullsConnect:
 		return true
-	case Gap:
+	case VisOptionsNullsGap:
 		return true
-	case Zero:
+	case VisOptionsNullsZero:
 		return true
 	default:
 		return false
@@ -7150,6 +7342,7 @@ type FieldProps struct {
 	Max           *float32                 `json:"max,omitempty"`
 	Min           *float32                 `json:"min,omitempty"`
 	NoValue       *string                  `json:"noValue,omitempty"`
+	Style         *LineStyleOptions        `json:"style,omitempty"`
 	Unit          *PanelUnit               `json:"unit,omitempty"`
 }
 
@@ -7688,6 +7881,54 @@ type LegendPlacement string
 
 // LegendValue defines model for Legend.Value.
 type LegendValue string
+
+// LineStyleOptions defines model for LineStyleOptions.
+type LineStyleOptions struct {
+	BarAlignment      *LineStyleOptionsBarAlignment      `json:"barAlignment,omitempty"`
+	BarWidth          *float32                           `json:"barWidth,omitempty"`
+	ConnectBelowMs    *float32                           `json:"connectBelowMs,omitempty"`
+	Dash              *[]float32                         `json:"dash,omitempty"`
+	DrawStyle         *LineStyleOptionsDrawStyle         `json:"drawStyle,omitempty"`
+	FillOpacity       *float32                           `json:"fillOpacity,omitempty"`
+	GapAboveMs        *float32                           `json:"gapAboveMs,omitempty"`
+	GradientMode      *LineStyleOptionsGradientMode      `json:"gradientMode,omitempty"`
+	LineInterpolation *LineStyleOptionsLineInterpolation `json:"lineInterpolation,omitempty"`
+	LineStyle         *LineStyleOptionsLineStyle         `json:"lineStyle,omitempty"`
+	LineWidth         *float32                           `json:"lineWidth,omitempty"`
+	Nulls             *LineStyleOptionsNulls             `json:"nulls,omitempty"`
+	PointSize         *float32                           `json:"pointSize,omitempty"`
+	ShowPoints        *LineStyleOptionsShowPoints        `json:"showPoints,omitempty"`
+	Stack             *LineStyleOptionsStack             `json:"stack,omitempty"`
+	StackGroup        *string                            `json:"stackGroup,omitempty"`
+	Transform         *LineStyleOptionsTransform         `json:"transform,omitempty"`
+}
+
+// LineStyleOptionsBarAlignment defines model for LineStyleOptions.BarAlignment.
+type LineStyleOptionsBarAlignment string
+
+// LineStyleOptionsDrawStyle defines model for LineStyleOptions.DrawStyle.
+type LineStyleOptionsDrawStyle string
+
+// LineStyleOptionsGradientMode defines model for LineStyleOptions.GradientMode.
+type LineStyleOptionsGradientMode string
+
+// LineStyleOptionsLineInterpolation defines model for LineStyleOptions.LineInterpolation.
+type LineStyleOptionsLineInterpolation string
+
+// LineStyleOptionsLineStyle defines model for LineStyleOptions.LineStyle.
+type LineStyleOptionsLineStyle string
+
+// LineStyleOptionsNulls defines model for LineStyleOptions.Nulls.
+type LineStyleOptionsNulls string
+
+// LineStyleOptionsShowPoints defines model for LineStyleOptions.ShowPoints.
+type LineStyleOptionsShowPoints string
+
+// LineStyleOptionsStack defines model for LineStyleOptions.Stack.
+type LineStyleOptionsStack string
+
+// LineStyleOptionsTransform defines model for LineStyleOptions.Transform.
+type LineStyleOptionsTransform string
 
 // LogDirection defines model for LogDirection.
 type LogDirection string

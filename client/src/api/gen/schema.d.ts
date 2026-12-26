@@ -2089,6 +2089,35 @@ export interface components {
             displayName?: string;
             /** @enum {string} */
             axisPlacement?: "left" | "right" | "hidden";
+            style?: components["schemas"]["LineStyleOptions"];
+        };
+        LineStyleOptions: {
+            fillOpacity?: number;
+            /** @enum {string} */
+            gradientMode?: "none" | "opacity" | "hue" | "scheme";
+            /** @enum {string} */
+            stack?: "none" | "normal" | "percent";
+            stackGroup?: string;
+            /** @enum {string} */
+            drawStyle?: "line" | "bars" | "points";
+            lineWidth?: number;
+            /** @enum {string} */
+            lineStyle?: "solid" | "dash" | "dot";
+            dash?: number[];
+            /** @enum {string} */
+            showPoints?: "auto" | "always" | "never";
+            pointSize?: number;
+            /** @enum {string} */
+            transform?: "none" | "negativeY";
+            barWidth?: number;
+            /** @enum {string} */
+            barAlignment?: "before" | "centre" | "after";
+            /** @enum {string} */
+            lineInterpolation?: "linear" | "smooth" | "stepBefore" | "stepAfter";
+            /** @enum {string} */
+            nulls?: "gap" | "connect" | "zero";
+            connectBelowMs?: number;
+            gapAboveMs?: number;
         };
         Axes: {
             left?: components["schemas"]["Axis"];
