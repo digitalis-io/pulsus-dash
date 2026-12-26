@@ -140,6 +140,12 @@ export async function axesRows(root: string): Promise<unknown[]> {
       { scale: LOG10, decimals: 1 },
       { positive: { min: 0.0001, max: 1 } },
     ),
+    axisCase(
+      s,
+      'log10-decimals-tiny',
+      { scale: LOG10, decimals: 1 },
+      { positive: { min: 1e-12, max: 1e-8 }, unit: CORES },
+    ),
     axisCase(s, 'linear-bytes', { decimals: 1 }, { extent: { min: 0, max: 3e9 }, unit: BYTES }),
     axisCase(s, 'linear-none-data', AXIS, {}),
     axisCase(s, 'log10-auto', { scale: LOG10 }, { positive: { min: 3, max: 42_000 } }),

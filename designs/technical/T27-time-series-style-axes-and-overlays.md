@@ -119,7 +119,7 @@ omits values ≤ 0, and the coverage meter reads "N ≤ 0 not shown". The camera
 session; double-click on a band restores the stored limits. With two axes each takes its first series'
 colour and the legend shows the ownership glyph (VIZ-019). Tick labels with `decimals` keep a zero
 time as `0.00 s` (T22-016). An axis whose ticks are closer together than its `decimals` shows as few
-more (at most 10) as tell every tick apart, the same on each; values elsewhere keep theirs. Each axis's ticks are in the unit of its first visible field (T28-003,
+more (at most 10 in all, then the unit's own digits) as tell every tick apart, the same on each; values elsewhere keep theirs. Each axis's ticks are in the unit of its first visible field (T28-003,
 ADR-0071's `AxisSpec.unit`); the field `min`/`max` of every field on its scale (a hidden field is on
 the left scale) give its least min and greatest max where `vis.axes` stores none, and none when
 min ≥ max. When no field on the left is visible, the left axis is `hidden` whatever its stored

@@ -325,7 +325,7 @@ export function formatTick(v: number, unit: Unit, decimals: number | null): stri
 /**
  * The labels of one axis's ticks (T27-006): `formatTick` with the axis's `decimals`, or with as few
  * more (up to 10) as tell every tick apart (#866: `0.05` between `0.0` and `0.1`; `-0.0` reads as
- * `0.0`). The engine's `dash_units::tick_texts` is the same.
+ * `0.0`), else in the unit's own digits when those do (`1e-11 cores`). The engine's `dash_units::tick_texts` is the same.
  */
 export function tickTexts(
   ticks: readonly number[],
@@ -339,7 +339,8 @@ export function tickTexts(
     const zero = formatTick(0, unit, d);
     if (new Set(out.map((x) => (x === `-${zero}` ? zero : x))).size === out.length) return out;
   }
-  return texts(decimals);
+  const own = texts(null);
+  return new Set(own).size === own.length ? own : texts(decimals);
 }
 
 /**
