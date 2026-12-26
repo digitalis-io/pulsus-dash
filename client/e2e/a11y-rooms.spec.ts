@@ -6,6 +6,7 @@ import { scanLabelInName } from '../src/test/labelInName.ts';
 import { createAnnotation, deleteAnnotations } from './annotationApi.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
+import { DEEP, openTree, rowOf, seedTree } from './boardTreeKit.ts';
 import {
   ALL_PAGES,
   EXPLORE_RESULT,
@@ -340,6 +341,29 @@ test.describe('e2e:a11y-rooms axe, board with markers', () => {
     expect(await seriousViolations(page)).toEqual([]);
   });
 
+  // The board tree (#877): rows, a row's menu, and the dialogs.
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} board tree, menu and dialogs`, async ({ page }) => {
+      await seedTree(page, DEEP, ['infra', 'kafka'], theme);
+      await openTree(page, '/t/demo/board/k-1');
+      const check = async (what: string): Promise<void> => {
+        expect(await seriousViolations(page), what).toEqual([]);
+        expect(await smallTargets(page), what).toEqual([]);
+      };
+      await check('five levels');
+      for (const what of ['Rename', 'Move to…', 'Delete…']) {
+        await rowOf(page, 'Postgres').click({ button: 'right' });
+        await page.getByRole('menu', { name: 'Actions for Postgres' }).waitFor();
+        if (what === 'Rename') await check('menu');
+        await page.getByRole('menuitem', { name: what }).click();
+        await page.getByRole('dialog').waitFor();
+        await check(what);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+      }
+    });
+  }
+
   test('http shell, user menu open', async ({ page }) => {
     await httpShell(page);
     await page.getByRole('button', { name: 'LU, user menu: Local user' }).click();
@@ -354,7 +378,7 @@ test.describe('e2e:a11y-rooms axe, board with markers', () => {
  */
 async function boardStates(page: Page, check: (state: string) => Promise<void>): Promise<void> {
   await open(page, '/t/demo/boards');
-  await page.getByRole('button', { name: 'New board' }).click();
+  await page.getByRole('button', { name: 'New board', exact: true }).click();
   await page.getByRole('dialog', { name: 'New board' }).waitFor();
   await check('boards, New board dialog');
 

@@ -1,0 +1,98 @@
+/**
+ * `e2e:board-tree-http` (#877): folders through the BFF and PostgreSQL. A board keeps its link and
+ * its star when it moves and when its folder is deleted, and another browser sees the change once it
+ * has the focus again. Chromium only (`chromiumOnly`).
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import { createBoard, deleteBoard } from './boardApi.ts';
+import { item, menu, rowOf, tree } from './boardTreeKit.ts';
+
+const API = '/api/dash/v1';
+
+test.describe('e2e:board-tree-http', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF });
+
+  let uid: string | null = null;
+  const made: string[] = [];
+  test.afterEach(async ({ request }) => {
+    await deleteBoard(request, uid);
+    uid = null;
+    for (const f of made.splice(0).reverse()) await request.delete(`${API}/folders/${f}`);
+  });
+
+  const newFolder = async (page: Page, name: string, inside?: string): Promise<void> => {
+    if (inside === undefined) {
+      await page.getByRole('button', { name: 'New board or folder' }).click();
+      await page.getByRole('menuitem', { name: 'New folder' }).click();
+    } else {
+      await rowOf(page, inside).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'New folder here' }).click();
+    }
+    await page.getByRole('dialog').getByRole('textbox', { name: 'Name' }).fill(name);
+    const answer = page.waitForResponse(
+      (r) => r.url().endsWith('/folders') && r.request().method() === 'POST',
+    );
+    await page.keyboard.press('Enter');
+    made.push(((await (await answer).json()) as { uid: string }).uid);
+    await expect(item(page, name)).toBeFocused();
+  };
+
+  test('three levels, a move, a delete in the middle, a second browser', async ({
+    page,
+    request,
+    browser,
+  }) => {
+    const id = crypto.randomUUID().slice(0, 8);
+    const [top, mid, low, title] = [`Top ${id}`, `Mid ${id}`, `Low ${id}`, `Lag ${id}`];
+    uid = await createBoard(request, title, []);
+    expect((await request.put(`${API}/me/starred-boards/${uid}`)).ok()).toBe(true);
+    await page.goto('/t/demo/boards');
+    await tree(page).waitFor();
+    await newFolder(page, top);
+    await newFolder(page, mid, top);
+    await newFolder(page, low, mid);
+
+    const other = await browser.newPage({ baseURL: HTTP_BFF });
+    await other.goto('/t/demo/boards');
+    await expect(item(other, title)).toHaveAttribute('aria-level', '1');
+
+    await rowOf(page, title).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Move to…' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('treeitem', { name: mid }).click();
+    await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+    await expect(item(page, title)).toHaveAttribute('aria-level', '3');
+
+    await page.reload();
+    await expect(item(page, title)).toHaveAttribute('aria-level', '3');
+    await rowOf(page, mid).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete…' }).click();
+    await expect(dialog).toContainText(`Its 1 board and 1 folder move to “${top}”.`);
+    await dialog.getByRole('button', { name: 'Delete folder' }).click();
+    await expect(item(page, mid)).toHaveCount(0);
+    await expect(item(page, title)).toHaveAttribute('aria-level', '2');
+    await expect(item(page, low)).toHaveAttribute('aria-level', '2');
+
+    // The other browser reads again once it has the focus.
+    await other.evaluate(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(item(other, title)).toHaveCount(0, { timeout: 45_000 });
+    await rowOf(other, top).click();
+    await expect(item(other, title)).toHaveAttribute('aria-level', '2');
+    await other.close();
+
+    await page.goto(`/t/demo/board/${uid}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    await expect(page.getByRole('button', { name: 'Star board' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const starred = menu(page)
+      .getByRole('heading', { name: 'Starred' })
+      .locator('xpath=following-sibling::ul[1]');
+    await expect(starred.getByRole('link', { name: title })).toBeVisible();
+  });
+});

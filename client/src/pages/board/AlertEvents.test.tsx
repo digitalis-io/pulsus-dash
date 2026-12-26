@@ -92,7 +92,10 @@ beforeEach(() => {
   installIntersectionObserver();
   resetQueryLanguages();
   scrolled = vi.fn();
-  Element.prototype.scrollIntoView = scrolled;
+  // The page only: the menu scrolls to the board's row (#877).
+  Element.prototype.scrollIntoView = function (this: Element, arg) {
+    if (this.closest('aside') === null) scrolled.call(this, arg);
+  };
 });
 afterEach(() => {
   cleanup();
