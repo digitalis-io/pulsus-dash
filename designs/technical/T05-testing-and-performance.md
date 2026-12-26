@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.200-rc · 2026-12-26 |
+| **Version** | 1.201-rc · 2026-12-26 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1963,9 +1963,9 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.201-rc | 2026-12-26 | #565 part B ([T27](T27-time-series-style-axes-and-overlays.md), [T28](T28-field-configuration-and-import.md)): §7.1 `golden:engine-style` gains `line-mixed`, `golden:3d-style-forms` `style-mixed`, `e2e:panel-field-overrides` a style per series on both renderers, `unit:board-spec-fields` v34, `bench:frame-line-1e8` a mixed case |
 | 1.200-rc | 2026-12-26 | #877 part 1b: §7.1 adds the board tree’s gates, `unit:board-tree-model` to `perf:board-tree`, and `unit:board-tree-focus`, `-slow`, `-reveal`, `-row-listeners` and `-after-board` |
 | 1.199-rc | 2026-12-26 | #565 ([T28](T28-field-configuration-and-import.md) F-1c): §7.1 `e2e:panel-fields-editor` and `golden:panel-fields-editor` name their first part (Overrides) |
-| 1.200-rc | 2026-12-26 | #565 part B ([T27](T27-time-series-style-axes-and-overlays.md), [T28](T28-field-configuration-and-import.md)): §7.1 `golden:engine-style` gains `line-mixed`, `golden:3d-style-forms` `style-mixed`, `e2e:panel-field-overrides` a style per series on both renderers, `unit:board-spec-fields` v34, `bench:frame-line-1e8` a mixed case |
 | 1.198-rc | 2026-12-26 | #879 part A, code review: §7.1 `itest:area-move` and `itest:area-move-race` cover the limit and the lock order |
 | 1.197-rc | 2026-12-26 | #879 part A: §7.1 adds the gates of the areas Shared and Personal, `itest:board-visibility` to `itest:personal-old-binary` |
 | 1.196-rc | 2026-12-26 | #877 part 1a: §7.1 adds the board folders' gates, `itest:folder-tree` to `itest:folders-old-binary` |
