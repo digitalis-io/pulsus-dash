@@ -24,7 +24,7 @@ type Vis = DataPanelSpec['vis'];
 
 export type FieldPropId = keyof FieldProps;
 
-/** The properties in the menu's order; the Axis group is a line's. */
+/** The properties in the menu's order; the axis is a line's. */
 export const FIELD_PROPS: readonly FieldPropId[] = [
   'unit',
   'decimals',

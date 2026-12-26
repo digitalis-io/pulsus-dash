@@ -718,8 +718,6 @@ export const messages = {
   'editor.fields.matchesNone': 'matches 0 fields',
   'editor.fields.keeps': 'Still applies to {name} until this is set',
   'editor.fields.addProperty': 'Add property',
-  'editor.fields.group.standard': 'Standard',
-  'editor.fields.group.axis': 'Axis',
   'editor.fields.unit': 'Unit',
   'editor.fields.decimals': 'Decimals',
   'editor.fields.min': 'Min',

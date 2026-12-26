@@ -50,7 +50,7 @@ import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
-import { Menu, MenuItem, MenuSection } from '../../kit/Menu';
+import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
@@ -371,22 +371,6 @@ function Card(p: {
         {t(card.valid === null ? 'editor.fields.draftMatch' : 'editor.fields.draft')}
       </p>
     ) : null;
-  const add = (id: FieldPropId): void => {
-    p.onCard({ ...card, rows: [...card.rows, id] }, false);
-    p.onFocus(card.id, id, true);
-  };
-  const item = (id: FieldPropId): JSX.Element => (
-    <MenuItem
-      key={id}
-      id={id}
-      onAction={() => {
-        add(id);
-      }}
-    >
-      {propName(id)}
-    </MenuItem>
-  );
-  const standard = addable.filter((id) => id !== 'axisPlacement');
   return (
     <div
       role="group"
@@ -395,6 +379,7 @@ function Card(p: {
       }
       className={cx(styles['card'])}
       data-card={card.id}
+      data-hue={hues[0]}
       data-draft={draft ? '' : undefined}
     >
       <span className={cx(styles['rail'])} aria-hidden="true">
@@ -520,16 +505,18 @@ function Card(p: {
               </Button>
               <Popover placement="bottom start">
                 <Menu aria-label={t('editor.fields.addProperty')}>
-                  {standard.length > 0 && (
-                    <MenuSection title={t('editor.fields.group.standard')}>
-                      {standard.map(item)}
-                    </MenuSection>
-                  )}
-                  {addable.includes('axisPlacement') && (
-                    <MenuSection title={t('editor.fields.group.axis')}>
-                      {item('axisPlacement')}
-                    </MenuSection>
-                  )}
+                  {addable.map((id) => (
+                    <MenuItem
+                      key={id}
+                      id={id}
+                      onAction={() => {
+                        p.onCard({ ...card, rows: [...card.rows, id] }, false);
+                        p.onFocus(card.id, id, true);
+                      }}
+                    >
+                      {propName(id)}
+                    </MenuItem>
+                  ))}
                 </Menu>
               </Popover>
             </MenuTrigger>
