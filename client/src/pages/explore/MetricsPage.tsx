@@ -111,6 +111,7 @@ export function MetricsPage() {
     inputs,
     widthPx,
     window: win,
+    toNow: search.to === 'now',
     anchorMs,
     epoch: refreshEpoch,
     filters: exploreFilters.filters,

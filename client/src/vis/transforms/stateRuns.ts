@@ -255,7 +255,7 @@ function partsOf(
   s: SeriesFrame,
   stepMs: number,
   w: TimeWindow,
-  moments?: boolean,
+  newestMs?: number,
 ): (Part & { readonly pattern: Pattern })[] {
   const out: (Part & { readonly pattern: Pattern })[] = [];
   if (!(w.toMs > w.fromMs)) return out;
@@ -283,8 +283,8 @@ function partsOf(
   if (cursor < w.toMs && !(covered && w.toMs - cursor < stepMs)) {
     out.push(partOf(c, cursor, w.toMs, null, null, false));
   }
-  // The newest sample: what holds at the window's end (T21-004, #857).
-  const k = newestIndex(ts, w, moments);
+  // The newest sample: what holds at the window's end, at its own time, which can lie after it (T21-004, #857).
+  const k = indexAt(ts, newestMs);
   const at = ts[k] ?? NaN;
   if (Number.isFinite(s.values[k])) out.push(partOf(c, at, at, s.values[k] ?? NaN, k, false));
   return out;
@@ -303,12 +303,23 @@ function lowerBound(ts: Float64Array, t: number): number {
 }
 
 /**
- * The sample that says what holds at the window's end without covering any of the window, or −1: a value of a
- * moment (`moments`), read just then. One that covers its step is about the step after the window.
+ * When the answer's newest value, read at `asOfMs`, counts as what holds at the drawn window's end: its time, else
+ * undefined. It does while the window the frame is set to (`setToMs`, its end) reaches it, so all through a
+ * refresh's glide and as long as the pointer holds that; a pan or zoom away moves both ends. Drawn past `asOfMs`,
+ * the sample covers its step as any other does.
  */
-export function newestIndex(ts: Float64Array, w: TimeWindow, moments = false): number {
-  const k = moments ? lowerBound(ts, w.toMs) : -1;
-  return ts[k] === w.toMs ? k : -1;
+export function newestAt(
+  asOfMs: number | undefined,
+  drawnToMs: number,
+  setToMs: number,
+): number | undefined {
+  return asOfMs !== undefined && setToMs >= asOfMs && drawnToMs <= asOfMs ? asOfMs : undefined;
+}
+
+/** The sample at `t`, or −1. */
+function indexAt(ts: Float64Array, t = NaN): number {
+  const k = lowerBound(ts, t);
+  return ts[k] === t ? k : -1;
 }
 
 /** The worst of a series' `alerts` (sample, state; in order) in the window, by what its row draws; null: none. */
@@ -317,9 +328,9 @@ export function worstIn(
   alerts: readonly (readonly [number, HealthState])[],
   stepMs: number,
   w: TimeWindow,
-  moments?: boolean,
+  newestMs?: number,
 ): HealthState | null {
-  const newest = newestIndex(ts, w, moments);
+  const newest = indexAt(ts, newestMs);
   let worst: HealthState | null = null;
   for (const [i, state] of alerts) {
     const from = ts[i] ?? NaN;
@@ -419,13 +430,13 @@ export function rowRuns(
   w: TimeWindow,
   unit: Unit,
   cats: Categories,
-  moments?: boolean,
+  newestMs?: number,
 ): Run[] {
   const c = ctxOf(m, unit, cats);
   const out: Run[] = [];
   let group: (Part & { readonly pattern: Pattern })[] = [];
   let groupKey = '';
-  for (const p of partsOf(c, s, stepMs, w, moments)) {
+  for (const p of partsOf(c, s, stepMs, w, newestMs)) {
     const k = `${p.displayText}\u0000${colourKey(p.displayColour)}\u0000${p.pattern}`;
     if (group.length > 0 && k === groupKey) {
       // The newest sample has no length: in the same state it changes nothing.

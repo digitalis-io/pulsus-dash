@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.14-rc · 2026-12-25 |
+| **Version** | 1.14-rc · 2026-12-26 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0045](../adr/0045-histogram-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -198,10 +198,13 @@ the plan moves its times back by the step and it covers the step it is about. A 
 
 **The newest sample is always there.** The grid's last point lies at the window's end or up to a step after it. Read at a
 moment, it covers nothing of the window, though it is what holds at its end. When it is finite and in another state than the part before it, it is a part of no length at its own time,
-so the row, its worst state, the summary's current state, the table and the page marker all have it. When the window reached now at the
-request (it ended at most a minute before), the grid's last point was read then, and has the time of the window's end (`asOfMs` on the answer): this is decided once per answer, by the window asked for, so a later plan of
-it (a series isolated, another kind chosen) and a slow answer say the same. No plan reads the clock. A value read exactly at the window's end holds there too. In a window that had ended before, or after a pan
-back, nothing after the end counts, and a value that covers its step never does: it is about the step after the window. The page marker counts what the rows draw: no sample before the window either.
+so the row, its worst state, the summary's current state, the table and the page marker all have it. When the window is one up to now
+(its `to` is `now`, whenever it is asked for), the grid's last point was read then, and has the time of the window's end (`asOfMs` on the answer): this is decided once per answer, so a later plan of
+it (a series isolated, another kind chosen) and a slow answer say the same. No plan reads the clock. A value read exactly at the end of a fixed window holds there too (`asOfMs` is that end); nothing after it counts.
+
+The newest sample counts at the **drawn** window's right edge, with its own time, while the window that the frame is **set to** reaches `asOfMs` (`newestAt`): on the first load, in every frame of a refresh's glide,
+and as long as the pointer or the keyboard holds that glide. A pan or zoom away from `asOfMs` drops it, under the hand and after, and the way back brings it again. After a refused refresh the window goes on past `asOfMs`, and
+the sample covers one step from there as any other does. A value that covers its step never counts so: it is about the step after the window. The page marker counts what the rows draw: no sample before the window either.
 
 Adjacent parts with an equal display triple merge into one run, whatever their raw values, mapping
 indices or original texts. The run's `text` is the display text. The run keeps its `parts`. `mixed` is
@@ -1231,4 +1234,4 @@ None.
 | 1.11-rc | 2026-11-30 | Owner decision 2026-11-30: T21-003 identity is the visible name; category patterns are the opt-in "Patterns on charts" preference (off by default, on under forced colours or high contrast); the no-data and stale hatch stays, subtler (half ink, finer strokes); state glyphs only where they fit (19 px wide, 15 px tall), once centred on a merged narrow span of one state, never touching, with a top-edge tick under the preference; the reduction alert cues lose their glyphs |
 | 1.12-rc | 2026-12-02 | #551: §5 option `queryType` on the histogram (board spec v29, T22-020): `instant` is the instant source of T21-012 on a board panel |
 | 1.13-rc | 2026-12-22 | Owner decision 2026-12-22 ([VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)): T21-001 allows lit marks and gives the state timeline's lit runs; T21-014 a stack takes the shared bar fill and the edge labels move in at the frame's edge; the histogram's meter is hidden when nothing is missing |
-| 1.14-rc | 2026-12-25 | #857: T21-004 which way a sample goes and the newest sample; T21-003 alert runs in a reduction in their colour, over the row's marks, and the newest run its own; T21-005 the page marker counts what the rows draw |
+| 1.14-rc | 2026-12-26 | #857: T21-004 which way a sample goes and the newest sample; T21-003 alert runs in a reduction in their colour, over the row's marks, and the newest run its own; T21-005 the page marker counts what the rows draw |

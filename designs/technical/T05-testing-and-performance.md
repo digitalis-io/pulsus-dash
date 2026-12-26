@@ -1454,7 +1454,7 @@ to gate at 3 %.
 | Gate | Checks | Stage |
 |---|---|---|
 | `unit:heatmap-step-end` | T02 §4.4 (#857), from the request on, 5 min to 30 d on 300 to 1 200 px: a burst just before now has a column over its own time, a click on a burst selects its time, several steps in a pixel are their highest | PR |
-| `unit:state-newest` | T21-003 to T21-005 (#857), the same ranges: a state that has just begun is drawn, named by the pointer and the keyboard, and on the page marker; which way a sample goes; a bad step under a pixel keeps its colour | PR |
+| `unit:state-newest` | T21-003 to T21-005 (#857), the same ranges: a state that has just begun is drawn, named by the pointer and the keyboard, and on the page marker; which way a sample goes; a bad step under a pixel keeps its colour; the newest state in every state of the frame (first load, a refresh frame by frame, held under the pointer, refused, pan, zoom, a fixed window) | PR |
 | `unit:state-runs` | T21-003, T21-004, T21-005, T21-011 | PR |
 | `unit:patterns-pref` | T21-003 as amended 2026-11-30: the "Patterns on charts" preference is off by default, kept under `pulsus-dash.patterns` (guarded storage), applied as `data-patterns` on the root at once; forced colours or `prefers-contrast: more` turn patterns on whatever it says, and a system change updates the root and the subscribers; the user menu's Charts toggle | PR |
 | `unit:pattern-tiles` | T21-003, T22-004 as amended: no tile for a category pattern or `grid` with the preference off, today's tiles with it on; the no-data `hatch` always, at half the ink alpha in 0.5 px strokes | PR |

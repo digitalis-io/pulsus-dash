@@ -35,6 +35,7 @@ import {
   healthRank,
   hitOf,
   markAt,
+  newestAt,
   reduceRow,
   reductionCount,
   rowRuns,
@@ -153,7 +154,7 @@ function seriesWorst(
   key: string,
   step: number,
   w: TimeWindow,
-  moments: boolean | undefined,
+  newestMs: number | undefined,
 ): HealthState | null {
   let hit = alertCache.get(s);
   if (hit?.key !== key) {
@@ -166,7 +167,7 @@ function seriesWorst(
     }
     alertCache.set(s, hit);
   }
-  return worstIn(s.timestamps, hit.alerts, step, w, moments);
+  return worstIn(s.timestamps, hit.alerts, step, w, newestMs);
 }
 
 const nameOf = (s: SeriesFrame): string => s.name ?? seriesName(s.labels);
@@ -521,8 +522,14 @@ export function drawStateTimeline(
   };
   const w = i.window;
   const span = w.toMs - w.fromMs;
-  const x = (ms: number): number => plot.x + ((ms - w.fromMs) / span) * plot.width;
-  const moments = i.data.kind === 'series' ? i.data.moments : undefined;
+  // The newest state can be of a time after the drawn window: it stands at the window's end (`newestAt`).
+  const x = (ms: number): number =>
+    plot.x + ((Math.min(ms, w.toMs) - w.fromMs) / span) * plot.width;
+  const newestMs = newestAt(
+    i.data.kind === 'series' ? i.data.asOfMs : undefined,
+    w.toMs,
+    i.setToMs ?? w.toMs,
+  );
   const cats = categories(spec, all);
   const step = gapStep(i.data.kind === 'series' ? i.data.stepMs : undefined, all);
   const key = JSON.stringify(spec.mappings);
@@ -530,7 +537,7 @@ export function drawStateTimeline(
   const rows: StateRowModel[] = here.map((s, k) => {
     const idx = page * per + k;
     const runs =
-      span > 0 ? rowRuns(panelId, s, idx, spec.mappings, step, w, spec.unit, cats, moments) : [];
+      span > 0 ? rowRuns(panelId, s, idx, spec.mappings, step, w, spec.unit, cats, newestMs) : [];
     for (const r of runs) runsOf.push(r);
     const barH = Math.max(4, Math.round(pitch * spec.rowHeight));
     const y = plot.y + k * pitch;
@@ -600,7 +607,7 @@ export function drawStateTimeline(
   for (let p = 0; p < pages; p++) {
     let worst: HealthState | null = null;
     for (const s of capped.slice(p * per, p * per + per)) {
-      const sw = seriesWorst(s, spec, key, step, w, moments);
+      const sw = seriesWorst(s, spec, key, step, w, newestMs);
       if (healthRank(sw) > healthRank(worst)) worst = sw;
     }
     pageWorst.push(worst);

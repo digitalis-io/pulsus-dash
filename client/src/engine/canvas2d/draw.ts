@@ -143,6 +143,8 @@ export interface LayerInput {
   readonly spec: VisSpec;
   readonly data: FrameData;
   readonly window: TimeWindow;
+  /** The end of the window the frame is set to (`FrameController.setToMs`); absent = `window`'s. */
+  readonly setToMs?: number;
   readonly cssW: number;
   readonly cssH: number;
   readonly timeZone: string;

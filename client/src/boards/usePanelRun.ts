@@ -37,7 +37,7 @@ import { asOf, fromInstant, fromRange } from '../vis/autovis';
 import { baselineOffset, OFFSET_MS } from './baseline';
 import { BoardRunContext } from './boardRunContext';
 import type { PanelTime } from './heldTime';
-import { useClock, useTimeContext } from '../state/useTimeContext';
+import { useTimeContext } from '../state/useTimeContext';
 import { PENDING_KINDS, runsInstant } from './options';
 import {
   panelIdleKey,
@@ -223,7 +223,6 @@ export function usePanelRun(a: PanelRunInput): PanelRun {
 /** A PromQL panel's run; inactive (a LogQL panel), an idle key and no language. */
 function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const api = useApi();
-  const clock = useClock();
   const { vars, states, labels, timeReady } = useContext(BoardRunContext);
   // The panel's time: the board's, held across a tick while its request is in flight.
   const board = useTimeContext();
@@ -372,6 +371,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     readonly rank: 0 | 1;
   } | null>(null);
   // The comparison shown last, and the time range and offset it was asked for with (#828).
+  const toNow = board.search.to === 'now';
   const range = `${board.search.from}|${board.search.to}|${board.timeZone}`;
   const comparedRef = useRef<{
     readonly range: string;
@@ -421,7 +421,6 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     // Each request is bounded (`withTimeout`, here and in the store) from its start: a stalled one
     // settles as a `timeout` error, and time in the scheduler's queue doesn't count (#811).
     queryFn: async ({ signal, queryKey }): Promise<PanelOutcome> => {
-      const askedMs = clock.now();
       if (kind === null || stepMs === null) throw new Error('panel: a run without its inputs');
       if (view !== null) {
         try {
@@ -497,7 +496,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           return {
             key: queryKey,
             planned: r.planned,
-            result: asOf(fromRange(r), req.toMs, askedMs),
+            result: asOf(fromRange(r), req.toMs, toNow && shift === 0),
           };
         }
         // The window's length goes with it: `$__range` is the panel's window (#563).

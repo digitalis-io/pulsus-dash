@@ -495,7 +495,7 @@ describe('unit:state-newest (#857)', () => {
 
     it.each(SIZES)('%i min, %i px: a refresh, frame by frame', (minutes, width) => {
       for (const ms of LATER) {
-        const { h, s } = start(minutes, width, TO + ms);
+        const { h, s } = start(minutes, width, Infinity);
         expect(says(h, s)).toEqual(OK);
         const w = refresh(h, minutes, width, ms);
         const frames = glide(h, s);
@@ -524,7 +524,7 @@ describe('unit:state-newest (#857)', () => {
 
     it.each(SIZES)('%i min, %i px: a refresh with the pointer on the chart', (minutes, width) => {
       for (const ms of LATER) {
-        const { h, s } = start(minutes, width, TO + ms);
+        const { h, s } = start(minutes, width, Infinity);
         const x = s.plot.x + s.plot.width - 1;
         expect(named(h, x, s)?.part.text).toBe('Ok');
         refresh(h, minutes, width, ms);
@@ -566,7 +566,7 @@ describe('unit:state-newest (#857)', () => {
     });
 
     it('a pan while a refresh is held drops it', () => {
-      const { h, s } = start(15, 500, TO + 5_000);
+      const { h, s } = start(15, 500, Infinity);
       named(h, s.plot.x + 50, s);
       refresh(h, 15, 500, 5_000);
       h.flush();

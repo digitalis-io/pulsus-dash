@@ -63,9 +63,9 @@ step after a sample is not yet due and stays blank; a series with no samples is 
 whole window. A vanished series reads "no longer returned", whatever the `nan` mapping says.
 
 A sample goes forward from its time, as a value read at that moment does. When the query's windows cover the step (`PanelRun.perStep`,
-`perStep` in Explore) or the server applied a rate, `framePlan` moves the times back by the step instead (T21-004, #857). Else the last point, when it lies past the end of a window that reached now, gets the time of that end
-(`readBy`). `asOf` decides that at the request, with the page's clock, and `ExploreResult.asOfMs` keeps it for every plan of the answer. `newestIndex` finds the sample that holds at the window's end without covering any of it: a value of a moment
-(`FrameData.moments`) read just then. It is a part of no length when its state differs from the one before. `reduceRow` makes the last run its own mark. The page marker (`pageWorst`)
+`perStep` in Explore) or the server applied a rate, `framePlan` moves the times back by the step instead (T21-004, #857). Else the last point, when it lies past the end of a window up to now, gets the time of that end
+(`readBy`). `asOf` decides that from the page's range (`to` is `now`), and `ExploreResult.asOfMs`, then `FrameData.asOfMs`, keeps it for every plan of the answer. `newestAt` says whether that newest sample holds at the drawn window's end:
+while the window the frame is set to (`FrameController.setToMs`) reaches `asOfMs`, so all through a refresh's glide and while the pointer holds it, and not after a pan or zoom away. The sample keeps its own time. It is a part of no length when its state differs from the one before. `reduceRow` makes the last run its own mark. The page marker (`pageWorst`)
 counts what the rows draw (`worstIn`, one pass per series that stops at the window's end).
 
 Adjacent parts with the same drawn text, colour and pattern merge into a run, whatever their raw

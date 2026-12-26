@@ -103,12 +103,13 @@ function mergeResults(
   });
   const results = parts.map((p) => p.result);
   const ranged = results.find((r) => r.kind === 'series' && r.source === 'range');
+  const read = results.find((r) => r.kind === 'series' && r.asOfMs !== undefined);
   return {
     kind: 'series',
     source: ranged === undefined ? 'instant' : 'range',
     series,
     stepMs: ranged?.kind === 'series' ? ranged.stepMs : null,
-    ...(ranged?.kind === 'series' && ranged.asOfMs !== undefined ? { asOfMs: ranged.asOfMs } : {}),
+    ...(read?.kind === 'series' && read.asOfMs !== undefined ? { asOfMs: read.asOfMs } : {}),
     completeness: completenessOf(results),
     // Every ref a LogQL count of log lines: a step with no sample is 0 by default (T27-002).
     ...(results.every((r) => r.kind === 'series' && r.countLike === true)

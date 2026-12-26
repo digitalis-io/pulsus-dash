@@ -269,6 +269,13 @@ export class FrameController {
     return this.window;
   }
 
+  /** The end of the window the frame is set to: the view under a pan or zoom, else the base window's. */
+  get setToMs(): number | null {
+    const v = this.viewSpan;
+    if (this.gesture?.changed.x === true && v !== null) return toWindow(v).toMs;
+    return this.window?.toMs ?? null;
+  }
+
   /** A time chart or a stat: the kinds a follow glides (the others cut). */
   private followable(): boolean {
     const k = this.spec?.kind;
