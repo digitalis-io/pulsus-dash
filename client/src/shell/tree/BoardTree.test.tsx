@@ -9,69 +9,20 @@ import { STUB_FOLDERS_KEY, StubApi } from '../../api/StubApi';
 import { ApiError } from '../../api/types';
 import { seedWith } from '../../test/seeds';
 import { locationOf, renderApp } from '../../test/renderApp';
+import {
+  api,
+  current,
+  dialog,
+  focused,
+  names,
+  pick,
+  row,
+  show,
+  soft,
+  theTree,
+} from '../../test/boardTree';
 import { boardTreeLoader } from '../BoardsNav';
 import { writeTreeMemory } from '../boardsNavState';
-
-const f = (uid: string, title: string, parent = 'root') => ({ uid, title, parent });
-const spec = (title: string) => ({ title, panels: [], sections: [] });
-const board = (uid: string, title: string) => ({
-  uid,
-  title,
-  updatedAt: '2026-11-18T09:30:00.000Z',
-  spec: spec(title),
-});
-
-/** Infra (Kafka (Lag, Topics), Empty), Shop (Carts); Overview, Payments. */
-function api(): StubApi {
-  localStorage.setItem(
-    STUB_FOLDERS_KEY,
-    JSON.stringify({
-      folders: [
-        f('infra', 'Infra'),
-        f('kafka', 'Kafka', 'infra'),
-        f('empty', 'Empty one', 'infra'),
-        f('shop', 'Shop'),
-      ],
-      boards: { lag: 'kafka', topics: 'kafka', carts: 'shop' },
-    }),
-  );
-  return new StubApi(
-    seedWith({
-      boards: [
-        board('lag', 'Lag'),
-        board('topics', 'Topics'),
-        board('carts', 'Carts'),
-        board('over', 'Overview'),
-        board('pay', 'Payments'),
-      ],
-    }),
-  );
-}
-
-const theTree = () => screen.findByRole('tree', { name: 'Boards' });
-const row = (name: string) => screen.getByRole('treeitem', { name });
-const names = () =>
-  screen
-    .getAllByRole('treeitem')
-    .map((x) => document.getElementById(x.getAttribute('aria-labelledby') ?? '')?.textContent);
-const focused = () => {
-  const at = document.activeElement?.getAttribute('aria-labelledby') ?? '';
-  return document.getElementById(at)?.textContent;
-};
-const current = () =>
-  [...document.querySelectorAll('aside [aria-current="page"]')].map((x) =>
-    x.getAttribute('role') === 'treeitem' ? focusName(x) : x.textContent,
-  );
-const focusName = (x: Element) =>
-  `row ${document.getElementById(x.getAttribute('aria-labelledby') ?? '')?.textContent ?? ''}`;
-const soft = () => [...document.querySelectorAll('[data-soft]')].map(focusName);
-
-async function show(url: string, folders: string[] = [], a = api()) {
-  writeTreeMemory(localStorage, { folders });
-  const app = renderApp(url, { api: a });
-  await theTree();
-  return { ...app, api: a };
-}
 
 afterEach(() => {
   boardTreeLoader.reset();
@@ -147,6 +98,21 @@ describe('unit:board-tree-keys', () => {
     });
     await user.keyboard('pa');
     expect(focused()).toBe('Payments');
+  });
+
+  it('a space while a name is typed is part of it; later it presses the row', async () => {
+    const a = api();
+    await a.createFolder('demo', 'Shop two', 'root');
+    const { user } = await show('/t/demo/admin', [], a);
+    act(() => {
+      row('Infra').focus();
+    });
+    await user.keyboard('shop t');
+    expect(focused()).toBe('Shop two');
+    expect(row('Shop')).toHaveAttribute('aria-expanded', 'false');
+    await new Promise((r) => setTimeout(r, 750));
+    await user.keyboard(' ');
+    expect(row('Shop two')).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('Enter opens the board, with a modifier in a tab; keys of the page stay out', async () => {
@@ -302,7 +268,7 @@ describe('unit:board-tree-states', () => {
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     expect(await within(nav).findByText('No boards yet')).toBeVisible();
     await user.click(within(nav).getByRole('button', { name: 'New board' }));
-    expect(await screen.findByRole('dialog', { name: 'New board' })).toBeVisible();
+    expect(await dialog('New board')).toBeVisible();
     view.unmount();
 
     const a = api();
@@ -313,15 +279,6 @@ describe('unit:board-tree-states', () => {
     expect(screen.getByText('Not all boards are shown')).toBeVisible();
   });
 });
-
-/** Opens the menu of `name` and presses `item`. */
-async function pick(user: ReturnType<typeof renderApp>['user'], name: string, item: string) {
-  const [more] = within(row(name)).getAllByRole('button', { name: `Actions for ${name}` });
-  if (more === undefined) throw new Error(`no menu for ${name}`);
-  await user.click(more);
-  await user.click(await screen.findByRole('menuitem', { name: item }));
-  return screen.findByRole('dialog');
-}
 
 describe('unit:folder-dialogs', () => {
   it('a new folder: a refusal by its field, then the folder has the focus', async () => {
@@ -407,7 +364,8 @@ describe('unit:folder-dialogs', () => {
     });
     await user.keyboard('{End}');
     expect(at('Shop')).toHaveAttribute('aria-selected', 'true');
-    await user.click(go);
+    expect(go).toBeEnabled();
+    await user.keyboard('{Enter}');
     expect(await screen.findByText('Moved “Kafka” to Shop')).toBeVisible();
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
@@ -431,7 +389,7 @@ describe('unit:folder-dialogs', () => {
 });
 
 describe('unit:rule-filter-folder', () => {
-  it('a move and a folder rename refetch the rule list’s Board filter', async () => {
+  it('a move and a rename, of a board or a folder, refetch the rule list’s Board filter', async () => {
     const { user, queryClient } = await show('/t/demo/admin');
     const keys = ['ruleFilterOption', 'ruleFilterOptionValue'];
     const seed = (): void => {
@@ -443,6 +401,15 @@ describe('unit:rule-filter-folder', () => {
     let d = await pick(user, 'Overview', 'Move to…');
     await user.click(within(d).getByRole('treeitem', { name: 'Shop' }));
     await user.click(within(d).getByRole('button', { name: 'Move' }));
+    await waitFor(() => {
+      expect(stale()).toEqual([true, true]);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    seed();
+    d = await pick(user, 'Overview', 'Rename');
+    await user.type(within(d).getByRole('textbox'), ' 2{Enter}');
     await waitFor(() => {
       expect(stale()).toEqual([true, true]);
     });
