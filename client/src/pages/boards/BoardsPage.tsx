@@ -17,15 +17,9 @@ import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
-import { NotPrivate } from '../../shell/NotPrivate';
 import { usePageTitle } from '../../shell/PageTitle';
 import { PersonalMark } from '../../shell/PersonalMark';
-import {
-  BOARD_LINK_STATE,
-  NEW_BOARD_STATE,
-  useBoards,
-  useBoardTree,
-} from '../../shell/SidebarBoards';
+import { BOARD_LINK_STATE, NEW_BOARD_STATE, useBoards } from '../../shell/SidebarBoards';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
 import { useTimeContext } from '../../state/useTimeContext';
@@ -56,7 +50,6 @@ export function BoardsPage() {
   const { tenant } = useShellRoute();
   const { search, timeZone } = useTimeContext();
   const boards = useBoards(tenant);
-  const isPrivate = useBoardTree(tenant, false).data?.private === true;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState<BoardDialog | null>(null);
@@ -195,7 +188,6 @@ export function BoardsPage() {
       <p role="status" aria-label={t('boards.status')} className={cx(styles['notice'])}>
         {notice}
       </p>
-      {!isPrivate && boards.data?.items.some((b) => b.personal) && <NotPrivate />}
       {body}
       {boards.isSuccess && boards.data.truncated && (
         <p className={cx(pages['muted'])}>{t('boards.truncated')}</p>

@@ -336,7 +336,15 @@ export function BoardTree(p: BoardTreeProps) {
   const endNote = useCallback((): void => {
     setNote(NO_NOTE);
   }, []);
-  const undo = useUndo(tenant, say, onAsk);
+  const askUndo = useCallback(
+    (a: TreeAsk): void => {
+      // The server's question may come late: a dialog opened meanwhile stays.
+      if (asked.current === null) onAsk(a);
+      else say(tt('failed'));
+    },
+    [onAsk, say],
+  );
+  const undo = useUndo(tenant, say, askUndo);
 
   // The hint: the row's full path, once the pointer or the keyboard's focus rests on it.
   const [hint, setHint] = useState<{ readonly text: string; readonly el: Element } | null>(null);

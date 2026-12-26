@@ -180,6 +180,22 @@ describe('unit:area-moves', () => {
     expect(await places(a, 'mine')).toBe('root');
   });
 
+  it('a late question to an Undo leaves the dialog opened meanwhile alone', async () => {
+    const a = personalApi();
+    const { user } = await show('/t/demo/admin', [], a);
+    await move(user, 'Mine', 'Shared');
+    await noDialog();
+    vi.spyOn(a, 'moveBoard').mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+      throw confirm({ links: { count: 1, hidden: false } });
+    });
+    await user.click(undo());
+    const d = await pick(user, 'Shop', 'Rename');
+    await settle(500);
+    expect(screen.getByRole('dialog')).toBe(d);
+    expect(status()).toBe('The change could not be saved. Try again.');
+  });
+
   it('Undo of a move to Shared that someone has moved on asks', async () => {
     const a = personalApi({ private: true });
     const { user } = await show('/t/demo/admin', [], a);
@@ -243,7 +259,6 @@ describe('unit:privacy-words', () => {
     await settle(50);
     const page = document.body.textContent.replaceAll(/Not private yet\./g, '');
     expect(page).not.toMatch(/only you|private/i);
-    expect(document.querySelector('[data-not-private]')).not.toBeNull();
     const d = await pick(user, 'Mine', 'Move to…');
     expect(d.textContent).not.toMatch(/only you|private/i);
   });
