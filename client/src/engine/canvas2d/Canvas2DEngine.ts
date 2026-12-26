@@ -1281,7 +1281,10 @@ class Canvas2DFrame implements ChartFrame {
     if (m === null || v === null) return null;
     // A state timeline: the pointer's segment, else the keyboard's focused mark (T21 §4.2).
     if (m.pick?.kind === 'stateTimeline' && this.ctl.pointer === null && this.stateKeys.active) {
-      return this.stateKeys.hover(m.pick);
+      const h = this.stateKeys.hover(m.pick);
+      // Its row or its time has gone: what it held goes on.
+      if (h === null) this.ctl.releaseFollow();
+      return h;
     }
     return hoverAt(m, v, this.ctl.keyIndex, this.ctl.pointer);
   }

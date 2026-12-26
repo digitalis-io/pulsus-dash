@@ -297,7 +297,7 @@ export class FrameController {
   }
 
   /** A ready follow glides from the view on screen to the base window, unless the user interacts. */
-  private releaseFollow(): void {
+  releaseFollow(): void {
     const f = this.follow;
     if (f === null || !f.ready || this.interacting() || this.disposed) return;
     this.deps.clearTimer(f.timer);

@@ -200,6 +200,21 @@ describe('a mark the keyboard has focused keeps through a refresh (#869)', () =>
     c.target.remove();
   });
 
+  it('a refresh without its row ends the focus and goes on', () => {
+    const c = focusEnd();
+    c.h.frame.setTimeWindow({ fromMs: 20 * S, toMs: 80 * S }, 'follow');
+    const gone = data(at(80));
+    c.h.frame.setData({
+      ...gone,
+      series: [seriesFrame('00000000000000b2', at(80), state(at(80)), { job: 'web' })],
+    });
+    c.h.flush();
+    c.glide();
+    expect(c.said()).toBeNull();
+    expect(c.from()).toBe(20 * S);
+    c.target.remove();
+  });
+
   it('new marks before or after it don’t move the focus', () => {
     const c = focusEnd();
     // The same window: the first ok run is now missing its start, so a mark is added before it.
