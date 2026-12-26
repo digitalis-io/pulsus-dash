@@ -81,6 +81,7 @@ export const devMessages = {
   'gallery.lineColourThresholdsFill': 'CPU filled in its threshold bands',
   'gallery.lineColourForced': 'CPU threshold bands as patterns',
   'gallery.lineAlerts': 'Checkout latency with its alerts',
+  'gallery.lineMixed': 'Requests, last week, errors and latency, each in its own style',
   'gallery.statUptime': 'Uptime',
   'gallery.statGrid': 'p99 latency by service',
   'gallery.statDelta': 'Requests against a day before',

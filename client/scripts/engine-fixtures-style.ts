@@ -4,7 +4,7 @@
  * `canvas2d/fill.ts`, which `dash-scene::style` must equal on the same inputs (`tests/style.rs`).
  *
  * Stack cases: groups apart, a missing sample, percent shares, a sum of 0, negative piles, a
- * series changing pile, an unstacked series beside a stack, and the gallery's `line-stacked` and
+ * series changing pile, an unstacked series beside a stack, a stack on each axis (#565), and the gallery's `line-stacked` and
  * `line-percent` data. Band cases: a flat and a stacked join, a change of pile, a pinned axis with
  * the line above and below the plot, gaps (a NaN top, a NaN base, a NaN inside a column), the
  * joins across both plot edges, and every series of the gallery's `line-stacked` at the gallery
@@ -40,7 +40,15 @@ interface Line {
 }
 
 interface StyleSources {
-  stackSeries: (s: readonly SeriesIn[], styles: (key: string) => { stack: Stack }) => Stacked;
+  stackSeries: (
+    s: readonly SeriesIn[],
+    styles: (key: string) => { stack: Stack },
+    right?: (key: string) => boolean,
+  ) => Stacked;
+  styleGroups: (
+    spec: unknown,
+    keys: readonly string[],
+  ) => { side: 'left' | 'right'; series: readonly number[] }[];
   bandPolygons: (
     ts: Float64Array,
     top: Float64Array,
@@ -87,18 +95,21 @@ const key = (k: number): string => k.toString(16).padStart(16, '0');
 function stackCase(
   s: StyleSources,
   name: string,
-  input: readonly { s: SeriesIn; stack: Stack }[],
+  input: readonly { s: SeriesIn; stack: Stack; axis?: 'right' }[],
 ): unknown {
   const stacks = new Map(input.map((x) => [x.s.key, x.stack]));
+  const right = new Set(input.flatMap((x) => (x.axis === undefined ? [] : [x.s.key])));
   const out = s.stackSeries(
     input.map((x) => x.s),
     (k) => ({ stack: stacks.get(k) ?? null }),
+    (k) => right.has(k),
   );
   return {
     case: name,
     series: input.map((x) => ({
       t: Array.from(x.s.timestamps),
       v: Array.from(x.s.values),
+      ...(x.axis === undefined ? {} : { axis: x.axis }),
       stack: x.stack,
     })),
     out: out.series.map((o, k) => ({
@@ -114,6 +125,55 @@ function gallerySeries(s: StyleSources, win: Window, id: string): SeriesIn[] {
   const e = s.galleryEntries(win).find((x) => x.id === id);
   const d = e?.data as { kind: string; series?: SeriesIn[] } | undefined;
   return d?.kind === 'series' ? (d.series ?? []) : [];
+}
+
+/**
+ * `style-groups.json` (#565, T27-010): the series drawn together (`vis/style.ts` `styleGroups`), which
+ * `dash-scene::style_groups` must equal: by side and style, the panel's own look first, an own style
+ * equal to it in its group.
+ */
+export async function styleGroupRows(root: string): Promise<unknown[]> {
+  const s = await load(root);
+  const auto = { fill: 'auto', stack: null, points: 'auto' };
+  const bars = { ...auto, draw: 'bars' };
+  const dash = { own: { ...auto, dash: [8, 4] } };
+  const plain = (width: number): unknown => ({
+    axis: 'right',
+    own: { fill: null, stack: null, points: 'never', width },
+  });
+  const written = {
+    ...{ fill: 'auto', stack: null, draw: 'line', width: 1.5, points: 'auto', pointSize: 5 },
+    ...{ interpolation: 'linear', nulls: { mode: 'gap' }, gapAboveMs: null },
+  };
+  const right = { axis: 'right' };
+  const row = (name: string, style: unknown, series: readonly object[]): unknown => {
+    const spec = {
+      kind: 'line',
+      unit: { kind: 'none' },
+      style,
+      axes: [{ side: 'left' }, { side: 'right' }],
+      seriesStyle: Object.fromEntries(
+        series.flatMap((x, i) => (Object.keys(x).length === 0 ? [] : [[key(i + 1), x]])),
+      ),
+    };
+    const groups = s.styleGroups(
+      spec,
+      series.map((_, i) => key(i + 1)),
+    );
+    return {
+      case: name,
+      style,
+      series,
+      groups: groups.map((g) => ({ side: g.side, series: g.series })),
+    };
+  };
+  return [
+    row('left-right-own', auto, [{}, dash, { own: bars }, right, dash]),
+    row('own-as-the-panel', auto, [{}, { own: written }, { axis: 'hidden' }]),
+    row('bars-with-a-plain-right-line', { ...bars, width: 2 }, [{}, right, plain(3), plain(2)]),
+    row('all-right', bars, [right, right]),
+    row('the-panel-group-first', auto, [dash, {}, { own: bars }, dash]),
+  ];
 }
 
 export async function styleStackRows(root: string, win: Window): Promise<unknown[]> {
@@ -160,6 +220,19 @@ export async function styleStackRows(root: string, win: Window): Promise<unknown
       'gallery-line-percent',
       gallerySeries(s, win, 'line-percent').map((x) => ({ s: x, stack: percent })),
     ),
+    // #565 (T27-004): the series of each axis pile apart.
+    stackCase(s, 'per-axis', [
+      { s: series(key(1), [0, 1], [1, 2]), stack: normal },
+      { s: series(key(2), [0, 1], [30, 60]), stack: normal, axis: 'right' },
+      { s: series(key(3), [0, 1], [3, 2]), stack: normal },
+      { s: series(key(4), [0, 1], [-5, 10]), stack: normal, axis: 'right' },
+    ]),
+    stackCase(s, 'per-axis-percent', [
+      { s: series(key(1), [0, 1], [1, 2]), stack: percent },
+      { s: series(key(2), [0, 1], [30, 60]), stack: percent, axis: 'right' },
+      { s: series(key(3), [0, 1], [3, 2]), stack: percent },
+      { s: series(key(4), [0, 1], [10, 0]), stack: percent, axis: 'right' },
+    ]),
   ];
   return rows;
 }

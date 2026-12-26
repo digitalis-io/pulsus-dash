@@ -356,6 +356,8 @@ export function layerRows(
     fromGallery('line-colour-forced'),
     // #526 part B (T27-013 (b), (c), T27-009 (c)): a board panel's alerts.
     fromGallery('line-alerts'),
+    // #565 (T27-010): a style per series, on both axes.
+    fromGallery('line-mixed'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th

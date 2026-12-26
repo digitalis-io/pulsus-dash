@@ -51,6 +51,7 @@ describe('unit:synth', () => {
       'line-colour-thresholds-fill',
       'line-colour-forced',
       'line-alerts',
+      'line-mixed',
     ]);
     expect(b).toEqual(a);
     for (const [i, e] of a.entries()) {
