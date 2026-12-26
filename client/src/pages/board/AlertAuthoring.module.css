@@ -178,6 +178,10 @@
   font-size: var(--font-size-sm);
 }
 
+.say {
+  margin: 0;
+}
+
 .footer {
   display: flex;
   flex-wrap: wrap;

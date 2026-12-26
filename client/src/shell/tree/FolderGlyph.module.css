@@ -46,7 +46,34 @@
   display: none;
 }
 
+/* A folder of Personal (#879) where the list around it has both areas. */
+.folder[data-personal] {
+  --folder-front: var(--section-hue-3);
+  --folder-back:
+    linear-gradient(var(--shadow-ambient), var(--shadow-ambient)),
+    linear-gradient(var(--shadow-key), var(--shadow-key)), var(--section-hue-3);
+}
+
+/* An area: people, in the colour of its name. */
+.area {
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  background: currentcolor;
+  mask: url('./people.svg') center / contain no-repeat;
+}
+
+.area[data-personal] {
+  background: var(--section-hue-3);
+  mask-image: url('../person.svg');
+}
+
 @media (forced-colors: active) {
+  .area {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
   .folder::before,
   .flap {
     forced-color-adjust: none;

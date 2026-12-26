@@ -8,6 +8,7 @@ import { t } from '../i18n/t';
 import { contextSearchString } from '../state/contextSearch';
 import { useTimeContext } from '../state/useTimeContext';
 import { useShellRoute } from './useShellRoute';
+import { PersonalMark } from './PersonalMark';
 import styles from './Sidebar.module.css';
 import { cx } from '../kit/cx';
 
@@ -35,14 +36,15 @@ export function useBoards(tenant: string) {
 /**
  * Starred, from the BFF (plan #61 Part C §4.5). Refetched on every return to the tab, whatever its
  * age (the app default is no focus refetch), so another browser's change shows; another tab of
- * this profile invalidates it through `BoardPrefs`.
+ * this profile invalidates it through `BoardPrefs`. Without `read` it only looks (`useBoardTree`).
  */
-export function useStarred(tenant: string) {
+export function useStarred(tenant: string, read = true) {
   const api = useApi();
   return useQuery({
     queryKey: ['starred', tenant],
     queryFn: ({ signal }) => api.listStarred(tenant, signal),
     refetchOnWindowFocus: 'always',
+    enabled: read,
   });
 }
 
@@ -61,12 +63,13 @@ export function useBoardTree(tenant: string, read = true) {
 }
 
 /** Recent, from the BFF, newest first; refetched as Starred is. */
-export function useRecent(tenant: string) {
+export function useRecent(tenant: string, read = true) {
   const api = useApi();
   return useQuery({
     queryKey: ['recent', tenant],
     queryFn: ({ signal }) => api.listRecent(tenant, signal),
     refetchOnWindowFocus: 'always',
+    enabled: read,
   });
 }
 
@@ -105,6 +108,7 @@ function BoardLinks({
               </span>
             )}
             <span className={cx(styles['label'])}>{b.title}</span>
+            {b.personal && <PersonalMark />}
           </Link>
         </li>
       ))}

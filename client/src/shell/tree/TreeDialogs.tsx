@@ -4,31 +4,39 @@
  * dialogs are the Boards page's.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../app/providers';
 import type { Board, Folder } from '../../api/types';
-import { invalidateBoardFolders, invalidateBoardLists } from '../../boards/queries';
+import {
+  invalidateBoardFolders,
+  invalidateBoardLists,
+  invalidateMoved,
+} from '../../boards/queries';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog, type ModalDialogProps } from '../../kit/Dialog';
+import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import { BoardDialogs } from '../../pages/boards/BoardDialogs';
 import { contextSearchString } from '../../state/contextSearch';
 import { useIsLeaving } from '../../state/useLeaving';
 import { useTimeContext } from '../../state/useTimeContext';
+import { NotPrivate } from '../NotPrivate';
 import { NEW_BOARD_STATE } from '../SidebarBoards';
 import type { TreeAsk } from './asks';
-import { FolderGlyph } from './FolderGlyph';
 import { FolderPicker } from './FolderPicker';
 import {
-  ancestors,
+  areaOf,
+  FOLDER_DEPTH_MAX,
+  folderOptions,
   moveBlock,
+  pathText,
   type FolderNode,
   type ParentNode,
   type TreeModel,
-  type TreeNode,
 } from './model';
+import { lossOf, lossTexts, movedText, sendMove, type Loss, type Moved } from './moves';
 import { countText, refusal, tt } from './text';
 import styles from './TreeDialogs.module.css';
 
@@ -39,8 +47,8 @@ export interface TreeDialogsProps {
   /** False: the tree was cut, so its counts may be short. */
   readonly whole: boolean;
   readonly onClose: () => void;
-  /** What was done, for the status line, and the folder it made. */
-  readonly onDone: (text: string, made?: Folder) => void;
+  /** What was done, for the status line, the folder it made, and the move that Undo takes back. */
+  readonly onDone: (text: string, made?: Folder, undo?: Moved) => void;
 }
 
 /** A dialog that sends one change; `send` rejects with the server's refusal. */
@@ -113,16 +121,9 @@ function Failure({ text }: { text: string }) {
   );
 }
 
-/** Where something is or goes: the folder's glyph and its path. */
-function Place({ at, top }: { at: ParentNode; top: string }) {
-  const path = at.kind === 'area' ? [] : [...ancestors(at), at];
-  return (
-    <span className={cx(styles['place'])}>
-      <FolderGlyph open />
-      <span>{[top, ...path.map((f) => f.title)].join(' / ')}</span>
-    </span>
-  );
-}
+/** A folder or board goes to Personal, which isn't private yet. */
+const warns = (p: Pick<TreeDialogsProps, 'model'>, to: ParentNode | null): boolean =>
+  to !== null && areaOf(to).personal && !p.model.private;
 
 function FolderNameDialog({
   ask,
@@ -134,7 +135,8 @@ function FolderNameDialog({
   const api = useApi();
   const queryClient = useQueryClient();
   const renamed = ask.kind === 'renameFolder' ? ask.node : null;
-  const parent = ask.kind === 'newFolder' ? ask.parent : ask.node.parent;
+  const from = ask.kind === 'newFolder' ? ask.parent : ask.node.parent;
+  const [parent, setParent] = useState<ParentNode>(from);
   const [name, setName] = useState(renamed?.title ?? '');
   const [error, setError] = useState({ at: '', text: '' });
   const send = async (): Promise<void> => {
@@ -144,10 +146,15 @@ function FolderNameDialog({
         renamed === null
           ? await api.createFolder(p.tenant, name, parent.uid)
           : await api.updateFolder(p.tenant, renamed.uid, { title: name });
-      if (renamed === null) p.onDone(tt('did.create', { title: f.title }), f);
+      // By the name it was asked by: the server's answer for the top level is the area's.
+      if (renamed === null)
+        p.onDone(tt('did.create', { title: f.title }), { ...f, parent: parent.uid });
       else p.onDone(tt('did.rename', { title: f.title }));
     } catch (e) {
-      setError(refusal(e, parent.title));
+      const refused = refusal(e, parent.title);
+      setError(refused);
+      // Its folder is gone: the next try goes to the top level of the same area.
+      if (refused.at === '/parent' && !p.model.folders.has(parent.uid)) setParent(areaOf(parent));
       throw e;
     } finally {
       void invalidateBoardFolders(queryClient);
@@ -171,11 +178,22 @@ function FolderNameDialog({
         autoComplete="off"
       />
       {renamed === null && (
-        <p className={cx(styles['line'])}>
-          {tt('in')} <Place at={parent} top={p.model.areas[0].title} />
-        </p>
+        <Select
+          label={tt('folder')}
+          value={parent.uid}
+          options={folderOptions(p.model.areas).map((o) => ({
+            ...o,
+            disabled: (p.model.folders.get(o.id)?.level ?? 0) >= FOLDER_DEPTH_MAX,
+          }))}
+          onChange={(uid) => {
+            const to = [...p.model.areas, ...p.model.folders.values()].find((n) => n.uid === uid);
+            if (to !== undefined) setParent(to);
+          }}
+          error={error.at === '/parent' ? error.text : null}
+        />
       )}
-      <Failure text={error.at === '/title' ? '' : error.text} />
+      {renamed === null && warns(p, parent) && <NotPrivate />}
+      <Failure text={error.at === '' ? error.text : ''} />
     </ChangeDialog>
   );
 }
@@ -243,25 +261,83 @@ function DeleteFolderDialog({ node, p }: { node: FolderNode; p: TreeDialogsProps
   );
 }
 
-function MoveDialog({ node, p }: { node: TreeNode; p: TreeDialogsProps }) {
+/** The question can't be answered at once: the second press of a double click is not for it. */
+const ANSWER_MS = 400;
+
+/** What others lose by the move, once the server has asked. It takes the focus: a second Enter sends nothing. */
+function Question({ texts }: { texts: readonly string[] }) {
+  const focus = useCallback((el: HTMLDivElement | null): void => {
+    el?.focus();
+  }, []);
+  return (
+    <div ref={focus} tabIndex={-1} className={cx(styles['question'])} data-move-question="">
+      {texts.map((text) => (
+        <p key={text} className={cx(styles['body'])}>
+          {text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function MoveDialog({
+  ask,
+  p,
+}: {
+  ask: Extract<TreeAsk, { kind: 'move' }>;
+  p: Pick<TreeDialogsProps, 'tenant' | 'model' | 'onClose' | 'onDone'>;
+}) {
+  const { node } = ask;
   const api = useApi();
   const queryClient = useQueryClient();
-  const [to, setTo] = useState<ParentNode | null>(null);
+  const [to, setTo] = useState<ParentNode | null>(ask.asked?.to ?? ask.to ?? null);
+  const [loss, setLoss] = useState<Loss | null>(ask.asked?.loss ?? null);
   const [error, setError] = useState('');
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (loss === null) return undefined;
+    const id = window.setTimeout(() => {
+      setReady(true);
+    }, ANSWER_MS);
+    return () => {
+      window.clearTimeout(id);
+    };
+  }, [loss]);
   const send = async (): Promise<void> => {
     if (to === null) return;
+    const areas = areaOf(to) !== areaOf(node);
     setError('');
     try {
-      if (node.kind === 'board') await api.moveBoard(p.tenant, node.uid, to.uid);
-      else await api.updateFolder(p.tenant, node.uid, { parent: to.uid });
-      p.onDone(tt('did.move', { title: node.title, to: to.title }));
+      await sendMove(api, p.tenant, node, to, loss !== null);
+      p.onDone(movedText(node, to, p.model.private), undefined, {
+        node,
+        to,
+        refiled: loss !== null && (loss.filed.count > 0 || loss.filed.hidden),
+      });
     } catch (e) {
-      setError(refusal(e).text);
+      const asked = lossOf(e);
+      if (asked === null) setError(refusal(e).text);
+      else setLoss(asked);
       throw e;
     } finally {
-      void invalidateBoardFolders(queryClient);
+      void invalidateMoved(queryClient, areas);
     }
   };
+  if (loss !== null && to !== null)
+    return (
+      <ChangeDialog
+        title={tt('move.ask', { title: node.title, to: pathText(to) })}
+        icon="move"
+        primary={tt('move.confirm')}
+        disabled={!ready}
+        send={send}
+        onSent={p.onClose}
+        onClose={p.onClose}
+      >
+        <Question texts={lossTexts(loss, node, p.model.private)} />
+        <Failure text={error} />
+      </ChangeDialog>
+    );
   return (
     <ChangeDialog
       title={tt('move.title', { title: node.title })}
@@ -276,13 +352,14 @@ function MoveDialog({ node, p }: { node: TreeNode; p: TreeDialogsProps }) {
         label={tt('move.to')}
         areas={p.model.areas}
         value={to?.uid ?? null}
-        start={node.parent.uid}
+        start={ask.to?.uid ?? node.parent.uid}
         blocked={(f) => {
           const why = moveBlock(node, f);
           return why === null ? null : tt(`block.${why}`);
         }}
         onChange={setTo}
       />
+      {warns(p, to) && <NotPrivate />}
       <Failure text={error} />
     </ChangeDialog>
   );
@@ -307,7 +384,7 @@ export function TreeDialogs(p: TreeDialogsProps) {
     case 'deleteFolder':
       return <DeleteFolderDialog node={ask.node} p={p} />;
     case 'move':
-      return <MoveDialog node={ask.node} p={p} />;
+      return <MoveDialog ask={ask} p={p} />;
     case 'newBoard':
       return (
         <BoardDialogs

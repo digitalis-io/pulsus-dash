@@ -607,6 +607,12 @@ export const alertsMessages = {
   'alerts.panel.block.logs': 'A log list has no values to alert on: use a LogQL metric query',
   'alerts.panel.block.variables': "Wait for the board's variables to load",
   'alerts.drawer.new': 'New alert · {panel}',
+  // #879: an alert on a board in Personal.
+  'alerts.personal.title': 'Add an alert',
+  'alerts.personal.body': 'Alert rules reach other people, so they link to shared boards.',
+  'alerts.personal.unlinked': 'Create without a link',
+  'alerts.personal.share': 'Move the board to Shared…',
+  'alerts.personal.cancel': 'Cancel',
   'alerts.drawer.edit': 'Edit alert · {title}',
   'alerts.drawer.link': '{board} › {panel} · {refs} · v{version}',
   'alerts.drawer.entity': 'Entity {id}',

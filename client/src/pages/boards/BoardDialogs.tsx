@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../../app/providers';
 import {
   BoardConflictError,
+  PERSONAL_FOLDER,
   ROOT_FOLDER,
   isApiError,
   type Board,
@@ -27,7 +28,8 @@ import { cx } from '../../kit/cx';
 import styles from './BoardsPage.module.css';
 import { invalidateBoardFolders, invalidateBoardLists } from '../../boards/queries';
 import { useBoardTree } from '../../shell/SidebarBoards';
-import { allFolders, buildModel, pathText } from '../../shell/tree/model';
+import { NotPrivate } from '../../shell/NotPrivate';
+import { areaOf, buildModel, folderOptions } from '../../shell/tree/model';
 
 /** False once the dialog is gone: an answer that comes later must not close the next one. */
 function useLive(): RefObject<boolean> {
@@ -76,19 +78,21 @@ function Failure({ text }: { text: string | null }) {
   );
 }
 
-/** The folders to choose from, by their paths, after the top level; none: there is no choice. */
-function useFolderOptions(tenant: string): readonly { id: string; label: string }[] {
+/** The areas and folders to choose from; until the tree is in there is no choice. */
+function useFolders(tenant: string) {
   const tree = useBoardTree(tenant).data;
-  return useMemo(
-    () =>
-      tree === undefined || tree.folders.length === 0
-        ? []
-        : buildModel(tree).areas.flatMap((a) => [
-            { id: a.uid, label: a.title },
-            ...allFolders(a.items).map((f) => ({ id: f.uid, label: pathText(f) })),
-          ]),
-    [tree],
-  );
+  return useMemo(() => {
+    const model = buildModel(tree ?? { folders: [], boards: [], truncated: false });
+    return {
+      private: model.private,
+      options: tree === undefined ? [] : folderOptions(model.areas),
+      /** The top level of the area that `uid` is in. */
+      top: (uid: string): string => {
+        const at = model.areas.find((a) => a.uid === uid) ?? model.folders.get(uid);
+        return at === undefined ? ROOT_FOLDER : areaOf(at).uid;
+      },
+    };
+  }, [tree]);
 }
 
 function NewBoardDialog({
@@ -106,8 +110,9 @@ function NewBoardDialog({
   const api = useApi();
   const queryClient = useQueryClient();
   const live = useLive();
-  const folders = useFolderOptions(tenant);
+  const folders = useFolders(tenant);
   const [folder, setFolder] = useState(from);
+  const inPersonal = folders.top(folder) === PERSONAL_FOLDER;
   const [folderError, setFolderError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -136,8 +141,8 @@ function NewBoardDialog({
         setError(at('/title'));
         setFolderError(at('/folder'));
         if (at('/folder') !== null) {
-          // It is gone: the folders are read again, and the next try goes to the top level.
-          setFolder(ROOT_FOLDER);
+          // It is gone: the folders are read again, and the next try goes to the top level of its area.
+          setFolder(folders.top(folder));
           void invalidateBoardFolders(queryClient);
         }
         if (at('/title') === null && at('/folder') === null) setFailure(t('boards.failed'));
@@ -169,17 +174,18 @@ function NewBoardDialog({
           autoFocus
           autoComplete="off"
         />
-        {folders.length > 0 && (
+        {folders.options.length > 0 && (
           <Select
             label={t('boards.folder')}
             value={folder}
-            options={folders}
+            options={folders.options}
             onChange={setFolder}
             error={folderError}
           />
         )}
+        {inPersonal && !folders.private && <NotPrivate />}
         {/* Without a field for the folder, its error is here. */}
-        <Failure text={failure ?? (folders.length === 0 ? folderError : null)} />
+        <Failure text={failure ?? (folders.options.length === 0 ? folderError : null)} />
         <Actions onCancel={onClose} primary={t('boards.create')} onPrimary={create} busy={busy} />
       </form>
     </ModalDialog>

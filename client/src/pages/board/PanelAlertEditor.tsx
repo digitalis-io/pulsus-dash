@@ -362,6 +362,7 @@ function AlertWindow(
         ? null
         : { refs: l.refs, version: l.source.boardVersion, status: status ?? null };
     }
+    if (src.unlinked === true) return null;
     let refs: string[];
     try {
       refs = closure(specFromDraft(draft).queries, [draft.condition.ref]).map((q) => q.ref);
@@ -396,7 +397,8 @@ function AlertWindow(
     head,
     update,
     unit: src.panel.vis.unit,
-    fired: { board: src.board.uid },
+    // To alerting a board in Personal isn't there.
+    fired: src.unlinked === true ? null : { board: src.board.uid },
     fetchUnsupported: true,
   });
   const sentTitle = 'body' in sub.state ? sub.state.body.title : draft.title;

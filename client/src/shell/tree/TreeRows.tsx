@@ -1,14 +1,20 @@
 /**
- * The rows of the board tree (#877, plan §4.5): the ARIA tree pattern, nested. Each item
- * takes the focus; a board's holds a real link. Each row reads its own state from the
+ * The rows of the board tree (#877, plan §4.5): the ARIA tree pattern, nested, with the areas Shared and
+ * Personal as its first level (#879). Each item takes the focus; a board's holds a real link. Each row reads its own state from the
  * `TreeView`, so opening a folder or moving the focus renders no other row. The tree handles every
  * event (`BoardTree.tsx`).
  */
 import { createContext, memo, useCallback, useContext, useSyncExternalStore } from 'react';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
-import { FolderGlyph } from './FolderGlyph';
-import { visibleNodes, type BoardNode, type FolderNode, type TreeNode } from './model';
+import { AreaGlyph, FolderGlyph } from './FolderGlyph';
+import {
+  visibleNodes,
+  type AreaNode,
+  type BoardNode,
+  type FolderNode,
+  type RowNode,
+} from './model';
 import type { TreeView } from './openState';
 import { tt } from './text';
 import { useUnfold } from './useUnfold';
@@ -18,6 +24,8 @@ export interface TreeRowsContext {
   readonly view: TreeView;
   /** A board's address, with the time Context. */
   readonly href: (uid: string) => string;
+  /** What to know about Personal before trusting it (#879); null once it is private. */
+  readonly notice: string | null;
 }
 
 export const TreeContext = createContext<TreeRowsContext | null>(null);
@@ -34,7 +42,7 @@ const MOVING_ROWS_MAX = 40;
 /** The element of a row. */
 export const rowId = (key: string): string => `board-tree-${key}`;
 
-function Rows({ items, way }: { items: readonly TreeNode[]; way: string | null }) {
+function Rows({ items, way }: { items: readonly RowNode[]; way: string | null }) {
   const at = items.findIndex((n) => n.key === way);
   return items.map((node, i) => (
     <Row
@@ -48,7 +56,7 @@ function Rows({ items, way }: { items: readonly TreeNode[]; way: string | null }
 }
 
 interface RowProps {
-  readonly node: TreeNode;
+  readonly node: RowNode;
   readonly at: number;
   readonly of: number;
   /** The guide beside the row leads to the marked board: past the row, or to it. */
@@ -56,7 +64,7 @@ interface RowProps {
 }
 
 const Row = memo(function Row({ node, at, of, lit }: RowProps) {
-  const { view } = useTree();
+  const { view, notice } = useTree();
   const subscribe = useCallback(
     (changed: () => void) => view.subscribeRow(node.key, changed),
     [view, node.key],
@@ -64,27 +72,31 @@ const Row = memo(function Row({ node, at, of, lit }: RowProps) {
   useSyncExternalStore(subscribe, () => view.rowState(node.key));
   const stop = view.active === node.key;
   const marked = view.marked === node.key;
-  const open = node.kind === 'folder' && view.isOpen(node.uid);
+  const open = node.kind !== 'board' && view.isOpen(node.uid);
   const id = rowId(node.key);
   return (
     <div
       id={id}
       role="treeitem"
       tabIndex={stop ? 0 : -1}
-      aria-level={node.level}
+      aria-level={node.level + 1}
       aria-setsize={of}
       aria-posinset={at}
-      aria-expanded={node.kind === 'folder' ? open : undefined}
+      aria-expanded={node.kind === 'board' ? undefined : open}
       aria-current={marked ? 'page' : undefined}
       aria-selected={marked ? true : undefined}
       aria-labelledby={`${id}-name`}
+      aria-description={node.kind === 'area' && node.personal ? (notice ?? undefined) : undefined}
       className={cx(styles['item'])}
       data-depth={node.level}
       data-tree-key={node.key}
       data-lit={lit}
       data-soft={view.soft === node.key ? '' : undefined}
+      data-area={node.kind === 'area' ? node.uid : undefined}
     >
-      {node.kind === 'folder' ? (
+      {node.kind === 'area' ? (
+        <AreaRow node={node} id={id} open={open} />
+      ) : node.kind === 'folder' ? (
         <FolderRow node={node} id={id} open={open} />
       ) : (
         <BoardRow node={node} id={id} />
@@ -105,6 +117,55 @@ function More({ title }: { title: string }) {
     >
       <Icon name="ellipsis" />
     </button>
+  );
+}
+
+/** Quieter than the folders under it: a heading that opens and closes, which stays in view. */
+function AreaRow({ node, id, open }: { node: AreaNode; id: string; open: boolean }) {
+  const { view, notice } = useTree();
+  const moving = view.animate && visibleNodes(node.items, view.isOpen).length <= MOVING_ROWS_MAX;
+  const { inPage, phase } = useUnfold(open, moving);
+  return (
+    <>
+      <div className={cx(styles['row'], styles['areaRow'])} data-tree-row="">
+        <span className={cx(styles['face'])}>
+          <AreaGlyph personal={node.personal} />
+          <span id={`${id}-name`} className={cx(styles['name'])}>
+            {node.title}
+          </span>
+        </span>
+        {node.personal && notice !== null && (
+          <button
+            type="button"
+            tabIndex={-1}
+            className={cx(styles['about'])}
+            aria-label={tt('aboutPersonal')}
+            data-tree-about=""
+          >
+            <Icon name="info" />
+          </button>
+        )}
+        <More title={node.title} />
+        <Icon name="chevron-down" className={cx(styles['areaChevron'])} />
+      </div>
+      {inPage && (
+        <div className={cx(styles['unfold'])} data-phase={phase}>
+          {node.items.length === 0 ? (
+            <div className={cx(styles['none'])}>
+              {tt(node.personal ? 'noPersonal' : 'none')}
+              {/* The keyboard has it in the row's menu: the tree is one tab stop. */}
+              <button type="button" tabIndex={-1} className={cx(styles['quiet'])} data-tree-new="">
+                {tt('newBoard')}
+              </button>
+            </div>
+          ) : (
+            <div role="group" className={cx(styles['areaGroup'])}>
+              <Rows items={node.items} way={null} />
+            </div>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 

@@ -10,6 +10,10 @@
  * refresh would take the lanes' band from the charts and give it back. Entries of
  * windows no longer shown go after a minute. The first failure that is not an abort hides every
  * rule at once (no retry), although the cache keeps the last answer.
+ *
+ * To alerting a board in Personal is a missing one (#879, ALR-101): it is not asked about. A board that
+ * is not known to be there may be, as at first on its own link: the answer is then `notFound`, which is no
+ * failure, and tells the page to look.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -22,7 +26,14 @@ import {
   type RefObject,
 } from 'react';
 import { useApi, useSession } from '../app/providers';
-import type { AlertOverlayPanel, AlertRuleOverlay, BoardAlertOverlays, Tenant } from '../api/types';
+import {
+  isApiError,
+  type AlertOverlayPanel,
+  type AlertRuleOverlay,
+  type BoardAlertOverlays,
+  type Tenant,
+} from '../api/types';
+import { usePersonal } from '../boards/usePersonal';
 import { useTimeContext } from '../state/useTimeContext';
 import { orderRules } from './states';
 
@@ -37,6 +48,8 @@ export interface BoardAlerts {
   readonly byPanel: ReadonlyMap<string, readonly PanelRule[]>;
   /** The last read failed (not an abort): nothing is shown. */
   readonly failed: boolean;
+  /** The board is in Personal: no alert rule links to it (#879). */
+  readonly personal: boolean;
   /** The board uid the rules belong to. */
   readonly board: string;
   /** The tenant slug of the rule links (`/t/{tenant}/alerts/rules/{uid}`). */
@@ -59,6 +72,7 @@ const NO_RULES: readonly PanelRule[] = Object.freeze([]);
 export const NO_BOARD_ALERTS: BoardAlerts = Object.freeze({
   byPanel: new Map<string, readonly PanelRule[]>(),
   failed: false,
+  personal: false,
   board: '',
   tenant: '',
   formats: new Map<string, (v: number) => string>(),
@@ -107,7 +121,7 @@ export function useOverlayRead<T>(
   ) => Promise<T>,
   enabled: boolean,
   keep: ((last: T, readTo: number) => T) | null = null,
-): { readonly data: T | undefined; readonly failed: boolean } {
+): { readonly data: T | undefined; readonly failed: boolean; readonly missing: boolean } {
   const queryClient = useQueryClient();
   const { fromMs, toMs } = useTimeContext().window;
   const queryKey = ['data', 'alerts', ...key, fromMs, toMs];
@@ -142,7 +156,11 @@ export function useOverlayRead<T>(
     () => (kept === undefined || keep === null || keptTo >= toMs ? kept : keep(kept, keptTo)),
     [keep, kept, keptTo, toMs],
   );
-  return { data: q.data ?? shown, failed: q.isError && !isAbort(q.error) };
+  return {
+    data: q.data ?? shown,
+    failed: q.isError && !isAbort(q.error),
+    missing: isApiError(q.error, 'notFound'),
+  };
 }
 
 /** Each panel's rules, in display order. */
@@ -176,12 +194,19 @@ const sinceRead = (last: BoardAlertOverlays, readTo: number): BoardAlertOverlays
 /** The board's linked rules in the shown window; no request while `enabled` is false. */
 export function useBoardAlerts(tenant: Tenant, boardUid: string, enabled: boolean): BoardAlerts {
   const api = useApi();
-  const { data, failed } = useOverlayRead<BoardAlertOverlays>(
+  // The board whose overlays the server didn't find: the tree says why, and is read for it.
+  const [unfound, setUnfound] = useState('');
+  const known = usePersonal(tenant.slug, boardUid, unfound === boardUid);
+  const personal = known ?? unfound === boardUid;
+  const read = useOverlayRead<BoardAlertOverlays>(
     [tenant.slug, tenant.scopeEpoch ?? '', boardUid],
     (w, prior, signal) => api.getBoardAlertOverlays(boardUid, w, prior, signal),
-    enabled && boardUid !== '',
+    enabled && boardUid !== '' && known !== true,
     sinceRead,
   );
+  if (read.missing && unfound !== boardUid) setUnfound(boardUid);
+  const failed = read.failed && !read.missing && !personal;
+  const data = read.missing || personal ? undefined : read.data;
   // Stable across renders: the panels write their format and title in, the list reads them.
   const [formats] = useState(() => new Map<string, (v: number) => string>());
   const [titles] = useState(() => new Map<string, string>());
@@ -190,13 +215,14 @@ export function useBoardAlerts(tenant: Tenant, boardUid: string, enabled: boolea
     (): BoardAlerts => ({
       byPanel: failed || data === undefined ? NO_BOARD_ALERTS.byPanel : rulesByPanel(data.rules),
       failed,
+      personal,
       board: boardUid,
       tenant: slug,
       formats,
       titles,
       announce: NO_BOARD_ALERTS.announce,
     }),
-    [failed, data, boardUid, slug, formats, titles],
+    [failed, personal, data, boardUid, slug, formats, titles],
   );
 }
 

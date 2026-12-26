@@ -20,6 +20,19 @@ export async function invalidateBoardLists(qc: QueryClient): Promise<void> {
 }
 
 /**
+ * After a move of a board or folder: one between Shared and Personal (#879) also changes the marks of the
+ * lists and the links of alert rules.
+ */
+export async function invalidateMoved(qc: QueryClient, areas: boolean): Promise<void> {
+  if (!areas) await invalidateBoardFolders(qc);
+  else
+    await Promise.all([
+      invalidateBoardLists(qc),
+      qc.invalidateQueries({ queryKey: ['alertRules'] }),
+    ]);
+}
+
+/**
  * After a change to the folders (#877): the tree, here and in other tabs, and the rule list's Board
  * filter, which shows a board's folder.
  */

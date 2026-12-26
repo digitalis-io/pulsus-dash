@@ -24,6 +24,7 @@ import { useTimeContext } from '../../state/useTimeContext';
 import { LinkDriftDialog } from './LinkDriftDialog';
 import { PanelAlertEditor } from './PanelAlertEditor';
 import type { PanelAlertMountProps } from './PanelAlertAuthoring';
+import { PersonalAlertDialog } from './PersonalAlertDialog';
 import { PromoteThresholdsDialog } from './PromoteThresholdsDialog';
 
 export type PanelAlertDialogProps = PanelAlertMountProps;
@@ -34,7 +35,9 @@ export type PanelAlertDialogProps = PanelAlertMountProps;
  */
 export function PanelAlertDialog(p: PanelAlertDialogProps): JSX.Element | null {
   const authoring = useAlertAuthoring();
-  const { announce } = useContext(BoardAlertsContext);
+  const { announce, personal } = useContext(BoardAlertsContext);
+  // The answer to a board in Personal, for this request: the window that follows keeps it.
+  const [answer, setAnswer] = useState<'unlinked' | 'shared' | null>(null);
   const request = authoring?.request ?? null;
   if (authoring === null || request === null || request.panelId !== p.panel.id) return null;
   if (request.kind === 'link') {
@@ -57,12 +60,31 @@ export function PanelAlertDialog(p: PanelAlertDialogProps): JSX.Element | null {
       />
     );
   }
+  if (personal && request.kind !== 'edit' && answer === null) {
+    return (
+      <PersonalAlertDialog
+        tenant={p.tenant}
+        board={authoring.board.uid}
+        onUnlinked={() => {
+          setAnswer('unlinked');
+        }}
+        onShared={(text) => {
+          announce(text);
+          setAnswer('shared');
+        }}
+        onClose={() => {
+          authoring.close();
+        }}
+      />
+    );
+  }
   return (
     <Mounted
       key={`${request.kind}:${request.kind === 'edit' ? request.uid : ''}`}
       {...p}
       request={request}
       board={authoring.board}
+      unlinked={answer === 'unlinked'}
       saved={authoring.savedPanel(p.panel.id)}
       onClose={() => {
         authoring.close();
@@ -75,6 +97,7 @@ function Mounted(
   p: PanelAlertMountProps & {
     readonly request: Exclude<AuthoringRequest, { kind: 'link' }>;
     readonly board: PanelSource['board'];
+    readonly unlinked: boolean;
     readonly saved: DataPanelSpec | null;
     readonly onClose: () => void;
   },
@@ -89,6 +112,7 @@ function Mounted(
     stepMs: p.run.stepMs,
     vars,
     filters: (filters ?? []).map((f) => ({ label: f.key, value: f.value })),
+    unlinked: p.unlinked,
   }));
   const [seed] = useState<AlertSeed>(() => {
     const outcome = p.run.outcome;

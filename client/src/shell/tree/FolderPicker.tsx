@@ -6,8 +6,8 @@
  */
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { cx } from '../../kit/cx';
-import { FolderGlyph } from './FolderGlyph';
-import { allFolders, type AreaNode, type ParentNode } from './model';
+import { AreaGlyph, FolderGlyph } from './FolderGlyph';
+import { allFolders, areaOf, type AreaNode, type ParentNode } from './model';
 import styles from './FolderPicker.module.css';
 
 export function FolderPicker({
@@ -89,7 +89,11 @@ export function FolderPicker({
               }}
               onKeyDown={undefined}
             >
-              <FolderGlyph open={value === r.uid} />
+              {r.kind === 'area' ? (
+                <AreaGlyph personal={r.personal} />
+              ) : (
+                <FolderGlyph open={value === r.uid} personal={areaOf(r).personal} />
+              )}
               <span className={cx(styles['name'])}>{r.title}</span>{' '}
               {why !== null && <span className={cx(styles['why'])}>{why}</span>}
             </div>
