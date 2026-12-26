@@ -201,7 +201,7 @@ func (q *Queries) ExportRuleHeads(ctx context.Context, arg ExportRuleHeadsParams
 }
 
 const folderIDByUID = `-- name: FolderIDByUID :one
-SELECT id FROM folders WHERE org_id = $1 AND uid = $2
+SELECT id, (deleted_at IS NOT NULL)::boolean AS deleted FROM folders WHERE org_id = $1 AND uid = $2
 `
 
 type FolderIDByUIDParams struct {
@@ -209,11 +209,17 @@ type FolderIDByUIDParams struct {
 	Uid   string
 }
 
-func (q *Queries) FolderIDByUID(ctx context.Context, arg FolderIDByUIDParams) (pgtype.UUID, error) {
+type FolderIDByUIDRow struct {
+	ID      pgtype.UUID
+	Deleted bool
+}
+
+// A deleted folder (#877) too: the rules in it stay.
+func (q *Queries) FolderIDByUID(ctx context.Context, arg FolderIDByUIDParams) (FolderIDByUIDRow, error) {
 	row := q.db.QueryRow(ctx, folderIDByUID, arg.OrgID, arg.Uid)
-	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i FolderIDByUIDRow
+	err := row.Scan(&i.ID, &i.Deleted)
+	return i, err
 }
 
 const getBatchIdempotencyKey = `-- name: GetBatchIdempotencyKey :one
