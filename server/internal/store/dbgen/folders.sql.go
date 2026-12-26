@@ -12,24 +12,69 @@ import (
 )
 
 const boardFolder = `-- name: BoardFolder :one
-SELECT b.folder_id, f.uid FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id WHERE b.org_id = $1 AND b.id = $2
+SELECT b.folder_id, (f.owner_id IS NOT NULL)::boolean AS personal,
+       (CASE WHEN f.owner_id IS NOT NULL AND f.parent_id IS NULL THEN 'personal' ELSE f.uid END)::text AS uid
+FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = $1 AND b.id = $2 AND (f.owner_id IS NULL OR f.owner_id = $3::uuid)
 `
 
 type BoardFolderParams struct {
-	OrgID pgtype.UUID
-	ID    pgtype.UUID
+	OrgID  pgtype.UUID
+	ID     pgtype.UUID
+	Viewer pgtype.UUID
 }
 
 type BoardFolderRow struct {
 	FolderID pgtype.UUID
+	Personal bool
 	Uid      string
 }
 
+// audience: viewer
+// The folder of a board the viewer may see.
 func (q *Queries) BoardFolder(ctx context.Context, arg BoardFolderParams) (BoardFolderRow, error) {
-	row := q.db.QueryRow(ctx, boardFolder, arg.OrgID, arg.ID)
+	row := q.db.QueryRow(ctx, boardFolder, arg.OrgID, arg.ID, arg.Viewer)
 	var i BoardFolderRow
-	err := row.Scan(&i.FolderID, &i.Uid)
+	err := row.Scan(&i.FolderID, &i.Personal, &i.Uid)
 	return i, err
+}
+
+const boardsForMove = `-- name: BoardsForMove :many
+SELECT id, uid, (deleted_at IS NULL)::boolean AS live FROM boards
+WHERE org_id = $1 AND folder_id = ANY($2::uuid[]) ORDER BY uid COLLATE "C" FOR UPDATE
+`
+
+type BoardsForMoveParams struct {
+	OrgID   pgtype.UUID
+	Folders []pgtype.UUID
+}
+
+type BoardsForMoveRow struct {
+	ID   pgtype.UUID
+	Uid  string
+	Live bool
+}
+
+// audience: system
+// The boards of folders on their way to the other area, deleted ones too, locked in the order of their uids.
+func (q *Queries) BoardsForMove(ctx context.Context, arg BoardsForMoveParams) ([]BoardsForMoveRow, error) {
+	rows, err := q.db.Query(ctx, boardsForMove, arg.OrgID, arg.Folders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BoardsForMoveRow
+	for rows.Next() {
+		var i BoardsForMoveRow
+		if err := rows.Scan(&i.ID, &i.Uid, &i.Live); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteFolder = `-- name: DeleteFolder :exec
@@ -41,6 +86,7 @@ type DeleteFolderParams struct {
 	ID    pgtype.UUID
 }
 
+// audience: system
 // NO KEY UPDATE of the row: it waits for the FOR SHARE of a board write into the folder, and lets the
 // foreign key check of a rule through.
 func (q *Queries) DeleteFolder(ctx context.Context, arg DeleteFolderParams) error {
@@ -48,15 +94,42 @@ func (q *Queries) DeleteFolder(ctx context.Context, arg DeleteFolderParams) erro
 	return err
 }
 
+const ensurePersonalRoot = `-- name: EnsurePersonalRoot :exec
+INSERT INTO folders (org_id, id, uid, title, path, managed_by, owner_id)
+VALUES ($1, $2, $3::text, 'Personal', '/' || $3::text || '/', 'system', $4::uuid)
+ON CONFLICT DO NOTHING
+`
+
+type EnsurePersonalRootParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+	Uid   string
+	Owner pgtype.UUID
+}
+
+// audience: system
+// The root of the owner's Personal area; nothing when it has one, or when the uid is taken.
+func (q *Queries) EnsurePersonalRoot(ctx context.Context, arg EnsurePersonalRootParams) error {
+	_, err := q.db.Exec(ctx, ensurePersonalRoot,
+		arg.OrgID,
+		arg.ID,
+		arg.Uid,
+		arg.Owner,
+	)
+	return err
+}
+
 const foldersForWrite = `-- name: FoldersForWrite :many
 SELECT id, uid, title, parent_id, path, coalesce(managed_by, '')::text AS managed_by, lower(title)::text AS fold,
-       (lower(title) = lower($1::text))::boolean AS same
-FROM folders WHERE org_id = $2 AND deleted_at IS NULL ORDER BY lower(title), uid
+       (lower(title) = lower($1::text))::boolean AS same, (owner_id IS NOT NULL)::boolean AS personal
+FROM folders WHERE org_id = $2 AND deleted_at IS NULL
+  AND (owner_id IS NULL OR owner_id = $3::uuid) ORDER BY lower(title), uid
 `
 
 type FoldersForWriteParams struct {
-	Title string
-	OrgID pgtype.UUID
+	Title  string
+	OrgID  pgtype.UUID
+	Viewer pgtype.UUID
 }
 
 type FoldersForWriteRow struct {
@@ -68,12 +141,14 @@ type FoldersForWriteRow struct {
 	ManagedBy string
 	Fold      string
 	Same      bool
+	Personal  bool
 }
 
-// Every live folder, the root included, read under the tree lock. fold is the title as the unique
-// index compares it, same whether it equals the given title so compared.
+// audience: viewer
+// Every live folder the viewer may see, the roots included, read under the tree lock. fold is the title as
+// the unique index compares it, same whether it equals the given title so compared.
 func (q *Queries) FoldersForWrite(ctx context.Context, arg FoldersForWriteParams) ([]FoldersForWriteRow, error) {
-	rows, err := q.db.Query(ctx, foldersForWrite, arg.Title, arg.OrgID)
+	rows, err := q.db.Query(ctx, foldersForWrite, arg.Title, arg.OrgID, arg.Viewer)
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +165,7 @@ func (q *Queries) FoldersForWrite(ctx context.Context, arg FoldersForWriteParams
 			&i.ManagedBy,
 			&i.Fold,
 			&i.Same,
+			&i.Personal,
 		); err != nil {
 			return nil, err
 		}
@@ -114,6 +190,7 @@ type InsertFolderParams struct {
 	Path     string
 }
 
+// audience: system
 func (q *Queries) InsertFolder(ctx context.Context, arg InsertFolderParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertFolder,
 		arg.OrgID,
@@ -129,10 +206,82 @@ func (q *Queries) InsertFolder(ctx context.Context, arg InsertFolderParams) (int
 	return result.RowsAffected(), nil
 }
 
+const linkedBoards = `-- name: LinkedBoards :many
+SELECT DISTINCT board_uid::text AS board_uid FROM alert_rule_links
+WHERE org_id = $1 AND board_uid = ANY($2::text[]) ORDER BY 1
+`
+
+type LinkedBoardsParams struct {
+	OrgID  pgtype.UUID
+	Boards []string
+}
+
+// Those of the boards that have a link row.
+func (q *Queries) LinkedBoards(ctx context.Context, arg LinkedBoardsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, linkedBoards, arg.OrgID, arg.Boards)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var board_uid string
+		if err := rows.Scan(&board_uid); err != nil {
+			return nil, err
+		}
+		items = append(items, board_uid)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const linkedRules = `-- name: LinkedRules :many
+SELECT r.id, r.uid, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE r.org_id = $1 AND r.deleted_at IS NULL AND EXISTS (SELECT 1 FROM alert_rule_links l
+  WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = ANY($2::text[]) AND l.link_state <> 'unlinked')
+ORDER BY r.uid COLLATE "C"
+`
+
+type LinkedRulesParams struct {
+	OrgID  pgtype.UUID
+	Boards []string
+}
+
+type LinkedRulesRow struct {
+	ID        pgtype.UUID
+	Uid       string
+	OwnerTeam string
+}
+
+// The live rules with a link that holds to one of the boards.
+func (q *Queries) LinkedRules(ctx context.Context, arg LinkedRulesParams) ([]LinkedRulesRow, error) {
+	rows, err := q.db.Query(ctx, linkedRules, arg.OrgID, arg.Boards)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LinkedRulesRow
+	for rows.Next() {
+		var i LinkedRulesRow
+		if err := rows.Scan(&i.ID, &i.Uid, &i.OwnerTeam); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockFolderTree = `-- name: LockFolderTree :one
 SELECT id FROM folders WHERE org_id = $1 AND uid = 'root' FOR NO KEY UPDATE
 `
 
+// audience: system
 // The tree lock of every folder write. NO KEY: the foreign keys of boards and rules in the root take
 // KEY SHARE and don't wait for it.
 func (q *Queries) LockFolderTree(ctx context.Context, orgID pgtype.UUID) (pgtype.UUID, error) {
@@ -154,6 +303,7 @@ type MoveFolderPathsParams struct {
 	ButID   pgtype.UUID
 }
 
+// audience: system
 // Rewrites the prefix of the paths at and below old_path, deleted folders included, but for the folder
 // but_id (a folder being deleted keeps its own path).
 func (q *Queries) MoveFolderPaths(ctx context.Context, arg MoveFolderPathsParams) error {
@@ -163,6 +313,39 @@ func (q *Queries) MoveFolderPaths(ctx context.Context, arg MoveFolderPathsParams
 		arg.OrgID,
 		arg.ButID,
 	)
+	return err
+}
+
+const personalRootID = `-- name: PersonalRootID :one
+SELECT id FROM folders WHERE org_id = $1 AND owner_id = $2::uuid AND parent_id IS NULL
+`
+
+type PersonalRootIDParams struct {
+	OrgID  pgtype.UUID
+	Viewer pgtype.UUID
+}
+
+// audience: viewer
+func (q *Queries) PersonalRootID(ctx context.Context, arg PersonalRootIDParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, personalRootID, arg.OrgID, arg.Viewer)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const refileRules = `-- name: RefileRules :exec
+UPDATE alert_rules SET folder_id = $1::uuid WHERE org_id = $2 AND id = ANY($3::uuid[])
+`
+
+type RefileRulesParams struct {
+	Folder pgtype.UUID
+	OrgID  pgtype.UUID
+	Ids    []pgtype.UUID
+}
+
+// Rules are in shared folders only (ALR-101). No new version, no new ETag: nothing of the rule changes.
+func (q *Queries) RefileRules(ctx context.Context, arg RefileRulesParams) error {
+	_, err := q.db.Exec(ctx, refileRules, arg.Folder, arg.OrgID, arg.Ids)
 	return err
 }
 
@@ -182,6 +365,7 @@ type ReparentBoardsRow struct {
 	Live bool
 }
 
+// audience: system
 // The boards of a folder just deleted, deleted ones too. Neither version nor ETag changes.
 func (q *Queries) ReparentBoards(ctx context.Context, arg ReparentBoardsParams) ([]ReparentBoardsRow, error) {
 	rows, err := q.db.Query(ctx, reparentBoards, arg.NewFolder, arg.OrgID, arg.OldFolder)
@@ -213,10 +397,57 @@ type ReparentFoldersParams struct {
 	OldParent pgtype.UUID
 }
 
+// audience: system
 // The children of a folder just deleted, deleted ones too, so that no parent is ever a deleted row.
 func (q *Queries) ReparentFolders(ctx context.Context, arg ReparentFoldersParams) error {
 	_, err := q.db.Exec(ctx, reparentFolders, arg.NewParent, arg.OrgID, arg.OldParent)
 	return err
+}
+
+const rulesForMove = `-- name: RulesForMove :many
+SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted,
+       coalesce((SELECT v.spec->>'ownerTeam' FROM alert_rule_versions v
+                 WHERE v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version), '')::text AS owner_team
+FROM alert_rules r WHERE r.org_id = $1 AND r.folder_id = ANY($2::uuid[])
+ORDER BY r.uid COLLATE "C" FOR NO KEY UPDATE OF r
+`
+
+type RulesForMoveParams struct {
+	OrgID   pgtype.UUID
+	Folders []pgtype.UUID
+}
+
+type RulesForMoveRow struct {
+	ID        pgtype.UUID
+	Uid       string
+	Deleted   bool
+	OwnerTeam string
+}
+
+// The rules filed in folders on their way to Personal, deleted ones too, locked in the order of their uids.
+func (q *Queries) RulesForMove(ctx context.Context, arg RulesForMoveParams) ([]RulesForMoveRow, error) {
+	rows, err := q.db.Query(ctx, rulesForMove, arg.OrgID, arg.Folders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RulesForMoveRow
+	for rows.Next() {
+		var i RulesForMoveRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.Deleted,
+			&i.OwnerTeam,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setBoardFolder = `-- name: SetBoardFolder :exec
@@ -229,6 +460,7 @@ type SetBoardFolderParams struct {
 	FolderID pgtype.UUID
 }
 
+// audience: system
 func (q *Queries) SetBoardFolder(ctx context.Context, arg SetBoardFolderParams) error {
 	_, err := q.db.Exec(ctx, setBoardFolder, arg.OrgID, arg.ID, arg.FolderID)
 	return err
@@ -245,6 +477,7 @@ type SetFolderParams struct {
 	ParentID pgtype.UUID
 }
 
+// audience: system
 func (q *Queries) SetFolder(ctx context.Context, arg SetFolderParams) error {
 	_, err := q.db.Exec(ctx, setFolder,
 		arg.OrgID,
@@ -260,50 +493,122 @@ const setFolderLockTimeout = `-- name: SetFolderLockTimeout :exec
 SELECT set_config('lock_timeout', '5s', true)
 `
 
-// Board folders (#877, T11 §4.3). Every query names org_id explicitly (T11-002) in addition to the
-// row-level security policies. Lock order: root, folder, board row, audit chain.
+// Board folders (#877, T11 §4.3) and the areas Shared and Personal (#879). Every query names org_id
+// explicitly (T11-002) in addition to the row-level security policies. Lock order: tree root, folder rows,
+// rule rows by uid, board rows by uid, link locks, audit chain.
+//
+// Every statement on boards or folders, in every file here, says who it is for (IA-029,
+// unit:board-query-audience): "audience: viewer" shows what the viewer may see, so it compares the
+// folder's owner_id with the viewer; "shared" is for everyone, so for all of alerting, and leaves out
+// every folder with an owner; "system" answers nobody, or follows a visible read in the transaction.
 func (q *Queries) SetFolderLockTimeout(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, setFolderLockTimeout)
 	return err
 }
 
+const shareBoards = `-- name: ShareBoards :exec
+UPDATE boards SET shared_version = head_version WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ShareBoardsParams struct {
+	OrgID pgtype.UUID
+	Ids   []pgtype.UUID
+}
+
+// audience: system
+// Boards just moved to Shared: the versions before their head were written in private (IA-006).
+func (q *Queries) ShareBoards(ctx context.Context, arg ShareBoardsParams) error {
+	_, err := q.db.Exec(ctx, shareBoards, arg.OrgID, arg.Ids)
+	return err
+}
+
 const shareFolder = `-- name: ShareFolder :one
-SELECT id FROM folders WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR SHARE
+SELECT id, (owner_id IS NOT NULL)::boolean AS personal FROM folders
+WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL AND (owner_id IS NULL OR owner_id = $3::uuid)
+  AND NOT (parent_id IS NULL AND owner_id IS NOT NULL) FOR SHARE
 `
 
 type ShareFolderParams struct {
-	OrgID pgtype.UUID
-	Uid   string
+	OrgID  pgtype.UUID
+	Uid    string
+	Viewer pgtype.UUID
 }
 
-// A live folder held FOR SHARE to COMMIT, so that it isn't deleted under a board put into it.
-func (q *Queries) ShareFolder(ctx context.Context, arg ShareFolderParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, shareFolder, arg.OrgID, arg.Uid)
-	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
+type ShareFolderRow struct {
+	ID       pgtype.UUID
+	Personal bool
+}
+
+// audience: viewer
+// A live folder the viewer may see, held FOR SHARE to COMMIT, so that it is neither deleted nor moved under
+// a board put into it. The root of a Personal area is none: its uid is in no answer.
+func (q *Queries) ShareFolder(ctx context.Context, arg ShareFolderParams) (ShareFolderRow, error) {
+	row := q.db.QueryRow(ctx, shareFolder, arg.OrgID, arg.Uid, arg.Viewer)
+	var i ShareFolderRow
+	err := row.Scan(&i.ID, &i.Personal)
+	return i, err
+}
+
+const subtreeFolders = `-- name: SubtreeFolders :many
+SELECT id FROM folders WHERE org_id = $1 AND uid <> 'root' AND starts_with(path, $2::text)
+`
+
+type SubtreeFoldersParams struct {
+	OrgID pgtype.UUID
+	Path  string
+}
+
+// audience: system
+// The folders at and below a path, deleted ones too.
+func (q *Queries) SubtreeFolders(ctx context.Context, arg SubtreeFoldersParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, subtreeFolders, arg.OrgID, arg.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const treeBoards = `-- name: TreeBoards :many
-SELECT b.uid, b.title, coalesce(f.uid, 'root')::text AS folder
-FROM boards b LEFT JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id AND f.deleted_at IS NULL
-WHERE b.org_id = $1 AND b.deleted_at IS NULL ORDER BY lower(b.title), b.uid LIMIT $2::int
+SELECT t.uid, t.title, t.folder::text AS folder, t.personal::boolean AS personal
+FROM (SELECT b.uid, b.title, (f.owner_id IS NOT NULL) AS personal,
+             CASE WHEN f.owner_id IS NOT NULL AND (f.parent_id IS NULL OR f.deleted_at IS NOT NULL) THEN 'personal'
+                  WHEN f.deleted_at IS NOT NULL THEN 'root' ELSE f.uid END AS folder,
+             row_number() OVER (PARTITION BY f.owner_id IS NOT NULL ORDER BY lower(b.title), b.uid) AS k
+      FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+      WHERE b.org_id = $1 AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = $2::uuid)) t
+WHERE t.k <= $3::bigint ORDER BY lower(t.title), t.uid
 `
 
 type TreeBoardsParams struct {
-	OrgID pgtype.UUID
-	N     int32
+	OrgID  pgtype.UUID
+	Viewer pgtype.UUID
+	N      int64
 }
 
 type TreeBoardsRow struct {
-	Uid    string
-	Title  string
-	Folder string
+	Uid      string
+	Title    string
+	Folder   string
+	Personal bool
 }
 
-// A board whose folder is missing or deleted is at the top level, never dropped.
+// audience: viewer
+// At most n boards of each area. A board whose folder is deleted is at the top level of its area, never
+// dropped.
 func (q *Queries) TreeBoards(ctx context.Context, arg TreeBoardsParams) ([]TreeBoardsRow, error) {
-	rows, err := q.db.Query(ctx, treeBoards, arg.OrgID, arg.N)
+	rows, err := q.db.Query(ctx, treeBoards, arg.OrgID, arg.Viewer, arg.N)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +616,12 @@ func (q *Queries) TreeBoards(ctx context.Context, arg TreeBoardsParams) ([]TreeB
 	var items []TreeBoardsRow
 	for rows.Next() {
 		var i TreeBoardsRow
-		if err := rows.Scan(&i.Uid, &i.Title, &i.Folder); err != nil {
+		if err := rows.Scan(
+			&i.Uid,
+			&i.Title,
+			&i.Folder,
+			&i.Personal,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -323,10 +633,17 @@ func (q *Queries) TreeBoards(ctx context.Context, arg TreeBoardsParams) ([]TreeB
 }
 
 const treeFolders = `-- name: TreeFolders :many
-SELECT f.uid, f.title, coalesce(p.uid, 'root')::text AS parent
+SELECT f.uid, f.title, (CASE WHEN p.uid IS NOT NULL AND NOT (p.parent_id IS NULL AND p.owner_id IS NOT NULL) THEN p.uid WHEN f.owner_id IS NOT NULL THEN 'personal' ELSE 'root' END)::text AS parent
 FROM folders f LEFT JOIN folders p ON p.org_id = f.org_id AND p.id = f.parent_id AND p.deleted_at IS NULL
-WHERE f.org_id = $1 AND f.deleted_at IS NULL AND f.uid <> 'root' ORDER BY lower(f.title), f.uid
+WHERE f.org_id = $1 AND f.deleted_at IS NULL AND f.uid <> 'root' AND (f.owner_id IS NULL OR f.owner_id = $2::uuid)
+  AND NOT (f.parent_id IS NULL AND f.owner_id IS NOT NULL)
+ORDER BY lower(f.title), f.uid
 `
+
+type TreeFoldersParams struct {
+	OrgID  pgtype.UUID
+	Viewer pgtype.UUID
+}
 
 type TreeFoldersRow struct {
 	Uid    string
@@ -334,8 +651,10 @@ type TreeFoldersRow struct {
 	Parent string
 }
 
-func (q *Queries) TreeFolders(ctx context.Context, orgID pgtype.UUID) ([]TreeFoldersRow, error) {
-	rows, err := q.db.Query(ctx, treeFolders, orgID)
+// audience: viewer
+// The folders the viewer may see but the roots.
+func (q *Queries) TreeFolders(ctx context.Context, arg TreeFoldersParams) ([]TreeFoldersRow, error) {
+	rows, err := q.db.Query(ctx, treeFolders, arg.OrgID, arg.Viewer)
 	if err != nil {
 		return nil, err
 	}

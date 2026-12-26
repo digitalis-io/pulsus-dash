@@ -86,7 +86,7 @@ func (e *env) rows(t *testing.T) string {
 func (e *env) checkPaths(t *testing.T) {
 	t.Helper()
 	for _, r := range storetest.QueryRows(t, e.db.SuperURL, `WITH RECURSIVE w AS (
-		SELECT org_id, id, '/' AS want FROM folders WHERE uid = 'root'
+		SELECT org_id, id, CASE WHEN uid = 'root' THEN '/' ELSE '/' || uid || '/' END AS want FROM folders WHERE parent_id IS NULL
 		UNION ALL SELECT f.org_id, f.id, w.want || f.uid || '/' FROM folders f JOIN w ON w.org_id = f.org_id AND w.id = f.parent_id)
 		SELECT f.title, f.path, coalesce(w.want, 'unreachable') FROM folders f LEFT JOIN w ON w.org_id = f.org_id AND w.id = f.id
 		WHERE w.want IS DISTINCT FROM f.path`) {

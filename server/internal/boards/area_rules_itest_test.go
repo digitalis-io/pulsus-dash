@@ -19,6 +19,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -138,7 +139,7 @@ func TestPersonalAlerts(t *testing.T) {
 			if n, err := e.sweep(ctx); err != nil || n != 0 {
 				t.Errorf("a pass evaluated %d boards, %v; want none", n, err)
 			}
-			storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_rule_links SET link_state = 'inSync', unlinked_reason = NULL, checked_board_version = 2`)
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_rule_links SET link_state = 'inSync', unlinked_reason = NULL, panel_query_hash = source_query_hash, checked_board_version = 2`)
 			if n, err := e.sweep(ctx); err != nil || n != 1 {
 				t.Errorf("a pass evaluated %d boards, %v; want 1", n, err)
 			}
@@ -258,6 +259,19 @@ func TestPersonalAlerts(t *testing.T) {
 			if got := e.tried(t, doc(t, live2, core.RootFolder, ruleOn(t, "two"))); got != "unchanged " {
 				t.Errorf("a re-import of such a rule: %s", got)
 			}
+			body := []byte(doc(t, live2, core.RootFolder, ruleOn(t, "two, imported")))
+			dry, err := e.rules.ImportRules(ctx, e.user, body, core.RuleImportRequest{DryRun: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep, err := e.rules.ImportRules(ctx, e.user, body, core.RuleImportRequest{Digest: dry.Digest}); err != nil {
+				t.Errorf("the import of such a rule: %+v, %v", rep, err)
+			}
+			live := e.board(t, "Live", core.PersonalFolder)
+			e.statements(t, live2, e.rule(t, "on live", live), live, sub)
+			if err := e.boards.MoveBoard(ctx, e.user, live, core.BoardMove{Folder: core.RootFolder}); err != nil {
+				t.Fatal(err)
+			}
 			// Back in Shared the folder has its name again and the refiled rules stay where they are.
 			if err := e.move(t, f, core.RootFolder, false); err != nil {
 				t.Fatal(err)
@@ -266,6 +280,49 @@ func TestPersonalAlerts(t *testing.T) {
 				t.Errorf("back in Shared the rule is in %s", got)
 			}
 		})
+	}
+}
+
+// statements asks the statements that the service calls only after a check of its own, or re-checks an
+// option with: the rule in is filed in the personal folder, and the rule on links to the personal board.
+func (e *areaEnv) statements(t *testing.T, in, on, board, folder string) {
+	t.Helper()
+	rule := uuid.MustParse(storetest.QueryString(t, e.tdb.SuperURL, "SELECT id::text FROM alert_rules WHERE uid = $1", on))
+	err := e.app.Tx(linkCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+		if ps, err := tx.EventPanels(ctx, rule); err != nil || len(ps) != 0 {
+			t.Errorf("the panels of a rule on a personal board: %+v, %v", ps, err)
+		}
+		for _, x := range []struct {
+			f    core.RuleFilter
+			some bool
+		}{{core.RuleFilter{Board: board}, false}, {core.RuleFilter{Folder: folder}, false}, {core.RuleFilter{Folder: core.RootFolder}, true}} {
+			x.f.Readable, x.f.Limit = core.AllRules, 50
+			items, _, n, err := tx.ListRules(ctx, x.f)
+			if err != nil {
+				return err
+			}
+			listed := slices.ContainsFunc(items, func(r core.RuleListItem) bool { return r.UID == in })
+			if listed != x.some || (len(items) > 0) != x.some || n.Linked+n.Standalone != int64(len(items)) {
+				t.Errorf("rules with board %q, folder %q: %d listed, the rule %v, facets %+v", x.f.Board, x.f.Folder, len(items), listed, n)
+			}
+		}
+		for _, x := range []struct {
+			field core.RuleOptionField
+			value string
+			some  bool
+		}{{core.RuleOptionBoard, board, false}, {core.RuleOptionFolder, folder, false}, {core.RuleOptionFolder, core.RootFolder, true}} {
+			refs, err := tx.OptionContributors(ctx, core.RuleOptionsQuery{Field: x.field, Readable: core.AllRules}, x.value, uuid.Nil, 50)
+			if err != nil {
+				return err
+			}
+			if got := slices.ContainsFunc(refs, func(r core.RuleAuthzRef) bool { return r.UID == in }); got != x.some || (len(refs) > 0) != x.some {
+				t.Errorf("contributors to %s %q: %+v", x.field, x.value, refs)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

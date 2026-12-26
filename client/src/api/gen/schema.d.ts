@@ -141,7 +141,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Moves a board into a folder. Its version, ETag and link stay (#877). */
+        /** @description Moves a board into a folder. Its version, ETag and link stay (#877). A move from Shared to Personal by which others lose something needs confirm (#879). */
         put: operations["moveBoard"];
         post?: never;
         delete?: never;
@@ -157,7 +157,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Every folder but the root, and at most 2000 boards, each with where it is; both by title, ignoring case, then uid (#877). */
+        /** @description The folders of Shared and of the caller's Personal area, and at most 2000 boards of each, each with where it is; both by title, ignoring case, then uid (#877, #879). */
         get: operations["getBoardTree"];
         put?: never;
         post?: never;
@@ -197,7 +197,7 @@ export interface paths {
         delete: operations["deleteFolder"];
         options?: never;
         head?: never;
-        /** @description Renames a folder, moves it with all it holds, or both. */
+        /** @description Renames a folder, moves it with all it holds, or both. A move from Shared to Personal by which others lose something needs confirm; alert rules filed in the folder then go to the top level of Shared (#879). */
         patch: operations["updateFolder"];
         trace?: never;
     };
@@ -2386,6 +2386,8 @@ export interface components {
             updated_by: components["schemas"]["Author"];
             /** @description null = not yet known */
             tags: components["schemas"]["AnnotationTag"][] | null;
+            /** @description true for a board in the caller's own Personal area; absent for a shared one (#879) */
+            personal?: boolean;
         };
         Board: {
             uid: string;
@@ -2413,7 +2415,7 @@ export interface components {
         };
         BoardCreate: {
             spec: components["schemas"]["BoardSpec"];
-            /** @description The uid of the folder the board goes into; absent, the top level (#877) */
+            /** @description The uid of the folder the board goes into, root or personal; absent, root (#877) */
             folder?: string;
         };
         BoardUpdate: {
@@ -2430,26 +2432,51 @@ export interface components {
             submitted?: components["schemas"]["BoardSpec"];
         };
         BoardMove: {
-            /** @description A folder uid or root */
+            /** @description A folder uid, root or personal */
             folder: string;
+            /** @description Move to Personal without asking */
+            confirm?: boolean;
+        };
+        /** @description What a move to Personal takes from others; the counts only with hint.reason confirm */
+        MoveConflict: {
+            error: components["schemas"]["ErrorBody"];
+            /**
+             * Format: int64
+             * @description The boards that would move
+             */
+            boards?: number;
+            links?: components["schemas"]["MoveRuleCount"];
+            filed?: components["schemas"]["MoveRuleCount"];
+        };
+        /** @description Alert rules that lose their link (links) or their folder (filed) */
+        MoveRuleCount: {
+            /**
+             * Format: int64
+             * @description Those the caller may read
+             */
+            count: number;
+            /** @description Whether there are others */
+            hidden: boolean;
         };
         Folder: {
             uid: string;
             title: string;
-            /** @description The uid of the folder it is in; root at the top level */
+            /** @description The uid of the folder it is in; root or personal at the top level */
             parent: string;
         };
         FolderCreate: {
             /** @description Trimmed; 1–100 characters, no Cc */
             title: string;
-            /** @description A folder uid or root */
+            /** @description A folder uid, root or personal */
             parent: string;
         };
         FolderUpdate: {
             /** @description Trimmed; 1–100 characters, no Cc */
             title?: string;
-            /** @description A folder uid or root */
+            /** @description A folder uid, root or personal */
             parent?: string;
+            /** @description Move to Personal without asking */
+            confirm?: boolean;
         };
         FolderDeleted: {
             /** @description Where the contents went */
@@ -2462,18 +2489,22 @@ export interface components {
         TreeBoard: {
             uid: string;
             title: string;
-            /** @description The uid of the folder it is in; root at the top level */
+            /** @description The uid of the folder it is in; root or personal at the top level */
             folder: string;
         };
         BoardTree: {
             folders: components["schemas"]["Folder"][];
             boards: components["schemas"]["TreeBoard"][];
-            /** @description Boards past the first 2000 were left out */
+            /** @description Boards past the first 2000 of an area were left out */
             truncated: boolean;
+            /** @description Whether personal boards are kept from other people; false until people sign in */
+            private?: boolean;
         };
         BoardRef: {
             uid: string;
             title: string;
+            /** @description true for a board in the caller's own Personal area; absent for a shared one (#879) */
+            personal?: boolean;
         };
         BoardRefList: {
             items: components["schemas"]["BoardRef"][];
@@ -6198,6 +6229,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description The move to Personal needs confirm (hint.reason confirm); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveConflict"];
+                };
+            };
             /** @description Request body too large */
             413: {
                 headers: {
@@ -6227,7 +6267,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The folders and boards of the organisation */
+            /** @description The folders and boards the caller may see */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6398,13 +6438,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The folder is managed from its source (hint.reason managed) */
+            /** @description The folder is managed from its source (hint.reason managed), or the move to Personal needs confirm (hint.reason confirm, with the counts); nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
+                    "application/json": components["schemas"]["MoveConflict"];
                 };
             };
             /** @description Request body too large */

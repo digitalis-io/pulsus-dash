@@ -396,3 +396,40 @@ func TestPersonalAudit(t *testing.T) {
 		})
 	}
 }
+
+// itest:board-visibility: a write that waits for a board while it goes to someone's Personal area finds
+// no board, whichever way it got there.
+func TestAreaTakenWhileWaiting(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx, u1, u2 := itestCtx(t), e.someone(), e.someone()
+			mine, shared := e.folderAs(t, u1, "Mine", core.PersonalFolder), e.folderAs(t, u1, "Shared", core.RootFolder)
+			for name, write := range map[string]func(uid string) error{
+				"save": func(uid string) error {
+					_, err := e.svc.SaveBoard(ctx, u2, uid, 1, titled(t, "theirs"), "")
+					return err
+				},
+				"stale": func(uid string) error {
+					_, err := e.svc.SaveBoard(ctx, u2, uid, 7, titled(t, "theirs"), "")
+					return err
+				},
+				"delete": func(uid string) error { return e.svc.DeleteBoard(ctx, u2, uid, 1) },
+				"move":   func(uid string) error { return e.svc.MoveBoard(ctx, u2, uid, core.BoardMove{Folder: core.RootFolder}) },
+			} {
+				uid := e.boardAs(t, u1, name, shared)
+				release := storetest.InTx(t, e.db.SuperURL, "UPDATE boards SET folder_id = (SELECT id FROM folders WHERE uid = $2) WHERE uid = $1", uid, mine)
+				done := make(chan error, 1)
+				go func() { done <- write(uid) }()
+				lockWaiters(t, e, 1)
+				release()
+				if err := <-done; refusal(err) != "notFound" {
+					t.Errorf("%s: %v, want not found", name, err)
+				}
+				if n := e.count(t, "board_versions v JOIN boards b ON b.id = v.board_id WHERE b.deleted_at IS NOT NULL OR b.head_version <> 1"); n != 0 {
+					t.Errorf("%s wrote to the board", name)
+				}
+			}
+		})
+	}
+}

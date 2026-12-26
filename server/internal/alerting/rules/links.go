@@ -257,7 +257,7 @@ func (s *Service) PinLink(ctx context.Context, rc *core.RequestCtx, uid string, 
 		var boardID uuid.UUID
 		if p.NewPanel {
 			// The board's row lock comes before the link locks (#579 §4).
-			boardID, _, _, err = tx.LockBoard(ctx, p.Board)
+			boardID, err = tx.LockSharedBoard(ctx, p.Board)
 			if errors.Is(err, core.ErrNotFound) {
 				return pinField("/board", "board.unknown")
 			}
@@ -561,13 +561,8 @@ func (s *Service) LinkDrift(ctx context.Context, rc *core.RequestCtx, uid, board
 			Reason: ev.res.Reason}, SourceVersion: l.Source.BoardVersion, SourceHash: l.Source.QueryHash, RuleHash: ev.ruleHash,
 			ETag: head.ETag}
 		if ev.lb.Status == store.BoardLive {
-			v := ev.lb.Version
-			out.BoardVersion = &v
-			_, title, err := tx.BoardID(ctx, board)
-			if err != nil {
-				return err
-			}
-			out.Status.BoardTitle = &title
+			v, title := ev.lb.Version, ev.lb.Title
+			out.BoardVersion, out.Status.BoardTitle = &v, &title
 		}
 		if ev.res.PanelHash != nil {
 			h := "sha256:" + hex.EncodeToString(ev.res.PanelHash)

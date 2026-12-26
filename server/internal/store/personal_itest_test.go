@@ -60,9 +60,7 @@ func TestMigration47(t *testing.T) {
 			const root = `INSERT INTO folders (org_id, id, uid, title, path, managed_by, owner_id) VALUES ($1, gen_random_uuid(), $2, 'Personal', '/' || $2::text || '/', 'system', $3)`
 			do := func(sql string) {
 				t.Helper()
-				if got := storetest.OrgExecCode(t, db.AppURL, org, sql); got != "" {
-					t.Errorf("%s: SQLSTATE %s", sql, got)
-				}
+				storetest.OrgExec(t, db.AppURL, org, sql)
 			}
 			for uid, owner := range map[string]uuid.UUID{"p1": u1, "p2": u2} {
 				storetest.OrgExec(t, db.AppURL, org, root, org, uid, owner)

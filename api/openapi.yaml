@@ -111,7 +111,7 @@ paths:
     put:
       operationId: moveBoard
       tags: [boards]
-      description: Moves a board into a folder. Its version, ETag and link stay (#877).
+      description: Moves a board into a folder. Its version, ETag and link stay (#877). A move from Shared to Personal by which others lose something needs confirm (#879).
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BoardMove' } } } }
@@ -119,15 +119,16 @@ paths:
         '204': { description: Moved, or already there }
         '400': { description: No such folder (/folder boards.folder.unknown), or a malformed body, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Board not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The move to Personal needs confirm (hint.reason confirm); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/MoveConflict' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/board-tree:
     get:
       operationId: getBoardTree
       tags: [boards]
-      description: Every folder but the root, and at most 2000 boards, each with where it is; both by title, ignoring case, then uid (#877).
+      description: 'The folders of Shared and of the caller''s Personal area, and at most 2000 boards of each, each with where it is; both by title, ignoring case, then uid (#877, #879).'
       responses:
-        '200': { description: The folders and boards of the organisation, content: { application/json: { schema: { $ref: '#/components/schemas/BoardTree' } } } }
+        '200': { description: The folders and boards the caller may see, content: { application/json: { schema: { $ref: '#/components/schemas/BoardTree' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/folders:
     post:
@@ -143,7 +144,7 @@ paths:
     patch:
       operationId: updateFolder
       tags: [boards]
-      description: Renames a folder, moves it with all it holds, or both.
+      description: 'Renames a folder, moves it with all it holds, or both. A move from Shared to Personal by which others lose something needs confirm; alert rules filed in the folder then go to the top level of Shared (#879).'
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FolderUpdate' } } } }
@@ -151,7 +152,7 @@ paths:
         '200': { description: The folder as it is now, content: { application/json: { schema: { $ref: '#/components/schemas/Folder' } } } }
         '400': { description: Refused, with the field and its message key, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Folder not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: The folder is managed from its source (hint.reason managed), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The folder is managed from its source (hint.reason managed), or the move to Personal needs confirm (hint.reason confirm, with the counts); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/MoveConflict' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     delete:
@@ -2565,7 +2566,7 @@ components:
       type: object
       additionalProperties: false
       required: [uid, title, version, updated_at, updated_by, tags]
-      properties: { uid: { type: string }, title: { type: string }, version: { type: integer, format: int64 }, updated_at: { type: string, format: date-time }, updated_by: { $ref: '#/components/schemas/Author' }, tags: { type: [array, 'null'], maxItems: 16, items: { $ref: '#/components/schemas/AnnotationTag' }, description: null = not yet known } }
+      properties: { uid: { type: string }, title: { type: string }, version: { type: integer, format: int64 }, updated_at: { type: string, format: date-time }, updated_by: { $ref: '#/components/schemas/Author' }, tags: { type: [array, 'null'], maxItems: 16, items: { $ref: '#/components/schemas/AnnotationTag' }, description: null = not yet known }, personal: { type: boolean, description: 'true for a board in the caller''s own Personal area; absent for a shared one (#879)' } }
     Board:
       type: object
       additionalProperties: false
@@ -2573,19 +2574,23 @@ components:
       properties: { uid: { type: string }, title: { type: string }, version: { type: integer, format: int64 }, updated_at: { type: string, format: date-time }, updated_by: { $ref: '#/components/schemas/Author' }, etag: { type: string }, schema_version: { type: integer, format: int64 }, spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage } }
     BoardList: { type: object, additionalProperties: false, required: [items, truncated, applied, tagsStale], properties: { items: { type: array, items: { $ref: '#/components/schemas/BoardSummary' } }, truncated: { type: boolean }, applied: { $ref: '#/components/schemas/BoardListApplied' }, tagsStale: { type: integer, format: int64, minimum: 0 } } }
     BoardListApplied: { type: object, additionalProperties: false, properties: { q: { type: string, minLength: 1, maxLength: 100 }, tag: { $ref: '#/components/schemas/AnnotationTag' } } }
-    BoardCreate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, folder: { type: string, description: 'The uid of the folder the board goes into; absent, the top level (#877)' } } }
+    BoardCreate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, folder: { type: string, description: 'The uid of the folder the board goes into, root or personal; absent, root (#877)' } } }
     BoardUpdate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, message: { type: string, maxLength: 500 } } }
     BoardSaveResult: { type: object, additionalProperties: false, required: [board, changed], properties: { board: { $ref: '#/components/schemas/Board' }, changed: { type: boolean } } }
     BoardConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/Board' }, submitted: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage } } }
-    # Board folders (#877). "root" names the top level, which is in no list.
-    BoardMove: { type: object, additionalProperties: false, required: [folder], properties: { folder: { type: string, description: A folder uid or root } } }
-    Folder: { type: object, additionalProperties: false, required: [uid, title, parent], properties: { uid: { type: string }, title: { type: string }, parent: { type: string, description: The uid of the folder it is in; root at the top level } } }
-    FolderCreate: { type: object, additionalProperties: false, required: [title, parent], properties: { title: { type: string, description: 'Trimmed; 1–100 characters, no Cc' }, parent: { type: string, description: A folder uid or root } } }
-    FolderUpdate: { type: object, additionalProperties: false, minProperties: 1, properties: { title: { type: string, description: 'Trimmed; 1–100 characters, no Cc' }, parent: { type: string, description: A folder uid or root } } }
+    # Board folders (#877). "root" names the top level of Shared and "personal" that of the caller's own
+    # Personal area (#879); neither is in a list. A board or folder of another person's Personal area is
+    # answered as one that does not exist.
+    BoardMove: { type: object, additionalProperties: false, required: [folder], properties: { folder: { type: string, description: 'A folder uid, root or personal' }, confirm: { type: boolean, description: Move to Personal without asking } } }
+    MoveConflict: { type: object, additionalProperties: false, required: [error], description: 'What a move to Personal takes from others; the counts only with hint.reason confirm', properties: { error: { $ref: '#/components/schemas/ErrorBody' }, boards: { type: integer, format: int64, description: The boards that would move }, links: { $ref: '#/components/schemas/MoveRuleCount' }, filed: { $ref: '#/components/schemas/MoveRuleCount' } } }
+    MoveRuleCount: { type: object, additionalProperties: false, required: [count, hidden], description: Alert rules that lose their link (links) or their folder (filed), properties: { count: { type: integer, format: int64, description: Those the caller may read }, hidden: { type: boolean, description: Whether there are others } } }
+    Folder: { type: object, additionalProperties: false, required: [uid, title, parent], properties: { uid: { type: string }, title: { type: string }, parent: { type: string, description: 'The uid of the folder it is in; root or personal at the top level' } } }
+    FolderCreate: { type: object, additionalProperties: false, required: [title, parent], properties: { title: { type: string, description: 'Trimmed; 1–100 characters, no Cc' }, parent: { type: string, description: 'A folder uid, root or personal' } } }
+    FolderUpdate: { type: object, additionalProperties: false, minProperties: 1, properties: { title: { type: string, description: 'Trimmed; 1–100 characters, no Cc' }, parent: { type: string, description: 'A folder uid, root or personal' }, confirm: { type: boolean, description: Move to Personal without asking } } }
     FolderDeleted: { type: object, additionalProperties: false, required: [parent, boards, folders], properties: { parent: { type: string, description: Where the contents went }, boards: { type: integer, format: int64 }, folders: { type: integer, format: int64 } } }
-    TreeBoard: { type: object, additionalProperties: false, required: [uid, title, folder], properties: { uid: { type: string }, title: { type: string }, folder: { type: string, description: The uid of the folder it is in; root at the top level } } }
-    BoardTree: { type: object, additionalProperties: false, required: [folders, boards, truncated], properties: { folders: { type: array, items: { $ref: '#/components/schemas/Folder' } }, boards: { type: array, items: { $ref: '#/components/schemas/TreeBoard' } }, truncated: { type: boolean, description: Boards past the first 2000 were left out } } }
-    BoardRef: { type: object, additionalProperties: false, required: [uid, title], properties: { uid: { type: string }, title: { type: string } } }
+    TreeBoard: { type: object, additionalProperties: false, required: [uid, title, folder], properties: { uid: { type: string }, title: { type: string }, folder: { type: string, description: 'The uid of the folder it is in; root or personal at the top level' } } }
+    BoardTree: { type: object, additionalProperties: false, required: [folders, boards, truncated], properties: { folders: { type: array, items: { $ref: '#/components/schemas/Folder' } }, boards: { type: array, items: { $ref: '#/components/schemas/TreeBoard' } }, truncated: { type: boolean, description: Boards past the first 2000 of an area were left out }, private: { type: boolean, description: Whether personal boards are kept from other people; false until people sign in } } }
+    BoardRef: { type: object, additionalProperties: false, required: [uid, title], properties: { uid: { type: string }, title: { type: string }, personal: { type: boolean, description: 'true for a board in the caller''s own Personal area; absent for a shared one (#879)' } } }
     BoardRefList: { type: object, additionalProperties: false, required: [items, applied, truncated], properties: { items: { type: array, items: { $ref: '#/components/schemas/BoardRef' } }, applied: { $ref: '#/components/schemas/BoardRefApplied' }, truncated: { type: boolean } } }
     BoardRefApplied: { type: object, additionalProperties: false, properties: {} }
     EpochMs: { type: integer, format: int64, minimum: 0, maximum: 253402300799999, description: ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z }

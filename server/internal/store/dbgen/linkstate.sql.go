@@ -57,9 +57,10 @@ func (q *Queries) BoardLinkRows(ctx context.Context, arg BoardLinkRowsParams) ([
 }
 
 const linkBoard = `-- name: LinkBoard :many
-SELECT b.head_version, (b.deleted_at IS NOT NULL)::boolean AS deleted, v.spec, v.schema_version
+SELECT b.title, b.head_version, (b.deleted_at IS NOT NULL)::boolean AS deleted, v.spec, v.schema_version
 FROM boards b JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
-WHERE b.org_id = $1 AND b.uid = $2::text
+JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = $1 AND b.uid = $2::text AND f.owner_id IS NULL
 `
 
 type LinkBoardParams struct {
@@ -68,15 +69,17 @@ type LinkBoardParams struct {
 }
 
 type LinkBoardRow struct {
+	Title         string
 	HeadVersion   int64
 	Deleted       bool
 	Spec          []byte
 	SchemaVersion int64
 }
 
+// audience: shared
 // A board's head as a link sees it: its head version, deleted or not, and the head spec with its
-// schema version. No row: no board of the organisation has the uid (uids are unique, deleted
-// boards included).
+// schema version. No row: no shared board of the organisation has the uid (uids are unique, deleted
+// boards included; a personal board is a missing one, #879).
 func (q *Queries) LinkBoard(ctx context.Context, arg LinkBoardParams) ([]LinkBoardRow, error) {
 	rows, err := q.db.Query(ctx, linkBoard, arg.OrgID, arg.Uid)
 	if err != nil {
@@ -87,6 +90,7 @@ func (q *Queries) LinkBoard(ctx context.Context, arg LinkBoardParams) ([]LinkBoa
 	for rows.Next() {
 		var i LinkBoardRow
 		if err := rows.Scan(
+			&i.Title,
 			&i.HeadVersion,
 			&i.Deleted,
 			&i.Spec,
@@ -168,7 +172,7 @@ func (q *Queries) SetLinkStates(ctx context.Context, arg SetLinkStatesParams) er
 
 const staleLinkBoards = `-- name: StaleLinkBoards :many
 SELECT DISTINCT l.board_uid::text AS board_uid FROM alert_rule_links l
-LEFT JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid
+LEFT JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL)
 WHERE l.org_id = $1 AND l.board_uid > $2::text
   AND (l.checked_board_version IS DISTINCT FROM coalesce(b.head_version, 0)
        OR l.checked_board_deleted IS DISTINCT FROM (b.deleted_at IS NOT NULL))
@@ -181,8 +185,9 @@ type StaleLinkBoardsParams struct {
 	Lim   int32
 }
 
+// audience: shared
 // The boards, after the cursor, with a link row whose checked head is not the board's committed
-// head (no timestamps: NULL is stale), in uid order.
+// head (no timestamps: NULL is stale), in uid order. A personal board is no board (#879).
 func (q *Queries) StaleLinkBoards(ctx context.Context, arg StaleLinkBoardsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, staleLinkBoards, arg.OrgID, arg.After, arg.Lim)
 	if err != nil {

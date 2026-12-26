@@ -2,12 +2,15 @@
 -- org_id = $1 explicitly (T11-002) in addition to the row-level security policies.
 
 -- name: EnsureRootFolder :exec
+-- audience: system
 INSERT INTO folders (org_id, id, uid, title, path) VALUES ($1, $2, 'root', 'Root', '/') ON CONFLICT (org_id, uid) DO NOTHING;
 
 -- name: RootFolderID :one
+-- audience: system
 SELECT id FROM folders WHERE org_id = $1 AND uid = 'root';
 
 -- name: InsertBoard :one
+-- audience: system
 -- The head at version 1 with its tags cache fresh (tags_version = head_version, T24-029).
 INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag, tags, tags_version)
 VALUES ($1, $2, $3, $4, $5, 1, 1, sqlc.arg(tags)::text[], 1) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id;
@@ -16,23 +19,32 @@ VALUES ($1, $2, $3, $4, $5, 1, 1, sqlc.arg(tags)::text[], 1) ON CONFLICT (org_id
 INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, author_id, message, source)
 VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(author_id), sqlc.narg(message), $8);
 
--- name: LockBoard :one
-SELECT id, etag, head_version FROM boards WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE;
+-- name: LockBoardRow :one
+-- audience: system
+-- After BoardIDByUID or SharedBoardID, and before BoardFolder or SharedBoardID again: the folder may have
+-- got another owner while this waited. It takes no part in the join, which a waiting lock would answer
+-- from the rows of before.
+SELECT id, etag, head_version FROM boards WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE;
 
 -- name: GetBoardHead :one
+-- audience: viewer
 SELECT b.id, b.uid, b.title, b.head_version, b.etag, v.spec, v.schema_version, v.content_hash, v.created_at, v.author_kind, v.author_id
 FROM boards b JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
-WHERE b.org_id = $1 AND b.uid = $2 AND b.deleted_at IS NULL;
+JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid) AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid);
 
 -- name: MoveBoardHead :exec
+-- audience: system
 -- Every head move by this binary refreshes the tags cache (T24-029).
 UPDATE boards SET head_version = $3, etag = etag + 1, title = $4, tags = sqlc.arg(tags)::text[], tags_version = $3
 WHERE org_id = $1 AND id = $2;
 
 -- name: SoftDeleteBoard :exec
+-- audience: system
 UPDATE boards SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2;
 
 -- name: RepairBoardTags :execrows
+-- audience: system
 -- Refreshes at most 200 stale cache rows of the organisation from their head specs (T24-029); rows
 -- a save holds (FOR UPDATE) are skipped, never waited for. No audit event, no ETag change.
 WITH s AS (SELECT id FROM boards WHERE org_id = $1 AND deleted_at IS NULL AND tags_version <> head_version
@@ -42,26 +54,37 @@ FROM s, board_versions v
 WHERE b.org_id = $1 AND b.id = s.id AND v.org_id = $1 AND v.board_id = b.id AND v.version = b.head_version;
 
 -- name: ListBoards :many
--- One statement (T24-029): the matching boards (at most 1001, most recently updated first), and
--- tagsStale, the organisation's live stale rows. With no match it returns one row with found false.
+-- audience: viewer
+-- One statement (T24-029): the matching boards the viewer may see (at most 1001, most recently updated first), and
+-- tagsStale, those of them all with stale tags. With no match it returns one row with found false.
 -- q is a title substring (strpos: % and _ are literal) or an exact fresh tag, folded ASCII-only
 -- (COLLATE "C"); tag is an exact fresh tag; "" is absent. A stale row matches by title only.
 WITH m AS (
-  SELECT b.uid, b.title, b.tags, b.tags_version = b.head_version AS fresh, b.head_version, v.created_at, v.author_kind, v.author_id,
+  SELECT b.uid, b.title, (f.owner_id IS NOT NULL) AS personal, b.tags, b.tags_version = b.head_version AS fresh, b.head_version, v.created_at, v.author_kind, v.author_id,
          (sqlc.arg(q)::text = '' OR strpos(lower(b.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0
             OR (b.tags_version = b.head_version AND lower(sqlc.arg(q)::text COLLATE "C") = ANY (b.tags)))
      AND (sqlc.arg(tag)::text = '' OR (b.tags_version = b.head_version AND sqlc.arg(tag)::text = ANY (b.tags))) AS hit
   FROM boards b JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
-  WHERE b.org_id = sqlc.arg(org_id) AND b.deleted_at IS NULL),
+  JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+  WHERE b.org_id = sqlc.arg(org_id) AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid)),
 st AS (SELECT count(*) FILTER (WHERE NOT fresh) AS tags_stale FROM m)
 SELECT st.tags_stale, (h.uid IS NOT NULL)::boolean AS found, coalesce(h.uid, '')::text AS uid, coalesce(h.title, '')::text AS title,
+       coalesce(h.personal, false)::boolean AS personal,
        coalesce(h.fresh, false)::boolean AS fresh, coalesce(CASE WHEN h.fresh THEN h.tags END, '{}')::text[] AS tags,
        coalesce(h.head_version, 0)::bigint AS head_version, h.created_at, coalesce(h.author_kind, '')::text AS author_kind, h.author_id
 FROM st LEFT JOIN LATERAL (SELECT * FROM m WHERE hit ORDER BY created_at DESC, uid LIMIT 1001) h ON true
 ORDER BY h.created_at DESC NULLS LAST, h.uid;
 
 -- name: BoardIDByUID :one
-SELECT id, title FROM boards WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL;
+-- audience: viewer
+SELECT b.id FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid) AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid);
+
+-- name: SharedBoardID :one
+-- audience: shared
+-- For alerting, where a personal board is a missing one for everyone (ALR-101).
+SELECT b.id FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid) AND b.deleted_at IS NULL AND f.owner_id IS NULL;
 
 -- name: AuditLock :exec
 SELECT pg_advisory_xact_lock(hashtext($1::uuid::text));
@@ -84,8 +107,10 @@ INSERT INTO stars (org_id, user_id, kind, object_id) VALUES ($1, $2, 'board', $3
 DELETE FROM stars WHERE org_id = $1 AND user_id = $2 AND kind = 'board' AND object_id = $3;
 
 -- name: ListStarred :many
-SELECT b.uid, b.title FROM stars s JOIN boards b ON b.org_id = s.org_id AND b.id = s.object_id
-WHERE s.org_id = $1 AND s.user_id = $2 AND s.kind = 'board' AND b.deleted_at IS NULL ORDER BY lower(b.title), b.uid LIMIT 201;
+-- audience: viewer
+SELECT b.uid, b.title, (f.owner_id IS NOT NULL)::boolean AS personal
+FROM stars s JOIN boards b ON b.org_id = s.org_id AND b.id = s.object_id JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE s.org_id = sqlc.arg(org_id) AND s.user_id = sqlc.arg(viewer)::uuid AND s.kind = 'board' AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid) ORDER BY lower(b.title), b.uid LIMIT 201;
 
 -- name: RecentLock :exec
 -- Serialises RecordView per (org, user) until commit (plan #61 review r1 #2).
@@ -118,5 +143,8 @@ DELETE FROM recent_views d WHERE d.org_id = $1 AND d.user_id = $2 AND d.kind = '
   SELECT k.id FROM recent_views k WHERE k.org_id = $1 AND k.user_id = $2 AND k.kind = 'board' ORDER BY k.viewed_at DESC, k.id DESC LIMIT 200);
 
 -- name: ListRecent :many
-SELECT b.uid, b.title FROM recent_views r JOIN boards b ON b.org_id = r.org_id AND b.id = r.id
-WHERE r.org_id = $1 AND r.user_id = $2 AND r.kind = 'board' AND b.deleted_at IS NULL ORDER BY r.viewed_at DESC, r.id DESC LIMIT $3;
+-- audience: viewer
+SELECT b.uid, b.title, (f.owner_id IS NOT NULL)::boolean AS personal
+FROM recent_views r JOIN boards b ON b.org_id = r.org_id AND b.id = r.id JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE r.org_id = sqlc.arg(org_id) AND r.user_id = sqlc.arg(viewer)::uuid AND r.kind = 'board' AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid)
+ORDER BY r.viewed_at DESC, r.id DESC LIMIT sqlc.arg(lim)::int;
