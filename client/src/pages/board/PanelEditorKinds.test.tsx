@@ -410,3 +410,57 @@ describe('editor: the Style section (#411)', () => {
     expect(within(styleAgain).getByRole('textbox', { name: 'Decimals' })).toHaveValue('2');
   });
 });
+
+describe('editor: a change of kind and the overrides (#565, T28 §4.7)', () => {
+  const overrides = [
+    { match: { by: 'name' as const, name: 'a' }, set: { style: { drawStyle: 'bars' as const } } },
+    {
+      match: { by: 'name' as const, name: 'b' },
+      set: { decimals: 1, axisPlacement: 'right' as const },
+    },
+  ];
+  const note = (d: HTMLElement): string | null =>
+    d.querySelector('[data-held-fields]')?.textContent ?? null;
+
+  it('a change of kind holds overrides', async () => {
+    const e = await editor({ kind: 'line', fields: { overrides } });
+    const { t, d } = e;
+    expect(note(d)).toBeNull();
+    await choose(t, visTrigger(d), 'Stat');
+    await waitFor(() => {
+      expect(note(d)).toBe(
+        'Not used by this chart: Axis, Style (2 overrides). Kept until you save the board.',
+      );
+    });
+    await choose(t, visTrigger(d), 'Heatmap');
+    await waitFor(() => {
+      expect(note(d)).toBe(
+        'Not used by this chart: Decimals, Axis, Style (2 overrides). Kept until you save the board.',
+      );
+    });
+    // Back on a line everything is there again, and saved.
+    await choose(t, visTrigger(d), 'Line');
+    await waitFor(() => {
+      expect(note(d)).toBeNull();
+    });
+    await t.user.type(within(d).getByRole('textbox', { name: 'Title' }), 'x');
+    await saveNow(e, 1);
+    expect(e.save()[0]?.fields).toEqual({ overrides });
+  });
+
+  it('a save keeps only what the kind takes and lets the rest go', async () => {
+    const e = await editor({ kind: 'line', fields: { overrides } });
+    await choose(e.t, visTrigger(e.d), 'Stat');
+    await waitFor(() => {
+      expect(note(e.d)).not.toBeNull();
+    });
+    await saveNow(e, 1);
+    expect(e.save()[0]).toEqual({
+      kind: 'stat',
+      fields: { overrides: [{ match: { by: 'name', name: 'b' }, set: { decimals: 1 } }] },
+    });
+    await waitFor(() => {
+      expect(note(document.body)).toBeNull();
+    });
+  });
+});

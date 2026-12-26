@@ -20,7 +20,6 @@ import {
   withNulls,
   withOptions,
   withTooltip,
-  STYLE_GROUPS,
   type PresetId,
 } from './styleEditor';
 
@@ -179,8 +178,7 @@ describe('withTooltip stores non-defaults only', () => {
     });
   });
 
-  it('the group is last; groupModified and resetGroup', () => {
-    expect(STYLE_GROUPS.at(-1)).toBe('tooltip');
+  it('groupModified and resetGroup', () => {
     expect(groupModified('tooltip', line())).toBe(false);
     const set = line({ lineWidth: 2, tooltip: { sort: 'none' } });
     expect(groupModified('tooltip', set)).toBe(true);

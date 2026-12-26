@@ -178,6 +178,20 @@ export function plainOf(s: LineStyle): LineStyle {
 }
 
 /**
+ * `set` over `base`, key by key (#565): a later override's style over an earlier one's, or a series'
+ * own over the panel's. A choice of missing values brings its span with it, so `connect` over
+ * "connect below 5 min" connects across every gap.
+ */
+export function overStyle<T extends LineStyleOptions | VisOptions>(
+  base: T | null | undefined,
+  set: LineStyleOptions,
+): T {
+  const out = { ...base, ...set } as T;
+  if (set.nulls !== undefined && set.connectBelowMs === undefined) delete out.connectBelowMs;
+  return out;
+}
+
+/**
  * One series' own style (`SeriesStyle.own`, #565): the option keys its overrides set (`set`) over
  * the options it is drawn with otherwise (`base`: the panel's, or `plainOptions` of them), resolved
  * as a panel's are. A fill of opacity 0 is no fill.
@@ -187,7 +201,7 @@ export function resolveOwn(
   set: LineStyleOptions,
   defaultNulls: NullsStyle | null = null,
 ): LineStyle {
-  const s = resolveStyle({ ...base, ...set }, defaultNulls);
+  const s = resolveStyle(overStyle<VisOptions>(base, set), defaultNulls);
   const none = s.fill !== null && s.fill !== 'auto' && s.fill.opacity === 0;
   return none ? { ...s, fill: null } : s;
 }

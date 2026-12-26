@@ -4,15 +4,12 @@
  * change dot and Reset, and a muted note.
  */
 import { useState, type JSX, type ReactNode } from 'react';
-import type { DataPanelSpec } from '../../api/types';
-import { groupModified, resetGroup, type GroupId } from '../../boards/styleEditor';
+import type { GroupId } from '../../boards/styleEditor';
 import { t, type MessageId } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { TextField } from '../../kit/TextField';
 import styles from './StyleSection.module.css';
-
-type Vis = DataPanelSpec['vis'];
 
 /** A parsed field: its value, null for a blank field, or `'invalid'`. */
 export type Parsed<V> = V | null | 'invalid';
@@ -77,9 +74,12 @@ export function ControlError({ error }: { readonly error: string | null }): JSX.
  */
 export function Segmented({
   label,
+  aside,
   children,
 }: {
   readonly label: string;
+  /** A word beside the name (the chosen series differ, #565). */
+  readonly aside?: string;
   readonly children: ReactNode;
 }): JSX.Element {
   return (
@@ -87,6 +87,7 @@ export function Segmented({
       <span className={cx(styles['fieldLabel'])} aria-hidden="true">
         {label}
       </span>
+      {aside !== undefined && <span className={cx(styles['aside'])}>{aside}</span>}
       {children}
     </div>
   );
@@ -108,18 +109,18 @@ export function Note({
 }
 
 /**
- * One group: its name with a dot while any of its keys is stored (`groupModified`), and Reset,
- * enabled then, which removes them (`resetGroup`).
+ * One group: its name with a dot while it is `modified` (any of its keys stored), and Reset, enabled
+ * then, which removes them.
  */
 export function StyleGroup(p: {
   readonly id: GroupId;
-  readonly vis: Vis;
+  readonly modified: boolean;
   readonly readOnly: boolean;
-  readonly onReset: (next: Vis) => void;
+  readonly onReset: () => void;
   readonly children: ReactNode;
 }): JSX.Element {
   const name = t(`editor.style.group.${p.id}` as MessageId);
-  const modified = groupModified(p.id, p.vis);
+  const { modified } = p;
   return (
     <fieldset className={cx(styles['group'])} data-style-group={p.id}>
       <legend className={cx(styles['legend'])}>
@@ -135,9 +136,7 @@ export function StyleGroup(p: {
         className={cx(styles['reset'])}
         aria-label={t('editor.style.resetGroup', { group: name })}
         isDisabled={p.readOnly || !modified}
-        onPress={() => {
-          p.onReset(resetGroup(p.id, p.vis));
-        }}
+        onPress={p.onReset}
       >
         {t('editor.style.reset')}
       </Button>

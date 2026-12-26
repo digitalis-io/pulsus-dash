@@ -84,6 +84,10 @@ function percentOf(resolved: readonly ResolvedField[], options: VisOptions | und
   return resolved.map((f) => styled && (f.style?.stack ?? options?.stack) === 'percent');
 }
 
+/** Whether the fields are drawn on both axes. */
+const isSplit = (sides: readonly Side[]): boolean =>
+  sides.includes('right') && sides.some((s) => s !== 'right');
+
 /** Each field's side (§4.1a) and whether a side mixes unit dimensions. */
 function sidesOf(
   resolved: readonly ResolvedField[],
@@ -109,6 +113,19 @@ function sidesOf(
   const mixed = (side: Side): boolean =>
     new Set(dimension.filter((_, i) => sides[i] === side)).size > 1;
   return { sides, unitsNote: mixed('left') || mixed('right') };
+}
+
+/**
+ * Whether each field of a line panel is drawn as a plain line on the right, beside left ones
+ * (T27-010): what an own style starts from there.
+ */
+export function lineSides(
+  panelVis: DataPanelSpec['vis'],
+  resolved: readonly ResolvedField[],
+): readonly boolean[] {
+  const { sides } = sidesOf(resolved, percentOf(resolved, panelVis.options));
+  const split = isSplit(sides);
+  return sides.map((s) => split && s === 'right');
 }
 
 /** The fields of `input` under `panelVis` and `sources`, cached; null without a configuration. */
@@ -223,7 +240,7 @@ function applyLine(
   const formats: Record<string, FieldFormat> = {};
   const styles: Record<string, SeriesStyle> = { ...spec.seriesStyle };
   // What an own style starts from: what the series is drawn with otherwise (T28-001).
-  const split = sides.includes('right') && sides.some((s) => s !== 'right');
+  const split = isSplit(sides);
   const nulls = implicitNulls(r) === 'zero' ? ZERO_NULLS : null;
   resolved.forEach((f, i) => {
     if (f.decimals !== null || f.noValue !== null || !sameUnit(f.unit, spec.unit)) {

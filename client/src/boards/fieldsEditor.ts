@@ -13,18 +13,23 @@ import type {
   FieldOverride,
   FieldProps,
   PanelVisKind,
+  VisOptions,
 } from '../api/types';
 import { t } from '../i18n/t';
 import { normaliseName, resolveFields, type FieldInfo } from '../vis/fields';
+import { overStyle, plainOptions } from '../vis/style';
 import { fieldMessage } from './fieldMessages';
 import { FIELD_KINDS } from './fields';
-import { visErrors } from './styleEditor';
+import { lineSides } from './panelFields';
+import { canonicalJson } from './spec';
+import { GROUP_KEYS, OWN_GROUPS, visErrors } from './styleEditor';
 
 type Vis = DataPanelSpec['vis'];
 
 export type FieldPropId = keyof FieldProps;
 
-/** The properties in the menu's order; the axis is a line's. */
+/** The properties in the menu's order; the axis and the style are a line's. */
+const LINE_ONLY: readonly FieldPropId[] = ['axisPlacement', 'style'];
 export const FIELD_PROPS: readonly FieldPropId[] = [
   'unit',
   'decimals',
@@ -33,6 +38,7 @@ export const FIELD_PROPS: readonly FieldPropId[] = [
   'noValue',
   'displayName',
   'axisPlacement',
+  'style',
 ];
 
 /** What `defaults` takes (T28-001); a stat's min and max live in its options (T28-003). */
@@ -43,7 +49,7 @@ export function propsOf(kind: PanelVisKind, at: 'defaults' | 'override'): readon
   if (!FIELD_KINDS.includes(kind)) return [];
   const line = kind === 'line';
   if (at === 'defaults') return line ? DEFAULT_PROPS : DEFAULT_PROPS.slice(0, 2);
-  return line ? FIELD_PROPS : FIELD_PROPS.filter((id) => id !== 'axisPlacement');
+  return line ? FIELD_PROPS : FIELD_PROPS.filter((id) => !LINE_ONLY.includes(id));
 }
 
 export interface FieldCard {
@@ -86,6 +92,9 @@ export const withoutProp = (set: FieldProps, id: FieldPropId): FieldProps =>
 /** Whether this client knows property `k`; any other key is a newer version's, and is kept. */
 const isKnown = (k: string): boolean => (FIELD_PROPS as readonly string[]).includes(k);
 
+/** The keys of a style that this client knows. */
+const STYLE_KEYS: ReadonlySet<string> = new Set(OWN_GROUPS.flatMap((g) => GROUP_KEYS[g]));
+
 /** Whether this client knows matchers of kind `by`. */
 export const knownMatcher = (by: string): boolean =>
   by === 'name' || by === 'regex' || by === 'type' || by === 'query';
@@ -94,6 +103,9 @@ export const knownMatcher = (by: string): boolean =>
 export const newerIn = (c: FieldCard): readonly string[] => [
   ...(knownMatcher(c.match.by) ? [] : ['/match/by']),
   ...newerProps(c.set).map((k) => `/set/${k}`),
+  ...Object.keys(c.set.style ?? {})
+    .filter((k) => !STYLE_KEYS.has(k))
+    .map((k) => `/set/style/${k}`),
   ...Object.keys(c.other ?? {}).map((k) => `/${k}`),
 ];
 
@@ -113,13 +125,10 @@ export function fitCard(c: FieldCard, kind: PanelVisKind): FieldCard {
   return kept.length === Object.keys(c.set).length ? c : { ...c, set: Object.fromEntries(kept) };
 }
 
-const canonical = (o: object): string =>
-  JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
-
 /** Whether two lists store the same overrides (whatever the order of their members). */
 export function sameOverrides(a: readonly FieldOverride[], b: readonly FieldOverride[]): boolean {
   const key = ({ match, set, ...other }: FieldOverride): string =>
-    canonical(match) + canonical(set) + canonical(other);
+    canonicalJson([match, set, other]);
   return a.length === b.length && a.every((o, i) => key(o) === key(b[i] ?? o));
 }
 
@@ -203,6 +212,11 @@ export const matchError = (vis: Vis, match: FieldMatcher): string | null =>
  */
 export function propError(vis: Vis, at: 'defaults' | 'override', all: FieldProps): string | null {
   const set: FieldProps = Object.fromEntries(Object.entries(all).filter(([k]) => isKnown(k)));
+  if (set.style !== undefined) {
+    const known = Object.entries(set.style).filter(([k]) => STYLE_KEYS.has(k));
+    if (known.length > 0) set.style = Object.fromEntries(known);
+    else delete set.style;
+  }
   if (Object.keys(set).length === 0) return null;
   if (set.min !== undefined && set.max !== undefined && set.min >= set.max) {
     return t('editor.fields.minMax');
@@ -230,4 +244,35 @@ export function matchedFields(
     if (f !== undefined) for (const k of r.matchedBy) out[k]?.push(f);
   });
   return out;
+}
+
+/**
+ * What each card's series are drawn with without that card (T28-001, #565), as options: the panel's,
+ * or a plain line's for a series on the right beside left ones, and the styles of the cards before
+ * it. One entry for each that differs; the panel's options for a card without a series.
+ */
+export function inheritedStyles(
+  vis: Vis,
+  cards: readonly FieldCard[],
+  fields: readonly FieldInfo[] | null,
+): readonly (readonly VisOptions[])[] {
+  const panel = vis.options ?? {};
+  if (fields === null || !cards.some((c) => c.set.style !== undefined || c.rows.includes('style')))
+    return cards.map(() => [panel]);
+  const plain = plainOptions(vis.options);
+  const right = lineSides(vis, resolveFields(vis, 'line', fields));
+  const matched = matchedFields(vis, cards, fields).map((of) => new Set(of));
+  const out = cards.map(() => new Map<string, VisOptions>());
+  fields.forEach((f, i) => {
+    let now = right[i] === true ? plain : panel;
+    let id = right[i] === true ? 'r' : 'l';
+    cards.forEach((c, k) => {
+      if (matched[k]?.has(f) !== true) return;
+      if (out[k]?.has(id) === false) out[k].set(id, now);
+      if (c.valid === null || c.set.style === undefined) return;
+      now = overStyle(now, c.set.style);
+      id += `,${String(k)}`;
+    });
+  });
+  return out.map((of) => (of.size === 0 ? [panel] : [...of.values()]));
 }

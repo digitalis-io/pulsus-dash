@@ -539,6 +539,10 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 }
                 if line && let Some(own) = set["style"].as_object() {
                     let style = r.style.get_or_insert_default();
+                    // A choice of missing values brings its span with it.
+                    if own.contains_key("nulls") {
+                        style.remove("connectBelowMs");
+                    }
                     style.extend(own.iter().map(|(k, v)| (k.clone(), v.clone())));
                 }
             }

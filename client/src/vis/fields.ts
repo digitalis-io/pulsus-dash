@@ -22,6 +22,7 @@ import type { ExploreResult } from './autovis';
 import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat, seriesDisplayName } from './legendFormat';
 import { compileRegex, fullMatch, type Program } from './regexVm';
+import { overStyle } from './style';
 import { panelUnits, rated, unitOf } from './units';
 
 export type { FieldFormat, FieldFormats } from '../engine/api';
@@ -372,7 +373,7 @@ export function resolveFields(
           axisPlacement = s.axisPlacement;
           placementSet = true;
         }
-        if (line && s.style !== undefined) style = { ...style, ...s.style };
+        if (line && s.style !== undefined) style = overStyle(style, s.style);
       });
     }
     return {

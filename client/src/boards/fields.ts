@@ -8,6 +8,7 @@ import type {
   FieldConfig,
   FieldDefaults,
   FieldMatcher,
+  FieldOverride,
   FieldProps,
   LineStyleOptions,
   PanelVis,
@@ -178,32 +179,69 @@ export function checkFields(r: FieldRules, pointer: string, vis: PanelVis): void
   });
 }
 
+/** One override's part that a kind refuses, and its place among all of them. */
+export interface HeldOverride {
+  readonly at: number;
+  readonly override: FieldOverride;
+}
+
+/** What a kind refuses of a field configuration (#565): held beside the draft, never saved. */
+export interface HeldFields {
+  readonly defaults?: FieldDefaults;
+  readonly overrides: readonly HeldOverride[];
+}
+
+/** `o` cut in two: the members of `refused`, and the others; each undefined when empty. */
+function cut<T extends object>(o: T | undefined, refused: readonly (keyof T)[]) {
+  const all = Object.entries(o ?? {});
+  const part = (take: boolean): T | undefined => {
+    const some = all.filter(([k]) => refused.includes(k as keyof T) === take);
+    return some.length === 0 ? undefined : (Object.fromEntries(some) as T);
+  };
+  return { kept: part(false), held: part(true) };
+}
+
 /**
- * The field configuration `kind` keeps (#421): line and stat keep it, a stat minus what it refuses
- * (`axisPlacement`, `style`, `defaults.min` and `max`) and any override left with nothing to set; any other
- * kind none. Undefined when none is left.
+ * A field configuration for `kind` (#421, #565): `kept`, what the kind takes, and `held`, the rest.
+ * A line takes all; a stat not `axisPlacement`, `style`, `defaults.min` and `max`, nor an override
+ * left with nothing to set; any other kind nothing. Undefined and null when there is none.
  */
-export function keepFields(
+export function splitFields(
   kind: PanelVisKind,
   fields: FieldConfig | undefined,
-): FieldConfig | undefined {
-  if (fields === undefined || !FIELD_KINDS.includes(kind)) return undefined;
-  if (kind !== 'stat') return fields;
-  const out: FieldConfig = {};
-  if (fields.defaults !== undefined) {
-    const d: FieldDefaults = { ...fields.defaults };
-    delete d.min;
-    delete d.max;
-    if (Object.keys(d).length > 0) out.defaults = d;
+): { readonly kept: FieldConfig | undefined; readonly held: HeldFields | null } {
+  if (fields === undefined || kind === 'line') return { kept: fields, held: null };
+  const { defaults, overrides = [], ...other } = fields;
+  if (kind !== 'stat') {
+    const held = overrides.map((override, at) => ({ at, override }));
+    if (defaults === undefined && held.length === 0) return { kept: undefined, held: null };
+    return {
+      kept: undefined,
+      held: { ...(defaults === undefined ? {} : { defaults }), overrides: held },
+    };
   }
-  const overrides = (fields.overrides ?? [])
-    .map((o) => {
-      const set: FieldProps = { ...o.set };
-      delete set.axisPlacement;
-      delete set.style;
-      return { ...o, set };
-    })
-    .filter((o) => Object.keys(o.set).length > 0);
-  if (overrides.length > 0) out.overrides = overrides;
-  return Object.keys(out).length === 0 ? undefined : out;
+  const d = cut(defaults, ['min', 'max']);
+  const left: FieldOverride[] = [];
+  const held: HeldOverride[] = [];
+  overrides.forEach((o, at) => {
+    const set = cut<FieldProps>(o.set, ['axisPlacement', 'style']);
+    if (set.kept !== undefined) left.push({ ...o, set: set.kept });
+    if (set.held !== undefined) held.push({ at, override: { ...o, set: set.held } });
+  });
+  const kept: FieldConfig = {
+    ...other,
+    ...(d.kept === undefined ? {} : { defaults: d.kept }),
+    ...(left.length === 0 ? {} : { overrides: left }),
+  };
+  const none = d.held === undefined && held.length === 0;
+  return {
+    kept: Object.keys(kept).length === 0 ? undefined : kept,
+    held: none ? null : { ...(d.held === undefined ? {} : { defaults: d.held }), overrides: held },
+  };
 }
+
+/** The field configuration `kind` keeps (`splitFields`). */
+export const keepFields = (
+  kind: PanelVisKind,
+  fields: FieldConfig | undefined,
+): FieldConfig | undefined => splitFields(kind, fields).kept;

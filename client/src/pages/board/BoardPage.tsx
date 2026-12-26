@@ -1015,8 +1015,14 @@ function BoardEditor({
             runDegraded={editRun?.id === selected.panel.id ? editRun.degraded : false}
             onDegraded={onDegraded}
             onRun={runEdited}
-            onChange={(patch) => {
-              dispatch({ type: 'updatePanel', id: selected.panel.id, patch });
+            held={s.held[selected.panel.id] ?? null}
+            onChange={(patch, held) => {
+              dispatch({
+                type: 'updatePanel',
+                id: selected.panel.id,
+                patch,
+                ...(held === undefined ? {} : { held }),
+              });
             }}
             onRemove={() => {
               setSolo(false);
