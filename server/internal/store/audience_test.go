@@ -79,7 +79,7 @@ func TestBoardQueryAudience(t *testing.T) {
 	}
 	found := 0
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		b, err := os.ReadFile(f) //nolint:gosec // our own query files
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +122,7 @@ func TestNoBoardSQLInCode(t *testing.T) {
 		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		b, err := os.ReadFile(path)
+		b, err := os.ReadFile(path) //nolint:gosec // our own sources
 		if err == nil && stmt.Match(b) {
 			t.Errorf("%s has a statement on boards or folders; put it into server/queries", path)
 		}
