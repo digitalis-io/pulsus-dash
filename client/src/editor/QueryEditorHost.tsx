@@ -9,7 +9,7 @@
  */
 import type { Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import { useEffect, useImperativeHandle, useRef, type JSX, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type JSX, type Ref } from 'react';
 import type { Diagnostic } from './lang/types';
 import {
   createQueryView,
@@ -60,7 +60,7 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
   const outer = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const latest = useRef(p);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = p;
   });
 
@@ -110,7 +110,9 @@ export function QueryEditorHost({ ref, className, ...p }: QueryEditorHostProps):
     };
   }, []);
 
-  useEffect(() => {
+  // In the commit of the value (#863): a key that comes before a later effect would be taken for
+  // an old text of the document, and replaced.
+  useLayoutEffect(() => {
     const v = view.current;
     if (v !== null && v.state.doc.toString() !== p.value) setDocument(v, p.value);
   }, [p.value]);
