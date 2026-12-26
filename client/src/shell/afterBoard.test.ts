@@ -23,12 +23,12 @@ describe('unit:board-tree-after-board', () => {
 
   it('goes with the first panel query, not with the board', async () => {
     const { qc, go } = start();
-    void qc.fetchQuery({ queryKey: board, queryFn: never });
+    void qc.query({ queryKey: board, queryFn: never });
     await vi.advanceTimersByTimeAsync(500);
     qc.setQueryData(board, panels(2));
     await vi.advanceTimersByTimeAsync(QUERIES_MAX_MS - 1);
     expect(go).not.toHaveBeenCalled();
-    void qc.fetchQuery({ queryKey: ['data', 'panel', 'demo', 'p1'], queryFn: never });
+    void qc.query({ queryKey: ['data', 'panel', 'demo', 'p1'], queryFn: never });
     await vi.advanceTimersByTimeAsync(0);
     expect(go).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(BOARD_MAX_MS);
@@ -42,7 +42,7 @@ describe('unit:board-tree-after-board', () => {
     expect(a.go).toHaveBeenCalledTimes(1);
     const b = start();
     b.qc
-      .fetchQuery({ queryKey: board, queryFn: () => Promise.reject(new Error('x')), retry: false })
+      .query({ queryKey: board, queryFn: () => Promise.reject(new Error('x')), retry: false })
       .catch(() => undefined);
     await vi.advanceTimersByTimeAsync(0);
     expect(b.go).toHaveBeenCalledTimes(1);

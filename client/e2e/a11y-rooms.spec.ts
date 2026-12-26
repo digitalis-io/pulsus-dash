@@ -72,10 +72,11 @@ async function seriousViolations(
   const include = o.include;
   const builder = new AxeBuilder({ page }).withTags(TAGS).disableRules(skip);
   const r = await (include === undefined ? builder : builder.include(include)).analyze();
-  // The strict scan below knows that the items inside a tree's folder are not its label (#877).
+  // The strict scan below knows that the items inside a tree's folder are not its label (#877). The
+  // folder's item itself only: what is in its row stays.
   const label = r.violations.find((v) => v.id === LABEL_RULE);
   if (label !== undefined) {
-    label.nodes = label.nodes.filter((n) => !String(n.target[0]).startsWith('#board-tree-f'));
+    label.nodes = label.nodes.filter((n) => !/^#board-tree-f[^\s>]*$/.test(String(n.target[0])));
   }
   const out = r.violations
     .filter((v) => v.nodes.length > 0)
@@ -296,6 +297,7 @@ test.describe('e2e:a11y-rooms axe', () => {
         if (what === 'Rename') await check('menu');
         await page.getByRole('menuitem', { name: what }).click();
         await page.getByRole('dialog').waitFor();
+        await expect(page.locator('[data-lazy-dialog]')).toHaveCount(0);
         await check(what);
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog')).toHaveCount(0);

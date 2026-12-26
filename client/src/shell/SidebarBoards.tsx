@@ -46,13 +46,17 @@ export function useStarred(tenant: string) {
   });
 }
 
-/** Every folder and board (#877), for the tree and the folder fields; refetched as Starred is. */
-export function useBoardTree(tenant: string) {
+/**
+ * Every folder and board (#877), for the tree and the folder fields; refetched as Starred is. Without
+ * `read` it only looks: it has what another reader got.
+ */
+export function useBoardTree(tenant: string, read = true) {
   const api = useApi();
   return useQuery({
     queryKey: ['boardTree', tenant],
     queryFn: ({ signal }) => api.getBoardTree(tenant, signal),
     refetchOnWindowFocus: 'always',
+    enabled: read,
   });
 }
 

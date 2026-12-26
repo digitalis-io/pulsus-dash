@@ -95,4 +95,30 @@ test.describe('e2e:board-tree-http', () => {
       .locator('xpath=following-sibling::ul[1]');
     await expect(starred.getByRole('link', { name: title })).toBeVisible();
   });
+
+  test('a board’s first query goes before the tree, however slow the board is', async ({
+    page,
+    request,
+  }) => {
+    uid = await createBoard(request, 'Slow board', [
+      { id: 'p1', title: 'Up', text: 'up', grid: [0, 0, 12, 8] },
+    ]);
+    const asked: string[] = [];
+    page.on('request', (r) => {
+      const { pathname } = new URL(r.url());
+      if (pathname.startsWith(`${API}/query/`)) asked.push('query');
+      else if (pathname === `${API}/board-tree`) asked.push('tree');
+      else if (/\/(?:BoardTree|TreeDialogs|BoardDialogs)-[^/]*$/.test(pathname))
+        asked.push('files');
+    });
+    await page.route(`**${API}/boards/${uid}`, async (r) => {
+      await new Promise((done) => setTimeout(done, 1500));
+      await r.continue();
+    });
+    await page.goto(`/t/demo/board/${uid}`);
+    await tree(page).waitFor();
+    expect(asked[0]).toBe('query');
+    expect(asked).toContain('tree');
+    expect(asked).toContain('files');
+  });
 });

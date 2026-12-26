@@ -29,6 +29,7 @@ export const messages = {
   'nav.recent': 'Recent',
   'nav.starredEmpty': 'No starred boards',
   'nav.recentEmpty': 'No recent boards',
+  'nav.boardsFailed': 'Could not load boards',
   'nav.starredFailed': 'Could not load starred boards',
   'nav.recentFailed': 'Could not load recent boards',
   'nav.collapse': 'Collapse sidebar',

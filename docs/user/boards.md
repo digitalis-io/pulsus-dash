@@ -13,6 +13,8 @@ a click on a folder opens or closes it. What you leave open is open again next t
 you go to a board, the folders around it open and its row is marked. If you then close one of them, that folder keeps a
 lighter mark.
 
+A folder with nothing in it is drawn as an outline.
+
 **+** beside **Boards** makes a **New board** or a **New folder** at the top level. Everything else is in the menu of
 a row: point at the row and press **…**, right-click it, or hold it on a touch screen.
 
@@ -37,10 +39,12 @@ a row: point at the row and press **…**, right-click it, or hold it on a touch
 | **←** | Closes a folder; else goes to the folder around the row |
 | **Enter** | Opens the board, or opens or closes the folder. With Ctrl (⌘), the board opens in a new tab |
 | **Space** | As Enter |
-| A letter, or several | The next row whose name starts so |
+| A letter, or several | The next row whose name starts so; a space typed right after a letter is part of the name |
 | **\*** | Opens all folders beside this one |
 | **F2**, **Delete** | Rename, delete |
 | **Shift+F10** or the menu key | The row's menu |
+
+In **Move to…**, the arrows choose a folder and **Enter** moves.
 
 ## The board list
 

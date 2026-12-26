@@ -1,9 +1,10 @@
 /**
  * The dialogs of the board tree (#877, plan §4.5). Each stays open, with its input, on a refusal, and
- * sends once however often its button is pressed. The board dialogs are the Boards page's.
+ * sends once however often its button is pressed. An answer after Cancel closes nothing. The board
+ * dialogs are the Boards page's.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../app/providers';
 import type { Board, Folder } from '../../api/types';
@@ -63,9 +64,19 @@ function ChangeDialog({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const change = useMutation({ mutationFn: send, onSuccess: onSent });
+  const change = useMutation({ mutationFn: send });
+  /** At once: `isPending` follows a moment later. */
+  const sent = useRef(false);
   const go = (): void => {
-    if (!change.isPending && !disabled) change.mutate();
+    if (sent.current || disabled) return;
+    sent.current = true;
+    // These two run only while the dialog is there.
+    change.mutate(undefined, {
+      onSuccess: onSent,
+      onError: () => {
+        sent.current = false;
+      },
+    });
   };
   return (
     <ModalDialog

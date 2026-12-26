@@ -5,10 +5,11 @@
  * page and by the menu's tree (#877); New board asks for a folder once there is one.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../../app/providers';
 import {
   BoardConflictError,
+  ROOT_FOLDER,
   isApiError,
   type Board,
   type BoardSpec,
@@ -24,9 +25,21 @@ import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import { cx } from '../../kit/cx';
 import styles from './BoardsPage.module.css';
-import { invalidateBoardLists } from '../../boards/queries';
+import { invalidateBoardFolders, invalidateBoardLists } from '../../boards/queries';
 import { useBoardTree } from '../../shell/SidebarBoards';
 import { allFolders, buildModel, pathText } from '../../shell/tree/model';
+
+/** False once the dialog is gone: an answer that comes later must not close the next one. */
+function useLive(): RefObject<boolean> {
+  const live = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  return live;
+}
 
 /** The message of the field error at `pointer`, if any. */
 function errorAt(fields: readonly FieldError[], pointer: string): string | null {
@@ -91,6 +104,8 @@ function NewBoardDialog({
   onCreated: (board: Board) => void;
 }) {
   const api = useApi();
+  const queryClient = useQueryClient();
+  const live = useLive();
   const folders = useFolderOptions(tenant);
   const [folder, setFolder] = useState(from);
   const [folderError, setFolderError] = useState<string | null>(null);
@@ -100,6 +115,7 @@ function NewBoardDialog({
   const [busy, setBusy] = useState(false);
 
   const create = (): void => {
+    if (busy) return;
     const spec: BoardSpec = { title: name, panels: [], sections: [] };
     const fields = checkBoardSpec(spec);
     setError(errorAt(fields, '/title'));
@@ -110,7 +126,8 @@ function NewBoardDialog({
     api.createBoard(tenant, spec, folder).then(
       (board) => {
         setBusy(false);
-        onCreated(board);
+        if (live.current) onCreated(board);
+        else void invalidateBoardLists(queryClient);
       },
       (e: unknown) => {
         setBusy(false);
@@ -118,6 +135,11 @@ function NewBoardDialog({
           isApiError(e, 'invalid') ? errorAt(e.fields, pointer) : null;
         setError(at('/title'));
         setFolderError(at('/folder'));
+        if (at('/folder') !== null) {
+          // It is gone: the folders are read again, and the next try goes to the top level.
+          setFolder(ROOT_FOLDER);
+          void invalidateBoardFolders(queryClient);
+        }
         if (at('/title') === null && at('/folder') === null) setFailure(t('boards.failed'));
       },
     );
@@ -156,7 +178,8 @@ function NewBoardDialog({
             error={folderError}
           />
         )}
-        <Failure text={failure} />
+        {/* Without a field for the folder, its error is here. */}
+        <Failure text={failure ?? (folders.length === 0 ? folderError : null)} />
         <Actions onCancel={onClose} primary={t('boards.create')} onPrimary={create} busy={busy} />
       </form>
     </ModalDialog>
@@ -176,12 +199,14 @@ function RenameBoardDialog({
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const live = useLive();
   const [name, setName] = useState(board.title);
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const save = (): void => {
+    if (busy) return;
     setError(null);
     setFailure(null);
     setBusy(true);
@@ -199,14 +224,16 @@ function RenameBoardDialog({
           queryClient.setQueryData(['board', tenant, board.uid], r.board);
           void invalidateBoardLists(queryClient);
           setBusy(false);
-          onClose();
+          if (live.current) onClose();
         });
       })
       .catch((e: unknown) => {
         setBusy(false);
         if (e instanceof BoardConflictError) setFailure(t('boards.renameConflict'));
-        else if (isApiError(e, 'notFound')) onGone();
-        else if (isApiError(e, 'invalid') && errorAt(e.fields, '/title') !== null) {
+        else if (isApiError(e, 'notFound')) {
+          if (live.current) onGone();
+          else void invalidateBoardLists(queryClient);
+        } else if (isApiError(e, 'invalid') && errorAt(e.fields, '/title') !== null) {
           setError(errorAt(e.fields, '/title'));
         } else setFailure(t('boards.failed'));
       });
@@ -256,6 +283,7 @@ function DeleteBoardDialog({
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const live = useLive();
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -263,10 +291,11 @@ function DeleteBoardDialog({
     onDeleted();
     queryClient.removeQueries({ queryKey: ['board', tenant, board.uid] });
     void invalidateBoardLists(queryClient);
-    onClose();
+    if (live.current) onClose();
   };
 
   const remove = (): void => {
+    if (busy) return;
     setFailure(null);
     setBusy(true);
     api

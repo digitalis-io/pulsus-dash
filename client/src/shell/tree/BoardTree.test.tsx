@@ -5,7 +5,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { focusManager } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { STUB_FOLDERS_KEY, StubApi } from '../../api/StubApi';
+import { StubApi } from '../../api/StubApi';
 import { ApiError } from '../../api/types';
 import { seedWith } from '../../test/seeds';
 import { locationOf, renderApp } from '../../test/renderApp';
@@ -22,7 +22,6 @@ import {
   theTree,
 } from '../../test/boardTree';
 import { boardTreeLoader } from '../BoardsNav';
-import { writeTreeMemory } from '../boardsNavState';
 
 afterEach(() => {
   boardTreeLoader.reset();
@@ -239,10 +238,10 @@ describe('unit:board-tree-states', () => {
     vi.spyOn(a, 'getBoardTree').mockRejectedValueOnce(new ApiError('network', 'x'));
     const { user } = renderApp('/t/demo/admin', { api: a });
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(await within(nav).findByText('Could not load the boards')).toBeVisible();
+    expect(await within(nav).findByText('Could not load boards')).toBeVisible();
     await user.click(within(nav).getByRole('button', { name: 'Retry' }));
     await theTree();
-    expect(within(nav).queryByText('Could not load the boards')).toBeNull();
+    expect(within(nav).queryByText('Could not load boards')).toBeNull();
   });
 
   it('a later failure keeps the tree', async () => {
@@ -408,7 +407,7 @@ describe('unit:rule-filter-folder', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
     seed();
-    d = await pick(user, 'Overview', 'Rename');
+    d = await pick(user, 'Payments', 'Rename');
     await user.type(within(d).getByRole('textbox'), ' 2{Enter}');
     await waitFor(() => {
       expect(stale()).toEqual([true, true]);

@@ -36,8 +36,14 @@
   transform: skewX(-16deg) scaleY(0.78);
 }
 
+/* Nothing in it: only its outline. */
+.folder[data-empty]::before {
+  background: var(--folder-front, var(--accent));
+  mask-image: url('./folder-empty.svg');
+}
+
 .folder[data-empty] > .flap {
-  opacity: var(--opacity-glow-selected);
+  display: none;
 }
 
 @media (forced-colors: active) {

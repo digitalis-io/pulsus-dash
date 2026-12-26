@@ -56,6 +56,32 @@ test.describe('e2e:board-tree', () => {
     expect(new URL(page.url()).searchParams.get('from')).toBe('now-1h');
   });
 
+  test('a row’s menu and its dialog by the keyboard alone', async ({ page }) => {
+    await seedTree(page, DEEP, ['infra']);
+    await openTree(page, '/t/demo/admin');
+    await item(page, 'Infrastructure').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(item(page, 'Kafka')).toBeFocused();
+    await page.keyboard.press('Shift+F10');
+    await expect(page.getByRole('menuitem', { name: 'New board here' })).toBeFocused();
+    for (const name of ['New folder here', 'Rename', 'Move to…']) {
+      await page.keyboard.press('ArrowDown');
+      await expect(page.getByRole('menuitem', { name })).toBeFocused();
+    }
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Move “Kafka”' });
+    await dialog.getByRole('treeitem', { name: 'Infrastructure' }).focus();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    // Shop is closed: it has the focus of the folder that went into it.
+    await expect(item(page, 'Shop')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(item(page, 'Kafka')).toBeFocused();
+    await expect(item(page, 'Kafka')).toHaveAttribute('aria-level', '2');
+  });
+
   test('folders: make, move into, rename, delete', async ({ page }) => {
     await seedTree(page, DEEP);
     await openTree(page, '/t/demo/boards');
@@ -270,6 +296,15 @@ test.describe('e2e:board-tree-narrow', () => {
       .last()
       .evaluate((e) => [e.scrollWidth > e.clientWidth, getComputedStyle(e).textOverflow]);
     expect(cut).toEqual([true, 'ellipsis']);
+
+    // The header beside the open menu: the time range is not over the refresh control.
+    const range = await page.getByRole('button', { name: 'Last 1 hour' }).evaluate((e) => ({
+      right: e.getBoundingClientRect().right,
+      wide: e.scrollWidth - e.clientWidth,
+      next: e.closest('[role="group"]')?.nextElementSibling?.getBoundingClientRect().left ?? 0,
+    }));
+    expect(range.wide).toBe(0);
+    expect(range.right).toBeLessThanOrEqual(range.next);
 
     const box = await rowOf(page, 'Kafka').boundingBox();
     if (box === null) throw new Error('no row');

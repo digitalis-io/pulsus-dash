@@ -32,6 +32,7 @@ const ask = (what: string) => async (page: Page) => {
   await rowOf(page, 'Kafka').click({ button: 'right' });
   await page.getByRole('menuitem', { name: what }).click();
   await page.getByRole('dialog').waitFor();
+  await expect(page.locator('[data-lazy-dialog]')).toHaveCount(0);
 };
 
 const SCENES: Readonly<Record<string, Scene>> = {

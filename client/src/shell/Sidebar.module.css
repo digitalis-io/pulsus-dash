@@ -174,11 +174,19 @@
 
 .failed {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
-  padding: var(--space-1) var(--space-3) 0;
+  min-height: var(--size-control);
+  padding: 0 var(--space-2) 0 var(--space-3);
   color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* A button that reads as the text beside it. */
+.failed > .retry {
+  min-width: 0;
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-1);
+  color: var(--accent);
   font-size: var(--font-size-sm);
 }
 

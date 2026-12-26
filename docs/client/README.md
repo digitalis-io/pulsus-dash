@@ -382,7 +382,9 @@ route pattern without touching the page). The cost of a stable read is that one 
 per collect, per operating keystroke and per drain step.
 Before Enter, Space, the arrow keys, Home, End, PageUp, PageDown, a typed text, and Escape in an
 overlay, it records the focused control as operated; Tab never counts. A grid, and a tree, is one control
-whatever it holds. The test fails if any
+whatever it holds: `e2e:board-tree` and `unit:board-tree-keys` test a row's own keys, menu and link. The menu,
+its tree included, isn't operated on the pages of one alert, one rule, one contact point, the history and
+routing: no part goes through their chrome, and it is the same `Sidebar` as on the pages that are operated. The test fails if any
 collected control was never operated by any part, or if a required state (every route, Not found,
 Signed out, the session error, the chart gallery `/t/:tenant/dev/gallery`, and the Rules room and the new-rule editor; `REQUIRED_STATES` in
 `e2e/keyboardParts.ts`) was never visited by any part, and prints the missing keys. L20 operates the header and sidebar on the gallery too (the time dialog's Keep

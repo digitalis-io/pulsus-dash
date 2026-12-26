@@ -1105,13 +1105,16 @@ the merge train), nightly (release blocker).
 | `unit:board-tree-current` | #877: The one current row; a board opens its folders once, not on a refetch or a reload | PR | yes |
 | `unit:board-tree-states` | #877: A failed chunk, a failed read and Retry; empty, cut; the menu does not read `GET /boards` | PR | yes |
 | `unit:folder-dialogs` | #877: Texts with counts, refusals by their field, one request per dialog, where the focus goes | PR | yes |
+| `unit:board-tree-focus` | #877: With a tree read slower than the dialog's close: the focus after a delete, a move and a new folder, and none taken from who has gone on | PR | yes |
+| `unit:board-tree-slow` | #877: "+" only with the tree, no dialog that opens later; two quick Enters; an answer after Cancel; a folder that is gone; one current row while Boards closes | PR | yes |
+| `unit:board-tree-after-board` | #877: On a board's page the tree waits for the first panel query, within limits | PR | yes |
 | `unit:stub-folder-parity` | #877: The stub answers `api/fixtures/folders/cases.json` as the server does | PR | yes |
-| `unit:rule-filter-folder` | #877: A move and a folder’s rename refetch the rule list’s Board filter | PR | yes |
-| `e2e:board-tree` | #877: Open, reload, open a board by pointer and by keyboard, Back, a middle click; folders made, renamed, deleted | PR | yes |
-| `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; link and star stay; a second browser sees it | PR | yes |
+| `unit:rule-filter-folder` | #877: A move and a rename, of a folder or a board, refetch the rule list’s Board filter | PR | yes |
+| `e2e:board-tree` | #877: Open, reload, open a board by pointer and by keyboard, Back, a middle click; folders made, renamed, deleted; a row's menu and dialog by keyboard | PR | yes |
+| `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; link and star stay; a second browser sees it; a slow board's first query goes before the tree | PR | yes |
 | `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out and in every frame of an unfold | PR | yes |
 | `e2e:board-tree-layout` | #877: 30 and 300 boards at 1440×900 and 1280×640: Explore and Alerts in view; nothing below moves as the tree arrives (< 1 px) | PR | yes |
-| `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu | PR | yes |
+| `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu; the header's time range is not over the refresh control | PR | yes |
 | `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none; the Move and Delete dialogs | PR | yes |
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3 | PR | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
@@ -1993,4 +1996,4 @@ Meta-testing:
 | 1.153-rc | 2026-12-16 | #635: §7.1 adds `itest:contact-point-used-by`, `itest:policy-yaml-roundtrip`, `bench:policy-cutover` (the chunked cut's budgets, blocking local) and `bench:policy-route` (report); `itest:routing-parity` delivers the inhibition fixtures 14–17, `itest:routing-simulator-parity` adds the inhibition, `itest:alert-ha-failover` the chunked cut killed after a chunk and before its last commit, the planned cut, its durable freeze, the stuck-cut watchdog and the sources guard |
 | 1.152-rc | 2026-12-16 | #593: §7.1 adds `itest:alerting-pulsusdb-yield` (PostgreSQL 15 and 16; the seven yield and handoff cases) |
 | 1.151-rc | 2026-12-16 | #563: §7.1 `itest:plan-authority`: the PromQL instant route substitutes the range macros from `range_ms` and refuses them (`query.no_window`) only without it |
-| 1.197-rc | 2026-12-26 | #877 part 1b: §7.1 adds the board tree’s gates, `unit:board-tree-model` to `perf:board-tree` |
+| 1.197-rc | 2026-12-26 | #877 part 1b: §7.1 adds the board tree’s gates, `unit:board-tree-model` to `perf:board-tree`, and `unit:board-tree-focus`, `-slow` and `-after-board` |

@@ -2,6 +2,7 @@
  * The folders as a tree to choose one from (#877, "Move to…"): all open, under the area they are in.
  * A folder that can't be chosen says why. The selection follows the arrow keys, which pass over none:
  * a folder that can't be chosen takes the focus, so its reason is read, and leaves nothing chosen.
+ * Enter sends the form around it.
  */
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { cx } from '../../kit/cx';
@@ -51,6 +52,7 @@ export function FolderPicker({
     else if (key === 'Home') choose(rows[0]);
     else if (key === 'End') choose(rows.at(-1));
     else if (key === ' ') choose(rows[at]);
+    else if (key === 'Enter') list.current?.closest('form')?.requestSubmit();
     else if (key.length === 1) {
       const after = [...rows.slice(at + 1), ...rows.slice(0, at + 1)];
       choose(after.find((r) => r.title.toLowerCase().startsWith(key.toLowerCase())));

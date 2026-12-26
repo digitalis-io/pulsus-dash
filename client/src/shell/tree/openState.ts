@@ -31,6 +31,7 @@ function readView(storage: Storage | null): { at: string | null; revealed: strin
 export class TreeView {
   private model = EMPTY_MODEL;
   private current: string | null = null;
+  private shown = false;
   private readonly opened: Set<string>;
   private readonly revealed: Set<string>;
   private at: string | null;
@@ -39,7 +40,7 @@ export class TreeView {
   /** The folder's child on the way to the marked board, by folder key. */
   private way = new Map<string, string>();
 
-  /** The current board's row, when every folder around it is open. */
+  /** The current board's row, when Boards and every folder around it are open. */
   marked: string | null = null;
   /** The closed folder that hides the current board. */
   soft: string | null = null;
@@ -79,6 +80,12 @@ export class TreeView {
     return this.model.areas.flatMap((a) => visibleNodes(a.items, this.isOpen));
   }
 
+  /** The row is there: every folder around it is open. */
+  shows(key: string): boolean {
+    const node = this.node(key);
+    return node !== null && ancestors(node).every((f) => this.isOpen(f.uid));
+  }
+
   node(key: string | null): TreeNode | null {
     if (key === null) return null;
     const uid = key.slice(2);
@@ -94,6 +101,7 @@ export class TreeView {
   settle(model: TreeModel, current: string | null, shown: boolean): string | null {
     this.model = model;
     this.current = current;
+    this.shown = shown;
     this.animate = false;
     for (const set of [this.opened, this.revealed])
       for (const uid of set) if (!model.folders.has(uid)) set.delete(uid);
@@ -143,7 +151,8 @@ export class TreeView {
   }
 
   private mark(): void {
-    const board = this.current === null ? undefined : this.model.boards.get(this.current);
+    const board =
+      this.current === null || !this.shown ? undefined : this.model.boards.get(this.current);
     const around = board === undefined ? [] : ancestors(board);
     const closed = around.find((f) => !this.isOpen(f.uid));
     this.soft = closed?.key ?? null;

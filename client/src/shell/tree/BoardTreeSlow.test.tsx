@@ -120,7 +120,7 @@ describe('unit:board-tree-slow', () => {
     vi.spyOn(a, 'getBoardTree').mockRejectedValueOnce(new ApiError('network', 'x'));
     const { user } = renderApp('/t/demo/admin', { api: a });
     await screen.findByRole('navigation', { name: 'Main' });
-    expect(await within(nav()).findByText('Could not load the boards')).toBeVisible();
+    expect(await within(nav()).findByText('Could not load boards')).toBeVisible();
     expect(within(nav()).queryByRole('button', { name: 'New board or folder' })).toBeNull();
     await user.click(within(nav()).getByRole('button', { name: 'Retry' }));
     await theTree();
@@ -145,7 +145,12 @@ describe('unit:board-tree-slow', () => {
 
   it('two quick Enters send once: a folder and a board', async () => {
     const { user, api: a } = await show('/t/demo/admin');
-    const slow = <T,>(f: () => Promise<T>) => new Promise<T>((r) => setTimeout(() => r(f()), 100));
+    const slow = <T,>(f: () => Promise<T>) =>
+      new Promise<T>((r) =>
+        setTimeout(() => {
+          r(f());
+        }, 100),
+      );
     const folder = a.createFolder.bind(a);
     const board = a.createBoard.bind(a);
     const folders = vi
