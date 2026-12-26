@@ -895,10 +895,10 @@ func TestBindOrgFailureFailsTx(t *testing.T) {
 					t.Errorf("%s: Tx = %v (SQLSTATE %q), fn ran %v; want 42883 and fn not run", step, err, storetest.Code(err), ran)
 				}
 			}
-			storetest.Exec(t, db.SuperURL, `CREATE OR REPLACE FUNCTION public.pulsus_bind_org(org uuid, audit_floor timestamptz) RETURNS void
+			storetest.Exec(t, db.SuperURL, `CREATE OR REPLACE FUNCTION public.pulsus_bind_org(org uuid, audit_floor timestamptz, caps text, viewer text) RETURNS void
 				LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'inner' USING ERRCODE = '42883'; END $$`)
 			run("raising 42883")
-			storetest.Exec(t, db.SuperURL, "DROP FUNCTION public.pulsus_bind_org(uuid, timestamptz)")
+			storetest.Exec(t, db.SuperURL, "DROP FUNCTION public.pulsus_bind_org(uuid, timestamptz, text, text)")
 			run("missing")
 		})
 	}

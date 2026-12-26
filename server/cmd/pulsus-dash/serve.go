@@ -31,6 +31,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/watchdog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/annotations"
+	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
@@ -209,6 +210,22 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
+	// Sign-in (#60): whether it is required is read from the database, now and then every 2 s. Every replica
+	// prunes ended sessions once an hour.
+	signIn, err := newAuth(ctx, cfg, auth.Options{DB: db, Org: install.BootstrapOrg, Logger: logger, Registerer: reg})
+	if err != nil {
+		return fail(e, exitRuntime, err.Error())
+	}
+	pruneCtx, stopPrune := context.WithCancel(ctx)
+	pruneDone := make(chan struct{})
+	go func() {
+		defer close(pruneDone)
+		signIn.Prune(pruneCtx, time.Hour)
+	}()
+	defer func() {
+		stopPrune()
+		<-pruneDone
+	}()
 	// The backlog gauges (#580): every process, delivery enabled or not, leader or not.
 	bl, err := backlog.New(backlog.Options{DB: db, Every: e.BacklogEvery, Registerer: reg, Logger: logger})
 	if err != nil {
@@ -326,6 +343,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	hist := history.New(db, loader, sec).WithLogger(logger)
 	srv := &http.Server{
 		Handler: gateway.New(gateway.Deps{
+			Auth:   signIn,
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
@@ -585,7 +603,7 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 	install store.InstallState, roles []string, pdb *pulsusdb.Client, disp *dispatch.Dispatcher, hb *provision.Heartbeat, pgClock *clockRef,
 	reg prometheus.Registerer, logger *slog.Logger) (*candidate, error) {
 	lc := cfg.Alerting.Lease
-	self, err := selfMember(roles)
+	self, err := selfMember(roles, cfg.Server.TrustedProxies != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -743,8 +761,9 @@ const pulsusdbHealthWindow = 60 * time.Second
 // selfMember describes this process for its members row: a new instance id per start (also the
 // lease holder id), the host name (unknown when it cannot be read), the roles, the version and the
 // capabilities (#633: this binary obeys rate limits, host limits and email digest mode; #602: it
-// sends webhooks with client certificates and OAuth2).
-func selfMember(roles []string) (core.Member, error) {
+// sends webhooks with client certificates and OAuth2; #60: it knows sign-in, and, with proxiesSet, it can tell
+// clients apart by address).
+func selfMember(roles []string, proxiesSet bool) (core.Member, error) {
 	id, err := core.NewID()
 	if err != nil {
 		return core.Member{}, fmt.Errorf("instance id: %w", err)
@@ -753,8 +772,12 @@ func selfMember(roles []string) (core.Member, error) {
 	if err != nil || name == "" {
 		name = "unknown"
 	}
+	caps := []string{core.CapRateLimitsV1, core.CapWebhookAuthV1, core.CapSessionsV1}
+	if proxiesSet {
+		caps = append(caps, core.CapTrustedProxies)
+	}
 	return core.Member{Instance: id, Name: truncate(name, 253), Version: truncate(core.Version, 64),
-		Roles: roles, StartedAt: time.Now(), Capabilities: []string{core.CapRateLimitsV1, core.CapWebhookAuthV1}}, nil
+		Roles: roles, StartedAt: time.Now(), Capabilities: caps}, nil
 }
 
 // truncate shortens s to at most n runes.

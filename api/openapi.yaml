@@ -25,7 +25,60 @@ paths:
       tags: [meta]
       responses:
         '200': { description: Principal, organisation, tenants and server, content: { application/json: { schema: { $ref: '#/components/schemas/Bootstrap' } } } }
+        '401': { description: 'Sign-in is required and there is no session (#60)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  # Sign-in (#60, T06-022, docs/server/authentication.md). While it is required, every route but the probes,
+  # csp-report and the first three here answers 401 unauthenticated without a session (hint.reason signed_out), or
+  # when X-Pulsus-User names somebody else (user_changed). A write from another site is 403 (cross_origin).
+  # Hand-written handlers; excluded from server generation.
+  /auth/options:
+    get:
+      operationId: getSignInOptions
+      tags: [auth]
+      responses:
+        '200': { description: Whether and how to sign in, content: { application/json: { schema: { $ref: '#/components/schemas/SignInOptions' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /auth/password:
+    post:
+      operationId: signInWithPassword
+      tags: [auth]
+      description: 'Opens a session under a new id and sets its cookie, and one that marks the browser as known. A temporary password opens none: it needs new_password in the same request, which is read only then.'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordSignIn' } } } }
+      responses:
+        '200': { description: Signed in, headers: { Set-Cookie: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/SignedIn' } } } }
+        '400': { description: 'Malformed (auth.schema.invalid), or hint.reason password.weak: new_password breaks the rule password.weak.<rule>', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '401': { description: 'hint.reason sign_in.failed: wrong password, unknown e-mail or disabled user, without saying which', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'hint.reason password.change_required: the temporary password is right, new_password is missing', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason sign_in.off: sign-in is not required and nobody can sign in', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason sign_in.throttled, the same for an e-mail that nobody has', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason sign_in.busy (with Retry-After) or sign_in.trusted_proxies (the setting is missing), or the configuration store is unavailable', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /auth/logout:
+    post:
+      operationId: signOut
+      tags: [auth]
+      description: Ends the session and clears its cookie. Without a session it does nothing.
+      requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/SignOut' } } } }
+      responses:
+        '204': { description: Signed out }
+        '400': { description: Malformed, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '401': { description: 'hint.reason user_changed: the session is somebody else''s; it stays', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable; the session may still be open, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /auth/password/change:
+    post:
+      operationId: changePassword
+      tags: [auth]
+      description: Sets the signed-in user's password, ends all their sessions and gives this browser a new one. A wrong current password counts as a failed sign-in does.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordChange' } } } }
+      responses:
+        '204': { description: Changed, headers: { Set-Cookie: { schema: { type: string } } } }
+        '400': { description: 'Malformed (auth.schema.invalid), password.wrong at /current, or password.weak.<rule> at /new', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '401': { description: The session has ended, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason sign_in.throttled', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'As /auth/password', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/csp-report:
     post:
       operationId: postCspReport
@@ -1024,10 +1077,13 @@ paths:
     get:
       operationId: openAlertFeed
       tags: [alerting]
-      description: 'The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). An incidents.subscribe subscription (#695) gets every visible open incident in frames of at most 500 rows, then deltas and the caller''s unacknowledged-incident counter. Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation.'
+      parameters:
+        - { name: user, in: query, required: false, description: 'The id of the user the page was loaded for (#60), as the X-Pulsus-User header of the other routes', schema: { type: string } }
+      description: 'The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). An incidents.subscribe subscription (#695) gets every visible open incident in frames of at most 500 rows, then deltas and the caller''s unacknowledged-incident counter. Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s), 4401 (the session ended, #60). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation.'
       x-permission: alert.rule.read
       responses:
         '101': { description: Switching protocols; then AlertFeedClient and AlertFeedServer messages }
+        '401': { description: 'Sign-in is required and there is no session, or hint.reason user_changed (#60)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'hint.reason feed.origin (Origin absent or of another host) or scope.restricted', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason feed.full (1 000 sockets), or the feed is not configured', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/{uid}/history:
@@ -1548,7 +1604,7 @@ components:
       headers: { Retry-After: { schema: { type: string } } }
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
   schemas:
-    ErrorCode: { type: string, enum: [scope_denied, budget_exhausted, too_broad, unavailable, invalid, forbidden, virtual_unsupported, not_found, conflict, internal] }
+    ErrorCode: { type: string, enum: [scope_denied, budget_exhausted, too_broad, unavailable, invalid, forbidden, virtual_unsupported, not_found, conflict, internal, unauthenticated] }
     FieldError: { type: object, additionalProperties: false, required: [pointer, message_key], properties: { pointer: { type: string }, message_key: { type: string } } }
     ErrorBody:
       type: object
@@ -1588,6 +1644,26 @@ components:
         name: { type: string }
         email: { type: string }
         role: { type: string, enum: [admin, editor, viewer] }
+    SignInOptions:
+      type: object
+      additionalProperties: false
+      required: [sign_in, ready, methods]
+      properties:
+        sign_in: { type: boolean, description: Whether sign-in is required }
+        ready: { type: boolean, description: False while no active administrator exists }
+        methods: { type: array, items: { type: string, enum: [password] } }
+    PasswordSignIn:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties: { email: { type: string }, password: { type: string, format: password }, new_password: { type: string, format: password } }
+    SignedIn: { type: object, additionalProperties: false, required: [user_id], properties: { user_id: { type: string, format: uuid } } }
+    SignOut: { type: object, additionalProperties: false, properties: { everywhere: { type: boolean, default: false } } }
+    PasswordChange:
+      type: object
+      additionalProperties: false
+      required: [current, new]
+      properties: { current: { type: string, format: password }, new: { type: string, format: password } }
     OrgInfo: { type: object, additionalProperties: false, required: [slug, name], properties: { slug: { type: string }, name: { type: string } } }
     PromRangeRequest:
       type: object
@@ -2005,6 +2081,7 @@ components:
         default_tenant: { type: string }
         server: { $ref: '#/components/schemas/Version' }
         can_sign_out: { type: boolean }
+        sign_in: { type: boolean, description: 'Present and true while sign-in is required (#60); principal is then the signed-in user.' }
         http2_limits: { $ref: '#/components/schemas/Http2Limits' }   # #554; absent from an old BFF
     Http2Limits:   # the board range scheduler's caps over HTTP/2 or HTTP/3 (config client.http2_*, #554)
       type: object

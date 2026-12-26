@@ -68,3 +68,11 @@ const CapRateLimitsV1 = "rate_limits_v1"
 // OAuth2 client credentials (#602, ADR-0085): such settings are saved only while every live member
 // has it, and their jobs are visible only to a session that declares it (pulsus.caps).
 const CapWebhookAuthV1 = "webhook_auth_v1" // #nosec G101 -- a capability name, not a credential
+
+// CapSessionsV1 is the capability of a binary that knows sign-in (#60): while sign-in is on, only a process
+// that declares it may take or renew a job lease (the job_leases_sign_in_bar trigger).
+const CapSessionsV1 = "sessions_v1"
+
+// CapTrustedProxies is the capability of a process whose server.trusted_proxies is set, an empty list
+// included (#60): it can tell clients apart by address, and without that sign-in doesn't run.
+const CapTrustedProxies = "trusted_proxies"

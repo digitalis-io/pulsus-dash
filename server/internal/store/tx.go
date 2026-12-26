@@ -146,10 +146,12 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 //
 // It also declares this binary's capabilities transaction-locally (pulsus.caps, #602): the rows
 // that need webhook_auth_v1 can be locked or changed only by a transaction that declares it, so
-// a binary of an earlier release never claims, locks or changes them.
+// a binary of an earlier release never claims, locks or changes them. The form with four arguments (migration
+// 48, #60) says that this binary knows sign-in; that of two, which earlier releases call, fails while
+// sign-in is on. The last argument is the viewer, for row security by viewer; none is bound yet.
 func bindOrg(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
 	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0)
-	if _, err := tx.Exec(ctx, "SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz), set_config('pulsus.caps', $3, true)",
+	if _, err := tx.Exec(ctx, "SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz, $3::text, NULL::text)",
 		org.String(), floor, core.CapWebhookAuthV1); err != nil {
 		return fmt.Errorf("store: bind organisation: %w", err)
 	}

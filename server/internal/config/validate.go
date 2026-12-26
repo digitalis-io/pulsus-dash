@@ -74,6 +74,9 @@ func (c *Config) validate() error {
 		}
 		c.Server.PublicURL = strings.TrimSuffix(c.Server.PublicURL, "/")
 	}
+	if _, _, err := c.TrustedProxies(); err != nil {
+		return err
+	}
 	// The base of a push's compact link (#630): at most pushlink.MaxBase characters, whether or
 	// not delivery runs. The message never holds the URL.
 	if err := pushlink.CheckBase(c.Server.PublicURL); err != nil {
@@ -217,6 +220,10 @@ func (c *Config) Require(cmd Command) error {
 	case CommandMigrate:
 		if c.Postgres.OwnerURLRef == "" {
 			return &Error{Msg: "postgres.owner_url_ref is required for migrate"}
+		}
+	case CommandUsers:
+		if c.Postgres.OwnerURLRef == "" {
+			return &Error{Msg: "postgres.owner_url_ref is required for " + string(cmd)}
 		}
 	case CommandSecretsRewrap, CommandSecretsRecover, CommandSecretsRetired:
 		if c.Postgres.MaintURLRef == "" {
