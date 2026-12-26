@@ -38,14 +38,18 @@ const LINE: DataPanelSpec = {
   vis: { kind: 'line', legendFormat: '{{instance}}' },
 };
 
-async function editor() {
-  const t = openBoard([LINE]);
+async function openEditor(p: DataPanelSpec) {
+  const t = openBoard([p]);
   t.range.mockResolvedValue(R_A);
   await ready('Requests');
   show('Requests');
   await settled(t, 'Requests');
   const d = await editorInEdit(t, 'Requests');
-  const user = userEvent.setup();
+  return { d, user: userEvent.setup() };
+}
+
+async function editor() {
+  const { d, user } = await openEditor(LINE);
   await user.click(await within(d).findByRole('button', { name: 'Add override' }));
   const card = (): HTMLElement => within(d).getByRole('group', { name: /^Override 1\b/ });
   return { d, user, card };
@@ -59,8 +63,8 @@ describe('the Overrides section in the panel editor (#565)', () => {
       expect(card()).toHaveTextContent('matches 1');
     });
     await user.click(within(card()).getByRole('button', { name: 'Add property' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Name' }));
-    await user.type(within(card()).getByRole('textbox', { name: 'Name' }), 'Alpha');
+    await user.click(await screen.findByRole('menuitem', { name: 'Display name' }));
+    await user.type(within(card()).getByRole('textbox', { name: 'Display name' }), 'Alpha');
     await waitFor(() => {
       expect(panelOf('Requests')).toHaveTextContent('Alpha');
     });
@@ -92,5 +96,26 @@ describe('the Overrides section in the panel editor (#565)', () => {
     expect(within(d).queryByRole('group', { name: /^Override 1\b/ })).toBeNull();
     await kind(/^Bars .*Visualisation/, 'Line');
     expect(within(card()).getByRole('combobox', { name: 'Name' })).toHaveValue('a');
+  });
+
+  it('Edit right axis leaves the series where a second unit put them', async () => {
+    const { d, user } = await openEditor({
+      ...LINE,
+      vis: {
+        ...LINE.vis,
+        unit: { id: 'bytes' },
+        fields: {
+          overrides: [{ match: { by: 'name', name: 'a' }, set: { unit: { id: 'bits' } } }],
+        },
+      },
+    });
+    const right = () =>
+      d.querySelector('[data-panel-preview] [data-panel-style], [data-panel-style]');
+    await waitFor(() => {
+      expect(right()?.getAttribute('data-panel-style')).toContain('"side":"right"');
+    });
+    await user.click(await within(d).findByRole('button', { name: 'Edit right axis' }));
+    expect(within(d).getByRole('button', { name: 'Remove right axis' })).toBeInTheDocument();
+    expect(within(d).queryByText(/^No series is on this axis yet/)).toBeNull();
   });
 });

@@ -61,6 +61,24 @@ describe('unit:tooltip-options ChartTooltip', () => {
     expect(time(back, back + 3_600_000)).toBe('25 Oct 2026, 01:00:00 – 02:00:00 GMT');
   });
 
+  it('the stacked total is each axis’s own, in its unit (#565)', () => {
+    const totals = (el: HTMLElement) =>
+      [...el.querySelectorAll('[data-stacked-total]')].map((e) => e.textContent);
+    const units = { left: { kind: 'none' }, right: { kind: 'suffix', suffix: 'b' } } as const;
+    const both = card({
+      hover: pointer(),
+      stacked: true,
+      sides: { right: new Set(['b', 'd']), units },
+    });
+    expect(totals(both)).toEqual(['Stacked total, left axis30', 'Stacked total, right axis30 b']);
+    const one = card({
+      hover: pointer(),
+      stacked: true,
+      sides: { right: new Set(['a', 'b', 'c', 'd']), units },
+    });
+    expect(totals(one)).toEqual(['Stacked total60 b']);
+  });
+
   it("single shows the hovered line's row only", () => {
     const el = card({ hover: pointer({ lane: 'c' }), mode: 'single', stacked: true });
     expect(names(el)).toEqual(['c']);

@@ -30,7 +30,7 @@ describe('Overrides section (#565)', () => {
       expect(name).toHaveFocus();
     });
     expect(card).toHaveTextContent('Not saved yet');
-    for (const p of ['Max', 'Name', 'Unit', 'Axis', 'Decimals']) await m.property(1, p);
+    for (const p of ['Max', 'Display name', 'Unit', 'Axis', 'Decimals']) await m.property(1, p);
     expect(m.calls).toEqual([]);
     expect(within(card).getByRole('textbox', { name: 'Max' })).toHaveValue('');
     for (const r of within(card).getAllByRole('radio')) expect(r).not.toBeChecked();
@@ -60,8 +60,8 @@ describe('Overrides section (#565)', () => {
     await m.user.type(within(card).getByRole('textbox', { name: 'Max' }), '1e3');
     await m.property(1, 'No value');
     await m.user.type(within(card).getByRole('textbox', { name: 'No value' }), 'n/a');
-    await m.property(1, 'Name');
-    await m.user.type(within(card).getByRole('textbox', { name: 'Name' }), 'In');
+    await m.property(1, 'Display name');
+    await m.user.type(within(card).getByRole('textbox', { name: 'Display name' }), 'In');
     expect(m.last()?.overrides?.[0]?.set).toEqual({
       unit: { id: 'bits' },
       axisPlacement: 'right',
@@ -86,7 +86,7 @@ describe('Overrides section (#565)', () => {
     const m = mountFields(LINE);
     await m.add();
     expect(m.card(1)).toHaveTextContent('matches 1');
-    await m.choose(m.card(1), /Fields with$/, /^Regex$/);
+    await m.choose(m.card(1), /Series with$/, /^Regex$/);
     const pattern = within(m.card(1)).getByRole('textbox', { name: 'Regex' });
     expect(pattern).toHaveValue('rx0');
     await m.user.clear(pattern);
@@ -94,7 +94,7 @@ describe('Overrides section (#565)', () => {
     expect(m.card(1)).toHaveTextContent('matches 2');
     await m.user.clear(pattern);
     await m.user.type(pattern, '^zz$');
-    expect(m.card(1)).toHaveTextContent('matches 0 fields');
+    expect(m.card(1)).toHaveTextContent('matches 0 series');
     expect(m.calls).toEqual([]);
   });
 
@@ -106,7 +106,7 @@ describe('Overrides section (#565)', () => {
 
   it('an invalid matcher is not applied, and the card says what it keeps', async () => {
     const m = mountFields(over('rx0'));
-    await m.choose(m.card(1), /Fields with$/, /^Regex$/);
+    await m.choose(m.card(1), /Series with$/, /^Regex$/);
     const n = m.calls.length;
     const pattern = within(m.card(1)).getByRole('textbox', { name: 'Regex' });
     await m.user.clear(pattern);
@@ -115,7 +115,7 @@ describe('Overrides section (#565)', () => {
     expect(m.card(1)).toHaveTextContent('Still applies to rx0');
     expect(m.calls).toHaveLength(n);
     // Type chooses nothing by itself.
-    await m.choose(m.card(1), /Fields with$/, /^Type$/);
+    await m.choose(m.card(1), /Series with$/, /^Type$/);
     expect(m.calls).toHaveLength(n);
     await m.choose(m.card(1), /Type$/, /^Number$/);
     expect(m.last()?.overrides?.[0]?.match).toEqual({ by: 'type', type: 'number' });
@@ -147,7 +147,7 @@ describe('Overrides section (#565)', () => {
     ]);
     // A new card does not offer it.
     await m.add();
-    await m.choose(m.card(2), /Fields with$/, /^Type$/);
+    await m.choose(m.card(2), /Series with$/, /^Type$/);
     await m.user.click(within(m.card(2)).getByRole('button', { name: /Type$/ }));
     expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
       'Number',
@@ -237,7 +237,7 @@ describe('Overrides section (#565)', () => {
       'Min',
       'Max',
       'No value',
-      'Name',
+      'Display name',
     ]);
   });
 
@@ -283,5 +283,146 @@ describe('Overrides section (#565)', () => {
     }
     expect(screen.getByRole('button', { name: 'Add override' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Override 1 menu' })).toBeDisabled();
+  });
+
+  it('Add override never stores a name that no validator takes', async () => {
+    const long = 'x'.repeat(300);
+    const m = mountFields(LINE, { fields: [long, 'rx0'].map(info) });
+    await m.add();
+    const name = (n: number) => within(m.card(n)).getByRole('combobox', { name: 'Name' });
+    expect(name(1)).toHaveValue('rx0');
+    // None left that is valid: the name is the user's to give.
+    await m.add();
+    expect(name(2)).toHaveValue('');
+    await m.property(2, 'Decimals');
+    await m.user.type(within(m.card(2)).getByRole('textbox', { name: 'Decimals' }), '2');
+    expect(m.calls).toEqual([]);
+    expect(m.card(2)).toHaveTextContent('Not saved yet');
+  });
+
+  it('what another version stored survives every edit', async () => {
+    const styled = { match: { by: 'name', name: 'rx0' }, set: { decimals: 1, style: { w: 2 } } };
+    const only = { match: { by: 'name', name: 'rx1' }, set: { style: { w: 3 } }, note: 'n' };
+    const value = { match: { by: 'value', op: 'gt', value: 3 }, set: { decimals: 4 } };
+    const m = mountFields({
+      kind: 'line',
+      fields: { overrides: [styled, only, value], more: { a: 1 } },
+    } as unknown as Vis);
+    const stored = () => m.last() as unknown as { overrides: unknown[]; more: unknown };
+    // Edits of the card itself, of another card, a move, a draft beside them.
+    const decimals = within(m.card(1)).getByRole('textbox', { name: 'Decimals' });
+    await m.user.clear(decimals);
+    await m.user.type(decimals, '3');
+    const edited = { ...styled, set: { style: { w: 2 }, decimals: 3 } };
+    expect(stored().overrides).toEqual([edited, only, value]);
+    await m.add();
+    await m.menu(3, 'Move up');
+    expect(stored().overrides).toEqual([edited, value, only]);
+    await m.menu(1, 'Remove');
+    await m.user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(stored().overrides).toEqual([edited, value, only]);
+    const all = screen.getByRole('group', { name: 'All series' });
+    await m.user.type(within(all).getByRole('textbox', { name: 'Max' }), '9');
+    expect(stored().overrides).toEqual([edited, value, only]);
+    expect(stored().more).toEqual({ a: 1 });
+    expect(m.card(2)).toHaveTextContent('kept as it is');
+  });
+
+  it('a refused limit is applied once the other one allows it', async () => {
+    const m = mountFields({
+      kind: 'line',
+      fields: { overrides: [{ match: { by: 'name', name: 'rx0' }, set: { max: 10 } }] },
+    });
+    await m.property(1, 'Min');
+    await m.user.type(within(m.card(1)).getByRole('textbox', { name: 'Min' }), '20');
+    expect(screen.getByText('Min must be below Max.')).toBeInTheDocument();
+    await m.user.type(within(m.card(1)).getByRole('textbox', { name: 'Max' }), '0');
+    expect(m.last()?.overrides?.[0]?.set).toEqual({ max: 100, min: 20 });
+    expect(screen.queryByText('Min must be below Max.')).toBeNull();
+    // The same when the other limit goes.
+    const min = within(m.card(1)).getByRole('textbox', { name: 'Min' });
+    await m.user.type(min, '0');
+    expect(screen.getByText('Min must be below Max.')).toBeInTheDocument();
+    await m.user.click(within(m.card(1)).getByRole('button', { name: 'Remove Max' }));
+    expect(m.last()?.overrides?.[0]?.set).toEqual({ min: 200 });
+    expect(screen.queryByText('Min must be below Max.')).toBeNull();
+  });
+
+  it('an emptied matcher keeps the one from before the edit', async () => {
+    const m = mountFields(over('rx0'));
+    const name = within(m.card(1)).getByRole('combobox', { name: 'Name' });
+    await m.user.click(name);
+    await m.user.keyboard('{End}{Backspace}{Backspace}{Backspace}');
+    expect(name).toHaveValue('');
+    expect(names(m.last())).toEqual(['rx0']);
+    expect(m.card(1)).toHaveTextContent('Still applies to rx0');
+  });
+
+  it('going back to a kind of matcher shows the one that still applies', async () => {
+    const m = mountFields({
+      kind: 'line',
+      fields: { overrides: [{ match: { by: 'regex', pattern: '^rx.*' }, set: { decimals: 1 } }] },
+    });
+    await m.choose(m.card(1), /Series with$/, /^Type$/);
+    expect(m.card(1)).toHaveTextContent('Still applies to ^rx.*');
+    await m.choose(m.card(1), /Series with$/, /^Regex$/);
+    expect(within(m.card(1)).getByRole('textbox', { name: 'Regex' })).toHaveValue('^rx.*');
+    expect(m.calls).toEqual([]);
+  });
+
+  it('a custom unit without a suffix says what the chart still shows', async () => {
+    const m = mountFields({
+      kind: 'line',
+      fields: {
+        overrides: [{ match: { by: 'name', name: 'rx0' }, set: { unit: { id: 'bits' } } }],
+      },
+    });
+    await m.choose(m.card(1), /^(?!Remove).*Unit$/, /^Custom/);
+    expect(m.card(1)).toHaveTextContent('Still Bits (SI) until a suffix is set');
+    await m.user.type(within(m.card(1)).getByRole('textbox', { name: 'Suffix' }), 'q');
+    expect(m.card(1)).not.toHaveTextContent('Still Bits');
+  });
+
+  it('closing with a card that lacks only its series says so', async () => {
+    const m = mountFields(LINE, { fields: null });
+    await m.add();
+    await m.property(1, 'Decimals');
+    await m.user.type(within(m.card(1)).getByRole('textbox', { name: 'Decimals' }), '2');
+    act(() => {
+      m.ask();
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This override has no series yet. Close again to drop it.',
+    );
+  });
+
+  it('a screen reader hears the count while the matcher is edited, and what Undo undoes', async () => {
+    const m = mountFields(over('rx0', 'rx1'));
+    const chip = () => m.card(1).querySelector('[data-match-chip]');
+    expect(chip()).toHaveAttribute('aria-live', 'off');
+    await m.user.click(within(m.card(1)).getByRole('combobox', { name: 'Name' }));
+    expect(chip()).toHaveAttribute('aria-live', 'polite');
+    await m.user.tab();
+    expect(chip()).toHaveAttribute('aria-live', 'off');
+    await m.menu(1, 'Remove');
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription(
+      'Removed the override of rx0',
+    );
+  });
+
+  it('the header counts the stored overrides, not the drafts', async () => {
+    const m = mountFields(over('rx0'));
+    await m.add();
+    expect(document.querySelector('[data-override-count]')).toHaveTextContent('1');
+  });
+
+  it('a stat speaks of tiles throughout', async () => {
+    const m = mountFields({ kind: 'stat' }, { fields: ['a'].map(info) });
+    await m.add();
+    await m.add();
+    expect(within(m.card(1)).getByRole('button', { name: /Tiles with$/ })).toBeInTheDocument();
+    expect(m.card(2)).toHaveTextContent('say which tiles it is for');
+    await m.user.type(within(m.card(2)).getByRole('combobox', { name: 'Name' }), 'zz');
+    expect(m.card(2)).toHaveTextContent('matches 0 tiles');
   });
 });
