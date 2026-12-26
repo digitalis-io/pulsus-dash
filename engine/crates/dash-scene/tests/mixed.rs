@@ -516,28 +516,29 @@ fn each_stack_has_its_total() {
     assert_eq!(totals, 2);
 }
 
-/// T27-005, T27-006: 0 is the top of the axis with a negated series, and of no other.
+/// T27-005, T27-006: 0 is the top of the axis with a negated series, and of no other: the same
+/// values drawn, negated or the data's own.
 #[test]
 fn an_axis_hangs_from_0_for_its_own_series() {
     const FAR: &[f64] = &[100.0, 104.0, 101.0];
-    let c = chunk(1, &[FAR, FAR]);
+    const NEG: &[f64] = &[-100.0, -104.0, -101.0];
     let negated = json!({"fill": null, "stack": null, "negateY": true});
-    let domains = |series: &[Value]| {
-        let Some(p) = build_frame(&viewport(&spec(auto(), series), &c)).pick else {
+    let tops = |data: [&[f64]; 2], series: &[Value]| {
+        let Some(p) = build_frame(&viewport(&spec(auto(), series), &chunk(1, &data))).pick else {
             panic!("no pick")
         };
-        let second = p.second.as_ref().map(|s| s.axis.domain);
-        (p.axis.domain, second)
+        let second = p.second.as_ref().map(|s| s.axis.domain.hi);
+        (p.axis.domain.hi, second)
     };
-    let (left, second) = domains(&[own(negated.clone()), json!({"axis": "right"})]);
-    assert!(left.hi >= 0.0 && left.lo < 0.0, "{left:?}");
-    assert!(second.is_some_and(|d| d.lo > 0.0), "{second:?}");
-    let (left, second) = domains(&[Value::Null, right(negated)]);
-    assert!(left.lo > 0.0, "{left:?}");
-    assert!(
-        second.is_some_and(|d| d.hi >= 0.0 && d.lo < 0.0),
-        "{second:?}"
+    let (left, second) = tops(
+        [FAR, NEG],
+        &[own(negated.clone()), json!({"axis": "right"})],
     );
+    assert_eq!(left, 0.0);
+    assert!(second.is_some_and(|hi| hi < 0.0), "{second:?}");
+    let (left, second) = tops([NEG, FAR], &[Value::Null, right(negated)]);
+    assert!(left < 0.0, "{left}");
+    assert_eq!(second, Some(0.0));
 }
 
 /// T27-006: with own styles each axis shows the unit the host wrote, percent included.
