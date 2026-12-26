@@ -232,6 +232,8 @@ export const messages = {
   'panel.untitled': 'Untitled panel',
   'panel.explore': 'Open in Explore: {title}',
   'panel.fields.mixedUnits': 'Some series use other units than their axis',
+  'panel.age': '{age} ago',
+  'panel.age.full': 'Newest value: {time} ({ago})',
   'panel.instant.logql': 'Over the time range: Instant is for PromQL',
   'panel.fullScreen': 'Full screen: {title}',
   'panel.view3d': 'View in 3D: {title}',

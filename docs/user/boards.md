@@ -268,6 +268,10 @@ such as UTC or Europe/London."
 In the development build (`npm run dev`) the panels run against the in-app stub, which plans the
 query as the server does and answers with seeded synthetic series.
 
+**Long ranges end a little before now.** The database leaves the newest part out of an answer over a long range: about 5
+minutes at 24 hours, 2 to 3 hours at 30 days. Use 6 hours or less for the current value. A panel that shows only its last
+value says "2 h ago" in its header when that is clearly out of date; hover it for the exact time.
+
 ### Bars over time
 
 A panel with the visualisation **Bars** shows its query's values as bars over time. A bar stands over the time that its value is about: the
