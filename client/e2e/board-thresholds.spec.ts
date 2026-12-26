@@ -213,7 +213,7 @@ test.describe('e2e:board-thresholds (fake)', () => {
     const editor = page.getByRole('dialog', { name: 'Edit panel' });
     await editor.getByRole('button', { name: /Legend$/ }).click();
     await page.getByRole('option', { name: 'Hidden', exact: true }).click();
-    await editor.getByRole('textbox', { name: 'Value' }).nth(1).fill('3e9');
+    await editor.getByRole('textbox', { name: 'Value', exact: true }).nth(1).fill('3e9');
     await editor.getByRole('button', { name: 'Done' }).click();
     await expect(editor).toBeHidden();
     await page.keyboard.press('ControlOrMeta+S');
@@ -257,7 +257,7 @@ test.describe('e2e:board-thresholds (fake)', () => {
     await page.getByRole('button', { name: 'Panel menu: Memory' }).click();
     await page.getByRole('menuitem', { name: 'Edit panel' }).click();
     const editor = page.getByRole('dialog', { name: 'Edit panel' });
-    await editor.getByRole('textbox', { name: 'Value' }).first().fill('abc');
+    await editor.getByRole('textbox', { name: 'Value', exact: true }).first().fill('abc');
     await page.keyboard.press('ControlOrMeta+S');
     await expect(editor.getByText('Enter a number')).toBeVisible();
     await expect(editor.getByRole('status', { name: 'Save status' })).toHaveText(

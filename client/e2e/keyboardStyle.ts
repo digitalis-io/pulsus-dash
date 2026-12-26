@@ -5,7 +5,8 @@
  * editor and from the states that show more controls (bars, Connect below, a right axis); then,
  * scripted, the two selects whose trigger names their value (Scale, Gradient): each option once,
  * each trigger name once; and the Tooltip group's Mode and Sort (#583, T27-016): each option by the
- * arrow keys and Space.
+ * arrow keys and Space. Then the Overrides section (#565, T28 §4.2) in the same way: drained empty,
+ * and with an override of every property; its matchers and its card's menu are scripted.
  */
 import { expect, test } from '@playwright/test';
 import type { Script } from './keyboardScript.ts';
@@ -16,12 +17,16 @@ const GRADIENTS = ['None', 'Opacity', 'Hue', 'Scheme'] as const;
 /** The Tooltip group's Mode and Sort options (#583), in their groups' order. */
 const MODES = ['Single', 'All', 'Hidden'] as const;
 const SORTS = ['None', 'Ascending', 'Descending'] as const;
+/** An override's properties on a line, and the types its matcher offers, in their menus' order. */
+const PROPERTIES = ['Unit', 'Decimals', 'Min', 'Max', 'No value', 'Name', 'Axis'] as const;
+const TYPES = ['Number', 'Text', 'Time'] as const;
 
 export async function styleSection(s: Script): Promise<void> {
   const { page, h } = s;
   const { press } = h;
   const editor = page.getByRole('dialog', { name: 'Edit panel' });
   const section = editor.locator('[data-style-section]');
+  const overrides = editor.locator('[data-overrides-section]');
   const listbox = page.getByRole('listbox');
   const open = async (): Promise<void> => {
     await s.goto('/t/demo/board/b-3?var-env=prod&var-region=eu');
@@ -79,16 +84,16 @@ export async function styleSection(s: Script): Promise<void> {
       await expect(radios.getByRole('radio', { name: o, exact: true })).toBeChecked();
     }
   };
-  const drain = (name: string, setup: () => Promise<void>): Promise<void> =>
+  const drain = (name: string, setup: () => Promise<void>, within = section): Promise<void> =>
     s.drain(
-      `Style section${name}`,
+      `${within === section ? 'Style' : 'Overrides'} section${name}`,
       async () => {
         await open();
         await setup();
       },
       0,
       undefined,
-      section,
+      within,
     );
 
   await test.step('L27 Style section', async () => {
@@ -123,5 +128,122 @@ export async function styleSection(s: Script): Promise<void> {
     // Tooltip (#583): each Mode, then each Sort.
     await everyRadio('Mode', /^radio "(Single|All|Hidden)"( #\d+)?$/, MODES);
     await everyRadio('Sort', /^radio "(None|Ascending|Descending)"( #\d+)?$/, SORTS);
+  });
+  await test.step('L27 Overrides section', async () => {
+    const card = overrides.getByRole('group', { name: /^Override 1\b/ });
+    const add = async (): Promise<void> => {
+      await s.on('button "Add override"');
+      await expect(card.getByRole('combobox', { name: 'Name' })).toBeFocused();
+      await press('Escape');
+    };
+    /** Opens the focused trigger's list or menu, and closes it. */
+    const openAndClose = async (): Promise<void> => {
+      await press('Enter');
+      await expect(page.getByRole('listbox').or(page.getByRole('menu'))).toBeVisible();
+      await press('Escape');
+    };
+    // Every property once: each leaves the menu as it is added, and takes the focus.
+    await open();
+    await add();
+    for (const name of PROPERTIES) {
+      await s.menuItem('button "Add property"', name);
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await expect(card.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
+    }
+    // Each name and each unit once, scripted: drained, each would replay the whole card.
+    const match = card.getByRole('combobox', { name: 'Name' });
+    for (let k = 0, names = 1; k < names; k++) {
+      await s.focus('combobox "Name"');
+      await press('ControlOrMeta+A');
+      await press('Backspace');
+      await expect(listbox).toBeVisible();
+      names = await listbox.getByRole('option').count();
+      for (let i = 0; i <= k; i++) await press('ArrowDown');
+      await press('Enter');
+      await expect(listbox).toHaveCount(0);
+      await expect(match).not.toHaveValue('');
+    }
+    // The units on no series, so that the legend's names do not change with each.
+    await s.replaceText('combobox "Name"', 'none');
+    const unit = /^button "(?!Remove).+ Unit"( #\d+)?$/;
+    const unitButton = card.getByRole('button', { name: /^(?!Remove).*Unit$/ });
+    const toUnit = async (): Promise<void> => {
+      await s.focus('button "Remove Unit"');
+      // A custom unit's suffix is between them.
+      await press('Shift+Tab');
+      if ((await h.focusName()).startsWith('textbox')) await press('Shift+Tab');
+      await expect(unitButton).toBeFocused();
+      expect(await h.focusName()).toMatch(unit);
+    };
+    for (let k = 0, units = 1; k < units; k++) {
+      await toUnit();
+      await press('Enter');
+      await expect(listbox).toBeVisible();
+      units = await listbox.getByRole('option').count();
+      await press('Home');
+      for (let i = 0; i < k; i++) await press('ArrowDown');
+      const custom = (await h.focusName()).startsWith('option "Custom');
+      await press('Enter');
+      await expect(listbox).toHaveCount(0);
+      if (custom) {
+        await s.focus('textbox "Suffix"');
+        await press('End');
+      }
+    }
+    await toUnit();
+    await openAndClose();
+    // The card's menu: a second card, moved, copied, removed and back.
+    await open();
+    await add();
+    await s.menuItem('button "Override 1 menu"', 'Duplicate');
+    await press('Escape');
+    await press('End');
+    for (const second of ['button "Name Fields with" #2', 'button "Add property" #2']) {
+      await s.focus(second);
+      await openAndClose();
+    }
+    await s.menuItem('button "Override 2 menu"', 'Move up');
+    await s.menuItem('button "Override 1 menu"', 'Move down');
+    await s.menuItem('button "Override 2 menu"', 'Remove');
+    await s.on('button "Undo"');
+    await expect(overrides.getByRole('button', { name: 'Override 2 menu' })).toBeFocused();
+    await s.menuItem('button "Override 2 menu"', 'Remove');
+    await s.menuItem('button "Override 1 menu"', 'Remove');
+    await s.on('button "Undo"');
+    // Each kind of matcher, and each type.
+    for (const by of ['Type', 'Query', 'Name', 'Regex']) {
+      await choose(/^button "(Name|Regex|Type|Query) Fields with"$/, by);
+      if (by === 'Type') for (const type of TYPES) await choose(/^button ".+ Type"$/, type);
+      if (by === 'Query') await choose(/^button ".+ Query"$/, 'A');
+      if (by === 'Type' || by === 'Query') {
+        await s.focus(new RegExp(`^button ".+ ${by}"$`));
+        await openAndClose();
+      }
+      if (by === 'Regex') await s.replaceText('textbox "Regex"', '.*');
+    }
+    await s.focus('button "Regex Fields with"');
+    await openAndClose();
+    // A series on the right axis draws it, and the Axes group's button then edits it.
+    await s.menuItem('button "Add property"', 'Axis');
+    await s.focus('radio "Left"');
+    await press('ArrowRight');
+    await press('Space');
+    await s.on('button "Edit right axis"', 'Enter', { back: true });
+    // The Axes group's own Left and Right come first now: the override's are the second ones.
+    await s.focus('radio "Right" #2');
+    await press('Space');
+    await press('ArrowLeft');
+    expect(await h.focusName()).toBe('radio "Left" #2');
+    await press('Space');
+    // What is left, now that no list costs a replay per option.
+    await drain('', () => Promise.resolve(), overrides);
+    await drain(
+      ', a card',
+      async () => {
+        await add();
+        for (const name of PROPERTIES) await s.menuItem('button "Add property"', name);
+      },
+      overrides,
+    );
   });
 }

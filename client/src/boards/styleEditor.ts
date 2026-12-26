@@ -292,8 +292,8 @@ export function formatSpan(ms: number): string {
 
 const PROBE_PANEL = '/panels/0';
 
-/** The `/vis/options` and `/vis/axes` errors of `vis` on a one-panel probe board. */
-function styleErrors(vis: Vis): { suffix: string; messageKey: string }[] {
+/** Every error of `vis` on a one-panel probe board, by its pointer under the panel. */
+export function visErrors(vis: Vis): { suffix: string; messageKey: string }[] {
   const panel = {
     id: 'p-1',
     title: '',
@@ -301,15 +301,21 @@ function styleErrors(vis: Vis): { suffix: string; messageKey: string }[] {
     query: { lang: 'promql', text: 'up' },
     vis,
   };
-  return checkBoardSpec({ title: 'B', panels: [panel], sections: [] })
-    .map((f) => ({ suffix: f.pointer.slice(PROBE_PANEL.length), messageKey: f.messageKey }))
-    .filter(
-      ({ suffix: s }) =>
-        s === '/vis/options' ||
-        s.startsWith('/vis/options/') ||
-        s === '/vis/axes' ||
-        s.startsWith('/vis/axes/'),
-    );
+  return checkBoardSpec({ title: 'B', panels: [panel], sections: [] }).map((f) => ({
+    suffix: f.pointer.slice(PROBE_PANEL.length),
+    messageKey: f.messageKey,
+  }));
+}
+
+/** The `/vis/options` and `/vis/axes` errors of `vis`. */
+function styleErrors(vis: Vis): { suffix: string; messageKey: string }[] {
+  return visErrors(vis).filter(
+    ({ suffix: s }) =>
+      s === '/vis/options' ||
+      s.startsWith('/vis/options/') ||
+      s === '/vis/axes' ||
+      s.startsWith('/vis/axes/'),
+  );
 }
 
 /**

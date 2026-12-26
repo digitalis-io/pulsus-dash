@@ -504,7 +504,7 @@ keys](../server/boards-api.md#line-interpolation-and-missing-data-v23)):
 | `stack`        | `stack: { mode, group }` for `normal` and `percent`; `none` = null   | `none` (line)  |
 | `stackGroup`   | the group, 1–40 of `A–Z a–z 0–9 space _ -`                           | `A`            |
 
-**Stacks** (T27-004, `stackSeries`). Each group (mode and group) stacks in legend order on the
+**Stacks** (T27-004, `stackSeries`). Each group (axis, mode and group) stacks in legend order on the
 union of its members' sample times, in f64: a series without a finite sample at a time adds 0
 there and its own top is NaN there, so its line and band show the gap; `percent` divides each value
 by the group's sum of |v| at that time (×100; a sum of 0 gives every share 0; a pile is held within
@@ -800,8 +800,8 @@ The gallery pages are `line-log` (rates five decades apart, two zeros not shown)
 
 **Limits:**
 
-- No legend ownership glyph yet. No board series can bind right before field overrides (T28,
-  #158); the chart colours its right axis.
+- No legend ownership glyph yet; the chart colours its right axis. A board series binds right by a
+  field override's `axisPlacement` ([Field configuration](fields.md)).
 - An axis label is drawn level, not turned along the axis: the engine's text has no rotation.
 - The heatmap and bars kinds store their axes, but draw them once bars are on the engine (#69).
 

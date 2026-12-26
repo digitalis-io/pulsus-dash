@@ -295,3 +295,44 @@ describe('Canvas 2D field axes (#421)', () => {
     expect(last(mixed).seriesShown).toBe(2);
   });
 });
+
+describe('Canvas 2D stacks per axis (T27-004, #565)', () => {
+  const RIGHT: AxisSpec = { ...AXIS, side: 'right' };
+  const flat = (key: string, v: number) => one(Array<number>(10).fill(v), key);
+  const stacked = (mode: 'normal' | 'percent', right: readonly string[]) =>
+    show(
+      line([AXIS, RIGHT], {
+        style: { fill: { opacity: 40, gradient: 'none' }, stack: { mode, group: 'A' } },
+        seriesStyle: Object.fromEntries(right.map((k) => [k, { axis: 'right' as const }])),
+      }),
+      seriesData(flat(K(1), 100), flat(K(2), 200), flat(K(3), 4), flat(K(4), 5)),
+    );
+
+  it('the series of the right axis pile on their own, never on the left ones', () => {
+    // Left 100 + 200 on 0 to 300; right 4 + 5 on 0 to 9 or 10, not 304 and 309.
+    const h = stacked('normal', [K(3), K(4)]);
+    const s = last(h);
+    expect(s.valueAxis?.max).toBe(300);
+    const right = h
+      .layer()
+      .calls('fillText')
+      .filter((c) => (c.args[1] as number) > s.plot.x + s.plot.width)
+      .map((c) => Number(c.args[0]))
+      .filter((v) => Number.isFinite(v));
+    expect(Math.max(...right)).toBeGreaterThanOrEqual(8);
+    expect(Math.max(...right)).toBeLessThanOrEqual(10);
+  });
+
+  it('moving a series to the other axis stacks it anew, with the same data', () => {
+    const h = stacked('normal', []);
+    expect(last(h).valueAxis?.max).toBeGreaterThanOrEqual(309);
+    h.frame.setSpec(
+      line([AXIS, RIGHT], {
+        style: { fill: { opacity: 40, gradient: 'none' }, stack: { mode: 'normal', group: 'A' } },
+        seriesStyle: { [K(2)]: { axis: 'right' } },
+      }),
+    );
+    h.flush();
+    expect(last(h).valueAxis?.max).toBeLessThan(200);
+  });
+});

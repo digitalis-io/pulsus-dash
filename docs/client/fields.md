@@ -5,7 +5,7 @@ of a stat. The panel stores defaults for every field and an ordered list of over
 override selects fields with a matcher and sets their unit, decimals, min and max, no-value text,
 display name and (on a line) axis placement. This is the first part (F-1, issue #421) of
 [T28](../../designs/technical/T28-field-configuration-and-import.md); colours, mappings, the value
-matcher, hiding, links, the editor and import are later parts.
+matcher, hiding, links and import are later parts.
 
 | | |
 |---|---|
@@ -50,9 +50,8 @@ matcher, hiding, links, the editor and import are later parts.
   or `{}`): `{}`, `{"overrides": []}`, `{"defaults": {}}`. A default alone still applies to every
   field (for example `{"defaults": {"decimals": 2}}` formats every series with two decimals).
 
-Until the panel editor's Fields section (F-6, #427) exists, set `vis.fields` in the board's JSON
-through the [boards API](../server/boards-api.md) (`POST` or `PUT`). The panel editor keeps a
-stored configuration while other fields are edited; a kind change keeps it between line and stat
+The panel editor's [Overrides section](#the-panel-editors-overrides-section) edits it, or the
+board's JSON through the [boards API](../server/boards-api.md) (`POST` or `PUT`). A kind change keeps it between line and stat
 (on a stat without `axisPlacement`, `defaults.min`/`max` and any override left empty) and drops it
 for any other kind (`keepFields`).
 
@@ -165,6 +164,29 @@ own samples (`tileRange`), and the coverage meter counts each tile's values outs
 A server before v31 refuses `vis.fields` with `board.json.unknownKey` at `…/vis/fields`; the client
 shows "This server does not support field overrides yet" (`fieldsUnsupported`).
 
+## The panel editor's Overrides section
+
+`pages/board/FieldsSection.tsx` (#565; T28 §4.2) on `line` and `stat`, over the pure model of
+`boards/fieldsEditor.ts`.
+
+- **Cards.** A `FieldCard` holds the matcher as typed (`match`), the last valid one (`valid`, what
+  is stored), the properties (`set`) and those shown without a value (`rows`). `overridesOf` gives
+  the stored list: a card with no valid matcher or no value is a **draft** (`isDraft`) and is left
+  out. `useFieldCards` keeps the cards in the panel editor, so a collapsed section or a kind change
+  loses no draft, and `reconcile` takes in a stored list changed elsewhere (undo, discard).
+- **Closing with a draft** asks once: `PanelEditor` keeps the window open, sets `asked`, and the
+  section focuses what the first draft lacks. The next close drops it.
+- **Checks.** `matchError` and `propError` run the board validator on the edit alone
+  (`visErrors`), so an invalid value is shown and never stored.
+- **Counts and colours.** `fieldInfosOf` gives the preview's fields with their names before any
+  display name; `matchedFields` gives those each card selects. The rail, the dots and the wash use
+  the series' colours, and stay neutral where a scale or thresholds colour the chart.
+- **Focus.** Add and Duplicate go to the matcher's value, Move to the same card's menu, Remove to
+  Undo, Undo to the restored card's menu, a new property to its control, a removed one to Add
+  property.
+- A stored `boolean` type matcher is shown and kept; the list offers it only then, as no query
+  answers booleans yet.
+
 ## Parity and tests
 
 `api/fixtures/field-config/` is the shared corpus: `resolve.json` (resolver cases), `format.json`
@@ -181,6 +203,7 @@ client (`fields.parity.test.ts`, `fields.test.ts`), the server (`TestRegexCorpus
 | `unit:number-format` | the zero time with decimals in `i18n/format.test.ts` and `dash-units` |
 | `bench:field-resolve` | `vis/fields.bench.test.ts` (1 000 fields × 32 overrides, median ≤ 2 ms main-thread CPU time per call; the Vitest `perf` project). The steady state is measured (`src/test/steady.ts`): up to 10 rounds of 9 samples, each the mean of a batch of 10 calls, and the best round's median counts; a slower resolver is slower in every round, so it still fails |
 | `e2e:panel-field-overrides` | `e2e/board-field-overrides.spec.ts` (Chromium) |
+| `e2e:panel-fields-editor`, `golden:panel-fields-editor` | `e2e/panel-fields-editor.spec.ts`, `e2e/golden-panel-fields-editor.spec.ts` (Chromium); the unit tests `boards/fieldsEditor.test.ts`, `pages/board/FieldsSection.test.tsx`, `pages/board/PanelEditorFields.test.tsx` |
 
 ## Design references
 
@@ -190,4 +213,4 @@ T28-006, T28-008 and §6;
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md) T22-016, T22-017, T22-018;
 [ADR-0071](../../designs/adr/0071-field-formats-on-the-chart-seam.md);
 [ADR-0043](../../designs/adr/0043-line-spec-style.md), [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md).
-Requirements VIZ-140, VIZ-057, VL-012.
+Requirements VIZ-140, VIZ-144, VIZ-057, VL-012.

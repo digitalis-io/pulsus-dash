@@ -1,0 +1,192 @@
+/**
+ * The panel editor's Overrides section model (#565 part A; T28 §4.2, VIZ-140, VIZ-144): the cards
+ * the section edits and the `vis.fields` they store. A card is what the user sees of one override:
+ * its matcher as it is typed (`match`) beside the last valid one (`valid`), its values (`set`) and
+ * the properties shown that have no value yet (`rows`). An override needs a matcher and at least
+ * one property (T28-008), so a card without either is a *draft*: shown, kept in its place, never
+ * stored. Values are checked by the board validator. Pure: no React.
+ */
+import type {
+  DataPanelSpec,
+  FieldConfig,
+  FieldMatcher,
+  FieldOverride,
+  FieldProps,
+  PanelVisKind,
+} from '../api/types';
+import { t } from '../i18n/t';
+import { normaliseName, resolveFields, type FieldInfo } from '../vis/fields';
+import { fieldMessage } from './fieldMessages';
+import { FIELD_KINDS } from './fields';
+import { visErrors } from './styleEditor';
+
+type Vis = DataPanelSpec['vis'];
+
+export type FieldPropId = keyof FieldProps;
+
+/** The properties in the menu's order; the axis is a line's. */
+export const FIELD_PROPS: readonly FieldPropId[] = [
+  'unit',
+  'decimals',
+  'min',
+  'max',
+  'noValue',
+  'displayName',
+  'axisPlacement',
+];
+
+/** What `defaults` takes (T28-001); a stat's min and max live in its options (T28-003). */
+const DEFAULT_PROPS: readonly FieldPropId[] = ['decimals', 'noValue', 'min', 'max'];
+
+/** The properties a panel of `kind` takes in its defaults or in an override, in order. */
+export function propsOf(kind: PanelVisKind, at: 'defaults' | 'override'): readonly FieldPropId[] {
+  if (!FIELD_KINDS.includes(kind)) return [];
+  const line = kind === 'line';
+  if (at === 'defaults') return line ? DEFAULT_PROPS : DEFAULT_PROPS.slice(0, 2);
+  return line ? FIELD_PROPS : FIELD_PROPS.filter((id) => id !== 'axisPlacement');
+}
+
+export interface FieldCard {
+  /** Its identity on screen, across moves. */
+  readonly id: number;
+  /** The matcher as shown; its member is absent until something is chosen. */
+  readonly match: FieldMatcher;
+  /** The matcher the card stores: the last valid one, or null. */
+  readonly valid: FieldMatcher | null;
+  readonly set: FieldProps;
+  /** Properties shown with no value yet: they store nothing. */
+  readonly rows: readonly FieldPropId[];
+}
+
+let lastId = 0;
+
+/** A card of `match`, stored once it has a property. */
+export function newCard(match: FieldMatcher, valid: FieldMatcher | null = null): FieldCard {
+  lastId += 1;
+  return { id: lastId, match, valid, set: {}, rows: [] };
+}
+
+/** Whether `c` is not stored yet: no valid matcher, or no property with a value. */
+export const isDraft = (c: FieldCard): boolean =>
+  c.valid === null || Object.keys(c.set).length === 0;
+
+/** The overrides the cards store, in order. */
+export function overridesOf(cards: readonly FieldCard[]): readonly FieldOverride[] {
+  return cards.flatMap((c) =>
+    c.valid === null || isDraft(c) ? [] : [{ match: c.valid, set: c.set }],
+  );
+}
+
+/** `set` without property `id`. */
+export const withoutProp = (set: FieldProps, id: FieldPropId): FieldProps =>
+  Object.fromEntries(Object.entries(set).filter(([k]) => k !== id));
+
+/** `c` with only the values a panel of `kind` takes (a draft moved from a line to a stat). */
+export function fitCard(c: FieldCard, kind: PanelVisKind): FieldCard {
+  const taken = propsOf(kind, 'override');
+  const kept = Object.entries(c.set).filter(([k]) => taken.includes(k as FieldPropId));
+  return kept.length === Object.keys(c.set).length ? c : { ...c, set: Object.fromEntries(kept) };
+}
+
+const canonical = (o: object): string =>
+  JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+
+/** Whether two lists store the same overrides (whatever the order of their members). */
+export function sameOverrides(a: readonly FieldOverride[], b: readonly FieldOverride[]): boolean {
+  const key = (o: FieldOverride): string => canonical(o.match) + canonical(o.set);
+  return a.length === b.length && a.every((o, i) => key(o) === key(b[i] ?? o));
+}
+
+/**
+ * The cards of the stored `overrides`: `cards` itself while it stores them; else (a kind change, a
+ * discard) one new card per override, with every draft of `cards` kept at its place.
+ */
+export function reconcile(
+  cards: readonly FieldCard[],
+  overrides: readonly FieldOverride[] | undefined,
+): readonly FieldCard[] {
+  const stored = overrides ?? [];
+  if (sameOverrides(overridesOf(cards), stored)) return cards;
+  const next = stored.map((o): FieldCard => ({ ...newCard(o.match, o.match), set: o.set }));
+  cards.forEach((c, i) => {
+    if (isDraft(c)) next.splice(i, 0, c);
+  });
+  return next;
+}
+
+/** `cards` with card `i` one place up or down (at either end, as it is). */
+export function moveCard(cards: readonly FieldCard[], i: number, by: -1 | 1): readonly FieldCard[] {
+  const card = cards[i];
+  const to = i + by;
+  if (card === undefined || to < 0 || to >= cards.length) return cards;
+  const rest = cards.filter((_, k) => k !== i);
+  return [...rest.slice(0, to), card, ...rest.slice(to)];
+}
+
+/** `o` without its undefined and empty members; undefined when none is left. */
+function filled<T extends object>(o: T): T | undefined {
+  const kept = Object.entries(o as Record<string, unknown>).filter(
+    ([, v]) => v !== undefined && !(typeof v === 'object' && Object.keys(v ?? {}).length === 0),
+  );
+  return kept.length === 0 ? undefined : (Object.fromEntries(kept) as T);
+}
+
+/** `vis` with `patch` in its field configuration; nothing set leaves no `fields` key. */
+export function withFieldConfig(vis: Vis, patch: Partial<FieldConfig>): Vis {
+  const { fields, ...rest } = vis;
+  const next = filled<FieldConfig>({ ...fields, ...patch });
+  return next === undefined ? rest : { ...rest, fields: next };
+}
+
+/** The value a matcher selects by, as text; empty until one is chosen. */
+export const matchText = (m: FieldMatcher): string => m.name ?? m.pattern ?? m.type ?? m.ref ?? '';
+
+/**
+ * The matcher of kind `by` in place of `prev`: a name becomes the pattern of exactly that name;
+ * otherwise nothing is chosen, so the card keeps applying its last matcher until something is.
+ */
+export function matcherOf(by: FieldMatcher['by'], prev: FieldMatcher): FieldMatcher {
+  return by === 'regex' && prev.name !== undefined && prev.name !== ''
+    ? { by, pattern: normaliseName(prev.name).replace(/[\^$\\.*+?()[\]{}|]/g, '\\$&') }
+    : { by };
+}
+
+/** The first message of `fields` under `vis`, by the board validator; null when it is valid. */
+function firstError(vis: Vis, fields: FieldConfig): string | null {
+  const e = visErrors({ ...vis, fields }).find((x) => x.suffix.startsWith('/vis/fields'));
+  return e === undefined ? null : fieldMessage(e.messageKey);
+}
+
+/** The matcher's field message, or null when it is valid. */
+export const matchError = (vis: Vis, match: FieldMatcher): string | null =>
+  firstError(vis, { overrides: [{ match, set: { decimals: 0 } }] });
+
+/** The field message of the properties `set` in the defaults or an override, or null. */
+export function propError(vis: Vis, at: 'defaults' | 'override', set: FieldProps): string | null {
+  if (set.min !== undefined && set.max !== undefined && set.min >= set.max) {
+    return t('editor.fields.minMax');
+  }
+  return firstError(
+    vis,
+    at === 'defaults'
+      ? { defaults: set }
+      : { overrides: [{ match: { by: 'name', name: 'x' }, set }] },
+  );
+}
+
+/** The fields each card's stored matcher selects (a draft's too), in card order. */
+export function matchedFields(
+  vis: Vis,
+  cards: readonly FieldCard[],
+  fields: readonly FieldInfo[],
+): readonly (readonly FieldInfo[])[] {
+  const out: FieldInfo[][] = cards.map(() => []);
+  // A matcher without its member selects nothing.
+  const overrides = cards.map((c) => ({ match: c.valid ?? { by: 'name' as const }, set: {} }));
+  const kind = vis.kind === 'stat' ? 'stat' : 'line';
+  resolveFields({ ...vis, fields: { overrides } }, kind, fields).forEach((r, i) => {
+    const f = fields[i];
+    if (f !== undefined) for (const k of r.matchedBy) out[k]?.push(f);
+  });
+  return out;
+}

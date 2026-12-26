@@ -49,19 +49,22 @@ function withoutUnit(vis: Vis): Vis {
   return Object.fromEntries(Object.entries(vis).filter(([k]) => k !== 'unit')) as Vis;
 }
 
-function options(): SelectOption<Choice>[] {
-  return [
-    { id: 'auto', label: t('editor.unit.auto') },
-    ...UNIT_CATALOGUE.map((e) => ({
-      id: e.id,
-      label:
-        e.example === null || e.unit === null
-          ? t(e.label)
-          : t('editor.unit.option', { name: t(e.label), example: formatValue(e.example, e.unit) }),
-      group: t(`unit.group.${e.group}`),
-    })),
-  ];
+/** The catalogue's units as options, each with its example, in their groups. */
+export function unitChoices(): SelectOption<UnitId>[] {
+  return UNIT_CATALOGUE.map((e) => ({
+    id: e.id,
+    label:
+      e.example === null || e.unit === null
+        ? t(e.label)
+        : t('editor.unit.option', { name: t(e.label), example: formatValue(e.example, e.unit) }),
+    group: t(`unit.group.${e.group}`),
+  }));
 }
+
+const options = (): SelectOption<Choice>[] => [
+  { id: 'auto', label: t('editor.unit.auto') },
+  ...unitChoices(),
+];
 
 export const UnitField = memo(function UnitField({
   vis,

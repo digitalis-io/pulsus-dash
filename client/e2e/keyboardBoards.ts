@@ -828,7 +828,7 @@ export function boardSteps(s: Script) {
           await expect(page.locator('.react-grid-item')).toHaveCount(4);
           await s.menuItem('button "Panel menu: Request rate"', 0);
           await expect(editor).toBeVisible();
-          await expect(editor.getByRole('textbox', { name: 'Value' })).toHaveCount(2);
+          await expect(editor.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(2);
         };
         for (const which of ['Worse when', 'Legend']) {
           await s.drain(`${which} list box`, async () => {

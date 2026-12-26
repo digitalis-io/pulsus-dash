@@ -25,7 +25,9 @@ import {
   fieldsActive,
   lineFieldInfos,
   resolveFields,
+  tileFieldInfos,
   unitDimension,
+  type FieldInfo,
   type FieldSources,
   type ResolvedField,
 } from '../vis/fields';
@@ -265,4 +267,16 @@ export function withFields(
     spec: applyLine(v.spec, lf, panelVis),
     ...(lf.unitsNote ? { unitsNote: true as const } : {}),
   };
+}
+
+/**
+ * The fields the matchers read in `v`, the view of a panel drawn without its configuration (an
+ * override goes by the names before any display name, T28-002): a stat's tiles, every one before
+ * the cap, or a line's series (the held span's when store-backed). Null for any other view.
+ */
+export function fieldInfosOf(v: PanelView, sources?: FieldSources): readonly FieldInfo[] | null {
+  if (v.kind !== 'frame') return null;
+  const from = sources ?? UNRATED;
+  if (v.stat !== undefined) return tileFieldInfos(v.stat.all, from);
+  return v.vis === 'line' ? lineFieldInfos(v.held ?? v.result, v.legendFormat, from) : null;
 }
