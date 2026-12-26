@@ -1114,11 +1114,11 @@ the merge train), nightly (release blocker).
 | `unit:rule-filter-folder` | #877: A move and a rename, of a folder or a board, refetch the rule list’s Board filter | PR | yes |
 | `e2e:board-tree` | #877: Open, reload, open a board by pointer and by keyboard, Back, a middle click; folders made, renamed, deleted; a row's menu and dialog by keyboard | PR | yes |
 | `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; link and star stay; a second browser sees it; a slow board's first query goes before the tree | PR | yes |
-| `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out and in every frame of an unfold | PR | yes |
+| `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out in every frame of an unfold; a board in closed folders comes into view from a link, by Back and as Boards opens | PR | yes |
 | `e2e:board-tree-layout` | #877: 30 and 300 boards at 1440×900 and 1280×640: Explore and Alerts in view; nothing below moves as the tree arrives (< 1 px) | PR | yes |
 | `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu; the header's time range is not over the refresh control | PR | yes |
 | `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none; the Move and Delete dialogs | PR | yes |
-| `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3 | PR | yes |
+| `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
 | `itest:board-visibility` | #879: A second user against a personal board, deleted and once shared too, a personal folder and the area's root: every board, folder, star and recent route answers byte for byte as for an unused uid, and no list, count or filter changes; every alerting route the same, for the owner too (IA-029, ALR-101) | PR | yes |
 | `unit:board-query-audience` | #879: `TestBoardQueryAudience`, `TestNoBoardSQLInCode`: every statement on boards or folders names its audience and has its filter; planted ones without fail; none outside `server/queries` | PR | yes |
 | `itest:personal-tree` | #879: `TestPersonalTree`, `TestPersonalRootRace`: three first writes at once, 50 rounds, make one root and all succeed; depth, names, 500 folders and 2 000 boards count per area; no request can use the root's uid | PR | yes |
