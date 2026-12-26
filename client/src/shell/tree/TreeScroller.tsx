@@ -16,17 +16,19 @@ const THUMB_MIN = 24;
 export function TreeScroller({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
   const drag = useRef<{ readonly y: number; readonly top: number } | null>(null);
 
   const measure = useCallback((): void => {
-    const [b, a] = [box.current, area.current];
-    if (b === null || a === null) return;
+    const [b, a, t] = [box.current, area.current, thumb.current];
+    if (b === null || a === null || t === null) return;
     const [shown, all, top] = [a.clientHeight, a.scrollHeight, a.scrollTop];
     b.toggleAttribute('data-above', top > 0);
     b.toggleAttribute('data-below', top + shown < all - 1);
     const size = Math.max(THUMB_MIN, (shown * shown) / Math.max(all, 1));
-    b.style.setProperty('--thumb-size', String(size));
-    b.style.setProperty('--thumb-at', String((top / Math.max(all - shown, 1)) * (shown - size)));
+    // On the thumb, not the box: a property that changes there restyles every row.
+    t.style.setProperty('--thumb-size', String(size));
+    t.style.setProperty('--thumb-at', String((top / Math.max(all - shown, 1)) * (shown - size)));
   }, []);
 
   useLayoutEffect(() => {
@@ -76,6 +78,7 @@ export function TreeScroller({ children }: { children: ReactNode }) {
         <div>{children}</div>
       </div>
       <span
+        ref={thumb}
         className={cx(styles['thumb'])}
         aria-hidden="true"
         onPointerDown={onDown}

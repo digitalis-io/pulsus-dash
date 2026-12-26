@@ -132,6 +132,14 @@
 
 /* The Boards row's buttons, "+" and the tree's (#877), over the end of its link. */
 .boards {
+  /* The tree's height (#877): at least four rows, else 45 % of the menu, but never so much that
+     Explore and Alerts (seven rows and two headings with Boards itself) leave the view. */
+  --tree-rest: calc(
+    var(--size-control) * 7 + var(--space-5) * 2 + var(--font-size-xs) * var(--line-height-normal) *
+      2 + var(--space-2)
+  );
+  --tree-height: max(calc(var(--size-control) * 4), min(45cqh, calc(100cqh - var(--tree-rest))));
+
   position: relative;
 }
 
@@ -176,7 +184,7 @@
 
 /* The space of the rows that are still loading. */
 .space {
-  height: min(calc(var(--rows) * var(--size-control)), 45cqh);
+  height: min(calc(var(--rows) * var(--size-control)), var(--tree-height));
 }
 
 .link > [aria-hidden='true'],

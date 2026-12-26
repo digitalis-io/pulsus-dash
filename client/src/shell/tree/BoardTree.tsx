@@ -154,6 +154,8 @@ export function BoardTree(p: BoardTreeProps) {
 
   /** A row to focus once it is in the tree: a folder just made. */
   const wanted = useRef<string | null>(null);
+  /** The folder the open dialog has made: the focus is its, not the opener's. */
+  const made = useRef<string | null>(null);
   useLayoutEffect(() => {
     const to = view.settle(model, current, shown);
     if (to !== null) show(to, 'center');
@@ -373,6 +375,12 @@ export function BoardTree(p: BoardTreeProps) {
     // After the dialog's own restore, which is in an animation frame.
     requestAnimationFrame(() => {
       refocus.current = window.setTimeout(() => {
+        const to = made.current;
+        made.current = null;
+        if (to !== null) {
+          if (row(to) !== null) focus(to);
+          return;
+        }
         const now = document.activeElement;
         if (now !== null && now !== document.body && now.isConnected) return;
         for (
@@ -466,12 +474,12 @@ export function BoardTree(p: BoardTreeProps) {
           whole={!tree.truncated}
           current={current}
           onClose={closeAsk}
-          onDone={(text, made) => {
+          onDone={(text, folder) => {
             setNote(text);
-            if (made === undefined) return;
+            if (folder === undefined) return;
             // A new folder shows, and takes the focus, once the tree has it.
-            wanted.current = `f:${made.uid}`;
-            view.setOpen([made.parent], true);
+            wanted.current = made.current = `f:${folder.uid}`;
+            view.setOpen([folder.parent], true);
           }}
         />
       )}

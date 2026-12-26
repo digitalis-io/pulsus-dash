@@ -141,7 +141,8 @@ test.describe('e2e:board-tree-selection', () => {
     await menu(page).getByRole('link', { name: 'Metrics' }).click();
     await expect.poll(() => currentRows(page)).toEqual(['Metrics']);
     await expect.poll(() => fills(page)).toEqual(['slide Metrics']);
-    expect(await filledOutside(page, rgb)).toBeGreaterThan(20);
+    // Once it has faded in.
+    await expect.poll(() => filledOutside(page, rgb)).toBeGreaterThan(20);
   });
 
   test('a folder opened above: fill and row are one box in every frame', async ({ page }) => {

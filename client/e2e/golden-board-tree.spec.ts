@@ -86,6 +86,13 @@ const SCENES: Readonly<Record<string, Scene>> = {
     seed: { folders: [], boards: [] },
     url: 'admin',
     act: async (page) => {
+      // The stub's own three.
+      for (let left = 3; left > 0; left--) {
+        await expect(tree(page).getByRole('treeitem')).toHaveCount(left);
+        await tree(page).getByRole('treeitem').first().focus();
+        await page.keyboard.press('Delete');
+        await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+      }
       await menu(page).getByRole('button', { name: 'New board', exact: true }).waitFor();
     },
   },
@@ -107,7 +114,7 @@ for (const [name, scene] of Object.entries(SCENES)) {
     test(`golden:board-tree ${name} ${theme}`, async ({ page }) => {
       await seedTree(page, scene.seed, scene.opened, theme);
       await open(page, `/t/demo/${scene.url}`);
-      if (name !== 'none') await tree(page).waitFor();
+      await tree(page).waitFor();
       await scene.act(page);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       await page.evaluate(() => {

@@ -25,12 +25,14 @@ test('perf:board-tree 1,000 boards in 100 folders', async ({ page, browser }, in
   await openTree(page, '/t/demo/admin');
   await expect(item(page, 'Folder 099')).toHaveCount(1);
   await page.waitForTimeout(1000);
+  // The pointer itself: a locator's own search over 1,100 rows would be in the trace.
+  const box = await rowOf(page, 'Folder 001').boundingBox();
+  if (box === null) throw new Error('no row');
   await browser.startTracing(page, {
     categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'blink.user_timing'],
   });
-  const row = rowOf(page, 'Folder 001');
   for (let i = 0; i < 4; i++) {
-    await row.click();
+    await page.mouse.click(box.x + 60, box.y + box.height / 2);
     await page.waitForTimeout(350);
   }
   for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowDown');

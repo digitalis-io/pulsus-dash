@@ -14,6 +14,12 @@
   list-style: none;
 }
 
+/* A folder's rows out of view cost no layout or paint, and keep their height. */
+.rows {
+  content-visibility: auto;
+  contain-intrinsic-height: auto calc(var(--rows) * var(--size-control));
+}
+
 /* The list runs to the menu's edges, so its thumb lies over the margin of the rows. */
 .body {
   position: relative;

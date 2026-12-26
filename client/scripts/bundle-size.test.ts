@@ -30,7 +30,6 @@ const LAZY = [
   ['src/pages/SignedOutPage.tsx', 'assets/SignedOutPage-x.js'],
   ['src/shell/TimeRangeDialog.tsx', 'assets/TimeRangeDialog-x.js'],
   ['src/shell/tree/BoardTree.tsx', 'assets/BoardTree-x.js'],
-  ['src/pages/boards/BoardDialogs.tsx', 'assets/BoardDialogs-x.js'],
   ['src/pages/board/BoardGrid.tsx', 'assets/BoardGrid-x.js'],
   ['src/widgets/text/TextMarkdown.tsx', 'assets/TextMarkdown-x.js'],
   // The geomap host and scene (plan #234 Part 3 §4.8).

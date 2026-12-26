@@ -125,7 +125,8 @@ function BoardRow({ node, id }: { node: BoardNode; id: string }) {
 function FolderRow({ node, id, open }: { node: FolderNode; id: string; open: boolean }) {
   const { view } = useTree();
   const way = useSyncExternalStore(view.subscribe, () => view.wayFrom(node.key));
-  const moving = view.animate && visibleNodes(node.items, view.isOpen).length <= MOVING_ROWS_MAX;
+  const rows = visibleNodes(node.items, view.isOpen).length;
+  const moving = view.animate && rows <= MOVING_ROWS_MAX;
   const { inPage, phase } = useUnfold(open, moving);
   return (
     <>
@@ -144,7 +145,13 @@ function FolderRow({ node, id, open }: { node: FolderNode; id: string; open: boo
           {node.items.length === 0 ? (
             <p className={cx(styles['empty'])}>{tt('empty')}</p>
           ) : (
-            <div role="group" className={cx(styles['group'])}>
+            <div
+              role="group"
+              ref={(el) => {
+                el?.style.setProperty('--rows', String(rows));
+              }}
+              className={cx(styles['group'], styles['rows'])}
+            >
               <Rows items={node.items} way={way} />
             </div>
           )}
