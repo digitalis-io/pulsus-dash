@@ -337,6 +337,40 @@ describe('unit:board-tree-reveal', () => {
     expect(to).toHaveLength(3);
   });
 
+  it('a row wholly in view stays where it is; one under a faded edge does not', async () => {
+    const to = scrolls();
+    const { router } = await show('/t/demo/admin');
+    const area = document.querySelector<HTMLElement>('[data-tree-area]');
+    if (area === null) throw new Error('no list');
+    // Room for four rows of 28 px, with more rows above and below.
+    vi.spyOn(area, 'clientHeight', 'get').mockReturnValue(112);
+    vi.spyOn(area, 'scrollHeight', 'get').mockReturnValue(400);
+    area.getBoundingClientRect = () => new DOMRect(0, 100, 200, 112);
+    const go = async (name: string, uid: string, top: number, scrolled: number): Promise<void> => {
+      const line = row(name).firstElementChild;
+      if (line === null) throw new Error('no row');
+      vi.spyOn(line, 'clientHeight', 'get').mockReturnValue(28);
+      line.getBoundingClientRect = () => new DOMRect(0, top, 200, 28);
+      area.scrollTop = scrolled;
+      await act(() => router.navigate(`/t/demo/board/${uid}`));
+      await waitFor(() => {
+        expect(current()).toEqual([`row ${name}`]);
+      });
+    };
+    await go('Overview', 'over', 140, 56);
+    // The first row, with nothing above it: no fade there.
+    await go('Payments', 'pay', 100, 0);
+    expect(to).toEqual([]);
+    // Under the upper fade, under the lower one, and partly below.
+    await go('Overview', 'over', 100, 56);
+    await go('Payments', 'pay', 184, 56);
+    await go('Overview', 'over', 200, 0);
+    expect(to).toEqual(['Overview', 'Payments', 'Overview']);
+    // The last row, with nothing below it.
+    await go('Payments', 'pay', 184, 288);
+    expect(to).toHaveLength(3);
+  });
+
   it('a board whose row comes late: scrolled to then, unless the user has gone on', async () => {
     const to = scrolls();
     const { user, router } = await show('/t/demo/board/over');

@@ -219,6 +219,21 @@ test.describe('e2e:board-tree-selection', () => {
     await expect(rowOf(page, 'Zone Board 020')).toBeInViewport({ ratio: 1 });
   });
 
+  test('a click on a row in view leaves the list where it is', async ({ page }) => {
+    await seedTree(page, flat(40));
+    await openTree(page, '/t/demo/board/m-20');
+    await expect(rowOf(page, 'Board 020')).toBeInViewport({ ratio: 1 });
+    const area = tree(page).locator('xpath=ancestor::*[@data-tree-area]');
+    const at = await area.evaluate((e) => e.scrollTop);
+    expect(at).toBeGreaterThan(0);
+    // Two rows from the middle, up and down.
+    for (const name of ['Board 018', 'Board 022']) {
+      await rowOf(page, name).click();
+      await expect.poll(() => currentRows(page)).toEqual([`row ${name}`]);
+      expect(await area.evaluate((e) => e.scrollTop)).toBe(at);
+    }
+  });
+
   test('a folder opened above: fill and row are one box in every frame', async ({ page }) => {
     await seedTree(page, DEEP);
     await openTree(page, '/t/demo/board/t-1');
