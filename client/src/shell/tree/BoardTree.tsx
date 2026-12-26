@@ -30,6 +30,7 @@ import { t } from '../../i18n/t';
 import { LazyDialog } from '../../pages/board/lazyDialog';
 import { contextSearchString } from '../../state/contextSearch';
 import { useTimeContext } from '../../state/useTimeContext';
+import { space } from '../../styles/tokens';
 import { safeStorage } from '../../theme/theme';
 import { BOARD_LINK_STATE, useBoardTree } from '../SidebarBoards';
 import { useShellRoute } from '../useShellRoute';
@@ -89,6 +90,15 @@ function dialogTitle(ask: TreeAsk): string {
 function focusLost(): boolean {
   const now = document.activeElement;
   return now === null || now === document.body || !now.isConnected;
+}
+
+/** The row is wholly in view, and not under a faded edge: the list fades where more rows follow. */
+function inView(area: Element, line: Element): boolean {
+  const [a, r] = [area.getBoundingClientRect(), line.getBoundingClientRect()];
+  const below = area.scrollHeight - area.clientHeight - area.scrollTop;
+  const top = a.top + (area.scrollTop > 0 ? space[2] : 0);
+  const bottom = a.bottom - (below > 1 ? space[2] : 0);
+  return r.height > 0 && r.top >= top - 1 && r.bottom <= bottom + 1;
 }
 
 /** The row's key, then those of the folders around it, the nearest first. */
@@ -191,11 +201,13 @@ export function BoardTree(p: BoardTreeProps) {
     },
     [row],
   );
-  /** To the middle of the list, with a whole row at its top. */
+  /** To the middle of the list, with a whole row at its top. A row in view stays under the pointer. */
   const reveal = useCallback(
     (key: string): void => {
-      show(key, 'center');
       const area = row(key)?.closest('[data-tree-area]');
+      const line = row(key)?.firstElementChild;
+      if (area && line && inView(area, line)) return;
+      show(key, 'center');
       const height = row(key)?.firstElementChild?.clientHeight ?? 0;
       if (area !== null && area !== undefined && height > 0)
         area.scrollTop = Math.round(area.scrollTop / height) * height;

@@ -43,8 +43,8 @@ widget never reaches anything on this page.
 
 - **The current row.** `settle(model, board, shown)` runs when the tree, the page or Boards' state changes.
   Another board opens the folders around it once, when its row exists; a refetch or a reload doesn't,
-  so a folder the user closed stays closed. Its row is then `due`: scrolled to the middle once it is in the page,
-  and forgotten if the user goes elsewhere first. `marked` is the board's row when it shows, `soft` the closed folder
+  so a folder the user closed stays closed. Its row is then `due`: once it is in the page, scrolled to the middle
+  unless it is wholly in view (a row under a faded edge isn't), and forgotten if the user goes elsewhere first. `marked` is the board's row when it shows, `soft` the closed folder
   that hides it. The tree tells `Sidebar` whether it has the current row: then the sliding indicator is off and the
   row draws its own fill, else Boards is current.
 - **What is kept.** `localStorage` `pulsus-dash.boardTree`: Boards open or closed, the folders the user opened, the
