@@ -283,11 +283,17 @@ export class FrameController {
   }
 
   /**
-   * The user is working the chart: a gesture, the pointer on the plot, the keyboard crosshair, or
+   * The user is working the chart: a gesture, the pointer on the plot, the keyboard crosshair or mark, or
    * the pointer over a stat's tile.
    */
   private interacting(): boolean {
-    return this.gesture !== null || this.pointerAt !== null || this.keyAt !== null || this.overTile;
+    return (
+      this.gesture !== null ||
+      this.pointerAt !== null ||
+      this.keyAt !== null ||
+      this.overTile ||
+      this.host.focused?.() === true
+    );
   }
 
   /** A ready follow glides from the view on screen to the base window, unless the user interacts. */
@@ -997,7 +1003,10 @@ export class FrameController {
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // A frame's own marks (the state timeline, T21-005) take their keys first.
-    if (this.host.key?.(e) === true) return;
+    if (this.host.key?.(e) === true) {
+      this.releaseFollow();
+      return;
+    }
     const n = this.host.model()?.pickCount ?? 0;
     const i = this.keyAt;
     let next: number | null | undefined;
@@ -1051,9 +1060,10 @@ export class FrameController {
       return;
     }
     this.host.blur?.();
-    if (this.keyAt === null) return;
-    this.keyAt = null;
-    this.host.hover();
+    if (this.keyAt !== null) {
+      this.keyAt = null;
+      this.host.hover();
+    }
     this.releaseFollow();
   }
 }

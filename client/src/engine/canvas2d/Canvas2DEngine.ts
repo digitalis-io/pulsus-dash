@@ -479,6 +479,7 @@ class Canvas2DFrame implements ChartFrame {
         this.schedule();
       },
       key: (e) => this.stateKey(e),
+      focused: () => this.spec?.kind === 'stateTimeline' && this.stateKeys.active,
       blur: () => {
         if (this.stateKeys.clear()) {
           this.hoverDirty = true;

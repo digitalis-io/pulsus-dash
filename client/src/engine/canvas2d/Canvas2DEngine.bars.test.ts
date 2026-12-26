@@ -267,7 +267,10 @@ describe('a drag over bars selects them whole (#855)', () => {
   function drag(spec: VisSpec, step: number, w: { fromMs: number; toMs: number }, width: number) {
     const h = harness(Canvas2DEngine);
     const first = Math.floor(w.fromMs / step) * step;
-    const ts = Array.from({ length: Math.ceil((w.toMs - first) / step) }, (_, i) => first + i * step);
+    const ts = Array.from(
+      { length: Math.ceil((w.toMs - first) / step) },
+      (_, i) => first + i * step,
+    );
     h.frame.setSpec(spec.kind === 'bars' ? { ...spec, stepMs: step } : spec);
     h.frame.setData(
       seriesData(
