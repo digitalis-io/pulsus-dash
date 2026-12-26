@@ -54,7 +54,7 @@ use crate::CoreError;
 use crate::events;
 use crate::input::{Decoded, Record};
 use dash_scene::reveal::REVEAL_MS;
-use dash_scene::style::{Stacked, stack_chunk_in};
+use dash_scene::style::{Stacked, stack_spec};
 
 /// How a frame's next data replaces the data drawn (`frame_crossfade`'s mode).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -499,20 +499,10 @@ fn stack_cached(
     let (VisSpec::Line(spec), Some(data)) = (spec, data) else {
         return None;
     };
-    if !dash_scene::style::transforms_values(&spec.style) {
-        return None;
+    let built = stack_spec(spec, data, cache.as_ref(), || ids.next());
+    if built.is_some() {
+        cache.clone_from(&built);
     }
-    // A stack per axis group (T27-004, T27-006) of the spec's members (its cap).
-    let axes = spec.axis_groups(data);
-    let shown = spec.stack_members(data);
-    if let Some(c) = cache
-        .as_ref()
-        .filter(|c| c.built_for_axes(data.id, &spec.style, &axes, shown))
-    {
-        return Some(c.clone());
-    }
-    let built = stack_chunk_in(data, shown, &spec.style, ids.next()?, &axes).map(Arc::new);
-    cache.clone_from(&built);
     built
 }
 
@@ -588,6 +578,7 @@ pub fn series_of(list: &DrawList) -> u32 {
             | MarkItem::Overlay { .. }
             | MarkItem::Fill { .. }
             | MarkItem::Text { .. }
+            | MarkItem::Sweep
             | MarkItem::Planes { .. } => 0,
         })
         .sum()

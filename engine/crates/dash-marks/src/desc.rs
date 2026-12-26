@@ -414,6 +414,9 @@ pub enum MarkItem {
         /// cut at the window's start keeps the phase its hidden part gives it (measured along the
         /// plot, arithmetically). None: 0 for every series.
         dash_start: Option<Arc<[f32]>>,
+        /// The dim layer a 2D hover of one of the items sharing it dims them all in (#565, T27-014:
+        /// the plain lines of one axis of a panel with own styles). None: the item alone.
+        hover_layer: Option<u8>,
     },
     /// M8 text (#69 Part 1, §4.1): runs in order, over the marks before them, and the label
     /// layer's rules (time ticks, threshold label leaders, CSS px) under them. Both are drawn only
@@ -442,7 +445,8 @@ pub enum MarkItem {
         /// list it is the 2D fill.
         lanes: Option<LaneFill>,
     },
-    /// The under passes of the Line items after it, up to the next `Sweep` or the list's end, before
+    /// The matched lines waiting in a dim layer (`Emphasis::layer`) of the items before it, then the
+    /// under passes of the Line items after it, up to the next `Sweep` or the list's end, before
     /// any stroke of theirs (#565, ADR-0089: a panel of several styles draws one Line item per
     /// style, and no area may lie over another's line). In 2D every item's area (ADR-0036), in 3D
     /// every item's depth prepass and ribbon, then after the last item their veils. Without one
@@ -657,7 +661,8 @@ pub struct Emphasis {
     /// What the emphasis is (#535): a selection (the underlay) or a hover (wider, no underlay).
     pub mode: EmphasisMode,
     /// The Line items of one layer (#565): their unmatched series are dimmed together, composited
-    /// once at the first of them, and their matched series are drawn after the list's last item.
+    /// once at the first of them, and their matched series are drawn at the next `Sweep`, or after
+    /// the list's last item.
     /// None: the item is dimmed on its own.
     pub layer: Option<u8>,
 }

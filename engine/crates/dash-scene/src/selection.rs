@@ -89,7 +89,8 @@ pub fn hover_emphasis(matched: Vec<bool>, theme: Theme) -> Emphasis {
 /// A 2D hover's emphasis of the series with key `key` on `list` (#535), the draw list of a 2D
 /// line frame: each Line item drawing that series and carrying no emphasis of its own gets
 /// [`hover_emphasis`]. Nothing changes when a selection dims any item (an active selection wins
-/// over the hover) or no item draws the series. Only the passes change: the item's data and its
+/// over the hover) or no item draws the series. The items of a panel with own styles (#565) are
+/// dimmed together, axis by axis (T27-014: `hover_layer`), their points after the lit line. Only the passes change: the item's data and its
 /// decimation are the same, so nothing is uploaded again.
 pub fn emphasise_2d(list: &mut DrawList, key: u64, theme: Theme) {
     let selected = list.items.iter().any(|it| {
@@ -137,6 +138,10 @@ pub fn emphasise_2d(list: &mut DrawList, key: u64, theme: Theme) {
     }
     let mut keep = flags.iter().map(|d| !d);
     list.items.retain(|_| keep.next().unwrap_or(true));
+    if let Some(id) = hover_layer_of(list, key) {
+        emphasise_layer(list, key, id, theme);
+        return;
+    }
     for it in &mut list.items {
         if let MarkItem::Line {
             chunk,
@@ -161,6 +166,65 @@ pub fn emphasise_2d(list: &mut DrawList, key: u64, theme: Theme) {
             }
         }
     }
+}
+
+/// Per series of a Line item, whether it is the series `key`.
+fn is_key(chunk: &Chunk, series: &std::ops::Range<u32>, key: u64) -> Vec<bool> {
+    (series.start..series.end)
+        .map(|s| {
+            let m = chunk.series.get(s as usize);
+            m.is_some_and(|m| m.key_hash == key)
+        })
+        .collect()
+}
+
+/// The hover layer of the item drawing the series `key`.
+fn hover_layer_of(list: &DrawList, key: u64) -> Option<u8> {
+    list.items.iter().find_map(|it| match it {
+        MarkItem::Line {
+            chunk,
+            series,
+            hover_layer,
+            ..
+        } if is_key(chunk, series, key).contains(&true) => *hover_layer,
+        _ => None,
+    })
+}
+
+/// The emphasis of the series `key` over every other line of the hover layer `id`.
+fn emphasise_layer(list: &mut DrawList, key: u64, id: u8, theme: Theme) {
+    let (mut items, mut points) = (Vec::new(), Vec::new());
+    let mut of_layer = false;
+    for mut it in list.items.drain(..) {
+        match &mut it {
+            MarkItem::Line {
+                chunk,
+                series,
+                emphasis,
+                hover_layer,
+                ..
+            } => {
+                of_layer = *hover_layer == Some(id);
+                if of_layer {
+                    let mut e = hover_emphasis(is_key(chunk, series, key), theme);
+                    e.layer = Some(id);
+                    *emphasis = Some(e);
+                }
+            }
+            // The points of the item before them.
+            MarkItem::Marks { series: 0, .. } if of_layer => {
+                points.push(it);
+                continue;
+            }
+            _ => of_layer = false,
+        }
+        items.push(it);
+    }
+    if !points.is_empty() {
+        items.push(MarkItem::Sweep);
+        items.append(&mut points);
+    }
+    list.items = items;
 }
 
 /// TS `drawSelectionBand`: `[x(from), max(x(to ?? from) − x(from), 1 device px)]` over the

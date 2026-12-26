@@ -641,6 +641,7 @@ impl<'a> LineRef<'a> {
                 colour_morph,
                 dash,
                 dash_start,
+                hover_layer: _,
             } => Some(Self {
                 chunk,
                 series,
@@ -978,6 +979,9 @@ impl Renderer {
             }
             if matches!(item, MarkItem::Sweep) {
                 self.flush_guides(ctx, f, &mut guides, guides_plot);
+                // The matched lines of the items before it are drawn under what follows.
+                let lit = std::mem::take(&mut layers.lit);
+                complete &= self.draw_each(ctx, f, &lit, super::mixed::Phase::Lit);
                 complete &= self.sweep(ctx, f, at);
                 swept = true;
                 continue;

@@ -126,10 +126,6 @@ pub struct LineStyle {
     /// Break a join between finite samples further apart than this, ms; None = never.
     #[serde(default)]
     pub gap_above_ms: Option<f64>,
-    /// The value axis the series is drawn on (T27-006): read per series from `seriesStyle`
-    /// (`hidden` draws it on the left scale with no tick band); None = left.
-    #[serde(default)]
-    pub axis: Option<crate::spec::AxisPlacement>,
 }
 
 /// Which way thresholds are worse (the `scheme` fill's steps): the line spec's
@@ -291,6 +287,9 @@ pub struct Stacked {
     pub axes: Vec<u8>,
     /// How many series it stacks (the first `shown`: the spec's cap), a cache key.
     pub shown: usize,
+    /// The series' own styles it was built under (#565, `style_groups::own_values_key`; 0: none),
+    /// a cache key.
+    pub own: u64,
 }
 
 impl Stacked {
@@ -304,6 +303,17 @@ impl Stacked {
         shown: usize,
     ) -> bool {
         self.built_for(source, style) && self.axes == axes && self.shown == shown
+    }
+
+    /// Whether this was built from `source` under `spec` ([`stack_spec`]).
+    fn built_under(&self, source: &Chunk, spec: &crate::spec::LineSpec, own: u64) -> bool {
+        self.own == own
+            && self.built_for_axes(
+                source.id,
+                &spec.style,
+                &spec.axis_groups(source),
+                spec.stack_members(source),
+            )
     }
 
     /// Whether this was built from `source` under `style`'s value transforms on one axis.
@@ -347,25 +357,74 @@ pub fn stack_chunk_in(
     id: ChunkId,
     axes: &[u8],
 ) -> Option<Stacked> {
-    if !transforms_values(style) {
+    stack_styles(c, shown, style, &|_| style, id, axes)
+}
+
+/// `source` as `spec` draws it, each series under its own style (#565): `cached` when it was built
+/// so, else built with `id`; None when no style transforms a value (or without an id).
+pub fn stack_spec(
+    spec: &crate::spec::LineSpec,
+    source: &Chunk,
+    cached: Option<&Arc<Stacked>>,
+    id: impl FnOnce() -> Option<ChunkId>,
+) -> Option<Arc<Stacked>> {
+    use crate::style_groups::{own_values_key, style_for};
+    let own = own_values_key(spec);
+    if own == 0 && !transforms_values(&spec.style) {
         return None;
     }
-    let st = style.stack.clone();
-    let negate = style.negate_y;
-    let zero = style.nulls == Nulls::Zero;
-    let gap = gap_above_of(style);
+    if let Some(c) = cached.filter(|c| c.built_under(source, spec, own)) {
+        return Some(c.clone());
+    }
+    let (axes, shown) = (spec.axis_groups(source), spec.stack_members(source));
+    let mut built = if own == 0 {
+        stack_chunk_in(source, shown, &spec.style, id()?, &axes)?
+    } else {
+        // A second axis's plain series transform their values as the panel does.
+        let styles: Vec<_> = source
+            .series
+            .iter()
+            .map(|m| style_for(spec, m.key_hash, false))
+            .collect();
+        if !styles.iter().any(|s| transforms_values(s)) {
+            return None;
+        }
+        let of = |s: usize| &*styles[s];
+        stack_styles(source, shown, &spec.style, &of, id()?, &axes)?
+    };
+    built.own = own;
+    Some(Arc::new(built))
+}
+
+/// [`stack_chunk_in`] with each series' style (`of(s)`); `panel` names the frame's in the keys.
+fn stack_styles<'a>(
+    c: &Chunk,
+    shown: usize,
+    panel: &LineStyle,
+    of: &dyn Fn(usize) -> &'a LineStyle,
+    id: ChunkId,
+    axes: &[u8],
+) -> Option<Stacked> {
+    if !(0..c.series.len()).any(|s| transforms_values(of(s))) {
+        return None;
+    }
+    let st = panel.stack.clone();
     let shown = shown.min(c.series.len());
     let input: Vec<StackInput> = (0..c.series.len())
         .map(|s| {
-            let v = c.series_values(s);
-            let v = if zero { zero_nulls(v) } else { v.to_vec() };
-            let v = if negate {
+            let (v, style) = (c.series_values(s), of(s));
+            let v = if style.nulls == Nulls::Zero {
+                zero_nulls(v)
+            } else {
+                v.to_vec()
+            };
+            let v = if style.negate_y {
                 v.iter().map(|x| -x).collect()
             } else {
                 v
             };
             let axis = axes.get(s).copied().unwrap_or(0);
-            let own = st.clone().filter(|_| s < shown).map(|g| (axis, g));
+            let own = style.stack.clone().filter(|_| s < shown).map(|g| (axis, g));
             (times_of(c, s), v, own)
         })
         .collect();
@@ -382,8 +441,8 @@ pub fn stack_chunk_in(
             &out.top,
             out.base.as_deref(),
             &own,
-            style.nulls,
-            gap,
+            of(s).nulls,
+            gap_above_of(of(s)),
         );
         match missing {
             Some(m) => {
@@ -402,14 +461,15 @@ pub fn stack_chunk_in(
         source: c.id,
         percent: st.as_ref().is_some_and(|s| s.mode == StackMode::Percent),
         style: st,
-        negate,
-        nulls: style.nulls,
-        gap_above_ms: gap,
+        negate: panel.negate_y,
+        nulls: panel.nulls,
+        gap_above_ms: gap_above_of(panel),
         chunk: Arc::new(b.finish()),
         bases,
         raw: Arc::from(raw),
         axes: axes.to_vec(),
         shown,
+        own: 0,
     })
 }
 

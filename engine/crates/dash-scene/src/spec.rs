@@ -191,7 +191,7 @@ pub struct ColourDomain {
     pub hi: f64,
 }
 
-/// A series' axis (T27 §5 `LineStyle.axis`).
+/// A series' axis (T27 §5 `SeriesStyle.axis`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AxisPlacement {
@@ -200,9 +200,17 @@ pub enum AxisPlacement {
     Hidden,
 }
 
-/// A series' style in `seriesStyle` (T27 §5): the line's [`crate::style::LineStyle`], each member
-/// over the spec's `style`; the engine reads its `axis` (T27-006) until field overrides (T28, #158).
-pub type SeriesStyle = crate::style::LineStyle;
+/// A series' entry in `seriesStyle` (T27 §5): the axis it is drawn on (T27-006: `hidden` draws it on
+/// the left scale; None = left) and its own style (#565, ADR-0089), complete, in place of the
+/// spec's `style`; None = the panel's (`style_groups::style_for`).
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesStyle {
+    #[serde(default)]
+    pub axis: Option<AxisPlacement>,
+    #[serde(default)]
+    pub own: Option<crate::style::LineStyle>,
+}
 
 /// The most threshold lines a frame draws, in spec order (TS `MAX_THRESHOLDS`, ADR-0022).
 pub const MAX_THRESHOLDS: usize = 8;
@@ -297,7 +305,7 @@ pub struct LineSpec {
     /// T27 §5: the Y axes; a `right` one takes the series whose style says so.
     #[serde(default)]
     pub axes: Vec<AxisSpec>,
-    /// T27 §5: per series key, its style (a [`SeriesStyle`]; the engine reads its axis).
+    /// T27 §5: per series key, its axis and its own style.
     #[serde(default)]
     pub series_style: std::collections::BTreeMap<String, SeriesStyle>,
     /// The 3D lane labels' names by series key (16 lower-case hex digits): the 2D legend's display

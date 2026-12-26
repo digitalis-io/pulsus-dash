@@ -640,9 +640,9 @@ fn golden_3d_a_split_charts_line_over_its_bars_is_picked_as_drawn() {
                 dash_scene::AxisSpec::new(dash_scene::AxisSide::Left),
                 dash_scene::AxisSpec::new(dash_scene::AxisSide::Right),
             ];
-            let right = dash_scene::style::LineStyle {
+            let right = dash_scene::SeriesStyle {
                 axis: Some(dash_scene::AxisPlacement::Right),
-                ..dash_scene::style::LineStyle::default()
+                ..dash_scene::SeriesStyle::default()
             };
             s.series_style.insert(format!("{:016x}", 1), right);
         }),
@@ -745,9 +745,9 @@ fn split_lines(pose: Pose, width: f64) -> (Scene, DrawList, dash_golden::Image) 
                 dash_scene::AxisSpec::new(dash_scene::AxisSide::Right),
             ];
             for k in [1u64, 2] {
-                let right = dash_scene::style::LineStyle {
+                let right = dash_scene::SeriesStyle {
                     axis: Some(dash_scene::AxisPlacement::Right),
-                    ..dash_scene::style::LineStyle::default()
+                    ..dash_scene::SeriesStyle::default()
                 };
                 s.series_style.insert(format!("{k:016x}"), right);
             }
@@ -852,9 +852,9 @@ fn golden_3d_a_lone_stroke_sample_over_a_rear_mark_is_picked_as_its_dot() {
                 dash_scene::AxisSpec::new(dash_scene::AxisSide::Right),
             ];
             for k in [1u64, 2] {
-                let right = dash_scene::style::LineStyle {
+                let right = dash_scene::SeriesStyle {
                     axis: Some(dash_scene::AxisPlacement::Right),
-                    ..dash_scene::style::LineStyle::default()
+                    ..dash_scene::SeriesStyle::default()
                 };
                 s.series_style.insert(format!("{k:016x}"), right);
             }

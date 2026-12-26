@@ -515,6 +515,7 @@ pub fn line_list(
         items.push(MarkItem::Line {
             dash: None,
             dash_start: None,
+            hover_layer: None,
             far: is_far(&enc, chunk.finite),
             area: None,
             reveal: None,
