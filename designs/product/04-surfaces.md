@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-12-25 |
+| **Version** | 1.14-rc · 2026-12-26 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -445,7 +445,8 @@ panels map to equivalents, the unknown one becomes a Table, and the report lists
 **MUST** · M-UI5 · Engineer, SRE, NOC
 
 The board library room MUST provide folders, tags, search, starred, recently viewed and owners, and
-MUST rank boards opened in investigations higher ("used during incidents").
+MUST rank boards opened in investigations higher ("used during incidents"). Deleting a folder MUST move its
+boards and folders to its parent, never delete them.
 
 *Acceptance:* Given two boards matching a search, when one was opened in three investigations, then
 it ranks first and shows the "used during incidents" signal.
@@ -1187,6 +1188,7 @@ release and in the team channel.
 | 1.11-rc | 2026-12-01 | #549 (owner scope follow-up 2026-12-01): SRF-079 also ranks the reducing kinds (bar chart, pie, bullet, gauge, bar gauge, a range stat or table) by their reducer; acceptance for a bar chart |
 | 1.12-rc | 2026-12-17 | #754 (owner, 2026-12-17): SRF-058 links a PagerDuty or JSM Operations incident; Opsgenie is end of sale |
 | 1.13-rc | 2026-12-25 | #847: SRF-018 and R7 name the wheel zoom's modifier over a viewport as [03](03-interaction-model.md) §4.1 does (#324) |
+| 1.14-rc | 2026-12-26 | #877: SRF-026 deleting a folder moves what it holds up |
 
 ## Resolved during formalisation
 

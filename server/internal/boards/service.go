@@ -131,6 +131,11 @@ func (s *Service) GetBoard(ctx context.Context, rc *core.RequestCtx, uid string)
 // version 1 in the organisation's root folder, with a board.create audit event whose diff adds the
 // whole spec.
 func (s *Service) CreateBoard(ctx context.Context, rc *core.RequestCtx, raw []byte) (core.Board, error) {
+	return s.CreateBoardIn(ctx, rc, raw, core.RootFolder)
+}
+
+// CreateBoardIn is CreateBoard in a folder; one that doesn't exist is a *core.FolderError at /folder.
+func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []byte, in string) (core.Board, error) {
 	b, err := spec.ParseNewBoard(raw)
 	if err != nil {
 		return core.Board{}, err
@@ -146,7 +151,7 @@ func (s *Service) CreateBoard(ctx context.Context, rc *core.RequestCtx, raw []by
 	}
 	var out core.Board
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		folder, err := tx.EnsureRootFolder(ctx)
+		folder, err := boardFolder(ctx, tx, in)
 		if err != nil {
 			return err
 		}

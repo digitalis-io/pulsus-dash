@@ -679,7 +679,7 @@ stopped); more than 500 documents is 422 `too_broad` `{reason: "import.tooMany",
 | 1 | Parse, envelope or spec refusals | `refused` `invalid` with `errors` |
 | 2 | uid `export` (the export's path) | `refused` `reservedUid` |
 | 3 | The uid of an earlier document | `refused` `duplicateUid` |
-| 4 | No folder with `metadata.folder` (`root` is made by a commit) | `refused` `unknownFolder` |
+| 4 | No folder with `metadata.folder` (`root` is made by a commit), or a [deleted one](boards-api.md#folders) and no rule with the uid | `refused` `unknownFolder` |
 | 5 | A rule with the uid the caller cannot read (`alert.rule.read` on it as the row shows it, deleted or not) | Treated as no rule: never decoded, locked or checked further, the item and digest those of an unused uid (T16-036); a commit then meets the row and answers 409 `importChanged` |
 | 6 | Write on the rule (and on the document's team when it changes); with no rule, write on the document's team | `refused` `forbidden` with `forbidden` `{permission, ownerTeam}` |
 | 7 | `board.read` on each link added or changed against the rule's head (none for a deleted rule) | `refused` `forbidden` with `{permission: "board.read", board, pointer: "/spec/links/<i>/board"}` |

@@ -311,6 +311,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// land (D12, #391–#393).
 	az := authz.Local{}
 	cps := contacts.New(db, sec, logger, delivery, tpl).WithAuthz(az)
+	boardSvc := boards.New(db, logger)
 	ruleSvc := rules.NewWith(db, logger, rules.Options{Authz: az})
 	ruleSvc.SetRedaction(loader)
 	polSvc := policy.NewService(policy.Options{DB: db, Logger: logger, IncidentDefault: true})
@@ -328,7 +329,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
-			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
+			Boards: boardSvc, Folders: boardSvc, Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: polSvc, AlertPreviews: previews,
 			AlertHistory: hist, AlertIncidents: hist, AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status, Retention: ret,

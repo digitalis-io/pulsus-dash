@@ -349,9 +349,14 @@ func docUIDs(docs []importDoc) []string {
 
 // classifier memoises a classification's reads: folders and board liveness.
 type classifier struct {
-	folders map[string]uuid.UUID
-	known   map[string]bool
+	folders map[string]importFolder
 	boards  map[string]bool
+}
+
+// importFolder is a document's folder: its id, whether it exists, and whether it was deleted (#877).
+type importFolder struct {
+	id             uuid.UUID
+	known, deleted bool
 }
 
 // digestItem is one item as the digest covers it (#682 §4.2): index, uid, action, reason, the
@@ -378,7 +383,7 @@ func (s *Service) classify(ctx context.Context, rc *core.RequestCtx, tx *store.O
 	for i := range targets {
 		byUID[targets[i].row.UID] = &targets[i]
 	}
-	c := &classifier{folders: map[string]uuid.UUID{}, known: map[string]bool{}, boards: map[string]bool{}}
+	c := &classifier{folders: map[string]importFolder{}, boards: map[string]bool{}}
 	seen := map[string]bool{}
 	rep := core.RuleImportReport{Committable: true, Items: make([]core.RuleImportItem, 0, len(docs))}
 	plans := make([]importPlan, len(docs))
@@ -451,15 +456,16 @@ func (s *Service) classifyDoc(ctx context.Context, rc *core.RequestCtx, tx *stor
 		refuse(core.ImportDuplicateUID)
 		return nil
 	}
-	id, ok, err := c.folder(ctx, tx, folder, commit)
+	in, err := c.folder(ctx, tx, folder, commit)
 	if err != nil {
 		return err
 	}
-	if !ok {
+	// The rules of a deleted folder stay in it and import as before; no new one goes there.
+	if !in.known || (in.deleted && t == nil) {
 		refuse(core.ImportUnknownFolder)
 		return nil
 	}
-	pl.folder = id
+	pl.folder = in.id
 	fe, err := s.importForbidden(ctx, rc, d.p.rule, t)
 	if err != nil {
 		return err
@@ -537,23 +543,22 @@ func (s *Service) importForbidden(ctx context.Context, rc *core.RequestCtx, r ru
 	return nil, err
 }
 
-// folder is the id of the folder uid and whether it exists; a dry run takes the root folder as
+// folder reads the folder uid, once per import; a dry run takes the root folder as
 // existing (a commit makes it).
-func (c *classifier) folder(ctx context.Context, tx *store.OrgTx, uid string, commit bool) (uuid.UUID, bool, error) {
-	if known, ok := c.known[uid]; ok {
-		return c.folders[uid], known, nil
+func (c *classifier) folder(ctx context.Context, tx *store.OrgTx, uid string, commit bool) (importFolder, error) {
+	if f, ok := c.folders[uid]; ok {
+		return f, nil
 	}
-	id, err := tx.FolderID(ctx, uid)
+	id, deleted, err := tx.FolderID(ctx, uid)
+	f := importFolder{id: id, known: true, deleted: deleted}
 	switch {
 	case errors.Is(err, core.ErrNotFound):
-		known := uid == rootFolder && !commit
-		c.known[uid] = known
-		return uuid.Nil, known, nil
+		f = importFolder{known: uid == rootFolder && !commit}
 	case err != nil:
-		return uuid.Nil, false, err
+		return importFolder{}, err
 	}
-	c.folders[uid], c.known[uid] = id, true
-	return id, true, nil
+	c.folders[uid] = f
+	return f, nil
 }
 
 // boardLive is whether a live board of the organisation has the uid, read once per import.

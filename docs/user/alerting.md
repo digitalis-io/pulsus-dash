@@ -363,7 +363,8 @@ Back undoes the last change.
 - **Board** keeps the rules linked to one board. Type part of its title or uid; boards with the same
   title show their folder and uid beneath (`Checkout`, `Root · co-60`). **Team** keeps the rules of
   one owner team, and **Folder** those in one folder. The lists show only boards, teams and
-  folders of rules you can read, and only boards you can open; when a list is long, **Show more**
+  folders of rules you can read, and only boards you can open. A rule's folder is its own: moving
+  a board, or deleting a folder of boards, leaves the rules where they are; when a list is long, **Show more**
   at its end (or scrolling to it) loads the rest. Escape in an empty box removes that filter.
 - **Kind** keeps **Threshold** or **Absence** rules; **Severity** keeps one of SEV1 to SEV4;
   **State** keeps the rules in one state ([states](#states)).
@@ -612,7 +613,7 @@ choose it again:
 | Invalid | The document is not a rule as exported (its errors are listed with where they are: a bad uid or folder, an unknown key, a YAML anchor, tag or merge key, a number such as `.5`), or the rule itself would be refused by a save (an empty title, an unknown tenant) |
 | Reserved uid | The uid `export` cannot be used |
 | Repeated uid | An earlier document in the file has the same uid |
-| No such folder | The document's folder does not exist |
+| No such folder | The document's folder does not exist, or it was deleted and the rule is new |
 | You cannot write this rule | You lack edit on the rule's team, or read on a board it links to |
 | Managed by its source | The rule is kept in Git or Terraform ([managed rules](#rules-as-code)) |
 | Cannot move folders | The rule lives in another folder; imports do not move rules |

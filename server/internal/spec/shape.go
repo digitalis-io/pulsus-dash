@@ -264,7 +264,7 @@ var (
 		{"sort", false, tString}, {"refresh", false, tString}}
 
 	// The request envelopes of POST /boards (BoardCreate) and PUT /boards/{uid} (BoardUpdate).
-	tCreate = valueType{kind: kObject, shape: []field{{"spec", true, valueType{kind: kAny}}}}
+	tCreate = valueType{kind: kObject, shape: []field{{"spec", true, valueType{kind: kAny}}, {"folder", false, tString}}}
 	tUpdate = valueType{kind: kObject, shape: []field{{"spec", true, valueType{kind: kAny}}, {"message", false, tString}}}
 )
 
@@ -291,21 +291,29 @@ func checkShape(raw []byte) []FieldError { return checkValue(raw, tBoard) }
 type Envelope int
 
 const (
-	// CreateEnvelope is {"spec": …}.
+	// CreateEnvelope is {"spec": …, "folder": "…"} with folder optional (#877).
 	CreateEnvelope Envelope = iota
 	// UpdateEnvelope is {"spec": …, "message": "…"} with message optional.
 	UpdateEnvelope
+	// FolderCreateEnvelope is {"title": "…", "parent": "…"}, FolderUpdateEnvelope the same with both
+	// optional, and BoardMoveEnvelope {"folder": "…"} (#877).
+	FolderCreateEnvelope
+	FolderUpdateEnvelope
+	BoardMoveEnvelope
 )
 
+// envelopes are the shapes of the request bodies.
+var envelopes = map[Envelope]valueType{CreateEnvelope: tCreate, UpdateEnvelope: tUpdate,
+	FolderCreateEnvelope: {kind: kObject, shape: []field{{"title", true, tString}, {"parent", true, tString}}},
+	FolderUpdateEnvelope: {kind: kObject, shape: []field{{"title", false, tString}, {"parent", false, tString}}},
+	BoardMoveEnvelope:    {kind: kObject, shape: []field{{"folder", true, tString}}}}
+
 // CheckEnvelope checks a whole request body with the shape rules of the spec: exactly one JSON
-// object, exact keys, no duplicate, required spec, a string message, no trailing data. The spec's
+// object, exact keys, no duplicate, the required ones, strings where they belong, no trailing data. The spec's
 // own value is not inspected here; ParseBoard checks it, with pointers relative to the spec.
 // Pointers of envelope problems are relative to the body (/spec, /message, /<unknown key>).
 func CheckEnvelope(raw []byte, e Envelope) []FieldError {
-	if e == UpdateEnvelope {
-		return checkValue(raw, tUpdate)
-	}
-	return checkValue(raw, tCreate)
+	return checkValue(raw, envelopes[e])
 }
 
 func checkValue(raw []byte, t valueType) []FieldError {
