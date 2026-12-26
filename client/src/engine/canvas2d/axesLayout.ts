@@ -34,7 +34,7 @@ import {
   type AxisModel,
   type Exclusions,
 } from '../../vis/axes';
-import type { StackedFrame } from '../../vis/style';
+import { hasOwnStyles, seriesSide, type StackedFrame } from '../../vis/style';
 import type { SeriesFrame } from '../../data/frames';
 import type {
   AxisScale,
@@ -76,12 +76,6 @@ const titleOf = (a: AxisSpec | null): string =>
 /** The spec's axis of `side` (the first one), or null. */
 export function axisOf(spec: VisSpec, side: 'left' | 'right'): AxisSpec | null {
   return spec.kind === 'line' ? (spec.axes?.find((a) => a.side === side) ?? null) : null;
-}
-
-/** The side a series is drawn on: right when a right axis is specified and its style says so. */
-export function seriesSide(spec: VisSpec, key: string): 'left' | 'right' {
-  if (spec.kind !== 'line' || axisOf(spec, 'right') === null) return 'left';
-  return spec.seriesStyle?.[key]?.axis === 'right' ? 'right' : 'left';
 }
 
 /**
@@ -195,6 +189,9 @@ function withLines(e: ValueRange | null, lines: readonly ThresholdLine[], log: b
   return lo === Infinity ? null : { min: lo, max: hi };
 }
 
+/** `e` up to 0 when it lies below (T27-005). */
+const underZero = (e: ValueRange): ValueRange => (e.max < 0 ? { min: e.min, max: 0 } : e);
+
 /** What `lineAxes` reads. */
 export interface LineAxesInput {
   readonly spec: VisSpec;
@@ -209,8 +206,8 @@ export interface LineAxesInput {
   /** The left axis's unit (`axisUnitOf`), and the right axis's (ADR-0071, #421). */
   readonly unit: Unit;
   readonly rightUnit: Unit;
-  /** A negated line (T27-005): a linear auto domain keeps 0 at its top. */
-  readonly negate: boolean;
+  /** Whether one of these series is negated (T27-005): a linear auto domain keeps 0 at its top. */
+  readonly negates: (series: readonly SeriesFrame[]) => boolean;
   /** Today's auto extent of `series` (thresholds and the negated top included). */
   readonly extentOf: (series: readonly SeriesFrame[]) => ValueRange;
   readonly thresholds: readonly ThresholdLine[];
@@ -277,7 +274,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
     model = resolveAxis({
       spec: primarySpec,
       pin: a.pin,
-      extent: all !== null && linear && a.negate && all.max < 0 ? { min: all.min, max: 0 } : all,
+      extent: all !== null && linear && a.negates(primarySeries) ? underZero(all) : all,
       positive: withLines(e.positive, a.thresholds, true),
       height,
       labelHeight: LABEL_HEIGHT,
@@ -316,6 +313,9 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
   let secondLabels: TickLabel[] | null = null;
   let secondModel: AxisModel | null = null;
   if (split) {
+    // The second axis hangs from 0 only when its own series are styled one by one (#565): without
+    // an own style it is today's.
+    const hangs = hasOwnStyles(spec) && a.negates(rightSeries);
     let sTicks: readonly number[];
     let sAt: readonly number[];
     if (secondSpec !== null && !isPlain(secondSpec)) {
@@ -323,7 +323,10 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
       secondModel = resolveAxis({
         spec: secondSpec,
         pin: null,
-        extent: e.all,
+        extent:
+          e.all !== null && hangs && (secondSpec.scale ?? LINEAR).kind === 'linear'
+            ? underZero(e.all)
+            : e.all,
         positive: e.positive,
         height: plot.height,
         labelHeight: LABEL_HEIGHT,
@@ -336,7 +339,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
       const stats = lineStats(rightSeries, a.fit);
       const vt = valueTicks(
         Math.min(stats.min ?? 0, 0),
-        stats.max ?? 0,
+        hangs ? Math.max(stats.max ?? 0, 0) : (stats.max ?? 0),
         plot.height,
         LABEL_HEIGHT,
         tickBase(a.rightUnit),

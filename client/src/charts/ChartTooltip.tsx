@@ -40,6 +40,7 @@ import {
 } from './chartText';
 import { StateLines } from './StateTooltip';
 import { StateEncoding } from '../theme/stateEncoding';
+import { hasOwnStyles, styleFor } from '../vis/style';
 import { swatchPaint, type ColourScale } from './colourScale';
 import { CopyHint } from './CopyHint';
 import { useValueGrab } from './valueGrab';
@@ -62,8 +63,11 @@ export interface ChartTooltipProps {
   readonly timeZone: string;
   /** The span that the hover's time stands for: a bar's step (#849), a heatmap's column (#857); absent or null = an instant. */
   readonly span?: TimeWindow | null;
-  /** The rows are a stack's (T27-004): a "Stacked total" row follows them. */
-  readonly stacked?: boolean;
+  /**
+   * The rows are a stack's (T27-004): a "Stacked total" row follows them, of every row or of those
+   * whose series are in a stack (#565).
+   */
+  readonly stacked?: boolean | ((key: string) => boolean);
   /** The stack's sides on two axes (`stackSides`): a total for each; absent or null = one axis. */
   readonly sides?: StackSides | null;
   /**
@@ -108,14 +112,23 @@ export function stackSides(spec: VisSpec): StackSides | null {
   };
 }
 
+/** Which of `spec`'s series are in a stack: none, all, or those whose style has one (#565). */
+export function stackedRows(spec: VisSpec): boolean | ((key: string) => boolean) {
+  if (spec.kind !== 'line') return false;
+  if (!hasOwnStyles(spec)) return spec.style?.stack != null;
+  return (key) => styleFor(spec, key, false).stack !== null;
+}
+
 /**
  * The "Stacked total" rows of a stack: one, or each axis's own in its unit when both have rows (a
- * stack never crosses the axes, T27-004).
+ * stack never crosses the axes, T27-004). It sums the values, not the shares: an axis in percent
+ * gives its rows' unit.
  */
 function stackedTotals(
   rows: readonly HoverRow[],
   unit: Unit,
   sides: StackSides | null,
+  formats: FieldFormats | null,
 ): readonly { readonly name: string; readonly value: number; readonly unit: Unit }[] {
   const plain = t('chart.tooltip.stackedTotal');
   if (sides === null) return [{ name: plain, value: stackedTotal(rows), unit }];
@@ -128,7 +141,10 @@ function stackedTotals(
   return parts.map((x) => ({
     name: parts.length === 1 ? plain : t(`chart.tooltip.stackedTotal.${x.side}`),
     value: stackedTotal(x.rows),
-    unit: sides.units[x.side],
+    unit:
+      sides.units[x.side].kind === 'percent'
+        ? (formats?.[x.rows[0]?.key ?? '']?.unit ?? unit)
+        : sides.units[x.side],
   }));
 }
 
@@ -190,7 +206,10 @@ export function ChartTooltip({
   };
   // A heatmap's column of several steps (#857).
   const steps = shown !== null && 'steps' in shown ? shown.steps : undefined;
-  const totals = stacked && one === null && n > 0 ? stackedTotals(rows, unit, sides) : [];
+  const inStack =
+    typeof stacked === 'function' ? rows.filter((r) => stacked(r.key)) : stacked ? rows : [];
+  const totals =
+    one === null && inStack.length > 0 ? stackedTotals(inStack, unit, sides, formats) : [];
   const id = useId();
   useValueGrab(
     shown === null

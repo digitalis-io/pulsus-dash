@@ -65,6 +65,8 @@ export interface ResolvedField {
   readonly placementSet: boolean;
   /** The indices of the overrides that matched, in order. */
   readonly matchedBy: readonly number[];
+  /** A line series' own style keys (#565): each matching override's over the ones before it. */
+  readonly style: LineStyleOptions | null;
 }
 
 /** A regex subject over this many code points never matches. */

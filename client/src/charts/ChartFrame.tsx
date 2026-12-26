@@ -96,7 +96,8 @@ import { BandList, ColourBar } from './ColourBar';
 import { BAR_MIN_PLOT, barModel, colourScaleOf, sameScale, type ColourScale } from './colourScale';
 import stateStyles from '../theme/stateEncoding.module.css';
 import styles from './ChartFrame.module.css';
-import { ChartTooltip, stackSides } from './ChartTooltip';
+import { ChartTooltip, stackedRows, stackSides } from './ChartTooltip';
+import { hasOwnStyles, withoutFill } from '../vis/style';
 import { BarList } from './BarList';
 import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
@@ -797,9 +798,21 @@ function ChartFrameBody({
     if (untipped.kind !== 'line' || areaAllowed) return untipped;
     // T27-003: and no styled fill either (ADR-0036 decision 5).
     const unshaded = untipped.area === true ? { ...untipped, area: false } : untipped;
-    return unshaded.style !== undefined && unshaded.style.fill !== null
-      ? { ...unshaded, style: { ...unshaded.style, fill: null } }
-      : unshaded;
+    const { style, seriesStyle } = unshaded;
+    return {
+      ...unshaded,
+      ...(style === undefined ? {} : { style: withoutFill(style) }),
+      ...(seriesStyle === undefined || !hasOwnStyles(unshaded)
+        ? {}
+        : {
+            seriesStyle: Object.fromEntries(
+              Object.entries(seriesStyle).map(([k, s]) => [
+                k,
+                s.own === undefined ? s : { ...s, own: withoutFill(s.own) },
+              ]),
+            ),
+          }),
+    };
   }, [spec, valueRange, areaAllowed, glowAllowed, lanes, labels3d, workspace?.colour]);
   // An equal spec keeps its identity: a panel's run makes a new spec object on every load, and a
   // new spec is a layout input (it redraws the layer and drops the hover and a held follow).
@@ -1570,6 +1583,7 @@ function ChartFrameBody({
 
   // The corner's 3D key and notices keep clear of the right axis's labels (#565): over the plot.
   const sides = useMemo(() => stackSides(spec), [spec]);
+  const stacked = useMemo(() => stackedRows(spec), [spec]);
   const rightAxis = sides !== null && at2d;
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -1889,7 +1903,7 @@ function ChartFrameBody({
           formats={spec.kind === 'line' ? (spec.fieldFormat ?? null) : null}
           timeZone={tz}
           span={span}
-          stacked={spec.kind === 'line' && spec.style?.stack != null}
+          stacked={stacked}
           sides={sides}
           scale={colourScale}
           lanes3d={lanes3d}
