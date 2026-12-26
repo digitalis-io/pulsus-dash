@@ -208,6 +208,64 @@ describe('Overrides section (#565)', () => {
     });
   });
 
+  it('the cross takes a property off the card, with and without a value', async () => {
+    const m = mountFields(over('rx0'));
+    const box = (name: string) => within(m.card(1)).queryByRole('textbox', { name });
+    const cross = (name: string) =>
+      m.user.click(within(m.card(1)).getByRole('button', { name: `Remove ${name}` }));
+    await m.property(1, 'Max');
+    await m.user.type(within(m.card(1)).getByRole('textbox', { name: 'Max' }), '10');
+    await m.property(1, 'Min');
+    // Without a value.
+    await cross('Min');
+    expect(box('Min')).toBeNull();
+    expect(box('Max')).toHaveValue('10');
+    // With one.
+    await cross('Max');
+    expect(box('Max')).toBeNull();
+    expect(m.last()?.overrides?.[0]?.set).toEqual({ decimals: 0 });
+    // Offered again, and empty.
+    await m.property(1, 'Min');
+    await m.property(1, 'Max');
+    expect(box('Min')).toHaveValue('');
+    expect(box('Max')).toHaveValue('');
+  });
+
+  it('with every property shown, the cross still gives the focus a place', async () => {
+    const m = mountFields(over('rx0'));
+    for (const p of ['Unit', 'Min', 'Max', 'No value', 'Display name', 'Axis'])
+      await m.property(1, p);
+    expect(within(m.card(1)).queryByRole('button', { name: 'Add property' })).toBeNull();
+    await m.user.click(within(m.card(1)).getByRole('button', { name: 'Remove Max' }));
+    await waitFor(() => {
+      expect(within(m.card(1)).getByRole('button', { name: 'Add property' })).toHaveFocus();
+    });
+  });
+
+  it('what a newer version set is said on its card, and a refused save marks it', () => {
+    const vis = {
+      kind: 'line',
+      fields: {
+        defaults: { decimals: 1, glow: 1 },
+        overrides: [
+          { match: { by: 'name', name: 'rx0' }, set: { decimals: 1 } },
+          { match: { by: 'name', name: 'rx1' }, set: { decimals: 1, style: { w: 2 } } },
+          { match: { by: 'name', name: 'tx0' }, set: { decimals: 1 }, note: 'n' },
+          { match: { by: 'value' }, set: { decimals: 1 } },
+        ],
+      },
+    } as unknown as Vis;
+    const said = 'Set by a newer version. Reload the page to edit this board.';
+    const m = mountFields(vis, {
+      errorAt: (s) => (s === '/overrides/1/set/style' ? 'Unknown field' : null),
+    });
+    expect(m.card(1)).not.toHaveTextContent(said);
+    for (const n of [2, 3, 4]) expect(m.card(n)).toHaveTextContent(said);
+    expect(screen.getByRole('group', { name: 'All series' })).toHaveTextContent(said);
+    expect(within(m.card(2)).getByRole('alert')).toHaveTextContent(said);
+    expect(within(m.card(3)).queryByRole('alert')).toBeNull();
+  });
+
   it('the limit of 32 is said', () => {
     mountFields(over(...Array.from({ length: 32 }, (_, i) => `s${String(i)}`)));
     expect(screen.getByRole('button', { name: 'Add override' })).toBeDisabled();

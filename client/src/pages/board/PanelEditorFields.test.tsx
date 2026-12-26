@@ -3,8 +3,9 @@
  * series, a value reaches the draft, a kind change keeps a draft card, and closing with one asks
  * first (it is never dropped silently).
  */
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataPanelSpec } from '../../api/types';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
@@ -126,5 +127,22 @@ describe('the Overrides section in the panel editor (#565)', () => {
     await user.click(await within(d).findByRole('button', { name: 'Edit right axis' }));
     expect(within(d).getByRole('button', { name: 'Remove right axis' })).toBeInTheDocument();
     expect(within(d).queryByText(/^No series is on this axis yet/)).toBeNull();
+  });
+
+  it('a card added to the fields that are being replaced is dropped with them', async () => {
+    const { d, user } = await openEditor(LINE);
+    const add = await within(d).findByRole('button', { name: 'Add override' });
+    await user.click(within(d).getByRole('button', { name: /Visualisation$/ }));
+    const stat = await screen.findByRole('option', { name: 'Stat' });
+    act(() => {
+      // The kind is chosen, and its fields have not followed yet.
+      flushSync(() => {
+        fireEvent.click(stat);
+      });
+      expect(within(d).getByRole('group', { name: 'All series', hidden: true })).toBeVisible();
+      fireEvent.click(add);
+    });
+    expect(await within(d).findByRole('group', { name: 'All tiles' })).toBeVisible();
+    expect(within(d).queryAllByRole('group', { name: /^Override \d/ })).toHaveLength(0);
   });
 });
