@@ -1708,7 +1708,7 @@ FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 | `line-smooth`     | Latency smoothed with every point, 2 series × 30 points (ms) (#407)                                                                                                                                                 |
 | `line-log`        | Request rates five decades apart (×1, ×100, ×10 000) on a log 10 axis; two zeros of the first counted as not shown (#408) |
 | `line-two-axes`   | A request rate on the left axis and a p99 latency bound right, each axis in its first series' colour, both labelled (#408) |
-| `line-mixed`      | A filled request rate, last week dashed and failed requests as bars, on the left; a p99 latency plain on the right (#565) |
+| `line-mixed`      | A request rate in the panel's style, last week dashed and failed requests as bars, on the left; a p99 latency filled and smooth on the right (#565) |
 | `line-missing`    | Consumer lag at 1 min: a 3 min NaN run bridged (`connect` below 5 min), a 12 min one kept, and 12 min without samples broken by `gapAboveMs` 5 min (#407)                                                         |
 | `line-alerts`     | Checkout latency (s), 3 series × 240 points, with a board panel's alerts: a degraded tint over 20–35 % of the window, a failing one from 70 % to the edge, a watch range area over 0.8–1.4 s, three lanes reserved and the first series a problem series (#526 part B) |
 
