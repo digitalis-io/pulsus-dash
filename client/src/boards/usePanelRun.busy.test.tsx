@@ -354,10 +354,11 @@ it.each([
   expect(m.run()?.stepMs).toBe(stepMs);
 });
 
-// #857: whether the window reached now is decided at the request, and stays with the answer.
+// #857: whether the window is one up to now comes from the page's range, and stays with the answer.
 it.each([
-  ['a relative window', 'now-1h', 'now', true],
-  ['a window that ended before', '2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z', false],
+  ['a window up to now', 'now-1h', 'now', true],
+  ['a window that ended before', '2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.007Z', false],
+  ['a fixed one that ended just now', '2026-12-01T11:00:00.000Z', '2026-12-01T11:59:58.993Z', false],
 ])('%s: the answer has the time its last point was read for', async (_n, from, to, live) => {
   const api = new StubApi();
   const sent = vi.spyOn(api, 'queryRange');

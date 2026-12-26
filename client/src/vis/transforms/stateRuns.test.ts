@@ -10,7 +10,7 @@ import {
   coverage,
   hitTest,
   listsOf,
-  newestIndex,
+  newestAt,
   reduceRow,
   reductionText,
   stateRuns,
@@ -437,17 +437,23 @@ describe('worstIn (#857)', () => {
     for (let k = 0; k < 500; k++) expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 9_500 })).toBeNull(); // prettier-ignore
     // A search per alert took minutes.
     expect(performance.now() - t0).toBeLessThan(1_000);
-    expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 10_000 }, true)).toBe('failing');
+    expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 10_000 }, 10_000)).toBe('failing');
+    // Drawn in the window before (a refresh's glide).
+    expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 8_500 }, 10_000)).toBe('failing');
     expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 10_000 })).toBeNull();
     expect(worstIn(ts, alerts, STEP, { fromMs: 0, toMs: 10_500 })).toBe('failing');
   });
 
-  it('the newest sample: a value of a moment, read at the window’s end', () => {
-    const ts = Float64Array.of(0, 1000, 2000);
-    expect(newestIndex(ts, { fromMs: 0, toMs: 2000 }, true)).toBe(2);
-    expect(newestIndex(ts, { fromMs: 0, toMs: 1000 }, true)).toBe(1);
-    expect(newestIndex(ts, { fromMs: 0, toMs: 1500 }, true)).toBe(-1);
-    // One that covers its step is about the step after the window.
-    expect(newestIndex(ts, { fromMs: 0, toMs: 2000 }, false)).toBe(-1);
+  const A = 2000;
+  it.each([
+    ['first load', A, A, A, true],
+    ['a refresh asked for, the old answer', A, A, 2500, true],
+    ['its glide', A, 1700, A, true],
+    ['held under the pointer', A, 1500, A, true],
+    ['panned or zoomed away', A, 1500, 1500, false],
+    ['a refused refresh: the sample covers the time after it', A, 2500, 2500, false],
+    ['a fixed window, or a value that covers its step', undefined, A, A, false],
+  ] as const)('the newest value counts: %s', (_n, asOfMs, drawnTo, setTo, counts) => {
+    expect(newestAt(asOfMs, drawnTo, setTo)).toBe(counts ? A : undefined);
   });
 });

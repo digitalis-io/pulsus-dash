@@ -1,14 +1,15 @@
 // #857: from the step asked for to the drawn chart: a heatmap's column and a state timeline's run stand over
 // the time they are about, and the newest one is seen at every range and width.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ExploreResult } from '../../vis/autovis';
-import type { FrameData, HoverEvent, SelectEvent, VisSpec } from '../api';
-import { harness, key, pointer, type Harness } from '../../test/engineHarness';
+import { asOf, type ExploreResult } from '../../vis/autovis';
+import type { FrameData, HoverEvent, SelectEvent, TimeWindow, VisSpec } from '../api';
+import { harness, key, pointer, wheel, type Harness } from '../../test/engineHarness';
 import { last } from '../../test/cameraKit';
 import { chartGrid } from '../../data/step';
 import { framePlan } from '../../vis/framePlan';
 import { panelUnits } from '../../vis/units';
 import { colour, sequentialRamp } from '../../styles/tokens';
+import { FOLLOW_HOLD_MS, FOLLOW_MS } from '../controller/morph';
 import { Canvas2DEngine } from './Canvas2DEngine';
 
 const M = 60_000;
@@ -34,31 +35,34 @@ interface Labelled {
   readonly at: (tMs: number, stepMs: number) => number;
 }
 
-function chart(
+interface Opts {
+  perStep?: boolean;
+  spec?: Partial<VisSpec>;
+  keys?: HTMLElement;
+  /** A fixed window, not one up to now. */
+  past?: boolean;
+  isolated?: string;
+  /** The frame's clock moves with `advance` (a refresh's glide). */
+  clock?: boolean;
+}
+
+/** The answer over `w`, planned. */
+function answer(
   vis: 'heatmap' | 'stateTimeline',
-  minutes: number,
+  w: TimeWindow,
   width: number,
   series: readonly Labelled[],
-  o: {
-    perStep?: boolean;
-    spec?: Partial<VisSpec>;
-    keys?: HTMLElement;
-    /** The window had ended before the request. */
-    past?: boolean;
-    isolated?: string;
-  } = {},
+  o: Opts = {},
 ) {
-  const w = { fromMs: TO - minutes * M, toMs: TO };
   const g = chartGrid(w.fromMs, w.toMs, width, false);
   if (g === null) throw new Error('no grid');
   const n = Math.round((g.endMs - g.startMs) / g.stepMs) + 1;
   const ts = Float64Array.from({ length: n }, (_, i) => g.startMs + i * g.stepMs);
-  const r = {
+  const raw = {
     kind: 'series',
     source: 'range',
     stepMs: g.stepMs,
     completeness: EMPTY,
-    ...(o.past === true ? {} : { asOfMs: TO }),
     series: series.map((s, i) => ({
       key: `000000000000000${String(i + 1)}`,
       labels: s.labels,
@@ -66,6 +70,7 @@ function chart(
       values: ts.map((t) => s.at(t, g.stepMs)),
     })),
   } as unknown as ExploreResult;
+  const r = asOf(raw, w.toMs, o.past !== true);
   const plan = framePlan(vis, r, {
     isolatedKey: o.isolated ?? null,
     title: 'T',
@@ -73,15 +78,30 @@ function chart(
     ...(o.perStep === undefined ? {} : { perStep: o.perStep }),
   });
   if (plan.spec === null || plan.data === null) throw new Error('no plan');
-  const h = harness(Canvas2DEngine, o.keys === undefined ? {} : { keyTarget: o.keys });
+  return { spec: { ...plan.spec, ...o.spec } as VisSpec, data: plan.data, stepMs: g.stepMs };
+}
+
+function chart(
+  vis: 'heatmap' | 'stateTimeline',
+  minutes: number,
+  width: number,
+  series: readonly Labelled[],
+  o: Opts = {},
+) {
+  const w = { fromMs: TO - minutes * M, toMs: TO };
+  const plan = answer(vis, w, width, series, o);
+  const h = harness(Canvas2DEngine, {
+    ...(o.keys === undefined ? {} : { keyTarget: o.keys }),
+    ...(o.clock === true ? { clockNow: true } : {}),
+  });
   const sel: SelectEvent[] = [];
   h.frame.on('select', (e) => sel.push(e));
-  h.frame.setSpec({ ...plan.spec, ...o.spec } as VisSpec);
+  h.frame.setSpec(plan.spec);
   h.frame.setData(plan.data satisfies FrameData);
   h.frame.setTimeWindow(w);
   h.frame.resize(width, 200, 1);
   h.flush();
-  return { h, sel, s: last(h), stepMs: g.stepMs, w };
+  return { h, sel, s: last(h), stepMs: plan.stepMs, w };
 }
 function hoverAt(h: Harness, x: number, y: number): HoverEvent {
   pointer(h.canvas, 'pointermove', x, y);
@@ -250,10 +270,10 @@ describe('unit:state-newest (#857)', () => {
    * What is left on the first row after every draw call, per quarter of a CSS px: the state whose colour covers it,
    * `grey` for a reduction, null for nothing.
    */
-  function left(h: Harness, s: ReturnType<typeof last>): (string | null)[] {
+  function left(h: Harness, s: ReturnType<typeof last>, on = h.layer()): (string | null)[] {
     const out: (string | null)[] = Array.from({ length: Math.round(s.plot.width * 4) }, () => null);
     const y = s.plot.y + 14;
-    for (const o of h.layer().ops) {
+    for (const o of on.ops) {
       const box = o.op === 'fillRect' ? o.args.map(Number) : o.op === 'fill' ? o.path : null;
       if (box === null) continue;
       const [x = 0, top = 0, bw = 0, bh = 0] = box;
@@ -424,5 +444,164 @@ describe('unit:state-newest (#857)', () => {
     const share = px(left(h, s), 'Down') / s.plot.width;
     expect(share).toBeGreaterThan(0.03);
     expect(share).toBeLessThan(0.17);
+  });
+
+  /** Every state a frame can be in. The answer is down at its newest point only, so nothing else can say so. */
+  describe('in every state of the frame', () => {
+    const SIZES = [
+      [15, 500],
+      [24 * 60, 500],
+      [30 * 24 * 60, 300],
+    ] as const;
+    const LATER = [5_000, 10_000, 30_000];
+    const downFrom = (t0: number) => row((t) => (t >= t0 ? 1 : 0));
+    const o = { spec: HEALTH, clock: true };
+    const start = (minutes: number, width: number, down = TO) =>
+      chart('stateTimeline', minutes, width, downFrom(down), o);
+    const after = (minutes: number, ms: number) => ({
+      fromMs: TO + ms - minutes * M,
+      toMs: TO + ms,
+    });
+    /** A refresh `ms` later whose answer is in. */
+    const refresh = (h: Harness, minutes: number, width: number, ms: number) => {
+      const w = after(minutes, ms);
+      h.frame.setTimeWindow(w, 'follow');
+      h.frame.setData(answer('stateTimeline', w, width, downFrom(TO + ms), o).data);
+      return w;
+    };
+    const says = (h: Harness, s: ReturnType<typeof last>) => ({
+      seen: px(left(h, s).slice(-6 * 4), 'Down') >= 2,
+      marker: last(h).states?.pageWorst[0] ?? null,
+      now: last(h).facts?.current?.text,
+    });
+    const DOWN = { seen: true, marker: 'failing', now: 'Down' };
+    const OK = { seen: false, marker: null, now: 'Ok' };
+
+    /** Every frame until the window lands: is the newest state on the canvas it was drawn on? */
+    const glide = (h: Harness, s: ReturnType<typeof last>): boolean[] => {
+      const out: boolean[] = [];
+      for (let k = 0; k < 40 && h.queued() > 0; k++) {
+        h.layer().clearOps();
+        h.visible().clearOps();
+        h.flush();
+        for (const on of [h.layer(), h.visible()]) {
+          const seen = left(h, s, on);
+          if (seen.some((c) => c !== null)) out.push(px(seen.slice(-6 * 4), 'Down') >= 2);
+        }
+        h.advance(25);
+      }
+      return out;
+    };
+
+    it.each(SIZES)('%i min, %i px: a refresh, frame by frame', (minutes, width) => {
+      for (const ms of LATER) {
+        const { h, s } = start(minutes, width, TO + ms);
+        expect(says(h, s)).toEqual(OK);
+        const w = refresh(h, minutes, width, ms);
+        const frames = glide(h, s);
+        expect(frames.length).toBeGreaterThan(FOLLOW_MS / 25 - 2);
+        expect(frames.filter((x) => !x)).toEqual([]);
+        expect(last(h).toMs).toBe(w.toMs);
+        expect(last(h).states?.pageWorst).toEqual(['failing']);
+      }
+    });
+
+    it.each(SIZES)(
+      '%i min, %i px: the old answer keeps it until the new one is in, and when that is refused',
+      (minutes, width) => {
+        const { h, s, stepMs } = start(minutes, width);
+        h.frame.setTimeWindow(after(minutes, Math.min(5_000, stepMs)), 'follow');
+        h.flush();
+        expect(says(h, s)).toEqual(DOWN);
+        h.advance(FOLLOW_HOLD_MS);
+        const frames = glide(h, s);
+        expect(frames.length).toBeGreaterThan(FOLLOW_MS / 25 - 2);
+        expect(frames.filter((x) => !x)).toEqual([]);
+        expect(last(h).toMs).toBeGreaterThan(TO);
+        expect(last(h).states?.pageWorst).toEqual(['failing']);
+      },
+    );
+
+    it.each(SIZES)('%i min, %i px: a refresh with the pointer on the chart', (minutes, width) => {
+      for (const ms of LATER) {
+        const { h, s } = start(minutes, width, TO + ms);
+        const x = s.plot.x + s.plot.width - 1;
+        expect(named(h, x, s)?.part.text).toBe('Ok');
+        refresh(h, minutes, width, ms);
+        h.flush();
+        h.advance(10 * FOLLOW_HOLD_MS);
+        h.flush();
+        // Still the old window; the newest state has its own time.
+        expect(last(h).toMs).toBe(TO);
+        expect(says(h, s)).toEqual(DOWN);
+        const item = named(h, x, s);
+        expect(item?.part.text).toBe('Down');
+        expect(item?.atMs).toBe(TO + ms);
+      }
+    });
+
+    const drag = (h: Harness, s: ReturnType<typeof last>) => {
+      const x = s.plot.x + s.plot.width / 2;
+      const y = s.plot.y + 10;
+      pointer(h.canvas, 'pointerdown', x, y, { shiftKey: true });
+      pointer(h.canvas, 'pointermove', x + 60, y, { shiftKey: true, buttons: 1 });
+      h.flush();
+      expect(last(h).toMs).toBeLessThan(TO);
+      return () => {
+        pointer(h.canvas, 'pointerup', x + 60, y, { shiftKey: true });
+        h.flush();
+      };
+    };
+
+    it('a pan drops it, under the hand and after; back at the window it is there again', () => {
+      const { h, s, w } = start(15, 500);
+      const drop = drag(h, s);
+      expect(says(h, s)).toEqual(OK);
+      drop();
+      expect(h.commit.at(-1)?.window?.toMs).toBeLessThan(TO);
+      expect(says(h, s)).toEqual(OK);
+      h.frame.setTimeWindow(w);
+      h.flush();
+      expect(says(h, s)).toEqual(DOWN);
+    });
+
+    it('a pan while a refresh is held drops it', () => {
+      const { h, s } = start(15, 500, TO + 5_000);
+      named(h, s.plot.x + 50, s);
+      refresh(h, 15, 500, 5_000);
+      h.flush();
+      expect(says(h, s)).toEqual(DOWN);
+      drag(h, s);
+      expect(says(h, s)).toEqual(OK);
+    });
+
+    it.each([
+      ['away from the end drops it', 0.5, OK],
+      ['about the end keeps it', 1, DOWN],
+    ] as const)('a zoom %s', (_n, at, want) => {
+      const { h, s } = start(15, 500);
+      wheel(h.canvas, s.plot.x + s.plot.width * at - 1e-9, s.plot.y + 10, { deltaY: -300 });
+      h.flush();
+      expect(last(h).fromMs).toBeGreaterThan(s.fromMs);
+      expect(says(h, s)).toEqual(want);
+    });
+
+    it('a value read exactly at the end of a fixed window holds there, one after it does not', () => {
+      const end = Date.UTC(2026, 0, 5, 12);
+      for (const [toMs, want] of [
+        [end, DOWN],
+        [end - 1_000, OK],
+      ] as const) {
+        const w = { fromMs: end - H, toMs };
+        const h = harness(Canvas2DEngine, {});
+        const plan = answer('stateTimeline', w, 500, downFrom(end), { ...o, past: true });
+        h.frame.setSpec(plan.spec);
+        h.frame.setData(plan.data);
+        h.frame.setTimeWindow(w);
+        h.frame.resize(500, 200, 1);
+        h.flush();
+        expect(says(h, last(h))).toEqual(want);
+      }
+    });
   });
 });
