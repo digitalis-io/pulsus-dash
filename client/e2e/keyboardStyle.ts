@@ -229,6 +229,12 @@ export async function styleSection(s: Script): Promise<void> {
     await press('ArrowRight');
     await press('Space');
     await s.on('button "Edit right axis"', 'Enter', { back: true });
+    // The Axes group's own Left and Right come first now: the override's are the second ones.
+    await s.focus('radio "Right" #2');
+    await press('Space');
+    await press('ArrowLeft');
+    expect(await h.focusName()).toBe('radio "Left" #2');
+    await press('Space');
     // What is left, now that no list costs a replay per option.
     await drain('', () => Promise.resolve(), overrides);
     await drain(
