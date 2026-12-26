@@ -86,7 +86,7 @@ func (e *env) rows(t *testing.T) string {
 func (e *env) checkPaths(t *testing.T) {
 	t.Helper()
 	for _, r := range storetest.QueryRows(t, e.db.SuperURL, `WITH RECURSIVE w AS (
-		SELECT org_id, id, '/' AS want FROM folders WHERE uid = 'root'
+		SELECT org_id, id, CASE WHEN uid = 'root' THEN '/' ELSE '/' || uid || '/' END AS want FROM folders WHERE parent_id IS NULL
 		UNION ALL SELECT f.org_id, f.id, w.want || f.uid || '/' FROM folders f JOIN w ON w.org_id = f.org_id AND w.id = f.parent_id)
 		SELECT f.title, f.path, coalesce(w.want, 'unreachable') FROM folders f LEFT JOIN w ON w.org_id = f.org_id AND w.id = f.id
 		WHERE w.want IS DISTINCT FROM f.path`) {
@@ -183,7 +183,7 @@ func TestFolderCases(t *testing.T) {
 							t.Errorf("step %d answers %+v, want %+v", n, d, *s.Result)
 						}
 					case "moveBoard":
-						err = e.svc.MoveBoard(ctx, rc, uid(s.Board), ref(s.Folder))
+						err = e.svc.MoveBoard(ctx, rc, uid(s.Board), core.BoardMove{Folder: ref(s.Folder)})
 					default:
 						t.Fatalf("step %d: %q", n, s.Do)
 					}
@@ -258,7 +258,7 @@ func TestFolderTree(t *testing.T) {
 				t.Errorf("boards %+v truncated %v, want %+v", tr.Boards, tr.Truncated, wantB)
 			}
 			// Such a board can still be moved, to the top level too.
-			if err := e.svc.MoveBoard(itestCtx(t), e.rc(e.org), bs[4].UID, "root"); err != nil {
+			if err := e.svc.MoveBoard(itestCtx(t), e.rc(e.org), bs[4].UID, core.BoardMove{Folder: "root"}); err != nil {
 				t.Errorf("move out of a deleted folder: %v", err)
 			}
 		})
@@ -420,7 +420,7 @@ func TestFolderDeleteRace(t *testing.T) {
 			t.Run("move first", func(t *testing.T) {
 				f, b := e.folder(t, "F1", core.RootFolder), e.boardIn(t, "b1", core.RootFolder)
 				release := hold(b)
-				move := run(func() error { return e.svc.MoveBoard(ctx, rc, b.UID, f) })
+				move := run(func() error { return e.svc.MoveBoard(ctx, rc, b.UID, core.BoardMove{Folder: f}) })
 				lockWaiters(t, e, 1)
 				gone := run(del(f))
 				lockWaiters(t, e, 2)
@@ -456,7 +456,7 @@ func TestFolderDeleteRace(t *testing.T) {
 				release := hold(inside)
 				gone := run(del(f))
 				lockWaiters(t, e, 1)
-				move := run(func() error { return e.svc.MoveBoard(ctx, rc, other.UID, f) })
+				move := run(func() error { return e.svc.MoveBoard(ctx, rc, other.UID, core.BoardMove{Folder: f}) })
 				create := run(func() error { _, err := e.svc.CreateBoardIn(ctx, rc, titled(t, "late"), f); return err })
 				lockWaiters(t, e, 3)
 				// A board made at the top level doesn't wait for the folder write.
@@ -553,7 +553,7 @@ func TestBoardMoveLockTimeout(t *testing.T) {
 			release := storetest.InTx(t, e.db.SuperURL, "SELECT 1 FROM boards WHERE uid = $1 FOR UPDATE", b.UID)
 			defer release()
 			for _, to := range []string{core.RootFolder, e.folder(t, "G", core.RootFolder)} {
-				if err := e.svc.MoveBoard(ctx, e.rc(e.org), b.UID, to); err == nil || !strings.Contains(err.Error(), "55P03") {
+				if err := e.svc.MoveBoard(ctx, e.rc(e.org), b.UID, core.BoardMove{Folder: to}); err == nil || !strings.Contains(err.Error(), "55P03") {
 					t.Errorf("move to %s beside a held row: %v, want the lock timeout 55P03", to, err)
 				}
 			}
@@ -580,14 +580,14 @@ func TestBoardMove(t *testing.T) {
 					|| coalesce((SELECT string_agg(l::text, ',') FROM alert_rule_links l), '')`)
 			}
 			before := state()
-			if err := e.svc.MoveBoard(ctx, rc, b.UID, f); err != nil {
+			if err := e.svc.MoveBoard(ctx, rc, b.UID, core.BoardMove{Folder: f}); err != nil {
 				t.Fatal(err)
 			}
 			if after := state(); after != before {
 				t.Errorf("a move changed\n%s\nto\n%s", before, after)
 			}
 			events := e.count(t, "audit_events")
-			if err := e.svc.MoveBoard(ctx, rc, b.UID, f); err != nil {
+			if err := e.svc.MoveBoard(ctx, rc, b.UID, core.BoardMove{Folder: f}); err != nil {
 				t.Fatal(err)
 			}
 			if n := e.count(t, "audit_events"); n != events {
@@ -617,7 +617,7 @@ func TestFolderAudit(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := e.svc.MoveBoard(ctx, rc, board.UID, b); err != nil {
+			if err := e.svc.MoveBoard(ctx, rc, board.UID, core.BoardMove{Folder: b}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := e.svc.DeleteFolder(ctx, rc, b); err != nil {
@@ -703,7 +703,7 @@ func TestFolderCrossOrg(t *testing.T) {
 			_, err3 := e.svc.CreateFolder(ctx, rcB, "C", a)
 			_, err4 := e.svc.UpdateFolder(ctx, rcB, own.UID, core.FolderChange{Parent: &a})
 			_, err5 := e.svc.CreateBoardIn(ctx, rcB, titled(t, "b"), a)
-			err6 := e.svc.MoveBoard(ctx, rcB, board.UID, own.UID)
+			err6 := e.svc.MoveBoard(ctx, rcB, board.UID, core.BoardMove{Folder: own.UID})
 			want := []string{"notFound", "notFound", "/parent folders.parent.unknown", "/parent folders.parent.unknown", "/folder boards.folder.unknown", "notFound"}
 			for i, err := range []error{err1, err2, err3, err4, err5, err6} {
 				if got := refusal(err); got != want[i] {

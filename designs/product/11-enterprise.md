@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.1-rc · 2026-11-20 |
+| **Version** | 1.2-rc · 2026-12-26 |
 | **Requirement area** | `ENT` |
 | **Source draft** | plans/11-enterprise.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [06](06-ai-copilot.md), [07](07-alerting.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -95,6 +95,10 @@ grantable per folder and per team.
 
 *Acceptance:* Given folder "Payments" granted Editor to team payments only, when a platform-team
 Editor opens a board in it, then it is read-only for them.
+
+*Note (#879):* Personal areas ([02](02-information-architecture.md) IA-029) have no grants. An administrator can't open another
+user's personal boards and sees only how many there are. When a user leaves, their area stays closed; an
+administrator can then move it to Shared as one folder, or delete it, and either is audited.
 
 ### 3.2 Data scopes
 
@@ -446,6 +450,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
 | 1.0-rc | 2026-11-18 | Promoted from plans/ draft. Alert history in Postgres (D2); metrics scopes per ADR-0013 option B (pending O1); licence note (D3) |
 | 1.0-rc2 | 2026-11-19 | Decision D8: ENT-028 is a single Go binary with embedded client assets ([ADR-0015](../adr/0015-go-bff.md)) |
 | 1.1-rc | 2026-11-20 | Decision D12 (owner): authentication deferred. ENT-001, ENT-003 and ENT-011 and their dependents ENT-002, ENT-005, ENT-010, ENT-014 and ENT-015 move to M-UI6 (ENT-020 stays M-UI1); ENT-028's acceptance serves the application shell as the fixed local principal, with no login page until M-UI6; note 5 updated |
+| 1.2-rc | 2026-12-26 | #879: ENT-005 a note on Personal areas, administrators and users who leave |
 
 ## Resolved during formalisation
 

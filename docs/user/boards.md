@@ -26,6 +26,19 @@ table says so. With no boards, the list shows "No boards yet".
 Any dialog keeps what you typed when something fails ("The change could not be saved. Try again."),
 and its main button is disabled while the request runs.
 
+## Shared and Personal
+
+Boards and their folders are in one of two areas. **Shared** is for everyone in the organisation. **Personal** is
+your own, for drafts and copies. Today you reach Personal through the [API](../server/boards-api.md#shared-and-personal); the menu
+follows.
+
+**Personal is not private yet.** Until people sign in, everyone who can open this site sees the same Personal area.
+
+- Move a board or a folder between the areas at any time. Its link and its versions stay.
+- Alerts link to shared boards only. When you move a board to Personal, alert rules on it go on firing but lose their
+  link; it returns when you move the board back. Alert rules kept in a folder you move go to the top level of Shared, and stay
+  there. You are asked first.
+
 ## Viewing a board
 
 A board opens in **View** mode. Under the page header:

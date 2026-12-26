@@ -224,7 +224,7 @@ func toAPIBoard(b core.Board) api.Board {
 func toAPIRefs(refs []core.BoardRef, truncated bool) api.BoardRefList {
 	items := make([]api.BoardRef, 0, len(refs))
 	for _, r := range refs {
-		items = append(items, api.BoardRef{Uid: r.UID, Title: r.Title})
+		items = append(items, api.BoardRef{Uid: r.UID, Title: r.Title, Personal: personalMark(r.Personal)})
 	}
 	return api.BoardRefList{Items: items, Applied: api.BoardRefApplied{}, Truncated: truncated}
 }
@@ -270,6 +270,14 @@ func boardFilter(p api.ListBoardsParams) (core.BoardFilter, api.BoardListApplied
 	return f, applied, nil
 }
 
+// personalMark is the optional member personal: true, absent for a shared board.
+func personalMark(personal bool) *bool {
+	if !personal {
+		return nil
+	}
+	return &personal
+}
+
 // summaryTags is a list row's tags: the tags when known ([] when there are none), else null.
 func summaryTags(s core.BoardSummary) *[]api.AnnotationTag {
 	if !s.TagsFresh {
@@ -286,7 +294,10 @@ func (b *boards) fail(ctx context.Context, op string, err error, submitted json.
 	var ve *spec.ValidationError
 	var ce *core.ConflictError
 	var fe *core.FolderError
+	var me *core.MoveConfirmError
 	switch {
+	case errors.As(err, &me):
+		return moveConflict(me)
 	case errors.As(err, &fe):
 		return folderRefusal(fe)
 	case errors.Is(err, core.ErrFolderManaged):
@@ -330,7 +341,7 @@ func (b *boards) ListBoards(ctx context.Context, req api.ListBoardsRequestObject
 	out := make([]api.BoardSummary, 0, len(page.Items))
 	for _, s := range page.Items {
 		out = append(out, api.BoardSummary{Uid: s.UID, Title: s.Title, Version: s.Version, UpdatedAt: s.UpdatedAt, UpdatedBy: author(s.UpdatedBy),
-			Tags: summaryTags(s)})
+			Tags: summaryTags(s), Personal: personalMark(s.Personal)})
 	}
 	return api.ListBoards200JSONResponse{Items: out, Truncated: page.Truncated, Applied: applied, TagsStale: page.TagsStale}, nil
 }

@@ -13,12 +13,15 @@ import (
 )
 
 // FolderRow is a live folder as a folder write reads it. Parent is uuid.Nil when null. Fold is the
-// title as the unique index compares it, and Same whether it equals the title asked about.
+// title as the unique index compares it, and Same whether it equals the title asked about. Personal is a
+// folder of the viewer's own area; the root of that area has the UID core.PersonalFolder, so no caller can
+// give its real one away.
 type FolderRow struct {
 	ID, Parent             uuid.UUID
 	UID, Title, Path, Fold string
 	Managed                bool
 	Same                   bool
+	Personal               bool
 }
 
 // NewFolder is a folder to insert.
@@ -54,18 +57,20 @@ func (t *OrgTx) FolderLockTimeout(ctx context.Context) error {
 	return folderErr("folder lock timeout", t.q.SetFolderLockTimeout(ctx))
 }
 
-// FoldersForWrite reads every live folder, the root included, by title; the caller holds the tree
-// lock. title is what Same compares with.
-func (t *OrgTx) FoldersForWrite(ctx context.Context, title string) ([]FolderRow, error) {
-	rows, err := t.q.FoldersForWrite(ctx, dbgen.FoldersForWriteParams{OrgID: pgUUID(t.org), Title: title})
+// FoldersForWrite reads every live folder the viewer may see, the roots included, by title; the caller
+// holds the tree lock. title is what Same compares with.
+func (t *OrgTx) FoldersForWrite(ctx context.Context, viewer uuid.UUID, title string) ([]FolderRow, error) {
+	rows, err := t.q.FoldersForWrite(ctx, dbgen.FoldersForWriteParams{OrgID: pgUUID(t.org), Title: title, Viewer: pgUUID(viewer)})
 	if err != nil {
 		return nil, folderErr("folders", err)
 	}
 	out := make([]FolderRow, 0, len(rows))
 	for _, r := range rows {
-		f := FolderRow{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Path: r.Path, Fold: r.Fold, Managed: r.ManagedBy != "", Same: r.Same}
+		f := FolderRow{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Path: r.Path, Fold: r.Fold, Managed: r.ManagedBy != "", Same: r.Same, Personal: r.Personal}
 		if r.ParentID.Valid {
 			f.Parent = uuid.UUID(r.ParentID.Bytes)
+		} else if r.Personal {
+			f.UID = core.PersonalFolder
 		}
 		out = append(out, f)
 	}
@@ -119,20 +124,45 @@ func (t *OrgTx) EmptyAndDeleteFolder(ctx context.Context, f FolderRow, parent uu
 	return live, nil
 }
 
-// ShareFolder is the id of a live folder that is not the root, held FOR SHARE until COMMIT, so that
-// a delete of it waits; or core.ErrNotFound.
-func (t *OrgTx) ShareFolder(ctx context.Context, uid string) (uuid.UUID, error) {
-	id, err := t.q.ShareFolder(ctx, dbgen.ShareFolderParams{OrgID: pgUUID(t.org), Uid: uid})
+// ShareFolder is the id of a live folder the viewer may see and that is no root, held FOR SHARE until
+// COMMIT, so that a delete or move of it waits, and whether it is personal; or core.ErrNotFound.
+func (t *OrgTx) ShareFolder(ctx context.Context, viewer uuid.UUID, uid string) (uuid.UUID, bool, error) {
+	r, err := t.q.ShareFolder(ctx, dbgen.ShareFolderParams{OrgID: pgUUID(t.org), Uid: uid, Viewer: pgUUID(viewer)})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.UUID{}, core.ErrNotFound
+		return uuid.UUID{}, false, core.ErrNotFound
 	}
-	return uuid.UUID(id.Bytes), folderErr("share folder", err)
+	return uuid.UUID(r.ID.Bytes), r.Personal, folderErr("share folder", err)
 }
 
-// BoardFolder is the id and uid of the folder a board is in.
-func (t *OrgTx) BoardFolder(ctx context.Context, board uuid.UUID) (uuid.UUID, string, error) {
-	r, err := t.q.BoardFolder(ctx, dbgen.BoardFolderParams{OrgID: pgUUID(t.org), ID: pgUUID(board)})
-	return uuid.UUID(r.FolderID.Bytes), r.Uid, folderErr("board folder", err)
+// personalRootAttempts bounds EnsurePersonalRoot when a new uid is taken.
+const personalRootAttempts = 5
+
+// EnsurePersonalRoot makes the root of the viewer's Personal area unless it exists and returns its id.
+// newUID gives its uid, which must tell nothing. Of two first writes at once, one waits and finds the
+// other's.
+func (t *OrgTx) EnsurePersonalRoot(ctx context.Context, viewer uuid.UUID, newUID func() (string, error)) (uuid.UUID, error) {
+	for range personalRootAttempts {
+		got, err := t.q.PersonalRootID(ctx, dbgen.PersonalRootIDParams{OrgID: pgUUID(t.org), Viewer: pgUUID(viewer)})
+		if err == nil {
+			return uuid.UUID(got.Bytes), nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.UUID{}, folderErr("personal root", err)
+		}
+		id, err := core.NewID()
+		if err != nil {
+			return uuid.UUID{}, folderErr("new folder id", err)
+		}
+		uid, err := newUID()
+		if err != nil {
+			return uuid.UUID{}, err
+		}
+		if err := t.q.EnsurePersonalRoot(ctx, dbgen.EnsurePersonalRootParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Uid: uid, Owner: pgUUID(viewer)}); err != nil {
+			return uuid.UUID{}, folderErr("ensure personal root", err)
+		}
+	}
+	got, err := t.q.PersonalRootID(ctx, dbgen.PersonalRootIDParams{OrgID: pgUUID(t.org), Viewer: pgUUID(viewer)})
+	return uuid.UUID(got.Bytes), folderErr("personal root", err)
 }
 
 // SetBoardFolder puts a board into a folder; neither its version nor its ETag changes.
@@ -140,25 +170,104 @@ func (t *OrgTx) SetBoardFolder(ctx context.Context, board, folder uuid.UUID) err
 	return folderErr("set board folder", t.q.SetBoardFolder(ctx, dbgen.SetBoardFolderParams{OrgID: pgUUID(t.org), ID: pgUUID(board), FolderID: pgUUID(folder)}))
 }
 
-// BoardTree reads the organisation's live folders and at most core.TreeBoardsMax live boards. Run it
-// in a snapshot (TxOptions.Snapshot), so that both come from one moment.
-func (t *OrgTx) BoardTree(ctx context.Context) (core.BoardTree, error) {
+// MovedBoard is a board of a folder on its way to the other area.
+type MovedBoard struct {
+	ID   uuid.UUID
+	UID  string
+	Live bool
+}
+
+// SubtreeFolders is the ids of the folders at and below a path, deleted ones too.
+func (t *OrgTx) SubtreeFolders(ctx context.Context, path string) ([]uuid.UUID, error) {
+	rows, err := t.q.SubtreeFolders(ctx, dbgen.SubtreeFoldersParams{OrgID: pgUUID(t.org), Path: path})
+	if err != nil {
+		return nil, folderErr("subtree folders", err)
+	}
+	out := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, uuid.UUID(r.Bytes))
+	}
+	return out, nil
+}
+
+// RulesForMove locks the rules filed in the folders, deleted ones too, by uid (FOR NO KEY UPDATE).
+func (t *OrgTx) RulesForMove(ctx context.Context, folders []uuid.UUID) ([]core.RuleAuthzRef, error) {
+	rows, err := t.q.RulesForMove(ctx, dbgen.RulesForMoveParams{OrgID: pgUUID(t.org), Folders: pgUUIDs(folders)})
+	if err != nil {
+		return nil, folderErr("rules for move", err)
+	}
+	out := make([]core.RuleAuthzRef, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam, Deleted: r.Deleted})
+	}
+	return out, nil
+}
+
+// RefileRules puts rules into a folder; nothing else of them changes.
+func (t *OrgTx) RefileRules(ctx context.Context, rules []uuid.UUID, folder uuid.UUID) error {
+	return folderErr("refile rules", t.q.RefileRules(ctx, dbgen.RefileRulesParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(rules), Folder: pgUUID(folder)}))
+}
+
+// BoardsForMove locks the boards in the folders, deleted ones too, by uid (FOR UPDATE).
+func (t *OrgTx) BoardsForMove(ctx context.Context, folders []uuid.UUID) ([]MovedBoard, error) {
+	rows, err := t.q.BoardsForMove(ctx, dbgen.BoardsForMoveParams{OrgID: pgUUID(t.org), Folders: pgUUIDs(folders)})
+	if err != nil {
+		return nil, folderErr("boards for move", err)
+	}
+	out := make([]MovedBoard, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, MovedBoard{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Live: r.Live})
+	}
+	return out, nil
+}
+
+// ShareBoards records the heads of boards just moved to Shared as their first shared versions.
+func (t *OrgTx) ShareBoards(ctx context.Context, boards []uuid.UUID) error {
+	return folderErr("share boards", t.q.ShareBoards(ctx, dbgen.ShareBoardsParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(boards)}))
+}
+
+// LinkedRules is the live rules with a link that holds to one of the boards. The caller holds the boards'
+// link locks.
+func (t *OrgTx) LinkedRules(ctx context.Context, boards []string) ([]core.RuleAuthzRef, error) {
+	rows, err := t.q.LinkedRules(ctx, dbgen.LinkedRulesParams{OrgID: pgUUID(t.org), Boards: boards})
+	if err != nil {
+		return nil, folderErr("linked rules", err)
+	}
+	out := make([]core.RuleAuthzRef, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, core.RuleAuthzRef{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, OwnerTeam: r.OwnerTeam})
+	}
+	return out, nil
+}
+
+// LinkedBoards is those of the boards that have a link row. The caller holds their link locks.
+func (t *OrgTx) LinkedBoards(ctx context.Context, boards []string) ([]string, error) {
+	out, err := t.q.LinkedBoards(ctx, dbgen.LinkedBoardsParams{OrgID: pgUUID(t.org), Boards: boards})
+	return out, folderErr("linked boards", err)
+}
+
+// BoardTree reads the live folders the viewer may see and at most core.TreeBoardsMax live boards of each
+// area. Run it in a snapshot (TxOptions.Snapshot), so that both come from one moment.
+func (t *OrgTx) BoardTree(ctx context.Context, viewer uuid.UUID) (core.BoardTree, error) {
 	out := core.BoardTree{Folders: []core.Folder{}, Boards: []core.TreeBoard{}}
-	fs, err := t.q.TreeFolders(ctx, pgUUID(t.org))
+	fs, err := t.q.TreeFolders(ctx, dbgen.TreeFoldersParams{OrgID: pgUUID(t.org), Viewer: pgUUID(viewer)})
 	if err != nil {
 		return out, folderErr("tree folders", err)
 	}
 	for _, f := range fs {
 		out.Folders = append(out.Folders, core.Folder{UID: f.Uid, Title: f.Title, Parent: f.Parent})
 	}
-	bs, err := t.q.TreeBoards(ctx, dbgen.TreeBoardsParams{OrgID: pgUUID(t.org), N: core.TreeBoardsMax + 1})
+	bs, err := t.q.TreeBoards(ctx, dbgen.TreeBoardsParams{OrgID: pgUUID(t.org), Viewer: pgUUID(viewer), N: core.TreeBoardsMax + 1})
 	if err != nil {
 		return out, folderErr("tree boards", err)
 	}
-	if out.Truncated = len(bs) > core.TreeBoardsMax; out.Truncated {
-		bs = bs[:core.TreeBoardsMax]
-	}
+	// The rows are by title, so the last one of an area is the one past its cut.
+	n := map[bool]int{}
 	for _, b := range bs {
+		if n[b.Personal]++; n[b.Personal] > core.TreeBoardsMax {
+			out.Truncated = true
+			continue
+		}
 		out.Boards = append(out.Boards, core.TreeBoard{UID: b.Uid, Title: b.Title, Folder: b.Folder})
 	}
 	return out, nil

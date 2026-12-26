@@ -228,7 +228,7 @@ func (e *rbacEnv) gateway(t *testing.T, a core.Authorizer, identify func(*http.R
 	} else {
 		svc = rules.NewWith(e.db, nil, rules.Options{})
 	}
-	return gateway.New(gateway.Deps{Logger: slog.New(slog.DiscardHandler), AlertRules: svc, Boards: e.boards,
+	return gateway.New(gateway.Deps{Logger: slog.New(slog.DiscardHandler), AlertRules: svc, Boards: e.boards, Folders: e.boards,
 		AlertHistory: history.New(e.db, pol, e.sec), AlertOverlays: overlays.New(e.db, pol, filter), Authz: a, Identify: identify, Org: e.org})
 }
 

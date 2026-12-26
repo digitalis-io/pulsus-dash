@@ -541,3 +541,14 @@ func TestMaxAlertsKeepsNew(t *testing.T) {
 		}
 	}
 }
+
+// unit:notify-no-board (#879, ALR-101): no member of the body is about a board or a panel.
+func TestBodyNoBoard(t *testing.T) {
+	for _, rt := range []reflect.Type{reflect.TypeFor[wireBody](), reflect.TypeFor[wireAlert]()} {
+		for f := range rt.Fields() {
+			if n := strings.ToLower(f.Name + f.Tag.Get("json")); strings.Contains(n, "board") || strings.Contains(n, "panel") {
+				t.Errorf("%s.%s", rt.Name(), f.Name)
+			}
+		}
+	}
+}

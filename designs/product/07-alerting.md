@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc11 · 2026-12-26 |
+| **Version** | 1.0-rc12 · 2026-12-26 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -597,6 +597,9 @@ add a link (a new rule version) without changing the rule's owner team, folder o
 pinned panel's queries differ from the rule's, the link MUST be shown as drifted from the start,
 with "This chart shows a different query". A linked rule MUST be able to be detached from one board
 or all; a rule with no links left is standalone. Neither action MUST change evaluation state.
+
+Rules reach other people, so they link to shared boards and lie in shared folders only: a board in a Personal area
+([02](02-information-architecture.md) IA-029) MUST be a missing board to every rule, and a personal folder an unknown one.
 
 *Acceptance:* Given standalone rule R, when it is pinned to panel `p99-latency` whose query equals
 R's, then the panel shows R's badge, alert line and lane, R's owner team is unchanged, and R's
@@ -1880,6 +1883,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc9 | 2026-12-17 | #754 (owner, 2026-12-17): Table 7.1 and ALR-055 drop Opsgenie (end of sale); JSM Operations stays. Acceptance unchanged |
 | 1.0-rc10 | 2026-12-22 | #792, #793, #794 (owner): ALR-105, the alert history: what alerted, linked with the charts, with a link to share. As built: the list, the page of one alert, its link to share, the links of messages that open it, and the way from a chart's marks to the alert and back (#792, #793) |
 | 1.0-rc11 | 2026-12-26 | #856: ALR-093 heatmaps and state timelines show marks and lanes under their cells; ALR-092 no line there; ALR-040 refers to both for Explore too |
+| 1.0-rc12 | 2026-12-26 | #879: ALR-101 a personal board is a missing board; rules lie in shared folders only |
 | 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 
 ## Resolved during formalisation
