@@ -136,7 +136,7 @@ describe('gallery route', () => {
     act(() => {
       resizeAll(600, 240);
     });
-    expect(screen.getAllByRole('slider')).toHaveLength(32);
+    expect(screen.getAllByRole('slider')).toHaveLength(33);
     expect(document.querySelectorAll('canvas')).toHaveLength(46);
     expect(engine.frames).toHaveLength(46);
   });
