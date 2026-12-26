@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-26 |
+| **Version** | 1.16-rc · 2026-12-26 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -366,7 +366,7 @@ The application MUST have a left navigation sidebar. Its top block (56 px, align
 header) shows the product mark and the org and current tenant; with two or more tenant bindings it
 is a menu of the user's bindings that switches tenant and keeps the time Context, and with one it is
 static text. Below it, the sidebar lists the rooms and workbenches that exist at the milestone and
-that the user's role may open, in groups: Boards; Explore with Metrics and Logs (Traces and Profiles
+that the user's role may open, in groups: Boards, with the areas Shared and Personal (IA-029); Explore with Metrics and Logs (Traces and Profiles
 when they exist); Starred, the user's starred boards; Recent, the last five boards the user opened,
 newest first; and Alerts, with History first, then Rules, Routing and Contact points, and
 Investigations when they exist. Starred and Recent are stored per user
@@ -401,6 +401,25 @@ header's time range picker (IA-020).
 *Acceptance:* In the Atlas and in a Lens the Ribbon is present; its overview strip shows anomaly
 density and alert glyphs beyond the active window; dragging the brush changes the Context time, and
 the header picker shows the new range.
+
+#### IA-029 — Shared and Personal boards
+**MUST** · M-UI5 · Engineer, SRE, Platform, Admin
+
+Boards and their folders MUST be in one of two areas: **Shared**, for everyone in the organisation, and
+**Personal**, one for each user. A board or folder in a Personal area MUST be visible to its owner only: to anyone else every
+route, list, search, count and error MUST answer as if it never existed. This holds for what is built later
+too: board export and the command palette show visible boards only, Git sync and reports shared ones only.
+Alert rules MUST treat a personal board as missing, for its owner too ([07](07-alerting.md) ALR-101).
+
+A board MUST be movable between the areas, with its link, versions and stars. A move that takes a board, an alert
+rule's link or its folder from others MUST ask first, with their numbers and without naming what the
+mover may not see. The version history of a board moved to Shared MUST start at that move (IA-006).
+
+While people don't sign in ([11](11-enterprise.md), D12) all share one Personal area, and the product MUST say that it is not private.
+
+*Acceptance:* Given a board in one user's Personal area, when a second user opens its link, searches its title
+or saves to its uid, then each answer equals the one for a uid that never existed; when the owner moves it to
+Shared, the second user finds it, and their star of before is back.
 
 ## 4. URL & state model
 
@@ -565,6 +584,7 @@ tenant table, with the acceptance unchanged.
 | IA-026 | Context propagation | MUST | M-UI1 |
 | IA-027 | Label ⇄ attribute translation | MUST | M-UI2 |
 | IA-028 | Time Ribbon in Space scenes | MUST | M-UI3 |
+| IA-029 | Shared and Personal boards | MUST | M-UI5 |
 
 ## 7. Resolved during formalisation
 
@@ -613,3 +633,4 @@ tenant table, with the acceptance unchanged.
 | 1.13-rc | 2026-12-22 | #764: §4 adds the Routing URL |
 | 1.14-rc | 2026-12-22 | #792: §4 adds the alert history URL; IA-021 names the entries under Alerts, History first (owner) |
 | 1.15-rc | 2026-12-26 | #877: IA-006 folders nest, up to five levels |
+| 1.16-rc | 2026-12-26 | #879: IA-029 the areas Shared and Personal; IA-021 names them |

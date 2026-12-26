@@ -28,9 +28,11 @@ const (
 )
 
 // LinkBoard is a board's head as a link sees it: its status, its head version (0 when missing)
-// and, when live, its head spec with its schema version.
+// and, when live, its title and its head spec with its schema version. A personal board is
+// missing (ALR-101).
 type LinkBoard struct {
 	Status                 BoardStatus
+	Title                  string
 	Version, SchemaVersion int64
 	Spec                   []byte
 }
@@ -96,7 +98,7 @@ func (t *OrgTx) LockLinkBoards(ctx context.Context, uids []string) (LinkLocks, e
 }
 
 // LinkBoard reads the board uid as a link sees it; a uid no board of the organisation has is
-// BoardMissing (never core.ErrNotFound).
+// BoardMissing (never core.ErrNotFound), and so is one in a Personal area.
 func (t *OrgTx) LinkBoard(ctx context.Context, uid string) (LinkBoard, error) {
 	rows, err := t.q.LinkBoard(ctx, dbgen.LinkBoardParams{OrgID: pgUUID(t.org), Uid: uid})
 	if err != nil {
@@ -109,7 +111,7 @@ func (t *OrgTx) LinkBoard(ctx context.Context, uid string) (LinkBoard, error) {
 	if r.Deleted {
 		return LinkBoard{Status: BoardDeleted, Version: r.HeadVersion}, nil
 	}
-	return LinkBoard{Status: BoardLive, Version: r.HeadVersion, SchemaVersion: r.SchemaVersion, Spec: r.Spec}, nil
+	return LinkBoard{Status: BoardLive, Title: r.Title, Version: r.HeadVersion, SchemaVersion: r.SchemaVersion, Spec: r.Spec}, nil
 }
 
 // BoardLinkRows returns the board's stored link rows, by rule then panel.

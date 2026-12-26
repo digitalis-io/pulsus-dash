@@ -308,7 +308,7 @@ func (q *Queries) InsertCutPlan(ctx context.Context, arg InsertCutPlanParams) er
 }
 
 const lockRulesShare = `-- name: LockRulesShare :exec
-SELECT a.id FROM alert_rules a WHERE a.org_id = $1 AND a.id = ANY($2::uuid[]) ORDER BY a.uid FOR SHARE
+SELECT a.id FROM alert_rules a WHERE a.org_id = $1 AND a.id = ANY($2::uuid[]) ORDER BY a.uid COLLATE "C" FOR SHARE
 `
 
 type LockRulesShareParams struct {
@@ -316,8 +316,9 @@ type LockRulesShareParams struct {
 	RuleIds []pgtype.UUID
 }
 
-// LockRulesShare holds the rules' rows FOR SHARE until COMMIT, in uid order (§4.2 1a): a save,
-// delete or restore of one of them commits first or waits and is stamped later.
+// LockRulesShare holds the rules' rows FOR SHARE until COMMIT, in byte order of the uids (§4.2 1a),
+// as RulesForMove does (#879): a save, delete or restore of one of them commits first or waits and is
+// stamped later.
 func (q *Queries) LockRulesShare(ctx context.Context, arg LockRulesShareParams) error {
 	_, err := q.db.Exec(ctx, lockRulesShare, arg.OrgID, arg.RuleIds)
 	return err

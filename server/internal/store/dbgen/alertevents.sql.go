@@ -646,6 +646,7 @@ const eventPanels = `-- name: EventPanels :many
 SELECT l.board_uid, b.title AS board_title, l.panel_id, coalesce(p.panel->>'title', '')::text AS panel_title
 FROM alert_rule_links l
 JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL
+JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL
 JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
 CROSS JOIN LATERAL (SELECT coalesce(
     jsonb_path_query_first(v.spec, '$.panels[*] ? (@.id == $id)', jsonb_build_object('id', l.panel_id)),
@@ -668,6 +669,7 @@ type EventPanelsRow struct {
 
 // EventPanels is the panels of live boards that a rule's head is linked to and that are still there,
 // with their titles.
+// audience: shared
 func (q *Queries) EventPanels(ctx context.Context, arg EventPanelsParams) ([]EventPanelsRow, error) {
 	rows, err := q.db.Query(ctx, eventPanels, arg.OrgID, arg.RuleID)
 	if err != nil {

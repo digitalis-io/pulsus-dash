@@ -96,6 +96,18 @@ func rolesScript(t testing.TB) string {
 // The database is dropped when the test ends.
 func NewDB(t testing.TB, c Cluster) *TestDB {
 	t.Helper()
+	return newDB(t, c, "")
+}
+
+// NewShiftedDB is NewDB with a default order that ignores hyphens, as en_US.UTF-8 of glibc does: 'aa'
+// comes before 'a-b', where C has 'a-b' first.
+func NewShiftedDB(t testing.TB, c Cluster) *TestDB {
+	t.Helper()
+	return newDB(t, c, " TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C' LOCALE_PROVIDER icu ICU_LOCALE 'en-US-u-ka-shifted'")
+}
+
+func newDB(t testing.TB, c Cluster, options string) *TestDB {
+	t.Helper()
 	script := rolesScript(t)
 	conn, err := pgx.Connect(ctx(t), c.SuperURL)
 	if err != nil {
@@ -119,7 +131,7 @@ func NewDB(t testing.TB, c Cluster) *TestDB {
 		t.Fatal(err)
 	}
 	name := "itest_" + hex.EncodeToString(b[:])
-	if _, err := conn.Exec(ctx(t), "CREATE DATABASE "+name+" OWNER pulsus_owner"); err != nil {
+	if _, err := conn.Exec(ctx(t), "CREATE DATABASE "+name+" OWNER pulsus_owner"+options); err != nil {
 		t.Fatalf("%s: create database: %v", c.Name, err)
 	}
 	t.Cleanup(func() {

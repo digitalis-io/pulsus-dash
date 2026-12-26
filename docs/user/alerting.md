@@ -252,7 +252,7 @@ whenever the board is saved or deleted:
 | **≠ Drifted** · panel | The chart's query was edited after the rule was made | Re-sync the rule from the chart, or keep the rule's own query |
 | **≠ Drifted** · rule | The rule's query was edited, or it was pinned to a chart with another query | Re-sync from the chart, or detach |
 | **≠ Drifted** · both | Both changed | As above |
-| **Unlinked** · board deleted, panel removed, query removed or board missing | The board, the chart or one of the queries the link covers is gone | Restore the chart, or detach the link |
+| **Unlinked** · board deleted, panel removed, query removed or board missing | The board, the chart or one of the queries the link covers is gone, or the board is in **Personal**: alerts reach other people, so they link to shared boards only | Restore the chart, move the board to **Shared**, or detach the link |
 | **Unverified** | Not checked yet (during an upgrade, or the board was saved by a newer version) | Nothing: it is checked again within minutes |
 
 Only the query text and its language count: a legend, the visualisation or thresholds never make a
@@ -364,7 +364,8 @@ Back undoes the last change.
   title show their folder and uid beneath (`Checkout`, `Root · co-60`). **Team** keeps the rules of
   one owner team, and **Folder** those in one folder. The lists show only boards, teams and
   folders of rules you can read, and only boards you can open. A rule's folder is its own: moving
-  a board, or deleting a folder of boards, leaves the rules where they are; when a list is long, **Show more**
+  a board, or deleting a folder of boards, leaves the rules where they are. Only moving a folder to **Personal** takes the
+  rules in it to the top level of **Shared** ([boards in Personal](boards.md#shared-and-personal)). When a list is long, **Show more**
   at its end (or scrolling to it) loads the rest. Escape in an empty box removes that filter.
 - **Kind** keeps **Threshold** or **Absence** rules; **Severity** keeps one of SEV1 to SEV4;
   **State** keeps the rules in one state ([states](#states)).
@@ -613,7 +614,7 @@ choose it again:
 | Invalid | The document is not a rule as exported (its errors are listed with where they are: a bad uid or folder, an unknown key, a YAML anchor, tag or merge key, a number such as `.5`), or the rule itself would be refused by a save (an empty title, an unknown tenant) |
 | Reserved uid | The uid `export` cannot be used |
 | Repeated uid | An earlier document in the file has the same uid |
-| No such folder | The document's folder does not exist, or it was deleted and the rule is new |
+| No such folder | The document's folder does not exist, is in **Personal**, or it was deleted and the rule is new |
 | You cannot write this rule | You lack edit on the rule's team, or read on a board it links to |
 | Managed by its source | The rule is kept in Git or Terraform ([managed rules](#rules-as-code)) |
 | Cannot move folders | The rule lives in another folder; imports do not move rules |

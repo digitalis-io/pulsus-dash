@@ -6414,7 +6414,7 @@ type BoardConflict struct {
 
 // BoardCreate defines model for BoardCreate.
 type BoardCreate struct {
-	// Folder The uid of the folder the board goes into; absent, the top level (#877)
+	// Folder The uid of the folder the board goes into, root or personal; absent, root (#877)
 	Folder *string         `json:"folder,omitempty"`
 	Spec   json.RawMessage `json:"spec"`
 }
@@ -6435,14 +6435,19 @@ type BoardListApplied struct {
 
 // BoardMove defines model for BoardMove.
 type BoardMove struct {
-	// Folder A folder uid or root
+	// Confirm Move to Personal without asking
+	Confirm *bool `json:"confirm,omitempty"`
+
+	// Folder A folder uid, root or personal
 	Folder string `json:"folder"`
 }
 
 // BoardRef defines model for BoardRef.
 type BoardRef struct {
-	Title string `json:"title"`
-	Uid   string `json:"uid"`
+	// Personal true for a board in the caller's own Personal area; absent for a shared one (#879)
+	Personal *bool  `json:"personal,omitempty"`
+	Title    string `json:"title"`
+	Uid      string `json:"uid"`
 }
 
 // BoardRefApplied defines model for BoardRefApplied.
@@ -6478,6 +6483,9 @@ type BoardSpecRefresh string
 
 // BoardSummary defines model for BoardSummary.
 type BoardSummary struct {
+	// Personal true for a board in the caller's own Personal area; absent for a shared one (#879)
+	Personal *bool `json:"personal,omitempty"`
+
 	// Tags null = not yet known
 	Tags      *[]AnnotationTag `json:"tags"`
 	Title     string           `json:"title"`
@@ -6494,7 +6502,10 @@ type BoardTree struct {
 	Boards  []TreeBoard `json:"boards"`
 	Folders []Folder    `json:"folders"`
 
-	// Truncated Boards past the first 2000 were left out
+	// Private Whether personal boards are kept from other people; false until people sign in
+	Private *bool `json:"private,omitempty"`
+
+	// Truncated Boards past the first 2000 of an area were left out
 	Truncated bool `json:"truncated"`
 }
 
@@ -7147,7 +7158,7 @@ type FieldPropsAxisPlacement string
 
 // Folder defines model for Folder.
 type Folder struct {
-	// Parent The uid of the folder it is in; root at the top level
+	// Parent The uid of the folder it is in; root or personal at the top level
 	Parent string `json:"parent"`
 	Title  string `json:"title"`
 	Uid    string `json:"uid"`
@@ -7155,7 +7166,7 @@ type Folder struct {
 
 // FolderCreate defines model for FolderCreate.
 type FolderCreate struct {
-	// Parent A folder uid or root
+	// Parent A folder uid, root or personal
 	Parent string `json:"parent"`
 
 	// Title Trimmed; 1–100 characters, no Cc
@@ -7173,7 +7184,10 @@ type FolderDeleted struct {
 
 // FolderUpdate defines model for FolderUpdate.
 type FolderUpdate struct {
-	// Parent A folder uid or root
+	// Confirm Move to Personal without asking
+	Confirm *bool `json:"confirm,omitempty"`
+
+	// Parent A folder uid, root or personal
 	Parent *string `json:"parent,omitempty"`
 
 	// Title Trimmed; 1–100 characters, no Cc
@@ -7895,6 +7909,28 @@ type MetricMetadata struct {
 	Help string `json:"help"`
 	Type string `json:"type"`
 	Unit string `json:"unit"`
+}
+
+// MoveConflict What a move to Personal takes from others; the counts only with hint.reason confirm
+type MoveConflict struct {
+	// Boards The boards that would move
+	Boards *int64    `json:"boards,omitempty"`
+	Error  ErrorBody `json:"error"`
+
+	// Filed Alert rules that lose their link (links) or their folder (filed)
+	Filed *MoveRuleCount `json:"filed,omitempty"`
+
+	// Links Alert rules that lose their link (links) or their folder (filed)
+	Links *MoveRuleCount `json:"links,omitempty"`
+}
+
+// MoveRuleCount Alert rules that lose their link (links) or their folder (filed)
+type MoveRuleCount struct {
+	// Count Those the caller may read
+	Count int64 `json:"count"`
+
+	// Hidden Whether there are others
+	Hidden bool `json:"hidden"`
 }
 
 // NotificationPolicy defines model for NotificationPolicy.
@@ -9487,7 +9523,7 @@ type TooltipOptionsSort string
 
 // TreeBoard defines model for TreeBoard.
 type TreeBoard struct {
-	// Folder The uid of the folder it is in; root at the top level
+	// Folder The uid of the folder it is in; root or personal at the top level
 	Folder string `json:"folder"`
 	Title  string `json:"title"`
 	Uid    string `json:"uid"`
@@ -14236,6 +14272,20 @@ func (response MoveBoard404JSONResponse) VisitMoveBoardResponse(w http.ResponseW
 	return err
 }
 
+type MoveBoard409JSONResponse MoveConflict
+
+func (response MoveBoard409JSONResponse) VisitMoveBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type MoveBoard413JSONResponse ErrorEnvelope
 
 func (response MoveBoard413JSONResponse) VisitMoveBoardResponse(w http.ResponseWriter) error {
@@ -14570,7 +14620,7 @@ func (response UpdateFolder404JSONResponse) VisitUpdateFolderResponse(w http.Res
 	return err
 }
 
-type UpdateFolder409JSONResponse ErrorEnvelope
+type UpdateFolder409JSONResponse MoveConflict
 
 func (response UpdateFolder409JSONResponse) VisitUpdateFolderResponse(w http.ResponseWriter) error {
 
