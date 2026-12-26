@@ -227,6 +227,16 @@ export interface MergedBars {
   readonly steps: number;
 }
 
+/** The least time between two of `ts`; Infinity with fewer. */
+export function minStep(ts: Float64Array): number {
+  let step = Infinity;
+  for (let i = 1; i < ts.length; i++) {
+    const d = (ts[i] ?? 0) - (ts[i - 1] ?? 0);
+    if (d > 0 && d < step) step = d;
+  }
+  return step;
+}
+
 /**
  * The time bars of the window (T02 §4.4, #849), as `mergeBuckets` keeps and clips them. Steps under
  * 2 CSS px are merged into bars of 4 or more, the same number into every bar (those at the window's edges have the part in view) and
@@ -242,11 +252,7 @@ export function mergeBars(
   plot: PlotRect,
   by: 'sum' | 'highest',
 ): MergedBars {
-  let step = Infinity;
-  for (let i = 1; i < ts.length; i++) {
-    const d = (ts[i] ?? 0) - (ts[i - 1] ?? 0);
-    if (d > 0 && d < step) step = d;
-  }
+  const step = minStep(ts);
   const px = columnCount(plot);
   const stepPx = (px * step) / (w.toMs - w.fromMs);
   const steps = px === 0 || stepPx >= MIN_STEP_PX ? 1 : Math.ceil(MERGED_BAR_PX / stepPx - 1e-9);

@@ -8,6 +8,7 @@ import { exploreHrefFor } from '../boards/exploreLink';
 import type { Unit, VisKind } from '../engine/api';
 import {
   formatClockMs,
+  formatClockSpan,
   formatLogTime,
   formatTime,
   formatValue,
@@ -66,10 +67,14 @@ function body(req: InspectRequest, tz: string): Body {
   const { origin, target } = req;
   const unit = origin.unit ?? NONE;
   const title = origin.title;
-  const announce = (value: string, at: number | null): string =>
+  const announce = (value: string, at: number | string | null): string =>
     at === null
       ? t('inspector.announceNoTime', { title, value })
-      : t('inspector.announce', { title, value, time: formatTime(at, tz) });
+      : t('inspector.announce', {
+          title,
+          value,
+          time: typeof at === 'string' ? at : formatTime(at, tz),
+        });
   const base = { primaryKind: 'value' as const, primaryState: null, extraLabels: [] };
   switch (target.type) {
     case 'point': {
@@ -80,7 +85,7 @@ function body(req: InspectRequest, tz: string): Body {
       const clock =
         span === undefined
           ? formatClockMs(target.tMs, tz)
-          : `${formatTime(span.fromMs, tz)} – ${formatTime(span.toMs, tz)}`;
+          : formatClockSpan(span.fromMs, span.toMs, tz);
       const primary =
         f === undefined
           ? shown(target.value, unit)
@@ -99,7 +104,7 @@ function body(req: InspectRequest, tz: string): Body {
               },
         ],
         labels: byKey(target.labels),
-        announce: announce(primary, target.tMs),
+        announce: announce(primary, span === undefined ? target.tMs : clock),
         copyValue: String(target.value),
       };
     }

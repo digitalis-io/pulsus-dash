@@ -172,7 +172,7 @@ Point at a chart's plot (the area with the lines or bars) and:
 | **Alt** + wheel, or **⌘** + wheel | Zoom both axes around the pointer |
 | Swipe sideways with two fingers | Move the time range earlier or later |
 | Drag (left or middle button) | Move the time range; the chart follows the pointer |
-| Right drag, or **Alt** + drag | Zoom into the time span you dragged across |
+| Right drag, or **Alt** + drag | Zoom into the time span you dragged across; over bars, into whole bars |
 | Drag on the time axis (below the plot) | Move the time range |
 | Drag on the value axis (left of the plot) | Move the value range |
 | Double-click the plot | Zoom out: twice the time range, around its centre |
@@ -601,7 +601,8 @@ see them. The legend lists every state, category and the merged mark.
 Hover a segment to see its value and what is drawn there. Click it (or focus the chart, move with
 the arrow keys and press Enter) to open the Inspector with the value at that instant, "Shown as"
 for what is drawn (with "(reduced: n parts)" on a merged mark, and its members), and the run's
-time range selected on every chart of the board. **Shift+T** shows every part as a table, with
+time range selected on every chart of the board. While a segment has the keyboard's focus the chart waits with a refresh;
+Escape lets it go on. **Shift+T** shows every part as a table, with
 **Export CSV**. At most 500 series are drawn ("Showing 500 of N series").
 
 ### Table panels

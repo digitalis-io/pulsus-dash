@@ -105,6 +105,7 @@ import { useWheelHint } from './WheelHint';
 import { useFixedViewHint } from './FixedViewHint';
 import {
   axisNoteText,
+  barsDrawn,
   hoverSpan,
   crosshairText,
   emphasisKey,
@@ -834,6 +835,7 @@ function ChartFrameBody({
   const epochRef = useRef(refreshEpoch);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // The latest inputs, for the mount effect and the event callbacks (not effect dependencies).
+  const lastSummary = useRef<FrameSummary | null>(null);
   const latest = useRef({
     spec,
     engineSpec,
@@ -1117,6 +1119,7 @@ function ChartFrameBody({
         host.dataset['view'] = `${String(s.fromMs)}:${String(s.toMs)}`;
         // Written here too: a glide's frames wrote it outside React, which keeps its own last value.
         writeAxis(s.valueAxis);
+        lastSummary.current = s;
         setSummary(s);
         latest.current.onSummary?.(s);
       }),
@@ -1182,7 +1185,12 @@ function ChartFrameBody({
         // A geomap mark returns focus to the map's surface (T24-092).
         const back = e.item.kind === 'geo' ? hostRef.current : sliderRef.current;
         if (e.item.kind === 'segment') members.remember(e.item);
-        l.onInspect?.(targetOf(l.spec, l.frameData, e.item, l.names, panelId), e.source, back);
+        const bars = barsDrawn(l.frameData, lastSummary.current);
+        l.onInspect?.(
+          targetOf(l.spec, l.frameData, e.item, l.names, panelId, bars),
+          e.source,
+          back,
+        );
       }),
       frame.on('drawn', (d) => {
         // A refresh follow's motion frame (ADR-0054): its window and value axis, written outside
@@ -1583,7 +1591,11 @@ function ChartFrameBody({
       if (hover === null || hover.tMs === null || row === undefined) return;
       e.preventDefault();
       const item = hoverItemOf(spec, frameData, { ...hover, tMs: hover.tMs }, row, toMs);
-      onInspect(targetOf(spec, frameData, item, names), 'keyboard', e.currentTarget);
+      onInspect(
+        targetOf(spec, frameData, item, names, '', barsDrawn(frameData, summary)),
+        'keyboard',
+        e.currentTarget,
+      );
       return;
     }
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
@@ -1654,7 +1666,8 @@ function ChartFrameBody({
         sortedRows(hover.rows, tip.sort)[0]?.value ??
         null)
       : null;
-  const span = hoverSpan(spec, hover, summary?.binned);
+  const drawnBars = barsDrawn(frameData, summary);
+  const span = hoverSpan(spec, hover, drawnBars);
   const geoItem =
     isGeo && hover !== null && 'item' in hover && hover.item.kind === 'geo' ? hover.item : null;
   const geoLines =
@@ -1740,7 +1753,7 @@ function ChartFrameBody({
           aria-valuemin={summary?.fromMs ?? fromMs}
           aria-valuemax={summary?.toMs ?? toMs}
           aria-valuenow={hover?.tMs ?? summary?.toMs ?? toMs}
-          aria-valuetext={crosshairText(spec, hover, tz, selected, summary?.binned)}
+          aria-valuetext={crosshairText(spec, hover, tz, selected, drawnBars)}
           onKeyDown={(e) => {
             // The engine's controller may already have prevented the key (End, Escape): the
             // slider's own handling still runs unless the key was the 3D view's.
