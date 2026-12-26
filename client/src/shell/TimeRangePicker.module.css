@@ -123,6 +123,11 @@
 
 /* Beside a phone's open menu there is room for the clock only; the range stays the button's name. */
 @container header (width < 240px) {
+  .trigger {
+    flex: none;
+    padding: 0 var(--space-1);
+  }
+
   .clock {
     display: inline-flex;
   }

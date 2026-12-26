@@ -54,6 +54,8 @@ const LONG_PRESS_SLOP = 8;
 const TYPED_MS = 700;
 /** The note of what a change did stays this long. */
 const NOTE_MS = 6_000;
+/** How often to look whether a menu or dialog on its way out has gone. */
+const EXIT_POLL_MS = 16;
 
 function sessionStore(): Storage | null {
   try {
@@ -212,7 +214,11 @@ export function BoardTree(p: BoardTreeProps) {
   /** Focuses the first of `keys` that has a row, else Boards. */
   const focusFirst = useCallback(
     (keys: readonly string[]): void => {
-      const key = keys.find((k) => view.shows(k) && row(k) !== null);
+      // The first is the row itself, which may be under another folder now.
+      const now = view.node(keys[0] ?? null);
+      const key = [...(now === null ? [] : around(now)), ...keys].find(
+        (k) => view.shows(k) && row(k) !== null,
+      );
       if (key === undefined) focusBoards();
       else focus(key);
     },
@@ -255,8 +261,7 @@ export function BoardTree(p: BoardTreeProps) {
     if (to !== null) reveal(to);
     focusMade();
     if (held.current.length === 0 || !focusLost()) return;
-    const node = view.node(held.current[0] ?? null);
-    focusFirst([...(node === null ? [] : around(node)), ...held.current]);
+    focusFirst(held.current);
   }, [view, model, current, shown, reveal, focusMade, focusFirst]);
 
   const marked = useSyncExternalStore(view.subscribe, () => view.marked !== null);
@@ -478,16 +483,23 @@ export function BoardTree(p: BoardTreeProps) {
   const closeAsk = (): void => {
     const from = ask === null ? null : rowOf(ask);
     onAsk(null);
+    const settle = (): void => {
+      // A menu or dialog that is on its way out still holds the focus, and then gives it back.
+      if (document.querySelector('[data-exiting]') !== null) {
+        refocus.current = window.setTimeout(settle, EXIT_POLL_MS);
+        return;
+      }
+      if (asked.current !== null) return;
+      if (focusLost()) focusFirst(from === null ? [] : around(from));
+      // On the way here someone may have gone out of the menu's boards.
+      else if (document.activeElement?.closest('[data-boards]') === null) wanted.current = null;
+      rest.current = document.activeElement;
+      focusMade();
+    };
     // After the dialog's own restore, which is in an animation frame.
     requestAnimationFrame(() => {
-      refocus.current = window.setTimeout(() => {
-        if (asked.current !== null) return;
-        if (focusLost()) focusFirst(from === null ? [] : around(from));
-        // On the way here someone may have gone out of the menu's boards.
-        else if (document.activeElement?.closest('[data-boards]') === null) wanted.current = null;
-        rest.current = document.activeElement;
-        focusMade();
-      }, 0);
+      window.clearTimeout(refocus.current);
+      refocus.current = window.setTimeout(settle, 0);
     });
   };
 
