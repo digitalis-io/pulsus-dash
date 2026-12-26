@@ -17,8 +17,9 @@ import (
 
 // The folder half of the service (#877, IA-006, SRF-026). Every folder write holds the organisation's
 // tree lock, so its checks (names, depth, cycles, the limit) read rows no other write can change. A
-// board write into a folder holds that folder FOR SHARE instead, which a delete of it waits for. Lock
-// order: root, folder, board row, audit chain.
+// board write into a folder holds that folder FOR SHARE instead, which a delete or move of it waits for.
+// Lock order: tree root, folder rows, rule rows, board rows, link locks, audit chain. The areas Shared and
+// Personal (#879) are in areas.go.
 
 var _ core.Folders = (*Service)(nil)
 
@@ -38,32 +39,43 @@ func folderTitle(s string) (string, error) {
 	return s, nil
 }
 
-// folderTree is the live folders under the tree lock. Deleted folders are in none of its answers.
+// folderTree is the live folders the caller may see, under the tree lock: Shared below root and, once it
+// exists, their Personal area below personal. Deleted folders are in none of its answers.
 type folderTree struct {
 	root     store.FolderRow
+	personal store.FolderRow
 	byUID    map[string]store.FolderRow
 	byID     map[uuid.UUID]store.FolderRow
 	children map[uuid.UUID][]store.FolderRow
 }
 
-// lockTree takes the tree lock and reads the tree. title is what the rows' Same compares with.
-func lockTree(ctx context.Context, tx *store.OrgTx, title string) (*folderTree, error) {
+// lockTree takes the tree lock and reads the caller's tree. title is what the rows' Same compares with. to
+// is the folder the write goes to, "" for none: the first write to Personal makes that area's root.
+func (s *Service) lockTree(ctx context.Context, tx *store.OrgTx, viewer uuid.UUID, title, to string) (*folderTree, error) {
 	if err := tx.LockFolderTree(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := tx.FoldersForWrite(ctx, title)
+	if to == core.PersonalFolder && viewer != uuid.Nil {
+		if _, err := tx.EnsurePersonalRoot(ctx, viewer, s.newUID); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := tx.FoldersForWrite(ctx, viewer, title)
 	if err != nil {
 		return nil, err
 	}
 	t := &folderTree{byUID: map[string]store.FolderRow{}, byID: map[uuid.UUID]store.FolderRow{}, children: map[uuid.UUID][]store.FolderRow{}}
 	for _, r := range rows {
 		t.byUID[r.UID], t.byID[r.ID] = r, r
-		if r.UID == core.RootFolder {
+		switch r.UID {
+		case core.RootFolder:
 			t.root = r
+		case core.PersonalFolder:
+			t.personal = r
 		}
 	}
 	for _, r := range rows {
-		if r.UID != core.RootFolder {
+		if !isArea(r.UID) {
 			p := t.parent(r)
 			t.children[p.ID] = append(t.children[p.ID], r)
 		}
@@ -71,25 +83,44 @@ func lockTree(ctx context.Context, tx *store.OrgTx, title string) (*folderTree, 
 	return t, nil
 }
 
-// parent is f's parent, the root when it has none that is live.
-func (t *folderTree) parent(f store.FolderRow) store.FolderRow {
-	if p, ok := t.byID[f.Parent]; ok {
-		return p
+// area is the root of the area f is in.
+func (t *folderTree) area(f store.FolderRow) store.FolderRow {
+	if f.Personal {
+		return t.personal
 	}
 	return t.root
 }
 
-// depth is the levels from the root down to f: 0 for the root.
+// size is the folders of f's area, its root not counted.
+func (t *folderTree) size(f store.FolderRow) int {
+	n := -1
+	for _, r := range t.byID {
+		if r.Personal == f.Personal {
+			n++
+		}
+	}
+	return n
+}
+
+// parent is f's parent, the root of its area when it has none that is live.
+func (t *folderTree) parent(f store.FolderRow) store.FolderRow {
+	if p, ok := t.byID[f.Parent]; ok {
+		return p
+	}
+	return t.area(f)
+}
+
+// depth is the levels from the root of its area down to f: 0 for the root.
 func (t *folderTree) depth(f store.FolderRow) int {
 	n := 0
-	for ; f.ID != t.root.ID && n <= len(t.byID); f = t.parent(f) {
+	for ; !isArea(f.UID) && n <= len(t.byID); f = t.parent(f) {
 		n++
 	}
 	return n
 }
 
-// height is the levels of f and all below it: 1 for a folder without folders. Ask it only after holds
-// refused a cycle.
+// height is the levels of f and all below it: 1 for a folder without folders. count is their number. Ask
+// them only after holds refused a cycle.
 func (t *folderTree) height(f store.FolderRow) int {
 	n := 0
 	for _, c := range t.children[f.ID] {
@@ -98,13 +129,21 @@ func (t *folderTree) height(f store.FolderRow) int {
 	return n + 1
 }
 
+func (t *folderTree) count(f store.FolderRow) int {
+	n := 1
+	for _, c := range t.children[f.ID] {
+		n += t.count(c)
+	}
+	return n
+}
+
 // holds reports whether d is f or lies below it.
 func (t *folderTree) holds(f, d store.FolderRow) bool {
 	for n := 0; n <= len(t.byID); n++ {
 		if d.ID == f.ID {
 			return true
 		}
-		if d.ID == t.root.ID {
+		if isArea(d.UID) {
 			return false
 		}
 		d = t.parent(d)
@@ -140,11 +179,15 @@ func sameAs(f store.FolderRow) func(store.FolderRow) bool {
 	return func(c store.FolderRow) bool { return c.Fold == f.Fold }
 }
 
-// change appends the audit event of a folder change; ops is its RFC 6902 patch.
+// change appends the audit event of a folder change; ops is its RFC 6902 patch, none for a change in a
+// Personal area.
 func (s *Service) change(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, kind, action, uid string, ops ...map[string]any) error {
-	diff, err := spec.Canonical(ops)
-	if err != nil {
-		return err
+	var diff []byte
+	if len(ops) > 0 {
+		var err error
+		if diff, err = spec.Canonical(ops); err != nil {
+			return err
+		}
 	}
 	ev, err := s.event(rc, action, uid, diff)
 	if err != nil {
@@ -160,14 +203,15 @@ func replaced(path, from, to string) []map[string]any {
 	return []map[string]any{{"op": "test", "path": path, "value": from}, {"op": "replace", "path": path, "value": to}}
 }
 
-// Tree returns the organisation's folders and boards, both from one moment.
+// Tree returns the folders and boards the caller may see, both from one moment.
 func (s *Service) Tree(ctx context.Context, rc *core.RequestCtx) (core.BoardTree, error) {
 	var out core.BoardTree
 	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		out, err = tx.BoardTree(ctx)
+		out, err = tx.BoardTree(ctx, rc.Actor.ID)
 		return err
 	})
+	out.Private = s.private
 	return out, err
 }
 
@@ -179,7 +223,7 @@ func (s *Service) CreateFolder(ctx context.Context, rc *core.RequestCtx, title, 
 	}
 	out := core.Folder{Title: title, Parent: parent}
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		t, err := lockTree(ctx, tx, title)
+		t, err := s.lockTree(ctx, tx, rc.Actor.ID, title, parent)
 		if err != nil {
 			return err
 		}
@@ -191,7 +235,7 @@ func (s *Service) CreateFolder(ctx context.Context, rc *core.RequestCtx, title, 
 			return refuse("/parent", core.FolderParentTooDeep)
 		case t.clash(p.ID, asked, uuid.Nil):
 			return refuse("/title", core.FolderTitleTaken)
-		case len(t.byID)-1 >= core.FoldersMax:
+		case t.size(p) >= core.FoldersMax:
 			return refuse("", core.FolderTooMany)
 		}
 		id, err := core.NewID()
@@ -210,7 +254,7 @@ func (s *Service) CreateFolder(ctx context.Context, rc *core.RequestCtx, title, 
 			if ok {
 				out.UID = uid
 				return s.change(ctx, tx, rc, "folder", "folder.create", uid,
-					map[string]any{"op": "add", "path": "", "value": map[string]any{"title": title, "parent": parent}})
+					unless(p.Personal, []map[string]any{{"op": "add", "path": "", "value": map[string]any{"title": title, "parent": parent}}})...)
 			}
 		}
 		return errNoFreeUID
@@ -222,15 +266,19 @@ func (s *Service) CreateFolder(ctx context.Context, rc *core.RequestCtx, title, 
 }
 
 // UpdateFolder renames a folder, moves it with all it holds, or both: one audit event for each of
-// the two that changes something, folder.rename before folder.move.
+// the two that changes something, folder.rename before folder.move. A move to the other area is
+// moveArea; one to Personal that takes something from others needs c.Confirm (*core.MoveConfirmError).
 func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid string, c core.FolderChange) (core.Folder, error) {
 	switch {
-	case uid == core.RootFolder:
+	case isArea(uid):
 		return core.Folder{}, refuse("", core.FolderIsRoot)
 	case c.Title == nil && c.Parent == nil:
 		return core.Folder{}, refuse("", core.FolderChangeRequired)
 	}
-	title := ""
+	title, parent := "", ""
+	if c.Parent != nil {
+		parent = *c.Parent
+	}
 	if c.Title != nil {
 		var err error
 		if title, err = folderTitle(*c.Title); err != nil {
@@ -239,7 +287,7 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 	}
 	var out core.Folder
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		t, err := lockTree(ctx, tx, title)
+		t, err := s.lockTree(ctx, tx, rc.Actor.ID, title, parent)
 		if err != nil {
 			return err
 		}
@@ -254,12 +302,14 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 		}
 		if c.Parent != nil {
 			var ok bool
-			if to, ok = t.byUID[*c.Parent]; !ok {
+			if to, ok = t.byUID[parent]; !ok {
 				return refuse("/parent", core.FolderParentUnknown)
 			}
 		}
 		out = core.Folder{UID: uid, Title: title, Parent: to.UID}
 		renamed, moved := title != f.Title, to.ID != from.ID
+		// Whether either side is personal: the audit then says nothing of titles or places.
+		hidden := from.Personal || to.Personal
 		switch {
 		case !renamed && !moved:
 			return nil
@@ -269,6 +319,8 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 			return refuse("/parent", core.FolderParentTooDeep)
 		case t.clash(to.ID, same, f.ID):
 			return refuse(titleAt, core.FolderTitleTaken)
+		case from.Personal != to.Personal && t.size(to)+t.count(f) > core.FoldersMax:
+			return refuse("", core.FolderTooMany)
 		}
 		if err := tx.SetFolder(ctx, f.ID, title, to.ID); err != nil {
 			return err
@@ -279,18 +331,27 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 				return err
 			}
 		}
-		if renamed {
-			if err := s.change(ctx, tx, rc, "folder", "folder.rename", uid, replaced("/title", f.Title, title)...); err != nil {
+		var crossed []map[string]any
+		if from.Personal != to.Personal {
+			if crossed, err = s.moveArea(ctx, tx, t.root.ID, to.Path+uid+"/", to.Personal, c.Confirm); err != nil {
 				return err
 			}
 		}
-		if !moved {
-			return nil
+		if renamed {
+			if err := s.change(ctx, tx, rc, "folder", "folder.rename", uid, unless(hidden, replaced("/title", f.Title, title))...); err != nil {
+				return err
+			}
 		}
-		return s.change(ctx, tx, rc, "folder", "folder.move", uid, replaced("/parent", from.UID, to.UID)...)
+		switch {
+		case !moved:
+			return nil
+		case crossed != nil:
+			return s.change(ctx, tx, rc, "folder", "folder.move", uid, crossed...)
+		}
+		return s.change(ctx, tx, rc, "folder", "folder.move", uid, unless(hidden, replaced("/parent", from.UID, to.UID))...)
 	})
 	if err != nil {
-		return core.Folder{}, err
+		return core.Folder{}, s.asked(ctx, rc, err)
 	}
 	return out, nil
 }
@@ -298,12 +359,12 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 // DeleteFolder soft-deletes a folder and moves its boards and folders to its parent; no board is
 // deleted. A child folder whose title another folder there has refuses the whole delete.
 func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid string) (core.FolderDeleted, error) {
-	if uid == core.RootFolder {
+	if isArea(uid) {
 		return core.FolderDeleted{}, refuse("", core.FolderIsRoot)
 	}
 	var out core.FolderDeleted
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		t, err := lockTree(ctx, tx, "")
+		t, err := s.lockTree(ctx, tx, rc.Actor.ID, "", "")
 		if err != nil {
 			return err
 		}
@@ -327,9 +388,9 @@ func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid str
 			return err
 		}
 		out = core.FolderDeleted{Parent: to.UID, Boards: int64(len(boards)), Folders: int64(len(folders))}
-		return s.change(ctx, tx, rc, "folder", "folder.delete", uid,
-			map[string]any{"op": "test", "path": "", "value": map[string]any{"title": f.Title, "parent": to.UID, "boards": boards, "folders": folders}},
-			map[string]any{"op": "remove", "path": ""})
+		return s.change(ctx, tx, rc, "folder", "folder.delete", uid, unless(f.Personal, []map[string]any{
+			{"op": "test", "path": "", "value": map[string]any{"title": f.Title, "parent": to.UID, "boards": boards, "folders": folders}},
+			{"op": "remove", "path": ""}})...)
 	})
 	if err != nil {
 		return core.FolderDeleted{}, err
@@ -337,45 +398,56 @@ func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid str
 	return out, nil
 }
 
-// boardFolder is the id of the live folder uid for a board write, held FOR SHARE until COMMIT. The root
-// is made when missing and never held: it can't be deleted, and a hold would wait for folder writes.
-func boardFolder(ctx context.Context, tx *store.OrgTx, uid string) (uuid.UUID, error) {
+// boardFolder is the id of the live folder uid for a board write, held FOR SHARE until COMMIT, and whether
+// it is personal. The root of an area is made when missing and never held: it can't be deleted or moved,
+// and a hold would wait for folder writes. A caller without an id has no Personal area.
+func (s *Service) boardFolder(ctx context.Context, tx *store.OrgTx, viewer uuid.UUID, uid string) (uuid.UUID, bool, error) {
 	if uid == core.RootFolder {
-		return tx.EnsureRootFolder(ctx)
+		id, err := tx.EnsureRootFolder(ctx)
+		return id, false, err
 	}
 	if err := tx.FolderLockTimeout(ctx); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, false, err
 	}
-	id, err := tx.ShareFolder(ctx, uid)
+	if uid == core.PersonalFolder && viewer != uuid.Nil {
+		id, err := tx.EnsurePersonalRoot(ctx, viewer, s.newUID)
+		return id, true, err
+	}
+	id, personal, err := tx.ShareFolder(ctx, viewer, uid)
 	if errors.Is(err, core.ErrNotFound) {
-		return uuid.Nil, refuse("/folder", core.BoardFolderUnknown)
+		return uuid.Nil, false, refuse("/folder", core.BoardFolderUnknown)
 	}
-	return id, err
+	return id, personal, err
 }
 
 // MoveBoard puts a live board into a folder, with a board.move audit event. Its version, ETag,
-// stars, recent views and rule links stay, so an open editor gets no conflict.
-func (s *Service) MoveBoard(ctx context.Context, rc *core.RequestCtx, uid, folder string) error {
-	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+// stars, recent views and rule links stay, so an open editor gets no conflict. A move to the other area
+// recomputes the states of its links; one to Personal that takes something from others needs m.Confirm
+// (*core.MoveConfirmError).
+func (s *Service) MoveBoard(ctx context.Context, rc *core.RequestCtx, uid string, m core.BoardMove) error {
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		// boardFolder sets it for a folder only; the board's row is waited for in both cases.
 		if err := tx.FolderLockTimeout(ctx); err != nil {
 			return err
 		}
-		to, err := boardFolder(ctx, tx, folder)
+		to, personal, err := s.boardFolder(ctx, tx, rc.Actor.ID, m.Folder)
 		if err != nil {
 			return err
 		}
-		id, _, _, err := tx.LockBoard(ctx, uid)
-		if err != nil {
+		at, err := tx.LockBoard(ctx, rc.Actor.ID, uid)
+		if err != nil || at.FolderID == to {
 			return err
 		}
-		from, fromUID, err := tx.BoardFolder(ctx, id)
-		if err != nil || from == to {
+		if err := tx.SetBoardFolder(ctx, at.ID, to); err != nil {
 			return err
 		}
-		if err := tx.SetBoardFolder(ctx, id, to); err != nil {
+		if at.Personal == personal {
+			return s.change(ctx, tx, rc, "board", "board.move", uid, unless(personal, replaced("/folder", at.Folder, m.Folder))...)
+		}
+		if err := s.moveBoards(ctx, tx, []store.MovedBoard{{ID: at.ID, UID: uid, Live: true}}, nil, personal, m.Confirm); err != nil {
 			return err
 		}
-		return s.change(ctx, tx, rc, "board", "board.move", uid, replaced("/folder", fromUID, folder)...)
+		return s.change(ctx, tx, rc, "board", "board.move", uid, replaced("/area", areaName(at.Personal), areaName(personal))...)
 	})
+	return s.asked(ctx, rc, err)
 }

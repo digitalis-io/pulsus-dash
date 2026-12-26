@@ -77,7 +77,7 @@ leads with `org_id`, and every integer column is `bigint`.
 
 | Table | Key | Contents |
 |---|---|---|
-| `folders` | `(org_id, id)`; `(org_id, uid)` unique | `uid`, `title`, `path`, `parent_id`, `deleted_at` ([migration 46](#schema-migration-46)), `owner_team_id`, `managed_by`. Every organisation has a root folder (`uid` `root`, path `/`), written by the seed and ensured by the first board |
+| `folders` | `(org_id, id)`; `(org_id, uid)` unique | `uid`, `title`, `path`, `parent_id`, `deleted_at` ([migration 46](#schema-migration-46)), `owner_id` ([migration 47](#schema-migration-47)), `owner_team_id`, `managed_by`. Every organisation has a root folder (`uid` `root`, path `/`), written by the seed and ensured by the first board |
 | `boards` | `(org_id, id)`; `(org_id, uid)` unique | the head: `uid` (`^[a-z0-9-]{1,40}$`), `folder_id`, `title` (1–200 characters), `head_version`, `etag`, `deleted_at` (soft delete) |
 | `board_versions` | `(org_id, board_id, version)` | immutable versions (T11-006): `spec` (canonical JSON, `jsonb`), `schema_version`, `content_hash` (SHA-256, 32 bytes), `author_kind` (`local`, `user`, `service_account`), `author_id`, `message` (≤ 500), `source` (`ui` for now), `source_ref`, `created_at` |
 | `audit_events` | `(org_id, rclass, at, id)` | partitioned, see [audit partitions](#audit-partitions): `actor_kind`, `actor_id`, `on_behalf_of`, `action`, `resource_kind`, `resource_id`, `reason`, `diff` (an RFC 6902 patch), `ip`, `request_id`, `prev_hash`, `hash`. Indexed on `(org_id, actor_id, at)`, `(org_id, action, at)` and `(org_id, resource_kind, resource_id, at)` |
@@ -1389,6 +1389,24 @@ them. Metadata only, no backfill, no rewrite (`TestMigration46`); it gives up af
 schema-45 binary serves schema 46: it creates boards in the root, and its save of a board leaves the folder
 (`TestFoldersOldBinary`, in `make itest-old-binary`). There is no Down section; the reverse drops the index, the
 constraints and the two columns.
+
+## Schema (migration 47)
+
+`server/migrations/00047_board_areas.sql` (#879, IA-029, T11 §4.3) gives boards the areas [Shared and Personal](boards-api.md#shared-and-personal).
+
+| Object | Detail |
+|---|---|
+| `folders.owner_id` | the user whose Personal area the folder is in; null in Shared. Every folder of before is shared |
+| `folders_personal_root` | unique `(org_id, owner_id)` of the folders with an owner and no parent: the one root of an area, `managed_by` `system`, with a random uid |
+| `folders_owner`, `pulsus_folder_owner()` | a trigger before every insert and update: a folder with a parent gets the owner of the root its `path` starts at, whatever the statement says |
+| `boards.shared_version` | the head when the board was last moved to Shared; null for one that always was |
+
+Metadata only, no backfill, no rewrite (`TestMigration47`); it gives up after 5 s when a table is locked. The statements of the
+schema-45 and schema-46 releases run on it. A schema-46 binary shows the Personal area as a folder named
+Personal, which it can't change, and can put boards and folders into it; the trigger gives those their owner
+(`TestPersonalOldBinary`, in `make itest-old-binary`). A board it moves to Shared gets no `shared_version`, and the links it recomputes are
+repaired by the [link sweeper](alert-rules-api.md) of this one. There is no Down section; the reverse
+drops the trigger, its function, the index and the two columns.
 
 ## Row-level security
 

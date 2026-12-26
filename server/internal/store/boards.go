@@ -118,19 +118,60 @@ func (t *OrgTx) InsertBoardVersion(ctx context.Context, v NewBoardVersion) error
 	return nil
 }
 
-// LockBoard locks a live board's head row (FOR UPDATE) and returns its id, ETag and head
-// version, or core.ErrNotFound.
-func (t *OrgTx) LockBoard(ctx context.Context, uid string) (uuid.UUID, int64, int64, error) {
-	r, err := t.q.LockBoard(ctx, dbgen.LockBoardParams{OrgID: pgUUID(t.org), Uid: uid})
-	if err != nil {
-		return uuid.UUID{}, 0, 0, notFound("lock board", err)
-	}
-	return uuid.UUID(r.ID.Bytes), r.Etag, r.HeadVersion, nil
+// LockedBoard is a live board whose head row the transaction holds, and the folder it is in: Folder is
+// core.PersonalFolder for the top level of the viewer's own area.
+type LockedBoard struct {
+	ID, FolderID uuid.UUID
+	ETag         int64
+	Folder       string
+	Personal     bool
 }
 
-// BoardHead reads a live board's head with its head version, or core.ErrNotFound.
-func (t *OrgTx) BoardHead(ctx context.Context, uid string) (BoardHead, error) {
-	r, err := t.q.GetBoardHead(ctx, dbgen.GetBoardHeadParams{OrgID: pgUUID(t.org), Uid: uid})
+// LockBoard locks the head row (FOR UPDATE) of a live board the viewer may see, or returns
+// core.ErrNotFound. It looks before the lock, so that nobody waits on a board they may not see, and again
+// after it, since the board may have gone to another area while this waited.
+func (t *OrgTx) LockBoard(ctx context.Context, viewer uuid.UUID, uid string) (LockedBoard, error) {
+	id, err := t.BoardID(ctx, viewer, uid)
+	if err != nil {
+		return LockedBoard{}, err
+	}
+	r, err := t.q.LockBoardRow(ctx, dbgen.LockBoardRowParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
+	if err != nil {
+		return LockedBoard{}, notFound("lock board", err)
+	}
+	f, err := t.q.BoardFolder(ctx, dbgen.BoardFolderParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Viewer: pgUUID(viewer)})
+	if err != nil {
+		return LockedBoard{}, notFound("lock board: folder", err)
+	}
+	return LockedBoard{ID: id, FolderID: uuid.UUID(f.FolderID.Bytes), ETag: r.Etag, Folder: f.Uid, Personal: f.Personal}, nil
+}
+
+// SharedBoardID is the id of a live board in Shared, or core.ErrNotFound: for alerting, where a personal
+// board is a missing one for its owner too (ALR-101).
+func (t *OrgTx) SharedBoardID(ctx context.Context, uid string) (uuid.UUID, error) {
+	id, err := t.q.SharedBoardID(ctx, dbgen.SharedBoardIDParams{OrgID: pgUUID(t.org), Uid: uid})
+	if err != nil {
+		return uuid.UUID{}, notFound("shared board id", err)
+	}
+	return uuid.UUID(id.Bytes), nil
+}
+
+// LockSharedBoard is LockBoard for a board in Shared; it returns its id.
+func (t *OrgTx) LockSharedBoard(ctx context.Context, uid string) (uuid.UUID, error) {
+	id, err := t.SharedBoardID(ctx, uid)
+	if err != nil {
+		return uuid.UUID{}, err
+	}
+	if _, err := t.q.LockBoardRow(ctx, dbgen.LockBoardRowParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return uuid.UUID{}, notFound("lock shared board", err)
+	}
+	return t.SharedBoardID(ctx, uid)
+}
+
+// BoardHead reads the head of a live board the viewer may see with its head version, or
+// core.ErrNotFound.
+func (t *OrgTx) BoardHead(ctx context.Context, viewer uuid.UUID, uid string) (BoardHead, error) {
+	r, err := t.q.GetBoardHead(ctx, dbgen.GetBoardHeadParams{OrgID: pgUUID(t.org), Uid: uid, Viewer: pgUUID(viewer)})
 	if err != nil {
 		return BoardHead{}, notFound("board head", err)
 	}
@@ -174,11 +215,11 @@ func (t *OrgTx) RepairBoardTags(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
-// ListBoards returns at most 1000 live boards matching f, most recently updated first, whether
-// more matched, and the organisation's live boards whose tags cache is stale, all from one
+// ListBoards returns at most 1000 live boards the viewer may see and that match f, most recently updated
+// first, whether more matched, and how many boards the viewer may see have a stale tags cache, all from one
 // statement (T24-029). A stale row has TagsFresh false and no tags. Items is never nil.
-func (t *OrgTx) ListBoards(ctx context.Context, f core.BoardFilter) ([]core.BoardSummary, bool, int64, error) {
-	rows, err := t.q.ListBoards(ctx, dbgen.ListBoardsParams{OrgID: pgUUID(t.org), Q: f.Q, Tag: f.Tag})
+func (t *OrgTx) ListBoards(ctx context.Context, viewer uuid.UUID, f core.BoardFilter) ([]core.BoardSummary, bool, int64, error) {
+	rows, err := t.q.ListBoards(ctx, dbgen.ListBoardsParams{OrgID: pgUUID(t.org), Q: f.Q, Tag: f.Tag, Viewer: pgUUID(viewer)})
 	if err != nil {
 		return nil, false, 0, fmt.Errorf("store: list boards: %w", err)
 	}
@@ -198,7 +239,7 @@ func (t *OrgTx) ListBoards(ctx context.Context, f core.BoardFilter) ([]core.Boar
 	out = make([]core.BoardSummary, 0, len(rows))
 	for _, r := range rows {
 		s := core.BoardSummary{UID: r.Uid, Title: r.Title, Version: r.HeadVersion,
-			UpdatedAt: r.CreatedAt.Time, UpdatedBy: actorOf(r.AuthorKind, r.AuthorID), TagsFresh: r.Fresh}
+			UpdatedAt: r.CreatedAt.Time, UpdatedBy: actorOf(r.AuthorKind, r.AuthorID), TagsFresh: r.Fresh, Personal: r.Personal}
 		if r.Fresh {
 			s.Tags = tagsParam(r.Tags)
 		}
@@ -207,13 +248,13 @@ func (t *OrgTx) ListBoards(ctx context.Context, f core.BoardFilter) ([]core.Boar
 	return out, truncated, stale, nil
 }
 
-// BoardID returns a live board's id and title, or core.ErrNotFound.
-func (t *OrgTx) BoardID(ctx context.Context, uid string) (uuid.UUID, string, error) {
-	r, err := t.q.BoardIDByUID(ctx, dbgen.BoardIDByUIDParams{OrgID: pgUUID(t.org), Uid: uid})
+// BoardID returns the id of a live board the viewer may see, or core.ErrNotFound.
+func (t *OrgTx) BoardID(ctx context.Context, viewer uuid.UUID, uid string) (uuid.UUID, error) {
+	id, err := t.q.BoardIDByUID(ctx, dbgen.BoardIDByUIDParams{OrgID: pgUUID(t.org), Uid: uid, Viewer: pgUUID(viewer)})
 	if err != nil {
-		return uuid.UUID{}, "", notFound("board id", err)
+		return uuid.UUID{}, notFound("board id", err)
 	}
-	return uuid.UUID(r.ID.Bytes), r.Title, nil
+	return uuid.UUID(id.Bytes), nil
 }
 
 // Star stars the board for user; starring twice is a no-op.
@@ -232,31 +273,22 @@ func (t *OrgTx) Unstar(ctx context.Context, user, board uuid.UUID) error {
 	return nil
 }
 
-func refs(op string, uids, titles []string, err error) ([]core.BoardRef, error) {
-	if err != nil {
-		return nil, fmt.Errorf("store: %s: %w", op, err)
-	}
-	out := make([]core.BoardRef, 0, len(uids))
-	for i := range uids {
-		out = append(out, core.BoardRef{UID: uids[i], Title: titles[i]})
-	}
-	return out, nil
-}
-
-// ListStarred returns at most 200 live boards the user starred, ordered by title, and whether
+// ListStarred returns at most 200 live boards the user starred and may see, ordered by title, and whether
 // more exist.
 func (t *OrgTx) ListStarred(ctx context.Context, user uuid.UUID) ([]core.BoardRef, bool, error) {
-	rows, err := t.q.ListStarred(ctx, dbgen.ListStarredParams{OrgID: pgUUID(t.org), UserID: pgUUID(user)})
+	rows, err := t.q.ListStarred(ctx, dbgen.ListStarredParams{OrgID: pgUUID(t.org), Viewer: pgUUID(user)})
+	if err != nil {
+		return nil, false, fmt.Errorf("store: list starred: %w", err)
+	}
 	more := len(rows) > listStarredMax
 	if more {
 		rows = rows[:listStarredMax]
 	}
-	var uids, titles []string
+	out := make([]core.BoardRef, 0, len(rows))
 	for _, r := range rows {
-		uids, titles = append(uids, r.Uid), append(titles, r.Title)
+		out = append(out, core.BoardRef{UID: r.Uid, Title: r.Title, Personal: r.Personal})
 	}
-	out, err := refs("list starred", uids, titles, err)
-	return out, more && err == nil, err
+	return out, more, nil
 }
 
 // RecordView records that user viewed the board at `at` (the client's navigation time, clamped to
@@ -282,19 +314,21 @@ func (t *OrgTx) RecordView(ctx context.Context, user, board uuid.UUID, at *time.
 	return nil
 }
 
-// ListRecent returns at most limit live boards the user viewed, most recent first, and whether
+// ListRecent returns at most limit live boards the user viewed and may see, most recent first, and whether
 // more exist (one more row is read).
 func (t *OrgTx) ListRecent(ctx context.Context, user uuid.UUID, limit int) ([]core.BoardRef, bool, error) {
 	limit = min(max(limit, 0), recentMax)
-	rows, err := t.q.ListRecent(ctx, dbgen.ListRecentParams{OrgID: pgUUID(t.org), UserID: pgUUID(user), Limit: int32(limit + 1)}) //nolint:gosec // clamped to 1…201
+	rows, err := t.q.ListRecent(ctx, dbgen.ListRecentParams{OrgID: pgUUID(t.org), Viewer: pgUUID(user), Lim: int32(limit + 1)}) //nolint:gosec // clamped to 1…201
+	if err != nil {
+		return nil, false, fmt.Errorf("store: list recent: %w", err)
+	}
 	more := len(rows) > limit
 	if more {
 		rows = rows[:limit]
 	}
-	var uids, titles []string
+	out := make([]core.BoardRef, 0, len(rows))
 	for _, r := range rows {
-		uids, titles = append(uids, r.Uid), append(titles, r.Title)
+		out = append(out, core.BoardRef{UID: r.Uid, Title: r.Title, Personal: r.Personal})
 	}
-	out, err := refs("list recent", uids, titles, err)
-	return out, more && err == nil, err
+	return out, more, nil
 }

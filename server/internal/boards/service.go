@@ -3,6 +3,9 @@
 // hash-chained audit event per write in the same transaction (T11-006, T11-017), plus the starred
 // and recent boards of the principal. A create, a save that moves the head and a delete
 // recompute the alert rule link rows of the board in the same transaction (T16-032, #579).
+//
+// Every method answers for the caller (rc.Actor.ID): a board or folder in another person's Personal area
+// is one that doesn't exist (#879, IA-029).
 package boards
 
 import (
@@ -13,6 +16,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
@@ -40,6 +44,10 @@ type Service struct {
 	// or the previous release's in the test that proves its refusal of a newer row (§4.7).
 	schemaMax int64
 	logger    *slog.Logger
+	// authz answers which of the rules a move is about the caller may read (#879).
+	authz core.Authorizer
+	// private is core.PersonalPrivate; the tests set it for the day people sign in.
+	private bool
 	// afterRepair runs between the repair and the list transactions of ListBoards (tests only).
 	afterRepair func()
 	// afterInsert runs in CreateBoard's transaction after the board's insert, before its link
@@ -49,12 +57,19 @@ type Service struct {
 
 var _ core.Boards = (*Service)(nil)
 
+// Options are a service's options: Authz, nil for authz.Local.
+type Options struct{ Authz core.Authorizer }
+
 // New returns the service over db (the pulsus_app pool); a nil logger discards.
-func New(db *store.Db, logger *slog.Logger) *Service {
+func New(db *store.Db, logger *slog.Logger) *Service { return NewWith(db, logger, Options{}) }
+
+// NewWith is New with options.
+func NewWith(db *store.Db, logger *slog.Logger, o Options) *Service {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Service{db: db, now: time.Now, newUID: NewUID, schemaMax: spec.BoardSchemaVersion, logger: logger}
+	return &Service{db: db, now: time.Now, newUID: NewUID, schemaMax: spec.BoardSchemaVersion, logger: logger,
+		authz: authz.Or(o.Authz), private: core.PersonalPrivate}
 }
 
 // toBoard converts a head into the API's board: the spec upcast to the current version and in
@@ -85,8 +100,8 @@ func (s *Service) event(rc *core.RequestCtx, action, uid string, diff []byte) (c
 		ResourceID: uid, RequestID: rc.RequestID, Diff: diff}, nil
 }
 
-// ListBoards returns at most 1000 boards of the organisation matching f, whether more matched,
-// and how many live boards have tags not yet known (T24-029, plan #215 §4). It runs two
+// ListBoards returns at most 1000 boards the caller may see and that match f, whether more matched,
+// and how many live boards they may see have tags not yet known (T24-029, plan #215 §4). It runs two
 // transactions on the request's context: first a bounded repair of stale tag caches, committed on
 // its own, whose failure is logged (SQLSTATE only) and never fails the list; then the list itself,
 // one statement. Cancelling ctx stops either; the list then returns the context's error.
@@ -104,7 +119,7 @@ func (s *Service) ListBoards(ctx context.Context, rc *core.RequestCtx, f core.Bo
 	var p core.BoardPage
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		p.Items, p.Truncated, p.TagsStale, err = tx.ListBoards(ctx, f)
+		p.Items, p.Truncated, p.TagsStale, err = tx.ListBoards(ctx, rc.Actor.ID, f)
 		return err
 	})
 	if err != nil {
@@ -117,7 +132,7 @@ func (s *Service) ListBoards(ctx context.Context, rc *core.RequestCtx, f core.Bo
 func (s *Service) GetBoard(ctx context.Context, rc *core.RequestCtx, uid string) (core.Board, error) {
 	var b core.Board
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		h, err := tx.BoardHead(ctx, uid)
+		h, err := tx.BoardHead(ctx, rc.Actor.ID, uid)
 		if err != nil {
 			return err
 		}
@@ -129,7 +144,7 @@ func (s *Service) GetBoard(ctx context.Context, rc *core.RequestCtx, uid string)
 
 // CreateBoard validates spec, its clock zones included (spec.ParseNewBoard), and writes the board at
 // version 1 in the organisation's root folder, with a board.create audit event whose diff adds the
-// whole spec.
+// whole spec; in the Personal area it has no diff.
 func (s *Service) CreateBoard(ctx context.Context, rc *core.RequestCtx, raw []byte) (core.Board, error) {
 	return s.CreateBoardIn(ctx, rc, raw, core.RootFolder)
 }
@@ -151,7 +166,7 @@ func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []
 	}
 	var out core.Board
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		folder, err := boardFolder(ctx, tx, in)
+		folder, personal, err := s.boardFolder(ctx, tx, rc.Actor.ID, in)
 		if err != nil {
 			return err
 		}
@@ -189,14 +204,14 @@ func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []
 		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
 			return err
 		}
-		ev, err := s.event(rc, "board.create", uid, diff)
+		ev, err := s.event(rc, "board.create", uid, unless(personal, diff))
 		if err != nil {
 			return err
 		}
 		if _, err := tx.AppendAudit(ctx, ev); err != nil {
 			return err
 		}
-		h, err := tx.BoardHead(ctx, uid)
+		h, err := tx.BoardHead(ctx, rc.Actor.ID, uid)
 		if err != nil {
 			return err
 		}
@@ -226,15 +241,15 @@ func (s *Service) SaveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 	hash := spec.ContentHash(canon)
 	var res core.SaveResult
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, etag, _, err := tx.LockBoard(ctx, uid)
+		at, err := tx.LockBoard(ctx, rc.Actor.ID, uid)
 		if err != nil {
 			return err
 		}
-		head, err := tx.BoardHead(ctx, uid)
+		head, err := tx.BoardHead(ctx, rc.Actor.ID, uid)
 		if err != nil {
 			return err
 		}
-		if etag != ifMatch {
+		if at.ETag != ifMatch {
 			cur, err := s.toBoard(head)
 			if err != nil {
 				return err
@@ -261,24 +276,24 @@ func (s *Service) SaveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 			return err
 		}
 		next := head.Version + 1
-		if err := tx.InsertBoardVersion(ctx, store.NewBoardVersion{BoardID: id, Version: next, SchemaVersion: spec.BoardSchemaVersion,
+		if err := tx.InsertBoardVersion(ctx, store.NewBoardVersion{BoardID: at.ID, Version: next, SchemaVersion: spec.BoardSchemaVersion,
 			Spec: canon, ContentHash: hash[:], Author: rc.Actor, Message: message}); err != nil {
 			return err
 		}
-		if err := tx.MoveBoardHead(ctx, id, next, b.Title, b.Tags); err != nil {
+		if err := tx.MoveBoardHead(ctx, at.ID, next, b.Title, b.Tags); err != nil {
 			return err
 		}
 		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
 			return err
 		}
-		ev, err := s.event(rc, "board.update", uid, diff)
+		ev, err := s.event(rc, "board.update", uid, unless(at.Personal, diff))
 		if err != nil {
 			return err
 		}
 		if _, err := tx.AppendAudit(ctx, ev); err != nil {
 			return err
 		}
-		h, err := tx.BoardHead(ctx, uid)
+		h, err := tx.BoardHead(ctx, rc.Actor.ID, uid)
 		if err != nil {
 			return err
 		}
@@ -296,12 +311,12 @@ func (s *Service) SaveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 // its link rows become unlinked · boardDeleted (#579), and no rule changes (T16-033).
 func (s *Service) DeleteBoard(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
 	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, etag, _, err := tx.LockBoard(ctx, uid)
+		at, err := tx.LockBoard(ctx, rc.Actor.ID, uid)
 		if err != nil {
 			return err
 		}
-		if etag != ifMatch {
-			head, err := tx.BoardHead(ctx, uid)
+		if at.ETag != ifMatch {
+			head, err := tx.BoardHead(ctx, rc.Actor.ID, uid)
 			if err != nil {
 				return err
 			}
@@ -311,7 +326,7 @@ func (s *Service) DeleteBoard(ctx context.Context, rc *core.RequestCtx, uid stri
 			}
 			return &core.ConflictError{Current: cur}
 		}
-		if err := tx.SoftDeleteBoard(ctx, id); err != nil {
+		if err := tx.SoftDeleteBoard(ctx, at.ID); err != nil {
 			return err
 		}
 		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
@@ -342,7 +357,7 @@ func (s *Service) ListStarred(ctx context.Context, rc *core.RequestCtx) ([]core.
 // core.ErrNotFound; unstarring one is a no-op.
 func (s *Service) SetStarred(ctx context.Context, rc *core.RequestCtx, uid string, starred bool) error {
 	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, _, err := tx.BoardID(ctx, uid)
+		id, err := tx.BoardID(ctx, rc.Actor.ID, uid)
 		if errors.Is(err, core.ErrNotFound) && !starred {
 			return nil
 		}
@@ -373,7 +388,7 @@ func (s *Service) ListRecent(ctx context.Context, rc *core.RequestCtx, limit int
 // RecordView records that the principal viewed a live board, or returns core.ErrNotFound.
 func (s *Service) RecordView(ctx context.Context, rc *core.RequestCtx, uid string, at *time.Time) error {
 	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, _, err := tx.BoardID(ctx, uid)
+		id, err := tx.BoardID(ctx, rc.Actor.ID, uid)
 		if err != nil {
 			return err
 		}

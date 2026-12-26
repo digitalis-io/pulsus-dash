@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.60-rc · 2026-12-26 |
+| **Version** | 1.61-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -62,6 +62,7 @@ conventions of §4.0.
 | [IA-007](../product/02-information-architecture.md#ia-007--investigations) | §4.5 `investigations`, `evidence`, `timeline_events`, `participants` | `itest:investigation-store` (time-ordered items, post-mortem export contains all) |
 | [IA-008](../product/02-information-architecture.md#ia-008--waypoints) | §4.4 `waypoints` with `visibility` personal/team | `itest:waypoint-visibility` |
 | [IA-009](../product/02-information-architecture.md#ia-009--incident-and-investigation-identifiers) | §4.5 `org_sequences`: one number for `INC-n` and `INV-n` | `itest:incident-numbering` (concurrent creation, no gaps reused, INV shares INC number) |
+| [IA-029](../product/02-information-architecture.md#ia-029--shared-and-personal-boards) | §4.3 `folders.owner_id`, the roots of the areas, `boards.shared_version`, the audience of each statement | `itest:board-visibility`; `unit:board-query-audience`; `itest:area-move` |
 | [IA-010](../product/02-information-architecture.md#ia-010--entities-are-derived-from-telemetry) | §4.4 `entity_overrides` (names, owners, tiers) | `itest:entity-override-persist` |
 | [IA-011](../product/02-information-architecture.md#ia-011--configurable-entity-schema) | §4.4 `entity_schema` versioned per org | `itest:entity-schema-store` |
 | [ALR-004](../product/07-alerting.md#alr-004--evaluation-independent-of-the-pulsusdb-ruler) | §4.6 rules, contact points, routing, silences, maintenance in Postgres | `itest:alerting-ruler-disabled` |
@@ -345,11 +346,13 @@ CREATE TABLE identity_links (org_id uuid, provider text, external_user text, use
 
 ```sql
 CREATE TABLE folders (org_id uuid, id uuid, uid text, title text, path text NOT NULL,   -- uids: '/k3x…/9fa…/'; the root's is '/'
-  parent_id uuid CHECK (parent_id <> id),  -- the truth; null for the root alone
+  parent_id uuid CHECK (parent_id <> id),  -- the truth; null for the roots alone
+  owner_id uuid,  -- the user whose Personal area it is in; null: Shared. Set by a trigger from path, but for a root
   deleted_at timestamptz, CHECK (char_length(title) BETWEEN 1 AND 100),
   owner_team_id uuid, managed_by text, PRIMARY KEY (org_id, id), UNIQUE (org_id, uid),
   FOREIGN KEY (org_id, parent_id) REFERENCES folders (org_id, id));
 CREATE UNIQUE INDEX folders_sibling_title ON folders (org_id, parent_id, lower(title)) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX folders_personal_root ON folders (org_id, owner_id) WHERE parent_id IS NULL AND owner_id IS NOT NULL;
 CREATE INDEX ON folders (org_id, path text_pattern_ops);
 
 -- Generic versioned-content pattern: one head table + one versions table per kind.
@@ -358,6 +361,7 @@ CREATE TABLE boards (org_id uuid, id uuid, uid text NOT NULL, folder_id uuid, ti
   managed_by text,                      -- null | 'git:<repo_id>' | 'terraform' | 'provisioning'
   incident_open_count int NOT NULL DEFAULT 0,  -- "used during incidents" ranking (04 §4.3)
   search tsvector GENERATED ALWAYS AS (to_tsvector('simple', title || ' ' || array_to_string(tags, ' '))) STORED,
+  shared_version bigint,                -- the head when last moved to Shared; null: always shared
   deleted_at timestamptz, PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
 CREATE INDEX ON boards USING gin (search);
 CREATE TABLE board_versions (org_id uuid, board_id uuid, version int,
@@ -374,9 +378,21 @@ the truth and `path` is derived from it: made of uids, so a rename changes no pa
 its subtree in one transaction. Every folder write first takes the **tree lock**, the organisation's root row
 `FOR NO KEY UPDATE`, and checks parent, cycle, depth, limit and title under it. A board write into another folder than
 the root holds that folder `FOR SHARE`; the folder's delete takes it `FOR NO KEY UPDATE`, so the two exclude each
-other and foreign key checks pass. Lock order: root, folder, board, audit chain. A delete is soft and moves the
+other and foreign key checks pass. Lock order: root, folders, rules, boards, link locks, audit chain. A delete is soft and moves the
 folder's folders and boards, deleted ones too, to its parent; alert rules keep their `folder_id`. The index on
 `path` above comes with the per-folder grants (ENT-005).
+
+**Areas (#879, migration 47, IA-029).** A user's Personal area is the subtree of a root of its own: parent null,
+`managed_by` `system`, a random uid that no answer carries, made by the first write to it. The API calls it `personal`,
+as it calls Shared `root`. A trigger gives every folder below a root the owner of the root its path
+starts at, so the previous release keeps it right too. Depth, the 500 folders and the tree's 2,000 boards count per area. A board is where its folder is.
+- *Reads.* Every statement on `boards` or `folders` names its audience, `viewer`, `shared` or `system`, and
+  filters by `owner_id` in its own snapshot, before limits and counts; `unit:board-query-audience` holds it. What isn't
+  visible is `ErrNotFound`, before an ETag is compared.
+- *Moves between areas* hold, in this order: the tree root, the folders' rows, the rules filed in them by uid (`FOR NO KEY
+  UPDATE`), the boards by uid, their link locks, the audit chain. In that transaction the rules go to the root without a new version, the links are
+  recomputed, and a move to Shared sets `shared_version` to the head. A board write looks at the owner again once it holds the board's row.
+- *Audit.* Events in a Personal area have no diff; a move between the areas has the areas and the uids it is about.
 
 (`array_to_string` on a nullable `tags` is wrapped with `coalesce` in the real migration.)
 
@@ -2495,6 +2511,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.61-rc | 2026-12-26 | #879 part A (migration 47): §4.3 the areas Shared and Personal: `folders.owner_id` with its trigger and root index, `boards.shared_version`, the audience of each statement, the locks of a move between areas; §3 IA-029 |
 | 1.60-rc | 2026-12-26 | #877 part 1a (migration 46): §4.3 `folders.parent_id`, `deleted_at`, the sibling-title index, paths of uids, the soft delete that moves the contents up, the tree lock |
 | 1.59-rc | 2026-12-25 | #848: T11-011 a transaction that may hold the lease's row has the server's limits, also when it is refused. #851: T11-013 the follow-up index `notification_deliveries_group`; a follow-up's lock that writes wait behind is tried briefly and again |
 | 1.58-rc | 2026-12-25 | #757 (migration 45, [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md)): §4.6 `notify_tickets`; §4.5 a note at `external_refs` |

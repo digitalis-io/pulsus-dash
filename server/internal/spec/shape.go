@@ -296,7 +296,7 @@ const (
 	// UpdateEnvelope is {"spec": …, "message": "…"} with message optional.
 	UpdateEnvelope
 	// FolderCreateEnvelope is {"title": "…", "parent": "…"}, FolderUpdateEnvelope the same with both
-	// optional, and BoardMoveEnvelope {"folder": "…"} (#877).
+	// optional, and BoardMoveEnvelope {"folder": "…"} (#877); the last two take an optional "confirm" (#879).
 	FolderCreateEnvelope
 	FolderUpdateEnvelope
 	BoardMoveEnvelope
@@ -305,8 +305,8 @@ const (
 // envelopes are the shapes of the request bodies.
 var envelopes = map[Envelope]valueType{CreateEnvelope: tCreate, UpdateEnvelope: tUpdate,
 	FolderCreateEnvelope: {kind: kObject, shape: []field{{"title", true, tString}, {"parent", true, tString}}},
-	FolderUpdateEnvelope: {kind: kObject, shape: []field{{"title", false, tString}, {"parent", false, tString}}},
-	BoardMoveEnvelope:    {kind: kObject, shape: []field{{"folder", true, tString}}}}
+	FolderUpdateEnvelope: {kind: kObject, shape: []field{{"title", false, tString}, {"parent", false, tString}, {"confirm", false, tBool}}},
+	BoardMoveEnvelope:    {kind: kObject, shape: []field{{"folder", true, tString}, {"confirm", false, tBool}}}}
 
 // CheckEnvelope checks a whole request body with the shape rules of the spec: exactly one JSON
 // object, exact keys, no duplicate, the required ones, strings where they belong, no trailing data. The spec's

@@ -86,7 +86,7 @@ func (s *Service) BoardOverlays(ctx context.Context, rc *core.RequestCtx, boardU
 		if err := tx.SetStatementTimeout(ctx, statementTimeout); err != nil {
 			return err
 		}
-		if _, _, err := tx.BoardID(ctx, boardUID); err != nil {
+		if _, err := tx.SharedBoardID(ctx, boardUID); err != nil {
 			return err
 		}
 		out := boardJSON{Board: boardUID, From: from.UnixMilli(), To: to.UnixMilli(), Rules: []ruleJSON{}}

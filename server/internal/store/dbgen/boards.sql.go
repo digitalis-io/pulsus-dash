@@ -37,24 +37,22 @@ func (q *Queries) AuditLock(ctx context.Context, dollar_1 pgtype.UUID) error {
 }
 
 const boardIDByUID = `-- name: BoardIDByUID :one
-SELECT id, title FROM boards WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL
+SELECT b.id FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = $1 AND b.uid = $2 AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = $3::uuid)
 `
 
 type BoardIDByUIDParams struct {
-	OrgID pgtype.UUID
-	Uid   string
+	OrgID  pgtype.UUID
+	Uid    string
+	Viewer pgtype.UUID
 }
 
-type BoardIDByUIDRow struct {
-	ID    pgtype.UUID
-	Title string
-}
-
-func (q *Queries) BoardIDByUID(ctx context.Context, arg BoardIDByUIDParams) (BoardIDByUIDRow, error) {
-	row := q.db.QueryRow(ctx, boardIDByUID, arg.OrgID, arg.Uid)
-	var i BoardIDByUIDRow
-	err := row.Scan(&i.ID, &i.Title)
-	return i, err
+// audience: viewer
+func (q *Queries) BoardIDByUID(ctx context.Context, arg BoardIDByUIDParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, boardIDByUID, arg.OrgID, arg.Uid, arg.Viewer)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const ensureRootFolder = `-- name: EnsureRootFolder :exec
@@ -69,6 +67,7 @@ type EnsureRootFolderParams struct {
 
 // Boards, folders, stars, recent views and audit events (plan #61 §3.2). Every query names
 // org_id = $1 explicitly (T11-002) in addition to the row-level security policies.
+// audience: system
 func (q *Queries) EnsureRootFolder(ctx context.Context, arg EnsureRootFolderParams) error {
 	_, err := q.db.Exec(ctx, ensureRootFolder, arg.OrgID, arg.ID)
 	return err
@@ -77,12 +76,14 @@ func (q *Queries) EnsureRootFolder(ctx context.Context, arg EnsureRootFolderPara
 const getBoardHead = `-- name: GetBoardHead :one
 SELECT b.id, b.uid, b.title, b.head_version, b.etag, v.spec, v.schema_version, v.content_hash, v.created_at, v.author_kind, v.author_id
 FROM boards b JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
-WHERE b.org_id = $1 AND b.uid = $2 AND b.deleted_at IS NULL
+JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = $1 AND b.uid = $2 AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = $3::uuid)
 `
 
 type GetBoardHeadParams struct {
-	OrgID pgtype.UUID
-	Uid   string
+	OrgID  pgtype.UUID
+	Uid    string
+	Viewer pgtype.UUID
 }
 
 type GetBoardHeadRow struct {
@@ -99,8 +100,9 @@ type GetBoardHeadRow struct {
 	AuthorID      pgtype.UUID
 }
 
+// audience: viewer
 func (q *Queries) GetBoardHead(ctx context.Context, arg GetBoardHeadParams) (GetBoardHeadRow, error) {
-	row := q.db.QueryRow(ctx, getBoardHead, arg.OrgID, arg.Uid)
+	row := q.db.QueryRow(ctx, getBoardHead, arg.OrgID, arg.Uid, arg.Viewer)
 	var i GetBoardHeadRow
 	err := row.Scan(
 		&i.ID,
@@ -172,6 +174,7 @@ type InsertBoardParams struct {
 	Tags     []string
 }
 
+// audience: system
 // The head at version 1 with its tags cache fresh (tags_version = head_version, T24-029).
 func (q *Queries) InsertBoard(ctx context.Context, arg InsertBoardParams) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, insertBoard,
@@ -223,24 +226,27 @@ func (q *Queries) InsertBoardVersion(ctx context.Context, arg InsertBoardVersion
 
 const listBoards = `-- name: ListBoards :many
 WITH m AS (
-  SELECT b.uid, b.title, b.tags, b.tags_version = b.head_version AS fresh, b.head_version, v.created_at, v.author_kind, v.author_id,
+  SELECT b.uid, b.title, (f.owner_id IS NOT NULL) AS personal, b.tags, b.tags_version = b.head_version AS fresh, b.head_version, v.created_at, v.author_kind, v.author_id,
          ($1::text = '' OR strpos(lower(b.title COLLATE "C"), lower($1::text COLLATE "C")) > 0
             OR (b.tags_version = b.head_version AND lower($1::text COLLATE "C") = ANY (b.tags)))
      AND ($2::text = '' OR (b.tags_version = b.head_version AND $2::text = ANY (b.tags))) AS hit
   FROM boards b JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
-  WHERE b.org_id = $3 AND b.deleted_at IS NULL),
+  JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+  WHERE b.org_id = $3 AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = $4::uuid)),
 st AS (SELECT count(*) FILTER (WHERE NOT fresh) AS tags_stale FROM m)
 SELECT st.tags_stale, (h.uid IS NOT NULL)::boolean AS found, coalesce(h.uid, '')::text AS uid, coalesce(h.title, '')::text AS title,
+       coalesce(h.personal, false)::boolean AS personal,
        coalesce(h.fresh, false)::boolean AS fresh, coalesce(CASE WHEN h.fresh THEN h.tags END, '{}')::text[] AS tags,
        coalesce(h.head_version, 0)::bigint AS head_version, h.created_at, coalesce(h.author_kind, '')::text AS author_kind, h.author_id
-FROM st LEFT JOIN LATERAL (SELECT uid, title, tags, fresh, head_version, created_at, author_kind, author_id, hit FROM m WHERE hit ORDER BY created_at DESC, uid LIMIT 1001) h ON true
+FROM st LEFT JOIN LATERAL (SELECT uid, title, personal, tags, fresh, head_version, created_at, author_kind, author_id, hit FROM m WHERE hit ORDER BY created_at DESC, uid LIMIT 1001) h ON true
 ORDER BY h.created_at DESC NULLS LAST, h.uid
 `
 
 type ListBoardsParams struct {
-	Q     string
-	Tag   string
-	OrgID pgtype.UUID
+	Q      string
+	Tag    string
+	OrgID  pgtype.UUID
+	Viewer pgtype.UUID
 }
 
 type ListBoardsRow struct {
@@ -248,6 +254,7 @@ type ListBoardsRow struct {
 	Found       bool
 	Uid         string
 	Title       string
+	Personal    bool
 	Fresh       bool
 	Tags        []string
 	HeadVersion int64
@@ -256,12 +263,18 @@ type ListBoardsRow struct {
 	AuthorID    pgtype.UUID
 }
 
-// One statement (T24-029): the matching boards (at most 1001, most recently updated first), and
-// tagsStale, the organisation's live stale rows. With no match it returns one row with found false.
+// audience: viewer
+// One statement (T24-029): the matching boards the viewer may see (at most 1001, most recently updated first), and
+// tagsStale, those of them all with stale tags. With no match it returns one row with found false.
 // q is a title substring (strpos: % and _ are literal) or an exact fresh tag, folded ASCII-only
 // (COLLATE "C"); tag is an exact fresh tag; "" is absent. A stale row matches by title only.
 func (q *Queries) ListBoards(ctx context.Context, arg ListBoardsParams) ([]ListBoardsRow, error) {
-	rows, err := q.db.Query(ctx, listBoards, arg.Q, arg.Tag, arg.OrgID)
+	rows, err := q.db.Query(ctx, listBoards,
+		arg.Q,
+		arg.Tag,
+		arg.OrgID,
+		arg.Viewer,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -274,6 +287,7 @@ func (q *Queries) ListBoards(ctx context.Context, arg ListBoardsParams) ([]ListB
 			&i.Found,
 			&i.Uid,
 			&i.Title,
+			&i.Personal,
 			&i.Fresh,
 			&i.Tags,
 			&i.HeadVersion,
@@ -292,23 +306,27 @@ func (q *Queries) ListBoards(ctx context.Context, arg ListBoardsParams) ([]ListB
 }
 
 const listRecent = `-- name: ListRecent :many
-SELECT b.uid, b.title FROM recent_views r JOIN boards b ON b.org_id = r.org_id AND b.id = r.id
-WHERE r.org_id = $1 AND r.user_id = $2 AND r.kind = 'board' AND b.deleted_at IS NULL ORDER BY r.viewed_at DESC, r.id DESC LIMIT $3
+SELECT b.uid, b.title, (f.owner_id IS NOT NULL)::boolean AS personal
+FROM recent_views r JOIN boards b ON b.org_id = r.org_id AND b.id = r.id JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE r.org_id = $1 AND r.user_id = $2::uuid AND r.kind = 'board' AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = $2::uuid)
+ORDER BY r.viewed_at DESC, r.id DESC LIMIT $3::int
 `
 
 type ListRecentParams struct {
 	OrgID  pgtype.UUID
-	UserID pgtype.UUID
-	Limit  int32
+	Viewer pgtype.UUID
+	Lim    int32
 }
 
 type ListRecentRow struct {
-	Uid   string
-	Title string
+	Uid      string
+	Title    string
+	Personal bool
 }
 
+// audience: viewer
 func (q *Queries) ListRecent(ctx context.Context, arg ListRecentParams) ([]ListRecentRow, error) {
-	rows, err := q.db.Query(ctx, listRecent, arg.OrgID, arg.UserID, arg.Limit)
+	rows, err := q.db.Query(ctx, listRecent, arg.OrgID, arg.Viewer, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +334,7 @@ func (q *Queries) ListRecent(ctx context.Context, arg ListRecentParams) ([]ListR
 	var items []ListRecentRow
 	for rows.Next() {
 		var i ListRecentRow
-		if err := rows.Scan(&i.Uid, &i.Title); err != nil {
+		if err := rows.Scan(&i.Uid, &i.Title, &i.Personal); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -328,22 +346,25 @@ func (q *Queries) ListRecent(ctx context.Context, arg ListRecentParams) ([]ListR
 }
 
 const listStarred = `-- name: ListStarred :many
-SELECT b.uid, b.title FROM stars s JOIN boards b ON b.org_id = s.org_id AND b.id = s.object_id
-WHERE s.org_id = $1 AND s.user_id = $2 AND s.kind = 'board' AND b.deleted_at IS NULL ORDER BY lower(b.title), b.uid LIMIT 201
+SELECT b.uid, b.title, (f.owner_id IS NOT NULL)::boolean AS personal
+FROM stars s JOIN boards b ON b.org_id = s.org_id AND b.id = s.object_id JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE s.org_id = $1 AND s.user_id = $2::uuid AND s.kind = 'board' AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = $2::uuid) ORDER BY lower(b.title), b.uid LIMIT 201
 `
 
 type ListStarredParams struct {
 	OrgID  pgtype.UUID
-	UserID pgtype.UUID
+	Viewer pgtype.UUID
 }
 
 type ListStarredRow struct {
-	Uid   string
-	Title string
+	Uid      string
+	Title    string
+	Personal bool
 }
 
+// audience: viewer
 func (q *Queries) ListStarred(ctx context.Context, arg ListStarredParams) ([]ListStarredRow, error) {
-	rows, err := q.db.Query(ctx, listStarred, arg.OrgID, arg.UserID)
+	rows, err := q.db.Query(ctx, listStarred, arg.OrgID, arg.Viewer)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +372,7 @@ func (q *Queries) ListStarred(ctx context.Context, arg ListStarredParams) ([]Lis
 	var items []ListStarredRow
 	for rows.Next() {
 		var i ListStarredRow
-		if err := rows.Scan(&i.Uid, &i.Title); err != nil {
+		if err := rows.Scan(&i.Uid, &i.Title, &i.Personal); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -362,24 +383,28 @@ func (q *Queries) ListStarred(ctx context.Context, arg ListStarredParams) ([]Lis
 	return items, nil
 }
 
-const lockBoard = `-- name: LockBoard :one
-SELECT id, etag, head_version FROM boards WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE
+const lockBoardRow = `-- name: LockBoardRow :one
+SELECT id, etag, head_version FROM boards WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE
 `
 
-type LockBoardParams struct {
+type LockBoardRowParams struct {
 	OrgID pgtype.UUID
-	Uid   string
+	ID    pgtype.UUID
 }
 
-type LockBoardRow struct {
+type LockBoardRowRow struct {
 	ID          pgtype.UUID
 	Etag        int64
 	HeadVersion int64
 }
 
-func (q *Queries) LockBoard(ctx context.Context, arg LockBoardParams) (LockBoardRow, error) {
-	row := q.db.QueryRow(ctx, lockBoard, arg.OrgID, arg.Uid)
-	var i LockBoardRow
+// audience: system
+// After BoardIDByUID or SharedBoardID, and before BoardFolder or SharedBoardID again: the folder may have
+// got another owner while this waited. It takes no part in the join, which a waiting lock would answer
+// from the rows of before.
+func (q *Queries) LockBoardRow(ctx context.Context, arg LockBoardRowParams) (LockBoardRowRow, error) {
+	row := q.db.QueryRow(ctx, lockBoardRow, arg.OrgID, arg.ID)
+	var i LockBoardRowRow
 	err := row.Scan(&i.ID, &i.Etag, &i.HeadVersion)
 	return i, err
 }
@@ -397,6 +422,7 @@ type MoveBoardHeadParams struct {
 	Tags        []string
 }
 
+// audience: system
 // Every head move by this binary refreshes the tags cache (T24-029).
 func (q *Queries) MoveBoardHead(ctx context.Context, arg MoveBoardHeadParams) error {
 	_, err := q.db.Exec(ctx, moveBoardHead,
@@ -432,6 +458,7 @@ FROM s, board_versions v
 WHERE b.org_id = $1 AND b.id = s.id AND v.org_id = $1 AND v.board_id = b.id AND v.version = b.head_version
 `
 
+// audience: system
 // Refreshes at most 200 stale cache rows of the organisation from their head specs (T24-029); rows
 // a save holds (FOR UPDATE) are skipped, never waited for. No audit event, no ETag change.
 func (q *Queries) RepairBoardTags(ctx context.Context, orgID pgtype.UUID) (int64, error) {
@@ -446,8 +473,28 @@ const rootFolderID = `-- name: RootFolderID :one
 SELECT id FROM folders WHERE org_id = $1 AND uid = 'root'
 `
 
+// audience: system
 func (q *Queries) RootFolderID(ctx context.Context, orgID pgtype.UUID) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, rootFolderID, orgID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const sharedBoardID = `-- name: SharedBoardID :one
+SELECT b.id FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = $1 AND b.uid = $2 AND b.deleted_at IS NULL AND f.owner_id IS NULL
+`
+
+type SharedBoardIDParams struct {
+	OrgID pgtype.UUID
+	Uid   string
+}
+
+// audience: shared
+// For alerting, where a personal board is a missing one for everyone (ALR-101).
+func (q *Queries) SharedBoardID(ctx context.Context, arg SharedBoardIDParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, sharedBoardID, arg.OrgID, arg.Uid)
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -462,6 +509,7 @@ type SoftDeleteBoardParams struct {
 	ID    pgtype.UUID
 }
 
+// audience: system
 func (q *Queries) SoftDeleteBoard(ctx context.Context, arg SoftDeleteBoardParams) error {
 	_, err := q.db.Exec(ctx, softDeleteBoard, arg.OrgID, arg.ID)
 	return err
