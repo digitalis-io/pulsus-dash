@@ -150,13 +150,13 @@ export function lineColumns(
 export { bucketEnd } from '../../data/frames';
 
 /**
- * A heatmap's buckets merged to at most one per CSS px column, `stride` counts per bucket summed; a
- * merged cell is NaN when any of its counts is non-finite (T02 §4.4 gaps rule, plan #63 §4.3.1). A
- * bucket is kept when its interval [start, end) overlaps the window, and is placed
- * at its start clipped to the window, so a bucket that begins before `from` still covers the left
- * edge; buckets wholly outside the window are dropped, never merged into the edge columns. A group
- * starts at its first (clipped) bucket; `endMs` is the clipped end of the last kept bucket. Used
- * when there are more buckets than CSS px.
+ * A heatmap's buckets merged to at most one per CSS px column: each cell, `stride` per bucket, is the
+ * highest of its steps, so a burst stays and the number is one that was counted (T02 §4.4, #857); NaN only when
+ * every step's is. A bucket is kept when its interval [start, end) overlaps the window, and is placed at
+ * its start clipped to the window (`ts`), so one that begins before `from` still covers the left
+ * edge; buckets wholly outside are dropped, never merged into the edge columns. `at` has the columns' own
+ * starts, `steps` how many each has, `toMs` the last one's own end and `endMs` that end clipped. Used when there are more
+ * buckets than CSS px.
  */
 export function mergeBuckets(
   ts: Float64Array,
@@ -164,31 +164,50 @@ export function mergeBuckets(
   stride: number,
   w: TimeWindow,
   plot: PlotRect,
-): { ts: Float64Array; counts: Float64Array; endMs: number } {
+): {
+  ts: Float64Array;
+  at: Float64Array;
+  counts: Float64Array;
+  steps: Uint32Array;
+  endMs: number;
+  toMs: number;
+} {
   const n = columnCount(plot);
   const starts: number[] = [];
-  const sums: number[] = [];
+  const at: number[] = [];
+  const out: number[] = [];
+  const steps: number[] = [];
   let lastX = -1;
-  let endMs = w.toMs;
+  let toMs = w.toMs;
   for (let i = 0; i < ts.length; i++) {
     const start = ts[i] ?? NaN;
     const end = bucketEnd(ts, i, w.toMs);
     if (!(start < w.toMs && end > w.fromMs)) continue;
     const t = Math.max(start, w.fromMs);
-    endMs = Math.min(end, w.toMs);
+    toMs = end;
     const x = n === 0 ? 0 : columnOf(t, w, n);
     if (x !== lastX || starts.length === 0) {
       starts.push(t);
-      for (let b = 0; b < stride; b++) sums.push(0);
+      at.push(start);
+      steps.push(0);
+      for (let b = 0; b < stride; b++) out.push(NaN);
       lastX = x;
     }
+    steps[steps.length - 1] = (steps[steps.length - 1] ?? 0) + 1;
     const base = (starts.length - 1) * stride;
     for (let b = 0; b < stride; b++) {
-      const c = counts[i * stride + b] ?? 0;
-      sums[base + b] = Number.isFinite(c) ? (sums[base + b] ?? 0) + c : NaN;
+      const c = counts[i * stride + b] ?? NaN;
+      if (Number.isFinite(c) && !((out[base + b] ?? NaN) >= c)) out[base + b] = c;
     }
   }
-  return { ts: new Float64Array(starts), counts: new Float64Array(sums), endMs };
+  return {
+    ts: new Float64Array(starts),
+    at: new Float64Array(at),
+    counts: new Float64Array(out),
+    steps: new Uint32Array(steps),
+    endMs: Math.min(toMs, w.toMs),
+    toMs,
+  };
 }
 
 /** Steps narrower than this (CSS px) are merged, into bars of at least `MERGED_BAR_PX` (#849). */

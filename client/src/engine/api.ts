@@ -713,6 +713,9 @@ export interface TimeHoverEvent {
   readonly source: 'pointer' | 'keyboard';
   /** The snapped sample or bucket start. */
   readonly tMs: number;
+  /** A heatmap's column: its end, and how many steps its cells are the highest of when more than one (#857). */
+  readonly toMs?: number;
+  readonly steps?: number;
   readonly xCss: number;
   readonly yCss: number;
   /** Every shown series, in draw order; NaN samples omitted. */
@@ -809,6 +812,8 @@ export type HoverItem =
       readonly tMs: number;
       readonly toMs: number;
       readonly count: number;
+      /** The steps it is the highest of; absent: one. */
+      readonly steps?: number;
     }
   /** A geomap mark (ADR-0027): a row key or `cluster:` + seed, and its row keys, sorted. */
   | { readonly kind: 'geo'; readonly id: string; readonly keys: readonly string[] }
@@ -994,6 +999,8 @@ export interface StateSummary {
   /** Reduction marks drawn (k) and the parts they hold (n). */
   readonly reduced: number;
   readonly reducedParts: number;
+  /** Some alert run is drawn wider than it lasted (T21-003, #857). */
+  readonly widened?: true;
   /** Series no longer returned (T21-008 (b)). */
   readonly vanished: number;
   /** Per page: the worst watch, degraded or failing state of its rows, else null. */

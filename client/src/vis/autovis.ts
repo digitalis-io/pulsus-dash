@@ -36,9 +36,24 @@ export type ExploreResult =
        * with no sample as 0 unless the panel sets `nulls` (T27-002). Absent: not a count.
        */
       readonly countLike?: true;
+      /**
+       * The window's end, when the newest values were read then (`asOf`): those of the grid's last point, at or up
+       * to a step after it (#857). Absent: they are of a time after a fixed window.
+       */
+      readonly asOfMs?: number;
     }
   | { readonly kind: 'scalar'; readonly scalar: ScalarFrame; readonly completeness: Completeness }
   | { readonly kind: 'string'; readonly value: string; readonly completeness: Completeness };
+
+/**
+ * `r` over a window that ends at `toMs`, with the time its newest values were read when that is the window's end: the
+ * window is one up to now (`toNow`, whenever it is asked for), or the grid has a point just there. Decided once, kept
+ * by every plan of the answer.
+ */
+export function asOf(r: ExploreResult, toMs: number, toNow: boolean): ExploreResult {
+  if (r.kind !== 'series') return r;
+  return toNow || r.series.some((s) => s.timestamps.at(-1) === toMs) ? { ...r, asOfMs: toMs } : r;
+}
 
 /** Frames on a range grid: a PromQL range result, a log volume or a LogQL metric answer. */
 export function fromRange(r: RangeFrame & { readonly countLike?: true }): ExploreResult {

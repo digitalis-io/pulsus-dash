@@ -24,7 +24,7 @@ import { useTimeContext } from '../state/useTimeContext';
 import { StateEncoding } from '../theme/stateEncoding';
 import { VanishedKeys } from '../boards/vanished';
 import { namedSeries } from '../vis/legendFormat';
-import { gapStep } from '../vis/transforms/stateRuns';
+import { gapStep, newestAt } from '../vis/transforms/stateRuns';
 import { stateLegend, stateTable } from '../vis/transforms/stateTable';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from './ChartFrame';
 import { PanelTable } from './PanelTable';
@@ -88,6 +88,7 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
   const selection = useSelection();
   const selected = useMemo(() => new Set(selection?.keys ?? []), [selection]);
   const step = data.kind === 'series' ? data.stepMs : undefined;
+  const asOfMs = data.kind === 'series' ? data.asOfMs : undefined;
   const rows = useMemo(
     () =>
       table
@@ -98,9 +99,10 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
             gapStep(step, shown),
             win,
             spec.unit,
+            newestAt(asOfMs, win.toMs, win.toMs),
           )
         : null,
-    [table, panelId, shown, spec, step, win],
+    [table, panelId, shown, spec, step, win, asOfMs],
   );
 
   // Shift+T flips the table (a native listener: the root is no control of its own).
@@ -136,6 +138,8 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
 
   const meter: string[] = [];
   if (states !== null) {
+    // First, as a narrow panel cuts the end (#857).
+    if (states.widened === true) meter.push(t('state.widenedMeter'));
     if (states.reduced > 0) {
       meter.push(t('state.reducedMeter', { k: states.reduced, n: states.reducedParts }));
     }
@@ -176,7 +180,13 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
       </div>
       <div className={cx(styles['under'])}>
         <StateLegend entries={legend} />
-        <Tooltip label={t('state.info')}>
+        <Tooltip
+          label={
+            states?.widened === true
+              ? `${t('state.info')}. ${t('state.widenedMeter')}`
+              : t('state.info')
+          }
+        >
           <IconButton icon="info" aria-label={t('state.infoLabel')} data-state-info="" />
         </Tooltip>
         {pages > 1 && (
@@ -215,8 +225,13 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
         )}
       </div>
       {meter.length > 0 && (
-        <div className={cx(styles['under'])}>
-          <p className={cx(styles['meter'])} role="status" data-state-meter="">
+        <div className={cx(styles['under'], styles['meterLine'])}>
+          <p
+            className={cx(styles['meter'])}
+            role="status"
+            title={meter.join(' · ')}
+            data-state-meter=""
+          >
             {meter.join(' · ')}
           </p>
         </div>

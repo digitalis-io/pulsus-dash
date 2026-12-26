@@ -62,11 +62,18 @@ first `nan` mapping or "no data", drawn with the subtle hatch (always, whatever 
 step after a sample is not yet due and stays blank; a series with no samples is Unknown over the
 whole window. A vanished series reads "no longer returned", whatever the `nan` mapping says.
 
+A sample goes forward from its time, as a value read at that moment does. When the query's windows cover the step (`PanelRun.perStep`,
+`perStep` in Explore) or the server applied a rate, `framePlan` moves the times back by the step instead (T21-004, #857). Else the last point, when it lies past the end of a window up to now, gets the time of that end
+(`readBy`). `asOf` decides that from the page's range (`to` is `now`), and `ExploreResult.asOfMs`, then `FrameData.asOfMs`, keeps it for every plan of the answer. `newestAt` says whether that newest sample holds at the drawn window's end:
+while the window the frame is set to (`FrameController.setToMs`) reaches `asOfMs`, so all through a refresh's glide and while the pointer holds it, and not after a pan or zoom away. The sample keeps its own time. It is a part of no length when its state differs from the one before. `reduceRow` makes the last run its own mark. The page marker (`pageWorst`)
+counts what the rows draw (`worstIn`, one pass per series that stops at the window's end).
+
 Adjacent parts with the same drawn text, colour and pattern merge into a run, whatever their raw
 values: the run keeps its parts, `mixed`, `distinct` and `samples`. A run narrower than 6 CSS px
 is short; consecutive short runs become one **reduction mark**, "n states", drawn as a neutral
-half-height bar in the `reduced` token. It never takes a member's colour. Watch, degraded and
-failing members in a cluster (centres within 8 px) keep a 1 device px tick each above the bar; a
+half-height bar in the `reduced` token. The bar never takes a member's colour; watch, degraded and
+failing members are drawn in theirs, each in its place. `overlays` places these and a newest run under 6 px (the widths are T21-003's); they are drawn after all of
+the row's marks, and the pointer and a click ask them first. When one is wider than it lasted, `StateSummary.widened` puts "Short problems are drawn wider than they lasted" first on the meter line, which takes up to three lines and has all of it in its title, and in the ⓘ button's tooltip. A
 glyph is drawn only by the fit rule below. The meter line reads "k reduced
 marks (n parts): hover or zoom to identify" while any is drawn.
 
@@ -101,10 +108,10 @@ Owner decision 2026-11-30 (T21-003 as amended), in `src/engine/canvas2d/stateGly
 | A narrower run | no glyph of its own: never squashed, clipped, overlapped or partial |
 | Adjacent narrow run marks of one state whose visible span fits | one glyph, centred on the span, knocked out of the shared fill |
 | A reduction mark | no glyph (it claims no state); it ends a span |
-| Patterns preference on, or forced colours, and a narrow watch, degraded or failing run left without a glyph | a top-edge tick in its state, 1 device px wide, one per device px (the worst state there) |
+| Patterns preference on, or forced colours, and a narrow watch, degraded or failing run left without a glyph | a top-edge tick, knocked out of its fill, 1 device px wide, one per device px (the worst state there) |
 
 No two glyphs touch: a wide run's glyph keeps 4 px inside its run and a centred glyph its span's
-padding. The reduction's cluster ticks stay. On a wide range the rows are clean colour bars; glyphs appear as the view zooms in. The
+padding. On a wide range the rows are clean colour bars; glyphs appear as the view zooms in. The
 glyph stays in the legend, the tooltip and the Inspector. The gallery entries `state-timeline-wide`
 and `state-timeline-zoomed` (`/dev/states`) show both ends, in the goldens.
 
@@ -145,7 +152,7 @@ these marks, and runs the same transforms and fixtures:
 
 - instanced rectangles with a pattern id per instance (solid, the seven category patterns, grid
   and hatch) and per-instance alpha (M3);
-- the neutral half-height reduction bar and 1 device px ticks (M3);
+- the neutral half-height reduction bar and the alert runs over it (M3);
 - the state glyph atlas with a halo disc (M9);
 - the axis, row label and value texts (M8);
 - the selection band and the focus ring (M3, M1).

@@ -34,6 +34,7 @@ import { withTimeout } from '../data/requestTimeout';
 import { whenFree } from '../data/whenFree';
 import { isApiError } from '../api/types';
 import { perStep } from '../data/perStep';
+import { asOf } from '../vis/autovis';
 import { barSteps, logGrid } from '../data/step';
 import type { Diagnostic } from '../editor/lang/types';
 import { firstPageError } from '../explore/logsRun';
@@ -201,7 +202,8 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // The frame path (§3.3): the PromQL panel's key and options, `fetchLogFrame` as its function.
   // Bars have at most a step per 4 px of plot: the volume's always, a metric's when its windows grow
   // with the step (#849).
-  const few = path === 'logs-bars' && (a.perStep ?? perStep(text, 'logql'));
+  const covers = a.perStep ?? perStep(text, 'logql');
+  const few = path === 'logs-bars' && covers;
   const frameWidth = widthPx !== null && widthPx > 0 && few ? barSteps(widthPx) : widthPx;
   const stepMs =
     timeReady && frameWidth !== null && frameWidth > 0
@@ -255,7 +257,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
         path === 'logs-bars' ? barSteps(width.panel ?? 0) : null,
         signal,
       );
-      return { key: queryKey, ...o };
+      return { key: queryKey, ...o, result: asOf(o.result, toMs, board.search.to === 'now') };
     },
   });
 
@@ -354,6 +356,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       stream,
       placeholder: false,
       retry: NO_RETRY,
+      perStep: covers,
       store: 'off' as const,
       rank: null,
       stale: NO_STALE,
@@ -370,6 +373,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       diagnostics,
       fetching,
       runStep,
+      covers,
       expanded,
       stream,
     ],

@@ -29,7 +29,7 @@ import type { PlannedQuery, RankStat } from '../data/decode';
 import { rankedKind, rankToSend, type RankBy } from '../boards/rank';
 import type { LabelFilter } from '../api/types';
 import type { QueryLanguage } from '../editor/lang/types';
-import { fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
+import { asOf, fromInstant, fromRange, type ExploreResult, type VisParam } from '../vis/autovis';
 import type { FramePlan } from '../vis/framePlan';
 import { overQueryLimit } from './querySize';
 
@@ -92,6 +92,8 @@ export interface RunInput {
   /** Read through a ref by the query function: a width change within one step does not refetch. */
   readonly widthPx: number | null;
   readonly window: { readonly fromMs: number; readonly toMs: number };
+  /** The window is one up to now (its `to` is `now`), however long ago that was (#857); absent = a fixed one. */
+  readonly toNow?: boolean;
   /** The clock anchor and the refresh epoch of the window (the range store's freshness, #304). */
   readonly anchorMs?: number;
   readonly epoch?: number;
@@ -171,6 +173,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const queryClient = useQueryClient();
   const { tenant, q, inputs } = a;
   const { fromMs, toMs } = a.window;
+  const toNow = a.toNow === true;
   const { lang, degraded, stepMs, rate, bars = false } = inputs;
   const filters = a.filters ?? NO_FILTERS;
   const fJson = filtersJson(filters);
@@ -272,7 +275,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
   const fromAssembly = (a: Assembled, durationMs: number): RunOutcome => ({
     text: q,
     planned: a.visible.planned,
-    result: fromRange(a.visible),
+    result: asOf(fromRange(a.visible), toMs, toNow),
     durationMs,
     scope: view?.id.scope ?? '',
   });
@@ -338,7 +341,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
         if (r.scope !== undefined && r.scope !== null) {
           store.observeScope(tenant, r.scope, store.now());
         }
-        return done(r.planned, fromRange(r));
+        return done(r.planned, asOf(fromRange(r), toMs, toNow));
       }
       const r = await whenFree(signal, shown, () =>
         api.queryInstant(

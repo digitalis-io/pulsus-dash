@@ -1164,6 +1164,7 @@ class Canvas2DFrame implements ChartFrame {
       spec: this.spec,
       data: this.data,
       window: { fromMs: v.lo, toMs: v.hi },
+      setToMs: this.ctl.setToMs ?? v.hi,
       cssW: this.cssW,
       cssH: this.cssH,
       timeZone: this.init.timeZone,

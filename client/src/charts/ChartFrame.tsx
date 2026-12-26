@@ -105,7 +105,7 @@ import { useWheelHint } from './WheelHint';
 import { useFixedViewHint } from './FixedViewHint';
 import {
   axisNoteText,
-  barSpanOf,
+  hoverSpan,
   crosshairText,
   emphasisKey,
   hasCard,
@@ -1655,8 +1655,7 @@ function ChartFrameBody({
         sortedRows(hover.rows, tip.sort)[0]?.value ??
         null)
       : null;
-  const hoverSpan =
-    hover === null || hover.tMs === null ? null : barSpanOf(spec, hover.tMs, summary?.binned);
+  const span = hoverSpan(spec, hover, summary?.binned);
   const geoItem =
     isGeo && hover !== null && 'item' in hover && hover.item.kind === 'geo' ? hover.item : null;
   const geoLines =
@@ -1849,7 +1848,7 @@ function ChartFrameBody({
             data-hover-time=""
             aria-hidden="true"
           >
-            {hoverSpan === null ? formatTime(hover.tMs, tz) : spanText(hoverSpan, tz)}
+            {span === null ? formatTime(hover.tMs, tz) : spanText(span, tz)}
           </div>
         )}
       {!noCrosshair && (
@@ -1863,7 +1862,7 @@ function ChartFrameBody({
           unit={valueUnit(spec)}
           formats={spec.kind === 'line' ? (spec.fieldFormat ?? null) : null}
           timeZone={tz}
-          spanOf={(tMs) => barSpanOf(spec, tMs, summary?.binned)}
+          span={span}
           stacked={spec.kind === 'line' && spec.style?.stack != null}
           scale={colourScale}
           lanes3d={lanes3d}

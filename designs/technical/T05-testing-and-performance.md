@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.191-rc · 2026-12-25 |
+| **Version** | 1.192-rc · 2026-12-26 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1455,6 +1455,8 @@ to gate at 3 %.
 
 | Gate | Checks | Stage |
 |---|---|---|
+| `unit:heatmap-step-end` | T02 §4.4 (#857), from the request on, 5 min to 30 d on 300 to 1 200 px: a burst just before now has a column over its own time, a click on a burst selects its time, several steps in a pixel are their highest | PR |
+| `unit:state-newest` | T21-003 to T21-005 (#857), the same ranges: a state that has just begun is drawn, named by the pointer and the keyboard, and on the page marker; which way a sample goes; a bad step under a pixel keeps its colour; the newest state in every state of the frame (first load, a refresh frame by frame, held under the pointer, refused, pan, zoom, a fixed window) | PR |
 | `unit:state-runs` | T21-003, T21-004, T21-005, T21-011 | PR |
 | `unit:patterns-pref` | T21-003 as amended 2026-11-30: the "Patterns on charts" preference is off by default, kept under `pulsus-dash.patterns` (guarded storage), applied as `data-patterns` on the root at once; forced colours or `prefers-contrast: more` turn patterns on whatever it says, and a system change updates the root and the subscribers; the user menu's Charts toggle | PR |
 | `unit:pattern-tiles` | T21-003, T22-004 as amended: no tile for a category pattern or `grid` with the preference off, today's tiles with it on; the no-data `hatch` always, at half the ink alpha in 0.5 px strokes | PR |
@@ -1915,6 +1917,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.192-rc | 2026-12-26 | #857: §7.1 `unit:heatmap-step-end` and `unit:state-newest` |
 | 1.191-rc | 2026-12-25 | #863: §7.1 adds `unit:quick-edits` and `e2e:quick-edits` |
 | 1.190-rc | 2026-12-25 | #769: §7.1 adds `unit:chunk-preload`, `unit:use-chunk`, `unit:unsaved`, `e2e:failed-stylesheets` and `e2e:lazy-views`; `unit:geo-chunk-failed`, `unit:geo-render-failed` and `e2e:geomap-chunk` keep Retry after a second failure |
 | 1.189-rc | 2026-12-25 | #840, #851: §7.1 `itest:alert-events` adds `TestEventNotificationsMayHaveArrived`; `itest:jira-lifecycle`'s `TestToldInGroupPlan` has a limit |

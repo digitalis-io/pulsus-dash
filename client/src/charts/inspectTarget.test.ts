@@ -115,6 +115,7 @@ describe('unit:inspect-target', () => {
       xCss: 0,
       yCss: 0,
       rows: [{ key, name: key, colourIndex: null, value }],
+      toMs: tMs + 30_000,
     });
     const h1 = hover(30_000, '0', 4);
     const i1 = hoverItemOf(

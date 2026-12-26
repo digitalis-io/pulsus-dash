@@ -9,17 +9,21 @@ import { healthRank, type Run } from './stateRuns';
 export function summaryFacts(
   title: string,
   rows: readonly Run[],
-  _w: TimeWindow,
+  w: TimeWindow,
   name: (key: string) => string = (k) => k,
 ): SummaryFacts {
   // The last covered instant: the latest end of a run with a sample.
   let last = -Infinity;
-  for (const r of rows) if (r.samples > 0 && r.toMs > last) last = r.toMs;
+  for (const r of rows) if (r.samples > 0 && r.toMs > last) last = Math.min(r.toMs, w.toMs);
   const none = { subject: title, current: null, change: null, extent: null, baselineRatio: null };
   if (last === -Infinity) return none;
-  let best: Run | undefined;
+  // Each row's run there, or its newest sample after it (#857).
+  const at = new Map<number, Run>();
   for (const r of rows) {
-    if (!(r.fromMs < last && last <= r.toMs)) continue;
+    if ((r.fromMs < last && last <= r.toMs) || r.fromMs >= w.toMs) at.set(r.series, r);
+  }
+  let best: Run | undefined;
+  for (const r of at.values()) {
     if (best === undefined || healthRank(r.state) > healthRank(best.state)) best = r;
   }
   if (best === undefined) return none;

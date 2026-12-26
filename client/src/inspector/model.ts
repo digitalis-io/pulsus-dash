@@ -121,6 +121,14 @@ function body(req: InspectRequest, tz: string): Body {
         facts: [
           { label: t('inspector.fact.range'), value: range },
           { label: t('inspector.fact.rawCount'), value: String(target.count) },
+          ...(target.steps === undefined
+            ? []
+            : [
+                {
+                  label: t('inspector.fact.shownAs'),
+                  value: t('chart.highestOf', { n: target.steps }),
+                },
+              ]),
           {
             label: t('inspector.fact.interval'),
             value: `${formatClockMs(target.tMs, tz)} – ${formatClockMs(target.toMs, tz)}`,

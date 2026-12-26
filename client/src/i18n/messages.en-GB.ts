@@ -1373,6 +1373,7 @@ export const messages = {
   'chart.truncated': 'Showing {shown} of {total} series',
   'chart.binned.highest': 'Each bar is the highest of {n} steps',
   'chart.binned.highest.short': 'highest of {n}',
+  'chart.highestOf': 'highest of {n} steps',
   'chart.binned.sum': 'Each bar adds up {n} steps',
   'chart.binned.sum.short': 'sum of {n}',
   'chart.view3d': '3D view',
@@ -1797,6 +1798,7 @@ export const messages = {
   'state.reduced.one': '1 state',
   'state.reduced.many': '{n} states',
   'state.reducedMeter': '{k} reduced marks ({n} parts): hover or zoom to identify',
+  'state.widenedMeter': 'Short problems are drawn wider than they lasted',
   'state.legend.reduced': 'n states: hover or zoom to identify',
   'state.vanishedMeter': '{n} series no longer returned',
   'state.info':

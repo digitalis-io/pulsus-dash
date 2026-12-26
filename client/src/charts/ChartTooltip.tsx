@@ -52,8 +52,8 @@ export interface ChartTooltipProps {
   /** Each row's field format by key (#421, ADR-0071); absent or null = `unit` for every row. */
   readonly formats?: FieldFormats | null;
   readonly timeZone: string;
-  /** The span that a time stands for: a bar's step (#849); absent or null = an instant. */
-  readonly spanOf?: (tMs: number) => TimeWindow | null;
+  /** The span that the hover's time stands for: a bar's step (#849), a heatmap's column (#857); absent or null = an instant. */
+  readonly span?: TimeWindow | null;
   /** The rows are a stack's (T27-004): a "Stacked total" row follows them. */
   readonly stacked?: boolean;
   /**
@@ -93,7 +93,7 @@ export function ChartTooltip({
   unit,
   formats = null,
   timeZone,
-  spanOf,
+  span = null,
   stacked = false,
   scale = null,
   lanes3d = false,
@@ -125,12 +125,13 @@ export function ChartTooltip({
   const rows = one === null ? ordered : [one];
   const n = rows.length;
   const timeText = (tMs: number): string => {
-    const span = spanOf?.(tMs) ?? { fromMs: tMs, toMs: tMs };
     const zone = formatZoneShort(timeZone, tMs);
-    return span.fromMs < span.toMs
+    return span !== null
       ? `${formatRange(span.fromMs, span.toMs, timeZone)} ${zone}`
       : `${formatDate(tMs, timeZone)}, ${formatTime(tMs, timeZone)} ${zone}`;
   };
+  // A heatmap's column of several steps (#857).
+  const steps = shown !== null && 'steps' in shown ? shown.steps : undefined;
   const id = useId();
   useValueGrab(
     shown === null
@@ -249,6 +250,11 @@ export function ChartTooltip({
           <div className={cx(styles['time'])} data-time="">
             {shown.tMs === null ? '' : timeText(shown.tMs)}
           </div>
+          {steps !== undefined && (
+            <div className={cx(styles['range'])} data-steps="">
+              {t('chart.highestOf', { n: steps })}
+            </div>
+          )}
           {rows.slice(start, end).map((r, k) => {
             const paint = swatchPaint(scale, r.value);
             return (

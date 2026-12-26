@@ -181,6 +181,8 @@ export type PanelView =
       readonly legendFormat: string | null;
       /** The log volume by level (a LogQL Bars panel on a log query, plan #67 §3.4). */
       readonly volume?: true;
+      /** A state timeline's values cover their step (#857): the isolated series is planned alike. */
+      readonly perStep?: true;
       /** A store-backed line (#304 §4.1): the held span `data` is planned from, and its fit. */
       readonly held?: ExploreResult;
       readonly fit?: TimeWindow;
@@ -357,16 +359,17 @@ function cachedPlan(
   units: PanelUnits,
   title: string,
   isolatedKey: string | null = null,
+  perStep = false,
 ): FramePlan {
   let byVis = plans.get(r);
   if (byVis === undefined) {
     byVis = new Map();
     plans.set(r, byVis);
   }
-  const k = `${vis}|${JSON.stringify(units)}|${isolatedKey ?? ''}`;
+  const k = `${vis}|${JSON.stringify(units)}|${isolatedKey ?? ''}|${String(perStep)}`;
   let plan = byVis.get(k);
   if (plan === undefined) {
-    plan = framePlan(vis, r, { isolatedKey, title: '', units });
+    plan = framePlan(vis, r, { isolatedKey, title: '', units, perStep });
     byVis.set(k, plan);
   }
   return plan.spec === null ? plan : { ...plan, spec: { ...plan.spec, title } };
@@ -528,7 +531,7 @@ export function panelFrame(
     }
     return { spec: v.spec, data };
   }
-  const plan = cachedPlan(v.vis, v.held ?? v.result, v.units, v.spec.title, key);
+  const plan = cachedPlan(v.vis, v.held ?? v.result, v.units, v.spec.title, key, v.perStep);
   if (plan.spec === null || plan.data === null) return v;
   const spec = sameStyle(withThresholds(plan.spec, v.thresholds), v.spec);
   return { spec, data: withFit(plan.data, v.fit) };
@@ -626,6 +629,7 @@ function frameView(
   title: string,
   baseline?: Baseline,
   sources: FieldSources = defaultSources(rateApplied),
+  perStep = false,
 ): PanelView {
   const units = panelUnits(panelVis, chosen, rateApplied);
   // A line's display names (#421, T28-006): the frame is planned from the renamed input.
@@ -638,7 +642,8 @@ function frameView(
   if (chosen === 'stat' && (r.kind === 'scalar' || (r.kind === 'series' && r.series.length > 0))) {
     return statView(r, units, panelVis, title, baseline, sources);
   }
-  const plan = cachedPlan(chosen, r, units, title);
+  const covers = chosen === 'stateTimeline' && (perStep || rateApplied);
+  const plan = cachedPlan(chosen, r, units, title, null, covers);
   if (plan.notice === 'noBuckets') return message('noBuckets', t('explore.vis.noBuckets'));
   if (plan.notice === 'tooManyTimestamps') {
     return message('tooManyTimestamps', t('explore.vis.tooManyTimestamps'));
@@ -669,6 +674,7 @@ function frameView(
       thresholds,
       legend: panelLegend(panelVis),
       legendFormat: panelVis.legendFormat ?? null,
+      ...(covers ? { perStep: true } : {}),
     },
     panelVis,
     sources,
@@ -1247,6 +1253,7 @@ function viewOf(
       ? o.baseline
       : undefined,
     sources,
+    run.perStep,
   );
   if (v.kind !== 'frame' || chosen !== 'line' || o.held === undefined) return v;
   // A store-backed line (#304 §4.1): drawn from the held span with the visible fit; the legend

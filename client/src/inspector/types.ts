@@ -104,6 +104,8 @@ export type InspectorTarget =
       readonly lower: number | null;
       readonly upper: number;
       readonly count: number;
+      /** The steps it is the highest of; absent: one (#857). */
+      readonly steps?: number;
       readonly countUnit: Unit;
     }
   | {

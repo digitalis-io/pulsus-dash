@@ -287,6 +287,12 @@ The legend's numbers come from all steps.
 While you zoom out, steps can be too narrow to draw until the new answer is in. Then bars are merged the same way; only the log volume adds
 up, because it counts lines: **Each bar adds up 4 steps**. The note comes only when a merge stays, not while a zoom goes on. The tooltip, a click, the thresholds and an alert line agree with the bars.
 
+### Heatmaps over time
+
+A column stands over the time in which its values were counted, the step that ends at the sample, so the newest column reaches up to now. The tooltip, the
+keyboard's crosshair and the Inspector name that time, and **Logs ±1 min** opens it. Over a long range several steps share a pixel: the cell is
+the **highest** of them, and the column's time covers them all. The tooltip and the Inspector then say **highest of 4 steps**.
+
 ### Top-k over the range
 
 In PromQL, `topk(10, X)` keeps the ten highest series at each step on its own, so over 6 h a chart
@@ -569,6 +575,9 @@ of a no-data mapping). A series the query stopped returning stays as "no longer 
 comes back or the query changes; the line under the chart counts them. The ⓘ button explains that
 values are as evaluated at each step, so a stopped source can persist up to the query's lookback.
 
+A value read at a moment, such as `up`, holds from its time until the next one. A rate or a count over `$__interval` or `$__rate_interval` is
+about the time before it, so it is drawn over that.
+
 **Value mappings** (in the panel editor) name values: a **Value**, a **Range** (from, and below a
 second number) or **No data**, each with a text and a colour. A state colour (OK, Watch, Degraded,
 Failing, Unknown) makes it a health state, drawn in that colour with its glyph; a numbered colour
@@ -583,8 +592,10 @@ than 16 px).
 Failing, degraded and watch stand out: healthy segments are drawn quieter, a row with a problem
 shows its worst state's glyph beside its name, and the pager under the chart shows the glyph of a
 problem on another page. Changes shorter than 6 px merge into one grey "n states" mark; a watch,
-degraded or failing state inside it keeps its glyph or a small tick in its colour, so no problem
-disappears. The line under the chart says how many such marks there are; hover, or zoom in, to
+degraded or failing state inside it is drawn over it in its colour, so no problem
+disappears. On a long range such a problem is drawn wider than it lasted, one or two pixels, or it couldn't be seen: a row with
+many short problems looks worse than it was. The line under the chart says so; hover for the real time, or zoom in.
+A state that has just begun shows at the right edge, however long the range. The line under the chart says how many such marks there are; hover, or zoom in, to
 see them. The legend lists every state, category and the merged mark.
 
 Hover a segment to see its value and what is drawn there. Click it (or focus the chart, move with

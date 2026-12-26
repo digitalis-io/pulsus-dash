@@ -1,8 +1,8 @@
 /**
  * The state timeline's transforms (T21-003 to T21-005; T21 §5): `coverage` splits the window into
  * parts per series, `stateRuns` merges equal display parts into runs, `reduceRow` turns a row's runs
- * into marks at a plot width (runs narrower than 6 CSS px become neutral reduction marks with alert
- * cues), and `hitTest` maps an instant to the part, its run and what is drawn there. They are pure
+ * into marks at a plot width (runs narrower than 6 CSS px become neutral reduction marks with their
+ * alert runs), and `hitTest` maps an instant to the part, its run and what is drawn there. They are pure
  * and allocation-bounded by the input; the Canvas 2D frame and the table use them now, and the
  * engine port runs the same fixtures (T21-002).
  *
@@ -59,12 +59,6 @@ export interface Run extends RunFacts {
   readonly noData: boolean;
 }
 
-export interface Cue {
-  /** CSS px from the plot's left edge. */
-  readonly x: number;
-  readonly state: HealthState;
-}
-
 export type Mark =
   | { readonly kind: 'run'; readonly run: Run }
   | {
@@ -72,13 +66,8 @@ export type Mark =
       readonly facts: RunFacts;
       /** Every member run, complete, in order. */
       readonly runs: readonly Run[];
-      /** One per watch, degraded or failing member of a cluster (T21-003), one per device px. */
-      readonly ticks: readonly Cue[];
-      /**
-       * The alert cues an isolated run or cluster centres on. The Canvas 2D draw no longer puts a
-       * glyph on each (owner decision 2026-11-30: glyphs only where they fit, `stateGlyphs.ts`).
-       */
-      readonly glyphs: readonly Cue[];
+      /** Its watch, degraded and failing members in order: each drawn in its place (T21-003, #857). */
+      readonly alerts: readonly Run[];
     };
 
 export interface Hit {
@@ -90,8 +79,6 @@ export interface Hit {
 
 /** A run narrower than this (CSS px) is short (T21-003). */
 export const SHORT_PX = 6;
-/** Alert run centres within this (CSS px) chain into a cluster (T21-003). */
-export const CLUSTER_PX = 8;
 /** Members and texts a run lists before "+k more" (T25-011). */
 export const LISTED = 8;
 /** Categories with their own pattern; j ≥ 7 is "other (n)". */
@@ -268,6 +255,7 @@ function partsOf(
   s: SeriesFrame,
   stepMs: number,
   w: TimeWindow,
+  newestMs?: number,
 ): (Part & { readonly pattern: Pattern })[] {
   const out: (Part & { readonly pattern: Pattern })[] = [];
   if (!(w.toMs > w.fromMs)) return out;
@@ -295,7 +283,66 @@ function partsOf(
   if (cursor < w.toMs && !(covered && w.toMs - cursor < stepMs)) {
     out.push(partOf(c, cursor, w.toMs, null, null, false));
   }
+  // The newest sample: what holds at the window's end, at its own time, which can lie after it (T21-004, #857).
+  const k = indexAt(ts, newestMs);
+  const at = ts[k] ?? NaN;
+  if (Number.isFinite(s.values[k])) out.push(partOf(c, at, at, s.values[k] ?? NaN, k, false));
   return out;
+}
+
+/** The first index of `ts` at or after `t`. */
+function lowerBound(ts: Float64Array, t: number): number {
+  let lo = 0;
+  let hi = ts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((ts[mid] ?? 0) < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * When the answer's newest value, read at `asOfMs`, counts as what holds at the drawn window's end: its time, else
+ * undefined. It does while the window the frame is set to (`setToMs`, its end) reaches it, so all through a
+ * refresh's glide and as long as the pointer holds that; a pan or zoom away moves both ends. Drawn past `asOfMs`,
+ * the sample covers its step as any other does.
+ */
+export function newestAt(
+  asOfMs: number | undefined,
+  drawnToMs: number,
+  setToMs: number,
+): number | undefined {
+  return asOfMs !== undefined && setToMs >= asOfMs && drawnToMs <= asOfMs ? asOfMs : undefined;
+}
+
+/** The sample at `t`, or −1. */
+function indexAt(ts: Float64Array, t = NaN): number {
+  const k = lowerBound(ts, t);
+  return ts[k] === t ? k : -1;
+}
+
+/** The worst of a series' `alerts` (sample, state; in order) in the window, by what its row draws; null: none. */
+export function worstIn(
+  ts: Float64Array,
+  alerts: readonly (readonly [number, HealthState])[],
+  stepMs: number,
+  w: TimeWindow,
+  newestMs?: number,
+): HealthState | null {
+  const newest = indexAt(ts, newestMs);
+  let worst: HealthState | null = null;
+  for (const [i, state] of alerts) {
+    const from = ts[i] ?? NaN;
+    if (from >= w.toMs && i > newest) break;
+    if (healthRank(state) <= healthRank(worst)) continue;
+    if (
+      i === newest ||
+      (from < w.toMs && Math.min(from + stepMs, ts[i + 1] ?? Infinity) > w.fromMs)
+    )
+      worst = state;
+  }
+  return worst;
 }
 
 const strip = (p: Part & { readonly pattern: Pattern }): Part => ({
@@ -383,15 +430,17 @@ export function rowRuns(
   w: TimeWindow,
   unit: Unit,
   cats: Categories,
+  newestMs?: number,
 ): Run[] {
   const c = ctxOf(m, unit, cats);
   const out: Run[] = [];
   let group: (Part & { readonly pattern: Pattern })[] = [];
   let groupKey = '';
-  for (const p of partsOf(c, s, stepMs, w)) {
+  for (const p of partsOf(c, s, stepMs, w, newestMs)) {
     const k = `${p.displayText}\u0000${colourKey(p.displayColour)}\u0000${p.pattern}`;
     if (group.length > 0 && k === groupKey) {
-      group.push(p);
+      // The newest sample has no length: in the same state it changes nothing.
+      if (p.fromMs < p.toMs) group.push(p);
       continue;
     }
     if (group.length > 0) out.push(runOf(panelId, s.key, series, group));
@@ -461,51 +510,7 @@ function worst<T extends { readonly state: HealthState | null }>(xs: readonly T[
   return best;
 }
 
-/** The alert cues of a reduction's members (T21-003), x in CSS px from the plot's left edge. */
-function cuesOf(runs: readonly Run[], x: (ms: number) => number): { ticks: Cue[]; glyphs: Cue[] } {
-  const alerts: Cue[] = [];
-  for (const r of runs) {
-    if (healthRank(r.state) >= 2 && r.state !== null) {
-      alerts.push({ x: x((r.fromMs + r.toMs) / 2), state: r.state });
-    }
-  }
-  const ticks: Cue[] = [];
-  const glyphs: Cue[] = [];
-  let i = 0;
-  while (i < alerts.length) {
-    let j = i + 1;
-    while (j < alerts.length && (alerts[j]?.x ?? 0) - (alerts[j - 1]?.x ?? 0) < CLUSTER_PX) j++;
-    const cluster = alerts.slice(i, j);
-    const head = cluster[0];
-    const tail = cluster[cluster.length - 1];
-    const w = worst(cluster);
-    if (head !== undefined && tail !== undefined && w !== undefined) {
-      if (cluster.length === 1) {
-        glyphs.push(head);
-      } else {
-        // One tick per device px (the transform's px), the worst state there.
-        for (const c of cluster) {
-          const prev = ticks[ticks.length - 1];
-          if (prev !== undefined && Math.floor(prev.x) === Math.floor(c.x)) {
-            if (healthRank(c.state) > healthRank(prev.state))
-              ticks[ticks.length - 1] = { x: prev.x, state: c.state };
-          } else {
-            ticks.push(c);
-          }
-        }
-        glyphs.push({ x: (head.x + tail.x) / 2, state: w.state });
-      }
-    }
-    i = j;
-  }
-  return { ticks, glyphs };
-}
-
-function reductionOf(
-  panelId: string,
-  runs: readonly Run[],
-  x: (ms: number) => number,
-): Extract<Mark, { kind: 'reduction' }> {
+function reductionOf(panelId: string, runs: readonly Run[]): Extract<Mark, { kind: 'reduction' }> {
   const first = runs[0];
   const last = runs[runs.length - 1];
   if (first === undefined || last === undefined) throw new RangeError('a reduction has runs');
@@ -532,12 +537,14 @@ function reductionOf(
     memberCount: n,
     samples,
   };
-  return { kind: 'reduction', facts, runs, ...cuesOf(runs, x) };
+  const alerts = runs.filter((r) => healthRank(r.state) >= 2);
+  return { kind: 'reduction', facts, runs, alerts };
 }
 
 /**
  * A row's marks at `plotPx` CSS px over `w` (T21-003, T21-005): runs of 6 px or more stay `run`
- * marks; every maximal sequence of shorter runs becomes one `reduction`.
+ * marks; every maximal sequence of shorter runs becomes one `reduction`. The newest run that reaches the
+ * window's end is always its own mark (#857).
  */
 export function reduceRow(
   panelId: string,
@@ -547,18 +554,21 @@ export function reduceRow(
 ): Mark[] {
   const span = w.toMs - w.fromMs;
   const scale = span > 0 ? plotPx / span : 0;
-  const x = (ms: number): number => (ms - w.fromMs) * scale;
   const out: Mark[] = [];
   let short: Run[] = [];
   const flush = (): void => {
-    if (short.length > 0) out.push(reductionOf(panelId, short, x));
+    if (short.length > 0) out.push(reductionOf(panelId, short));
     short = [];
   };
+  const tail = row[row.length - 1];
   for (const r of row) {
     const px = (Math.min(r.toMs, w.toMs) - Math.max(r.fromMs, w.fromMs)) * scale;
     if (px < SHORT_PX) {
-      short.push(r);
-      continue;
+      // Drawn wide enough to be seen by the renderer (`stateTimeline.ts`).
+      if (!(r === tail && r.samples > 0 && r.toMs >= w.toMs)) {
+        short.push(r);
+        continue;
+      }
     }
     flush();
     out.push({ kind: 'run', run: r });
@@ -613,16 +623,18 @@ export function hitTest(marks: readonly Mark[], atMs: number): Hit | null {
             (r) => r.toMs,
           )
         ];
-  if (run === undefined) return null;
-  const part =
-    run.parts[
-      covering(
-        run.parts,
-        atMs,
-        (p) => p.fromMs,
-        (p) => p.toMs,
-      )
-    ];
+  return run === undefined ? null : hitOf(mark, run, atMs);
+}
+
+/** What is drawn of `run`, a member of `mark`, at `atMs`: its part there, or the one nearest. */
+export function hitOf(mark: Mark, run: Run, atMs: number): Hit | null {
+  const at = covering(
+    run.parts,
+    atMs,
+    (p) => p.fromMs,
+    (p) => p.toMs,
+  );
+  const part = run.parts[at >= 0 ? at : atMs < run.fromMs ? 0 : run.parts.length - 1];
   if (part === undefined) return null;
   return mark.kind === 'run'
     ? { selected: part, selectedRun: run, displayed: factsOf(run), reason: 'covers' }
@@ -649,29 +661,26 @@ const partFacts = (p: Part): PartFacts => ({
   state: p.state,
 });
 
-/** The seam's `segment` item of a hit at `atMs` in a row of `marks` (T21 §5 `HoverItem`). */
+/** The seam's `segment` item of a hit at `atMs` on `mark` (T21 §5 `HoverItem`), its time within the part. */
 export function segmentOf(
   key: string,
   atMs: number,
   h: Hit,
-  marks: readonly Mark[],
+  mark: Mark,
 ): Extract<HoverItem, { kind: 'segment' }> {
-  const mark = marks[markAt(marks, atMs)];
   return {
     kind: 'segment',
     key,
-    atMs,
+    atMs: Math.max(h.selected.fromMs, Math.min(atMs, h.selected.toMs)),
     part: partFacts(h.selected),
     run: factsOf(h.selectedRun),
     displayed: h.displayed,
     reason: h.reason,
-    lists: mark === undefined ? { texts: [], members: [] } : listsOf(mark),
+    lists: listsOf(mark),
     parts:
-      mark === undefined
-        ? 0
-        : mark.kind === 'run'
-          ? mark.run.parts.length
-          : mark.runs.reduce((n, r) => n + r.parts.length, 0),
+      mark.kind === 'run'
+        ? mark.run.parts.length
+        : mark.runs.reduce((n, r) => n + r.parts.length, 0),
   };
 }
 
