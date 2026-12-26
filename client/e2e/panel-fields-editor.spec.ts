@@ -97,6 +97,21 @@ test.describe('e2e:panel-fields-editor (fake)', () => {
     await keyboard.press('Space');
     await expect(card.getByRole('radio', { name: 'Right' })).toBeChecked();
 
+    // The preview's 3D key keeps clear of the right axis's labels: it is over the plot.
+    const frame = editor.locator('[data-panel-preview] [data-chart-frame]');
+    await expect
+      .poll(() =>
+        frame.evaluate((el) => {
+          const [x = 0, , w = 0] = (el.getAttribute('data-plot') ?? '').split(',').map(Number);
+          const key = el.querySelector('[data-view3d-button]')?.getBoundingClientRect();
+          const band = el.clientWidth - x - w;
+          return (
+            key !== undefined && band > 24 && key.right <= el.getBoundingClientRect().left + x + w
+          );
+        }),
+      )
+      .toBe(true);
+
     // The focus stays with the card as it moves past another, and Remove can be undone.
     await section.getByRole('button', { name: 'Add override' }).focus();
     await keyboard.press('Enter');

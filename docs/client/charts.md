@@ -514,7 +514,8 @@ max and last, the auto domain and the range morph's target are read from them. A
 value axis is in `percent` (0–100 %), its minimum band too (`axisUnitOf`); the tooltip keeps the
 panel's unit. The hover rows carry each series' own value (`value`) and, stacked, the top it is
 drawn at (`drawn`: the dots and the click's nearest row use it); the tooltip adds a **Stacked
-total** row, the sum of the rows' own values.
+total** row, the sum of the rows' own values, or one for each axis in its unit when both have rows
+(`stackSides`).
 
 **Fill** (T27-003, `canvas2d/fill.ts`). With a value, every shown series is filled (no 1–4 cap, no
 selection cut-off; under a selection the unmatched fills dim to `opacity.dimmed` with their lines)

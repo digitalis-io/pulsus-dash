@@ -71,7 +71,7 @@ over 256 code points never matches, and a stored pattern that does not compile m
 SRF-030) that produced it (a merged panel: per series, its part's ref); `value` compares the field's reduction (`last`, `mean`, `min`, `max`, `sum`, `count`, over the drawn
 window) with `gt`, `gte`, `lt`, `lte`, `eq` or `ne` and a number. A value matcher re-evaluates on every
 run; a field that leaves it returns to its other properties in the same frame. An override that matches
-nothing is kept and the editor shows "matches 0 fields".
+nothing is kept and the editor shows "matches 0 series".
 
 The portable subset (`board.fields.regex.invalid` when refused; `\d` and `\w` are ASCII):
 
@@ -147,7 +147,7 @@ Nothing is dropped silently.
 
 After Style (T27 §4.4), same density, radii and tokens in both themes. **Defaults**: Decimals, Min, Max,
 Colour (mode + scheme or token swatch picker), No value, Mappings, Links. **Overrides**: a list of compact
-cards, each "Fields with [matcher ▾] [value]" with a live chip "matches N", then its properties, added from
+cards, each "Series with [matcher ▾] [value]" with a live chip "matches N", then its properties, added from
 an "Add property" menu grouped Standard, Style, Axis, Thresholds, Mappings, Links, Hide. Mappings are a
 table (Type, Match, Text, Colour, Icon) with inline editing. Keyboard: every control in tab order;
 `Alt+↑/↓` moves the focused override or mapping; `Delete` on a focused card asks once; `Enter` in the menu
@@ -160,7 +160,8 @@ without a value is a **draft**: marked, never stored, never dropped in silence; 
 asks once. A matcher made invalid keeps the last valid one in force, and the card says so. A card's menu
 moves, duplicates and removes it; Remove leaves an Undo in its place and asks nothing. Focus goes to the
 next step after each action. The card shows its matched fields' series colours beside the count, which is
-always in text. The limit of 32 is said when it is reached. In a narrow column the count goes under the
+always in text. A refused value is kept and applied with the edit that makes it valid. Keys and matchers
+of a newer version survive every edit. The labels say series on a line and tiles on a stat. The limit of 32 is said when it is reached. In a narrow column the count goes under the
 matcher and the properties take one column.
 
 ### 4.3 Import mapping (field level)

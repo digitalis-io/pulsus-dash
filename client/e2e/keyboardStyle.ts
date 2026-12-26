@@ -18,7 +18,7 @@ const GRADIENTS = ['None', 'Opacity', 'Hue', 'Scheme'] as const;
 const MODES = ['Single', 'All', 'Hidden'] as const;
 const SORTS = ['None', 'Ascending', 'Descending'] as const;
 /** An override's properties on a line, and the types its matcher offers, in their menus' order. */
-const PROPERTIES = ['Unit', 'Decimals', 'Min', 'Max', 'No value', 'Name', 'Axis'] as const;
+const PROPERTIES = ['Unit', 'Decimals', 'Min', 'Max', 'No value', 'Display name', 'Axis'] as const;
 const TYPES = ['Number', 'Text', 'Time'] as const;
 
 export async function styleSection(s: Script): Promise<void> {
@@ -198,7 +198,7 @@ export async function styleSection(s: Script): Promise<void> {
     await s.menuItem('button "Override 1 menu"', 'Duplicate');
     await press('Escape');
     await press('End');
-    for (const second of ['button "Name Fields with" #2', 'button "Add property" #2']) {
+    for (const second of ['button "Name Series with" #2', 'button "Add property" #2']) {
       await s.focus(second);
       await openAndClose();
     }
@@ -212,7 +212,7 @@ export async function styleSection(s: Script): Promise<void> {
     await s.on('button "Undo"');
     // Each kind of matcher, and each type.
     for (const by of ['Type', 'Query', 'Name', 'Regex']) {
-      await choose(/^button "(Name|Regex|Type|Query) Fields with"$/, by);
+      await choose(/^button "(Name|Regex|Type|Query) Series with"$/, by);
       if (by === 'Type') for (const type of TYPES) await choose(/^button ".+ Type"$/, type);
       if (by === 'Query') await choose(/^button ".+ Query"$/, 'A');
       if (by === 'Type' || by === 'Query') {
@@ -221,7 +221,7 @@ export async function styleSection(s: Script): Promise<void> {
       }
       if (by === 'Regex') await s.replaceText('textbox "Regex"', '.*');
     }
-    await s.focus('button "Regex Fields with"');
+    await s.focus('button "Regex Series with"');
     await openAndClose();
     // A series on the right axis draws it, and the Axes group's button then edits it.
     await s.menuItem('button "Add property"', 'Axis');

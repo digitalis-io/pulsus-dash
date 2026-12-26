@@ -37,6 +37,8 @@
   position: relative;
   /* The wash paints over the card's own surface, under its controls. */
   z-index: 0;
+  --glow: 60%;
+
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -48,26 +50,25 @@
   box-shadow: var(--elevation-card);
 }
 
-/* A faint wash of its fields' first colour from the rail, as the legend's chips have. */
-.card[data-hue]::before {
+/* A faint glow of its fields' first colour beside the rail; a draft has none yet. In light it stays
+   by the rail, so the card reads as clean paper. */
+.card[data-hue]:not([data-draft])::before {
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--hue), transparent 60%);
+  background: linear-gradient(90deg, var(--hue), transparent var(--glow));
   content: '';
   opacity: var(--opacity-tint-card);
   pointer-events: none;
 }
 
-.all {
-  padding-inline-start: var(--space-2);
-  border-radius: var(--radius);
-  box-shadow: inset 0 0 0 var(--border-hairline) var(--hairline);
+:global(:root[data-theme='light']) .card {
+  --glow: var(--space-8);
 }
 
 .card[data-draft] {
-  border: var(--border-hairline) dashed var(--border-control);
+  border: var(--border-hairline) dashed var(--border-field);
   background: transparent;
   box-shadow: none;
 }
@@ -192,6 +193,26 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
+}
+
+/* A choice row is as wide as its choices, with its Remove beside it. */
+.fit {
+  justify-self: start;
+}
+
+/* A refused value: the failing colour on the field's edge and its message. */
+.card input[data-invalid],
+.card [data-invalid] > button {
+  border-color: var(--state-colour);
+  border-style: solid;
+}
+
+.card [slot='errorMessage'] {
+  color: var(--state-text);
+}
+
+.unknown {
+  padding-top: calc(var(--space-5) + var(--border-hairline));
 }
 
 /* Remove, at the end of the property's label. */

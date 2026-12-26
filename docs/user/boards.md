@@ -1175,22 +1175,24 @@ bytes.
 
 **Add override** adds a card. A card says which series it changes, then what it sets:
 
-1. **Fields with** chooses how to select: by **Name** (pick one of the preview's series or type
+1. **Series with** (**Tiles with** on a stat) chooses how to select: by **Name** (pick one of the preview's series or type
    any name), **Regex** (a pattern that fits the whole name), **Type** or **Query** (`A` to `D`).
    The card then says how many series of the preview it matches, in their chart colours.
-   **matches 0 fields** is not an error: the override waits for such a series. Selecting always uses the
+   **matches 0 series** is not an error: the override waits for such a series. Selecting always uses the
    series' own name, not one an override gives it.
 2. **Add property** adds a control for **Unit**, **Decimals**, **Min**, **Max**, **No value**,
-   **Name** and, on a line, **Axis** (Left, Right or Hidden). A property changes nothing until you
+   **Display name** and, on a line, **Axis** (Left, Right or Hidden). A property changes nothing until you
    give it a value; the cross beside it removes it.
 
 Where two cards set the same property for a series, the lower card wins. The card's menu has
 **Move up**, **Move down**, **Duplicate** and **Remove**; after Remove an **Undo** takes the card's
 place until your next change to the list. A panel holds up to 32 overrides.
 
+A refused value, such as a **Min** above **Max**, shows why in red under its field and waits: it is
+applied when another edit allows it, for example once you raise **Max**.
+
 A card with a dashed edge is not saved yet: it says what it still needs. If you close the editor
-with such a card, the editor stays open once and points at it; close again to drop the card. A
-value that would not save shows its message under the field, and the panel keeps the last valid one.
+with such a card, the editor stays open once and points at it; close again to drop the card.
 Changing the visualisation between Line and Stat keeps the overrides (a stat has no axis or
 limits for all tiles); any other visualisation drops them.
 
@@ -1248,7 +1250,8 @@ default.
 keeps a linear axis even then. **Add right axis** adds a right axis and the **Axis** choice (Left,
 Right) to edit it; **Remove right axis** removes it. Place a series on the right axis under
 [**Overrides**](#overrides-per-series); while none is there, the editor says so. An override that
-places one draws the right axis by itself, and the button then reads **Edit right axis**.
+places one, or gives it another kind of unit, draws the right axis by itself, and the button then
+reads **Edit right axis**: opening it moves no series.
 
 Keys: the shapes and each choice row are one tab stop: the arrow keys move and Space chooses. In a
 number field, the Up and Down arrows step it (from its placeholder when blank). On the opacity

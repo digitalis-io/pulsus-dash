@@ -11,7 +11,7 @@
  * (`withFields`). A side whose visible fields span two unit dimensions sets `unitsNote`.
  *
  * Auto-configuration (T27-006, §4.1a of #421): a field an override placed keeps its side; with no
- * right axis stored and no field placed right, the visible left fields' unit dimensions in field
+ * field placed right (a stored right axis gives that side its scale, limits and label only, #565), the visible left fields' unit dimensions in field
  * order: the first stays left, the second's unplaced fields go right, a third and later stay left.
  *
  * Without a configuration (`vis.fields` absent, `{}` or no overrides) nothing changes: the inputs
@@ -67,13 +67,10 @@ const originOf = new WeakMap<ExploreResult, ExploreResult>();
 const sameUnit = (a: Unit, b: Unit): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** Each field's side (§4.1a) and whether a side mixes unit dimensions. */
-function sidesOf(
-  resolved: readonly ResolvedField[],
-  rightStored: boolean,
-): { sides: Side[]; unitsNote: boolean } {
+function sidesOf(resolved: readonly ResolvedField[]): { sides: Side[]; unitsNote: boolean } {
   const sides: Side[] = resolved.map((f) => (f.placementSet ? f.axisPlacement : 'left'));
   const explicitRight = resolved.some((f) => f.placementSet && f.axisPlacement === 'right');
-  if (!rightStored && !explicitRight) {
+  if (!explicitRight) {
     const dims: string[] = [];
     resolved.forEach((f, i) => {
       const d = unitDimension(f.unit);
@@ -110,12 +107,7 @@ function lineFields(
     bySources.set(sources, byKey);
   }
   const legendFormat = panelVis.legendFormat ?? null;
-  const k = JSON.stringify([
-    panelVis.fields,
-    panelVis.unit ?? null,
-    legendFormat,
-    panelVis.axes?.right !== undefined,
-  ]);
+  const k = JSON.stringify([panelVis.fields, panelVis.unit ?? null, legendFormat]);
   let lf = byKey.get(k);
   if (lf === undefined) {
     const infos = lineFieldInfos(input, legendFormat, sources);
@@ -127,7 +119,7 @@ function lineFields(
     lf = {
       resolved,
       names,
-      ...sidesOf(resolved, panelVis.axes?.right !== undefined),
+      ...sidesOf(resolved),
       renamedOf: new WeakMap(),
     };
     byKey.set(k, lf);

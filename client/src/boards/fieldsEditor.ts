@@ -56,6 +56,8 @@ export interface FieldCard {
   readonly set: FieldProps;
   /** Properties shown with no value yet: they store nothing. */
   readonly rows: readonly FieldPropId[];
+  /** Members of the stored override that this client does not know: stored again as they were. */
+  readonly other?: Readonly<Record<string, unknown>>;
 }
 
 let lastId = 0;
@@ -73,7 +75,7 @@ export const isDraft = (c: FieldCard): boolean =>
 /** The overrides the cards store, in order. */
 export function overridesOf(cards: readonly FieldCard[]): readonly FieldOverride[] {
   return cards.flatMap((c) =>
-    c.valid === null || isDraft(c) ? [] : [{ match: c.valid, set: c.set }],
+    c.valid === null || isDraft(c) ? [] : [{ ...c.other, match: c.valid, set: c.set }],
   );
 }
 
@@ -81,10 +83,22 @@ export function overridesOf(cards: readonly FieldCard[]): readonly FieldOverride
 export const withoutProp = (set: FieldProps, id: FieldPropId): FieldProps =>
   Object.fromEntries(Object.entries(set).filter(([k]) => k !== id));
 
-/** `c` with only the values a panel of `kind` takes (a draft moved from a line to a stat). */
+/** Whether this client knows property `k`; any other key is a newer version's, and is kept. */
+const isKnown = (k: string): boolean => (FIELD_PROPS as readonly string[]).includes(k);
+
+/** Whether this client knows matchers of kind `by`. */
+export const knownMatcher = (by: string): boolean =>
+  by === 'name' || by === 'regex' || by === 'type' || by === 'query';
+
+/**
+ * `c` without the known values a panel of `kind` refuses (a draft moved from a line to a stat). A key
+ * of another version stays, so an edit never deletes what this client cannot show.
+ */
 export function fitCard(c: FieldCard, kind: PanelVisKind): FieldCard {
   const taken = propsOf(kind, 'override');
-  const kept = Object.entries(c.set).filter(([k]) => taken.includes(k as FieldPropId));
+  const kept = Object.entries(c.set).filter(
+    ([k]) => !isKnown(k) || taken.includes(k as FieldPropId),
+  );
   return kept.length === Object.keys(c.set).length ? c : { ...c, set: Object.fromEntries(kept) };
 }
 
@@ -93,7 +107,8 @@ const canonical = (o: object): string =>
 
 /** Whether two lists store the same overrides (whatever the order of their members). */
 export function sameOverrides(a: readonly FieldOverride[], b: readonly FieldOverride[]): boolean {
-  const key = (o: FieldOverride): string => canonical(o.match) + canonical(o.set);
+  const key = ({ match, set, ...other }: FieldOverride): string =>
+    canonical(match) + canonical(set) + canonical(other);
   return a.length === b.length && a.every((o, i) => key(o) === key(b[i] ?? o));
 }
 
@@ -107,7 +122,11 @@ export function reconcile(
 ): readonly FieldCard[] {
   const stored = overrides ?? [];
   if (sameOverrides(overridesOf(cards), stored)) return cards;
-  const next = stored.map((o): FieldCard => ({ ...newCard(o.match, o.match), set: o.set }));
+  const next = stored.map(({ match, set, ...other }): FieldCard => ({
+    ...newCard(match, match),
+    set,
+    ...(Object.keys(other).length === 0 ? {} : { other }),
+  }));
   cards.forEach((c, i) => {
     if (isDraft(c)) next.splice(i, 0, c);
   });
@@ -142,10 +161,16 @@ export function withFieldConfig(vis: Vis, patch: Partial<FieldConfig>): Vis {
 export const matchText = (m: FieldMatcher): string => m.name ?? m.pattern ?? m.type ?? m.ref ?? '';
 
 /**
- * The matcher of kind `by` in place of `prev`: a name becomes the pattern of exactly that name;
- * otherwise nothing is chosen, so the card keeps applying its last matcher until something is.
+ * The matcher of kind `by` in place of `prev`: the card's last valid one (`valid`) when it is of
+ * that kind; a name becomes the pattern of exactly that name; otherwise nothing is chosen, so the
+ * card keeps applying its last matcher until something is.
  */
-export function matcherOf(by: FieldMatcher['by'], prev: FieldMatcher): FieldMatcher {
+export function matcherOf(
+  by: FieldMatcher['by'],
+  prev: FieldMatcher,
+  valid: FieldMatcher | null = null,
+): FieldMatcher {
+  if (valid?.by === by) return valid;
   return by === 'regex' && prev.name !== undefined && prev.name !== ''
     ? { by, pattern: normaliseName(prev.name).replace(/[\^$\\.*+?()[\]{}|]/g, '\\$&') }
     : { by };
@@ -161,8 +186,13 @@ function firstError(vis: Vis, fields: FieldConfig): string | null {
 export const matchError = (vis: Vis, match: FieldMatcher): string | null =>
   firstError(vis, { overrides: [{ match, set: { decimals: 0 } }] });
 
-/** The field message of the properties `set` in the defaults or an override, or null. */
-export function propError(vis: Vis, at: 'defaults' | 'override', set: FieldProps): string | null {
+/**
+ * The field message of the properties `all` in the defaults or an override, or null. Another
+ * version's keys are not this client's to judge.
+ */
+export function propError(vis: Vis, at: 'defaults' | 'override', all: FieldProps): string | null {
+  const set: FieldProps = Object.fromEntries(Object.entries(all).filter(([k]) => isKnown(k)));
+  if (Object.keys(set).length === 0) return null;
   if (set.min !== undefined && set.max !== undefined && set.min >= set.max) {
     return t('editor.fields.minMax');
   }

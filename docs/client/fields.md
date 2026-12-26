@@ -131,7 +131,7 @@ the summary.
 
 | What | Rule |
 |---|---|
-| Side | `axisPlacement` set by an override wins. Otherwise, when no right axis is stored and no field is placed right, the visible left fields' unit *dimensions* in field order decide: the first stays left, the unplaced fields of the second go right (a plain right axis is added), a third or later stays left |
+| Side | `axisPlacement` set by an override wins. Otherwise, when no field is placed right (a stored right axis changes nothing here), the visible left fields' unit *dimensions* in field order decide: the first stays left, the unplaced fields of the second go right (a plain right axis is added), a third or later stays left |
 | Dimension | bytes and bits (any prefix) each split by per second; time by base; `percent`; `percentunit`; `none` and `plain` together; a suffix by its text |
 | Unit | each axis's ticks are in the unit of its first visible field when it differs from the panel's (`AxisSpec.unit`); both renderers draw it |
 | Limits | the least `min` and the greatest `max` of every field on the axis's scale, where `vis.axes` stores none; none when min ≥ max. A `hidden` field is drawn on the left scale and counts there |
@@ -176,8 +176,13 @@ shows "This server does not support field overrides yet" (`fieldsUnsupported`).
   loses no draft, and `reconcile` takes in a stored list changed elsewhere (undo, discard).
 - **Closing with a draft** asks once: `PanelEditor` keeps the window open, sets `asked`, and the
   section focuses what the first draft lacks. The next close drops it.
+- **Another version's keys** stay: `fitCard` drops only properties it knows the kind refuses, a card
+  keeps the unknown members of its override (`other`), and `propError` judges known keys only. An
+  unknown kind of matcher is shown as such and stored again as it was.
 - **Checks.** `matchError` and `propError` run the board validator on the edit alone
-  (`visErrors`), so an invalid value is shown and never stored.
+  (`visErrors`), so an invalid value is shown and never stored. `usePropEdits` keeps a refused
+  value and applies it with the edit that makes it valid (a limit once the other allows it). An
+  emptied matcher goes back to the one from before the edit.
 - **Counts and colours.** `fieldInfosOf` gives the preview's fields with their names before any
   display name; `matchedFields` gives those each card selects. The rail, the dots and the wash use
   the series' colours, and stay neutral where a scale or thresholds colour the chart.

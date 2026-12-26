@@ -38,9 +38,9 @@ const LINE: DataPanelSpec = {
   vis: { kind: 'line', legendFormat: '{{instance}}' },
 };
 
-async function openEditor(p: DataPanelSpec) {
+async function openEditor(p: DataPanelSpec, answer = R_A) {
   const t = openBoard([p]);
-  t.range.mockResolvedValue(R_A);
+  t.range.mockResolvedValue(answer);
   await ready('Requests');
   show('Requests');
   await settled(t, 'Requests');
@@ -99,7 +99,16 @@ describe('the Overrides section in the panel editor (#565)', () => {
   });
 
   it('Edit right axis leaves the series where a second unit put them', async () => {
-    const { d, user } = await openEditor({
+    const first = R_A.series[0];
+    if (first === undefined) throw new Error('no series');
+    const two = {
+      ...R_A,
+      series: [
+        first,
+        { ...first, labels: { ...first.labels, instance: 'b' }, name: 'b', key: 'b' },
+      ],
+    };
+    const PANEL = {
       ...LINE,
       vis: {
         ...LINE.vis,
@@ -108,9 +117,9 @@ describe('the Overrides section in the panel editor (#565)', () => {
           overrides: [{ match: { by: 'name', name: 'a' }, set: { unit: { id: 'bits' } } }],
         },
       },
-    });
-    const right = () =>
-      d.querySelector('[data-panel-preview] [data-panel-style], [data-panel-style]');
+    } satisfies DataPanelSpec;
+    const { d, user } = await openEditor(PANEL, two);
+    const right = () => d.querySelector('[data-panel-style]');
     await waitFor(() => {
       expect(right()?.getAttribute('data-panel-style')).toContain('"side":"right"');
     });

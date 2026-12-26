@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.40-rc · 2026-12-26 |
+| **Version** | 1.41-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -102,7 +102,7 @@ order per group and axis, on the union of the group's sample times: a series wit
 adds 0 there, while its own band shows its gap. `percent` divides each value by the group's sum of
 absolute values at that time (sum 0 → every share 0) and the axis shows 0–100 %. Negative values stack
 downward from 0 in their own pile. Tooltips, the table view and the CSV show the raw value, plus
-"stacked total" for the group. A stacked series' fill runs from its base to its top.
+"stacked total" for the group: one for each axis, in its unit, when both have series. A stacked series' fill runs from its base to its top.
 
 #### T27-005 — Negative-Y
 **MUST** — `transform: 'negativeY'` draws −v; tooltips, the legend's Last, the table view and the CSV
@@ -123,8 +123,9 @@ more (at most 10 in all, then the unit's own digits) as tell every tick apart, t
 ADR-0071's `AxisSpec.unit`); the field `min`/`max` of every field on its scale (a hidden field is on
 the left scale) give its least min and greatest max where `vis.axes` stores none, and none when
 min ≥ max. When no field on the left is visible, the left axis is `hidden` whatever its stored
-placement: no band and no reserved width. Auto-configuration (VIZ-014) adds `right` when no right axis
-is stored and no field is placed right: the *dimension* of a unit is what a raw value means (bytes
+placement: no band and no reserved width. Auto-configuration (VIZ-014) applies while no field is placed
+right, with or without a stored right axis (which gives that side only its scale, limits, label and
+decimals, so opening the drawn axis to edit it moves no series, #565): the *dimension* of a unit is what a raw value means (bytes
 and bits, any prefix, each split by per second; time by base; `percent`; `percentunit`; `none` and
 `plain` together; a suffix by its text); among the visible left fields in field order the first
 dimension stays left, the unplaced fields of the second go right, and a third or later stays left with
@@ -606,3 +607,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.38-rc | 2026-12-25 | #849: T27-013 the alert line stays when a time bar is the highest of several steps: it is a value of its series |
 | 1.39-rc | 2026-12-26 | #856: T27-013 the alerts of heatmaps and state timelines: marks and lanes under the cells, no line, the tint behind a heatmap's cells only, no band on a low plot; §5 `alerts` on both specs and `alertBand` |
 | 1.40-rc | 2026-12-26 | #866: T27-006 an axis shows more decimals than chosen when its ticks need them to differ |
+| 1.41-rc | 2026-12-26 | #565: T27-006 a stored right axis keeps the automatic sides; T27-004 the tooltip's stacked total is each axis's own |
