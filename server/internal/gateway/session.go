@@ -2,9 +2,12 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
 
@@ -34,7 +37,17 @@ func callerFrom(ctx context.Context) (caller, bool) {
 // crossOrigin refuses a write that a page of another site makes with the user's cookies: every method but GET,
 // HEAD and OPTIONS whose Sec-Fetch-Site, or else Origin against Host, names another origin. The browser itself
 // sends CSP reports, without a page's origin.
-func crossOrigin(next http.Handler) http.Handler { return next }
+func crossOrigin(next http.Handler) http.Handler {
+	check := http.NewCrossOriginProtection()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() != cspReportPath && check.Check(r) != nil {
+			WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.Forbidden, Message: "the request comes from another site",
+				Hint: hint("reason", "cross_origin")})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 // publicPaths are answered without a session, compared exactly with the escaped path: another spelling of one only
 // loses access. The two manifest files, the root files and /assets/ hold no data (assets.public).
@@ -45,18 +58,63 @@ var publicPaths = map[string]bool{
 }
 
 // public reports a path of the client build that isn't a document.
-func (a assets) public(path string) bool { return *new(bool) }
+func (a assets) public(path string) bool {
+	if strings.HasPrefix(path, "/assets/") {
+		return true
+	}
+	name := strings.TrimPrefix(path, "/")
+	if a.set == nil || name == "" || strings.HasSuffix(name, ".html") || strings.Contains(name, "/") {
+		return false
+	}
+	_, ok := a.set.Lookup(name)
+	return ok
+}
 
 // session finds the caller. Sign-in off: everyone is the local principal. On: the user of the cookie, else 401;
 // 503 when the database doesn't answer and hasn't confirmed the session in the last minute.
 func session(d Deps, a assets) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler { return next }
+	return func(next http.Handler) http.Handler {
+		if d.Auth == nil {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			as := func(c caller) { next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c))) }
+			if p := r.URL.EscapedPath(); publicPaths[p] || a.public(p) {
+				as(caller{})
+				return
+			}
+			c, e := identify(r.Context(), d.Auth, cookieToken(r, sessionCookie), r.Header.Get(userHeader))
+			if e != nil {
+				writeReqError(w, e)
+				return
+			}
+			as(c)
+		})
+	}
 }
 
 // identify is the caller of a session's token. page is the id of the user the page was loaded for, "" when it
 // doesn't say.
 func identify(ctx context.Context, a *auth.Service, t auth.Token, page string) (caller, *reqError) {
-	return *new(caller), *new(*reqError)
+	if !a.On(ctx) {
+		if page != "" && page != core.LocalPrincipal.ID {
+			return caller{}, errUserChanged
+		}
+		return caller{local: true}, nil
+	}
+	s, err := a.Session(ctx, t)
+	switch {
+	case errors.Is(err, auth.ErrNoSession):
+		return caller{}, errSignedOut
+	case err != nil:
+		return caller{}, &reqError{status: http.StatusServiceUnavailable, body: api.ErrorBody{Code: api.Unavailable, Message: msgUnavailable}, retryAfter: "1"}
+	case page != "" && page != s.User.String():
+		return caller{}, errUserChanged
+	case s.Role != core.RoleAdmin:
+		// This release checks no roles on its routes, so while sign-in is on it serves administrators only.
+		return caller{}, errAdminOnly
+	}
+	return caller{session: s}, nil
 }
 
 var (
@@ -69,4 +127,10 @@ var (
 )
 
 // cookieToken reads a cookie; a missing or malformed one is a token nobody has.
-func cookieToken(r *http.Request, name string) auth.Token { return *new(auth.Token) }
+func cookieToken(r *http.Request, name string) auth.Token {
+	c, err := r.Cookie(name)
+	if err != nil {
+		return auth.Token{}
+	}
+	return auth.ParseToken(c.Value)
+}

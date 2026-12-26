@@ -5,11 +5,19 @@ package auth
 
 import (
 	"errors"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // NormalEmail is the one form in which an e-mail is stored, looked up and counted: trimmed, NFC, lower case.
 // Postgres takes no NUL, which somebody may type.
-func NormalEmail(s string) string { return *new(string) }
+func NormalEmail(s string) string {
+	s = strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "\uFFFD")
+	return norm.NFC.String(strings.ToLower(norm.NFC.String(strings.TrimSpace(s))))
+}
 
 // ErrEmail and ErrName refuse a new user's e-mail or name.
 var (
@@ -18,7 +26,20 @@ var (
 )
 
 // checkEmail refuses what is no e-mail, given its normal form. The e-mail is only a name; nothing is sent to it.
-func checkEmail(s string) error { return *new(error) }
+func checkEmail(s string) error {
+	local, domain, ok := strings.Cut(s, "@")
+	if !ok || local == "" || domain == "" || strings.Contains(domain, "@") || !utf8.ValidString(s) || utf8.RuneCountInString(s) > 254 ||
+		strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }) {
+		return ErrEmail
+	}
+	return nil
+}
 
 // normalName trims a display name, or refuses it.
-func normalName(s string) (string, error) { return *new(string), *new(error) }
+func normalName(s string) (string, error) {
+	s = norm.NFC.String(strings.TrimSpace(s))
+	if n := utf8.RuneCountInString(s); n < 1 || n > 100 || !utf8.ValidString(s) || strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return "", ErrName
+	}
+	return s, nil
+}

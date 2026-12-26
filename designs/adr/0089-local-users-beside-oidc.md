@@ -1,0 +1,67 @@
+# ADR-0089: Local users beside OIDC
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Amends** | [T06](../technical/T06-bff-architecture.md) §4.11, T06-022 (interactive login only through an IdP; no user passwords); [T11](../technical/T11-postgres-schema.md) §4.2, T11-003, T11-027; [T18](../technical/T18-security.md) §4.1 |
+| **Applies** | [ADR-0012](0012-derived-state-in-postgres.md) (state in Postgres), [ADR-0073](0073-leader-elected-alert-evaluation.md) (the alerting lease) |
+| **Source** | #60; its plan reviews r1 and r2 (a stranger who keeps everyone out behind a proxy, an old process that keeps the alerting lease) |
+| **See** | [11](../product/11-enterprise.md) ENT-001, ENT-003, ENT-011; [T05](../technical/T05-testing-and-performance.md) §7.1 `itest:sign-in-throttle` to `itest:bind-org-switch` |
+
+## Context
+
+D12 deferred sign-in: everyone who reaches the server is one local administrator. The boards' Personal areas and the
+roles need to know who somebody is, and most first installations have no identity provider at hand. T06-022 forbids
+stored passwords, so without a provider there would be no sign-in at all.
+
+Turning sign-in on also meets releases that don't know it. A process of the release before takes every caller for the
+administrator, and one that hangs or was left over goes on doing so.
+
+## Decision
+
+**The server keeps its own users, with a password each, beside OIDC, which comes later. A switch in the database says
+whether sign-in is required, and every transaction and the alerting lease hold to it, whatever the release.**
+
+1. **Users** have a random id, never the local principal's, an e-mail in one normal form, and one built-in role. They are
+   disabled, never deleted. There is no default password: whoever has the owner's database access adds the first
+   administrator with a command, and can always set a password anew.
+2. **Passwords** are argon2id (32 MiB, three passes, one lane). At most two are checked at once in a process, one of the
+   places being for browsers that somebody has signed in on. A temporary password opens no session, only an own one.
+3. **Sessions** are rows that hold the SHA-256 of a random id. They end after 3 days without use, 14 days at most, and
+   when the user signs out, is disabled or gets another password. A process holds an answer for 2 seconds; while the
+   database doesn't answer, for 60. Then nobody knows, which is 503 and never 401.
+4. **Guesses are counted before the password is checked**, in the database, for all nodes: per account and address, per
+   address, and per account. A browser the user has signed in on has a counter of its own instead, so nobody can shut
+   a user out of it. No node lets anyone sign in without `server.trusted_proxies`, since behind a proxy that it doesn't
+   know all clients share one address, and one of them could shut out all.
+5. **Password hashes and sessions are reached only through definer functions** (T11-027). A session is opened only with
+   the version of the password that was checked.
+6. **The switch** is `install_state.sign_in_since`, which the application's role can't write. The form of
+   `pulsus_bind_org` that earlier releases call fails while it is set (`PD401`), so they get no transaction. A trigger on
+   `job_leases` skips every taking or renewal by a process that doesn't declare `sessions_v1`: otherwise an old
+   process could hold the lease for ever while each of its evaluations fails.
+7. **Writes from other sites are refused** by `Sec-Fetch-Site`, or `Origin` against `Host`, before anything is read,
+   whether sign-in is on or not.
+
+A second factor stays the provider's (ENT-011).
+
+## Consequences
+
+- Without a provider there is no second factor. The operator guide says so.
+- A sign-out or a disabling holds on other nodes within 2 seconds, and within 60 while the database is away. A long
+  answer that has begun goes on; the live alert feed ends within 5 seconds.
+- A proxy that speaks plain `http` to the server must keep `Host`, or old browsers' writes are refused.
+- Until the routes check roles, a server with sign-in on admits administrators only.
+- A client behind an address shared by many can use up that address for 15 minutes. Browsers known there go on.
+- A release before migration 48 can't serve while sign-in is on; that is its purpose.
+
+## Alternatives considered
+
+| Alternative | Rejected because |
+|---|---|
+| OIDC only (T06-022 as it was) | No sign-in without a provider, which most first installations don't have |
+| Signed tokens instead of session rows | A sign-out or a disabling wouldn't hold until they run out |
+| Lock an account after some failures | Anyone who knows an e-mail could lock its owner out |
+| Counters in each process | They multiply with the nodes and are forgotten at a restart |
+| The switch in the configuration | Nodes would differ, and an old release would ignore it |
+| A higher schema version alone | A process that already runs never looks at it again |

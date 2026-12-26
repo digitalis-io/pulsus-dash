@@ -1,0 +1,116 @@
+# Authentication
+
+Local users, passwords and sessions (#60 part A). Sign-in is **off** until the last part of #60, and then nothing here is
+asked: every request is the local principal, as before.
+
+Design: [ADR-0089](../../designs/adr/0089-local-users-beside-oidc.md);
+[T06](../../designs/technical/T06-bff-architecture.md) §4.11, T06-022;
+[T11](../../designs/technical/T11-postgres-schema.md) §4.2, T11-027;
+[T18](../../designs/technical/T18-security.md) §4.1. For operators: [sign-in](../operations/sign-in.md). What a user may
+do: [authorization](authorization.md).
+
+| Package | Holds |
+|---|---|
+| `internal/auth` | passwords and their rules, the gate of the hashes, the client's address, the counters, the sessions and the switch, the changes to users |
+| `internal/store/auth.go`, `db.go` | the statements; hashes and sessions only through the `auth_*` functions of [migration 48](database.md#schema-migration-48) |
+| `internal/gateway/session.go`, `auth.go` | who a request comes from; the four routes |
+| `cmd/pulsus-dash/userscmd.go` | the commands |
+
+## The path of a request
+
+`commonHeaders` → `accessLog` → `recoverer` → `crossOrigin` → `session` → `bodyLimit` → … → the route. Nothing reads a
+body before the session is known.
+
+1. **`crossOrigin`** refuses every method but `GET`, `HEAD` and `OPTIONS` that comes from another origin
+   (`http.CrossOriginProtection`: `Sec-Fetch-Site`, or `Origin` against `Host`). It is always on. Only CSP reports are
+   exempt. A program that sends neither header passes: it has no user's cookies.
+2. **`session`** finds the caller:
+
+| Case | Caller or answer |
+|---|---|
+| Sign-in off | the local principal |
+| A public path: the probes, `csp-report`, `/auth/options`, `/auth/password`, `/auth/logout`, `/assets/…`, the manifest, root files of the client that aren't documents | nobody |
+| On, a live session | its user |
+| On, no session | 401 `unauthenticated`, reason `signed_out` |
+| On, the user isn't an administrator | 403 `forbidden`, reason `admin_only`: this release checks no roles on its routes |
+| The database is away and the session wasn't confirmed in the last 60 s | 503 `unavailable`, never 401 |
+| `X-Pulsus-User` names somebody other than the caller | 401, reason `user_changed`: the page was loaded for another user |
+
+Public paths are compared with the escaped path, so another spelling of one only loses access. The live alert feed takes
+the page's user from the query parameter `user`, since a browser can't add a header to an upgrade. It asks every 5 s
+whether the session still stands and closes with 4401 when it doesn't, or when the switch was moved.
+
+While sign-in is on, `GET /api/dash/v1/bootstrap` has the user as `principal`, `sign_in: true` and `can_sign_out: true`.
+While it is off, its bytes are as before.
+
+## Routes
+
+| Route | Body | Answers |
+|---|---|---|
+| `GET /auth/options` | — | `{"sign_in", "ready", "methods": ["password"]}`; `ready` is false while there is no active administrator |
+| `POST /auth/password` | `{"email", "password", "new_password"?}` | 200 `{"user_id"}` and the cookies |
+| `POST /auth/logout` | none, or `{"everywhere": true}` | 204, also without a session |
+| `POST /auth/password/change` | `{"current", "new"}` | 204 and a new session; the user's others end |
+
+| Refusal | Status | `hint.reason` |
+|---|---|---|
+| Wrong password, unknown e-mail, disabled user, temporary password that ran out | 401 | `sign_in.failed`, always the same after the same work |
+| A right temporary password without `new_password` | 403 | `password.change_required` |
+| A new password against a rule | 400 | `password.weak`, with `password.weak.<rule>` at its field |
+| The wrong current password in a change | 400 | none; `password.wrong` at `/current` |
+| Too many failures | 429 | `sign_in.throttled`, with `Retry-After` |
+| Too many passwords being checked | 503 | `sign_in.busy`, with `Retry-After` |
+| `server.trusted_proxies` isn't set | 503 | `sign_in.trusted_proxies` |
+| Sign-in is off | 409 | `sign_in.off` |
+
+A body that isn't exactly the schema is 400 `auth.schema.invalid`, without naming the property: somebody may have typed a
+password in its place.
+
+## Passwords
+
+argon2id with 32 MiB, three passes and one lane, stored as a PHC string. A stored hash that costs less is replaced after
+its owner signs in; parameters out of range are refused before any memory is taken. All runs of a process go through one
+gate (`gate.go`): two at once, one of them only for known devices, at most 32 waiting, for at most 3 s.
+
+An unknown e-mail, a disabled user and a password that ran out cost one run against a dummy hash, so that neither the
+answer nor its time tells them apart. The tests count the runs.
+
+A temporary password (20 characters, 100 bits, valid 72 h) opens no session. The same request must bring an own one.
+
+## Counting guesses
+
+Each attempt is counted in `sign_in_failures` **before** its password is looked at, in one transaction that holds the
+rows, so guesses at the same time count one after another on all nodes. An attempt that has to wait counts nothing.
+What wasn't a guess is taken back: a success, a refusal for want of a place, an error. A success also clears the
+counter of its account and address, or of its device, but not the totals. The limits are in
+[the operator's page](../operations/sign-in.md#limits). The keys are hashes, as people type passwords into the wrong field.
+
+## Sessions
+
+| | |
+|---|---|
+| Cookie | `__Host-dash_session`: 32 random bytes; `Secure`, `HttpOnly`, `SameSite=Lax` (a link in an alert message opens signed in), host-only |
+| Row | the SHA-256 of the id; never the id |
+| Ends | after 3 days without use, 14 days at most, by signing out, disabling, or a new password |
+| Second cookie | `__Host-dash_device`, 180 days: marks a browser the user has signed in on. It gives no access |
+
+Every sign-in makes a new id and ends the session that the browser had. `auth_open_session` opens one only if the user is
+active and the password still has the version that was checked. The locks put a disabling at the same moment wholly
+before it or wholly after it.
+
+A process keeps an answer for 2 s, and asks once for all who wait. A change made here holds here at once: the entries
+are dropped, and an answer asked for before is not used. Every node deletes what has run out once an hour
+(`auth_prune`).
+
+## The switch
+
+`install_state.sign_in_since`, null for off. Each process reads it at the start and then at most every 2 s; when the
+database doesn't answer, it keeps what it knew. `pulsus_app` can't write it.
+
+It also shuts out releases that know no sign-in: see [migration 48](database.md#schema-migration-48). A process
+declares `sessions_v1` in its `members` row, and `trusted_proxies` when that key is set.
+
+## Not in this part
+
+Checks of roles and an access rule for each route (part B), the sign-in page (C), the page for users (D), turning the
+switch, and Personal areas that are private in the database (E). `core.PersonalPrivate` stays false. OIDC comes after.

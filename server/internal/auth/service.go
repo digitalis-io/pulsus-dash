@@ -2,6 +2,9 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -56,7 +59,7 @@ var (
 // ThrottledError refuses an attempt before the password is looked at.
 type ThrottledError struct{ RetryAfter time.Duration }
 
-func (e *ThrottledError) Error() string { return *new(string) }
+func (e *ThrottledError) Error() string { return "auth: too many attempts" }
 
 // New returns the service. It reads nothing.
 func New(o Options) (*Service, error) {
@@ -78,7 +81,7 @@ func New(o Options) (*Service, error) {
 }
 
 // Proxies is the setting the service was made with.
-func (s *Service) Proxies() Proxies { return *new(Proxies) }
+func (s *Service) Proxies() Proxies { return s.o.Proxies }
 
 // Token is a cookie's value as the server reads it: 32 random bytes in base64url.
 type Token struct {
@@ -87,10 +90,22 @@ type Token struct {
 }
 
 // ParseToken reads a cookie's value. Any other value is a token nobody has.
-func ParseToken(v string) Token { return *new(Token) }
+func ParseToken(v string) Token {
+	b, err := base64.RawURLEncoding.Strict().DecodeString(v)
+	if err != nil || len(b) != 32 {
+		return Token{}
+	}
+	return Token{hash: sha256.Sum256(b), ok: true}
+}
 
 // newToken makes a cookie's value and its hash, which alone is stored.
-func newToken() (string, [32]byte, error) { return *new(string), *new([32]byte), *new(error) }
+func newToken() (string, [32]byte, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", [32]byte{}, fmt.Errorf("auth: random id: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b), sha256.Sum256(b), nil
+}
 
 // SignIn is a request to sign in. New is an own password, read only when Password is a temporary one. Session is
 // the session the browser already has; it ends, and its id is never used for the new one.
@@ -121,41 +136,167 @@ type attempt struct {
 
 // now is the counters' clock, in the database's precision.
 func (s *Service) now(ctx context.Context, tx *store.OrgTx) (time.Time, error) {
-	return *new(time.Time), *new(error)
+	if s.o.Now != nil {
+		return s.o.Now().UTC().Truncate(time.Microsecond), nil
+	}
+	t, err := tx.AuthClock(ctx)
+	return t.UTC(), err
 }
 
 // begin counts an attempt before its password is checked, or refuses it with a ThrottledError, which counts
 // nothing. An e-mail that nobody has is held to the same counters.
 func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, device Token) (*attempt, error) {
-	return *new(*attempt), *new(error)
+	a := &attempt{email: email, device: device}
+	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var found bool
+		var err error
+		if a.pw, found, err = tx.Password(ctx, email); err != nil {
+			return err
+		}
+		a.known = false
+		if found && a.pw.Active && device.ok {
+			if a.known, err = tx.KnownDevice(ctx, a.pw.User, device.hash); err != nil {
+				return err
+			}
+		}
+		var dev *[32]byte
+		if a.known {
+			dev = &device.hash
+		}
+		a.counters = countersOf(email, addr, dev)
+		rows := make([]store.FailureCounter, len(a.counters))
+		for i, c := range a.counters {
+			rows[i] = c.FailureCounter
+		}
+		if err := tx.LockFailures(ctx, rows); err != nil {
+			return err
+		}
+		if a.at, err = s.now(ctx, tx); err != nil { // after the locks: others may have counted meanwhile
+			return err
+		}
+		var wait time.Duration
+		for i, c := range a.counters {
+			wait = max(wait, c.wait(rows[i], a.at))
+		}
+		if wait > 0 {
+			return &ThrottledError{RetryAfter: wait}
+		}
+		for i, c := range a.counters {
+			a.counters[i].FailureCounter = c.count(rows[i], a.at)
+			if err := tx.SaveFailure(ctx, a.counters[i].FailureCounter); err != nil {
+				return err
+			}
+		}
+		switch {
+		case !found:
+			a.reason = "unknown"
+		case !a.pw.Active:
+			a.reason = "disabled"
+		case a.pw.TemporaryUntil != nil && !a.at.Before(*a.pw.TemporaryUntil):
+			a.reason = "expired"
+		default:
+			a.usable, a.reason = true, "wrong"
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return a, nil
 }
 
 // settle takes the attempt back; a success also clears the counters of this account and address or device, but
 // never the totals of the address and of the account.
 func (a *attempt) settle(ctx context.Context, tx *store.OrgTx, success bool) error {
-	return *new(error)
+	rows := make([]store.FailureCounter, len(a.counters))
+	for i, c := range a.counters {
+		rows[i] = c.FailureCounter
+	}
+	if err := tx.LockFailures(ctx, rows); err != nil {
+		return err
+	}
+	for i, c := range a.counters {
+		r := c.takeBack(rows[i], c.FailureCounter, a.at)
+		if success && c.clears {
+			r.Failures = 0
+		}
+		if err := tx.SaveFailure(ctx, r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // takeBack undoes the count of an attempt that wasn't decided. It runs even when the client has gone.
-func (s *Service) takeBack(ctx context.Context, a *attempt, success bool) {}
+func (s *Service) takeBack(ctx context.Context, a *attempt, success bool) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
+	defer cancel()
+	if err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error { return a.settle(ctx, tx, success) }); err != nil {
+		s.o.Logger.WarnContext(ctx, "sign_in_counters", "error", err.Error())
+	}
+}
 
 // check runs argon2id once, whatever is stored. It takes the attempt back when it can't run.
 func (s *Service) check(ctx context.Context, a *attempt, password string) (bool, error) {
-	return *new(bool), *new(error)
+	h := dummy()
+	usable := a.usable
+	if usable {
+		stored, err := parsePHC(a.pw.Hash)
+		if err != nil {
+			s.o.Logger.ErrorContext(ctx, "password_hash_unusable", "user_id", a.pw.User.String())
+			usable = false
+		} else {
+			h = stored
+		}
+	}
+	ok := false
+	if err := s.gate.do(ctx, a.known, func() { ok = h.matches(password) }); err != nil {
+		s.takeBack(ctx, a, false)
+		return false, err
+	}
+	return ok && usable, nil
 }
 
 // hash is a new password's hash, through the gate.
 func (s *Service) hash(ctx context.Context, known bool, password string) (string, error) {
-	return *new(string), *new(error)
+	var h string
+	var herr error
+	if err := s.gate.do(ctx, known, func() { h, herr = hashPassword(password) }); err != nil {
+		return "", err
+	}
+	return h, herr
 }
 
 // result counts and logs how an attempt ended: never what was typed. An address is logged with a refusal, so
 // that an operator can shut it out.
-func (s *Service) result(ctx context.Context, r, reason string, addr netip.Addr, requestID string) {}
+func (s *Service) result(ctx context.Context, r, reason string, addr netip.Addr, requestID string) {
+	s.results.WithLabelValues(r).Inc()
+	if r != "ok" {
+		s.o.Logger.WarnContext(ctx, "sign_in_refused", "result", r, "reason", reason, "address", addr.String(), "request_id", requestID)
+	}
+}
 
 // refused reports err's result and returns err.
 func (s *Service) refused(ctx context.Context, err error, reason string, addr netip.Addr, requestID string) error {
-	return *new(error)
+	r := "error"
+	var t *ThrottledError
+	var w *WeakError
+	switch {
+	case errors.As(err, &t):
+		r, reason = "throttled", ""
+	case errors.Is(err, ErrBusy):
+		r, reason = "busy", ""
+	case errors.Is(err, ErrSignIn), errors.Is(err, ErrWrongPassword):
+		r = "failed"
+	case errors.Is(err, ErrChangeRequired):
+		r, reason = "change_required", ""
+	case errors.As(err, &w):
+		r, reason = "weak", w.Rule
+	default:
+		reason = ""
+	}
+	s.result(ctx, r, reason, addr, requestID)
+	return err
 }
 
 // errChanged: the user or the password changed between the check and the write; nothing was written.
@@ -164,31 +305,181 @@ var errChanged = errors.New("auth: changed meanwhile")
 // SignIn checks the password and opens a session. Its errors are ErrSignIn, ErrChangeRequired, ErrNoProxies,
 // ErrBusy, *ThrottledError, *WeakError, or the database's.
 func (s *Service) SignIn(ctx context.Context, in SignIn) (SignedIn, error) {
-	return *new(SignedIn), *new(error)
+	if !s.o.Proxies.Set() {
+		return SignedIn{}, ErrNoProxies
+	}
+	in.Email = NormalEmail(in.Email)
+	for try := 0; ; try++ {
+		a, err := s.begin(ctx, in.Email, in.Address, in.Device)
+		if err != nil {
+			return SignedIn{}, s.refused(ctx, err, "", in.Address, in.RequestID)
+		}
+		out, err := s.signIn(ctx, a, in)
+		if errors.Is(err, errChanged) {
+			if try == 0 { // the password may have been hashed again, or the user disabled: look again
+				s.takeBack(ctx, a, false)
+				continue
+			}
+			err = ErrSignIn
+		}
+		if err != nil {
+			return SignedIn{}, s.refused(ctx, err, a.reason, in.Address, in.RequestID)
+		}
+		s.result(ctx, "ok", "", in.Address, in.RequestID)
+		return out, nil
+	}
 }
 
 func (s *Service) signIn(ctx context.Context, a *attempt, in SignIn) (SignedIn, error) {
-	return *new(SignedIn), *new(error)
+	ok, err := s.check(ctx, a, in.Password)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	if !ok {
+		return SignedIn{}, ErrSignIn
+	}
+	actor := core.Actor{Kind: core.ActorUser, ID: a.pw.User}
+	own := "" // the hash of a new own password
+	if a.pw.TemporaryUntil != nil {
+		if own, err = s.ownPassword(ctx, a, in.New, in.Password); err != nil {
+			return SignedIn{}, err
+		}
+	}
+	var out SignedIn
+	err = s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := a.settle(ctx, tx, true); err != nil {
+			return err
+		}
+		version := a.pw.Version
+		if own != "" {
+			v, ok, err := tx.SetPassword(ctx, a.pw.User, own, nil, version)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errChanged
+			}
+			version = v
+			if _, err := tx.CloseUserSessions(ctx, a.pw.User); err != nil {
+				return err
+			}
+		}
+		if out, err = s.open(ctx, tx, a.pw.User, version, in.Address, in.Device); err != nil {
+			return err
+		}
+		if in.Session.ok {
+			if _, err := tx.CloseSession(ctx, in.Session.hash); err != nil {
+				return err
+			}
+		}
+		if own != "" {
+			if err := audit(ctx, tx, actor, "user.password_change", a.pw.User, in.RequestID, nil); err != nil {
+				return err
+			}
+		}
+		return audit(ctx, tx, actor, "session.open", a.pw.User, in.RequestID, nil)
+	})
+	if err != nil {
+		if !errors.Is(err, errChanged) {
+			s.takeBack(ctx, a, false)
+		}
+		return SignedIn{}, err
+	}
+	if in.Session.ok {
+		s.cache.drop(in.Session.hash)
+	}
+	if own != "" {
+		s.cache.dropUser(a.pw.User)
+	} else {
+		s.rehash(ctx, a, in.Password)
+	}
+	return out, nil
 }
 
 // ownPassword checks and hashes the own password that replaces a temporary one. The temporary one was right, so
 // a refusal here doesn't count as a failure.
 func (s *Service) ownPassword(ctx context.Context, a *attempt, password, temporary string) (string, error) {
-	return *new(string), *new(error)
+	if password == "" {
+		s.takeBack(ctx, a, true)
+		return "", ErrChangeRequired
+	}
+	name, err := s.nameOf(ctx, a.pw.User)
+	if err == nil {
+		if password == temporary {
+			err = &WeakError{"same"}
+		} else {
+			err = CheckPassword(password, a.email, name)
+		}
+	}
+	h := ""
+	if err == nil {
+		h, err = s.hash(ctx, a.known, password)
+	}
+	if err != nil {
+		s.takeBack(ctx, a, true)
+		return "", err
+	}
+	return h, nil
 }
 
 func (s *Service) nameOf(ctx context.Context, user uuid.UUID) (string, error) {
-	return *new(string), *new(error)
+	var name string
+	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		u, err := tx.UserForUpdate(ctx, user)
+		name = u.Name
+		return err
+	})
+	return name, err
 }
 
 // open opens a session under a new random id and notes the device. A device cookie is kept only when this server
 // has given it to somebody here, so nobody can plant one; else there is a new one.
 func (s *Service) open(ctx context.Context, tx *store.OrgTx, user uuid.UUID, version int64, addr netip.Addr, device Token) (SignedIn, error) {
-	return *new(SignedIn), *new(error)
+	out := SignedIn{User: user}
+	var hash [32]byte
+	var err error
+	if out.Session, hash, err = newToken(); err != nil {
+		return SignedIn{}, err
+	}
+	ok, err := tx.OpenSession(ctx, store.NewSession{User: user, PasswordVersion: version, SIDHash: hash, IP: addr})
+	if err != nil {
+		return SignedIn{}, err
+	}
+	if !ok {
+		return SignedIn{}, errChanged
+	}
+	keep := false
+	if device.ok {
+		if keep, err = tx.IssuedDevice(ctx, device.hash); err != nil {
+			return SignedIn{}, err
+		}
+	}
+	dev := device.hash
+	if !keep {
+		if out.Device, dev, err = newToken(); err != nil {
+			return SignedIn{}, err
+		}
+	}
+	return out, tx.SaveKnownDevice(ctx, user, dev)
 }
 
 // rehash replaces a hash that costs less than new ones do. It is best effort: the next sign-in tries again.
-func (s *Service) rehash(ctx context.Context, a *attempt, password string) {}
+func (s *Service) rehash(ctx context.Context, a *attempt, password string) {
+	stored, err := parsePHC(a.pw.Hash)
+	if err != nil || !stored.weak() {
+		return
+	}
+	h, err := s.hash(ctx, a.known, password)
+	if err == nil {
+		err = s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+			_, _, err := tx.SetPassword(ctx, a.pw.User, h, nil, a.pw.Version)
+			return err
+		})
+	}
+	if err != nil {
+		s.o.Logger.WarnContext(ctx, "password_rehash", "user_id", a.pw.User.String(), "error", err.Error())
+	}
+}
 
 // ErrWrongPassword: the current password given for a change is wrong.
 var ErrWrongPassword = errors.New("auth: the current password is wrong")
@@ -206,20 +497,130 @@ type Change struct {
 // current password counts as a failed sign-in does. Its errors are ErrWrongPassword, ErrNoSession and those of
 // SignIn but ErrSignIn and ErrChangeRequired.
 func (s *Service) ChangePassword(ctx context.Context, in Change) (SignedIn, error) {
-	return *new(SignedIn), *new(error)
+	if !s.o.Proxies.Set() {
+		return SignedIn{}, ErrNoProxies
+	}
+	a, err := s.begin(ctx, in.Session.Email, in.Address, in.Device)
+	if err != nil {
+		return SignedIn{}, s.refused(ctx, err, "", in.Address, in.RequestID)
+	}
+	out, err := s.change(ctx, a, in)
+	if errors.Is(err, errChanged) {
+		err = ErrNoSession // disabled, or the password was changed elsewhere, which ended this session
+	}
+	if err != nil {
+		return SignedIn{}, s.refused(ctx, err, a.reason, in.Address, in.RequestID)
+	}
+	s.result(ctx, "ok", "", in.Address, in.RequestID)
+	return out, nil
 }
 
 func (s *Service) change(ctx context.Context, a *attempt, in Change) (SignedIn, error) {
-	return *new(SignedIn), *new(error)
+	ok, err := s.check(ctx, a, in.Current)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	if !ok || a.pw.User != in.Session.User {
+		return SignedIn{}, ErrWrongPassword
+	}
+	own, err := s.ownPassword(ctx, a, in.New, in.Current)
+	if errors.Is(err, ErrChangeRequired) {
+		err = &WeakError{"length"}
+	}
+	if err != nil {
+		return SignedIn{}, err
+	}
+	var out SignedIn
+	err = s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := a.settle(ctx, tx, true); err != nil {
+			return err
+		}
+		version, ok, err := tx.SetPassword(ctx, a.pw.User, own, nil, a.pw.Version)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errChanged
+		}
+		if _, err := tx.CloseUserSessions(ctx, a.pw.User); err != nil {
+			return err
+		}
+		if out, err = s.open(ctx, tx, a.pw.User, version, in.Address, in.Device); err != nil {
+			return err
+		}
+		return audit(ctx, tx, core.Actor{Kind: core.ActorUser, ID: a.pw.User}, "user.password_change", a.pw.User, in.RequestID, nil)
+	})
+	if err != nil {
+		s.takeBack(ctx, a, false)
+		return SignedIn{}, err
+	}
+	s.cache.dropUser(a.pw.User)
+	return out, nil
 }
 
 // SignOut ends the session, or with everywhere every session of its user. There may be none: then nothing is done.
 func (s *Service) SignOut(ctx context.Context, t Token, everywhere bool, requestID string) error {
-	return *new(error)
+	if !t.ok {
+		return nil
+	}
+	row, err := s.o.DB.LookupSession(ctx, t.hash)
+	if err != nil {
+		return err
+	}
+	err = s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		closed, err := tx.CloseSession(ctx, t.hash)
+		if err != nil || row == nil || row.Org != s.o.Org || !closed {
+			return err
+		}
+		if everywhere {
+			if _, err := tx.CloseUserSessions(ctx, row.User); err != nil {
+				return err
+			}
+		}
+		return audit(ctx, tx, core.Actor{Kind: core.ActorUser, ID: row.User}, "session.close", row.User, requestID, map[string]any{"everywhere": everywhere})
+	})
+	if err != nil {
+		return err
+	}
+	s.cache.drop(t.hash)
+	if everywhere && row != nil {
+		s.cache.dropUser(row.User)
+	}
+	return nil
 }
 
 // Ready says whether there is an active administrator who could sign in.
-func (s *Service) Ready(ctx context.Context) (bool, error) { return *new(bool), *new(error) }
+func (s *Service) Ready(ctx context.Context) (bool, error) {
+	var ok bool
+	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		ok, err = tx.HasActiveAdmin(ctx)
+		return err
+	})
+	return ok, err
+}
 
 // Prune deletes what has run out, now and then every hour until ctx ends. Every node does it.
-func (s *Service) Prune(ctx context.Context, every time.Duration) {}
+func (s *Service) Prune(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		s.cache.sweep()
+		pctx, cancel := context.WithTimeout(ctx, time.Minute)
+		n, err := s.o.DB.PruneAuth(pctx)
+		cancel()
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			s.o.Logger.WarnContext(ctx, "sign_in_prune_failed", "error", err.Error())
+		default:
+			s.o.Logger.DebugContext(ctx, "sign-in pruned", "sessions", n.Sessions, "failures", n.Failures, "devices", n.Devices)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

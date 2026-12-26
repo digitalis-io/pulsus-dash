@@ -353,7 +353,7 @@ func TestSignInHTTPLimits(t *testing.T) {
 		if a = e.send(nil, "POST", authPasswordPath, string(body), from, "203.0.113.7"); a.status != 400 || !strings.Contains(a.raw, "/new_password") || !strings.Contains(a.raw, "password.weak.name") {
 			t.Errorf("a weak own password: %d %s", a.status, a.raw)
 		}
-		body, _ = json.Marshal(map[string]string{"email": vicMail, "password": temporary, "new_password": "a quite other sentence"})
+		body, _ = json.Marshal(map[string]string{"email": vicMail, "password": temporary, "new_password": "a quite other sentence"}) // #nosec G101 -- a password of a throwaway database
 		if a = e.send(nil, "POST", authPasswordPath, string(body), from, "203.0.113.7"); a.status != 200 || a.cookies[sessionCookie] == nil {
 			t.Errorf("an own password: %d %s", a.status, a.raw)
 		}

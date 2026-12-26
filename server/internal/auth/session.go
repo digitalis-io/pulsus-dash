@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"strconv"
 	"sync"
 	"time"
 
@@ -19,10 +21,14 @@ type Session struct {
 }
 
 // Principal is the user as a request's caller; its id is the user's.
-func (s *Session) Principal() core.Principal { return *new(core.Principal) }
+func (s *Session) Principal() core.Principal {
+	return core.Principal{ID: s.User.String(), Name: s.Name, Email: s.Email, Role: s.Role}
+}
 
 // Actor is the user as the author of a write.
-func (s *Session) Actor() core.Actor { return *new(core.Actor) }
+func (s *Session) Actor() core.Actor {
+	return core.Actor{Kind: core.ActorUser, ID: s.User, Name: s.Name}
+}
 
 const (
 	// freshFor is how long an answer about a session or the switch is used without asking again: within it, a
@@ -58,35 +64,141 @@ type cache struct {
 	onAt     time.Time // when the switch was last asked, answered or not
 }
 
-func newCache(Options) *cache { return &cache{} }
+func newCache(o Options) *cache {
+	return &cache{db: o.DB, org: o.Org, now: o.Elapsed, sessions: map[[32]byte]entry{}, on: o.On, onAt: o.Elapsed(),
+		warn: func(ctx context.Context, what string, err error) {
+			o.Logger.WarnContext(ctx, what, "error", err.Error())
+		}}
+}
 
 // On reports whether sign-in is required. The answer is at most 2 s old; while the database doesn't answer it
 // stays what it was, and never falls back to off.
-func (s *Service) On(ctx context.Context) bool { return *new(bool) }
+func (s *Service) On(ctx context.Context) bool { return s.cache.switchOn(ctx) }
 
-func (c *cache) switchOn(ctx context.Context) bool { return *new(bool) }
+func (c *cache) switchOn(ctx context.Context) bool {
+	c.mu.Lock()
+	on, fresh := c.on, c.now().Sub(c.onAt) < freshFor
+	c.mu.Unlock()
+	if fresh {
+		return on
+	}
+	v, _, _ := c.flight.Do("switch", func() (any, error) {
+		asked := c.now()
+		qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
+		defer cancel()
+		on, err := c.db.SignInOn(qctx)
+		if err != nil {
+			c.warn(ctx, "sign_in_switch", err)
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.onAt = asked
+		if err != nil {
+			c.onAt = c.now()
+			return c.on, nil
+		}
+		c.on = on
+		return on, nil
+	})
+	return v.(bool)
+}
 
 // Session returns the live session of a cookie, ErrNoSession, or ErrUnavailable when the database doesn't answer
 // and hasn't confirmed the session in the last minute.
 func (s *Service) Session(ctx context.Context, t Token) (*Session, error) {
-	return nil, ErrNoSession
+	if !t.ok {
+		return nil, ErrNoSession
+	}
+	return s.cache.session(ctx, t)
 }
 
 func (c *cache) session(ctx context.Context, t Token) (*Session, error) {
-	return *new(*Session), *new(error)
+	c.mu.Lock()
+	now, gen := c.now(), c.gen
+	e, have := c.sessions[t.hash]
+	down := !c.failed.IsZero() && now.Sub(c.failed) < retryAfter
+	c.mu.Unlock()
+	age := now.Sub(e.at)
+	if have && age < freshFor && now.Before(e.absolute) {
+		return &e.s, nil
+	}
+	if !down {
+		// The key holds the generation, so nobody who asks after a drop shares an answer from before it.
+		v, err, _ := c.flight.Do(string(t.hash[:])+strconv.FormatUint(gen, 10), func() (any, error) { return c.ask(ctx, t, gen) })
+		if err == nil {
+			return v.(*Session), nil
+		}
+		if errors.Is(err, ErrNoSession) {
+			return nil, err
+		}
+	}
+	if have && age < staleFor && now.Before(e.absolute) {
+		return &e.s, nil
+	}
+	return nil, ErrUnavailable
 }
 
 // ask looks the session up and moves its idle expiry when due. It runs for everyone who waits, so it doesn't end
 // with the request that started it.
 func (c *cache) ask(ctx context.Context, t Token, gen uint64) (*Session, error) {
-	return *new(*Session), *new(error)
+	asked := c.now()
+	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
+	defer cancel()
+	row, err := c.db.LookupSession(qctx, t.hash)
+	if err != nil {
+		c.warn(ctx, "session_lookup", err)
+		c.mu.Lock()
+		c.failed = c.now()
+		c.mu.Unlock()
+		return nil, err
+	}
+	c.mu.Lock()
+	c.failed = time.Time{}
+	if row == nil || row.Org != c.org {
+		delete(c.sessions, t.hash)
+		c.mu.Unlock()
+		return nil, ErrNoSession
+	}
+	s := Session{User: row.User, Name: row.Name, Email: row.Email, Role: row.Role}
+	if c.gen == gen {
+		c.sessions[t.hash] = entry{s: s, absolute: row.AbsoluteExpiry, at: asked}
+	}
+	c.mu.Unlock()
+	if row.TouchDue {
+		if err := c.db.TouchSession(qctx, t.hash); err != nil {
+			c.warn(ctx, "session_touch", err)
+		}
+	}
+	return &s, nil
 }
 
 // drop forgets a session that ended here.
-func (c *cache) drop(hash [32]byte) {}
+func (c *cache) drop(hash [32]byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
+	delete(c.sessions, hash)
+}
 
 // dropUser forgets every session of a user who was changed here.
-func (c *cache) dropUser(user uuid.UUID) {}
+func (c *cache) dropUser(user uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
+	for h, e := range c.sessions {
+		if e.s.User == user {
+			delete(c.sessions, h)
+		}
+	}
+}
 
 // sweep forgets what is too old to be used.
-func (c *cache) sweep() {}
+func (c *cache) sweep() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for h, e := range c.sessions {
+		if c.now().Sub(e.at) >= staleFor {
+			delete(c.sessions, h)
+		}
+	}
+}

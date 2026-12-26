@@ -68,7 +68,7 @@ database. A superuser runs it once per cluster. It sets no passwords: set them w
 
 | Role | Attributes | Used by | Privileges |
 |---|---|---|---|
-| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `pulsus-dash migrate` | owns the database (so it may create objects in `public`) and every object; the audit partition function runs with its rights |
+| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `pulsus-dash migrate`, the [`users` commands](sign-in.md#the-commands) | owns the database (so it may create objects in `public`) and every object; the audit partition function runs with its rights |
 | `pulsus_app` | the same | `pulsus-dash serve` | `USAGE` on `public`; DML on the tenant tables, as narrow as each needs (for example `SELECT, INSERT` only on `board_versions` and `audit_events`); `SELECT` on `install_state` and `goose_db_version`; `USAGE` on `tenant_binding_scope_seq`; `EXECUTE` on the three audit partition functions. Nothing else |
 | `pulsus_maint` | the same, but `BYPASSRLS` | the `pulsus-dash secrets` commands ([rotating the KEK](secrets-kek.md#rotating-the-kek)); future maintenance jobs | `USAGE` on `public`; `SELECT` on `install_state` and `goose_db_version`; `SELECT` on `data_keys` without the wrapped keys; `EXECUTE` on `secrets_data_keys` and `secrets_kek_census` |
 
@@ -109,6 +109,7 @@ by `_`. The ones a deployment sets:
 | `server.listen` | `PULSUS_DASH_SERVER_LISTEN` | `serve` | `host:port`, default `0.0.0.0:8080` |
 | `server.admin_listen` | `PULSUS_DASH_SERVER_ADMIN_LISTEN` | optional | the admin listener, `GET` and `HEAD /metrics` only: `host:port`, default `127.0.0.1:9090`; `""` disables it. Never expose it through the proxy or ingress ([scraping](alerting.md#scraping)) |
 | `server.public_url` | `PULSUS_DASH_SERVER_PUBLIC_URL` | optional | the URL users open, for the [proxy self-check](#tls-and-the-reverse-proxy) and as the base of notification and push links; without a [path](#tls-and-the-reverse-proxy), a query or a fragment; at most 40 characters ([push links](alerting.md#serverpublic_url-and-push-links)) |
+| `server.trusted_proxies` | `PULSUS_DASH_SERVER_TRUSTED_PROXIES` | signing in, later | the CIDRs of the proxies in front, or an empty list for none ([sign-in](sign-in.md#servertrusted_proxies)) |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
 | `pulsusdb.alerting_concurrency` | `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY` | optional | alert rule queries in flight per tenant binding, in a lane of their own beside the board queries' `pulsusdb.tenant_concurrency`: 1 to 1024, default `32` ([sizing](../server/alert-query-source.md#the-alerting-lane)) |
@@ -245,7 +246,11 @@ same host).
 - **Path.** Serve the app at the root of its host name. A path prefix is not supported, so `serve`,
   `migrate`, `config check` and the `secrets` commands refuse a `server.public_url` with a path, a query or a fragment
   (`https://example.test/dash`); a trailing `/` alone is fine.
-- There is no sign-in yet: restrict who can reach the URL at the proxy or the network.
+- **`Host`.** A proxy that speaks plain `http` to the server must pass the `Host` that the browser sent: writes from
+  another site's page are refused (403 `cross_origin`), and older browsers are judged by `Origin` against `Host`.
+- **Addresses.** Set `server.trusted_proxies` to the proxy's addresses, so that sign-in can be turned on later
+  ([sign-in](sign-in.md#servertrusted_proxies)).
+- Sign-in is off in this release: restrict who can reach the URL at the proxy or the network.
 
 ## Health endpoints
 

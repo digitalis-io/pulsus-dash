@@ -33,8 +33,47 @@ func newGate() *gate {
 }
 
 // do runs f in a slot, or returns ErrBusy (or ctx's error) without running it.
-func (g *gate) do(ctx context.Context, knownDevice bool, f func()) error { return *new(error) }
+func (g *gate) do(ctx context.Context, knownDevice bool, f func()) error {
+	release, err := g.enter(ctx, knownDevice)
+	if err != nil {
+		return err
+	}
+	defer release()
+	g.runs.Add(1)
+	f()
+	return nil
+}
 
 func (g *gate) enter(ctx context.Context, knownDevice bool) (func(), error) {
-	return *new(func()), *new(error)
+	var known chan struct{} // nil never receives
+	if knownDevice {
+		known = g.known
+	}
+	fromOpen, fromKnown := func() { <-g.open }, func() { <-g.known }
+	select {
+	case g.open <- struct{}{}:
+		return fromOpen, nil
+	default:
+	}
+	select {
+	case known <- struct{}{}:
+		return fromKnown, nil
+	default:
+	}
+	defer g.waiting.Add(-1)
+	if g.waiting.Add(1) > gateWaiting {
+		return nil, ErrBusy
+	}
+	t := time.NewTimer(g.wait)
+	defer t.Stop()
+	select {
+	case g.open <- struct{}{}:
+		return fromOpen, nil
+	case known <- struct{}{}:
+		return fromKnown, nil
+	case <-t.C:
+		return nil, ErrBusy
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
