@@ -7,6 +7,7 @@
  */
 import type { JSX } from 'react';
 import type { FieldFormats, ThresholdState, Unit } from '../engine/api';
+import type { SwatchShape } from '../vis/style';
 import type { SeriesRow, SortColumn, SortState } from '../explore/seriesRows';
 import { formatField, formatOf } from '../vis/fieldFormat';
 import { t } from '../i18n/t';
@@ -15,8 +16,8 @@ import { cx } from '../kit/cx';
 import { Icon } from '../kit/Icon';
 import { StateEncoding } from '../theme/stateEncoding';
 import type { HoveredValues } from './readout';
-import { PaintedSwatch } from './ColourBar';
 import type { SwatchPaint } from './colourScale';
+import { RowSwatch } from './Swatch';
 import styles from './SeriesTable.module.css';
 
 export type ValueColumn = 'mean' | 'last' | 'max';
@@ -54,6 +55,8 @@ export interface SeriesTableProps {
   readonly hovered?: HoveredValues | null;
   /** The frame's colour scale (T30-007): a swatch takes the paint at its series' Last value. */
   readonly swatchPaint?: (r: SeriesRow) => SwatchPaint | null;
+  /** The shape of a series' swatch by its style (`swatchShapes`, #565); absent = squares. */
+  readonly swatchShape?: (key: string) => SwatchShape;
   /**
    * The emphasised series (#535): the chart's hovered line or keyboard row, or the row under the
    * pointer; its row is highlighted (`data-hovered`). Absent or null = none.
@@ -189,20 +192,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
           </thead>
           <tbody>
             {drawn.map((r) => {
-              const paint = p.swatches ? (p.swatchPaint?.(r) ?? null) : null;
-              const swatch =
-                paint !== null ? (
-                  <PaintedSwatch
-                    paint={paint}
-                    className={cx(styles[`swatch${String((r.colourIndex ?? 0) + 1)}`])}
-                  />
-                ) : p.swatches && r.colourIndex !== null ? (
-                  <span
-                    aria-hidden="true"
-                    data-swatch=""
-                    className={cx(styles[`swatch${String(r.colourIndex + 1)}`])}
-                  />
-                ) : null;
+              const swatch = <RowSwatch table={p} row={r} />;
               return (
                 <tr
                   key={r.key}

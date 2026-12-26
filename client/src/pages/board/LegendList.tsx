@@ -5,10 +5,9 @@
  * same at every panel height: no table layout and no Legend table popover. An item isolates its
  * series as a table row does; while the crosshair hovers, the values are the hovered ones.
  */
-import { PaintedSwatch } from '../../charts/ColourBar';
 import type { JSX, Ref } from 'react';
 import { rowHover, type SeriesTableProps } from '../../charts/SeriesTable';
-import tableStyles from '../../charts/SeriesTable.module.css';
+import { RowSwatch } from '../../charts/Swatch';
 import type { LegendPlacement, LegendValue } from '../../boards/legend';
 import { cx } from '../../kit/cx';
 import { LastValue } from './LegendCompact';
@@ -38,29 +37,7 @@ export function LegendList({
         {rows.map((r) => {
           const content = (
             <>
-              {table.swatches &&
-              table.swatchPaint !== undefined &&
-              table.swatchPaint(r) !== null ? (
-                <PaintedSwatch
-                  paint={table.swatchPaint(r) ?? { kind: 'colour', colour: '' }}
-                  className={cx(
-                    styles['swatch'],
-                    tableStyles[`swatch${String((r.colourIndex ?? 0) + 1)}`],
-                  )}
-                />
-              ) : null}
-              {table.swatches &&
-                (table.swatchPaint?.(r) ?? null) === null &&
-                r.colourIndex !== null && (
-                  <span
-                    aria-hidden="true"
-                    data-swatch=""
-                    className={cx(
-                      styles['swatch'],
-                      tableStyles[`swatch${String(r.colourIndex + 1)}`],
-                    )}
-                  />
-                )}
+              <RowSwatch table={table} row={r} className={cx(styles['swatch'])} />
               <span className={cx(styles['name'])}>{r.name}</span>
               {value === 'last' && (
                 <LastValue

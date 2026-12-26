@@ -110,7 +110,7 @@ import { PanelTable } from '../../charts/PanelTable';
 import { useSelection } from '../../inspector/host';
 import { inTextField } from '../../kit/inTextField';
 import { issueCounts, worstIssue } from '../../vis/issues';
-import { styleSignature } from '../../vis/style';
+import { styleSignature, swatchShapes } from '../../vis/style';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
@@ -638,6 +638,11 @@ const PanelChart = memo(function PanelChart({
     return <StatStack t={view.thresholds} view={view} chart={chart} cellRef={cellRef} />;
   }
   const th = view.thresholds;
+  // #565: each swatch in its series' own style.
+  const swatchShape = swatchShapes(
+    spec,
+    rows.map((r) => r.key),
+  );
   const table: SeriesTableProps = {
     caption: t('panel.legend.caption'),
     captionDisplay: 'hidden',
@@ -663,6 +668,7 @@ const PanelChart = memo(function PanelChart({
     ...(colourScale === null
       ? {}
       : { swatchPaint: (r: SeriesRow) => swatchPaint(colourScale, r.last) }),
+    ...(swatchShape === null || colourScale !== null ? {} : { swatchShape }),
     emphasisKey: chartKey ?? legendKey,
     onRowHover: setLegendKey,
   };

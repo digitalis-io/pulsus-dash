@@ -79,6 +79,45 @@ describe('unit:tooltip-options ChartTooltip', () => {
     expect(totals(one)).toEqual(['Stacked total60 b']);
   });
 
+  it('the total sums the rows of a stack alone, and a percent axis’s in their own unit (#565)', () => {
+    const totals = (el: HTMLElement) =>
+      [...el.querySelectorAll('[data-stacked-total]')].map((e) => e.textContent);
+    const inStack =
+      (...keys: string[]) =>
+      (key: string): boolean =>
+        keys.includes(key);
+    expect(totals(card({ hover: pointer(), stacked: inStack('a', 'c') }))).toEqual([
+      'Stacked total30',
+    ]);
+    expect(totals(card({ hover: pointer(), stacked: inStack() }))).toEqual([]);
+    const bytes = { unit: { kind: 'suffix', suffix: 'b' }, decimals: null, noValue: null } as const;
+    const el = card({
+      hover: pointer(),
+      stacked: inStack('a', 'b', 'c'),
+      formats: { b: bytes },
+      sides: {
+        right: new Set(['b', 'd']),
+        units: { left: { kind: 'none' }, right: { kind: 'percent' } },
+      },
+    });
+    expect(totals(el)).toEqual(['Stacked total, left axis30', 'Stacked total, right axis30 b']);
+  });
+
+  it('a swatch has the shape of its series’ style, and a square under a colour scale (#565)', () => {
+    const shapes = (el: HTMLElement) =>
+      [...el.querySelectorAll('[data-row] > :first-child')].map((e) =>
+        e.getAttribute('data-shape'),
+      );
+    const of = (key: string) => (key === 'b' ? 'dash' : 'line');
+    expect(shapes(card({ hover: pointer(), shapes: of }))).toEqual([
+      'dash',
+      'line',
+      'line',
+      'line',
+    ]);
+    expect(shapes(card({ hover: pointer() }))).toEqual([null, null, null, null]);
+  });
+
   it("single shows the hovered line's row only", () => {
     const el = card({ hover: pointer({ lane: 'c' }), mode: 'single', stacked: true });
     expect(names(el)).toEqual(['c']);

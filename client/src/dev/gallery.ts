@@ -318,10 +318,10 @@ function mixedEntry(w: TimeWindow, seed: number, title: string): GalleryEntry {
   const one = (i: number, name: string, base: number, amp: number): readonly SeriesFrame[] =>
     synthLines({ seed: seed + i, series: 1, points: 60, ...w, name, base, amp });
   const series = [
-    ...one(0, 'edge_requests_per_second', 1200, 260),
+    ...one(0, 'edge_requests_now', 1200, 260),
     ...one(1, 'edge_requests_last_week', 1050, 220),
-    ...one(2, 'edge_errors_per_second', 240, 200),
-    ...one(3, 'http_latency_p99_ms', 240, 90),
+    ...one(2, 'edge_failed_requests', 260, 170),
+    ...one(3, 'edge_latency_p99_ms', 240, 90),
   ];
   const plain: LineStyle = { fill: null, stack: null, points: 'never' };
   const own: readonly (SeriesStyle | null)[] = [

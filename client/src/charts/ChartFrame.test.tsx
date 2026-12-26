@@ -13,6 +13,7 @@ import type {
   FrameSummary,
   HoverEvent,
   HoverRow,
+  LineStyle,
   VisSpec,
 } from '../engine/api';
 import { ChartEngineContext } from '../engine/index';
@@ -1197,6 +1198,37 @@ describe('unit:area-allowed (#282 Part 2b §4.3, T08-019)', () => {
         media.set(REDUCED, false);
       });
       expect(area()).toBe(true);
+    } finally {
+      globalThis.matchMedia = saved;
+    }
+  });
+
+  it('no fill when not allowed (#565)', () => {
+    const FORCED = '(forced-colors: active)';
+    const media = fakeMedia({ [FORCED]: true });
+    const saved = globalThis.matchMedia;
+    globalThis.matchMedia = media.mm as unknown as typeof globalThis.matchMedia;
+    try {
+      const engine = fakeEngine();
+      const filled: LineStyle = {
+        fill: { opacity: 40, gradient: 'none' },
+        stack: null,
+        points: 'auto',
+      };
+      const key = DATA.kind === 'series' ? (DATA.series[0]?.key ?? '') : '';
+      const own: LineStyle = { ...filled, width: 0 };
+      const spec: VisSpec = { ...LINE7, style: filled, seriesStyle: { [key]: { own } } };
+      renderFrame(engine, spec, DATA);
+      const sent = (): Extract<VisSpec, { kind: 'line' }> =>
+        lastFrame(engine).last('setSpec')?.[0] as Extract<VisSpec, { kind: 'line' }>;
+      expect(sent().style?.fill).toBeNull();
+      // A series that was its fill alone is a line.
+      expect(sent().seriesStyle?.[key]?.own).toMatchObject({ fill: null, width: 1.5 });
+      act(() => {
+        media.set(FORCED, false);
+      });
+      expect(sent().style).toEqual(filled);
+      expect(sent().seriesStyle?.[key]?.own).toEqual(own);
     } finally {
       globalThis.matchMedia = saved;
     }

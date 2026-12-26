@@ -556,10 +556,27 @@ export function negatesAny(spec: VisSpec, series: readonly SeriesFrame[]): boole
   return series.some((s) => styleFor(spec, s.key, false).negateY === true);
 }
 
-/** Whether a line spec draws a series of `keys` with other values than the data's (T27-002). */
-export function drawsTransformed(spec: VisSpec, keys: readonly string[]): boolean {
-  if (!hasOwnStyles(spec)) return transformsValues(styleOf(spec));
-  return keys.some((k) => transformsValues(styleFor(spec, k, false)));
+/** How a series' swatch draws its style: a stroke's pattern, points alone, or bars. */
+export type SwatchShape = 'line' | 'dash' | 'dot' | 'disc' | 'square';
+
+/**
+ * The swatch shape of each of `spec`'s series `keys` (#565, T28 §4.3); null when no series has a
+ * style of its own, where a swatch is a plain square.
+ */
+export function swatchShapes(
+  spec: VisSpec,
+  keys: readonly string[],
+): ((key: string) => SwatchShape) | null {
+  if (!hasOwnStyles(spec)) return null;
+  const sides = new Set(keys.map((k) => seriesSide(spec, k)));
+  return (key) => {
+    const s = styleFor(spec, key, sides.size > 1);
+    if (s.draw === 'bars') return 'square';
+    if (s.draw === 'points') return 'disc';
+    // Its fill alone.
+    if (s.width === 0 && s.fill !== null) return 'square';
+    return s.dash === undefined || s.dash === null ? 'line' : s.dash === 'dot' ? 'dot' : 'dash';
+  };
 }
 
 /**

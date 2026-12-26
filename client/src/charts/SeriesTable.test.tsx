@@ -4,6 +4,8 @@ import type { SeriesRow } from '../explore/seriesRows';
 import { InspectorApiContext, SelectionContext, type InspectorHostApi } from '../inspector/host';
 import type { Selection } from '../inspector/types';
 import { TABLE_ROWS } from '../explore/seriesRows';
+import type { AxisSpec, LineStyle, SeriesStyle, VisSpec } from '../engine/api';
+import { swatchShapes } from '../vis/style';
 import { SeriesTable, type SeriesTableProps } from './SeriesTable';
 
 const row = (i: number): SeriesRow => ({
@@ -241,5 +243,83 @@ describe('SeriesTable field formats', () => {
       .map((r) => r.querySelectorAll('td')[1]?.textContent ?? '');
     expect(lastCol).toEqual(['1.25 Gb', 'n/a', '—', '2 KiB']);
     cleanup();
+  });
+});
+
+/** T22-018, #565: a swatch in its series' own style once a series has one, else a square. */
+describe('swatch shapes', () => {
+  const PLAIN: LineStyle = { fill: null, stack: null, points: 'auto' };
+  const line = (seriesStyle: Record<string, SeriesStyle>, style: LineStyle = PLAIN): VisSpec => ({
+    kind: 'line',
+    title: '',
+    unit: { kind: 'none' },
+    axes: [axis('left'), axis('right')],
+    style,
+    seriesStyle,
+  });
+  const axis = (side: 'left' | 'right'): AxisSpec => ({
+    side,
+    scale: { kind: 'linear' },
+    softMin: null,
+    softMax: null,
+    min: null,
+    max: null,
+    label: '',
+    decimals: null,
+  });
+  const five = [0, 1, 2, 3, 4].map(row);
+  const shapes = (spec: VisSpec, o: Partial<SeriesTableProps> = {}): (string | null)[] => {
+    const swatchShape = swatchShapes(
+      spec,
+      five.map((r) => r.key),
+    );
+    render(
+      <SeriesTable
+        {...props({ rows: five, ...(swatchShape === null ? {} : { swatchShape }), ...o })}
+      />,
+    );
+    const all = [...document.querySelectorAll('[data-swatch]')];
+    cleanup();
+    return all.map((x) => x.getAttribute('data-shape'));
+  };
+  const own = (i: number, s: Partial<LineStyle>, axisSide?: 'right') => ({
+    [five[i]?.key ?? '']: {
+      ...(axisSide === undefined ? {} : { axis: axisSide }),
+      own: { ...PLAIN, ...s },
+    },
+  });
+
+  it('dashes, dots, a disc and a square beside a plain line', () => {
+    const spec = line({
+      ...own(1, { dash: [8, 4] }),
+      ...own(2, { draw: 'bars' }),
+      ...own(3, { draw: 'points' }),
+      ...own(4, { dash: 'dot' }),
+    });
+    expect(shapes(spec)).toEqual(['line', 'dash', 'square', 'disc', 'dot']);
+  });
+
+  it('a right series of a bars panel is a line; without an own style every swatch is a square', () => {
+    const right = { [five[1]?.key ?? '']: { axis: 'right' as const } };
+    const bars: LineStyle = { ...PLAIN, draw: 'bars' };
+    expect(shapes(line({ ...right, ...own(2, { width: 3 }) }, bars))).toEqual([
+      'square',
+      'line',
+      'line',
+      'square',
+      'square',
+    ]);
+    expect(shapes(line(right, bars))).toEqual([null, null, null, null, null]);
+  });
+
+  it('a colour scale paints squares', () => {
+    const spec = line(own(1, { dash: 'dot' }));
+    expect(shapes(spec, { swatchPaint: () => ({ kind: 'colour', colour: 'red' }) })).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 });

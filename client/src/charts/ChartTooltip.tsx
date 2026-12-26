@@ -40,7 +40,8 @@ import {
 } from './chartText';
 import { StateLines } from './StateTooltip';
 import { StateEncoding } from '../theme/stateEncoding';
-import { hasOwnStyles, styleFor } from '../vis/style';
+import { shapeProps } from './Swatch';
+import { hasOwnStyles, styleFor, type SwatchShape } from '../vis/style';
 import { swatchPaint, type ColourScale } from './colourScale';
 import { CopyHint } from './CopyHint';
 import { useValueGrab } from './valueGrab';
@@ -75,6 +76,8 @@ export interface ChartTooltipProps {
    * thresholds the row names its band; null or absent = the series colours.
    */
   readonly scale?: ColourScale | null;
+  /** The shape of a series' swatch by its style (`swatchShapes`, #565); null or absent = squares. */
+  readonly shapes?: ((key: string) => SwatchShape) | null;
   /**
    * In 3D (owner decision 2026-11-30): the hovered lane first (or the keyboard's row), its value
    * and time, then the nearest few lanes at that time.
@@ -166,12 +169,16 @@ export function ChartTooltip({
   stacked = false,
   sides = null,
   scale = null,
+  shapes = null,
   lanes3d = false,
   emphasis = null,
   mode = 'all',
   sort = 'desc',
   ref,
 }: ChartTooltipProps) {
+  // Under a colour scale a swatch is its paint, a square.
+  const shapeOf = (key: string): SwatchShape | null =>
+    scale === null && shapes !== null ? shapes(key) : null;
   const card = hasCard(hover, mode, sort, selected, lanes3d);
   const shown = card ? hover : null;
   const ordered = shown === null ? [] : sortedRows(shown.rows, sort);
@@ -274,11 +281,14 @@ export function ChartTooltip({
         <>
           <div className={cx(styles['row'], styles['laneRow'])} data-lane-row="">
             <span
-              className={cx(
-                styles['swatch'],
-                nearby.lane.colourIndex === null
-                  ? undefined
-                  : styles[`s${String(nearby.lane.colourIndex + 1)}`],
+              {...shapeProps(
+                shapeOf(nearby.lane.key),
+                cx(
+                  styles['swatch'],
+                  nearby.lane.colourIndex === null
+                    ? undefined
+                    : styles[`s${String(nearby.lane.colourIndex + 1)}`],
+                ),
               )}
             />
             <span className={cx(styles['name'])} data-name="">
@@ -295,9 +305,12 @@ export function ChartTooltip({
             nearby.near.map((r) => (
               <div key={r.key} className={cx(styles['row'])} data-row="">
                 <span
-                  className={cx(
-                    styles['swatch'],
-                    r.colourIndex === null ? undefined : styles[`s${String(r.colourIndex + 1)}`],
+                  {...shapeProps(
+                    shapeOf(r.key),
+                    cx(
+                      styles['swatch'],
+                      r.colourIndex === null ? undefined : styles[`s${String(r.colourIndex + 1)}`],
+                    ),
                   )}
                 />
                 <span className={cx(styles['name'])} data-name="">
@@ -338,13 +351,16 @@ export function ChartTooltip({
                 data-hovered={emphasis !== null && r.key === emphasis ? '' : undefined}
               >
                 <span
-                  className={cx(
-                    styles['swatch'],
-                    paint === null && r.colourIndex !== null
-                      ? styles[`s${String(r.colourIndex + 1)}`]
-                      : undefined,
-                    paint?.kind === 'state' ? styles['swatchState'] : undefined,
-                    paint?.kind === 'state' ? StateEncoding[paint.state].className : undefined,
+                  {...shapeProps(
+                    shapeOf(r.key),
+                    cx(
+                      styles['swatch'],
+                      paint === null && r.colourIndex !== null
+                        ? styles[`s${String(r.colourIndex + 1)}`]
+                        : undefined,
+                      paint?.kind === 'state' ? styles['swatchState'] : undefined,
+                      paint?.kind === 'state' ? StateEncoding[paint.state].className : undefined,
+                    ),
                   )}
                   data-band={paint?.kind === 'state' ? paint.state : undefined}
                   ref={(el) => {
@@ -374,7 +390,7 @@ export function ChartTooltip({
           })}
           {totals.map((x) => (
             <div key={x.name} className={cx(styles['row'])} data-stacked-total="">
-              <span className={cx(styles['swatch'])} />
+              <span {...shapeProps(shapes === null ? null : 'none', styles['swatch'])} />
               <span className={cx(styles['name'])}>{x.name}</span>
               <span className={cx(styles['value'])}>{formatValue(x.value, x.unit)}</span>
             </div>

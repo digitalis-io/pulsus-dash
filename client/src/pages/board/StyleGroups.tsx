@@ -226,7 +226,7 @@ export function StyleGroups(p: StyleGroupsProps): JSX.Element {
   const keyOf = <K extends keyof typeof LINE_DEFAULTS>(k: K) => {
     type V = NonNullable<VisOptions[K]>;
     const base = sharedValue(bases, (b) => (b[k] ?? LINE_DEFAULTS[k]) as V);
-    const stored = (o?.[k] ?? null) as V | null;
+    const stored = o?.[k] ?? null;
     return { stored, base, shown: stored ?? base.value };
   };
   /** The props of a segmented control of key `k` (`group`: its labels). */

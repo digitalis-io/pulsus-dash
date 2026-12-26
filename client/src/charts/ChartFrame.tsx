@@ -97,7 +97,7 @@ import { BAR_MIN_PLOT, barModel, colourScaleOf, sameScale, type ColourScale } fr
 import stateStyles from '../theme/stateEncoding.module.css';
 import styles from './ChartFrame.module.css';
 import { ChartTooltip, stackedRows, stackSides } from './ChartTooltip';
-import { hasOwnStyles, withoutFill } from '../vis/style';
+import { hasOwnStyles, swatchShapes, withoutFill } from '../vis/style';
 import { BarList } from './BarList';
 import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
@@ -1584,6 +1584,10 @@ function ChartFrameBody({
   // The corner's 3D key and notices keep clear of the right axis's labels (#565): over the plot.
   const sides = useMemo(() => stackSides(spec), [spec]);
   const stacked = useMemo(() => stackedRows(spec), [spec]);
+  const shapes = useMemo(
+    () => swatchShapes(spec, data.kind === 'series' ? data.series.map((s) => s.key) : []),
+    [spec, data],
+  );
   const rightAxis = sides !== null && at2d;
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -1906,6 +1910,7 @@ function ChartFrameBody({
           stacked={stacked}
           sides={sides}
           scale={colourScale}
+          shapes={shapes}
           lanes3d={lanes3d}
           emphasis={ownEmphasis}
           mode={tip.mode}
