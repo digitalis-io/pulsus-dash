@@ -291,14 +291,19 @@ func checkShape(raw []byte) []FieldError { return checkValue(raw, tBoard) }
 type Envelope int
 
 const (
-	// CreateEnvelope is {"spec": …}.
+	// CreateEnvelope is {"spec": …, "folder": "…"} with folder optional (#877).
 	CreateEnvelope Envelope = iota
 	// UpdateEnvelope is {"spec": …, "message": "…"} with message optional.
 	UpdateEnvelope
+	// FolderCreateEnvelope is {"title": "…", "parent": "…"}, FolderUpdateEnvelope the same with both
+	// optional, and BoardMoveEnvelope {"folder": "…"} (#877).
+	FolderCreateEnvelope
+	FolderUpdateEnvelope
+	BoardMoveEnvelope
 )
 
 // CheckEnvelope checks a whole request body with the shape rules of the spec: exactly one JSON
-// object, exact keys, no duplicate, required spec, a string message, no trailing data. The spec's
+// object, exact keys, no duplicate, the required ones, strings where they belong, no trailing data. The spec's
 // own value is not inspected here; ParseBoard checks it, with pointers relative to the spec.
 // Pointers of envelope problems are relative to the body (/spec, /message, /<unknown key>).
 func CheckEnvelope(raw []byte, e Envelope) []FieldError {

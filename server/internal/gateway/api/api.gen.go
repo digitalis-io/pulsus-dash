@@ -6414,7 +6414,9 @@ type BoardConflict struct {
 
 // BoardCreate defines model for BoardCreate.
 type BoardCreate struct {
-	Spec json.RawMessage `json:"spec"`
+	// Folder The uid of the folder the board goes into; absent, the top level (#877)
+	Folder *string         `json:"folder,omitempty"`
+	Spec   json.RawMessage `json:"spec"`
 }
 
 // BoardList defines model for BoardList.
@@ -6429,6 +6431,12 @@ type BoardList struct {
 type BoardListApplied struct {
 	Q   *string        `json:"q,omitempty"`
 	Tag *AnnotationTag `json:"tag,omitempty"`
+}
+
+// BoardMove defines model for BoardMove.
+type BoardMove struct {
+	// Folder A folder uid or root
+	Folder string `json:"folder"`
 }
 
 // BoardRef defines model for BoardRef.
@@ -6479,6 +6487,15 @@ type BoardSummary struct {
 	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updated_by"`
 	Version   int64  `json:"version"`
+}
+
+// BoardTree defines model for BoardTree.
+type BoardTree struct {
+	Boards  []TreeBoard `json:"boards"`
+	Folders []Folder    `json:"folders"`
+
+	// Truncated Boards past the first 2000 were left out
+	Truncated bool `json:"truncated"`
 }
 
 // BoardUpdate defines model for BoardUpdate.
@@ -7127,6 +7144,41 @@ type FieldProps struct {
 
 // FieldPropsAxisPlacement defines model for FieldProps.AxisPlacement.
 type FieldPropsAxisPlacement string
+
+// Folder defines model for Folder.
+type Folder struct {
+	// Parent The uid of the folder it is in; root at the top level
+	Parent string `json:"parent"`
+	Title  string `json:"title"`
+	Uid    string `json:"uid"`
+}
+
+// FolderCreate defines model for FolderCreate.
+type FolderCreate struct {
+	// Parent A folder uid or root
+	Parent string `json:"parent"`
+
+	// Title Trimmed; 1–100 characters, no Cc
+	Title string `json:"title"`
+}
+
+// FolderDeleted defines model for FolderDeleted.
+type FolderDeleted struct {
+	Boards  int64 `json:"boards"`
+	Folders int64 `json:"folders"`
+
+	// Parent Where the contents went
+	Parent string `json:"parent"`
+}
+
+// FolderUpdate defines model for FolderUpdate.
+type FolderUpdate struct {
+	// Parent A folder uid or root
+	Parent *string `json:"parent,omitempty"`
+
+	// Title Trimmed; 1–100 characters, no Cc
+	Title *string `json:"title,omitempty"`
+}
 
 // FrameValue A finite number; the string NaN, +Inf or -Inf; or null for an absent point (T04-005).
 type FrameValue = json.RawMessage
@@ -9433,6 +9485,14 @@ type TooltipOptionsMode string
 // TooltipOptionsSort defines model for TooltipOptions.Sort.
 type TooltipOptionsSort string
 
+// TreeBoard defines model for TreeBoard.
+type TreeBoard struct {
+	// Folder The uid of the folder it is in; root at the top level
+	Folder string `json:"folder"`
+	Title  string `json:"title"`
+	Uid    string `json:"uid"`
+}
+
 // UnsupportedIntegration A stored integration whose kind this server cannot show (no secret status or reference ever leaves); it can only be removed.
 type UnsupportedIntegration struct {
 	Disabled    bool                              `json:"disabled"`
@@ -10094,6 +10154,15 @@ type CreateBoardJSONRequestBody = BoardCreate
 
 // UpdateBoardJSONRequestBody defines body for UpdateBoard for application/json ContentType.
 type UpdateBoardJSONRequestBody = BoardUpdate
+
+// MoveBoardJSONRequestBody defines body for MoveBoard for application/json ContentType.
+type MoveBoardJSONRequestBody = BoardMove
+
+// CreateFolderJSONRequestBody defines body for CreateFolder for application/json ContentType.
+type CreateFolderJSONRequestBody = FolderCreate
+
+// UpdateFolderJSONRequestBody defines body for UpdateFolder for application/json ContentType.
+type UpdateFolderJSONRequestBody = FolderUpdate
 
 // AsAlertFeedClient0 returns the union data inside the AlertFeedClient as a AlertFeedClient0
 func (t AlertFeedClient) AsAlertFeedClient0() (AlertFeedClient0, error) {
@@ -12123,6 +12192,9 @@ func (t *VisOptions_Sort) UnmarshalJSON(b []byte) error {
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
+	// (GET /api/dash/v1/board-tree)
+	GetBoardTree(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/dash/v1/boards)
 	ListBoards(w http.ResponseWriter, r *http.Request, params ListBoardsParams)
 
@@ -12138,11 +12210,23 @@ type ServerInterface interface {
 	// (PUT /api/dash/v1/boards/{uid})
 	UpdateBoard(w http.ResponseWriter, r *http.Request, uid string, params UpdateBoardParams)
 
+	// (PUT /api/dash/v1/boards/{uid}/folder)
+	MoveBoard(w http.ResponseWriter, r *http.Request, uid string)
+
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/dash/v1/datasource/check)
 	GetDatasourceCheck(w http.ResponseWriter, r *http.Request, params GetDatasourceCheckParams)
+
+	// (POST /api/dash/v1/folders)
+	CreateFolder(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /api/dash/v1/folders/{uid})
+	DeleteFolder(w http.ResponseWriter, r *http.Request, uid string)
+
+	// (PATCH /api/dash/v1/folders/{uid})
+	UpdateFolder(w http.ResponseWriter, r *http.Request, uid string)
 
 	// (GET /api/dash/v1/logs/label/{name}/values)
 	GetLogsLabelValues(w http.ResponseWriter, r *http.Request, name string, params GetLogsLabelValuesParams)
@@ -12197,6 +12281,11 @@ type ServerInterface interface {
 
 type Unimplemented struct{}
 
+// (GET /api/dash/v1/board-tree)
+func (_ Unimplemented) GetBoardTree(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (GET /api/dash/v1/boards)
 func (_ Unimplemented) ListBoards(w http.ResponseWriter, r *http.Request, params ListBoardsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -12222,6 +12311,11 @@ func (_ Unimplemented) UpdateBoard(w http.ResponseWriter, r *http.Request, uid s
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// (PUT /api/dash/v1/boards/{uid}/folder)
+func (_ Unimplemented) MoveBoard(w http.ResponseWriter, r *http.Request, uid string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (GET /api/dash/v1/bootstrap)
 func (_ Unimplemented) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -12229,6 +12323,21 @@ func (_ Unimplemented) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 
 // (GET /api/dash/v1/datasource/check)
 func (_ Unimplemented) GetDatasourceCheck(w http.ResponseWriter, r *http.Request, params GetDatasourceCheckParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (POST /api/dash/v1/folders)
+func (_ Unimplemented) CreateFolder(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (DELETE /api/dash/v1/folders/{uid})
+func (_ Unimplemented) DeleteFolder(w http.ResponseWriter, r *http.Request, uid string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (PATCH /api/dash/v1/folders/{uid})
+func (_ Unimplemented) UpdateFolder(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12320,6 +12429,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetBoardTree operation middleware
+func (siw *ServerInterfaceWrapper) GetBoardTree(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBoardTree(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListBoards operation middleware
 func (siw *ServerInterfaceWrapper) ListBoards(w http.ResponseWriter, r *http.Request) {
@@ -12507,6 +12630,32 @@ func (siw *ServerInterfaceWrapper) UpdateBoard(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// MoveBoard operation middleware
+func (siw *ServerInterfaceWrapper) MoveBoard(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MoveBoard(w, r, uid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetBootstrap operation middleware
 func (siw *ServerInterfaceWrapper) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 
@@ -12545,6 +12694,72 @@ func (siw *ServerInterfaceWrapper) GetDatasourceCheck(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetDatasourceCheck(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateFolder operation middleware
+func (siw *ServerInterfaceWrapper) CreateFolder(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateFolder(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteFolder operation middleware
+func (siw *ServerInterfaceWrapper) DeleteFolder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteFolder(w, r, uid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateFolder operation middleware
+func (siw *ServerInterfaceWrapper) UpdateFolder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateFolder(w, r, uid)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13482,6 +13697,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/api/dash/v1/boards/{uid}", wrapper.UpdateBoard)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/dash/v1/boards/{uid}/folder", wrapper.MoveBoard)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/board-tree", wrapper.GetBoardTree)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/dash/v1/folders", wrapper.CreateFolder)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/dash/v1/folders/{uid}", wrapper.DeleteFolder)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/dash/v1/folders/{uid}", wrapper.UpdateFolder)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/dash/v1/me/starred-boards", wrapper.ListStarredBoards)
 	})
 	r.Group(func(r chi.Router) {
@@ -13531,6 +13761,41 @@ type RateLimitedJSONResponse struct {
 	Body ErrorEnvelope
 
 	Headers RateLimitedResponseHeaders
+}
+
+type GetBoardTreeRequestObject struct {
+}
+
+type GetBoardTreeResponseObject interface {
+	VisitGetBoardTreeResponse(w http.ResponseWriter) error
+}
+
+type GetBoardTree200JSONResponse BoardTree
+
+func (response GetBoardTree200JSONResponse) VisitGetBoardTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardTree503JSONResponse ErrorEnvelope
+
+func (response GetBoardTree503JSONResponse) VisitGetBoardTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListBoardsRequestObject struct {
@@ -13926,6 +14191,79 @@ func (response UpdateBoard503JSONResponse) VisitUpdateBoardResponse(w http.Respo
 	return err
 }
 
+type MoveBoardRequestObject struct {
+	Uid  string `json:"uid"`
+	Body *MoveBoardJSONRequestBody
+}
+
+type MoveBoardResponseObject interface {
+	VisitMoveBoardResponse(w http.ResponseWriter) error
+}
+
+type MoveBoard204Response struct {
+}
+
+func (response MoveBoard204Response) VisitMoveBoardResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MoveBoard400JSONResponse ErrorEnvelope
+
+func (response MoveBoard400JSONResponse) VisitMoveBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveBoard404JSONResponse ErrorEnvelope
+
+func (response MoveBoard404JSONResponse) VisitMoveBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveBoard413JSONResponse ErrorEnvelope
+
+func (response MoveBoard413JSONResponse) VisitMoveBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveBoard503JSONResponse ErrorEnvelope
+
+func (response MoveBoard503JSONResponse) VisitMoveBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetBootstrapRequestObject struct {
 }
 
@@ -14035,6 +14373,241 @@ func (response GetDatasourceCheck504JSONResponse) VisitGetDatasourceCheckRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(504)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFolderRequestObject struct {
+	Body *CreateFolderJSONRequestBody
+}
+
+type CreateFolderResponseObject interface {
+	VisitCreateFolderResponse(w http.ResponseWriter) error
+}
+
+type CreateFolder201JSONResponse Folder
+
+func (response CreateFolder201JSONResponse) VisitCreateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFolder400JSONResponse ErrorEnvelope
+
+func (response CreateFolder400JSONResponse) VisitCreateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFolder413JSONResponse ErrorEnvelope
+
+func (response CreateFolder413JSONResponse) VisitCreateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFolder503JSONResponse ErrorEnvelope
+
+func (response CreateFolder503JSONResponse) VisitCreateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFolderRequestObject struct {
+	Uid string `json:"uid"`
+}
+
+type DeleteFolderResponseObject interface {
+	VisitDeleteFolderResponse(w http.ResponseWriter) error
+}
+
+type DeleteFolder200JSONResponse FolderDeleted
+
+func (response DeleteFolder200JSONResponse) VisitDeleteFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFolder400JSONResponse ErrorEnvelope
+
+func (response DeleteFolder400JSONResponse) VisitDeleteFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFolder404JSONResponse ErrorEnvelope
+
+func (response DeleteFolder404JSONResponse) VisitDeleteFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFolder409JSONResponse ErrorEnvelope
+
+func (response DeleteFolder409JSONResponse) VisitDeleteFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFolder503JSONResponse ErrorEnvelope
+
+func (response DeleteFolder503JSONResponse) VisitDeleteFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFolderRequestObject struct {
+	Uid  string `json:"uid"`
+	Body *UpdateFolderJSONRequestBody
+}
+
+type UpdateFolderResponseObject interface {
+	VisitUpdateFolderResponse(w http.ResponseWriter) error
+}
+
+type UpdateFolder200JSONResponse Folder
+
+func (response UpdateFolder200JSONResponse) VisitUpdateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFolder400JSONResponse ErrorEnvelope
+
+func (response UpdateFolder400JSONResponse) VisitUpdateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFolder404JSONResponse ErrorEnvelope
+
+func (response UpdateFolder404JSONResponse) VisitUpdateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFolder409JSONResponse ErrorEnvelope
+
+func (response UpdateFolder409JSONResponse) VisitUpdateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFolder413JSONResponse ErrorEnvelope
+
+func (response UpdateFolder413JSONResponse) VisitUpdateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFolder503JSONResponse ErrorEnvelope
+
+func (response UpdateFolder503JSONResponse) VisitUpdateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -14741,6 +15314,9 @@ func (response GetStartupz200JSONResponse) VisitGetStartupzResponse(w http.Respo
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
+	// (GET /api/dash/v1/board-tree)
+	GetBoardTree(ctx context.Context, request GetBoardTreeRequestObject) (GetBoardTreeResponseObject, error)
+
 	// (GET /api/dash/v1/boards)
 	ListBoards(ctx context.Context, request ListBoardsRequestObject) (ListBoardsResponseObject, error)
 
@@ -14756,11 +15332,23 @@ type StrictServerInterface interface {
 	// (PUT /api/dash/v1/boards/{uid})
 	UpdateBoard(ctx context.Context, request UpdateBoardRequestObject) (UpdateBoardResponseObject, error)
 
+	// (PUT /api/dash/v1/boards/{uid}/folder)
+	MoveBoard(ctx context.Context, request MoveBoardRequestObject) (MoveBoardResponseObject, error)
+
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
 
 	// (GET /api/dash/v1/datasource/check)
 	GetDatasourceCheck(ctx context.Context, request GetDatasourceCheckRequestObject) (GetDatasourceCheckResponseObject, error)
+
+	// (POST /api/dash/v1/folders)
+	CreateFolder(ctx context.Context, request CreateFolderRequestObject) (CreateFolderResponseObject, error)
+
+	// (DELETE /api/dash/v1/folders/{uid})
+	DeleteFolder(ctx context.Context, request DeleteFolderRequestObject) (DeleteFolderResponseObject, error)
+
+	// (PATCH /api/dash/v1/folders/{uid})
+	UpdateFolder(ctx context.Context, request UpdateFolderRequestObject) (UpdateFolderResponseObject, error)
 
 	// (GET /api/dash/v1/logs/label/{name}/values)
 	GetLogsLabelValues(ctx context.Context, request GetLogsLabelValuesRequestObject) (GetLogsLabelValuesResponseObject, error)
@@ -14848,6 +15436,30 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetBoardTree operation middleware
+func (sh *strictHandler) GetBoardTree(w http.ResponseWriter, r *http.Request) {
+	var request GetBoardTreeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetBoardTree(ctx, request.(GetBoardTreeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBoardTree")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBoardTreeResponseObject); ok {
+		if err := validResponse.VisitGetBoardTreeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListBoards operation middleware
@@ -14994,6 +15606,39 @@ func (sh *strictHandler) UpdateBoard(w http.ResponseWriter, r *http.Request, uid
 	}
 }
 
+// MoveBoard operation middleware
+func (sh *strictHandler) MoveBoard(w http.ResponseWriter, r *http.Request, uid string) {
+	var request MoveBoardRequestObject
+
+	request.Uid = uid
+
+	var body MoveBoardJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MoveBoard(ctx, request.(MoveBoardRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MoveBoard")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MoveBoardResponseObject); ok {
+		if err := validResponse.VisitMoveBoardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetBootstrap operation middleware
 func (sh *strictHandler) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 	var request GetBootstrapRequestObject
@@ -15037,6 +15682,96 @@ func (sh *strictHandler) GetDatasourceCheck(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetDatasourceCheckResponseObject); ok {
 		if err := validResponse.VisitGetDatasourceCheckResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateFolder operation middleware
+func (sh *strictHandler) CreateFolder(w http.ResponseWriter, r *http.Request) {
+	var request CreateFolderRequestObject
+
+	var body CreateFolderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateFolder(ctx, request.(CreateFolderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateFolder")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateFolderResponseObject); ok {
+		if err := validResponse.VisitCreateFolderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteFolder operation middleware
+func (sh *strictHandler) DeleteFolder(w http.ResponseWriter, r *http.Request, uid string) {
+	var request DeleteFolderRequestObject
+
+	request.Uid = uid
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteFolder(ctx, request.(DeleteFolderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteFolder")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteFolderResponseObject); ok {
+		if err := validResponse.VisitDeleteFolderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateFolder operation middleware
+func (sh *strictHandler) UpdateFolder(w http.ResponseWriter, r *http.Request, uid string) {
+	var request UpdateFolderRequestObject
+
+	request.Uid = uid
+
+	var body UpdateFolderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateFolder(ctx, request.(UpdateFolderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateFolder")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateFolderResponseObject); ok {
+		if err := validResponse.VisitUpdateFolderResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
