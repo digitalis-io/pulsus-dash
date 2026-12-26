@@ -9,8 +9,8 @@ use std::sync::Arc;
 use common::*;
 use dash_gpu::{GpuContext, HeadlessTarget, Tier};
 use dash_marks::DrawList;
-use dash_marks::{DrawnEvent, MarkItem};
 use dash_marks::line::{Pending, Renderer, RendererOptions, Sync};
+use dash_marks::{DrawnEvent, MarkItem};
 use dash_scene::{Band, Camera, PlotCamera, Range64, Size64, Theme, Viewport, VisSpec, build};
 use pulsus_synth::{GALLERY_WINDOW, GalleryLine, gallery_line};
 

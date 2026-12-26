@@ -29,7 +29,7 @@ use dash_scales::encode::Encoding;
 use dash_scales::{ColumnRanges, column_ranges};
 use dash_wire::{Chunk, ChunkId};
 
-use super::defer::{Readback, TotalKey};
+use super::defer::{Readbacks, Totals};
 use super::passes::{Composite, CompositePipe, DimLayer, Pass, PassKind, Target, lanes_of};
 use super::pipeline::{ComputePipelines, Pipelines, compute_pipelines, pipelines};
 use super::t1::Compute;
@@ -540,10 +540,10 @@ pub struct Renderer {
     pub(super) last: Option<LastLine>,
     /// The GPU error that ended the last render early, if any.
     pub(super) error: Option<dash_gpu::GpuError>,
-    /// `Defer`: the T1 total of the last line item read back, by what it depends on.
-    pub(super) known: Option<(TotalKey, u64)>,
-    /// `Defer`: the outstanding status read-back of the last render.
-    pub(super) pending: Option<Readback>,
+    /// `Defer`: the T1 totals read back, by what each depends on.
+    pub(super) known: Totals,
+    /// `Defer`: the outstanding status read-backs of the last render.
+    pub(super) pending: Readbacks,
     /// `Defer`: set by a render that left its completeness to the read-back.
     pub(super) awaiting: bool,
     /// `Defer`: read-backs that failed in a row.
@@ -575,8 +575,8 @@ pub struct Renderer {
     /// The phase texture the line pipelines read (a dashed item's scan, else a 1 × 1 stand-in).
     phase_current: Option<usize>,
     phase_none: wgpu::TextureView,
-    /// Renders so far: when each 3D fill was drawn last (#410).
-    fill_frame: u64,
+    /// Renders so far: when each 3D fill (#410) and each total (#565) was used last.
+    pub(super) fill_frame: u64,
     /// The last guides drawn from a resident buffer, and that buffer (#410 r3).
     pub(super) guide_cache: Option<(Vec<LineInstance>, wgpu::Buffer)>,
 }
@@ -823,8 +823,8 @@ impl Renderer {
             draws: 0,
             last: None,
             error: None,
-            known: None,
-            pending: None,
+            known: Totals::default(),
+            pending: Readbacks::default(),
             awaiting: false,
             read_failures: 0,
             total: None,
@@ -863,8 +863,8 @@ impl Renderer {
         self.release_unreferenced(list);
         self.draws = 0;
         self.error = None;
-        // A newer render drops the previous frame's read-back.
-        self.pending = None;
+        // A newer render drops the previous frame's read-backs.
+        self.pending.clear();
         self.awaiting = false;
         self.passes.clear();
         let size = target.size_px();
@@ -898,10 +898,10 @@ impl Renderer {
             dpr: f64::from(list.dpr),
         });
         if self.awaiting {
-            // `poll` reports it once the total is read back; an incomplete frame has no check.
-            match (drawn, self.pending.as_mut()) {
-                (Some(d), Some(p)) => p.drawn = Some(d),
-                _ => self.pending = None,
+            // `poll` reports it once every total is read back; an incomplete frame has no check.
+            match drawn {
+                Some(d) => self.pending.drawn = Some(d),
+                None => self.pending.clear(),
             }
             return None;
         }

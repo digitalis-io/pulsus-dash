@@ -57,7 +57,7 @@ impl Compute {
 impl Renderer {
     /// T1: P1–P3, the total, then P4–P5 and the draw per batch. Under `Defer` with an unknown
     /// total the item is drawn in one window `0..capacity` with an indirect draw, and the header
-    /// is read back without waiting (`self.awaiting`).
+    /// is read back without waiting (`self.awaiting`); each item of a list has its own read-back.
     pub(super) fn draw_line_gpu(
         &mut self,
         ctx: &GpuContext,
@@ -115,12 +115,8 @@ impl Renderer {
         let tkey = TotalKey {
             ranges: key,
             encoding: line.encoding,
-            guides: g,
         };
-        let known = self
-            .known
-            .filter(|(k, _)| *k == tkey)
-            .map(|(_, total)| total);
+        let known = self.known.get(&tkey, self.fill_frame);
         if self.opts.sync == Sync::Defer && known.is_none() {
             return self.draw_deferred(ctx, f, line, c, vi, guides, (series, n, per_series), tkey);
         }
@@ -263,7 +259,8 @@ impl Renderer {
             };
             self.run_pass(ctx, f, line, p, draw, Some(&c.status.buf), |_| {});
         }
-        self.pending = Some(Readback::start(read, tkey, g, cap, !ctx.take_map()));
+        let read = Readback::start(read, tkey, g, cap, !ctx.take_map());
+        self.pending.items.push(read);
         self.awaiting = true;
         self.last = Some(LastLine::Gpu {
             series,
