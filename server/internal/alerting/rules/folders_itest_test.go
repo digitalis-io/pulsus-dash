@@ -55,6 +55,22 @@ func TestRulesOfADeletedFolder(t *testing.T) {
 			if !slices.Equal(after.titles, before.titles) || after.options != before.options || after.doc != before.doc || !slices.Equal(after.again, before.again) {
 				t.Errorf("after the delete\n%+v\nwant\n%+v", after, before)
 			}
+			// A new rule can't be filed there; one that is there still imports (above), a deleted one too.
+			fresh := yamlDoc(t, "fresh-1", f.UID, ruleSpec(t, "fresh", "a", "up", "threshold", "SEV2", nil))
+			if got := actions(dryRun(t, e.svc, rc, fresh)); !slices.Equal(got, []string{"fresh-1:refused:unknownFolder"}) {
+				t.Errorf("a new rule in the deleted folder: %v, want refused:unknownFolder", got)
+			}
+			// Both in one import, in both orders: the folder is read once.
+			for _, docs := range [][2]string{{fresh, after.doc}, {after.doc, fresh}} {
+				got := actions(dryRun(t, e.svc, rc, docs[0]+docs[1]))
+				if len(got) != 2 || !slices.Contains(got, "fresh-1:refused:unknownFolder") || !slices.Contains(got, rule+":unchanged") {
+					t.Errorf("a new and a filed rule: %v", got)
+				}
+			}
+			storetest.Exec(t, e.db.SuperURL, "UPDATE alert_rules SET deleted_at = now() WHERE uid = $1", rule)
+			if got := actions(dryRun(t, e.svc, rc, after.doc)); !slices.Equal(got, []string{rule + ":restore"}) {
+				t.Errorf("a deleted rule of the folder: %v, want restore", got)
+			}
 		})
 	}
 }

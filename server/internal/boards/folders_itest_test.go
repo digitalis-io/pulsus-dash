@@ -3,6 +3,7 @@
 package boards
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -498,6 +500,65 @@ func TestFolderDeleteRace(t *testing.T) {
 				}
 			})
 			e.checkPaths(t)
+		})
+	}
+}
+
+// itest:folder-move-race: a PATCH of title and parent takes the subfolders before the audit lock, so a
+// board made in a subfolder at the same time doesn't deadlock with it.
+func TestFolderUpdateBesideCreate(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx, rc := itestCtx(t), e.rc(e.org)
+			to, f := e.folder(t, "To", core.RootFolder), e.folder(t, "From", core.RootFolder)
+			below := e.folder(t, "Below", f)
+			inserted, resume := make(chan struct{}), make(chan struct{})
+			e.svc.SetAfterInsert(func() { close(inserted); <-resume })
+			var b core.Board
+			create := make(chan error, 1)
+			go func() {
+				var err error
+				b, err = e.svc.CreateBoardIn(ctx, rc, titled(t, "b"), below)
+				create <- err
+			}()
+			<-inserted
+			e.svc.SetAfterInsert(nil)
+			title, update := "Renamed", make(chan error, 1)
+			go func() {
+				_, err := e.svc.UpdateFolder(ctx, rc, f, core.FolderChange{Title: &title, Parent: &to})
+				update <- err
+			}()
+			lockWaiters(t, e, 1)
+			close(resume)
+			if cr, up := <-create, <-update; cr != nil || up != nil {
+				t.Fatalf("create %v, update %v; want both to succeed", cr, up)
+			}
+			if got := e.folderOf(t, b.UID); got != below {
+				t.Errorf("the board is in %s, want %s", got, below)
+			}
+			e.checkPaths(t)
+		})
+	}
+}
+
+// itest:board-move: a move waits at most 5 s for the board's row, to the top level too.
+func TestBoardMoveLockTimeout(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx, cancel := context.WithTimeout(itestCtx(t), 15*time.Second)
+			defer cancel()
+			f := e.folder(t, "F", core.RootFolder)
+			b := e.boardIn(t, "b", f)
+			release := storetest.InTx(t, e.db.SuperURL, "SELECT 1 FROM boards WHERE uid = $1 FOR UPDATE", b.UID)
+			defer release()
+			for _, to := range []string{core.RootFolder, e.folder(t, "G", core.RootFolder)} {
+				var pg *pgconn.PgError
+				if err := e.svc.MoveBoard(ctx, e.rc(e.org), b.UID, to); !errors.As(err, &pg) || pg.Code != "55P03" {
+					t.Errorf("move to %s beside a held row: %v, want the lock timeout 55P03", to, err)
+				}
+			}
 		})
 	}
 }
