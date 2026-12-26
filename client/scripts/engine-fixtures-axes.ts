@@ -1,6 +1,6 @@
 /**
  * `axes.json` (#408; T27-006, T27-010, `unit:axis-scales`, T27 §10 S4 and S7): the value axes of
- * `vis/axes.ts` (`resolveAxis`, `toScale`) and their tick labels (`formatTick`), which
+ * `vis/axes.ts` (`resolveAxis`, `toScale`) and their tick labels (`tickTexts`), which
  * `dash_axes::scale` must equal on the same inputs (`dash-axes/tests/scale.rs`): the domains in
  * data units, the ticks and their labels exactly; the scale positions within 1e-12 (each runtime's
  * own logarithm).
@@ -55,7 +55,7 @@ type Unit = { kind: string } & Record<string, unknown>;
 interface AxesSources {
   resolveAxis: (i: AxisInput) => AxisModel;
   toScale: (v: number, s: Scale) => number;
-  formatTick: (v: number, unit: Unit, decimals: number | null) => string;
+  tickTexts: (ticks: readonly number[], unit: Unit, decimals: number | null) => readonly string[];
 }
 
 async function load(root: string): Promise<AxesSources> {
@@ -78,6 +78,7 @@ const AXIS: AxisSpec = {
 const LOG10: Scale = { kind: 'log', base: 10 };
 const LOG2: Scale = { kind: 'log', base: 2 };
 const NONE: Unit = { kind: 'none' };
+const CORES: Unit = { kind: 'suffix', suffix: 'cores' };
 const BYTES: Unit = { kind: 'bytes' };
 const MS: Unit = { kind: 'time', base: 'ms' };
 
@@ -105,7 +106,7 @@ function axisCase(
     input,
     unit,
     model: m,
-    labels: m.ticks.map((t) => s.formatTick(t, unit, full?.decimals ?? null)),
+    labels: s.tickTexts(m.ticks, unit, full?.decimals ?? null),
   };
 }
 
@@ -120,6 +121,25 @@ export async function axesRows(root: string): Promise<unknown[]> {
     axisCase(s, 'linear-hard-min', { min: 5 }, { extent: { min: 7, max: 93 } }),
     axisCase(s, 'linear-pin', { min: 0, max: 50 }, { pin: { min: 5, max: 7 } }),
     axisCase(s, 'linear-decimals', { decimals: 2 }, { extent: { min: 0, max: 1.3 } }),
+    // #866: ticks closer together than the chosen decimals get as many more as tell them apart.
+    axisCase(
+      s,
+      'linear-decimals-close',
+      { decimals: 1 },
+      { extent: { min: 0, max: 0.4 }, height: 600, unit: CORES },
+    ),
+    axisCase(
+      s,
+      'linear-decimals-zero',
+      { decimals: 0 },
+      { extent: { min: -0.4, max: 0.4 }, height: 60 },
+    ),
+    axisCase(
+      s,
+      'log10-decimals-close',
+      { scale: LOG10, decimals: 1 },
+      { positive: { min: 0.0001, max: 1 } },
+    ),
     axisCase(s, 'linear-bytes', { decimals: 1 }, { extent: { min: 0, max: 3e9 }, unit: BYTES }),
     axisCase(s, 'linear-none-data', AXIS, {}),
     axisCase(s, 'log10-auto', { scale: LOG10 }, { positive: { min: 3, max: 42_000 } }),

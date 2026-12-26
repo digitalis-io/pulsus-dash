@@ -30,7 +30,7 @@ import {
 import {
   compactSamples,
   formatCompact,
-  formatTick,
+  tickTexts,
   formatValue,
   tickBase,
   type Unit,
@@ -787,7 +787,7 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
     leftTexts: (ticks, decimals) => {
       // A held band's texts are today's compact ones (the engine's `held_labels`).
       if (decimals === null || i.band !== null) return axisTexts(i, ticks, unit);
-      const plain = ticks.map((t) => formatTick(t, unit, decimals));
+      const plain = tickTexts(ticks, unit, decimals);
       const width = Math.max(labelWidth(i.ctx, plain), i.minBand);
       return { texts: plain.map((text) => ({ text, chip: false })), width, held: false };
     },

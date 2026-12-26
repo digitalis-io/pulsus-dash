@@ -310,6 +310,15 @@ export function formatTick(v: number, unit: Unit, decimals: number | null): stri
   return decimals === null ? formatValue(v, unit) : formatValue(v, unit, { fixed: decimals });
 }
 
+/** The labels of one axis's ticks (T27-006). */
+export function tickTexts(
+  ticks: readonly number[],
+  unit: Unit,
+  decimals: number | null,
+): readonly string[] {
+  return ticks.map((t) => formatTick(t, unit, decimals));
+}
+
 /**
  * A chart value in its unit (VL-012, T08-027, T21-013, T22-016): `2.84 s`, `1.2k rps`, `38 %`,
  * `1.5 GiB`, `1.25 Gb/s`. SI prefixes for `none`, none for `plain`, IEC or SI scales for bytes and

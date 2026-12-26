@@ -481,6 +481,14 @@ pub fn format_tick(v: f64, unit: &Unit, decimals: Option<f64>) -> String {
     }
 }
 
+/// TS `tickTexts`: the labels of one axis's ticks (T27-006).
+pub fn tick_texts(ticks: &[f64], unit: &Unit, decimals: Option<f64>) -> Vec<String> {
+    ticks
+        .iter()
+        .map(|t| format_tick(*t, unit, decimals))
+        .collect()
+}
+
 /// `format_value` in `digits`.
 fn format_digits(v: f64, unit: &Unit, digits: Digits) -> String {
     if v.is_nan() {
