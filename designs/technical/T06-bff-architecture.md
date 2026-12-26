@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2026-12-26 |
+| **Version** | 1.32-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -838,7 +838,7 @@ token's data scope applies.
 
 | Path | Protocol | Purpose | Owner of body schema |
 |---|---|---|---|
-| `GET /api/dash/v1/board-tree`; `POST /api/dash/v1/folders`; `PATCH/DELETE /api/dash/v1/folders/{uid}`; `PUT /api/dash/v1/boards/{uid}/folder` (#877) | REST/JSON, no ETag: checked under the tree lock, the later write wins | The boards' folders | T11 §4.3 |
+| `GET /api/dash/v1/board-tree`; `POST /api/dash/v1/folders`; `PATCH/DELETE /api/dash/v1/folders/{uid}`; `PUT /api/dash/v1/boards/{uid}/folder` (#877) | REST/JSON, no ETag: checked under the tree lock, the later write wins; a move to Personal may need `confirm` (409 with the counts, #879) | The boards' folders and areas; `root` and `personal` name the top levels | T11 §4.3 |
 | `GET/POST/PUT/PATCH/DELETE /api/dash/v1/{boards,lens-templates,perspectives,waypoints,journeys,alert-rules,contact-points,routing,silences,investigations,datasources,…}` | REST/JSON, `ETag`/`If-Match` optimistic concurrency, cursor pagination | Config CRUD | T11 (schemas), T16 (alerting objects), T17 (draft) (investigations) |
 | `GET/PUT /api/dash/v1/prefs` | JSON, `ETag` | User preferences, keymap, dock layout ([T08](T08-dom-component-kit.md)) | T08 (`Prefs` schema) |
 | `GET /api/dash/v1/search?q=&kinds=` | JSON | ⌘K remote providers (entities, boards, alerts, investigations, waypoints) | T08 |
@@ -1074,3 +1074,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.29-rc | 2026-12-23 | #813: §5 retries: the client's bounded retry of a refused query (429) covers the queries of the panels on screen and of Explore |
 | 1.30-rc | 2026-12-23 | #826: §5 retries: the client's bounded retry of a refused query (429) covers a board variable's values |
 | 1.31-rc | 2026-12-26 | #877: §5.1 the routes of the boards' folders and of the tree |
+| 1.32-rc | 2026-12-26 | #879: §5.1 the areas Shared and Personal in the folder routes, `confirm` |

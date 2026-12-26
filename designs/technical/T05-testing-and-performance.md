@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.196-rc · 2026-12-26 |
+| **Version** | 1.197-rc · 2026-12-26 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1099,6 +1099,18 @@ the merge train), nightly (release blocker).
 | `itest:folder-rules-unchanged` | #877: A rule in a deleted folder: list filter, export and re-import answer as before; a new rule for that folder is refused `unknownFolder` | PR | yes |
 | `itest:folders-migration` | #877: Schema 45 with boards and rules to 46: every row and `relfilenode` unchanged; the constraints hold for new rows | PR | yes |
 | `itest:folders-old-binary` | #877: `make itest-old-binary`: on schema 46 the previous release lists, creates, saves and deletes boards, and its save leaves a board's folder | local | yes |
+| `itest:board-visibility` | #879: A second user against a personal board, deleted and once shared too, a personal folder and the area's root: every board, folder, star and recent route answers byte for byte as for an unused uid, and no list, count or filter changes; every alerting route the same, for the owner too (IA-029, ALR-101) | PR | yes |
+| `unit:board-query-audience` | #879: `TestBoardQueryAudience`, `TestNoBoardSQLInCode`: every statement on boards or folders names its audience and has its filter; planted ones without fail; none outside `server/queries` | PR | yes |
+| `itest:personal-tree` | #879: `TestPersonalTree`, `TestPersonalRootRace`: three first writes at once, 50 rounds, make one root and all succeed; depth, names, 500 folders and 2 000 boards count per area; no request can use the root's uid | PR | yes |
+| `itest:area-move` | #879: A folder of three levels to Personal and back: owners and paths follow, deleted folders too; versions, ETags, stars and recents stay, and another user's lists lose and regain them | PR | yes |
+| `itest:area-move-race` | #879: A folder goes to Personal beside a board made in it, a save, a board's move, two pins and a rule import, 50 rounds: no deadlock, no link that holds to a personal board, no rule answered from a personal folder | PR | yes |
+| `itest:area-confirm` | #879: A move to Personal is refused with the counts, and `hidden` for rules the mover can't read; nothing is written; with `confirm` it moves; the other direction never asks | PR | yes |
+| `itest:area-history` | #879: `shared_version` is the head at the move to Shared, for a board and for a folder's boards, also beside a save | PR | yes |
+| `itest:personal-alerts` | #879: Links to personal boards are `boardMissing`, and hold again after the board's return; the rules of a moved folder go to the root with versions unchanged; import, options and export know no personal folder | PR | yes |
+| `itest:personal-audit` | #879: Events in Personal have no diff, moves between areas the areas and uids alone; the chain verifies | PR | yes |
+| `unit:notify-no-board` | #879: `TestNotifyNoBoard`, `TestBodyNoBoard`: no field and no default text of a notification is about a board or panel | PR | yes |
+| `itest:personal-migration` | #879: Schema 46 to 47: every row and `relfilenode` unchanged, every folder shared; the statements of schema 45 and 46 run, and the trigger sets the owner of what they write | PR | yes |
+| `itest:personal-old-binary` | #879: `make itest-old-binary`: on schema 47 the previous release saves and moves boards and folders into Personal, which get the owner; it can't change the area's root | local | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
 | `itest:annotations-scope` | C + c10 + c11: full → 10 rows; P_eu in pages of 3 → `[c11, c6, c2]`, `[c1, c5]`; P_shop → c11, c6, c2 with c11's text and tag unchanged and its entity `service shop / payments`; P_shop with checkout@e1 → `[]`, `"orgWideHidden": null`; c10 and checkout@e2 in no structured field, page, cursor, count, CSV entity cell or Inspector fact; unset → 403; P_shop creates checkout@e1 → 403 `annotations.entity.scope`, no entity → 403 `annotations.scope`, payments@e1 → 201 (T12-018; #181) | PR | yes |
@@ -1931,6 +1943,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.197-rc | 2026-12-26 | #879 part A: §7.1 adds the gates of the areas Shared and Personal, `itest:board-visibility` to `itest:personal-old-binary` |
 | 1.196-rc | 2026-12-26 | #877 part 1a: §7.1 adds the board folders' gates, `itest:folder-tree` to `itest:folders-old-binary` |
 | 1.195-rc | 2026-12-26 | Owner decision ([ADR-0014](../adr/0014-typescript-react-web-client.md) §8): `ci:bundle-size` holds the total to 2 MB (was 1.2 MB) and the stub build's to 2.1 MB; the initial JS and CSS budgets are unchanged |
 | 1.194-rc | 2026-12-26 | #854, #855, #865, #866, #869: §7.1 `e2e:board-panel-age`, and a drag in `e2e:board-bars-step` |

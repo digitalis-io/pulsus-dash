@@ -245,7 +245,7 @@ in that state, #579). `board` keeps rules with a link to that board uid; it list
 unless a live board of the organisation has the uid and the caller holds `board.read` on it (an
 unknown, deleted or denied board answers like a board without rules; an authoriser error is 503).
 `team` keeps the rules whose head spec's `ownerTeam` is that team, and `folder` the rules in the
-folder with that uid (an unknown uid lists nothing); both are single values of
+folder with that uid (an unknown uid or a [personal folder](#personal-boards) lists nothing); both are single values of
 `^[a-z0-9-]{1,40}$`. `kind` is a comma-separated list of `AlertRuleSpec.kind` values and
 `severity` of `SEV1` to `SEV4`; repeats fold, and absent keeps every rule (#529). The parameters are
 checked in the order `q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`, `limit`,
@@ -277,6 +277,25 @@ is display-only; `q` searches the stored titles); an unusable policy answers `50
 `AlertRuleSummary` items without these fields: the Rules room shows their state as unavailable. The rule read (`AlertRule`) and the mutation answers carry none
 of these fields. The instances themselves, a rule's history and what was sent are in the
 [alert state and history API](alert-history-api.md).
+
+## Personal boards
+
+An alert rule reaches other people, so to all of alerting a board in a [Personal area](boards-api.md#shared-and-personal) is
+a missing board and a personal folder an unknown one, for their owner too (#879, ALR-101). Each answer equals the one for
+a uid that never existed:
+
+| Where | Answer |
+|---|---|
+| A link to it, saved or imported | accepted, `unlinked · boardMissing`, no `boardTitle` |
+| A pin, also with `newPanel` | 400 `board.unknown` |
+| The `board` filter, the filter options, the panels of an alert's page | nothing |
+| The board's overlays | 404 |
+| An import whose `metadata.folder` is a personal folder or `personal` | `unknownFolder` |
+
+A shared board that moves to Personal unlinks its rules in the move's transaction, and links them again when it comes back; a deleted
+shared board stays `boardDeleted`. The rules of a folder that moves to Personal go to `root` and stay there. A rule
+that ends up in a personal folder all the same (an import that read the folder just before it moved) reads as
+one in `root` in every answer, filter and export.
 
 ## Filter options
 
@@ -679,7 +698,7 @@ stopped); more than 500 documents is 422 `too_broad` `{reason: "import.tooMany",
 | 1 | Parse, envelope or spec refusals | `refused` `invalid` with `errors` |
 | 2 | uid `export` (the export's path) | `refused` `reservedUid` |
 | 3 | The uid of an earlier document | `refused` `duplicateUid` |
-| 4 | No folder with `metadata.folder` (`root` is made by a commit), or a [deleted one](boards-api.md#folders) and no rule with the uid | `refused` `unknownFolder` |
+| 4 | No folder with `metadata.folder` (`root` is made by a commit), a [personal one](#personal-boards), or a [deleted one](boards-api.md#folders) and no rule with the uid | `refused` `unknownFolder` |
 | 5 | A rule with the uid the caller cannot read (`alert.rule.read` on it as the row shows it, deleted or not) | Treated as no rule: never decoded, locked or checked further, the item and digest those of an unused uid (T16-036); a commit then meets the row and answers 409 `importChanged` |
 | 6 | Write on the rule (and on the document's team when it changes); with no rule, write on the document's team | `refused` `forbidden` with `forbidden` `{permission, ownerTeam}` |
 | 7 | `board.read` on each link added or changed against the rule's head (none for a deleted rule) | `refused` `forbidden` with `{permission: "board.read", board, pointer: "/spec/links/<i>/board"}` |

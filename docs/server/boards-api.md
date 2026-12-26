@@ -6,7 +6,8 @@ concurrency through `ETag` and `If-Match`. The same API keeps the starred and re
 boards of the principal. The contract is in `api/openapi.yaml` (tag `boards`), and the client's
 TypeScript types are generated from it.
 
-Boards belong to the organisation: every tenant binding of the organisation sees the same boards.
+Boards belong to the organisation: every tenant binding of the organisation sees the same boards. A board
+in a [Personal area](#shared-and-personal) is for its owner only.
 There is no authentication or permission check yet (decision D12 in
 [the designs README](../../designs/README.md)). Every request acts as the fixed local principal:
 id `00000000-0000-0000-0000-000000000001`, kind `local`, shown as `Local user`. It is the author of
@@ -1203,14 +1204,14 @@ match `^[a-z0-9-]{1,40}$`, an unknown or deleted board, or a board of another or
 | Route | Request | Success | Errors |
 |---|---|---|---|
 | `GET /api/dash/v1/boards?q=…&tag=…` | `q`, `tag` optional ([listing and search](#listing-and-search)) | 200 `BoardList` `{"items":[BoardSummary…],"truncated":false,"applied":{},"tagsStale":0}`, most recently updated first, at most 1000 (`truncated` is true when more matched) | 400, 503 |
-| `POST /api/dash/v1/boards` | `{"spec":{…},"folder":"…"}` (`folder` optional: a folder's uid, or `root`) | 201 `Board`, headers `ETag` and `Location: /api/dash/v1/boards/<uid>` | 400, 413, 503 |
+| `POST /api/dash/v1/boards` | `{"spec":{…},"folder":"…"}` (`folder` optional: a folder's uid, `root` or `personal`) | 201 `Board`, headers `ETag` and `Location: /api/dash/v1/boards/<uid>` | 400, 413, 503 |
 | `GET /api/dash/v1/boards/{uid}` | — | 200 `Board`, header `ETag` | 404, 503 |
 | `PUT /api/dash/v1/boards/{uid}` | `If-Match`; `{"spec":{…},"message":"…"}` (`message` optional, at most 500 characters) | 200 `{"board":Board,"changed":true}`, header `ETag` | 400, 404, 409, 413, 428, 503 |
 | `DELETE /api/dash/v1/boards/{uid}` | `If-Match` | 204 | 400, 404, 409, 428, 503 |
-| `PUT /api/dash/v1/boards/{uid}/folder` | `{"folder":"…"}` | 204; the board's version and ETag stay | 400, 404, 503 |
-| `GET /api/dash/v1/board-tree` | — | 200 `{"folders":[{"uid","title","parent"}…],"boards":[{"uid","title","folder"}…],"truncated":false}` ([folders](#folders)) | 503 |
+| `PUT /api/dash/v1/boards/{uid}/folder` | `{"folder":"…","confirm":true}` (`confirm` optional) | 204; the board's version and ETag stay | 400, 404, 409, 503 |
+| `GET /api/dash/v1/board-tree` | — | 200 `{"folders":[{"uid","title","parent"}…],"boards":[{"uid","title","folder"}…],"truncated":false,"private":false}` ([folders](#folders)) | 503 |
 | `POST /api/dash/v1/folders` | `{"title":"…","parent":"…"}` | 201 `Folder` `{"uid","title","parent"}` | 400, 503 |
-| `PATCH /api/dash/v1/folders/{uid}` | `{"title":"…","parent":"…"}`, at least one | 200 `Folder` | 400, 404, 409, 503 |
+| `PATCH /api/dash/v1/folders/{uid}` | `{"title":"…","parent":"…","confirm":true}`, at least one of the first two | 200 `Folder` | 400, 404, 409, 503 |
 | `DELETE /api/dash/v1/folders/{uid}` | — | 200 `{"parent","boards","folders"}`: where the contents went and how many | 400, 404, 409, 503 |
 | `GET /api/dash/v1/me/starred-boards` | — | 200 `{"items":[{"uid","title"}…],"applied":{},"truncated":false}`, by title, at most 200 (`truncated` is true when more are starred) | 503 |
 | `PUT /api/dash/v1/me/starred-boards/{uid}` | — | 204; starring twice is a no-op | 404, 503 |
@@ -1306,14 +1307,14 @@ curl -s "$B/me/recent-boards?limit=10"
 
 ### Folders
 
-Boards lie in folders of up to five levels (#877). `root` names the top level, which is not a folder of the
-lists. The routes are in `gateway/folders.go`, the rules in `boards/folders.go`, the statements in
+Boards lie in folders of up to five levels (#877). `root` names the top level of Shared and `personal` that of
+the caller's [Personal area](#shared-and-personal); neither is a folder of the lists. The routes are in `gateway/folders.go`, the rules in `boards/folders.go`, the statements in
 `store/folders.go`.
 
-**The tree.** `GET /board-tree` answers every live folder and the boards, each sorted by lower-case title and
-then uid, from one read-only snapshot, without the specs. It is cut at 2,000 boards (`truncated`); search
+**The tree.** `GET /board-tree` answers every live folder and board the caller may see, each sorted by lower-case title and
+then uid, from one read-only snapshot, without the specs. It is cut at 2,000 boards of each area (`truncated`); search
 ([listing and search](#listing-and-search)) finds the boards past the cut, by a part of the title or a whole tag.
-A board or folder whose folder is missing or deleted comes back under `root`, so none is ever lost from view.
+A board or folder whose folder is deleted comes back at the top level of its area, so none is ever lost from view.
 
 **Rules.** Every write trims the title. A refusal is 400 `invalid request` with one entry in `fields`:
 
@@ -1327,8 +1328,8 @@ A board or folder whose folder is missing or deleted comes back under `root`, so
 | `/parent` | `folders.parent.ownSubtree` | the folder itself or one inside it |
 | `/parent` | `folders.parent.tooDeep` | the folder, with what it holds, would pass five levels |
 | `` | `folders.change.required` | a `PATCH` with neither key |
-| `` | `folders.tooMany` | 500 live folders exist |
-| `` | `folders.root` | a change of `root` |
+| `` | `folders.tooMany` | the area has 500 live folders, or would pass them by a move from the other one |
+| `` | `folders.root` | a change of `root` or `personal` |
 | `` | `folders.delete.nameTaken` | a folder inside has the title of one in the parent: `hint.title` names it, and nothing changes |
 | `/folder` | `boards.folder.unknown` | no such live folder, on a board's create or move |
 
@@ -1343,8 +1344,49 @@ keep their own folder and stay in the deleted one: their filter, export and impo
 the rules on the rows as they are then. So of "A into B" and "B into A" at once the second is refused
 `ownSubtree`, and of two moves of one folder the later wins. A board written into a folder holds that folder
 `FOR SHARE`, which the folder's delete waits for: with the board first, it moves up with the rest; with the delete first,
-the write is refused `boards.folder.unknown`. The lock order is root, folder, board, audit chain. A lock not had
+the write is refused `boards.folder.unknown`. The lock order is root, folders, rules, boards, link locks, audit chain, the rows of a kind by uid. A lock not had
 in 5 s answers 503. A board's move changes neither its version nor its ETag: an open editor saves without a conflict.
+
+### Shared and Personal
+
+Every folder, and so every board, is in one of two areas (#879, IA-029): Shared, or one user's Personal. The rules
+are in `boards/areas.go`.
+
+- **Names.** `root` is the top level of Shared, `personal` that of the caller's own area, wherever a route takes a
+  folder. The area's own folder has a random uid that no answer carries and no request can use; the first
+  write to `personal` makes it. No answer names an owner. Rows of the caller's own boards have `"personal": true` in the list and in the
+  starred and recent lists.
+- **Who sees it.** A board or folder in another user's Personal area answers every route exactly as a uid that never
+  existed: status, headers and body, before an ETag is compared. It is in no list, count, search, cut or
+  clash of names. A star or a recent view of it is kept but not shown, and returns if the board is shared again;
+  unstarring it is 204 without effect.
+- **Until people sign in** everyone is the one local principal, so everyone sees the same Personal area. `private` in the
+  tree says so: `false` until then. A client must not call the area private while it is.
+- **Limits.** Five levels, 500 folders and the tree's 2,000 boards count within one area.
+- **History.** `boards.shared_version` is the version a board had when it was last moved to Shared: a later version history must not
+  show those before it.
+
+**Moving between the areas** is a normal move of a board or folder. Versions, ETags and uids stay. In the same
+transaction:
+
+| | To Personal | To Shared |
+|---|---|---|
+| Links of alert rules | become `unlinked · boardMissing`; the rules go on firing with their own queries | recomputed, so they hold again |
+| Alert rules filed in the folder or below, deleted ones too | go to the top level of Shared, without a new version | none |
+
+A move to Personal by which a rule loses its link or its folder needs `"confirm": true`. Without it the answer is 409, and nothing is written. Once `private` is
+true, every move from Shared to Personal needs it:
+
+```json
+{"error":{"code":"conflict","message":"the move needs to be confirmed","hint":{"reason":"confirm"}},
+ "boards":12,"links":{"count":3,"hidden":true},"filed":{"count":2,"hidden":false}}
+```
+
+`boards` is the live boards that would move, `links` the rules that would lose a link that holds now, `filed` the live rules in the
+folder. `count` is those the caller may read, `hidden` whether there are others. They are counted under the locks of
+the move. A move to Shared never asks.
+
+To alerting a personal board is a missing board, for its owner too ([alert rules](alert-rules-api.md#personal-boards)).
 
 ### Delete
 
@@ -1388,10 +1430,14 @@ change, so the two commit or roll back together (T11-006, T06-004):
 | `board.create` | `POST` | `[{"op":"add","path":"","value":<spec>}]` |
 | `board.update` | a `PUT` that changed the spec | the RFC 6902 JSON Patch from the previous spec to the new one |
 | `board.delete` | `DELETE` | none (`NULL`) |
-| `board.move` | a move to another folder | `test`, then `replace`, of `/folder` |
+| `board.move` | a move to another folder | `test`, then `replace`, of `/folder`; to the other area, of `/area` (`shared`, `personal`) instead |
 | `folder.create` | `POST /folders` | `[{"op":"add","path":"","value":{"title","parent"}}]` |
 | `folder.rename`, `folder.move` | `PATCH /folders/{uid}`: one event each when both change, the rename first | `test`, then `replace`, of `/title` or `/parent` |
 | `folder.delete` | `DELETE /folders/{uid}` | a `test` of `{title, parent, boards, folders}` (the uids moved up), then `remove` |
+
+In a Personal area none of these has a diff: the event says who did what to which uid, and when. A
+`folder.move` between the areas has `/area` as above and adds `/boards` and `/rules`, the uids of the live boards moved and of
+the rules refiled; a rename in the same request has no diff. Diffs written while a board was shared stay.
 
 `resource_kind` is `board` or `folder`, `resource_id` the uid, `actor_kind` `local`, `actor_id` the local
 principal's id, and `request_id` the request's `X-Request-Id`. The patch compares the two canonical
@@ -1418,6 +1464,7 @@ role cannot update or delete audit events (T11-017).
 | 400 | `invalid` | `If-Match must be an ETag from this API` | see [concurrency](#concurrency-etag-and-if-match) |
 | 404 | `not_found` | `board not found`, `folder not found` | see [routes](#routes) |
 | 409 | `conflict` | `folder is managed from its source` | see [folders](#folders) |
+| 409 | `conflict` | `the move needs to be confirmed` | see [Shared and Personal](#shared-and-personal) (body `MoveConflict`) |
 | 409 | `conflict` | `board changed since it was read` | stale `If-Match` (body `BoardConflict`) |
 | 413 | `invalid` | `request body too large` | a body over 2 MiB |
 | 428 | `invalid` | `If-Match is required` | `PUT` or `DELETE` without `If-Match` |
@@ -1437,7 +1484,7 @@ guarantee) and ENT-022 (subsets) in
 [T11](../../designs/technical/T11-postgres-schema.md); gates `unit:board-spec`, `itest:board-crud`,
 `itest:board-prefs`, `itest:board-find`, `itest:board-tags`, `itest:board-list-snapshot` and
 `itest:board-tags-old-binary`, for folders (IA-006, SRF-026, T11 §4.3) `itest:folder-tree` to
-`itest:folders-migration`, for board spec v9 (board variables, IA-006, SRF-017; plan #289)
+`itest:folders-migration`, for the areas (IA-029, ALR-101) `itest:board-visibility` to `itest:personal-migration`, for board spec v9 (board variables, IA-006, SRF-017; plan #289)
 `unit:board-spec` and `itest:board-spec-old-binary` (v8 against v9), and for board spec v5 `unit:board-spec-widgets`,
 `itest:board-zones-grandfathered` and `itest:board-spec-old-binary`, and for board spec v6
 `unit:board-spec-board-list`, in
