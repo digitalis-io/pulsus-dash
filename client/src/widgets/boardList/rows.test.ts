@@ -35,6 +35,7 @@ describe('unit:board-list-rows', () => {
     if (pay === undefined) throw new Error('no pay row');
     expect(boardRowName(pay)).toBe('Payments, this board');
     expect(boardRowName(s.rows[0] ?? pay)).toBe('Checkout · ck-1');
+    expect(boardRowName({ ...pay, personal: true })).toBe('Payments, this board, Personal');
     for (const r of s.rows) {
       expect(r.tags, r.uid).toEqual([]);
       expect(r.updatedAt, r.uid).toBeNull();

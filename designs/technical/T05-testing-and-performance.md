@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.200-rc · 2026-12-26 |
+| **Version** | 1.201-rc · 2026-12-26 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1117,6 +1117,13 @@ the merge train), nightly (release blocker).
 | `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out in every frame of an unfold; a board in closed folders comes into view from a link, by Back and as Boards opens; a click on a row in view moves nothing | PR | yes |
 | `e2e:board-tree-layout` | #877: 30 and 300 boards at 1440×900 and 1280×640: Explore and Alerts in view; nothing below moves as the tree arrives (< 1 px) | PR | yes |
 | `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu; the header's time range is not over the refresh control | PR | yes |
+| `unit:tree-areas` | #879: Shared and Personal as the first level: defaults, what is remembered, empty ones, keys, menu, the Folder field, the picker, the notice by `private`, the mark | PR | yes |
+| `unit:area-moves` | #879: The server's question and its sentences, no answer by a second Enter; Undo in both directions with slow reads, with alert rules, moved on by someone else, its old folder gone; how long it stays | PR | yes |
+| `unit:privacy-words` | #879: No text claims privacy while the server doesn't, but for the notice that denies it | PR | yes |
+| `unit:personal-alerts` | #879: A personal board's missing overlays are no failure; an alert without a link, and after moving the board to Shared | PR | yes |
+| `e2e:area-rows` | #879: While the tree scrolls both areas are in sight; a focused or revealed row is never under one that stays; an area closed while its row stays | PR | yes |
+| `e2e:personal-boards-http` | #879: Against the BFF and PostgreSQL: a board with an alert goes to Personal after the question and back by Undo; an alert on a personal board | PR | yes |
+| `golden:board-areas` | #879: Both themes: both areas, the stand-in, Personal at the top, empty with the notice, Undo; the Move dialog and its question | PR | yes |
 | `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none; the Move and Delete dialogs | PR | yes |
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
 | `itest:board-visibility` | #879: A second user against a personal board, deleted and once shared too, a personal folder and the area's root: every board, folder, star and recent route answers byte for byte as for an unused uid, and no list, count or filter changes; every alerting route the same, for the owner too (IA-029, ALR-101) | PR | yes |
@@ -1964,6 +1971,7 @@ Meta-testing:
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
 | 1.200-rc | 2026-12-26 | #877 part 1b: §7.1 adds the board tree’s gates, `unit:board-tree-model` to `perf:board-tree`, and `unit:board-tree-focus`, `-slow`, `-reveal`, `-row-listeners` and `-after-board` |
+| 1.201-rc | 2026-12-26 | #879 part B: §7.1 adds `unit:tree-areas`, `unit:area-moves`, `unit:privacy-words`, `unit:personal-alerts`, `e2e:area-rows`, `e2e:personal-boards-http` and `golden:board-areas` |
 | 1.199-rc | 2026-12-26 | #565 ([T28](T28-field-configuration-and-import.md) F-1c): §7.1 `e2e:panel-fields-editor` and `golden:panel-fields-editor` name their first part (Overrides) |
 | 1.198-rc | 2026-12-26 | #879 part A, code review: §7.1 `itest:area-move` and `itest:area-move-race` cover the limit and the lock order |
 | 1.197-rc | 2026-12-26 | #879 part A: §7.1 adds the gates of the areas Shared and Personal, `itest:board-visibility` to `itest:personal-old-binary` |

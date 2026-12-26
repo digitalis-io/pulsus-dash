@@ -255,6 +255,10 @@ whenever the board is saved or deleted:
 | **Unlinked** · board deleted, panel removed, query removed or board missing | The board, the chart or one of the queries the link covers is gone, or the board is in **Personal**: alerts reach other people, so they link to shared boards only | Restore the chart, move the board to **Shared**, or detach the link |
 | **Unverified** | Not checked yet (during an upgrade, or the board was saved by a newer version) | Nothing: it is checked again within minutes |
 
+On a board in **Personal** the panel menu's **Add alert…** asks first: **Create without a link** makes a rule with the
+panel's queries that no panel shows, **Move the board to Shared…** moves the board and then links the rule. **Pin to a
+board…** lists personal boards apart, and they can't be chosen.
+
 Only the query text and its language count: a legend, the visualisation or thresholds never make a
 link drift. A drifted or unlinked rule keeps evaluating its own queries, keeps its alerts and its
 state, and is never paused, deleted or changed by a board edit; an unlinked rule is simply not shown

@@ -33,12 +33,13 @@ widget never reaches anything on this page.
 
 | File | What |
 |---|---|
-| `model.ts` | `GET /board-tree` nested. Every folder and board has a parent, a folder or an **area** (`AreaNode`): the top level, one today. An unknown parent becomes the first area |
+| `model.ts` | `GET /board-tree` nested. Every folder and board has a parent, a folder or an **area** (`AreaNode`): Shared or Personal (#879). An unknown parent becomes Shared |
 | `openState.ts` | `TreeView`: open folders, the marked row, the tab stop. A store outside React: a row listens by its key (`subscribeRow`) and is told only of its own changes |
 | `BoardTree.tsx` | All events of the rows, the hint, the menu and the dialog in use |
 | `TreeRows.tsx`, `useUnfold.ts` | The rows, and a folder's opening and closing |
 | `TreeScroller.tsx` | The tree's own scrolling: a thumb over the margin, fading edges |
 | `TreeMenu.tsx` | A row's menu |
+| `moves.ts`, `useUndo.ts`, `TreeNote.tsx` | A move, the server's question and its words; Undo; the status line that has it |
 | `dialogs.ts`, `TreeDialogs.tsx`, `FolderPicker.tsx` | The dialogs, a chunk of their own that loads as a menu opens; the choice of a folder |
 
 - **The current row.** `settle(model, board, shown)` runs when the tree, the page or Boards' state changes.
@@ -60,6 +61,20 @@ widget never reaches anything on this page.
 - **"+"** is there once the tree's data is, so nothing asked for waits for it. A folder made while Boards is
   closed opens it. The status line is always in the page, so a screen reader hears its first text.
 - **Indent** comes from `data-depth`, the levels inside the area, not from `aria-level`.
+- **The areas** (#879, IA-029) are the first level. Their state is kept by the keys `a:root` and `a:personal`, only where it isn't as by default
+  (Shared open, Personal open once it holds something). An area's row is sticky; `TreeScroller` sets `data-pinned` while Personal's own row
+  is below the list's lower edge, and `[data-tree-pin]`, for the pointer only, then stands there. `inView` and the rows'
+  `scroll-margin` leave out what is under either.
+- **A row not drawn yet.** Personal opens with its first board, one render after the tree is in: `view.awaited` holds the row that is to
+  have the focus until then.
+- **A move to Personal** may be answered with 409 and `hint.reason: "confirm"`: nothing was written. `lossOf` reads its numbers, the Move
+  dialog turns into the question, and only its own button sends `confirm: true`; for 400 ms it takes no press, so that a double click answers nothing.
+  The question names what people lose only if `private` is true or no rule is concerned.
+- **Undo** is the opposite move without `confirm`. If the server asks about boards alone and the board is still where the move left it, it is sent again
+  with `confirm`; with alert rules concerned the question shows.
+- **What is personal.** `boards/usePersonal.ts` reads it from the tree, else from Recent and Starred. `useBoardAlerts` asks nothing for a personal
+  board. A board opened by its link may not be known yet: a 404 of its overlays is then no failure, and the tree is read to learn why. `PersonalMark` and
+  `NotPrivate` are the mark and the notice; the notice depends on `private` of `GET /board-tree` alone.
 - Strings are in `i18n/messages.boardTree.ts`, read with `tt`, so they are not in the initial load.
 
 ## What a panel sends (ADR-0021)

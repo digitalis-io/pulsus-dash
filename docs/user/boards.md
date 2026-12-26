@@ -15,28 +15,31 @@ lighter mark.
 
 A folder with nothing in it is drawn as an outline.
 
-**+** beside **Boards** makes a **New board** or a **New folder** at the top level. Everything else is in the menu of
+The boards are in two areas, **Shared** and **Personal** ([below](#shared-and-personal)). An area opens and closes as a folder does.
+
+**+** beside **Boards** makes a **New board** or a **New folder** in Shared; **Folder** in the dialog chooses another place. Everything else is in the menu of
 a row: point at the row and press **…**, right-click it, or hold it on a touch screen.
 
 | Row | Menu |
 |---|---|
+| Shared, Personal | **New board here**, **New folder here** |
 | Folder | **New board here**, **New folder here**, **Rename**, **Move to…**, **Delete…** |
 | Board | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Delete…** |
 
-- **Moving** a board keeps its link, its versions, its stars and its alert rules. **Move to…** shows all folders; one that
-  can't take it says why ("Too deep", "Name in use").
+- **Moving** a board keeps its link, its versions, its stars and its alert rules. **Move to…** shows all folders of both areas; one that
+  can't take it says why ("Too deep", "Name in use"). **Undo** shows for 8 seconds after a move, longer while you point at it.
 - **Deleting a folder deletes no board.** What is in it moves to the folder around it, and the dialog says how much
   that is. If that folder already has a folder with the same name as one inside, rename or move one of the two first.
 - Folder names have at most 100 characters and are unique within their folder, whatever the case. There can be
-  500 folders. An alert rule has a folder name of its own, which these folders don't change.
+  500 folders in each area. An alert rule has a folder name of its own, which these folders don't change.
 
 **With the keyboard** the tree is one Tab stop:
 
 | Key | What it does |
 |---|---|
 | **↑** **↓**, **Home**, **End** | The row above or below, the first, the last |
-| **→** | Opens a folder; on an open one, goes to its first row |
-| **←** | Closes a folder; else goes to the folder around the row |
+| **→** | Opens an area or a folder; on an open one, goes to its first row |
+| **←** | Closes an area or a folder; else goes to the folder or area around the row |
 | **Enter** | Opens the board, or opens or closes the folder. With Ctrl (⌘), the board opens in a new tab |
 | **Space** | As Enter |
 | A letter, or several | The next row whose name starts so; a space typed right after a letter is part of the name |
@@ -58,7 +61,7 @@ it, and an **Actions for `<name>`** menu with:
 - **Delete**: **Delete** removes the board and its versions from the list. If the board changed
   since you opened the dialog, the dialog asks you to confirm; **Delete** again removes it.
 
-**New board** (above the table) asks for a **Name** and, once there are folders, a **Folder**, and **Create**s an empty board, which opens in
+**New board** (above the table) asks for a **Name** and a **Folder** in either area, and **Create**s an empty board, which opens in
 Edit mode. A name is required and can be at most 200 characters.
 
 The list shows at most the 1 000 most recently updated boards; when there are more, a note under the
@@ -70,15 +73,21 @@ and its main button is disabled while the request runs.
 ## Shared and Personal
 
 Boards and their folders are in one of two areas. **Shared** is for everyone in the organisation. **Personal** is
-your own, for drafts and copies. Today you reach Personal through the [API](../server/boards-api.md#shared-and-personal); the menu
-follows.
+your own, for drafts and copies. Both are in the menu under **Boards**: Shared with two people beside its name, Personal with one person
+and violet folders. While you scroll, the row of the area you are in stays at the top, and Personal at the bottom until you reach it;
+click it to go there. Personal opens by itself once something is in it.
 
 **Personal is not private yet.** Until people sign in, everyone who can open this site sees the same Personal area.
+The ⓘ beside Personal says so, and so does every dialog that puts something there.
 
-- Move a board or a folder between the areas at any time. Its link and its versions stay.
+- Move a board or a folder between the areas at any time with **Move to…**. Its link and its versions stay.
+- A small person after a board's name marks a personal board in Starred, Recent, the board list and board list panels.
 - Alerts link to shared boards only. When you move a board to Personal, alert rules on it go on firing but lose their
   link; it returns when you move the board back. Alert rules kept in a folder you move go to the top level of Shared, and stay
-  there. You are asked first.
+  there. You are asked first, with the number of rules; rules you can't see are mentioned without a number.
+- **Undo** takes a move back in both directions. Alert rules that went to the top level of Shared stay there.
+- **Add alert…** on a personal board asks: **Create without a link** makes a rule with the panel's queries that stands alone, and
+  **Move the board to Shared…** moves the board first and then links the rule to the panel.
 
 ## Viewing a board
 
