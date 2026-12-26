@@ -195,7 +195,7 @@ export function BoardTree(p: BoardTreeProps) {
   // The full address (with the app's base) without a router subscription in each row.
   const base = useHref({ pathname: `/t/${tenant}/board/`, search: '' });
   const query = contextSearchString(search);
-  const notice = model.private ? null : t('boards.notPrivate');
+  const notice = model.private ? null : tt('notPrivate');
   const context = useMemo(
     () => ({ view, notice, href: (board: string) => `${base}${board}${query}` }),
     [view, notice, base, query],

@@ -4,6 +4,8 @@ export const boardTreeMessages = {
   shared: 'Shared',
   personal: 'Personal',
   aboutPersonal: 'About Personal',
+  notPrivate:
+    'Not private yet. Until sign-in is set up, everyone who can open this site sees these boards.',
   add: 'New board or folder',
   newBoard: 'New board',
   newFolder: 'New folder',

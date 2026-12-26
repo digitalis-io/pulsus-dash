@@ -18,16 +18,3 @@
     background: CanvasText;
   }
 }
-
-.notice {
-  display: flex;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.notice > :first-child {
-  flex: none;
-  color: var(--section-hue-3);
-}

@@ -997,8 +997,6 @@ export const messages = {
   'boards.loading': 'Loading boards',
   'boards.error': 'Could not load the boards',
   'boards.personal': 'Personal',
-  'boards.notPrivate':
-    'Not private yet. Until sign-in is set up, everyone who can open this site sees these boards.',
   'boards.new': 'New board',
   'boards.newTitle': 'New board',
   'boards.name': 'Name',

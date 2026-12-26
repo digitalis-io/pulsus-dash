@@ -235,7 +235,7 @@ describe('unit:area-moves', () => {
 describe('unit:privacy-words', () => {
   it('no text of the tree claims privacy', () => {
     for (const [id, text] of Object.entries(messages))
-      expect(text, id).not.toMatch(/only you|private/i);
+      expect(text.replace('Not private yet.', ''), id).not.toMatch(/only you|private/i);
   });
 
   it('nor does a page with Personal, but for the notice', async () => {
