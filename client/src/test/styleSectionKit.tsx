@@ -24,6 +24,7 @@ export function mountStyle(vis: Vis, o: MountOpts = {}) {
         vis={v}
         implicitNulls={o.implicitNulls === undefined ? 'gap' : o.implicitNulls}
         drawnLeftScale={o.drawnLeftScale ?? 'linear'}
+        rightDrawn={false}
         errorAt={o.errorAt ?? (() => null)}
         readOnly={o.readOnly ?? false}
         onVis={(next) => {

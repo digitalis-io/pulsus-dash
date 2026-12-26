@@ -289,6 +289,7 @@ const VisExtras = memo(function VisExtras({
             vis={vis}
             implicitNulls={implicitNulls}
             drawnLeftScale={drawnLeftScale}
+            rightDrawn={null}
             errorAt={(suffix) => errorAt(`/vis${suffix}`)}
             readOnly={readOnly}
             onVis={onVis}

@@ -61,6 +61,8 @@ export interface AxesGroupProps {
   readonly readOnly: boolean;
   /** The left axis's scale as the preview draws it: the Scale placeholder with nothing stored. */
   readonly drawnLeftScale: DrawnScale;
+  /** Whether the preview draws a series on the right axis; null before a result. */
+  readonly rightDrawn: boolean | null;
   /** Save errors under the panel's `/vis` (`/axes/<side>/<member>`). */
   readonly errorAt: (suffix: string) => string | null;
   /** A valid edit, from `control`; `typing` when it came from a keystroke. */

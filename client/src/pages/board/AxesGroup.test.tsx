@@ -3,7 +3,7 @@
  * as its placeholder, limits, label, decimals and placement, every choice stored; a right axis added
  * and removed (A1–A5).
  */
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -14,7 +14,11 @@ import type { DrawnScale } from './StyleSection';
 
 type Vis = DataPanelSpec['vis'];
 
-function mount(vis: Vis, drawnLeftScale: DrawnScale = 'linear') {
+function mount(
+  vis: Vis,
+  drawnLeftScale: DrawnScale = 'linear',
+  rightDrawn: boolean | null = false,
+) {
   const calls: Vis[] = [];
   function Caller() {
     const [v, setV] = useState<Vis>(vis);
@@ -23,6 +27,7 @@ function mount(vis: Vis, drawnLeftScale: DrawnScale = 'linear') {
         vis={v}
         readOnly={false}
         drawnLeftScale={drawnLeftScale}
+        rightDrawn={rightDrawn}
         errorAt={() => null}
         onEdit={(next) => {
           calls.push(next);
@@ -134,5 +139,27 @@ describe('Axes group (#411)', () => {
     await m.user.click(screen.getByRole('button', { name: 'Remove right axis' }));
     expect(m.calls.at(-1)).toEqual({ kind: 'line' });
     expect(screen.queryByRole('radiogroup', { name: 'Axis' })).toBeNull();
+  });
+
+  it('A6: the right axis says it is empty only when it is (#565)', async () => {
+    const EMPTY = /^No series is on this axis yet/;
+    const right: Vis = { kind: 'line', axes: { right: {} } };
+    const at = async (vis: Vis, drawn: boolean | null): Promise<void> => {
+      cleanup();
+      const m = mount(vis, 'linear', drawn);
+      const axis = screen.queryByRole('radiogroup', { name: 'Axis' });
+      if (axis !== null) await m.user.click(within(axis).getByRole('radio', { name: 'Right' }));
+    };
+    await at(right, false);
+    expect(screen.getByText(EMPTY)).toHaveTextContent('Overrides');
+    await at(right, true);
+    expect(screen.queryByText(EMPTY)).toBeNull();
+    // Before a result nothing is claimed.
+    await at(right, null);
+    expect(screen.queryByText(EMPTY)).toBeNull();
+    // An override already draws a right axis: it is there to edit, not to add.
+    await at({ kind: 'line' }, true);
+    expect(screen.queryByRole('button', { name: 'Add right axis' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit right axis' })).toBeInTheDocument();
   });
 });

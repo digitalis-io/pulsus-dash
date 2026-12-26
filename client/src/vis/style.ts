@@ -324,7 +324,11 @@ const stacked = new WeakMap<readonly SeriesFrame[], Map<string, StackedFrame>>()
  * and then `connect` and the break-above apply to the series as drawn; the raw values stay the
  * data's (a zeroed NaN stays NaN: the tooltip reads "no value").
  */
-export function stackedOf(series: readonly SeriesFrame[], style: LineStyle): StackedFrame {
+export function stackedOf(
+  series: readonly SeriesFrame[],
+  style: LineStyle,
+  _right?: (key: string) => boolean,
+): StackedFrame {
   const negate = style.negateY === true;
   if (!transformsValues(style)) {
     return {

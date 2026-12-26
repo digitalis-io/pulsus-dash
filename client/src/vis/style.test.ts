@@ -100,6 +100,34 @@ describe('unit:style-geometry stacks (S2)', () => {
     expect(arr(f.series[1]?.values)).toEqual([-25]);
   });
 
+  it('each axis piles on its own, and divides by its own sum (T27-004, #565)', () => {
+    const s = [
+      series('0000000000000001', [0, 1], [1, 2]),
+      series('0000000000000002', [0, 1], [30, 60]),
+      series('0000000000000003', [0, 1], [3, 2]),
+    ];
+    const right = (k: string): boolean => k === '0000000000000002';
+    const f = stackedOf(s, style('normal'), right);
+    expect(f.series.map((x) => arr(x.values))).toEqual([
+      [1, 2],
+      [30, 60],
+      [4, 4],
+    ]);
+    expect(f.bases.map(arr)).toEqual([
+      [0, 0],
+      [0, 0],
+      [1, 2],
+    ]);
+    expect(stackedOf(s, style('percent'), right).series.map((x) => arr(x.values))).toEqual([
+      [25, 50],
+      [100, 100],
+      [100, 100],
+    ]);
+    // Cached per side: the same sides give the same frame, other sides another.
+    expect(stackedOf(s, style('normal'), right)).toBe(f);
+    expect(arr(stackedOf(s, style('normal')).series[2]?.values)).toEqual([34, 64]);
+  });
+
   it('an unstacked series is drawn as it is, with no base', () => {
     const s = [series('0000000000000001', [0, 1], [1, 2])];
     const f = stackedOf(s, { fill: { opacity: 20, gradient: 'hue' }, stack: null });
