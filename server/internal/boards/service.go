@@ -48,6 +48,8 @@ type Service struct {
 	authz core.Authorizer
 	// private is core.PersonalPrivate; the tests set it for the day people sign in.
 	private bool
+	// moveMax is areaMoveMax; the tests lower it.
+	moveMax int
 	// afterRepair runs between the repair and the list transactions of ListBoards (tests only).
 	afterRepair func()
 	// afterInsert runs in CreateBoard's transaction after the board's insert, before its link
@@ -69,7 +71,7 @@ func NewWith(db *store.Db, logger *slog.Logger, o Options) *Service {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	return &Service{db: db, now: time.Now, newUID: NewUID, schemaMax: spec.BoardSchemaVersion, logger: logger,
-		authz: authz.Or(o.Authz), private: core.PersonalPrivate}
+		authz: authz.Or(o.Authz), private: core.PersonalPrivate, moveMax: areaMoveMax}
 }
 
 // toBoard converts a head into the API's board: the spec upcast to the current version and in

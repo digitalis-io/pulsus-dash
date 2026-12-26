@@ -293,8 +293,9 @@ locked: run `pulsus-dash migrate` again. While replicas of both releases run, th
 routes 404, creates boards at the top level and leaves a moved board in its folder
 ([details](../server/database.md#schema-migration-46)).
 
-Migration 47 (#879) brings the areas Shared and Personal. It too is metadata only and gives up after 5 s when a
-table is locked. Every board stays shared. While replicas of both releases run, the older one shows the Personal area to everyone
+Migration 47 (#879) brings the areas Shared and Personal. It too is metadata only. On a busy database `migrate`
+may end with a lock timeout (55P03, after 5 s) or a deadlock (40P01) on this one: nothing is changed then, so run
+`migrate` again, at a quieter moment if it repeats. Every board stays shared. While replicas of both releases run, the older one shows the Personal area to everyone
 as a folder. That is no loss yet: until people sign in everyone is the same user, and the new release shows it to
 everyone too. Sign-in may start only when every replica runs this release or a later one ([details](../server/database.md#schema-migration-47)).
 

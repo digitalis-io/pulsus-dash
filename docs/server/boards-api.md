@@ -1329,6 +1329,7 @@ A board or folder whose folder is deleted comes back at the top level of its are
 | `/parent` | `folders.parent.tooDeep` | the folder, with what it holds, would pass five levels |
 | `` | `folders.change.required` | a `PATCH` with neither key |
 | `` | `folders.tooMany` | the area has 500 live folders, or would pass them by a move from the other one |
+| `/parent` | `folders.move.tooLarge` | a move to the other area of over 10,000 boards, deleted ones too: move its folders one by one |
 | `` | `folders.root` | a change of `root` or `personal` |
 | `` | `folders.delete.nameTaken` | a folder inside has the title of one in the parent: `hint.title` names it, and nothing changes |
 | `/folder` | `boards.folder.unknown` | no such live folder, on a board's create or move |
@@ -1344,7 +1345,7 @@ keep their own folder and stay in the deleted one: their filter, export and impo
 the rules on the rows as they are then. So of "A into B" and "B into A" at once the second is refused
 `ownSubtree`, and of two moves of one folder the later wins. A board written into a folder holds that folder
 `FOR SHARE`, which the folder's delete waits for: with the board first, it moves up with the rest; with the delete first,
-the write is refused `boards.folder.unknown`. The lock order is root, folders, rules, boards, link locks, audit chain, the rows of a kind by uid. A lock not had
+the write is refused `boards.folder.unknown`. The lock order is root, folders, rules, boards, link locks, audit chain, the rows of a kind in byte order of their uids. A lock not had
 in 5 s answers 503. A board's move changes neither its version nor its ETag: an open editor saves without a conflict.
 
 ### Shared and Personal
@@ -1363,6 +1364,8 @@ are in `boards/areas.go`.
 - **Until people sign in** everyone is the one local principal, so everyone sees the same Personal area. `private` in the
   tree says so: `false` until then. A client must not call the area private while it is.
 - **Limits.** Five levels, 500 folders and the tree's 2,000 boards count within one area.
+- **Size of a move.** A folder with over 10,000 boards, deleted ones too, can't change area as a whole
+  (`folders.move.tooLarge`): each board takes a lock, and PostgreSQL at its defaults has room for some 12,000 in all.
 - **History.** `boards.shared_version` is the version a board had when it was last moved to Shared: a later version history must not
   show those before it.
 

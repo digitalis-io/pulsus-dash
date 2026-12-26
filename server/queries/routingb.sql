@@ -48,10 +48,11 @@ SELECT alert_key, starts_at, effective_from, rule_id, state, labels::text AS lab
 WHERE org_id = sqlc.arg(org_id) AND effective_from <= sqlc.arg(w)::timestamptz
   AND (effective_to IS NULL OR effective_to > sqlc.arg(w)::timestamptz);
 
--- LockRulesShare holds the rules' rows FOR SHARE until COMMIT, in uid order (§4.2 1a): a save,
--- delete or restore of one of them commits first or waits and is stamped later.
+-- LockRulesShare holds the rules' rows FOR SHARE until COMMIT, in byte order of the uids (§4.2 1a),
+-- as RulesForMove does (#879): a save, delete or restore of one of them commits first or waits and is
+-- stamped later.
 -- name: LockRulesShare :exec
-SELECT a.id FROM alert_rules a WHERE a.org_id = sqlc.arg(org_id) AND a.id = ANY(sqlc.arg(rule_ids)::uuid[]) ORDER BY a.uid FOR SHARE;
+SELECT a.id FROM alert_rules a WHERE a.org_id = sqlc.arg(org_id) AND a.id = ANY(sqlc.arg(rule_ids)::uuid[]) ORDER BY a.uid COLLATE "C" FOR SHARE;
 
 -- RulesIneligibleAt are the rules deleted at w: deleted at or before w, or inside a recorded
 -- deletion [deleted_at, restored_at).

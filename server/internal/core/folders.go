@@ -89,6 +89,7 @@ const (
 	FolderParentTooDeep   = "folders.parent.tooDeep"
 	FolderChangeRequired  = "folders.change.required"
 	FolderTooMany         = "folders.tooMany"
+	FolderMoveTooLarge    = "folders.move.tooLarge"
 	FolderIsRoot          = "folders.root"
 	FolderDeleteNameTaken = "folders.delete.nameTaken"
 	BoardFolderUnknown    = "boards.folder.unknown"

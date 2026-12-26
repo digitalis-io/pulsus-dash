@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.61-rc · 2026-12-26 |
+| **Version** | 1.62-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -391,7 +391,8 @@ starts at, so the previous release keeps it right too. Depth, the 500 folders an
   visible is `ErrNotFound`, before an ETag is compared.
 - *Moves between areas* hold, in this order: the tree root, the folders' rows, the rules filed in them by uid (`FOR NO KEY
   UPDATE`), the boards by uid, their link locks, the audit chain. In that transaction the rules go to the root without a new version, the links are
-  recomputed, and a move to Shared sets `shared_version` to the head. A board write looks at the owner again once it holds the board's row.
+  recomputed, and a move to Shared sets `shared_version` to the head. "By uid" is
+  `COLLATE "C"` here and in the dispatcher's lock of its rules, whatever the database's order. A folder of over 10 000 boards is refused. A board write looks at the owner again once it holds the board's row.
 - *Audit.* Events in a Personal area have no diff; a move between the areas has the areas and the uids it is about.
 
 (`array_to_string` on a nullable `tags` is wrapped with `coalesce` in the real migration.)
@@ -2511,6 +2512,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.62-rc | 2026-12-26 | #879 part A, code review: §4.3 one lock order for rules in any locale, at most 10 000 boards in a move between areas |
 | 1.61-rc | 2026-12-26 | #879 part A (migration 47): §4.3 the areas Shared and Personal: `folders.owner_id` with its trigger and root index, `boards.shared_version`, the audience of each statement, the locks of a move between areas; §3 IA-029 |
 | 1.60-rc | 2026-12-26 | #877 part 1a (migration 46): §4.3 `folders.parent_id`, `deleted_at`, the sibling-title index, paths of uids, the soft delete that moves the contents up, the tree lock |
 | 1.59-rc | 2026-12-25 | #848: T11-011 a transaction that may hold the lease's row has the server's limits, also when it is refused. #851: T11-013 the follow-up index `notification_deliveries_group`; a follow-up's lock that writes wait behind is tried briefly and again |

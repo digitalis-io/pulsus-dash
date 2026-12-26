@@ -16,6 +16,10 @@ import (
 // so it recomputes their alert rule links, takes the rules out of a folder that becomes personal, and asks
 // before it takes something from others: all in the move's transaction, under its locks.
 
+// areaMoveMax is the boards one move between the areas may take, deleted ones too. Each takes a link lock,
+// and PostgreSQL has room for a limited number of locks, shared by all transactions.
+const areaMoveMax = 10_000
+
 // isArea reports whether uid names an area, thus the root of one.
 func isArea(uid string) bool { return uid == core.RootFolder || uid == core.PersonalFolder }
 
@@ -83,6 +87,9 @@ func (s *Service) moveArea(ctx context.Context, tx *store.OrgTx, root uuid.UUID,
 	boards, err := tx.BoardsForMove(ctx, folders)
 	if err != nil {
 		return nil, err
+	}
+	if len(boards) > s.moveMax {
+		return nil, refuse("/parent", core.FolderMoveTooLarge)
 	}
 	if len(rules) > 0 {
 		ids := make([]uuid.UUID, 0, len(rules))

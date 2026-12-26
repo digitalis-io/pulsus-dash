@@ -5,6 +5,7 @@ package boards
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -428,6 +429,47 @@ func TestAreaTakenWhileWaiting(t *testing.T) {
 				}
 				if n := e.count(t, "board_versions v JOIN boards b ON b.id = v.board_id WHERE b.deleted_at IS NOT NULL OR b.head_version <> 1"); n != 0 {
 					t.Errorf("%s wrote to the board", name)
+				}
+			}
+		})
+	}
+}
+
+// itest:area-move: a folder with more boards than one move may take, deleted ones too, is refused in both
+// directions and stays where it is.
+func TestAreaMoveTooLarge(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx, u := itestCtx(t), e.someone()
+			e.svc.moveMax = 2
+			for _, x := range []struct{ from, to string }{{core.RootFolder, core.PersonalFolder}, {core.PersonalFolder, core.RootFolder}} {
+				f := e.folderAs(t, u, "Large", x.from)
+				in := e.folderAs(t, u, "Inside", f)
+				e.boardAs(t, u, "one", f)
+				if err := e.svc.DeleteBoard(ctx, u, e.boardAs(t, u, "two", in), 1); err != nil {
+					t.Fatal(err)
+				}
+				third := e.boardAs(t, u, "three", in)
+				before, err := e.svc.Tree(ctx, u)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = e.svc.UpdateFolder(ctx, u, f, core.FolderChange{Parent: &x.to, Confirm: true})
+				if got := refusal(err); got != "/parent folders.move.tooLarge" {
+					t.Errorf("three boards to %s: %q", x.to, got)
+				}
+				if after, err := e.svc.Tree(ctx, u); err != nil || !reflect.DeepEqual(after, before) {
+					t.Errorf("a refused move to %s changed the tree: %v", x.to, err)
+				}
+				if err := e.svc.MoveBoard(ctx, u, third, core.BoardMove{Folder: x.from}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := e.svc.UpdateFolder(ctx, u, f, core.FolderChange{Parent: &x.to, Confirm: true}); err != nil {
+					t.Errorf("two boards to %s: %v", x.to, err)
+				}
+				if _, err := e.svc.DeleteFolder(ctx, u, f); err != nil {
+					t.Fatal(err)
 				}
 			}
 		})
