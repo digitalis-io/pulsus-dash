@@ -63,6 +63,28 @@ overlay read and the list re-checks use it.
 `serve`, which keeps the fixed local principal (D12). A user's actor (`core.ActorUser`) carries
 its display name, `Actor.Name`.
 
+## Boards and folders: who a statement is for
+
+Whether a board is visible is not a question to the authoriser: `BoardAllowed` is about permission, may read the database, and its
+refusal names the board. A board in another user's [Personal area](boards-api.md#shared-and-personal) must
+look as if it never existed, so the filter is in the SQL, in the statement's own snapshot, before any
+limit or count (#879, IA-029).
+
+Every statement on `boards` or `folders` in `server/queries` has a comment that says who it is for:
+
+| Comment | For | The statement |
+|---|---|---|
+| `-- audience: viewer` | one person | compares `folders.owner_id` with `sqlc.arg(viewer)`, the caller's `Actor.ID` |
+| `-- audience: shared` | everyone, so all of alerting | leaves out every folder with an owner |
+| `-- audience: system` | nobody: a lock or write after a visible read in the same transaction, the tag repair | is in the short list `systemStatements` of the test |
+
+`TestBoardQueryAudience` fails on a statement without the comment or without its filter, and `TestNoBoardSQLInCode` on such a
+statement outside `server/queries`. To add a statement, choose the audience first; add to `systemStatements` only what
+answers nothing to a person.
+
+A lock may wait while the board goes to another area. So `LockBoard` and `LockSharedBoard` look before the lock,
+which keeps them from waiting on a board the caller may not see, and again after it.
+
 ## Route permissions
 
 Each operation declares `x-permission` in `api/openapi.yaml` (T06-023;
