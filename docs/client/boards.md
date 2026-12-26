@@ -1499,7 +1499,9 @@ query; the field stops it from reaching the dialog, so a second Escape (on Run q
 window (T09-004). The Run keys render the run synchronously (`flushSync`), so the preview shows it
 in the next frame. The editor view mounts one animation frame after the field, so opening the
 dialog, or switching a panel to PromQL, does not create it in the same task
-(`bench:rooms-long-tasks`). `PromQLEditor`'s inner host is a tab stop that delegates focus into
+(`bench:rooms-long-tasks`). An edit of the spec draws the form first; the preview and its runs, and
+the panel behind, follow in a render of their own (`useDeferredValue`, #864), with the old chart shown
+until then. New run texts are not deferred. `PromQLEditor`'s inner host is a tab stop that delegates focus into
 its shadow root and on to the text: the dialog's focus containment walks the light DOM only, so
 without it Tab would skip the editor. For LogQL the field is
 `PanelLogqlField`: the same layout without the picker, Explore › Logs' `LogQLEditor` from

@@ -23,6 +23,7 @@
 import {
   memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -543,15 +544,20 @@ export function PanelEditor({
   // The panel's own body width, so the preview sends what the panel sends; its own as a fallback.
   const [previewBody, ownWidth] = useElementWidth<HTMLDivElement>();
   const shared = usePanelWidth(panel.id);
+  // The runs and the preview follow an edit in a render of their own, after the form's: choosing a
+  // visualisation never lays out the form, starts a run and draws a chart in one task (#864). A Run follows at once.
+  const latest = useMemo(
+    () => ({ panel, texts: runTexts, runSeq, degraded: runDegraded }),
+    [panel, runTexts, runSeq, runDegraded],
+  );
+  const settled = useDeferredValue(latest);
+  const asked = settled.texts === runTexts && settled.runSeq === runSeq ? settled : latest;
   const { run, refs, ranks } = usePanelRuns({
     tenant,
-    panel,
-    texts: runTexts,
+    ...asked,
     enabled: true,
     widthPx: shared ?? ownWidth,
-    runSeq,
     editing: false,
-    degraded: runDegraded,
   });
   const outcome = run.outcome;
   const visFields = useAfterFirstFrame();
@@ -621,8 +627,11 @@ export function PanelEditor({
     typing.current = o?.typing === true;
     latestOnChange.current({ vis: next });
   }, []);
-  const previewVis = usePreviewVis(panel.vis, typing);
-  const previewPanel = useMemo(() => ({ ...panel, vis: previewVis }), [panel, previewVis]);
+  const previewVis = useDeferredValue(usePreviewVis(panel.vis, typing));
+  const previewPanel = useMemo(
+    () => ({ ...asked.panel, vis: previewVis }),
+    [asked.panel, previewVis],
+  );
   const stableUnit = useStable(unit);
   const labels = useStable(
     useMemo(() => (outcome === null ? [] : resultLabelNames(outcome.result)), [outcome]),
