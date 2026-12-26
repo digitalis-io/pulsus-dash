@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -47,7 +50,7 @@ func crossOrigin(d Deps) func(http.Handler) http.Handler {
 			if r.URL.EscapedPath() != cspReportPath && check.Check(r) != nil {
 				serve := false
 				if r.Header.Get("Sec-Fetch-Site") == "" {
-					serve = false
+					serve = d.Auth == nil || !d.Auth.On()
 					mismatch(r, !serve)
 				}
 				if !serve {
@@ -62,9 +65,38 @@ func crossOrigin(d Deps) func(http.Handler) http.Handler {
 }
 
 // hostMismatch notes a request whose Origin isn't its Host, for sign-in status, and logs it at most once a minute.
-func hostMismatch(Deps) func(r *http.Request, refused bool) {
-	return func(*http.Request, bool) {}
+func hostMismatch(d Deps) func(r *http.Request, refused bool) {
+	now := d.Now
+	if now == nil {
+		now = time.Now
+	}
+	var mu sync.Mutex
+	var last time.Time
+	return func(r *http.Request, refused bool) {
+		at := now()
+		if d.Auth != nil {
+			d.Auth.SawHostMismatch(at)
+		}
+		mu.Lock()
+		due := last.IsZero() || at.Sub(last) >= time.Minute
+		if due {
+			last = at
+		}
+		mu.Unlock()
+		if !due {
+			return
+		}
+		origin := "none" // "null", or no URL
+		if u, err := url.Parse(r.Header.Get("Origin")); err == nil && u.Host != "" {
+			origin = u.Host
+		}
+		d.Logger.WarnContext(r.Context(), "origin_host_mismatch", "origin_host", shorten(origin), "host", shorten(r.Host), "refused", refused,
+			"help", "the reverse proxy must pass on the Host that the browser sent; without it, writes and board queries are refused once sign-in is on")
+	}
 }
+
+// shorten bounds what a client wrote, for the log.
+func shorten(s string) string { return s[:min(len(s), 255)] }
 
 // publicPaths are answered without a session, compared exactly with the escaped path: another spelling of one only
 // loses access. The two manifest files, the root files and /assets/ hold no data (assets.public).

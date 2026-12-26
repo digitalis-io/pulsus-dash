@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"golang.org/x/term"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
@@ -148,7 +149,7 @@ func newPassword(ctx context.Context, e runEnv, stdin bool) (string, error) {
 	if err != nil {
 		return "", stopped(err)
 	}
-	if first != second { // the form that is hashed
+	if norm.NFC.String(first) != norm.NFC.String(second) { // the form that is hashed
 		return "", errors.New("the two passwords are not the same; nothing was changed")
 	}
 	return first, nil
@@ -156,6 +157,9 @@ func newPassword(ctx context.Context, e runEnv, stdin bool) (string, error) {
 
 // stopped words an end by Ctrl-C.
 func stopped(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return errors.New("stopped; nothing was changed")
+	}
 	return err
 }
 
@@ -355,7 +359,7 @@ func cmdSignInStatus(ctx context.Context, e runEnv, args []string) int {
 	if err != nil {
 		return failErr(e, err)
 	}
-	if len(mismatch) > 9999 {
+	if len(mismatch) > 0 {
 		out("live nodes that got requests whose Origin isn't their Host in the last 24 hours, which sign-in would refuse: %s; the reverse proxy must pass on Host", strings.Join(mismatch, ", "))
 	}
 	if len(nodes) > 0 {

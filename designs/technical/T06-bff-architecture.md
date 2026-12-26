@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.33-rc · 2026-12-26 |
+| **Version** | 1.34-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -757,7 +757,7 @@ at M-UI6 and the seams T10 plugs into.
 **Local users (#60, [ADR-0089](../adr/0089-local-users-beside-oidc.md)).** The server has its own
 users with passwords, beside OIDC, which comes later: `GET /auth/options`, `POST /auth/password`, `/auth/logout` and
 `/auth/password/change`. As built, sessions end after 3 days without use and 14 at most, a session's state is looked up
-at most every 2 s, and guesses are counted in Postgres before a password is checked. A switch in the database,
+at most every 2 s, sign-ins and these look-ups hold a quarter of the connection pool each at most, and guesses are counted in Postgres before a password is checked. A switch in the database,
 `install_state.sign_in_since`, says whether sign-in is required; it is off until every part of #60 is there.
 
 **While sign-in is off (D12).** Every
@@ -1083,3 +1083,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.31-rc | 2026-12-26 | #877: §5.1 the routes of the boards' folders and of the tree |
 | 1.32-rc | 2026-12-26 | #879: §5.1 the areas Shared and Personal in the folder routes, `confirm` |
 | 1.33-rc | 2026-12-26 | #60 part A ([ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.11 local users, sessions and the switch as built; T06-022 allows local passwords; T06-023 administrators only until the routes check roles |
+| 1.34-rc | 2026-12-26 | #60 part A, code review: §4.11 the share of the connection pool that sign-ins and look-ups of sessions may hold |

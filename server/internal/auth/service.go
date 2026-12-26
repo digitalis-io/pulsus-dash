@@ -162,9 +162,6 @@ func (s *Service) knownDevice(ctx context.Context, tx *store.OrgTx, pw store.Pas
 	if !found {
 		user = uuid.New()
 	}
-	if !found || !device.ok {
-		return false, nil
-	}
 	s.deviceLooks.Add(1)
 	known, err := tx.KnownDevice(ctx, user, device.hash)
 	return known && found && pw.Active && device.ok, err

@@ -22,8 +22,11 @@ do: [authorization](authorization.md).
 body before the session is known.
 
 1. **`crossOrigin`** refuses every method but `GET`, `HEAD` and `OPTIONS` that comes from another origin
-   (`http.CrossOriginProtection`: `Sec-Fetch-Site`, or `Origin` against `Host`). It is always on. Only CSP reports are
-   exempt. A program that sends neither header passes: it has no user's cookies.
+   (`http.CrossOriginProtection`: `Sec-Fetch-Site`, or `Origin` against `Host`). Only CSP reports are exempt. A program
+   that sends neither header passes: it has no user's cookies. When only `Origin` against `Host` speaks against a request,
+   a proxy that sets its own `Host` is the likely cause. While sign-in is off it is served, since an update must not stop
+   boards; on, it is refused. Both log `origin_host_mismatch` at most once a minute, and the time goes to the other nodes
+   as `hostMismatchAtMs` in [`members.stats`](alerting-leader.md).
 2. **`session`** finds the caller:
 
 | Case | Caller or answer |
@@ -70,10 +73,12 @@ password in its place.
 
 argon2id with 32 MiB, three passes and one lane, stored as a PHC string. A stored hash that costs less is replaced after
 its owner signs in; parameters out of range are refused before any memory is taken. All runs of a process go through one
-gate (`gate.go`): two at once, one of them only for known devices, at most 32 waiting, for at most 3 s.
+gate (`gate.go`): two at once, one of them only for known devices, at most 32 waiting (4 of these places only for known
+devices), for at most 3 s.
 
 An unknown e-mail, a disabled user and a password that ran out cost one run against a dummy hash, so that neither the
-answer nor its time tells them apart. The tests count the runs.
+answer nor its time tells them apart. The question whether the browser is known is asked for everybody too, with a
+random user when there is none. The tests count both.
 
 A temporary password (20 characters, 100 bits, valid 72 h) opens no session. The same request must bring an own one.
 
@@ -84,6 +89,13 @@ rows, so guesses at the same time count one after another on all nodes. An attem
 What wasn't a guess is taken back: a success, a refusal for want of a place, an error. A success also clears the
 counter of its account and address, or of its device, but not the totals. The limits are in
 [the operator's page](../operations/sign-in.md#limits). The keys are hashes, as people type passwords into the wrong field.
+
+**Connections.** Anyone can send sign-ins and made-up session cookies, and boards and the evaluation of alert rules use
+the same pool. So sign-ins have a set of places, and look-ups of sessions, `/auth/options` and signing out another
+(`places.go`): a quarter of the pool each, 8 at most. 64 sign-ins may wait for a place; the next gets `sign_in.busy` at
+once, and who waits for 3 s gets it then. An attempt that has been counted may always wait, so that its count is settled. A
+look-up without a place is 503, or served from the 60 seconds' memory. `TestPoolShare` blocks both in the database and
+shows that other transactions go on.
 
 ## Sessions
 
@@ -104,8 +116,9 @@ are dropped, and an answer asked for before is not used. Every node deletes what
 
 ## The switch
 
-`install_state.sign_in_since`, null for off. Each process reads it at the start and then at most every 2 s; when the
-database doesn't answer, it keeps what it knew. `pulsus_app` can't write it.
+`install_state.sign_in_since`, null for off. Each process reads it at the start and then every second in the
+background (`Watch`), so a change holds within 2 s and no request waits for it. When the database doesn't answer, it
+keeps what it knew. `pulsus_app` can't write it.
 
 It also shuts out releases that know no sign-in: see [migration 48](database.md#schema-migration-48). A process
 declares `sessions_v1` in its `members` row, and `trusted_proxies` when that key is set.

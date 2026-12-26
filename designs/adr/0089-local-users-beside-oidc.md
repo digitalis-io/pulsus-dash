@@ -40,8 +40,12 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    `pulsus_bind_org` that earlier releases call fails while it is set (`PD401`), so they get no transaction. A trigger on
    `job_leases` skips every taking or renewal by a process that doesn't declare `sessions_v1`: otherwise an old
    process could hold the lease for ever while each of its evaluations fails.
-7. **Writes from other sites are refused** by `Sec-Fetch-Site`, or `Origin` against `Host`, before anything is read,
-   whether sign-in is on or not.
+7. **Requests from other sites, `GET`s excepted, are refused** before anything is read, by `Sec-Fetch-Site` whether
+   sign-in is on or not. Where that is missing, `Origin` against `Host` decides, but only while sign-in is on: browsers
+   send `Sec-Fetch-Site` only to HTTPS and `localhost`, so behind a proxy that sets its own `Host` an update would
+   otherwise empty every board of an installation on plain `http`. While it is off such a request is served, with a warning.
+8. **Strangers get a share of the connections, never the pool.** Sign-ins and look-ups of sessions hold a quarter of it
+   each at most, and 8 connections. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
 
 A second factor stays the provider's (ENT-011).
 
@@ -50,7 +54,8 @@ A second factor stays the provider's (ENT-011).
 - Without a provider there is no second factor. The operator guide says so.
 - A sign-out or a disabling holds on other nodes within 2 seconds, and within 60 while the database is away. A long
   answer that has begun goes on; the live alert feed ends within 5 seconds.
-- A proxy that speaks plain `http` to the server must keep `Host`, or old browsers' writes are refused.
+- A proxy must pass on `Host`. Otherwise, once sign-in is on, every browser that opens the app over plain `http` is refused
+  each `POST`, board queries included, and no board shows data. `sign-in status` names the nodes where that would happen.
 - Until the routes check roles, a server with sign-in on admits administrators only.
 - A client behind an address shared by many can use up that address for 15 minutes. Browsers known there go on.
 - A release before migration 48 can't serve while sign-in is on; that is its purpose.

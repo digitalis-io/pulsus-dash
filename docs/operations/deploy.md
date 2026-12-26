@@ -246,10 +246,11 @@ same host).
 - **Path.** Serve the app at the root of its host name. A path prefix is not supported, so `serve`,
   `migrate`, `config check` and the `secrets` commands refuse a `server.public_url` with a path, a query or a fragment
   (`https://example.test/dash`); a trailing `/` alone is fine.
-- **`Host`.** A proxy that speaks plain `http` to the server must pass the `Host` that the browser sent: writes from
-  another site's page are refused (403 `cross_origin`), and older browsers are judged by `Origin` against `Host`.
-- **Addresses.** Set `server.trusted_proxies` to the proxy's addresses, so that sign-in can be turned on later
-  ([sign-in](sign-in.md#servertrusted_proxies)).
+- **`Host`.** The proxy must pass on the `Host` that the browser sent. Otherwise, where people open the app over plain
+  `http`, the log warns with `origin_host_mismatch`, and once sign-in is on every board query and every write is refused
+  ([what the proxy must do](sign-in.md#what-the-proxy-must-do)).
+- **Addresses.** Tell the proxy to add the client's address to `X-Forwarded-For`, and set `server.trusted_proxies` to
+  the proxy's exact addresses, so that sign-in can be turned on later ([sign-in](sign-in.md#servertrusted_proxies)).
 - Sign-in is off in this release: restrict who can reach the URL at the proxy or the network.
 
 ## Health endpoints
@@ -303,6 +304,17 @@ may end with a lock timeout (55P03, after 5 s) or a deadlock (40P01) on this one
 `migrate` again, at a quieter moment if it repeats. Every board stays shared. While replicas of both releases run, the older one shows the Personal area to everyone
 as a folder. That is no loss yet: until people sign in everyone is the same user, and the new release shows it to
 everyone too. Sign-in may start only when every replica runs this release or a later one ([details](../server/database.md#schema-migration-47)).
+
+Migration 48 (#60) brings the tables of users and sessions. It is metadata only, and no setting is required: sign-in stays
+off, and replicas of both releases serve side by side ([details](../server/database.md#schema-migration-48)). New in
+this release, also while sign-in is off:
+
+- Requests other than `GET`s from another site's page are refused with 403 `cross_origin`, those of a sibling host
+  included.
+- Look for `origin_host_mismatch` in the log after the first replica, or run `pulsus-dash sign-in status`. If it is
+  there, the proxy doesn't pass on `Host`. Everything still works, but it wouldn't with sign-in: over plain `http` it
+  concerns every browser, and without board queries no board shows data
+  ([what the proxy must do](sign-in.md#what-the-proxy-must-do)).
 
 Upgrade one release at a time. A binary refuses a schema more than one version ahead
 (`database schema version N is newer than this binary supports`), and `migrate` refuses to touch

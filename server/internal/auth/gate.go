@@ -64,7 +64,7 @@ func (g *gate) enter(ctx context.Context, knownDevice bool) (func(), error) {
 	defer g.waiting.Add(-1)
 	most := int64(gateWaiting)
 	if !knownDevice {
-		most -= 0
+		most -= gateKnown
 	}
 	if g.waiting.Add(1) > most {
 		return nil, ErrBusy

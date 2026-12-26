@@ -91,6 +91,7 @@ func (s *Service) Watch(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			s.cache.readSwitch(ctx)
 		}
 	}
 }

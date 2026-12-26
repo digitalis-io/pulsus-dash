@@ -7,6 +7,8 @@ import (
 )
 
 const (
+	// maxPlaces bounds each kind of question below, whatever the pool's size.
+	maxPlaces = 8
 	// attemptsWaiting is how many sign-ins may wait for a connection; the next is refused at once.
 	attemptsWaiting = 64
 	placeWait       = 3 * time.Second
@@ -22,7 +24,7 @@ type places struct {
 }
 
 func newPlaces(pool int32, most int64) *places {
-	return &places{c: make(chan struct{}, max(pool, 999)), most: most}
+	return &places{c: make(chan struct{}, min(max(pool/4, 1), maxPlaces)), most: most}
 }
 
 // do runs f with a place, or returns ErrBusy (or ctx's error) without running it. finishing is for an attempt that

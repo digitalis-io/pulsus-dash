@@ -27,7 +27,7 @@ pulsus-dash sign-in status --config pulsus.yaml
 | `users set-password` | Sets a new password, ends the user's sessions, and forgets every failed attempt on the account. **It is the way back in** when nobody can sign in |
 | `users set-role` | Gives another role. It holds on every node within 2 seconds |
 | `users list` | E-mail, name, role, state, whether the password is the user's own, and the last sign-in |
-| `sign-in status` | Whether sign-in is on, how many administrators could sign in, and the live nodes where nobody could. It changes nothing |
+| `sign-in status` | Whether sign-in is on, how many administrators could sign in, the live nodes where nobody could, and those behind a proxy that doesn't pass on `Host`. It changes nothing |
 
 - **The password is asked for twice, without showing it.** In a script, give it as the first line of standard input with
   `--password-stdin`. It is never an argument, since arguments show in the process list and the shell's history. Without a
@@ -49,23 +49,39 @@ node, in the file or as `PULSUS_DASH_SERVER_TRUSTED_PROXIES`:
 | Your setup | Value |
 |---|---|
 | Clients reach the server directly | `[]` (an empty variable) |
-| A proxy or load balancer is in front | its addresses as CIDRs, for example `[10.0.4.0/24]` |
+| A proxy or load balancer is in front | its addresses as CIDRs, exact ones, for example `[10.0.4.10/32, 10.0.4.11/32]` |
 
 - **Without the key nobody can sign in on that node** (`sign_in.trusted_proxies`), and the log says so at the start.
   Behind a proxy that the server doesn't know, all clients would share the proxy's address, and one stranger could
   keep everybody out.
-- The server believes `X-Forwarded-For` only from these addresses, and takes the last entry that isn't one of them. The
-  proxy must add the client's address to the header, as proxies do by default.
-- List only proxies. Whoever connects from a listed address can claim to be anyone.
+- The server believes `X-Forwarded-For` only from these addresses, and takes the last entry that isn't one of them.
+- **Tell the proxy to add the client's address to `X-Forwarded-For`**, or to replace the header with it. Common proxies
+  do neither by themselves, and pass on what the client wrote. Then all clients share the proxy's address, or each
+  can write an address of its own and pass the limits. The server can't tell, and `sign-in status` doesn't show it: look
+  at the proxy's configuration. Once sign-in is on, a wrong password logs `sign_in_refused` with the `address` that
+  counted; it must be the client's, also when the client sends an `X-Forwarded-For` of its own.
+- List the proxies' own addresses, not the network they are in. Whoever connects from a listed address can claim to be
+  anyone, and with a wide range such as `10.0.0.0/8` every client inside it counts as a proxy.
 - `sign-in status` names the live nodes that lack the key.
 
 ## What the proxy must do
 
 - **Use HTTPS in front.** The cookies are marked `Secure`; over plain `http` a browser doesn't keep them, `localhost`
   excepted.
-- **Keep `Host`** when it speaks plain `http` to the server. The server refuses writes that come from another site's
-  page, and in browsers that don't send `Sec-Fetch-Site` it compares `Origin` with `Host`. This holds already
-  now, while sign-in is off. The answer is 403 with the reason `cross_origin`.
+- **Pass on the `Host` that the browser sent.** Common proxies put their own there unless told. The server refuses
+  requests other than `GET`s when they come from another site's page, and **board queries are `POST`s**. It goes by
+  `Sec-Fetch-Site`, which browsers send only to HTTPS and `localhost`. Where people open the app over plain `http` no
+  browser sends it, and the server has only `Origin` to compare with `Host`.
+
+  | `Sec-Fetch-Site` | `Origin` and `Host` | Sign-in off | Sign-in on |
+  |---|---|---|---|
+  | names another site | any | 403 | 403 |
+  | missing | differ | served, with a warning in the log | 403: **no board shows data and nothing can be saved** |
+  | missing | the same, or no `Origin` | served | served |
+
+  The 403 has the reason `cross_origin`. The warning is `origin_host_mismatch`, at most once a minute on a node, with
+  `origin_host`, `host` and `refused`. `sign-in status` names the live nodes that got such a request in the last 24 hours;
+  a restart of a node clears it. Neither may be there when sign-in is turned on.
 - Don't log cookies.
 
 ## Limits
@@ -81,7 +97,9 @@ They hold for all nodes together. A user who is kept out can use a browser they 
 `users set-password`.
 
 A node checks at most two passwords at once, with 32 MiB each, one of the places being for known browsers. When too many
-wait, the answer is 503 with `Retry-After`.
+wait, the answer is 503 with `Retry-After`. The same answer comes when too many sign-ins wait for the database: they, and the
+look-ups of sessions, each hold at most a quarter of `postgres.pool_max` and never more than 8 connections, so that boards
+and alert rules keep theirs. With `pool_max` below 4 that can't be kept.
 
 `dash_sign_ins_total{result}` counts the outcomes: `ok`, `failed`, `throttled`, `busy`, `change_required`, `weak` and
 `error`. The log line `sign_in_refused` holds the reason and the address, and never what was typed.
