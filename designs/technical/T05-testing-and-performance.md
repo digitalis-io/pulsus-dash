@@ -1090,13 +1090,13 @@ the merge train), nightly (release blocker).
 | `itest:folder-names` | #877: `TestFolderCases` (`api/fixtures/folders/cases.json`, also for the client's stub): a title is unique among live siblings, ignoring case | PR | yes |
 | `itest:folder-depth` | #877: `TestFolderCases`, `TestFolderLimit`: a sixth level and a 501st folder are refused, deleted folders do not count | PR | yes |
 | `itest:folder-move` | #877: `TestFolderCases`: a move into its own subtree is refused; every path equals the one rebuilt from `parent_id` | PR | yes |
-| `itest:folder-move-race` | #877: A into B and B into A at once, 50 rounds: one succeeds, no cycle, no deadlock | PR | yes |
+| `itest:folder-move-race` | #877: A into B and B into A at once, 50 rounds: one succeeds, no cycle, no deadlock; a PATCH of title and parent beside a board made in a subfolder: both succeed | PR | yes |
 | `itest:folder-delete` | #877: The contents move to the parent, soft-deleted boards too; the live boards are the same set; a title clash changes nothing | PR | yes |
 | `itest:folder-delete-race` | #877: A board created in or moved to a folder being deleted, both orders: it ends in a live folder or is refused; the locks of a rule import beside it do not deadlock | PR | yes |
-| `itest:board-move` | #877: Version, ETag, versions, stars, recent and link rows stay; a save with the ETag read before the move succeeds | PR | yes |
+| `itest:board-move` | #877: Version, ETag, versions, stars, recent and link rows stay; a save with the ETag read before the move succeeds; a move, to the top level too, waits at most 5 s for the board's row | PR | yes |
 | `itest:folder-audit` | #877: One chained event per change, two for a rename with a move; none for a refused write | PR | yes |
 | `itest:folder-rls` | #877: The folder statements as the app role reach no row of another organisation, and its folder is refused as a parent | PR | yes |
-| `itest:folder-rules-unchanged` | #877: A rule in a deleted folder: list filter, export and re-import answer as before | PR | yes |
+| `itest:folder-rules-unchanged` | #877: A rule in a deleted folder: list filter, export and re-import answer as before; a new rule for that folder is refused `unknownFolder` | PR | yes |
 | `itest:folders-migration` | #877: Schema 45 with boards and rules to 46: every row and `relfilenode` unchanged; the constraints hold for new rows | PR | yes |
 | `itest:folders-old-binary` | #877: `make itest-old-binary`: on schema 46 the previous release lists, creates, saves and deletes boards, and its save leaves a board's folder | local | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |

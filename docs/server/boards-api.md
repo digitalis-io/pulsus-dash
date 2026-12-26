@@ -1337,7 +1337,7 @@ Titles are compared by PostgreSQL's `lower()`, so which letters fold depends on 
 with `managed_by` answers every change, and a delete of its parent, with 409 `conflict`, `hint.reason` `managed`.
 
 **Delete.** The folder is soft-deleted; its folders and boards, deleted ones too, move to its parent. Alert rules
-keep their own folder and stay in the deleted one: their filter, export and import answer as before.
+keep their own folder and stay in the deleted one: their filter, export and import answer as before. An import refuses a new rule for a deleted folder (`unknownFolder`).
 
 **Two writers.** Each folder write locks the organisation's root row `FOR NO KEY UPDATE` first and checks
 the rules on the rows as they are then. So of "A into B" and "B into A" at once the second is refused
