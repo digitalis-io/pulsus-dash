@@ -69,11 +69,12 @@ import { drawStyledSeries, type StyledParts } from './drawStyle';
 import {
   drawAxisExtras,
   lineAxes,
-  linesInScale,
-  scaledFrame,
-  usesAxes,
   type LineAxes,
   type LineAxesInput,
+  linesInScale,
+  scaledFrame,
+  seriesSide,
+  usesAxes,
 } from './axesLayout';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
@@ -740,11 +741,15 @@ const axisSummary = (i: LayerInput, a: ValueAxis): FrameSummary['valueAxis'] => 
 
 /**
  * The first `MAX_SERIES` series as drawn under the spec's style (T27-004): cached per series list
- * (`stackedOf`), so a list within the cap keeps its identity and its stack across frames.
+ * (`stackedOf`), so a list within the cap keeps its identity and its stack across frames. Each
+ * axis's series stack on their own, as in the engine.
  */
 function drawnSeries(series: readonly SeriesFrame[], spec: VisSpec): StackedFrame {
   const shown = series.length > MAX_SERIES ? series.slice(0, MAX_SERIES) : series;
-  return stackedOf(shown, styleOf(spec));
+  // Off the per-frame path of a line with one axis.
+  return usesAxes(spec)
+    ? stackedOf(shown, styleOf(spec), (key) => seriesSide(spec, key) === 'right')
+    : stackedOf(shown, styleOf(spec));
 }
 
 /** `st` as drawn on the axes `ax` (T27-006, `scaledFrame`); `st` itself without axes. */

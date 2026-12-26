@@ -188,7 +188,7 @@ describe('unit:field-config panel plan', () => {
     expect(v.unitsNote).toBe(true);
   });
 
-  it('sides: an explicit placement wins; a stored right axis turns auto-right off', () => {
+  it('sides: an explicit placement wins; a stored right axis keeps the sides', () => {
     const bits = { match: name('rx0'), set: { unit: { id: 'bits' } } };
     const series = [S('rx0'), S('tx0')];
     const left = frame(
@@ -203,7 +203,9 @@ describe('unit:field-config panel plan', () => {
       vis([bits], { unit: { id: 'bytes' }, axes: { right: { label: 'R' } } }),
       series,
     );
-    expect(lineSpec(stored).seriesStyle?.[K('tx0')]?.axis).toBeUndefined();
+    // #565: opening the drawn right axis to edit it moves no series.
+    expect(lineSpec(stored).seriesStyle?.[K('tx0')]?.axis).toBe('right');
+    expect(axis(stored, 'right')?.label).toBe('R');
     const explicit = frame(
       vis(
         [

@@ -1,0 +1,95 @@
+/** Mounting the Overrides section with its draft held in state (#565 part A). */
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import type { DataPanelSpec } from '../api/types';
+import { useFieldCards } from '../boards/useFieldCards';
+import { FieldsSection } from '../pages/board/FieldsSection';
+import type { FieldInfo } from '../vis/fields';
+
+export type Vis = DataPanelSpec['vis'];
+
+export const info = (n: string, i = 0): FieldInfo => ({
+  key: `000000000000000${String(i)}`,
+  shownName: n,
+  labelText: `{iface="${n}"}`,
+  labels: { iface: n },
+  type: 'number',
+  source: { ref: 'A', rateApplied: false },
+});
+
+export interface MountOpts {
+  readonly fields?: readonly FieldInfo[] | null;
+  readonly refs?: readonly string[];
+  readonly errorAt?: (suffix: string) => string | null;
+  readonly readOnly?: boolean;
+}
+
+/** The section on `vis`; every `onVis` call is recorded and applied. */
+export function mountFields(vis: Vis, o: MountOpts = {}) {
+  const calls: Vis[] = [];
+  let setOutside: (v: Vis) => void = () => undefined;
+  let ask: () => void = () => undefined;
+  const fields = o.fields === undefined ? ['rx0', 'rx1', 'tx0'].map(info) : o.fields;
+  function Caller() {
+    const [v, setV] = useState<Vis>(vis);
+    const [asked, setAsked] = useState(false);
+    const [cards, setCards] = useFieldCards(v);
+    setOutside = setV;
+    ask = () => {
+      setAsked(true);
+    };
+    return (
+      <FieldsSection
+        vis={v}
+        cards={cards}
+        onCards={setCards}
+        fields={fields}
+        refs={o.refs ?? ['A']}
+        errorAt={o.errorAt ?? (() => null)}
+        readOnly={o.readOnly ?? false}
+        asked={asked}
+        onVis={(next) => {
+          calls.push(next);
+          setV(next);
+        }}
+      />
+    );
+  }
+  render(<Caller />);
+  const user = userEvent.setup();
+  const card = (n: number): HTMLElement =>
+    screen.getByRole('group', { name: new RegExp(`^Override ${String(n)}\\b`) });
+  const cards = (): HTMLElement[] => screen.queryAllByRole('group', { name: /^Override \d+/ });
+  const add = (): Promise<void> => user.click(screen.getByRole('button', { name: 'Add override' }));
+  /** Adds property `p` to card `n` from its menu. */
+  const property = async (n: number, p: string): Promise<void> => {
+    await user.click(within(card(n)).getByRole('button', { name: 'Add property' }));
+    await user.click(await screen.findByRole('menuitem', { name: p }));
+  };
+  const menu = async (n: number, item: string): Promise<void> => {
+    await user.click(within(card(n)).getByRole('button', { name: `Override ${String(n)} menu` }));
+    await user.click(await screen.findByRole('menuitem', { name: item }));
+  };
+  const choose = async (within_: HTMLElement, trigger: RegExp, option: RegExp): Promise<void> => {
+    await user.click(within(within_).getByRole('button', { name: trigger }));
+    await user.click(await screen.findByRole('option', { name: option }));
+  };
+  return {
+    calls,
+    user,
+    card,
+    cards,
+    add,
+    property,
+    menu,
+    choose,
+    last: (): Vis['fields'] => calls.at(-1)?.fields,
+    outside: (v: Vis) => {
+      setOutside(v);
+    },
+    ask: () => {
+      ask();
+    },
+  };
+}

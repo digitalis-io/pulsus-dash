@@ -60,6 +60,7 @@ export function SuggestField(p: {
   readonly placeholder?: string;
   readonly error?: string | null;
   readonly mono?: boolean;
+  readonly isDisabled?: boolean;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -99,6 +100,7 @@ export function SuggestField(p: {
       }}
       onOpenChange={setOpen}
       isInvalid={invalid}
+      isDisabled={p.isDisabled ?? false}
       validationBehavior="aria"
       className={cx(styles['field'])}
       ref={box}
