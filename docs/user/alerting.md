@@ -2094,7 +2094,7 @@ lines, the firing tint and the problem series ([on the chart](#on-the-chart)).
   range; with several rules, the one on top lists those of all of them. Silence is not available yet.
 - **The Inspector.** Inspecting a panel shows the same rows in its **Alerts** section.
 - **Refresh.** The board reads the rules once for the whole board and again every 15 seconds, and
-  at once with **Refresh now**. If the read fails, every badge and row is removed, an open list says
+  at once with **Refresh now**. While a new time range is read, the last answer stays. If the read fails, every badge and row is removed, an open list says
   **Alerts unavailable** and the board says **Alerts could not be loaded.**; the chart's lines,
   lanes and tint go too, and the plot takes its full height again. They return with the next read
   that succeeds. Rules you may not read are never shown.

@@ -149,7 +149,8 @@ texts. Hover, the Inspector and the table show the real value and text, plus "(i
 
 **Rows** are at least 16 CSS px tall, so with `rowHeight` ≥ 0.5 a pattern tile (6 × 6 px) always fits
 vertically. Rows that do not fit are paged (`perPage`; page control in the panel footer). A panel's alerts take their band
-under the last row (T27-013, #856): the rows shrink to 16 px first, then move to the next page.
+under the last row (T27-013, #856): the rows shrink to 16 px first, then move to the next page. The line under
+the chart that counts reduced marks keeps its room once shown, so that rows and line settle.
 
 **Reduction marks** (the owner's "other (n)" principle, applied to width). Reduction applies to the
 **runs** of T21-004, after equal display parts have merged, never to individual samples. A run

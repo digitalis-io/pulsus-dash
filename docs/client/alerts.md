@@ -762,7 +762,9 @@ window or scope change is a new entry and a late answer of an old window fills o
 now, as every `['data']` query, reads it again; it polls every 15 s while the page is visible
 (until the live feed, #640); an entry of a window no longer shown goes after 60 s. Each read passes
 the entry's last answer as `prior`: `HttpApi` sends its ETag as `If-None-Match` and a `304` resolves
-to `prior` itself, so the cache commits nothing and no panel renders.
+to `prior` itself, so the cache commits nothing and no panel renders. While a new window's first read runs, `useOverlayRead(…, keep)` gives the
+last answer that another window of the same tenant, scope and board had (#856), so a refresh doesn't take the lanes' band away and bring it back; its spans have
+their own times, so they stand right in the new window. After a failed read there is none. Explore keeps nothing: there a pending run hides every rule.
 
 **Fail closed.** The read has no retry. Its first failure that is not an abort sets `failed`: every
 badge, menu entry and Inspector row goes at once (react-query keeps the last answer, which is not
