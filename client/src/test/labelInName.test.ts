@@ -37,6 +37,15 @@ const FIXTURES: readonly (readonly [string, readonly string[]])[] = [
     ['label-in-name: button "Add panel" not in "panel add"'],
   ],
   ['<button aria-label="Variable env: prod"><span>env</span> <span>prod</span></button>', []],
+  // A tree's item holds the items below it, which have names of their own.
+  [
+    '<div role="tree"><div role="treeitem" aria-labelledby="a"><b id="a">Infra</b><p><i role="group"><i role="treeitem" aria-labelledby="b"><b id="b">Kafka</b></i></i></p></div></div>',
+    [],
+  ],
+  [
+    '<div role="tree"><div role="treeitem" aria-label="Shop"><b>Infra</b></div></div>',
+    ['label-in-name: div[role=treeitem] "Infra" not in "Shop"'],
+  ],
   ['<button aria-label="Star board"><span aria-hidden="true">★</span></button>', []],
   ['<button aria-label="Run"><span style="display:none">Cancel</span>Run</button>', []],
   [

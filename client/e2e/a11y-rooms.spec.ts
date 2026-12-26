@@ -72,7 +72,13 @@ async function seriousViolations(
   const include = o.include;
   const builder = new AxeBuilder({ page }).withTags(TAGS).disableRules(skip);
   const r = await (include === undefined ? builder : builder.include(include)).analyze();
+  // The strict scan below knows that the items inside a tree's folder are not its label (#877).
+  const label = r.violations.find((v) => v.id === LABEL_RULE);
+  if (label !== undefined) {
+    label.nodes = label.nodes.filter((n) => !String(n.target[0]).startsWith('#board-tree-f'));
+  }
   const out = r.violations
+    .filter((v) => v.nodes.length > 0)
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
   const ran = [r.violations, r.passes, r.incomplete, r.inapplicable].some((l) =>

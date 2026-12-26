@@ -68,9 +68,10 @@ test.describe('e2e:board-tree', () => {
 
     await rowOf(page, 'Release health').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Move to…' }).click();
-    await dialog.getByRole('treeitem', { name: 'Reviews' }).click();
+    await dialog.getByRole('treeitem', { name: 'Reviews', exact: true }).click();
     await dialog.getByRole('button', { name: 'Move', exact: true }).click();
     await expect(menu(page).getByRole('status')).toHaveText('Moved “Release health” to Reviews');
+    await rowOf(page, 'Reviews').click();
     await expect(item(page, 'Reviews').getByRole('treeitem')).toHaveCount(1);
 
     await item(page, 'Reviews').focus();
@@ -108,9 +109,15 @@ const fills = (page: Page): Promise<string[]> =>
 /** Rows of pixels outside the tree with the fill of the current row (`rgb` ± 6). */
 async function filledOutside(page: Page, rgb: readonly number[]): Promise<number> {
   const nav = menu(page);
-  const img = decodePng(await nav.screenshot({ mask: [tree(page)], maskColor: '#ff00ff' }));
+  const img = decodePng(await nav.screenshot());
+  const [from, to] = await nav.evaluate((n) => {
+    const area = n.querySelector('[data-tree-area]')?.getBoundingClientRect();
+    const top = n.getBoundingClientRect().top;
+    return [(area?.top ?? 0) - top, (area?.bottom ?? 0) - top];
+  });
   let rows = 0;
   for (let y = 0; y < img.h; y++) {
+    if (y >= from && y < to) continue;
     let hit = 0;
     for (let x = 0; x < img.w; x++) {
       const at = (y * img.w + x) * 4;
@@ -149,6 +156,12 @@ test.describe('e2e:board-tree-selection', () => {
     await seedTree(page, DEEP);
     await openTree(page, '/t/demo/board/t-1');
     await expect.poll(() => currentRows(page)).toEqual(['row Release health']);
+    // Its fill has faded in: an opaque colour has no alpha.
+    await expect
+      .poll(() =>
+        rowOf(page, 'Release health').evaluate((e) => getComputedStyle(e).backgroundColor),
+      )
+      .toMatch(/^rgb\(/);
     await page.evaluate(() => {
       const w = window as unknown as { __frames: number[][] };
       w.__frames = [];

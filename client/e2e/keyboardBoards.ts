@@ -163,7 +163,12 @@ export function boardSteps(s: Script) {
           await s.on('button "Delete"');
           await expect.poll(rowTitles).not.toContain(title);
         }
-        await expect(page.getByText('No boards yet')).toBeVisible();
+        await expect(page.getByRole('main').getByText('No boards yet')).toBeVisible();
+        // The menu's own "New board" comes first while there are none (#877).
+        await s.on('button "New board" #2');
+        await expect(nb).toBeVisible();
+        await s.on('button "Cancel"');
+        await expect(nb).toBeHidden();
 
         await s.drain('list', () => s.goto('/t/demo/boards'));
         await s.drain('New board', async () => {
