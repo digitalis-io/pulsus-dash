@@ -137,7 +137,7 @@ export async function styleGroupRows(root: string): Promise<unknown[]> {
   const auto = { fill: 'auto', stack: null, points: 'auto' };
   const bars = { ...auto, draw: 'bars' };
   const dash = { own: { ...auto, dash: [8, 4] } };
-  const plain = (width: number): unknown => ({
+  const plain = (width: number): object => ({
     axis: 'right',
     own: { fill: null, stack: null, points: 'never', width },
   });

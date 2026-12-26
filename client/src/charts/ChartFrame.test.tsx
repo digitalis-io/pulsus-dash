@@ -1215,7 +1215,7 @@ describe('unit:area-allowed (#282 Part 2b §4.3, T08-019)', () => {
         stack: null,
         points: 'auto',
       };
-      const key = DATA.kind === 'series' ? (DATA.series[0]?.key ?? '') : '';
+      const key = DATA.series[0]?.key ?? '';
       const own: LineStyle = { ...filled, width: 0 };
       const spec: VisSpec = { ...LINE7, style: filled, seriesStyle: { [key]: { own } } };
       renderFrame(engine, spec, DATA);

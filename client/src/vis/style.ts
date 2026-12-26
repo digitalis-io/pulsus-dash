@@ -11,6 +11,7 @@
  * are negated and stacked, `connect` and the break-above on the series as drawn). The axis lands
  * with #408.
  */
+import { overStyle } from './overStyle';
 import type { LineStyleOptions, VisOptions } from '../api/types';
 import type { SeriesFrame } from '../data/frames';
 import type {
@@ -175,20 +176,6 @@ export function plainOf(s: LineStyle): LineStyle {
     ...(s.nulls === undefined ? {} : { nulls: s.nulls }),
     ...(s.gapAboveMs === undefined ? {} : { gapAboveMs: s.gapAboveMs }),
   };
-}
-
-/**
- * `set` over `base`, key by key (#565): a later override's style over an earlier one's, or a series'
- * own over the panel's. A choice of missing values brings its span with it, so `connect` over
- * "connect below 5 min" connects across every gap.
- */
-export function overStyle<T extends LineStyleOptions | VisOptions>(
-  base: T | null | undefined,
-  set: LineStyleOptions,
-): T {
-  const out = { ...base, ...set } as T;
-  if (set.nulls !== undefined && set.connectBelowMs === undefined) delete out.connectBelowMs;
-  return out;
 }
 
 /**

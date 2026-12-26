@@ -17,7 +17,8 @@ import type {
 } from '../api/types';
 import { t } from '../i18n/t';
 import { normaliseName, resolveFields, type FieldInfo } from '../vis/fields';
-import { overStyle, plainOptions } from '../vis/style';
+import { overStyle } from '../vis/overStyle';
+import { plainOptions } from '../vis/style';
 import { fieldMessage } from './fieldMessages';
 import { FIELD_KINDS } from './fields';
 import { lineSides } from './panelFields';

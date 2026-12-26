@@ -22,7 +22,7 @@ import type { ExploreResult } from './autovis';
 import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat, seriesDisplayName } from './legendFormat';
 import { compileRegex, fullMatch, type Program } from './regexVm';
-import { overStyle } from './style';
+import { overStyle } from './overStyle';
 import { panelUnits, rated, unitOf } from './units';
 
 export type { FieldFormat, FieldFormats } from '../engine/api';
