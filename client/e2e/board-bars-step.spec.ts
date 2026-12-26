@@ -99,4 +99,37 @@ test.describe('e2e:board-bars-step (fake)', () => {
       }
     });
   }
+
+  // #855: steps of 2 h on half a board, where a unit of time was 3 h.
+  test('a drag over one bar selects that bar, whole', async ({ page, request }) => {
+    const query = `max_over_time(one_level{run="${crypto.randomUUID()}"}[$__interval])`;
+    const uid = await createBoard(request, `Drag ${crypto.randomUUID()}`, [
+      { id: 'p-1', title: 'Level', text: query, grid: [0, 0, 5, 6], vis: { kind: 'bars' } },
+    ]);
+    try {
+      const [from, to] = [Date.UTC(2026, 10, 12), Date.UTC(2026, 10, 19)];
+      const iso = (ms: number): string => new Date(ms).toISOString();
+      await page.goto(`/t/demo/board/${uid}?from=${iso(from)}&to=${iso(to)}&refresh=off`);
+      const host = panel(page).locator('[data-chart-frame][data-frame-ready="true"]');
+      await expect(host).toBeVisible();
+      const step = Number(
+        (await fakeRequests(request, {})).findLast((r) => r.query.includes(query.slice(14, 60)))
+          ?.step,
+      );
+      expect(step).toBe(7_200);
+      const [x = 0, y = 0, w = 0, h = 0] = ((await host.getAttribute('data-plot')) ?? '').split(',').map(Number); // prettier-ignore
+      const box = await host.boundingBox();
+      if (box === null) throw new Error('no chart');
+      const bar = from + 31 * step * 1_000;
+      const at = (ms: number): number => box.x + x + ((ms - from) / (to - from)) * w;
+      await page.mouse.move(at(bar), box.y + y + h / 2);
+      await page.mouse.down({ button: 'right' });
+      await page.mouse.move(at(bar + step * 1_000), box.y + y + h / 2, { steps: 3 });
+      await page.mouse.up({ button: 'right' });
+      await expect.poll(() => new URL(page.url()).searchParams.get('from')).toBe(iso(bar));
+      expect(new URL(page.url()).searchParams.get('to')).toBe(iso(bar + step * 1_000));
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
 });
