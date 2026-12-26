@@ -199,9 +199,9 @@ function onTimes(s: SeriesFrame, times: Float64Array): Float64Array {
 /**
  * The stacks of `series` (T27-004): each group (axis, `mode` and `group`; `right` tells the series
  * of the right axis, as the engine's `axis_groups`) in legend order (the order of `series`), on its
- * union times, in f64. A value that is not finite adds 0 and leaves its own top
- * NaN; `percent` divides by the group's sum of |v| at that time (×100; sum 0 → 0), each pile held
- * within ±100; a value ≥ 0 piles up from 0, one < 0 down from 0 in its own pile.
+ * union times, in f64. A value that is not finite adds 0 and leaves its own top NaN; `percent`
+ * divides by the group's sum of |v| at that time (×100; sum 0 → 0), each pile held within ±100; a
+ * value ≥ 0 piles up from 0, one < 0 down from 0 in its own pile.
  */
 export function stackSeries(
   series: readonly SeriesFrame[],
@@ -321,9 +321,8 @@ const stacked = new WeakMap<readonly SeriesFrame[], Map<string, StackedFrame>>()
 
 /**
  * `stackSeries` of `series` under one panel-level `style`, each axis on its own (`right`, T27-004),
- * cached per series list, style and sides; the
- * series as they are (null bases) when the style neither stacks nor transforms the values. The
- * order (T27-002, T27-004, T27-005): `zero` draws a NaN as 0, the values are negated, stacked,
+ * cached per series list, style and sides; the series as they are (null bases) when the style
+ * neither stacks nor transforms the values. The order (T27-002, T27-004, T27-005): `zero` draws a NaN as 0, the values are negated, stacked,
  * and then `connect` and the break-above apply to the series as drawn; the raw values stay the
  * data's (a zeroed NaN stays NaN: the tooltip reads "no value").
  */
