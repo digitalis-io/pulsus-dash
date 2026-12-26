@@ -1,0 +1,155 @@
+/** The menu of a row of the board tree (#877): from its "…", a right click, a long press or a key. */
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useApi, useBoardPrefs } from '../../app/providers';
+import { cx } from '../../kit/cx';
+import { Icon, type IconName } from '../../kit/Icon';
+import { Menu, MenuItem, MenuSection } from '../../kit/Menu';
+import { Popover } from '../../kit/Popover';
+import { noteZoomOrigin } from '../../kit/zoomOrigin';
+import { useStarred } from '../SidebarBoards';
+import type { TreeAsk } from './asks';
+import { FolderGlyph } from './FolderGlyph';
+import { FOLDER_DEPTH_MAX, type TreeNode } from './model';
+import { tt } from './text';
+import styles from './BoardTree.module.css';
+
+export interface MenuFor {
+  readonly node: TreeNode;
+  /** The row's item, and its "…". */
+  readonly li: Element;
+  readonly more: Element;
+  /** The pressed point; null: the menu opens at the "…". */
+  readonly at: { readonly x: number; readonly y: number } | null;
+}
+
+export interface TreeMenuProps {
+  readonly menu: MenuFor;
+  readonly tenant: string;
+  readonly href: (board: string) => string;
+  readonly onAsk: (ask: TreeAsk) => void;
+  readonly onNote: (text: string) => void;
+  readonly onClose: () => void;
+}
+
+const icon = (name: IconName): ReactNode => <Icon name={name} className={cx(styles['menuIcon'])} />;
+
+export function TreeMenu({ menu, tenant, href, onAsk, onNote, onClose }: TreeMenuProps) {
+  const { node, li, more, at } = menu;
+  const api = useApi();
+  const prefs = useBoardPrefs();
+  const starred = useStarred(tenant).data?.items.some((b) => b.uid === node.uid) ?? false;
+  const anchor = useRef<Element | null>(more);
+  const point = useCallback(
+    (el: HTMLSpanElement | null): void => {
+      if (el === null || at === null) return;
+      el.style.setProperty('--at-x', String(at.x));
+      el.style.setProperty('--at-y', String(at.y));
+      anchor.current = el;
+    },
+    [at],
+  );
+  useEffect(() => {
+    li.setAttribute('data-menu', '');
+    return () => {
+      li.removeAttribute('data-menu');
+    };
+  }, [li]);
+  const label = tt('actions', { title: node.title });
+  /** The dialog zooms from the row, which stays, not from the menu, which goes. */
+  const ask = (a: TreeAsk) => (): void => {
+    noteZoomOrigin({ el: li.firstElementChild ?? li, point: null });
+    onAsk(a);
+  };
+  const star = (): void => {
+    void api
+      .setStarred(tenant, node.uid, !starred)
+      .catch(() => {
+        onNote(tt('did.starFailed'));
+      })
+      .then(() => prefs.starredChanged());
+  };
+  const full = node.level >= FOLDER_DEPTH_MAX;
+  return (
+    <>
+      {at !== null && <span ref={point} className={cx(styles['anchor'])} />}
+      <Popover
+        triggerRef={anchor}
+        isOpen
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        placement="bottom start"
+      >
+        <Menu aria-label={label} autoFocus="first" onClose={onClose}>
+          {node.kind === 'folder' ? (
+            <MenuSection aria-label={tt('add')}>
+              <MenuItem
+                icon={icon('layout-dashboard')}
+                onAction={ask({ kind: 'newBoard', parent: node })}
+              >
+                {tt('newBoardHere')}
+              </MenuItem>
+              <MenuItem
+                icon={<FolderGlyph empty={full} />}
+                isDisabled={full}
+                textValue={tt('newFolderHere')}
+                onAction={ask({ kind: 'newFolder', parent: node })}
+              >
+                {tt('newFolderHere')}
+                {full && <span className={cx(styles['reason'])}>{tt('tooDeep')}</span>}
+              </MenuItem>
+            </MenuSection>
+          ) : (
+            <MenuSection aria-label={node.title}>
+              <MenuItem
+                icon={icon('square-arrow-out-up-right')}
+                href={href(node.uid)}
+                target="_blank"
+                rel="noopener"
+              >
+                {tt('openTab')}
+              </MenuItem>
+              <MenuItem
+                icon={
+                  <span className={cx(styles['menuStar'])} aria-hidden="true">
+                    {starred ? '★' : '☆'}
+                  </span>
+                }
+                onAction={star}
+              >
+                {tt(starred ? 'unstar' : 'star')}
+              </MenuItem>
+            </MenuSection>
+          )}
+          <MenuSection aria-label={label}>
+            <MenuItem
+              icon={icon('pencil')}
+              onAction={ask(
+                node.kind === 'folder'
+                  ? { kind: 'renameFolder', node }
+                  : { kind: 'renameBoard', node },
+              )}
+            >
+              {tt('rename')}
+            </MenuItem>
+            <MenuItem icon={icon('move')} onAction={ask({ kind: 'move', node })}>
+              {tt('move')}
+            </MenuItem>
+          </MenuSection>
+          <MenuSection aria-label={tt('delete')}>
+            <MenuItem
+              icon={icon('trash-2')}
+              onAction={ask(
+                node.kind === 'folder'
+                  ? { kind: 'deleteFolder', node }
+                  : { kind: 'deleteBoard', node },
+              )}
+            >
+              {tt('delete')}
+            </MenuItem>
+          </MenuSection>
+        </Menu>
+      </Popover>
+    </>
+  );
+}

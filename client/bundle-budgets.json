@@ -3,6 +3,8 @@
   "required": {
     "files": ["index.html", ".vite/manifest.json"],
     "lazyModules": [
+      "src/shell/tree/BoardTree.tsx",
+      "src/pages/boards/BoardDialogs.tsx",
       "src/pages/board/BoardPage.tsx",
       "src/pages/explore/MetricsPage.tsx",
       "src/pages/explore/LogsPage.tsx",

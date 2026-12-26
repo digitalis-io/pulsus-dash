@@ -2,7 +2,7 @@
  * Window keys of INT-032: `[` and `]` step the window back and forward by its width, `-` zooms out
  * (×2 around the centre) and `=` zooms in (×½). Keys are matched by `KeyboardEvent.code`, without
  * modifiers. They are ignored when another handler already used the event, while typing, and inside
- * dialogs, menus, list boxes and grids, which own their arrow and typeahead keys. Every element on
+ * dialogs, menus, list boxes, grids and trees, which own their arrow and typeahead keys. Every element on
  * the event's composed path counts, so an editor in a shadow root (whose events reach `window` with
  * the host as target) and a shadow host inside a dialog are excluded too; without a path, the
  * target decides. A handled key is `preventDefault()`ed synchronously (T03-013).
@@ -19,7 +19,7 @@ const KEY_ACTIONS: Readonly<Record<string, ContextAction>> = Object.freeze({
 
 const EDITABLE =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"], [role="spinbutton"]';
-const COMPOSITE = '[role="dialog"], [role="menu"], [role="listbox"], [role="grid"]';
+const COMPOSITE = '[role="dialog"], [role="menu"], [role="listbox"], [role="grid"], [role="tree"]';
 
 export function isWindowKeyTargetExcluded(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;

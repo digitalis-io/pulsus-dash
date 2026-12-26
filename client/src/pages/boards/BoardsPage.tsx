@@ -7,9 +7,9 @@ import { useState } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, useNavigate } from 'react-router';
 import { preloadRoute } from '../../app/routeModules';
-import type { Board, BoardSummary } from '../../api/types';
+import { ROOT_FOLDER, type Board } from '../../api/types';
 import { formatDate, formatTime } from '../../i18n/format';
-import { t } from '../../i18n/t';
+import { t, type MessageId } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
@@ -18,22 +18,31 @@ import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { usePageTitle } from '../../shell/PageTitle';
-import { BOARD_LINK_STATE, useBoards, type BoardLinkState } from '../../shell/SidebarBoards';
+import { BOARD_LINK_STATE, NEW_BOARD_STATE, useBoards } from '../../shell/SidebarBoards';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
 import { useTimeContext } from '../../state/useTimeContext';
 import pages from '../pages.module.css';
-import { DeleteBoardDialog, NewBoardDialog, RenameBoardDialog } from './BoardDialogs';
+import { LazyDialog, dialogLoader } from '../board/lazyDialog';
+import type { BoardDialog, BoardDialogsProps } from './BoardDialogs';
 import styles from './BoardsPage.module.css';
 import { invalidateBoardLists } from '../../boards/queries';
 
-type Open =
-  | { kind: 'none' }
-  | { kind: 'new' }
-  | { kind: 'rename'; board: BoardSummary }
-  | { kind: 'delete'; board: BoardSummary };
+/** The dialogs load on demand, so they aren't in the first load (#877). */
+const boardDialogsLoader = dialogLoader<BoardDialogsProps>(async () => {
+  const m = await import('./BoardDialogs');
+  return m.BoardDialogs;
+});
 
-const NEW_BOARD_STATE: BoardLinkState = { applySavedTime: true, edit: true };
+const preloadDialogs = (): void => {
+  boardDialogsLoader.load().catch(() => undefined);
+};
+
+const DIALOG_TITLES = {
+  new: 'boards.newTitle',
+  rename: 'boards.renameTitle',
+  delete: 'boards.deleteTitle',
+} as const satisfies Record<BoardDialog['kind'], MessageId>;
 
 export function BoardsPage() {
   usePageTitle(t('boards.title'));
@@ -42,10 +51,10 @@ export function BoardsPage() {
   const boards = useBoards(tenant);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState<Open>({ kind: 'none' });
+  const [open, setOpen] = useState<BoardDialog | null>(null);
   const [notice, setNotice] = useState('');
   const close = (): void => {
-    setOpen({ kind: 'none' });
+    setOpen(null);
   };
   const boardPath = (uid: string) => ({
     pathname: `/t/${tenant}/board/${uid}`,
@@ -117,6 +126,8 @@ export function BoardsPage() {
                   <MenuTrigger>
                     <IconButton
                       icon="ellipsis"
+                      onHoverStart={preloadDialogs}
+                      onFocus={preloadDialogs}
                       aria-label={t('boards.actions', { title: b.title })}
                     />
                     <Popover placement="bottom end">
@@ -156,9 +167,11 @@ export function BoardsPage() {
       <div className={cx(styles['header'])}>
         <Button
           variant="primary"
+          onHoverStart={preloadDialogs}
+          onFocus={preloadDialogs}
           onPress={() => {
             setNotice('');
-            setOpen({ kind: 'new' });
+            setOpen({ kind: 'new', folder: ROOT_FOLDER });
           }}
         >
           <Icon name="plus" />
@@ -172,23 +185,24 @@ export function BoardsPage() {
       {boards.isSuccess && boards.data.truncated && (
         <p className={cx(pages['muted'])}>{t('boards.truncated')}</p>
       )}
-      {open.kind === 'new' && (
-        <NewBoardDialog tenant={tenant} onClose={close} onCreated={onCreated} />
-      )}
-      {open.kind === 'rename' && (
-        <RenameBoardDialog
-          tenant={tenant}
-          board={open.board}
+      {open !== null && (
+        <LazyDialog
+          loader={boardDialogsLoader}
+          title={t(DIALOG_TITLES[open.kind])}
+          failed={t('lazy.failed')}
           onClose={close}
-          onGone={() => {
-            void invalidateBoardLists(queryClient);
-            setNotice(t('boards.gone'));
-            close();
+          props={{
+            open,
+            tenant,
+            onClose: close,
+            onCreated,
+            onGone: () => {
+              void invalidateBoardLists(queryClient);
+              setNotice(t('boards.gone'));
+              close();
+            },
           }}
         />
-      )}
-      {open.kind === 'delete' && (
-        <DeleteBoardDialog tenant={tenant} board={open.board} onClose={close} />
       )}
     </div>
   );

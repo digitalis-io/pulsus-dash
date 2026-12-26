@@ -95,6 +95,8 @@
 
 .groups {
   position: relative;
+  /* The board tree's height goes by the menu's (#877). */
+  container-type: size;
   flex: 1 1 auto;
   min-height: 0;
   padding: var(--space-1) 0 var(--space-3);
@@ -126,6 +128,55 @@
   transition:
     background-color var(--motion-hover) var(--motion-easing-out),
     color var(--motion-slide) var(--motion-easing-out);
+}
+
+/* The Boards row's buttons, "+" and the tree's (#877), over the end of its link. */
+.boards {
+  position: relative;
+}
+
+.tools {
+  position: absolute;
+  top: 0;
+  right: var(--space-0-5);
+  display: flex;
+}
+
+.tools > .tool {
+  min-width: var(--size-target-min);
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.boards > [aria-current='page'] + .tools > .tool {
+  color: var(--text-on-row-selected);
+}
+
+.boards > [aria-current='page'] + .tools > :is([data-hovered], [data-pressed]) {
+  background: var(--accent-sheen);
+}
+
+.tool > span {
+  transition: transform var(--motion-slide) var(--motion-easing-spring);
+}
+
+.tool[aria-expanded='false'] > span {
+  transform: rotate(-90deg);
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-3) 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* The space of the rows that are still loading. */
+.space {
+  height: min(calc(var(--rows) * var(--size-control)), 45cqh);
 }
 
 .link > [aria-hidden='true'],
