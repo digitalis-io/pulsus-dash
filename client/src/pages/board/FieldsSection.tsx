@@ -25,7 +25,13 @@ import {
 import { MenuTrigger } from 'react-aria-components';
 import type { DataPanelSpec, FieldMatcher, FieldProps, VisOptions } from '../../api/types';
 import { MAX_FIELD_OVERRIDES } from '../../boards/fields';
-import { putHeld, takeHeld, type HeldFields, type HeldOverride } from '../../boards/heldFields';
+import {
+  moveHeld,
+  putHeld,
+  takeHeld,
+  type HeldFields,
+  type HeldOverride,
+} from '../../boards/heldFields';
 import {
   fitCard,
   inheritedStyles,
@@ -687,6 +693,10 @@ function Card(p: {
 /** The matcher member that holds the value of kind `by`. */
 const matchMember = (by: By): string => (by === 'regex' ? 'pattern' : by === 'query' ? 'ref' : by);
 
+/** The cards that store an override, by id. */
+const storedIds = (cards: readonly FieldCard[]): number[] =>
+  cards.flatMap((c) => (isDraft(c) ? [] : [c.id]));
+
 export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps): JSX.Element {
   const { vis, cards, fields, readOnly, onCards, onVis } = p;
   const kind = vis.kind === 'stat' ? 'stat' : 'line';
@@ -698,6 +708,9 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     readonly card: FieldCard;
     readonly at: number;
     readonly part: HeldOverride | null;
+    /** What was held before, and what of it was left. */
+    readonly held: HeldFields | null;
+    readonly left: HeldFields | null;
   } | null>(null);
   const { text: said, announce } = usePoliteAnnouncer();
   // Where the focus goes after an action, once its render is on screen; `menu`: a menu asked, which
@@ -733,21 +746,27 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     if (p.asked) setOpen(true);
   }
 
-  /** The cards and what they store; `typing` for a keystroke, `held` when it changes with them. */
+  /**
+   * The cards and what they store; `typing` for a keystroke. `held` goes along with them (`moveHeld`),
+   * or is as given with `exact`; returned.
+   */
   const commit = (
     next: readonly FieldCard[],
     typing = false,
-    held: HeldFields | null = p.held,
-  ): void => {
+    from: HeldFields | null = p.held,
+    exact = false,
+  ): HeldFields | null => {
     const fitted = next.map((c) => fitCard(c, kind));
     onCards(fitted, vis.kind);
+    const held = exact ? from : moveHeld(from, storedIds(cards), storedIds(fitted));
     const overrides = overridesOf(fitted);
     const same = sameOverrides(overrides, vis.fields?.overrides ?? []);
-    if (same && held === p.held) return;
+    if (same && held === p.held) return held;
     onVis(same ? vis : withFieldConfig(vis, { overrides: [...overrides] }), {
       ...(typing ? { typing } : {}),
       ...(held === p.held ? {} : { held }),
     });
+    return held;
   };
   const names = useMemo(() => [...new Set((fields ?? []).map((f) => f.shownName))], [fields]);
   const matched = useMemo(
@@ -780,13 +799,14 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     if (card === undefined) return;
     if (action === 'remove') {
       // What its kind refuses goes with the card, and comes back with it.
-      const { held, part } = takeHeld(p.held, card.valid ?? card.match);
-      setRemoved({ card, at: i, part });
-      commit(
+      const place = isDraft(card) ? null : storedIds(cards.slice(0, i)).length;
+      const { held, part } = takeHeld(p.held, place, card.id);
+      const left = commit(
         cards.filter((c) => c !== card),
         false,
         held,
       );
+      setRemoved({ card, at: i, part, held: p.held, left });
       target.current = { sel: '[data-part="undo"]', menu: true };
       return;
     }
@@ -804,11 +824,15 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
   };
   const undo = (): void => {
     if (removed === null) return;
-    commit(
-      [...cards.slice(0, removed.at), removed.card, ...cards.slice(removed.at)],
-      false,
-      removed.part === null ? p.held : putHeld(p.held, removed.part),
-    );
+    const next = [...cards.slice(0, removed.at), removed.card, ...cards.slice(removed.at)];
+    // Nothing else changed what is held: exactly as before. Else its part goes to its new place.
+    if (removed.left !== null && removed.left === p.held) commit(next, false, removed.held, true);
+    else {
+      const { part } = removed;
+      const held = moveHeld(p.held, storedIds(cards), storedIds(next));
+      const at = storedIds(cards.slice(0, removed.at)).length;
+      commit(next, false, part === null ? held : putHeld(held, part, at), true);
+    }
     focusOn(removed.card.id, 'menu');
     setRemoved(null);
   };

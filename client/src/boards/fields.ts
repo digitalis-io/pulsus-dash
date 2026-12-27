@@ -179,9 +179,16 @@ export function checkFields(r: FieldRules, pointer: string, vis: PanelVis): void
   });
 }
 
-/** One override's part that a kind refuses, and its place among all of them. */
+/**
+ * One override's part that a kind refuses, and its place, counted in the overrides the kind keeps:
+ * with `kept` the rest of the override is the one at `at`; without, all of it is held, and `at` of
+ * the kept ones come before it. Several at one place are in their order.
+ */
 export interface HeldOverride {
   readonly at: number;
+  readonly kept: boolean;
+  /** The editor's card it belongs to, while that stores nothing (a draft, its value being typed). */
+  readonly card?: number;
   readonly override: FieldOverride;
 }
 
@@ -213,7 +220,7 @@ export function splitFields(
   if (fields === undefined || kind === 'line') return { kept: fields, held: null };
   const { defaults, overrides = [], ...other } = fields;
   if (kind !== 'stat') {
-    const held = overrides.map((override, at) => ({ at, override }));
+    const held = overrides.map((override) => ({ at: 0, kept: false, override }));
     if (defaults === undefined && held.length === 0) return { kept: undefined, held: null };
     return {
       kept: undefined,
@@ -223,10 +230,13 @@ export function splitFields(
   const d = cut(defaults, ['min', 'max']);
   const left: FieldOverride[] = [];
   const held: HeldOverride[] = [];
-  overrides.forEach((o, at) => {
+  overrides.forEach((o) => {
     const set = cut<FieldProps>(o.set, ['axisPlacement', 'style']);
+    const kept = set.kept !== undefined;
+    if (set.held !== undefined) {
+      held.push({ at: left.length, kept, override: { ...o, set: set.held } });
+    }
     if (set.kept !== undefined) left.push({ ...o, set: set.kept });
-    if (set.held !== undefined) held.push({ at, override: { ...o, set: set.held } });
   });
   const kept: FieldConfig = {
     ...other,

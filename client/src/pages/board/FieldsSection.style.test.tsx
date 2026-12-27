@@ -188,7 +188,7 @@ describe('unit:fields-section-style', () => {
   });
 
   it('a stat offers no style, and a removed card takes its held part and brings it back', async () => {
-    const part = { at: 0, override: over('rx0', { style: { drawStyle: 'bars' } }) };
+    const part = { at: 0, kept: true, override: over('rx0', { style: { drawStyle: 'bars' } }) };
     const vis: Vis = { kind: 'stat', fields: { overrides: [over('rx0', { decimals: 1 })] } };
     const m = mountFields(vis, { held: { overrides: [part] } });
     await m.user.click(within(m.card(1)).getByRole('button', { name: 'Add property' }));
@@ -199,5 +199,20 @@ describe('unit:fields-section-style', () => {
     await m.user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(m.helds.at(-1)).toEqual({ overrides: [part] });
     expect(m.last()).toEqual(vis.fields);
+  });
+
+  it('of two cards of one matcher the removed one takes its own part (code review B1, 3)', async () => {
+    const part = { at: 1, kept: true, override: over('rx0', { style: { lineWidth: 1 } }) };
+    const vis: Vis = {
+      kind: 'stat',
+      fields: { overrides: [over('rx0', { decimals: 1 }), over('rx0', { decimals: 2 })] },
+    };
+    const m = mountFields(vis, { held: { overrides: [part] } });
+    await m.menu(1, 'Remove');
+    expect(m.helds).toEqual([{ overrides: [{ ...part, at: 0 }] }]);
+    await m.user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(m.helds.at(-1)).toEqual({ overrides: [part] });
+    await m.menu(2, 'Remove');
+    expect(m.helds.at(-1)).toBeNull();
   });
 });

@@ -4,29 +4,26 @@
  * kind that takes them. Only what the kind keeps is saved; the board page drops the rest when the
  * draft is saved or discarded. Pure: no React.
  *
- * A held part belongs to the override of the same matcher. It comes back into it where that has no
- * newer value, or as an override of its own at its old place. Removing the override in the editor
- * removes it too.
+ * A held part goes by its place, never by its matcher: two overrides may have the same one, and an
+ * override's matcher may change meanwhile. The part of an override that stayed comes back into it where
+ * that has no newer value; one that was held whole comes back as an override of its own, between the
+ * same neighbours. So the order, and with it which override wins, is as before. The editor's changes
+ * of the list move the places along (`moveHeld`); removing the override removes its part.
  */
 import type {
   DataPanelSpec,
   DataVisKind,
   FieldConfig,
   FieldDefaults,
-  FieldMatcher,
   FieldOverride,
   FieldProps,
 } from '../api/types';
 import { splitFields, type HeldFields, type HeldOverride } from './fields';
 import { withKind } from './options';
-import { canonicalJson } from './spec';
 
 export type { HeldFields, HeldOverride } from './fields';
 
 type Vis = DataPanelSpec['vis'];
-
-const sameMatch = (a: FieldMatcher, b: FieldMatcher): boolean =>
-  canonicalJson(a) === canonicalJson(b);
 
 /** `fields` with what `held` holds put back. */
 export function joinFields(
@@ -37,17 +34,20 @@ export function joinFields(
   const out: FieldConfig = { ...fields };
   const defaults: FieldDefaults = { ...held.defaults, ...fields?.defaults };
   if (Object.keys(defaults).length > 0) out.defaults = defaults;
-  const overrides: FieldOverride[] = [...(fields?.overrides ?? [])];
-  // Each override takes one held part: two of one matcher take theirs in order.
-  const taken = new Set<FieldOverride>();
-  for (const { at, override: h } of held.overrides) {
-    const i = overrides.findIndex((o) => !taken.has(o) && sameMatch(o.match, h.match));
-    const old = overrides[i];
-    const next: FieldOverride =
-      old === undefined ? h : { ...h, ...old, set: { ...h.set, ...old.set } };
-    if (old === undefined) overrides.splice(at, 0, next);
-    else overrides[i] = next;
-    taken.add(next);
+  const stayed = fields?.overrides ?? [];
+  const overrides: FieldOverride[] = [];
+  for (let at = 0; at <= stayed.length; at++) {
+    const last = at === stayed.length;
+    const old = stayed[at];
+    // The last place takes any part past the end too, so none is lost.
+    const here = held.overrides.filter((h) => h.at === at || (last && h.at > at));
+    const part = old === undefined ? undefined : here.find((h) => h.kept)?.override;
+    for (const h of here) if (h.override !== part) overrides.push(h.override);
+    if (old !== undefined) {
+      overrides.push(
+        part === undefined ? old : { ...part, ...old, set: { ...part.set, ...old.set } },
+      );
+    }
   }
   if (overrides.length > 0) out.overrides = overrides;
   return Object.keys(out).length === 0 ? undefined : out;
@@ -67,20 +67,61 @@ export function changeKind(
   };
 }
 
-/** `held` without the part of the override of `match`, and that part (null: it has none). */
+/** `held` without the part of the override at `at` (null: it stores nothing) on `card`, and that part. */
 export function takeHeld(
   held: HeldFields | null,
-  match: FieldMatcher,
+  at: number | null,
+  card: number,
 ): { readonly held: HeldFields | null; readonly part: HeldOverride | null } {
-  const part = held?.overrides.find((h) => sameMatch(h.override.match, match)) ?? null;
+  const part =
+    held?.overrides.find((h) => (h.kept ? h.at === at : h.card !== undefined && h.card === card)) ??
+    null;
   if (held === null || part === null) return { held, part };
   return { held: filled({ ...held, overrides: held.overrides.filter((h) => h !== part) }), part };
 }
 
-/** `held` with `part` back at its place. */
-export function putHeld(held: HeldFields | null, part: HeldOverride): HeldFields {
-  const overrides = [...(held?.overrides ?? []), part].sort((a, b) => a.at - b.at);
-  return { ...held, overrides };
+/** `held` with `part` back, at the place `at` of its override. */
+export function putHeld(held: HeldFields | null, part: HeldOverride, at: number): HeldFields {
+  return { ...held, overrides: [...(held?.overrides ?? []), { ...part, at }] };
+}
+
+/**
+ * `held` after an edit of the overrides that stayed: `before` and `after` are the cards that store
+ * one, by id. A part follows its card; one held whole follows the card before it. A card that stores
+ * nothing for a moment gets its part back when it does again. `held` itself when no place changes.
+ */
+export function moveHeld(
+  held: HeldFields | null,
+  before: readonly number[],
+  after: readonly number[],
+): HeldFields | null {
+  if (held === null) return null;
+  const indexOf = (id: number | undefined): number => (id === undefined ? -1 : after.indexOf(id));
+  const placeOf = (at: number): number => {
+    for (let k = Math.min(at, before.length) - 1; k >= 0; k--) {
+      const i = indexOf(before[k]);
+      if (i >= 0) return i + 1;
+    }
+    return 0;
+  };
+  let moved = false;
+  const overrides = held.overrides.map((h): HeldOverride => {
+    const card = h.kept ? before[h.at] : h.card;
+    const i = indexOf(card);
+    const next: HeldOverride =
+      i >= 0
+        ? { at: i, kept: true, override: h.override }
+        : {
+            at: placeOf(h.at),
+            kept: false,
+            override: h.override,
+            ...(card === undefined ? {} : { card }),
+          };
+    if (next.at === h.at && next.kept === h.kept) return h;
+    moved = true;
+    return next;
+  });
+  return moved ? { ...held, overrides } : held;
 }
 
 const filled = (h: HeldFields): HeldFields | null =>
