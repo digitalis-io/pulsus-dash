@@ -1284,8 +1284,11 @@ style of its own, the legend and the tooltip draw each series' colour in its sha
 dashes, dots, a disc for points or a square for bars. **3D** shows the same styles in its lanes.
 
 A series you take out of a **100 %** stack moves to the right axis, and the rest of the stack stays as it
-was; so does a series you put into one. Set its **Axis** to choose yourself. When both axes are in use it
-stays, and the header says that some series use other units than their axis.
+was. A series you put into a **100 %** stack moves to the right axis too, and the others stay. Set its
+**Axis** to choose yourself. With both axes in use the series stays on its axis, where the scale may not
+suit it, and the header says that some series use other units than their axis.
+**Min** and **Max** of **All series** do not apply to such a series, unless its unit is percent as well:
+set them on the series itself, or on the right axis.
 
 The tooltip has a **Stacked total** for each stack of two or more series, named by axis or stack group when
 there are several.

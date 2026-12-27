@@ -55,6 +55,8 @@ export function defaultSources(rateApplied: boolean): FieldSources {
   return rateApplied ? RATED : UNRATED;
 }
 
+type Limits = Pick<ResolvedField, 'min' | 'max'>;
+
 /** What a line's field configuration does to its view (see the module comment). */
 interface LineFields {
   readonly resolved: readonly ResolvedField[];
@@ -66,6 +68,8 @@ interface LineFields {
   readonly percent: readonly boolean[];
   /** Each field's: its own style takes it out of the panel's percent stack, or into one. */
   readonly apart: readonly boolean[];
+  /** Each field's limits for its axis (`limitsOf`). */
+  readonly limits: readonly Limits[];
   readonly unitsNote: boolean;
   /** Renamed results by their input (the result, the held span, the visible slice). */
   readonly renamedOf: WeakMap<ExploreResult, ExploreResult>;
@@ -100,7 +104,7 @@ const isSplit = (sides: readonly Side[]): boolean =>
 function sidesOf(
   resolved: readonly ResolvedField[],
   options: VisOptions | undefined,
-): Pick<LineFields, 'sides' | 'percent' | 'apart' | 'unitsNote'> {
+): Omit<LineFields, 'resolved' | 'names' | 'limits' | 'renamedOf'> {
   const percent = percentOf(resolved, options);
   const apart = resolved.map(
     (f, i) => f.style !== null && percent[i] !== (options?.stack === 'percent'),
@@ -132,6 +136,30 @@ function sidesOf(
     new Set(dimension.flatMap((d, i) => (sides[i] === side ? [`${String(percent[i])} ${d}`] : [])))
       .size > 1;
   return { sides, percent, apart, unitsNote: mixed('left') || mixed('right') };
+}
+
+/**
+ * What each field asks of its axis's scale. The limits of all series (`defaults`) are in the unit the
+ * panel draws in: a field apart from its stack, shares beside values of another unit or the other way,
+ * has its own alone (T27-006).
+ */
+function limitsOf(
+  panelVis: DataPanelSpec['vis'],
+  infos: readonly FieldInfo[],
+  resolved: readonly ResolvedField[],
+  apart: readonly boolean[],
+): readonly Limits[] {
+  const { min, max, ...defaults } = panelVis.fields?.defaults ?? {};
+  if (!apart.includes(true) || (min === undefined && max === undefined)) return resolved;
+  const own = resolveFields(
+    { ...panelVis, fields: { ...panelVis.fields, defaults } },
+    'line',
+    infos,
+  );
+  const share = unitDimension(PERCENT);
+  return resolved.map((f, i) =>
+    apart[i] === true && unitDimension(f.unit) !== share ? (own[i] ?? f) : f,
+  );
 }
 
 /**
@@ -175,10 +203,12 @@ function lineFields(
     resolved.forEach((f, i) => {
       if (f.displayName !== infos[i]?.shownName) names.set(f.key, f.displayName);
     });
+    const sided = sidesOf(resolved, panelVis.options);
     lf = {
       resolved,
       names,
-      ...sidesOf(resolved, panelVis.options),
+      ...sided,
+      limits: limitsOf(panelVis, infos, resolved, sided.apart),
       renamedOf: new WeakMap(),
     };
     byKey.set(k, lf);
@@ -281,7 +311,7 @@ function applyLine(
   };
   if (sides.includes('right') && panelVis.axes?.right === undefined) touch('right', (a) => a);
   for (const side of ['left', 'right'] as const) {
-    const onScale = resolved.filter((_, i) =>
+    const onScale = lf.limits.filter((_, i) =>
       side === 'left' ? sides[i] !== 'right' : sides[i] === 'right',
     );
     const visible = resolved.filter((_, i) => sides[i] === side);

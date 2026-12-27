@@ -487,6 +487,37 @@ describe('a style per series', () => {
     expect(v.unitsNote).toBeUndefined();
   });
 
+  it('the limits of all series do not follow one apart to an axis of another unit (review B2, 1)', () => {
+    const at = (
+      all: { min: number; max: number },
+      set: Override['set'],
+      o: Partial<Vis> = {},
+      unit: 'bytes' | 'percent' = 'bytes',
+    ) => {
+      const base = vis([{ match: name('b'), set }], { unit: { id: unit }, ...o });
+      const v = frame({ ...base, fields: { ...base.fields, defaults: all } }, [S('a'), S('b')]);
+      expect(sideOf(v, 'b')).toBe('right');
+      return { left: limits(axis(v, 'left')), right: limits(axis(v, 'right')) };
+    };
+    const into = { style: { stack: 'percent' } } as const;
+    const out = { style: { stack: 'none' } } as const;
+    const percent = { options: { stack: 'percent' } } as const;
+    const bytes = { min: 0, max: 5e9 };
+    const shares = { min: 0, max: 100 };
+    const none = [null, null];
+    expect(at(bytes, into)).toEqual({ left: [0, 5e9], right: none });
+    expect(at(shares, out, percent)).toEqual({ left: [0, 100], right: none });
+    // Its own limits do, the same value as all series' too.
+    expect(at(bytes, { ...into, max: 50 }).right).toEqual([null, 50]);
+    expect(at(shares, { ...out, max: 100 }, percent).right).toEqual([null, 100]);
+    // So do the right axis's, and all series' where the unit is the same.
+    const stored = { axes: { right: { min: 1, max: 9 } } };
+    expect(at(bytes, into, stored).right).toEqual([1, 9]);
+    expect(at(shares, into, {}, 'percent').right).toEqual([0, 100]);
+    // Placed by hand, the same.
+    expect(at(bytes, { ...into, axisPlacement: 'right' }).right).toEqual(none);
+  });
+
   it.each(['a', 'b'])(
     'the only one in a percent stack leaves the others where they are: %s',
     (one) => {

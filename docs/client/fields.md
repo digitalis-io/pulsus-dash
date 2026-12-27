@@ -152,7 +152,7 @@ the summary.
 | Apart from the panel's stack | with no field on the right after that, the fields whose own style takes them out of the panel's percent stack, or into one, go right (`sidesOf`). The others keep their axis and look, whichever comes first. With the right axis taken they stay, and the note shows. Two units never share a percent stack through a style |
 | Dimension | bytes and bits (any prefix) each split by per second; time by base; `percent`; `percentunit`; `none` and `plain` together; a suffix by its text |
 | Unit | each axis's ticks are in the unit of its first visible field when it differs from the panel's (`AxisSpec.unit`); once a series has a style, percent for a percent stack, by the first field that stacks as the panel does; both renderers draw it |
-| Limits | the least `min` and the greatest `max` of every field on the axis's scale, where `vis.axes` stores none; none when min ≥ max. A `hidden` field is drawn on the left scale and counts there |
+| Limits | the least `min` and the greatest `max` of every field on the axis's scale, where `vis.axes` stores none; none when min ≥ max. A `hidden` field is drawn on the left scale and counts there. A field apart from the panel's stack counts with its own limits alone, not those of `defaults`, unless its unit is percent (`limitsOf`) |
 | Band | with no visible field on the left, the left axis is `hidden` (no band, no reserved width), whatever its stored placement |
 | Note | when a side's visible fields mix dimensions, or shares and values, the header shows "Some series use other units than their axis" |
 

@@ -140,7 +140,8 @@ axis is not stored. A series' own style never changes how the others are stacked
 or how they look, and never puts two units into one percent stack: the sides are first those of the
 units alone. Then, with no field on the right, the unplaced fields that their own style takes out of the
 panel's percent stack, or into one, go right (those of the first one's dimension). With the right axis
-taken they stay, and the note shows. With an own style in play each axis's unit is written for it:
+taken they stay, and the note shows. Such a field gives its axis only the `min`/`max` set on itself, not those of
+`defaults`, unless its unit is a percent too. With an own style in play each axis's unit is written for it:
 percent when the first visible field on it that stayed as the panel stacks (else the first) is in a
 percent stack.
 
