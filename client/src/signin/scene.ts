@@ -13,9 +13,11 @@ const FRAME_MS = 1000 / 30;
 /** The nearest ridges whose crests catch the light. */
 const LIT = 10;
 
-function parse(hex: string): Rgba {
-  const n = (i: number): number => parseInt(hex.slice(i, i + 2), 16);
-  return [n(1), n(3), n(5), hex.length > 7 ? n(7) / 255 : 1];
+/** `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`: a build writes the short form where it can. */
+export function parse(hex: string): Rgba {
+  const long = hex.length < 6 ? hex.replace(/[^#]/g, '$&$&') : hex;
+  const n = (i: number): number => parseInt(long.slice(i, i + 2), 16);
+  return [n(1), n(3), n(5), long.length > 7 ? n(7) / 255 : 1];
 }
 
 const css = ([r, g, b, a]: Rgba, alpha = 1): string =>
@@ -138,15 +140,19 @@ function draw(c: CanvasRenderingContext2D, w: number, hgt: number, at: number, l
     c.strokeStyle = css(mix(l.line[0], l.line[1], f ** 0.8), shown);
     c.stroke();
     if (l.dark && i >= ridges - LIT) {
-      // Only where the signal is high: the light lies on the crests.
+      // Only where the signal is high for a stretch: the light lies on the crests, not on the grain.
       c.beginPath();
-      let on = false;
-      ys.forEach((v, p) => {
-        const high = y - v > tall * 0.42;
-        if (high && on) c.lineTo(xs(p), v - 1);
-        else if (high) c.moveTo(xs(p), v - 1);
-        on = high;
-      });
+      let from = -1;
+      for (let p = 0; p <= points + 1; p++) {
+        const high = p <= points && y - (ys[p] ?? y) > tall * 0.42;
+        if (high && from < 0) from = p;
+        if (high || from < 0) continue;
+        if (p - from >= 10) {
+          c.moveTo(xs(from), (ys[from] ?? y) - 1);
+          for (let q = from + 1; q < p; q++) c.lineTo(xs(q), (ys[q] ?? y) - 1);
+        }
+        from = -1;
+      }
       c.strokeStyle = css(l.crest, 0.6);
       c.stroke();
       // And glows a little.

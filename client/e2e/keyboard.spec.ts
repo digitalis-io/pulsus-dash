@@ -545,7 +545,7 @@ async function shellLoops(s: Script): Promise<void> {
     await s.on('link "Back to boards"');
     await expect.poll(() => s.path()).toBe('/t/demo/boards');
     await s.ready();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out');
+    await leaves(page, () => s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out'));
     // A new document at the start page (#60); the stub has nobody to sign in.
     await expect
       .poll(() => new URL(page.url()).pathname + new URL(page.url()).search)
@@ -686,7 +686,7 @@ async function shellLoops(s: Script): Promise<void> {
     await expect(retry).toBeFocused();
     expect(s.path()).toBe('/t/demo/boards');
     await expect(nav).toBeVisible();
-    await s.on('button "Retry"');
+    await leaves(page, () => s.on('button "Retry"'));
     await expect(alert).toBeHidden();
     await s.ready();
     expect(await page.evaluate(() => localStorage.getItem('pulsus-dash.stub.failSignOut'))).toBe(
@@ -923,6 +923,15 @@ async function shellLoops(s: Script): Promise<void> {
 }
 
 /** Operates every sidebar and header control on `url`, including each overlay's controls. */
+/** `act` ends in a new document, so nothing of the old one is left (#60). */
+async function leaves(page: Page, act: () => Promise<void>): Promise<void> {
+  await page.evaluate(() => {
+    document.documentElement.dataset['old'] = '';
+  });
+  await act();
+  await expect(page.locator('html[data-shell-ready="true"]:not([data-old])')).toBeAttached();
+}
+
 async function chrome(s: Script, url: string): Promise<void> {
   const { page, h } = s;
   const { press } = h;
@@ -1002,7 +1011,7 @@ async function chrome(s: Script, url: string): Promise<void> {
   }
   await s.menuItem('button "AA, user menu: Ada Admin"', 'About Pulsus Dash');
   await s.on('button "Close"');
-  await s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out everywhere');
+  await leaves(page, () => s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out everywhere'));
   await expect.poll(() => s.path()).toBe('/t/demo/boards');
   await s.ready();
 }

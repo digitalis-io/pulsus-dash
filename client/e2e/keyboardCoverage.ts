@@ -344,7 +344,18 @@ export function keyboardHarness(
     return new Error(`keyboard: state changed during read ×3 (${last})`);
   }
 
+  /** Signing out ends in a new document (#60): a read that it cuts off is made again there. */
   async function collect(): Promise<void> {
+    try {
+      await collectHere();
+    } catch (e) {
+      if (!String(e).includes('Execution context was destroyed')) throw e;
+      await page.waitForLoadState();
+      await collectHere();
+    }
+  }
+
+  async function collectHere(): Promise<void> {
     await settle();
     // A closing overlay's controls are not the state's (#300): since overlays zoom closed (#322),
     // a select's list box stays in the page through its exit, so the read waits for it to go.
