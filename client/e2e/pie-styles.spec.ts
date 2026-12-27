@@ -148,10 +148,12 @@ test.describe('e2e:pie-styles (fake)', () => {
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Space');
     await expect(group.getByRole('radio', { name: '3D' })).toBeChecked();
-    const box = await group.boundingBox();
-    const items = await group
-      .getByRole('radio')
-      .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right));
-    expect(Math.max(...items)).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0) + 1);
+    // The four lie inside their group, read at one moment: the editor may still be opening.
+    const over = await group.evaluate((g) => {
+      const right = g.getBoundingClientRect().right;
+      const items = [...g.querySelectorAll('[role="radio"]')];
+      return Math.max(...items.map((e) => e.getBoundingClientRect().right)) - right;
+    });
+    expect(over).toBeLessThanOrEqual(1);
   });
 });
