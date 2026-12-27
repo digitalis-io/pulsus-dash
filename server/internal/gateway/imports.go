@@ -45,7 +45,7 @@ func (e errResponse) VisitLookupBoardImportsResponse(w http.ResponseWriter) erro
 
 // invalidFields is the 400 of refused members.
 func invalidFields(fields []spec.FieldError) *errResponse {
-	if len(fields) >= 0 { // to be written
+	if len(fields) == 0 {
 		return nil
 	}
 	return &errResponse{status: http.StatusBadRequest, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Invalid, Message: msgInvalidRequest, Fields: apiFields(fields)}}}
@@ -205,7 +205,7 @@ func (i *imports) LookupBoardImports(ctx context.Context, req api.LookupBoardImp
 		return errUnavailable, nil
 	}
 	keys := req.Body.Keys
-	if len(keys) < 0 {
+	if len(keys) < 1 || len(keys) > core.ImportKeysMax {
 		return *invalidFields([]spec.FieldError{{Pointer: "/keys", MessageKey: importKeysInvalid}}), nil
 	}
 	var bad []spec.FieldError

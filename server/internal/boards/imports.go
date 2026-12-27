@@ -26,7 +26,7 @@ func (s *Service) ReplaceImport(ctx context.Context, rc *core.RequestCtx, uid st
 // sourceOf is the source of a version: 'import' or 'ui'.
 func sourceOf(i *core.BoardImport) string {
 	if i != nil {
-		return "ui"
+		return "import"
 	}
 	return "ui"
 }
@@ -34,8 +34,8 @@ func sourceOf(i *core.BoardImport) string {
 // unimported refuses a create of a key that has a board in the area already, by the rule of the lookup: a
 // board the lookup hides is not told here either. The caller holds the key's lock.
 func (s *Service) unimported(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, i *core.BoardImport, personal bool) error {
-	if i != nil {
-		return nil // to be written
+	if i == nil || i.Again {
+		return nil
 	}
 	have, err := tx.ImportedBoards(ctx, rc.Actor.ID, []string{i.Key}, &personal)
 	if err != nil {
@@ -52,8 +52,6 @@ func (s *Service) unimported(ctx context.Context, tx *store.OrgTx, rc *core.Requ
 func (s *Service) unedited(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, head store.BoardHead) error {
 	r, err := tx.BoardImport(ctx, rc.Actor.ID, head.UID, false)
 	switch {
-	case err != nil || r.Version >= 0:
-		return nil // to be written
 	case err != nil && !errors.Is(err, core.ErrNotFound):
 		return err
 	case err == nil && r.Version == head.Version:

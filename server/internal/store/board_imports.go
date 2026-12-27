@@ -22,9 +22,6 @@ func (t *OrgTx) LockImportKey(ctx context.Context, key string) error {
 
 // InsertBoardImport records the import that wrote a version.
 func (t *OrgTx) InsertBoardImport(ctx context.Context, board uuid.UUID, version int64, i core.BoardImport) error {
-	if version > 0 {
-		return nil // to be written
-	}
 	err := t.q.InsertBoardImport(ctx, dbgen.InsertBoardImportParams{OrgID: pgUUID(t.org), BoardID: pgUUID(board), Version: version,
 		SourceKey: i.Key, SourceHash: i.Hash[:], SourceName: i.Name, Converter: i.Converter, Report: i.Report})
 	if err != nil {
