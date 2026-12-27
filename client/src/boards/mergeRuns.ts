@@ -156,6 +156,7 @@ export function mergeOutcomes(
     result,
     ...(first.outcome.logKind === undefined ? {} : { logKind: first.outcome.logKind }),
     ...(baseline === undefined ? {} : { baseline }),
+    ...(parts.some((p) => p.outcome.partial === true) ? { partial: true as const } : {}),
     sources: {
       all: { ref: first.ref, rateApplied: first.outcome.planned.rateApplied },
       byKey,
@@ -333,9 +334,11 @@ export function mergeRuns(parts: readonly RunPart[], panelLegend: string | null)
         panelLegend,
       )
     : null;
+  const moved = live.some((p) => p.run.moved === true);
   return {
     ...first.run,
     stream: null,
+    moved,
     ready: live.every((p) => p.run.ready),
     outcome,
     fetching,

@@ -37,8 +37,10 @@ import { t } from '../i18n/t';
 import { useInspector, useSelection } from '../inspector/host';
 import type { InspectorTarget } from '../inspector/types';
 import { usePoliteAnnouncer } from '../kit/announce';
+import { isAnswered } from '../boards/isAnswered';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
+import { NoData } from '../kit/NoData';
 import { useTimeZone } from '../state/timeZone';
 import { loadGeoData } from '../vis/geo/assets';
 import type { GeoRow } from '../vis/geo/frame';
@@ -250,6 +252,8 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
 
   const plan = useGeoPlan({ ...props, geoData }, size, view, motion, staleAtMs);
   const state = plan.state;
+  // An empty answer of another range, or a part of one, is not "No data" (#888).
+  const answered = isAnswered(run);
   const rows = 'rows' in plan ? plan.rows : null;
   const rowMap = useMemo(
     () => new Map<string, GeoRow>((rows?.rows ?? []).map((r) => [r.key, r])),
@@ -457,7 +461,11 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
       case 'noneShown': {
         const s = q('[data-geo-status]');
         s?.focus();
-        announce(s?.textContent ?? '');
+        // Two lines of "No data" (#888) are two sentences.
+        announce(
+          [...(s?.querySelectorAll('p') ?? [])].map((x) => x.textContent).join('. ') ||
+            (s?.textContent ?? ''),
+        );
         return;
       }
       case 'mapDataUnavailable':
@@ -641,13 +649,16 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
         )}
         {framed !== null && framed.state !== 'ok' && (
           <div className={cx(styles['overlay'])}>
-            <p className={cx(styles['over'])} role="status" tabIndex={-1} data-geo-status="">
-              {framed.state === 'empty'
-                ? t('geo.state.empty')
-                : t('geo.state.noneShown', {
-                    parts: coverageText(framed.rows.coverage, timeZone),
-                  })}
-            </p>
+            {framed.state === 'empty' ? (
+              // No live region (#888): a refresh would read it out again and again.
+              <div className={cx(styles['overEmpty'])} tabIndex={-1} data-geo-status="">
+                {answered ? <NoData /> : t('geo.state.loading')}
+              </div>
+            ) : (
+              <p className={cx(styles['over'])} role="status" tabIndex={-1} data-geo-status="">
+                {t('geo.state.noneShown', { parts: coverageText(framed.rows.coverage, timeZone) })}
+              </p>
+            )}
             {framed.state === 'noneShown' && showTableButton}
           </div>
         )}

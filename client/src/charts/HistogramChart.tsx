@@ -9,7 +9,7 @@
  * brush → selection → Inspector). The member resolver answers the current frame's bins only, so a
  * refresh before "+k more" reads as stale (T25-011).
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { Completeness } from '../data/decode';
 import type { HistogramFrame, SeriesFrame } from '../data/frames';
 import type {
@@ -27,6 +27,9 @@ import { useChartInspect } from '../inspector/useChartInspect';
 import { usePoliteAnnouncer } from '../kit/announce';
 import { cx } from '../kit/cx';
 import { inTextField } from '../kit/inTextField';
+import { NoData } from '../kit/NoData';
+import { noDataDetail } from '../vis/noData';
+import { BeforeDrawContext } from './beforeDraw';
 import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { binMembers, binResolver, binTarget, type BinMembers } from '../vis/transforms/binTarget';
@@ -78,6 +81,7 @@ export function HistogramChart({
   onTable,
 }: HistogramChartProps): JSX.Element {
   const run = useHistogramRun(panelId, series, source, options, query);
+  const before = useContext(BeforeDrawContext);
   const rootRef = useRef<HTMLDivElement>(null);
   const cellRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -281,21 +285,23 @@ export function HistogramChart({
           />
         )}
         {!table && notice !== null && (
-          <p
+          <div
             className={cx(styles['notice'])}
-            role="status"
+            // "No data" is no live region (#888): every refresh would read it out again.
+            role={result?.kind === 'empty' ? 'group' : 'status'}
+            aria-label={result?.kind === 'empty' ? spec.title : undefined}
             // The table is one Shift+T away (T22-013): the notice is the chart's focus target.
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
             data-hist-notice=""
           >
-            {notice}
-          </p>
+            {result?.kind === 'empty' ? <NoData detail={noDataDetail('values')} /> : notice}
+          </div>
         )}
         {!table && result === null && run.error === null && (
-          <p className={cx(styles['notice'])} data-hist-pending="">
-            {t('panel.loading')}
-          </p>
+          <div className={cx(styles['notice'])} data-hist-pending="">
+            {before?.node ?? t('panel.loading')}
+          </div>
         )}
         {run.error !== null && (
           <p className={cx(styles['notice'])} role="alert">

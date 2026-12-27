@@ -41,6 +41,7 @@ import { EmptyState } from '../../kit/EmptyState';
 import type { PatternBaseline } from '../../api/types';
 import type { DedupeMode } from '../../logs/dedupe';
 import type { LogMode } from '../../logs/patternMode';
+import { useKeptEmpty } from '../../logs/useKeptEmpty';
 import { useLogPager, useLogPagerState } from '../../logs/useLogPager';
 import { ContextSummary } from '../../shell/ContextSummary';
 import { usePageTitle } from '../../shell/PageTitle';
@@ -66,7 +67,7 @@ export function LogsPage() {
   const api = useApi();
   const queryClient = useQueryClient();
   const { tenant } = useShellRoute();
-  const { window: win, dispatch, refreshEpoch, search } = useTimeContext();
+  const { window: win, dispatch, refreshEpoch, search, timeZone } = useTimeContext();
   const navigate = useNavigate();
   const { params, set } = useLogsParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
@@ -94,6 +95,13 @@ export function LogsPage() {
   );
   const pager = useLogPager(input, api, `${String(refreshEpoch)}.${String(runSeq)}`);
   const state = useLogPagerState(pager);
+  // The range as written: a refresh keeps it (`data/answered.ts`).
+  const range = `${search.from}|${search.to}|${timeZone}`;
+  const kept = useKeptEmpty(
+    pager,
+    state,
+    input === null ? null : JSON.stringify([tenant, q, exploreFilters.key, range]),
+  );
   const volume = useLogsVolume({
     tenant,
     q,
@@ -101,6 +109,7 @@ export function LogsPage() {
     step: loaded ? volumeStep : null,
     enabled: q.trim() !== '' && urlRefusal === null && runStep !== null,
     filters: exploreFilters.filters,
+    range,
   });
 
   // The last first-page answer of this tenant (§4.2), kept while rendering: a tenant switch never
@@ -319,6 +328,7 @@ export function LogsPage() {
               alerts={alerts}
               onView3d={onView3d}
               fetching={state === null || state.phase === 'pending'}
+              settled={kept.state?.phase === 'series'}
               onNarrow={onNarrow}
             />
           ) : (
@@ -331,8 +341,8 @@ export function LogsPage() {
               />
               <LogsStreamCard
                 q={q}
-                pager={pager}
-                state={state}
+                pager={kept.pager}
+                state={kept.state}
                 wrap={wrap}
                 onWrapChange={onWrapChange}
                 minimap={minimap}

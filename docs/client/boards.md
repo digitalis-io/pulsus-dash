@@ -461,7 +461,9 @@ First match; the text is from `messages.en-GB.ts`.
 | any other error | error | "Something went wrong", the `errorView` text and, for a query error with a position, " (line L, column C)"; Narrow when the error is about the window |
 | no outcome yet, or a referenced variable's list is loading (the idle key) | loading | "Loading" |
 | a string result | message `string` | "String result: …" |
-| `framePlan` notice | message `noBuckets` / `tooManyTimestamps` | Explore's texts |
+| no series on any kind, an empty log volume, or a line or bars without a finite value, before the answer is whole | loading | "Loading" |
+| the same in a whole answer | message `noData` ([No data](panels.md#no-data-888)) | "No data" |
+| `framePlan` notice | message `noBuckets` (a heatmap with series, but no buckets) / `tooManyTimestamps` | Explore's texts |
 | saved Bar chart, a series or scalar result | `category` ([below](#bar-chart-panels-173-part-3b)) | |
 | LogQL | the LogQL rows ([below](#panel-views)) | |
 | otherwise | frame | `framePlan(chooseVis(saved or auto, autoVis(planned, result)), …)` |
@@ -1252,6 +1254,16 @@ cannot read a v31 head (503, `ErrSchemaTooNew`).
 `fields-*` rows (`boards/spec.test.ts`), the refusal text (`boards/fieldMessages.test.ts`) and the
 kind changes (`boards/options.test.ts`); `itest:board-spec-old-binary` (a line with field
 overrides: the old binary refuses `/panels/0/vis/fields board.json.unknownKey`, the new one saves).
+
+### A board of a newer server (#888)
+
+A page that was open while the server was updated can get a board with keys it doesn't know. `BoardPage`
+runs `checkBoardSpec` on the head; any `board.json.unknownKey` puts the bar "This board uses settings of a
+newer version. Reload the page." above the panels, which draw what they can. `NoWriting` then takes
+`board.write` and `alert.rule.write` from what everything on the page may do (`HeldContext`), so Edit
+board, the panel menu's edits, Shift+E, a link into Edit mode, Add alert, Promote thresholds, the
+threshold handles and the linked rules' edits are off; Edit mode ends when such a head comes in. The
+spec is kept as it came.
 
 ### Multi-query panels (#204)
 

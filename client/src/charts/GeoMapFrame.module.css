@@ -35,6 +35,7 @@
 }
 
 .state:focus-visible,
+.overEmpty:focus-visible,
 .over:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: calc(var(--size-focus-ring) * -1);
@@ -60,6 +61,21 @@
   color: var(--text);
   font-size: var(--font-size-sm);
   text-align: center;
+  pointer-events: auto;
+}
+
+/* "No data" over the basemap (#888): on the same float, sized to its two lines. */
+.overEmpty {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: min(100%, calc(var(--space-16) * 4));
+  height: min(100%, calc(var(--space-16) + var(--space-4)));
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-float);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
   pointer-events: auto;
 }
 

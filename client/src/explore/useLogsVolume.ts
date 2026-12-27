@@ -9,6 +9,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useApi } from '../app/providers';
 import type { LabelFilter } from '../api/types';
 import type { VolumeResult } from '../data/decode';
+import { useAnswers } from '../data/answered';
 import { isShown } from '../data/isShown';
 import { whenFree } from '../data/whenFree';
 import type { StepWidth } from './stepWidth';
@@ -33,6 +34,8 @@ export interface LogsVolume {
   /** The current key's error; null when none or an `AbortError`. */
   readonly error: unknown;
   readonly fetching: boolean;
+  /** `shown` answers the question asked now, or a refresh of it is out, and nothing failed (#888). */
+  readonly settled: boolean;
   /** Cancels the key's request in flight, then fetches again. */
   rerun(): void;
 }
@@ -60,6 +63,8 @@ export function useLogsVolume(a: {
   readonly enabled: boolean;
   /** The label filters (#193); absent = none. */
   readonly filters?: readonly LabelFilter[];
+  /** The range as written: a refresh keeps it (#888); absent = the window's times. */
+  readonly range?: string;
 }): LogsVolume {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -126,9 +131,13 @@ export function useLogsVolume(a: {
   const kept = last?.tenant === tenant && last.filters === fJson ? last.result : null;
   const shown = q === '' ? null : query.isError ? kept : (data ?? kept);
   const error = query.isError && !isAbort(query.error) ? query.error : null;
+  const range = a.range ?? `${String(fromMs)}|${String(toMs)}`;
+  const question = JSON.stringify([tenant, q, fJson, range]);
+  const own = data !== undefined && shown === data && !query.isPlaceholderData && !query.isError;
+  const settled = useAnswers(shown, own, question) && !query.isError;
 
   return useMemo(
-    () => ({ shown, error, fetching: query.isFetching, rerun }),
-    [shown, error, query.isFetching, rerun],
+    () => ({ shown, error, fetching: query.isFetching, settled, rerun }),
+    [shown, error, query.isFetching, settled, rerun],
   );
 }

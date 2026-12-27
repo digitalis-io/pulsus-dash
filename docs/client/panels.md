@@ -46,6 +46,35 @@ panel. `Promise.all` therefore settles with the main request's error first, and 
 settles after the run aborted resolves an unread promise. See
 [Boards › The baseline run](boards.md#the-baseline-run).
 
+## No data (#888)
+
+A complete answer with nothing to draw is the message `noData` (VIZ-151), drawn by `kit/NoData.tsx`: two
+muted lines in the middle of whatever box it stands in. In a low or narrow box the second line goes from
+sight and stays for a screen reader. It is no live region, or every refresh would read it out.
+
+| What | Where |
+|---|---|
+| Is there nothing? | `noDataOf(kind, result)` (`vis/noData.ts`): `series` for none at all; `values` for a line or bars without a finite value in the **visible** result, not the held span |
+| Is that the answer? | `isAnswered(run)`: an outcome that is not `partial` and not `moved` |
+| `PanelOutcome.partial` | From `Assembled.partial`, which the range store sets on what `peekFilled` fills in, as placeholder and as the data of a load that was let go; a merge has it when a part does |
+| `PanelRun.moved` | The outcome was given to another question (`data/answered.ts`): the key's head and the range as written |
+| Its own text | `vis.fields.defaults.noValue`, when there are no series; on a stat as large as a value (`large`) |
+
+- **Not answered** is `loading`, so "No data" never stands for a part of an answer or for another range.
+  Older data that still stand are drawn as before.
+- **A refresh** keeps the last whole answer: a fill with nothing in it doesn't take its place. A log
+  stream's refresh is a new pager; `logs/useKeptEmpty.ts` shows the older one after an empty answer until
+  the new one has answered the same question.
+- **Data come back:** `BeforeDrawContext` (`charts/beforeDraw.ts`) gives the chart the "No data" that stood
+  there as its cover until its first draw, in place of "Loading".
+- A table and a map stay their own views, with `noData`; they and an empty log list draw `NoData`
+  themselves. `data-panel-state` is `noData` for all. A table whose filters hide every row keeps its grid.
+- An alert's chart (backtest, rule preview) keeps its axes without series (`framePlan`'s `emptyAxes`):
+  the rule's lines and lanes stand on them.
+
+The strings are in `i18n/messages.panels.ts`, read by `tp()` (`boards/t.ts`), apart from the first
+load's catalogue.
+
 ## The pipeline
 
 For one run (and an optional baseline run over the shifted window, T22-012):
@@ -691,7 +720,7 @@ Z = 0 and `−1d`, `−7d` behind, never a tilted disc (#456).
 
 A board stat is planned by `statPlan` (`vis/stat.ts`, T22 §4.1,
 [ADR-0051](../../designs/adr/0051-chart-seam-stat-tiles.md)) whenever its answer has a series or is a
-scalar; an answer with no series keeps the empty frame. `panelRun.ts`'s `statView` caches the plan
+scalar; an answer with no series is [No data](#no-data-888). `panelRun.ts`'s `statView` caches the plan
 per result and baseline result (identity) and per unit, options, thresholds and legend name (JSON),
 and puts `stat` on the frame view: every tile, the layout, the notice, the coverage, the table rows
 and the summary facts.

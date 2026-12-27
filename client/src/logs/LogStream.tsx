@@ -34,6 +34,8 @@ import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
 import type { InspectorTarget } from '../inspector/types';
 import { cx } from '../kit/cx';
+import { NoData } from '../kit/NoData';
+import { nothingIn } from './useKeptEmpty';
 import { formatClockMs } from '../i18n/format';
 import { useTimeZone } from '../state/timeZone';
 import { font, size } from '../styles/tokens';
@@ -872,6 +874,11 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
             />
           )}
         </div>
+        {nothingIn(state) && !patterns && (
+          <div className={cx(styles['noData'])}>
+            <NoData detail={t('logs.empty')} />
+          </div>
+        )}
         {minimap ? (
           <LogMinimap
             ref={minimapRef}

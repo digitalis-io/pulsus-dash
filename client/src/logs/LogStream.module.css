@@ -29,6 +29,13 @@
   min-height: 0;
 }
 
+/* "No data" (#888) over the empty list, which keeps the focus and the keys. */
+.noData {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 /* Under Patterns the lists keep their layout and scroll position, unseen and inert (#376). */
 .lists[inert] {
   visibility: hidden;

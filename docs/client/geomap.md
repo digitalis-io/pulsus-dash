@@ -644,7 +644,7 @@ draw status. Export CSV downloads the CSV. "Show table" focuses the first toggle
 | invalid | "Invalid map data (‹detail›)" | the status | the text |
 | mapDataUnavailable | "Map data unavailable" and Show table | Show table | the text |
 | tooSmall | "Too small to show a map: ‹N› series" and Show table | Show table | the text |
-| empty | the basemap and "No series in this window" | that line | the text |
+| empty | the basemap and "No data" (`kit/NoData.tsx`, #888); "Loading…" while the answer is one to an older time range | that line (no live region) | the text |
 | noneShown | the basemap, "No series could be placed: ‹parts›" and Show table | that line | the text |
 | ok | the marks, the list | the first item (or the placeholder), once the marks arrive | "‹n› marks" |
 | a refetch that failed | the map kept; the meter `… · stale (HH:mm:ss)` | unchanged | "Couldn't refresh" |

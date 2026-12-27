@@ -17,6 +17,8 @@ export type FramePlan =
   | { readonly spec: VisSpec; readonly data: FrameData; readonly notice: null }
   | { readonly spec: VisSpec; readonly data: null; readonly notice: 'noBuckets' }
   | { readonly spec: VisSpec; readonly data: null; readonly notice: 'tooManyTimestamps' }
+  /** The answer has no series (#888); whether it is all of the answer is for the caller to know. */
+  | { readonly spec: VisSpec; readonly data: null; readonly notice: 'noData' }
   | { readonly spec: null; readonly data: null; readonly notice: 'string' }
   /** A geomap is planned by `vis/geo/plan.ts` (T24-088; #234 Part 3 §4.7). */
   | { readonly spec: null; readonly data: null; readonly notice: 'geomap' };
@@ -107,6 +109,8 @@ export function framePlan(
     readonly units: PanelUnits;
     /** The values cover their step (`perStep`, or a rate the server applied): a state timeline's (#857). */
     readonly perStep?: boolean;
+    /** Without a series the axes are drawn all the same: an alert's chart has its lines on them. */
+    readonly emptyAxes?: boolean;
   },
 ): FramePlan {
   // A geomap is planned by `vis/geo/plan.ts` (T24-088), never here.
@@ -149,6 +153,7 @@ export function framePlan(
         return { spec, data: null, notice: 'noBuckets' };
     }
   }
+  if (r.series.length === 0 && o.emptyAxes !== true) return { spec, data: null, notice: 'noData' };
   const isolated =
     o.isolatedKey === null ? undefined : r.series.find((s) => s.key === o.isolatedKey);
   if (vis !== 'heatmap') {

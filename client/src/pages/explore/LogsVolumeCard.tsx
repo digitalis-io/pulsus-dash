@@ -5,7 +5,7 @@
  */
 import { useMemo, type JSX } from 'react';
 import { ChartFrame } from '../../charts/ChartFrame';
-import { volumePlan } from '../../explore/logsRun';
+import { emptyVolume, volumePlan } from '../../explore/logsRun';
 import { errorView } from '../../explore/statusText';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useFollowing } from '../../state/followWindow';
@@ -19,6 +19,7 @@ import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { CompletenessNotice } from './CompletenessNotice';
 import styles from './Explore.module.css';
+import { NothingToDraw } from './NothingToDraw';
 import { SHIMMER_DELAY_MS } from './ResultCard';
 
 export interface LogsVolumeCardProps {
@@ -55,6 +56,8 @@ export function LogsVolumeCard({
     [q, title, unit],
   );
   const inspect = useChartInspect(origin);
+  // No line in the range: no level, or only zeros.
+  const none = shown !== null && emptyVolume(shown);
   return (
     <Card title={t('explore.logs.volume.card')}>
       {shown !== null && (
@@ -73,7 +76,8 @@ export function LogsVolumeCard({
       )}
       <div className={cx(styles['chartHost'])} aria-busy={shimmer}>
         {shimmer && <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />}
-        {plan !== null && (
+        {none && <NothingToDraw why="series" settled={volume.settled} fetching={volume.fetching} />}
+        {plan !== null && !none && (
           <ChartFrame spec={plan.spec} data={plan.data} fetching={volume.fetching} {...inspect} />
         )}
       </div>
