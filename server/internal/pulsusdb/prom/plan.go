@@ -25,7 +25,8 @@ const (
 	// MaxExpandedBytes is the processing cap, the request-body limit (T06-021): a substituted
 	// text over it is refused (row 9) even if a rewrite would shrink it.
 	MaxExpandedBytes = 2 << 20
-	// DefaultScrapeMs is the scrape interval S of ADR-0021 until a per-binding one exists.
+	// DefaultScrapeMs is the scrape interval S of ADR-0021 of a query without a data interval of
+	// its own (Inputs.ScrapeMs, #888).
 	DefaultScrapeMs = 15_000
 )
 
@@ -188,11 +189,14 @@ func FloorStep(stepMs, floorMs int64) int64 {
 	return (stepMs + floorMs - 1) / floorMs * floorMs
 }
 
-// RateWindowMs is max(step + DefaultScrapeMs, 4 × DefaultScrapeMs) (#303): the conventional
-// window, one scrape longer than the step and at least four scrapes, so a rate follows the step
-// and keeps its short spikes.
+// RateWindowMs is max(step + S, 4 × S) (#303) for the data interval S = scrapeMs (#888), or
+// DefaultScrapeMs when scrapeMs is 0: the conventional window, one scrape longer than the step and
+// at least four scrapes, so a rate follows the step and keeps its short spikes.
 func RateWindowMs(stepMs, scrapeMs int64) int64 {
-	return max(stepMs+DefaultScrapeMs, 4*DefaultScrapeMs)
+	if scrapeMs <= 0 {
+		scrapeMs = DefaultScrapeMs
+	}
+	return max(stepMs+scrapeMs, 4*scrapeMs)
 }
 
 var durationUnits = []struct {

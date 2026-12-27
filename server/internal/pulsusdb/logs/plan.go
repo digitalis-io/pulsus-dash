@@ -106,10 +106,13 @@ func (p Planned) ToSource(sentByte int) (rawByte int, ok bool) {
 	return at(p.sub, len(p.Expanded), e)
 }
 
-// RateWindowMs is max(step + DefaultScrapeMs, 4 × DefaultScrapeMs), PromQL's window at the same
-// step (#303), so one board means one window.
+// RateWindowMs is max(step + S, 4 × S) for the data interval S = scrapeMs (#888), or DefaultScrapeMs
+// when scrapeMs is 0: PromQL's window at the same step (#303), so one board means one window.
 func RateWindowMs(stepMs, scrapeMs int64) int64 {
-	return max(stepMs+DefaultScrapeMs, 4*DefaultScrapeMs)
+	if scrapeMs <= 0 {
+		scrapeMs = DefaultScrapeMs
+	}
+	return max(stepMs+scrapeMs, 4*scrapeMs)
 }
 
 var durationUnits = []struct {

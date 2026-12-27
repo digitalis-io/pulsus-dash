@@ -142,7 +142,7 @@ func toRule(h store.RuleHead, links []core.RuleLinkStatus) (core.AlertRule, erro
 	return core.AlertRule{
 		RuleSummary: core.RuleSummary{UID: h.UID, Title: h.Title, Kind: h.Kind, Severity: r.Severity, Version: h.Version,
 			UpdatedAt: h.UpdatedAt, UpdatedBy: h.Author, Links: h.Links, Paused: h.Paused},
-		ID: h.ID, OwnerTeam: r.OwnerTeam, ETag: h.ETag, SchemaVersion: rulespec.SchemaVersion, Spec: canon, LinkStatus: links,
+		ID: h.ID, OwnerTeam: r.OwnerTeam, ETag: h.ETag, SchemaVersion: rulespec.SchemaVersionOf(r), Spec: canon, LinkStatus: links,
 		Folder: h.Folder, ManagedBy: h.ManagedBy,
 	}, nil
 }
@@ -470,7 +470,7 @@ func (s *Service) SaveRule(ctx context.Context, rc *core.RequestCtx, uid string,
 			return err
 		}
 		next := head.Version + 1
-		if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: next, SchemaVersion: rulespec.SchemaVersion,
+		if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: next, SchemaVersion: rulespec.SchemaVersionOf(p.rule),
 			Spec: p.canon, ContentHash: p.hash[:], Author: rc.Actor}); err != nil {
 			return err
 		}
@@ -639,7 +639,7 @@ func (s *Service) GetVersion(ctx context.Context, rc *core.RequestCtx, uid strin
 	if out.Spec, err = rulespec.Canonical(r); err != nil {
 		return core.RuleVersion{}, err
 	}
-	out.SchemaVersion = rulespec.SchemaVersion
+	out.SchemaVersion = rulespec.SchemaVersionOf(r)
 	return out, nil
 }
 

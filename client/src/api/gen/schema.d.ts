@@ -496,7 +496,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Plans the draft's condition ref as the evaluator's tick does (the same planner: expansion, rate, the fan-out regex, filters, step = the ref's planStepMs or the interval; in the interactive class) and runs that exact text as a range query over [from, to] on the rule's own step grid (#528 Part A, T16 §5.1). No verdict: the backtest is #627. Every refusal before the run makes no PulsusDB call: the body (at most 256 KiB, exactly draft, from and to, integers), the draft (every check of a save; fields at /draft pointers), the window (0 ≤ from < to; to at most the PromQL or LogQL bound), the step (at most 7 d, rule.preview.stepTooLarge) and the grid (at most 11 000 steps, range.too_long), the tenant binding of the organisation (rule.tenant.unknown) and the data scope (T16-036). A planner refusal is at /draft/queries/<i>/text with its key; a LogQL query that answers log lines is rule.preview.notMetric. Hand-written handler; excluded from server generation. */
+        /** @description Plans the draft's condition ref as the evaluator's tick does (the same planner: expansion, rate, the fan-out regex, filters, step = the ref's planStepMs or the interval, rate window by its scrapeMs; in the interactive class) and runs that exact text as a range query over [from, to] on the rule's own step grid (#528 Part A, T16 §5.1). No verdict: the backtest is #627. Every refusal before the run makes no PulsusDB call: the body (at most 256 KiB, exactly draft, from and to, integers), the draft (every check of a save; fields at /draft pointers), the window (0 ≤ from < to; to at most the PromQL or LogQL bound), the step (at most 7 d, rule.preview.stepTooLarge) and the grid (at most 11 000 steps, range.too_long), the tenant binding of the organisation (rule.tenant.unknown) and the data scope (T16-036). A planner refusal is at /draft/queries/<i>/text with its key; a LogQL query that answers log lines is rule.preview.notMetric. Hand-written handler; excluded from server generation. */
         post: operations["previewAlertRule"];
         delete?: never;
         options?: never;
@@ -685,7 +685,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate and planStepMs kept; a ref the rule lacks is appended), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation. */
+        /** @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate, planStepMs and scrapeMs kept; a ref the rule lacks is appended), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation. */
         post: operations["resyncAlertRuleLink"];
         delete?: never;
         options?: never;
@@ -1729,6 +1729,8 @@ export interface components {
             step_ms?: number;
             /** Format: int64 */
             range_ms?: number;
+            /** Format: int64 */
+            scrape_ms?: number;
             filters?: components["schemas"]["LabelFilters"];
             /** @enum {string} */
             rank?: "mean" | "max" | "p95" | "last";
@@ -1746,6 +1748,8 @@ export interface components {
             step_ms?: number;
             /** Format: int64 */
             range_ms?: number;
+            /** Format: int64 */
+            scrape_ms?: number;
             filters?: components["schemas"]["LabelFilters"];
         };
         /** @description Label filters (the board's f=, */
@@ -1921,6 +1925,10 @@ export interface components {
             /** Format: int64 */
             to: number;
             width_px: number;
+            /** Format: int64 */
+            min_step_ms?: number;
+            /** Format: int64 */
+            scrape_ms?: number;
             /** @default 1000 */
             limit: number;
             direction?: components["schemas"]["LogDirection"];
@@ -2861,6 +2869,11 @@ export interface components {
             rate?: string;
             /** Format: int64 */
             planStepMs?: number;
+            /**
+             * Format: int64
+             * @description How often the query's data arrives, in ms (#888): the rate window spans at least four of it; absent = 15 s. The condition's entry is the one planned with, so an expression has the largest of its inputs'. A rule with it is stored at schemaVersion 2, any other at 1
+             */
+            scrapeMs?: number;
         };
         RuleCondition: {
             /** @enum {string} */

@@ -30,7 +30,7 @@ const (
 	kString kind = iota
 	kBool
 	kNumber // any JSON number that is a finite float64
-	kInt    // an integer spelling (no '.', 'e' or 'E') within [min, 2^53 − 1]
+	kInt    // an integer spelling (no '.', 'e' or 'E') within [min, max], max 2^53 − 1 when empty
 	kArray
 	kObject
 	kMap // an object of any keys, each value of elem
@@ -42,8 +42,9 @@ type valueType struct {
 	kind  kind
 	shape []field
 	elem  *valueType
-	// kInt: the minimum as a decimal digit string and the keys of its two refusals.
-	min, keyNotInt, keyRange string
+	// kInt: the bounds as decimal digit strings (max "" is maxSafeInt) and the keys of its two
+	// refusals.
+	min, max, keyNotInt, keyRange string
 }
 
 // field is one key of an object shape, in table order (missing required keys are reported in it).
@@ -62,7 +63,9 @@ var (
 	queryShape = []field{{"ref", true, tString}, {"lang", true, tString}, {"text", true, tString},
 		{"rate", false, tString},
 		{"planStepMs", false, valueType{kind: kInt, min: "1000",
-			keyNotInt: "rule.queries.planStepMs.notInteger", keyRange: "rule.queries.planStepMs.outOfRange"}}}
+			keyNotInt: "rule.queries.planStepMs.notInteger", keyRange: "rule.queries.planStepMs.outOfRange"}},
+		{"scrapeMs", false, valueType{kind: kInt, min: "15000", max: "86400000",
+			keyNotInt: "rule.queries.scrapeMs.notInteger", keyRange: "rule.queries.scrapeMs.outOfRange"}}}
 	conditionShape = []field{{"type", true, tString}, {"ref", false, tString}, {"op", false, tString},
 		{"value", false, tNumber}, {"low", false, tNumber}, {"high", false, tNumber}, {"by", false, tNumber},
 		{"byMode", false, tString}, {"over", false, tString}, {"minScore", false, tNumber}, {"objective", false, tNumber},
@@ -200,10 +203,14 @@ func (c *shapeChecker) number(pointer, s string, t valueType) {
 			c.add(pointer, keyType)
 		}
 	case kInt:
+		maxInt := t.max
+		if maxInt == "" {
+			maxInt = maxSafeInt
+		}
 		switch {
 		case strings.ContainsAny(s, ".eE"):
 			c.add(pointer, t.keyNotInt)
-		case strings.HasPrefix(s, "-") || cmpDecimal(s, t.min) < 0 || cmpDecimal(s, maxSafeInt) > 0:
+		case strings.HasPrefix(s, "-") || cmpDecimal(s, t.min) < 0 || cmpDecimal(s, maxInt) > 0:
 			c.add(pointer, t.keyRange)
 		}
 	default:

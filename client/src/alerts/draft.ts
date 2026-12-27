@@ -254,6 +254,7 @@ export function draftFromSpec(s: AlertRuleSpec): RuleDraft {
       text: q.text,
       ...(q.rate === undefined ? {} : { rate: q.rate }),
       ...(q.planStepMs === undefined ? {} : { planStepMs: q.planStepMs }),
+      ...(q.scrapeMs === undefined ? {} : { scrapeMs: q.scrapeMs }),
     });
   }
   const keep: { -readonly [K in keyof DraftKeep]: DraftKeep[K] } = {};
@@ -453,6 +454,7 @@ export function specFromDraft(d: RuleDraft): AlertRuleSpec {
     text: q.text,
     ...(q.rate === undefined ? {} : { rate: q.rate }),
     ...(q.planStepMs === undefined ? {} : { planStepMs: q.planStepMs }),
+    ...(q.scrapeMs === undefined ? {} : { scrapeMs: q.scrapeMs }),
   }));
   const has = (k: PresentKey, isDefault: boolean): boolean => !isDefault || d.present.has(k);
   const labels = rowMap(d.labels);

@@ -139,6 +139,9 @@ export const alertsMessages = {
   'alerts.queries.addExpression': 'Add expression',
   'alerts.queries.remove': 'Remove {ref}',
   'alerts.queries.rateOff': 'Rate off',
+  'alerts.queries.interval': 'Data interval {interval}: a rate spans at least four of it',
+  'alerts.queries.intervalRemove': 'Remove',
+  'alerts.queries.intervalRemoveOf': 'Remove the data interval of {ref}',
 
   'alerts.details.title': 'Details',
   'alerts.details.name': 'Title',
@@ -429,6 +432,8 @@ export const alertsMessages = {
   'alerts.err.rule.queries.rate.invalid': 'Rate must be on or off',
   'alerts.err.rule.queries.planStepMs.notInteger': 'The step must be whole milliseconds',
   'alerts.err.rule.queries.planStepMs.outOfRange': 'The step must be at least 1 s',
+  'alerts.err.rule.queries.scrapeMs.notInteger': 'The data interval must be whole milliseconds',
+  'alerts.err.rule.queries.scrapeMs.outOfRange': 'The data interval must be from 15 s to 1 d',
   'alerts.err.rule.queries.data.none': 'Add a PromQL or LogQL query',
   'alerts.err.rule.queries.expression.none': 'Name a query, such as A / B',
   'alerts.err.rule.queries.expression.chained': 'An expression cannot name another expression',

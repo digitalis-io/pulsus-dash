@@ -8185,7 +8185,9 @@ type LogqlRangeRequest struct {
 	Filters   *LabelFilters `json:"filters,omitempty"`
 	From      int64         `json:"from"`
 	Limit     *int          `json:"limit,omitempty"`
+	MinStepMs *int64        `json:"min_step_ms,omitempty"`
 	Query     string        `json:"query"`
+	ScrapeMs  *int64        `json:"scrape_ms,omitempty"`
 	TimeoutMs *int          `json:"timeout_ms,omitempty"`
 	To        int64         `json:"to"`
 
@@ -8853,6 +8855,7 @@ type PromInstantRequest struct {
 	Filters   *LabelFilters `json:"filters,omitempty"`
 	Query     string        `json:"query"`
 	RangeMs   *int64        `json:"range_ms,omitempty"`
+	ScrapeMs  *int64        `json:"scrape_ms,omitempty"`
 	StepMs    *int64        `json:"step_ms,omitempty"`
 	TimeoutMs *int          `json:"timeout_ms,omitempty"`
 
@@ -8911,6 +8914,7 @@ type PromRangeRequest struct {
 	Rank       *PromRangeRequestRank `json:"rank,omitempty"`
 	RankFinite *bool                 `json:"rank_finite,omitempty"`
 	Rate       *bool                 `json:"rate,omitempty"`
+	ScrapeMs   *int64                `json:"scrape_ms,omitempty"`
 	StepMs     *int64                `json:"step_ms,omitempty"`
 	TimeoutMs  *int                  `json:"timeout_ms,omitempty"`
 	To         int64                 `json:"to"`
@@ -9565,7 +9569,10 @@ type RuleQuery struct {
 	PlanStepMs *int64        `json:"planStepMs,omitempty"`
 	Rate       *string       `json:"rate,omitempty"`
 	Ref        RuleQueryRef  `json:"ref"`
-	Text       string        `json:"text"`
+
+	// ScrapeMs How often the query's data arrives, in ms (#888): the rate window spans at least four of it; absent = 15 s. The condition's entry is the one planned with, so an expression has the largest of its inputs'. A rule with it is stored at schemaVersion 2, any other at 1
+	ScrapeMs *int64 `json:"scrapeMs,omitempty"`
+	Text     string `json:"text"`
 }
 
 // RuleQueryLang defines model for RuleQuery.Lang.

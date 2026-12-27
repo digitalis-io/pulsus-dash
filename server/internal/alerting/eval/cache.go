@@ -50,7 +50,7 @@ type compiled struct {
 	notify   bool
 }
 
-// The skip reasons of alerting_rule_skipped.
+// The skip reasons of alerting_rule_skipped and dash_alerting_rules_skipped.
 const (
 	skipDecode      = "decode"
 	skipSchema      = "schema_too_new"
@@ -58,6 +58,9 @@ const (
 	skipInvalid     = "invalid"
 	skipBinding     = "unknown_binding"
 )
+
+// skipReasons are every reason, so the gauge has a value for each.
+var skipReasons = []string{skipDecode, skipSchema, skipUnsupported, skipInvalid, skipBinding}
 
 // Run keeps the rule cache for the process lifetime (every candidate, leading or not): a refresh
 // now, on each NOTIFY or LISTEN (re)registration after a 100 ms debounce, and every Refresh. A
@@ -115,7 +118,8 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 // refresh builds and publishes a new snapshot (plan #569 §4.2): rules_for_eval, then per
 // organisation one transaction reading the bindings and the specs of new or changed versions.
 // Every rule gets a new Rule value with the current metadata and binding; a version whose spec does
-// not decode or compile, or whose binding is unknown, is left out and logged once.
+// not decode or compile, or whose binding is unknown, is left out, logged once and counted by
+// dash_alerting_rules_skipped.
 func (e *Evaluator) refresh(ctx context.Context) error {
 	e.cacheMu.Lock()
 	defer e.cacheMu.Unlock()
@@ -142,6 +146,7 @@ func (e *Evaluator) refresh(ctx context.Context) error {
 	}
 	snap := &snapshot{rules: map[uuid.UUID]*Rule{}}
 	live := map[verKey]bool{}
+	skipped := map[string]int{}
 	for _, org := range orgs {
 		err := e.rd.ReadOrg(ctx, org, func(ctx context.Context, or orgReader) error {
 			bindings, err := or.TenantBindings(ctx)
@@ -169,10 +174,13 @@ func (e *Evaluator) refresh(ctx context.Context) error {
 				e.compile(v)
 			}
 			for _, r := range byOrg[org] {
-				if rule := e.ruleOf(r, bindings); rule != nil {
-					snap.rules[r.ID] = rule
-					snap.list = append(snap.list, rule)
+				rule, reason := e.ruleOf(r, bindings)
+				if rule == nil {
+					skipped[reason]++
+					continue
 				}
+				snap.rules[r.ID] = rule
+				snap.list = append(snap.list, rule)
 			}
 			return nil
 		})
@@ -215,6 +223,7 @@ func (e *Evaluator) refresh(ctx context.Context) error {
 		return strings.Compare(a.Slug, b.Slug)
 	})
 	e.snap.Store(snap)
+	e.o.Metrics.rulesSkipped(skipped)
 	return nil
 }
 
@@ -275,20 +284,21 @@ func (e *Evaluator) skip(k verKey, reason string, err error) {
 }
 
 // ruleOf builds the snapshot's Rule of a ref: the compiled version with the ref's current metadata
-// and the binding resolved from this refresh's bindings; nil when it cannot be evaluated.
-func (e *Evaluator) ruleOf(r core.EvalRuleRef, bindings []core.TenantBinding) *Rule {
+// and the binding resolved from this refresh's bindings; nil and the skip reason when it cannot be
+// evaluated ("" when the version is not stored: deleted since the refs were read).
+func (e *Evaluator) ruleOf(r core.EvalRuleRef, bindings []core.TenantBinding) (*Rule, string) {
 	k := verKey{r.ID, r.Version}
 	c, ok := e.compiled[k]
 	if !ok {
-		return nil
+		return nil, e.bad[k]
 	}
 	binding, ok := ResolveBinding(c.spec.Tenant, bindings)
 	if !ok {
 		e.skip(k, skipBinding, nil)
-		return nil
+		return nil, skipBinding
 	}
 	return &Rule{Org: r.Org, ID: r.ID, UID: r.UID, Version: r.Version, Paused: r.Paused, OwnerSA: r.OwnerSA, OwnerTeam: r.OwnerTeam,
-		Spec: c.spec, Core: c.core, Interval: c.interval, Offset: c.offset, Binding: binding.ID, Tenant: binding, Notify: c.notify}
+		Spec: c.spec, Core: c.core, Interval: c.interval, Offset: c.offset, Binding: binding.ID, Tenant: binding, Notify: c.notify}, ""
 }
 
 // ResolveBinding is the binding of slug, or the organisation's first by slug when slug is nil

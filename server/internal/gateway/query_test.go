@@ -385,37 +385,42 @@ func TestPlanAuthorityRanked(t *testing.T) {
 // LogQL range route, refused at its pointer before any upstream request; in bounds it sets the rate
 // window, and 15 s is the plan without the member, byte for byte. The volume route has no such member.
 func TestScrapeBounds(t *testing.T) {
-	fake, url := fakeharness.Start(t)
-	h := plannedGateway(t, url, fixedNow)
-	up := newLogUpstream(t, func(w http.ResponseWriter, _ *http.Request) { writeJSONBody(w, emptyStreams) })
-	lh, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	up := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/api/v1/query_range") && !strings.Contains(r.URL.Path, "logs"):
+			writeJSONBody(w, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
+		case strings.HasSuffix(r.URL.Path, "/api/v1/query"):
+			writeJSONBody(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+		default:
+			writeJSONBody(w, emptyStreams)
+		}
+	})
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	sent := func() int { return len(up.requests()) }
 	const macro = "rate(x[$__rate_interval])"
 	routes := []struct {
 		name string
 		post func(extra ...string) *httptest.ResponseRecorder
-		sent func() int
 		text string // the planned text with a window of %s
 	}{
-		{"range", func(e ...string) *httptest.ResponseRecorder { return postJSON(h, rangePath, rangeBody(macro, e...)) },
-			func() int { return len(fake.Requests()) }, "rate(x[%s])"},
+		{"range", func(e ...string) *httptest.ResponseRecorder { return postJSON(h, rangePath, rangeBody(macro, e...)) }, "rate(x[%s])"},
 		{"range, bare counter", func(e ...string) *httptest.ResponseRecorder {
 			return postJSON(h, rangePath, rangeBody("x_total", e...))
-		},
-			func() int { return len(fake.Requests()) }, "rate(x_total[%s])"},
+		}, "rate(x_total[%s])"},
 		{"instant", func(e ...string) *httptest.ResponseRecorder {
 			return postJSON(h, instantPath, instantBody(macro, append([]string{`"step_ms":15000`}, e...)...))
-		}, func() int { return len(fake.Requests()) }, "rate(x[%s])"},
+		}, "rate(x[%s])"},
 		{"logs", func(e ...string) *httptest.ResponseRecorder {
-			return postJSON(lh, logRangePath, logBody(`{app="x"} | duration > $__rate_interval`, strings.Join(append([]string{""}, e...), ",")))
-		}, func() int { return len(up.requests()) }, `{app="x"} | duration > %s`},
+			return postJSON(h, logRangePath, logBody(`{app="x"} | duration > $__rate_interval`, strings.Join(append([]string{""}, e...), ",")))
+		}, `{app="x"} | duration > %s`},
 	}
 	for _, r := range routes {
-		before := r.sent()
+		before := sent()
 		for _, bad := range []string{"14999", "86400001", "0", "-1"} {
 			wantError(t, r.name+" "+bad, r.post(`"scrape_ms":`+bad), 400, "invalid", "/scrape_ms", "field.range")
 		}
 		wantError(t, r.name+" text", r.post(`"scrape_ms":"1m"`), 400, "invalid", "/scrape_ms", "field.type")
-		if n := r.sent() - before; n != 0 {
+		if n := sent() - before; n != 0 {
 			t.Errorf("%s: %d upstream requests for refusals", r.name, n)
 		}
 		plain := r.post()
@@ -430,7 +435,7 @@ func TestScrapeBounds(t *testing.T) {
 		}
 	}
 	for _, m := range []string{"scrape_ms", "min_step_ms"} {
-		wantError(t, "volume "+m, postJSON(lh, logVolumePath, logBody(`{app="x"}`, `,"`+m+`":60000`)), 400, "invalid", "/"+m, "field.unknown")
+		wantError(t, "volume "+m, postJSON(h, logVolumePath, logBody(`{app="x"}`, `,"`+m+`":60000`)), 400, "invalid", "/"+m, "field.unknown")
 	}
 	wantError(t, "PromQL range min_step_ms", postJSON(h, rangePath, rangeBody("x", `"min_step_ms":60000`)), 400, "invalid", "/min_step_ms", "field.unknown")
 }

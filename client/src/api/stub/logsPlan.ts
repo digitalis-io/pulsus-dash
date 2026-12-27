@@ -96,9 +96,9 @@ const MAX_NAME_LEN = 64;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** `max(step + 15 s, 60 s)` (#303): PromQL's window at the same step. */
-export function logsRateWindowMs(stepMs: number, _scrapeMs?: number): number {
-  return rateWindowMs(stepMs);
+/** PromQL's window at the same step and data interval (#303, #888). */
+export function logsRateWindowMs(stepMs: number, scrapeMs?: number): number {
+  return rateWindowMs(stepMs, scrapeMs);
 }
 
 /** The largest of d, h, m, s that divides `ms` (> 0), else `<ms>ms`. */
@@ -262,11 +262,11 @@ const PLACEHOLDERS: Macros = {
   rangeMs: encoder.encode('1'),
 };
 
-function macrosAt(stepMs: number, rangeMs: number): Macros {
+function macrosAt(stepMs: number, rangeMs: number, scrapeMs?: number): Macros {
   const r = rangeMacros(rangeMs);
   return {
     interval: encoder.encode(formatDuration(stepMs)),
-    rateInterval: encoder.encode(formatDuration(rateWindowMs(stepMs))),
+    rateInterval: encoder.encode(formatDuration(rateWindowMs(stepMs, scrapeMs))),
     range: encoder.encode(r.range),
     rangeS: encoder.encode(r.rangeS),
     rangeMs: encoder.encode(r.rangeMs),
@@ -785,7 +785,8 @@ export function prepareLogs(i: LogsPlanInputs): LogsPrepared | LogsStubPlanError
   const hash = hashAt(sub);
   if (hash >= 0) return hashError(at(s.sub.segs, sub.length, hash));
   const checkCap = (stepMs: number): LogsStubPlanError | null =>
-    substitute(raw, vars, macrosAt(stepMs, i.rangeMs ?? 0), false).size > MAX_EXPANDED_BYTES
+    substitute(raw, vars, macrosAt(stepMs, i.rangeMs ?? 0, i.scrapeMs), false).size >
+    MAX_EXPANDED_BYTES
       ? PROCESSING_CAP
       : null;
   return {
@@ -796,7 +797,7 @@ export function prepareLogs(i: LogsPlanInputs): LogsPrepared | LogsStubPlanError
       if (stepMs <= 0) return inputError('/step_ms', 'field.range', 'step_ms must be positive');
       const cap = checkCap(stepMs);
       if (cap !== null) return cap;
-      const e = substitute(raw, vars, macrosAt(stepMs, i.rangeMs ?? 0), true);
+      const e = substitute(raw, vars, macrosAt(stepMs, i.rangeMs ?? 0, i.scrapeMs), true);
       let query = e.bytes;
       let rw: Segment[] = [
         { sentFrom: 0, sentLen: e.size, rawFrom: 0, rawLen: e.size, kind: 'copy' },

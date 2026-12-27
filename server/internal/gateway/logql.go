@@ -42,6 +42,10 @@ type logRangeRequest struct {
 	Limit     *int64  `json:"limit"`
 	Direction *string `json:"direction"`
 	Cursor    *string `json:"cursor"`
+	// ScrapeMs is the query's data interval, of the rate window alone (absent = 15 s), and MinStepMs
+	// a least step of the grid (#888). The volume route has neither.
+	ScrapeMs  *int64 `json:"scrape_ms"`
+	MinStepMs *int64 `json:"min_step_ms"`
 }
 
 type logVolumeRequest struct{ logCommon }
@@ -55,9 +59,13 @@ type logWindow struct {
 	vars     vars.Map
 	filters  []labelfilter.Filter
 	from, to int64
+	scrapeMs int64 // the data interval, 0 = the default
 	grid     pulsusdb.Grid
 	timeout  time.Duration
 }
+
+// logIntervals are the range route's data interval and least step in ms (#888), 0 = none.
+type logIntervals struct{ scrapeMs, minStepMs int64 }
 
 // toBeyond is the §3.3 row of a to past maxLogTimeMs (all five routes).
 func toBeyond(to int64) *reqError {
@@ -66,9 +74,9 @@ func toBeyond(to int64) *reqError {
 
 // readLogWindow is steps 1 and 2 of plan #116 §4.4 for the fields both POST routes share: the
 // body (into dst), the required fields, the bounds and the grid, whose end must not pass
-// maxLogTimeMs either. extra checks the route's own fields after the shared bounds. The query
-// text and its variables are checked by logs.Prepare (step 3).
-func (q *dataRoutes) readLogWindow(w http.ResponseWriter, r *http.Request, dst any, c *logCommon, extra func() *reqError) (logWindow, bool) {
+// maxLogTimeMs either. extra checks the route's own fields after the shared bounds and answers its
+// intervals. The query text and its variables are checked by logs.Prepare (step 3).
+func (q *dataRoutes) readLogWindow(w http.ResponseWriter, r *http.Request, dst any, c *logCommon, extra func() (logIntervals, *reqError)) (logWindow, bool) {
 	tenant, e := tenantParam(r)
 	if e == nil {
 		e = readBody(w, r, dst)
@@ -83,13 +91,14 @@ func (q *dataRoutes) readLogWindow(w http.ResponseWriter, r *http.Request, dst a
 	lw := logWindow{tenant: tenant, query: *c.Query, vars: c.Vars, filters: c.Filters, from: *c.From, to: *c.To}
 	timeout, te := timeoutOf(c.TimeoutMs)
 	wpx := *c.WidthPx
+	own, oe := extra()
 	if e := firstError(rangeIf(lw.from < 0, "/from", "from must be at least 0"), toBeyond(lw.to),
 		rangeIf(wpx < 1 || wpx > maxWidthPx, "/width_px", "width_px must be between 1 and 10000"),
-		rangeIf(lw.from >= lw.to, "/to", "to must be after from"), te, extra()); e != nil {
+		rangeIf(lw.from >= lw.to, "/to", "to must be after from"), te, oe); e != nil {
 		writeReqError(w, e)
 		return logWindow{}, false
 	}
-	grid, err := pulsusdb.LogGrid(lw.from, lw.to, int(wpx))
+	grid, err := pulsusdb.LogGridMin(lw.from, lw.to, int(wpx), own.minStepMs)
 	if err != nil {
 		writeReqError(w, fieldError("/from", "range.too_long", err.Error()))
 		return logWindow{}, false
@@ -98,14 +107,14 @@ func (q *dataRoutes) readLogWindow(w http.ResponseWriter, r *http.Request, dst a
 		writeReqError(w, fieldError("/to", "field.range", "to is too close to the end of the supported time range for this width"))
 		return logWindow{}, false
 	}
-	lw.grid, lw.timeout = grid, timeout
+	lw.grid, lw.timeout, lw.scrapeMs = grid, timeout, own.scrapeMs
 	return lw, true
 }
 
 // planLogWindow is steps 3–6 of plan #116 §4.4 for lw: the plan, or false once the refusal is written.
 func (q *dataRoutes) planLogWindow(w http.ResponseWriter, r *http.Request, lw logWindow, kind logplan.Kind) (logplan.Planned, bool) {
 	planned, e := q.logPlanFor(r.Context(), logplan.Inputs{Query: lw.query, Vars: lw.vars, Kind: kind, StepMs: lw.grid.Step,
-		RangeMs: lw.to - lw.from, Filters: lw.filters})
+		RangeMs: lw.to - lw.from, ScrapeMs: lw.scrapeMs, Filters: lw.filters})
 	if e != nil {
 		writeReqError(w, e)
 		return logplan.Planned{}, false
@@ -119,7 +128,7 @@ func (q *dataRoutes) planLogWindow(w http.ResponseWriter, r *http.Request, lw lo
 func (q *dataRoutes) serveLogsRange(w http.ResponseWriter, r *http.Request) {
 	var req logRangeRequest
 	limit, dir := int64(defaultLogLimit), pulsusdb.Backward
-	lw, ok := q.readLogWindow(w, r, &req, &req.logCommon, func() *reqError {
+	lw, ok := q.readLogWindow(w, r, &req, &req.logCommon, func() (logIntervals, *reqError) {
 		if req.Limit != nil {
 			limit = *req.Limit
 		}
@@ -137,7 +146,10 @@ func (q *dataRoutes) serveLogsRange(w http.ResponseWriter, r *http.Request) {
 		if req.Cursor != nil && !cursorPattern.MatchString(*req.Cursor) {
 			ce = fieldError("/cursor", "field.range", "cursor must be 48 base64url characters")
 		}
-		return firstError(rangeIf(limit < 1 || limit > pulsusdb.MaxLogLimit, "/limit", "limit must be between 1 and 5000"), de, ce)
+		scrapeMs, se := intervalOf("scrape_ms", req.ScrapeMs)
+		minStepMs, me := intervalOf("min_step_ms", req.MinStepMs)
+		return logIntervals{scrapeMs: scrapeMs, minStepMs: minStepMs},
+			firstError(rangeIf(limit < 1 || limit > pulsusdb.MaxLogLimit, "/limit", "limit must be between 1 and 5000"), de, ce, se, me)
 	})
 	if !ok {
 		return
@@ -211,7 +223,7 @@ func logPageCap(p *pulsusdb.LogPage) int {
 // go after the whole upstream matrix was read (T06-011 case 3).
 func (q *dataRoutes) serveLogsVolume(w http.ResponseWriter, r *http.Request) {
 	var req logVolumeRequest
-	lw, ok := q.readLogWindow(w, r, &req, &req.logCommon, func() *reqError { return nil })
+	lw, ok := q.readLogWindow(w, r, &req, &req.logCommon, func() (logIntervals, *reqError) { return logIntervals{}, nil })
 	if !ok {
 		return
 	}
