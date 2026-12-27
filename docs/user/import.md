@@ -28,7 +28,8 @@ drop files anywhere on the Boards page. You need the role Editor.
 
 **Undo import** takes back what you have imported in this dialog, until you close it. It first says what goes and what stays: a board
 that somebody has edited, moved or replaced since, or that an alert rule uses, stays, and so does a folder with something else in it. If the server
-never answered for a board and one like it is found, it is named as "May be of this import" before anything is deleted.
+never answered for a board and one like it is found, it is named as "May be of this import" before anything is deleted. What the server
+doesn't answer for stays and is named; press **Undo import** again to go on.
 
 **Imported before?** Such a board isn't ticked, and you choose: **Skip**, **Replace** (a new version of the board, which keeps its title, its folder and
 its earlier versions) or **Import again** (a second board). **A board that anybody has edited or moved since its import can't be

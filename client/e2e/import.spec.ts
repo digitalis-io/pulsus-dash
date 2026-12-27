@@ -106,6 +106,19 @@ test.describe('e2e:import', () => {
     await expect(page.getByText(/^Imported from checkout\.json on/)).toBeVisible();
   });
 
+  test('on a narrow window the focus goes to the report and back to the list', async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 760 });
+    await open(page, '/t/demo/boards');
+    await page.getByRole('main').getByRole('button', { name: 'Import dashboards…' }).click();
+    const d = await importReady(page);
+    await addFiles(page);
+    await option(page, /^Queues/).click();
+    await expect(d.getByRole('region', { name: 'What becomes of Queues' })).toBeFocused();
+    await expect(d.getByRole('listbox')).toBeHidden();
+    await press(page, 'All dashboards');
+    await expect(d.getByRole('listbox')).toBeFocused();
+  });
+
   test('a file of the largest size doesn’t hold up the page', async ({ page }) => {
     await open(page, '/t/demo/boards');
     await page.getByRole('main').getByRole('button', { name: 'Import dashboards…' }).click();

@@ -95,6 +95,8 @@ export interface MadeBoard {
   readonly version?: number;
   /** Found by its name and content after a lost answer: somebody else may have made it. */
   readonly unsure?: true;
+  /** The content of an unsure one that no try has been told of yet: the next try of the same finds it. */
+  readonly hash?: string;
 }
 export interface MadeFolder {
   readonly uid: string;
@@ -329,16 +331,16 @@ export async function importAll(jobs: readonly Job[], o: ImportOptions): Promise
       jobs.map((j) => j.key),
     )
   ).filter((k) => tree.area(k.folder) === area);
-  const found = await adopt(o);
+  await adopt(o);
   const out: Outcome[] = [];
   for (const job of jobs) {
     if (o.stopped?.() === true) break;
     o.begin?.(job);
     let got: Outcome;
     try {
-      const mine = found.find((b) => b.key === job.key && b.hash === job.hash);
+      const mine = foundFor(job, tree, o);
       got =
-        mine === undefined || mine.folder !== placeOf(job, tree, o)
+        mine === null
           ? await one(
               job,
               here.filter((k) => k.key === job.key),
@@ -369,33 +371,39 @@ function placeOf(job: Job, tree: Tree, o: ImportOptions): string | null {
   return at;
 }
 
-type Found = MadeBoard & { readonly hash: string };
+/** The board that an earlier try of the same made without an answer, once it is found: the try is told of it once. */
+function foundFor(job: Job, tree: Tree, o: ImportOptions): MadeBoard | null {
+  const all = o.record.created;
+  const at = all.findIndex((b) => b.key === job.key && b.hash === job.hash);
+  const mine = all[at];
+  if (mine === undefined || mine.folder !== placeOf(job, tree, o)) return null;
+  const rest: MadeBoard & { hash?: string } = { ...mine };
+  delete rest.hash;
+  all[at] = rest;
+  o.save(o.record);
+  return rest;
+}
 
 /**
  * Looks for what the run has made without an answer, and takes it into the record as unsure: Undo names it. What
- * isn't there stays among the lost: it may come yet. The boards that were found.
- */
-async function findLost(r: RunRecord, send: Send): Promise<Found[]> {
-  const out: Found[] = [];
+ * isn't there stays among the lost: it may come yet. */
+async function findLost(r: RunRecord, send: Send): Promise<void> {
   const left: Pending[] = [];
   for (const p of unanswereds(r)) {
     const { boards, folders } = await pendingOf(p, r, send);
-    r.created.push(...boards);
+    r.created.push(...boards.map((b) => (p.what === 'board' ? { ...b, hash: p.hash } : b)));
     r.folders.push(...folders);
-    if (p.what === 'board') out.push(...boards.map((b) => ({ ...b, hash: p.hash })));
     if (boards.length + folders.length === 0) left.push(p);
   }
   delete r.pending;
   if (left.length === 0) delete r.lost;
   else r.lost = left;
-  return out;
 }
 
-async function adopt(o: ImportOptions): Promise<Found[]> {
-  if (unanswereds(o.record).length === 0) return [];
-  const found = await findLost(o.record, o.send);
+async function adopt(o: ImportOptions): Promise<void> {
+  if (unanswereds(o.record).length === 0) return;
+  await findLost(o.record, o.send);
   o.save(o.record);
-  return found;
 }
 
 const unanswereds = (r: RunRecord): Pending[] => [
@@ -632,9 +640,10 @@ export interface UndoStep {
   /** What `why` is about, for a caller with words of its own. */
   readonly code?: UndoCode;
 }
-/** `place`: an older run file doesn't tell whether it was moved; `unread`: its alert rules, or whether it is empty, could not be read; `unsure`: made without an answer. */
+/** `place`: an older run file doesn't tell whether it was moved; `unread`: its alert rules, or whether it is empty, could not be read; `unsure`: made without an answer; `silent`: the
+ * server didn't answer. */
 export type UndoCode =
-  'place' | 'changed' | 'replaced' | 'rule' | 'unread' | 'filled' | 'refused' | 'unsure';
+  'place' | 'changed' | 'replaced' | 'rule' | 'unread' | 'filled' | 'refused' | 'unsure' | 'silent';
 
 /** A reason to keep something. */
 type Reason = readonly [UndoCode, string];
@@ -665,25 +674,50 @@ async function ruled(send: Send, by: 'board' | 'folder', uid: string): Promise<R
   }
 }
 
-/** Takes a run back: its boards that nobody has edited, then its folders that are empty. `dry` only says so. */
+const SILENT: Reason = ['silent', 'the server did not answer for it'];
+
+/**
+ * Takes a run back: its boards that nobody has edited, then its folders that are empty. `dry` only says so. What the
+ * server doesn't answer for stays, and another Undo goes on with it.
+ */
 export async function undo(
   r: RunRecord,
   send: Send,
   dry: boolean,
-  /** Look for what was made without an answer; false: only what a dry run has named already. */
-  look = true,
+  /** What a dry run has said: nothing else is deleted, and nothing more is looked for. */
+  said?: readonly UndoStep[],
 ): Promise<UndoStep[]> {
   const out: UndoStep[] = [];
   const gone = new Set<string>();
-  if (look) await findLost(r, send);
+  if (said === undefined) await findLost(r, send);
+  /** The connection is lost: the rest isn't asked for one by one. */
+  let lost = false;
+  const take = async (
+    what: UndoStep['what'],
+    x: MadeBoard | MadeFolder,
+    go: () => Promise<UndoStep>,
+  ): Promise<UndoStep> => {
+    const before = said?.find((s) => s.what === what && s.uid === x.uid);
+    if (said !== undefined && before?.action !== 'delete')
+      return before ?? step(what, x, 'keep', SILENT);
+    if (lost) return step(what, x, 'keep', SILENT);
+    try {
+      return unsure(await go(), x.unsure === true);
+    } catch (e) {
+      if (!(e instanceof ServerError)) {
+        // Before anything is deleted there is nothing to tell but that.
+        if (dry) throw e;
+        lost = true;
+      }
+      return step(what, x, 'keep', SILENT);
+    }
+  };
   const places = new Set(r.folders.map((f) => f.uid));
   for (const b of r.created) {
     // The run's own replace of its board is no change by somebody else.
     const replaced = r.replaced.filter((x) => x.uid === b.uid).map((x) => x.version);
-    const s = unsure(
-      await undoBoard(b, Math.max(b.version ?? 1, ...replaced), places, send, dry),
-      b.unsure === true,
-    );
+    const made = Math.max(b.version ?? 1, ...replaced);
+    const s = await take('board', b, () => undoBoard(b, made, places, send, dry));
     if (s.action !== 'keep') gone.add(b.uid);
     out.push(s);
   }
@@ -700,7 +734,7 @@ export async function undo(
   // The folders were made from the top down.
   const left = new Set<string>();
   for (const f of [...r.folders].reverse()) {
-    const s = unsure(await undoFolder(f, send, dry, gone, left), f.unsure === true);
+    const s = await take('folder', f, () => undoFolder(f, send, dry, gone, left));
     if (s.action !== 'keep') left.add(f.uid);
     out.push(s);
   }
@@ -862,6 +896,7 @@ export function readRun(v: unknown): RunRecord | null {
         ...(text(x, 'folder') === '' ? {} : { folder: text(x, 'folder') }),
         ...(made === null ? {} : { version: made }),
         ...(own(x, 'unsure') === true ? { unsure: true } : {}),
+        ...(text(x, 'hash') === '' ? {} : { hash: text(x, 'hash') }),
       };
     }),
     replaced: of('replaced').map((x) => ({

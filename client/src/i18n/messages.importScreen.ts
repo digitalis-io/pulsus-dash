@@ -122,6 +122,7 @@ export const importScreenMessages = {
   undone: 'Taken back: {what}.',
   undoneNothing: 'Nothing was taken back.',
   'why.place': 'it is not known whether it was moved',
+  'why.silent': 'the server did not answer',
   'why.changed': 'changed since',
   'why.replaced': 'was there before; its earlier version is kept',
   'why.rule': 'an alert rule uses it',

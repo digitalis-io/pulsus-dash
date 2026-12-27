@@ -399,13 +399,16 @@ export class ImportRun {
     if (this.own.phase !== 'idle') return;
     this.set({ phase: 'undoing', problem: null });
     try {
-      const undone = await undo(this.record, this.deps.send, false, false);
+      const undone = await undo(this.record, this.deps.send, false, this.own.plan ?? []);
       const gone = new Set(
         undone.filter((s) => s.action !== 'keep').map((s) => `${s.what} ${s.uid}`),
       );
-      const { created, folders, replaced } = this.record;
+      const { created, folders, replaced, pending, lost } = this.record;
       this.record = {
         ...newRecord(),
+        // Their answers may come yet, and what they make is this run's.
+        ...(pending === undefined ? {} : { pending }),
+        ...(lost === undefined ? {} : { lost }),
         created: created.filter((b) => !gone.has(`board ${b.uid}`)),
         folders: folders.filter((f) => !gone.has(`folder ${f.uid}`)),
         replaced,

@@ -61,6 +61,8 @@ export interface ImportDialogProps {
 const TIMEOUT_MS = 180_000;
 /** A variable's values are asked for before anything is shown: what takes longer is asked again at the import. */
 const ASK_MS = 20_000;
+/** Boards that are a guess are named up to so many before they are deleted. */
+const GUESSES = 10;
 /** The reasons to keep something are named for so many. */
 const STAYS = 4;
 
@@ -313,6 +315,10 @@ export function ImportDialog(p: ImportDialogProps): JSX.Element {
               }}
               onOpen={() => {
                 setStep('report');
+                // On a narrow window the list goes, and the focus with it.
+                requestAnimationFrame(() => {
+                  if (list.current?.getClientRects().length === 0) detail.current?.focus();
+                });
               }}
               onEnter={() => {
                 setStep('report');
@@ -402,7 +408,14 @@ function Stays({
     <>
       {asked && guess.length > 0 && (
         <p className={cx(styles['stays'])}>
-          {ti('undoUnsure', { names: guess.map((s) => s.title).join(', ') })}
+          {ti('undoUnsure', {
+            names:
+              guess
+                .slice(0, GUESSES)
+                .map((s) => s.title)
+                .join(', ') +
+              (guess.length > GUESSES ? ` ${ti('morePanels', { n: guess.length - GUESSES })}` : ''),
+          })}
         </p>
       )}
       {stay.length > 0 && (

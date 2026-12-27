@@ -83,7 +83,7 @@ type Fault = 'lost' | 'down' | Response | null;
 /** A run over the stub. `net.fault`: an answer can be lost (it was done), a request can fail, or be refused. */
 function over() {
   const api = new StubApi();
-  const net = { fault: (_what: string): Fault => null, calls: [] as string[] };
+  const net = { fault: (() => null) as (what: string) => Fault, calls: [] as string[] };
   const send = sender(
     async (url, init) => {
       const what = `${init.method ?? ''} ${new URL(url).pathname.replace('/api/dash/v1', '')}`;

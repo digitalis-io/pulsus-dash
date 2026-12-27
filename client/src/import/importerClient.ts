@@ -49,9 +49,24 @@ export class ImporterClient {
 
   /** The boards of a file; it never rejects. `off` ends it, and the next file goes on. */
   convert(file: Blob, name: string, off?: AbortSignal): Promise<Conversion> {
-    const next = this.last.then(() => this.run(file, name, off));
+    let begun = false;
+    const next = this.last.then(() => {
+      begun = true;
+      return this.run(file, name, off);
+    });
     this.last = next;
-    return next;
+    if (off === undefined) return next;
+    return new Promise((resolve) => {
+      off.addEventListener(
+        'abort',
+        () => {
+          // While it waits behind another file nothing has to be ended.
+          if (!begun) resolve({ ok: false, code: 'stopped' });
+        },
+        { once: true },
+      );
+      void next.then(resolve);
+    });
   }
 
   /** What is still to be converted isn't. */
