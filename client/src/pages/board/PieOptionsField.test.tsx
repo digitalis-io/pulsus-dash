@@ -58,3 +58,39 @@ describe('pie: a saved instant on LogQL', () => {
     expect(calls.at(-1)).toEqual({ queryType: 'instant', reducer: 'max' });
   });
 });
+
+// T22 §6.5.3: the four styles, each with a small picture.
+describe('pie: Style', () => {
+  const styleOf = (name: string): HTMLElement =>
+    within(screen.getByRole('radiogroup', { name: 'Style' })).getByRole('radio', { name });
+
+  it('shows the four by name, Dial when nothing is stored', () => {
+    mount();
+    const group = screen.getByRole('radiogroup', { name: 'Style' });
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((r) => r.textContent),
+    ).toEqual(['Clean', 'Dial', 'Raised', '3D']);
+    expect(styleOf('Dial')).toBeChecked();
+    expect(group.querySelectorAll('canvas[aria-hidden="true"]')).toHaveLength(4);
+  });
+
+  it('a choice is stored; Dial removes the key', async () => {
+    const { calls, user } = mount({ donut: false });
+    await user.click(styleOf('3D'));
+    expect(calls.at(-1)).toEqual({ donut: false, pieStyle: '3d' });
+    expect(styleOf('3D')).toBeChecked();
+    await user.click(styleOf('Dial'));
+    expect(calls.at(-1)).toEqual({ donut: false });
+  });
+
+  it('the arrow keys move between them and Space chooses', async () => {
+    const { calls, user } = mount();
+    styleOf('Dial').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(styleOf('Raised')).toHaveFocus();
+    await user.keyboard(' ');
+    expect(calls.at(-1)).toEqual({ pieStyle: 'raised' });
+  });
+});

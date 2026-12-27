@@ -97,7 +97,7 @@ board or the report must be another one. So to read a setting in one kind more, 
 |---|---|
 | time series, old graph | `line`; an old graph by series → `barchart`, as a histogram → `histogram` |
 | stat, single stat | `stat`; with a gauge → `gauge` |
-| gauge, bar gauge, bar chart, histogram, pie and its plugin, logs, heatmap, state timeline | the same kind |
+| gauge, bar gauge, bar chart, histogram, pie and its plugin, logs, heatmap, state timeline | the same kind; a pie has no `pieStyle`, so it is a dial |
 | status history | `stateTimeline`, approximated |
 | table, old table | `table` |
 | text, dashboard list | `text`, `boardList` |

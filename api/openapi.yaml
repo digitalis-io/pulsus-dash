@@ -2418,6 +2418,7 @@ components:
         min: { type: number, format: double }
         max: { type: number, format: double }
         donut: { type: boolean }
+        pieStyle: { type: string, enum: [clean, dial, raised, 3d] }
         labels: { type: string, enum: [percent, value, name, none, auto, columns] }
         parts: { type: boolean }
         layout: { type: string, enum: [single, grid] }

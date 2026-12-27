@@ -65,6 +65,8 @@ export interface Mark {
   readonly state: State | null;
   readonly baseline: number | null;
   readonly anomaly: number | null;
+  /** 0..7: the series colour its panel gave it (a pie's parts, T22-004); absent: its key's own. */
+  readonly colourIndex?: number;
 }
 
 /** A member of an aggregate row (`other (n)`, I3). */

@@ -160,6 +160,7 @@ var (
 	orientations    = []string{"horizontal", "vertical"}
 	statOrients     = []string{"auto", "horizontal", "vertical"}
 	pieLabels       = []string{"percent", "value", "name", "none"}
+	pieStyles       = []string{"clean", "dial", "raised", "3d"}
 	layouts         = []string{"single", "grid"}
 	colourModes     = []string{"value", "background", "none"}
 	textModes       = []string{"auto", "value", "valueAndName", "name"}
@@ -960,6 +961,8 @@ func (v *validator) options(pointer, kind string, o Options) {
 	if t := o.Target; t != nil && !validTarget(*t, o.Min, o.Max) {
 		v.add(pointer+"/target", optionKey("target"))
 	}
+	// A pie's style (board spec v35, T22 §6.5.3), last in OPTION_ORDER.
+	enum("pieStyle", o.PieStyle, pieStyles)
 }
 
 // validTarget reports whether t is a valid target (#430, T22 §4.8.2; the client's validTarget):

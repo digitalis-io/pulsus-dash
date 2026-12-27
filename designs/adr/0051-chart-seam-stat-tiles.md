@@ -66,9 +66,9 @@ the same places as the Canvas 2D fallback.
    `categories`; `cap` over 6 rows; the new `{ code: 'parts'; parts }` for negative or non-finite
    values; `key` for a malformed or repeated key (the aggregate's own key is allowed). Every engine
    lays the pie out with `pieLayout` (`engine/canvas2d/pieLayout.ts`): centred, radius half the
-   smaller side less `space-2`, a donut's hole 60 % of it, wedges clockwise from 12 o'clock in
-   draw order with `CATEGORY_PATTERNS[i]` (the aggregate `OTHER_PATTERN`), never tilted or shaded
-   (T22-001, T29-007). Interaction is a DOM layer as the stat's: hit paths from `pieLayout`, a
+   smaller side less `space-2`, the drawn radius, hole and tilt by its style (T22 §4.2), wedges clockwise from 12 o'clock in
+   draw order with `CATEGORY_PATTERNS[i]` (the aggregate `OTHER_PATTERN`), (only the chosen style `3d` is
+   tilted, T22-001, T29-007). Interaction is a DOM layer as the stat's: hit paths from `pieLayout`, a
    mirror listbox (the one tab stop) and a legend; picks are the bar chart's `PickEvent`s, so
    `barAction` decides them (an aggregate inspects its members and filters nothing, T22-007).
    `LayerInput` gains `pattern(name)`, the engine's cached pattern tiles in `pattern-ink`. The

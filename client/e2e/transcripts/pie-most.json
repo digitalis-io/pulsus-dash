@@ -1,0 +1,21 @@
+{
+  "name": "pie-most",
+  "provenance": {
+    "synthetic": "pie styles (T22 §4.2 e2e:pie-styles): one part of 96.9 % beside 2.7 % and 0.4 %, at every sample of the 2026-01-01 00:00–01:00 window"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "pie_most"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-pie-most-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"phase":"Running"},"values":[[1767225600,"218"],[1767227400,"218"],[1767229200,"218"]]},{"metric":{"phase":"Pending"},"values":[[1767225600,"6"],[1767227400,"6"],[1767229200,"6"]]},{"metric":{"phase":"Failed"},"values":[[1767225600,"1"],[1767227400,"1"],[1767229200,"1"]]}]}}
+  }
+}

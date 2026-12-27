@@ -27,18 +27,21 @@ export const LEVEL_COLOUR: Readonly<Record<string, number>> = Object.freeze({
   unknown: 2,
 });
 
-/** 0..7: the series-N token index of the series. */
-export function seriesColourIndex(s: {
-  key: string;
-  labels: Readonly<Record<string, string>>;
-}): number {
+/** The colour index of a log level in `labels`; null without one. */
+export function levelColourIndex(labels: Readonly<Record<string, string>>): number | null {
   for (const label of LEVEL_LABELS) {
-    const v = s.labels[label];
-    if (v === undefined) continue;
-    const i = LEVEL_COLOUR[v.toLowerCase()];
-    if (i !== undefined) return i;
-    break;
+    const v = labels[label];
+    if (v !== undefined) return LEVEL_COLOUR[v.toLowerCase()] ?? null;
   }
+  return null;
+}
+
+/** 0..7: the series-N token index of the series; the one its panel gave it (a pie's part) first. */
+export function seriesColourIndex(s: {
+  readonly key: string;
+  readonly labels: Readonly<Record<string, string>>;
+  readonly colourIndex?: number;
+}): number {
   // key_hash mod 8: the low three bits of the last hex digit.
-  return parseInt(s.key.at(-1) ?? '0', 16) & 7;
+  return s.colourIndex ?? levelColourIndex(s.labels) ?? parseInt(s.key.at(-1) ?? '0', 16) & 7;
 }

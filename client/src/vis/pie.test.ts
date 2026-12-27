@@ -22,7 +22,8 @@ import { fitBarchart } from './barchart';
 import { pieLayout, pieRowShares, pieShares, pieValueText } from '../engine/canvas2d/pieLayout';
 import { validateFrameData } from '../data/frames';
 import { formatValue } from '../i18n/format';
-import { fitPie, OTHER_PIE_KEY, pieGuard, piePlan, type PieModel } from './pie';
+import { accentOf } from '../inspector/accent';
+import { PIE_STYLES, fitPie, OTHER_PIE_KEY, pieGuard, piePlan, type PieModel } from './pie';
 import { coverageText, panelCsv, panelRows } from './reduce';
 
 const NONE: Unit = { kind: 'none' };
@@ -43,6 +44,38 @@ function pieModel(r: ExploreResult): PieModel {
   if (p.kind !== 'pie') throw new Error(`not a pie: ${p.notice}`);
   return p.model;
 }
+
+describe('unit:pie-styles', () => {
+  it('a board that says nothing has a dial; a saved style is the plan’s', () => {
+    const style = (o: Record<string, unknown>) => {
+      const p = plan(instant(PIE_SIX), o);
+      return p.kind === 'pie' ? p.model.spec.style : null;
+    };
+    expect(style({})).toBe('dial');
+    for (const s of PIE_STYLES) expect(style({ pieStyle: s })).toBe(s);
+    expect(style({ pieStyle: 'other' })).toBe('dial');
+  });
+
+  it('no two parts share a colour, and the Inspector opens in the part’s own', () => {
+    const m = pieModel(instant(PIE_SIX));
+    const colours = m.all.map((r) => r.colourIndex);
+    expect(new Set(colours).size).toBe(6);
+    for (const r of m.all) {
+      const a = barAction(
+        { keys: [r.key], gesture: 'click', source: 'pointer' },
+        {
+          model: m,
+          surface: 'board',
+          filters: [],
+          origin: { surface: 'board', panelId: 'p-1', title: 'V', query: null, unit: NONE },
+          window: { fromMs: 0, toMs: 1 },
+        },
+      );
+      if (a.kind !== 'click') throw new Error('not a click');
+      expect(accentOf(a.target, null)).toEqual({ kind: 'series', index: r.colourIndex });
+    }
+  });
+});
 
 const marks = (values: readonly number[]): CategoryRow[] =>
   values.map((value, i) => ({
@@ -149,12 +182,12 @@ describe('unit:autovis-table (pie, T22 §4.5 row 11)', () => {
 });
 
 describe('unit:category-other', () => {
-  // A 136 px square cell: a pie of 60 px radius, so 1.5 % is a 5.7 px arc.
+  // A 136 px square cell: a dial of 48 px radius, so 1.5 % is a 4.5 px arc.
   const SIZE = { width: 136, height: 136 };
 
   it('pie-six: six wedges, patterns 0…5 in sort order, no aggregate', () => {
     const fit = fitPie(pieModel(instant(PIE_SIX)), SIZE);
-    expect(fit.radius).toBe(60);
+    expect(fit.radius).toBe(48);
     expect(fit.data.categories.map((r) => r.name)).toEqual([
       '2.30',
       '2.31',

@@ -1,0 +1,48 @@
+{
+  "title": "Pie styles",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Raised",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (namespace) (kube_pod_info)"
+      },
+      "vis": {
+        "kind": "pie",
+        "options": {
+          "pieStyle": "raised"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "3D",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (namespace) (kube_pod_info)"
+      },
+      "vis": {
+        "kind": "pie",
+        "options": {
+          "donut": false,
+          "labels": "value",
+          "pieStyle": "3d"
+        }
+      }
+    }
+  ],
+  "sections": []
+}

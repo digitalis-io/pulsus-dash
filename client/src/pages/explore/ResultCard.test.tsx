@@ -6,7 +6,16 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOTTOM } from '../../engine/canvas2d/layout';
 import { BARS_Q, BY_VERSION_RANGE } from '../../test/exploreBarsKit';
-import { openExplore, ready, spyRange, url } from '../../test/exploreTestKit';
+import {
+  EMPTY_COMPLETENESS,
+  openExplore,
+  plannedAs,
+  range,
+  ready,
+  ser,
+  spyRange,
+  url,
+} from '../../test/exploreTestKit';
 import { fakeEditorSource } from '../../test/fakeEditor';
 import { installGridLayout } from '../../test/fakeLayout';
 import { F } from '../../test/fakePromSource';
@@ -86,5 +95,40 @@ describe('Explore table (#173 Part 3b §4.4)', () => {
         }),
       );
     });
+  });
+});
+
+// T22-004: in one card, the pie, its legend and the series table give a series one colour.
+describe('Explore pie and its table', () => {
+  it('parts whose keys have one colour: the table’s swatches are the slices’', async () => {
+    const t = openExplore(url(BARS_Q, '&vis=pie'));
+    // The low three bits of a key are its own colour: 6, 6, 0, 3, 3 and 1.
+    const parts = [0x06, 0x16, 0x20, 0x33, 0x43, 0x51].map((k, i) =>
+      ser(k, { version: `2.3${String(i)}` }, [6 - i, 6 - i]),
+    );
+    spyRange(t.api, [range(parts, EMPTY_COMPLETENESS, plannedAs(BARS_Q))]);
+    await ready();
+    const area = await waitFor(() => {
+      const el = document.querySelector('[data-pie-area]');
+      expect(el).not.toBeNull();
+      return el as Element;
+    });
+    act(() => {
+      resizeOf(area, 260, 260);
+    });
+    /** Each version's swatch class number, read from `rows`. */
+    const colours = (rows: string, swatch: string): Record<string, string | undefined> =>
+      Object.fromEntries(
+        [...document.querySelectorAll(rows)].map((r) => [
+          /2\.3\d/.exec(r.textContent)?.[0] ?? '',
+          /(?:^|[ _])(?:s|swatch)([1-8])(?:$|[ _])/.exec(
+            r.querySelector(swatch)?.className ?? '',
+          )?.[1],
+        ]),
+      );
+    const pie = colours('[data-legend-key]', 'span');
+    expect(Object.values(pie)).not.toContain(undefined);
+    expect(new Set(Object.values(pie)).size).toBe(6);
+    expect(colours('tbody tr', '[data-swatch]')).toEqual(pie);
   });
 });
