@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.203-rc · 2026-12-27 |
+| **Version** | 1.204-rc · 2026-12-27 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1124,6 +1124,11 @@ the merge train), nightly (release blocker).
 | `itest:personal-tree` | #879: `TestPersonalTree`, `TestPersonalRootRace`: three first writes at once, 50 rounds, make one root and all succeed; depth, names, 500 folders and 2 000 boards count per area; no request can use the root's uid | PR | yes |
 | `itest:area-move` | #879: A folder of three levels to Personal and back: owners and paths follow, deleted folders too; versions, ETags, stars and recents stay, and another user's lists lose and regain them; `TestAreaMoveTooLarge`: over the limit nothing moves | PR | yes |
 | `itest:area-move-race` | #879: A folder goes to Personal beside a board made in it, a save, a board's move, two pins and a rule import, 50 rounds: no deadlock, no link that holds to a personal board, no rule answered from a personal folder; `TestRuleLockOrder`: in a database whose order is not C, a dispatch and a move lock rules in the same order | PR | yes |
+| `itest:board-import-record` | #888: `TestImportRecordedWithBoard`, `TestImportHidden`: a board, its version (source `import`) and its record together or not at all; nothing of another user's personal board or another organisation, for a create, a lookup, a report or a replace | PR | yes |
+| `itest:board-import-again` | #888: `TestSecondImportRefused`, `TestImportsAtOnce`: a key once in an area unless asked for again, also of six imports at once; free after a delete | PR | yes |
+| `itest:board-import-replace` | #888: a version and a record for an untouched board; nothing for an unchanged spec, an edited board, one never imported or a stale ETag | PR | yes |
+| `itest:board-import-shared` | #888: `TestImportSharedLater`: a record from before the move to Shared is its author's alone, in the report, the lookup and the refusals | PR | yes |
+| `itest:imports-old-binary` | #888: the previous release beside this one refuses an import and writes nothing; a board it saves counts as edited | PR | yes |
 | `itest:area-confirm` | #879: A move to Personal is refused with the counts, and `hidden` for rules the mover can't read; nothing is written; with `confirm` it moves; the other direction never asks | PR | yes |
 | `itest:area-history` | #879: `shared_version` is the head at the move to Shared, for a board and for a folder's boards, also beside a save | PR | yes |
 | `itest:personal-alerts` | #879: Links to personal boards are `boardMissing`, and hold again after the board's return; the rules of a moved folder go to the root with versions unchanged; import, options and export know no personal folder | PR | yes |
@@ -1982,6 +1987,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.204-rc | 2026-12-27 | #888 part A1: §7.1 adds `itest:board-import-record`, `itest:board-import-again`, `itest:board-import-replace`, `itest:board-import-shared` and `itest:imports-old-binary` |
 | 1.203-rc | 2026-12-27 | #60 part B: §7.1 adds `unit:route-access`, `itest:rbac-builtin-roles`, `itest:alerting-without-session`, `itest:actor-names` and `itest:sign-in-places` |
 | 1.202-rc | 2026-12-26 | #60 part A, code review: §7.1 adds `itest:sign-in-pool-share`; `unit:cross-origin`, `unit:hash-gate` and `itest:sign-in-same-answer` as built |
 | 1.201-rc | 2026-12-26 | #60 part A: §7.1 adds the gates of sign-in, `unit:password-hash` to `itest:bind-org-switch` |

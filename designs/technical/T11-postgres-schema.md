@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.63-rc · 2026-12-26 |
+| **Version** | 1.64-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -63,6 +63,7 @@ conventions of §4.0.
 | [IA-008](../product/02-information-architecture.md#ia-008--waypoints) | §4.4 `waypoints` with `visibility` personal/team | `itest:waypoint-visibility` |
 | [IA-009](../product/02-information-architecture.md#ia-009--incident-and-investigation-identifiers) | §4.5 `org_sequences`: one number for `INC-n` and `INV-n` | `itest:incident-numbering` (concurrent creation, no gaps reused, INV shares INC number) |
 | [IA-029](../product/02-information-architecture.md#ia-029--shared-and-personal-boards) | §4.3 `folders.owner_id`, the roots of the areas, `boards.shared_version`, the audience of each statement | `itest:board-visibility`; `unit:board-query-audience`; `itest:area-move` |
+| [SRF-025](../product/04-surfaces.md#srf-025--legacy-dashboard-import) | §4.3 `board_imports`: recognition of a second import, the report | `itest:board-import-record`; `itest:board-import-again`; `itest:board-import-replace`; `itest:board-import-shared` |
 | [IA-010](../product/02-information-architecture.md#ia-010--entities-are-derived-from-telemetry) | §4.4 `entity_overrides` (names, owners, tiers) | `itest:entity-override-persist` |
 | [IA-011](../product/02-information-architecture.md#ia-011--configurable-entity-schema) | §4.4 `entity_schema` versioned per org | `itest:entity-schema-store` |
 | [ALR-004](../product/07-alerting.md#alr-004--evaluation-independent-of-the-pulsusdb-ruler) | §4.6 rules, contact points, routing, silences, maintenance in Postgres | `itest:alerting-ruler-disabled` |
@@ -409,6 +410,20 @@ starts at, so the previous release keeps it right too. Depth, the 500 folders an
   recomputed, and a move to Shared sets `shared_version` to the head. "By uid" is
   `COLLATE "C"` here and in the dispatcher's lock of its rules, whatever the database's order. A folder of over 10 000 boards is refused. A board write looks at the owner again once it holds the board's row.
 - *Audit.* Events in a Personal area have no diff; a move between the areas has the areas and the uids it is about.
+
+**Imports (#888, migration 49, SRF-025, [ADR-0090](../adr/0090-one-dashboard-converter-in-the-client.md)).**
+`board_imports (org_id, board_id, version, source_key, source_hash, source_name, converter, report, created_at)` has one
+immutable row for each version that an import wrote, inserted in that version's transaction; the version's `source` is
+`import`. `report` is an object of at most 512 KiB that the server never reads.
+- *The newest record* of a board is the newest that counts for the viewer: one whose version is **above**
+  `shared_version`, or whose version the viewer wrote. `shared_version` is the head at the move, so an import made in
+  Personal has that very version and stays private after the move (IA-029).
+- *Recognition.* A create with a key first takes a transaction-scoped advisory lock on (organisation, key), before any
+  row. It is refused while a live board that the viewer may see, in the same area, has the key in its newest record, by the
+  same statement as the lookup's: what the lookup hides isn't told by a refusal either.
+- *Replace.* A save with a record is refused unless the head is the newest record's version, checked under the board's
+  row lock and after the ETag. An unchanged spec writes neither version nor record.
+- *The previous release* knows no record: a board it saves has a head past its newest record, thus an edited one.
 
 (`array_to_string` on a nullable `tags` is wrapped with `coalesce` in the real migration.)
 
@@ -1680,13 +1695,17 @@ as `pulsus-dash import` CLI.
 `approximated (note)` or `unmapped (fallback)`, and MUST commit nothing until the user accepts it.
 Imported alert rules MUST start paused. For native YAML (§4.9, #682) the report is the stateless
 dry run and its digest, recomputed under lock at commit (another digest: nothing written); no
-`import_jobs` row.
+`import_jobs` row. For dashboards (#888) the preview is the conversion without the write, in the client or the command
+line; no `import_jobs` row.
 
-**Existing dashboard JSON → Board** ([05](../product/05-visualisation-catalogue.md) §11):
+**Existing dashboard JSON → Board** ([05](../product/05-visualisation-catalogue.md) §11). The converter is the client's
+([ADR-0090](../adr/0090-one-dashboard-converter-in-the-client.md),
+[T28](T28-field-configuration-and-import.md) T28-009); the server keeps the record of §4.3 and gives the board a uid of its
+own:
 
 | Source dashboard | Board |
 |---|---|
-| `uid`, `title`, `tags`, folder | kept (`uid` collision → suffix + report) |
+| `uid`, `title`, `tags`, folder | the uid as the record's key; the others kept |
 | `schemaVersion` | Older dashboards are upgraded first by our port of the source format's documented schema migrations, to the extent covered by a fixture corpus. Unknown versions are flagged. |
 | `panels[].gridPos` (24 columns) | 12-col grid: `x/2`, `w/2` rounded, with heights preserved in rows. `collapsed` rows become collapsible sections. |
 | `panels[].type` | Mapped per the [05](../product/05-visualisation-catalogue.md) §11 table. Unknown plugin → Table of the same query + report. |
@@ -2527,6 +2546,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.64-rc | 2026-12-27 | #888 part A1 (migration 49, [ADR-0090](../adr/0090-one-dashboard-converter-in-the-client.md)): §4.3 `board_imports`, recognition and replace; §4.10 the dashboard converter is the client's; §3 SRF-025 |
 | 1.63-rc | 2026-12-26 | #60 part A (migration 48, [ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.2 `users`, `user_passwords`, `sessions`, `known_devices`, `sign_in_failures` and the switch as built, the two forms of `pulsus_bind_org`, `job_leases_sign_in_bar`; T11-027 the password hashes |
 | 1.62-rc | 2026-12-26 | #879 part A, code review: §4.3 one lock order for rules in any locale, at most 10 000 boards in a move between areas |
 | 1.61-rc | 2026-12-26 | #879 part A (migration 47): §4.3 the areas Shared and Personal: `folders.owner_id` with its trigger and root index, `boards.shared_version`, the audience of each statement, the locks of a move between areas; §3 IA-029 |

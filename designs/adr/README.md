@@ -82,6 +82,7 @@
 | [0087](0087-range-requests-of-one-length-per-step.md) | Every range request of a step has one length, because PulsusDB picks the rollup level from it: a fixed number of buckets per step and a dropped pad; fresh buckets are kept; a bucket is settled after the longer of 5 min and the pad; the coarse pass is left out when it saves no request; amends 0038 §1, §2, §4 | Proposed |
 | [0088](0088-a-tickets-create-is-stamped-before-it-is-sent.md) | A ticket's create is stamped before it is sent: a receiver that makes the id itself (Jira) gets one ticket per alert group; a create without a certain answer holds the group's messages for 5 min, then the ticket is searched for before another is made; "not there" needs proof of the sign-in; amends 0074, 0086 | Proposed |
 | [0089](0089-local-users-beside-oidc.md) | Local users beside OIDC: argon2id passwords, session rows, guesses counted in the database, and a switch in the database that shuts out releases that know no sign-in; amends T06-022 | Proposed |
+| [0090](0090-one-dashboard-converter-in-the-client.md) | One dashboard converter, in the client's language; the server stores where a board came from and the report; amends T11 §4.10 | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.
