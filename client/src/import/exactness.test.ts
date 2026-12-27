@@ -296,7 +296,7 @@ it('8: a query without a text is not no query', async () => {
   };
   const mixed = await convert(panel('timeseries', [target('A', 'sum(x)'), cloud]));
   expect(mixed.codes).toContain('queryDropped');
-  expect(JSON.stringify(mixed.report.panels[0]?.queries)).toContain('CPU');
+  expect(JSON.stringify(mixed.report.panels[0]?.queries)).toContain('metricName');
   const alone = await convert(panel('timeseries', [cloud]));
   expect([alone.verdict, alone.codes]).toEqual(['missing', ['sqlOnly']]);
   const classic = {
@@ -320,6 +320,119 @@ it('8: a query without a text is not no query', async () => {
     'exact',
   );
 });
+
+describe('credentials in queries (second review, 1)', () => {
+  const S = 's3cr3t';
+  const URL_ = `https://user:${S}@h.example/x?token=${S}`;
+  const all = async (p: Json, more: Json = {}, answers: Json = {}) => {
+    const r = await convert(p, more, answers);
+    expect(JSON.stringify([r.spec, r.report])).not.toContain(S);
+    return r;
+  };
+  it('a query without a text: its source and the names of its members, no value', async () => {
+    const q = {
+      refId: 'A',
+      datasource: { type: 'acme-http' },
+      headers: [{ key: 'Authorization', value: `Bearer ${S}` }],
+      password: S,
+      url: URL_,
+      params: { anything: S },
+      [`odd ${S}`]: 1,
+    };
+    const alone = await all(panel('timeseries', [q]));
+    for (const said of [
+      JSON.stringify(alone.spec),
+      JSON.stringify(alone.report.panels[0]?.queries),
+    ])
+      for (const word of ['acme-http', 'headers', 'password', 'params'])
+        expect(said).toContain(word);
+    const beside = await all(panel('timeseries', [target('B', 'sum(x)'), q]));
+    expect(beside.codes).toContain('queryDropped');
+    await all(panel('timeseries', [target('B', 'sum(x)'), { ...q, hide: true }]));
+  });
+  it('the text of a query that has no place here', async () => {
+    const texts = [
+      `from(url: "${URL_}", token: "${S}")`,
+      `SELECT * FROM url('${URL_}', password='${S}', "api_key" = "${S} x")`,
+      `{"headers":{"Authorization":"Bearer ${S}"},"password":"${S}\\"${S}"}`,
+      `[{"key":"X-Api-Key","value":"${S}"},{"name":"Authorization","value":"Basic ${S}"}]`,
+      `curl -H 'Authorization: Bearer ${S}'`,
+    ];
+    for (const query of texts) {
+      const q = { refId: 'A', datasource: { type: 'acme-http' }, query };
+      expect((await all(panel('timeseries', [q]))).codes, query).toContain('queryCredentials');
+      await all(panel('timeseries', [target('B', 'sum(x)'), q]));
+    }
+  });
+  it('a query that runs: without them it may find something else', async () => {
+    const r = await all(panel('timeseries', [target('A', `sum(x{a="${URL_}"})`)]));
+    expect([r.verdict, r.codes]).toEqual(['approximated', ['queryCredentials']]);
+    // A label of that name is no credential.
+    const label = await convert(
+      panel('timeseries', [target('A', 'sum(x{secret="a", token="b"})')]),
+    );
+    expect([label.verdict, label.texts]).toEqual(['exact', ['sum(x{secret="a", token="b"})']]);
+  });
+  it('variables, titles and all other members', async () => {
+    for (const type of ['constant', 'custom', 'textbox', 'query']) {
+      const v = vars({
+        name: 'v',
+        type,
+        query: type === 'query' ? `label_values(x{a="${URL_}"}, b)` : URL_,
+        current: { value: URL_ },
+        options: [{ value: URL_ }],
+        includeAll: true,
+        allValue: URL_,
+      });
+      const p = panel(
+        'timeseries',
+        [target('A', 'sum(x{a="$v"})')],
+        field({ unit: URL_, displayName: URL_, noValue: URL_ }),
+      );
+      const r = await all({ ...p, title: `${URL_} $v` }, { ...v, title: URL_ }, { v: [URL_] });
+      expect(r.verdict, type).toBe('approximated');
+    }
+  });
+});
+
+it('thresholds drawn on bars, and the chosen fields of logs, are more than looks', async () => {
+  const drawn = field({ custom: { thresholdsStyle: { mode: 'area' } }, thresholds: STEPS });
+  for (const type of ['barchart', 'histogram']) {
+    const r = await convert(panel(type, [target('A', 'sum by (a) (x)')], drawn));
+    const said = r
+      .report1()
+      .notes.some(
+        (n) => n.level === 'approximated' && JSON.stringify(n.args).includes('thresholdsStyle'),
+      );
+    expect(said, type).toBe(true);
+  }
+  const logs = target('A', '{a="b"}', { datasource: { type: 'loki' } });
+  const r = await convert(panel('logs', [logs], { options: { displayedFields: ['a'] } }));
+  expect(r.verdict).toBe('approximated');
+});
+
+it(
+  'thousands of variables end soon, and those over the limit are counted',
+  { timeout: 60_000 },
+  async () => {
+    const list = Array.from({ length: 6000 }, (_, i): Json => ({
+      name: `v${String(i)}`,
+      type: 'query',
+      query: `label_values(x{a="$v${String(i + 1)}"}, b)`,
+    }));
+    const from = performance.now();
+    const r = await convert(
+      panel('timeseries', [target('A', 'sum(x{a="$v1", b="$v5999"})')]),
+      vars(...list),
+    );
+    expect(performance.now() - from).toBeLessThan(10_000);
+    expect(r.report.board.find((n) => (n.code as string) === 'variablesCut')?.args).toEqual({
+      count: 5500,
+      max: 500,
+    });
+    expect(r.verdict).toBe('approximated');
+  },
+);
 
 it('9: few points and a macro of the step', async () => {
   const few = (expr: string, more: Json = { maxDataPoints: 1 }) =>

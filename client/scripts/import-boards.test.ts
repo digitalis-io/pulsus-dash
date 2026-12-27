@@ -589,9 +589,40 @@ describe('the run file (review of A2, 11)', () => {
       },
     });
     expect(server.boards).toHaveLength(3);
+    said = [];
+    expect(await undo()).toBe(0);
+    const line = said.find((s) => s.startsWith('would delete: board Board 2'));
+    expect(line).toContain('may be of this run');
     expect(await undo('--yes')).toBe(0);
     expect(server.boards.map((b) => b.uid)).toEqual(['old']);
   });
+});
+
+it('a refused board is not of this run, whoever makes it later (second review, 2)', async () => {
+  for (const status of [400, 409, 503]) {
+    server = new FakeServer();
+    rmSync(join(dir, 'out'), { recursive: true, force: true });
+    put(1);
+    server.faults.set('POST /boards Board 1', status);
+    expect(await importAll('--no-folders')).toBe(1);
+    const first = runFile();
+    expect(readFileSync(first, 'utf8')).not.toContain('pending');
+    server.faults.clear();
+    await importAll('--no-folders');
+    await run('--undo', first, '--yes');
+    expect(server.boards, String(status)).toHaveLength(1);
+  }
+  // A folder too; and a proxy's own answer says nothing of the server's.
+  server = new FakeServer();
+  rmSync(join(dir, 'out'), { recursive: true, force: true });
+  server.faults.set('POST /folders', 403);
+  await importAll();
+  expect(readFileSync(runFile(), 'utf8')).not.toContain('pending');
+  rmSync(join(dir, 'out'), { recursive: true, force: true });
+  server.faults.clear();
+  server.faults.set('POST /boards Board 1', 504);
+  await importAll('--no-folders');
+  expect(readFileSync(runFile(), 'utf8')).toContain('pending');
 });
 
 it('does not import its own output (review of A2, 28)', async () => {
