@@ -257,16 +257,18 @@ export function ImportDialog(p: ImportDialogProps): JSX.Element {
         }}
       />
       <div className={cx(styles['bar'])}>
-        <Select
-          label={ti('into')}
-          value={folder.uid}
-          options={options}
-          isDisabled={busy}
-          onChange={(uid) => {
-            const to = parentAt(model, uid);
-            if (to !== undefined) setAsked(chosen(to));
-          }}
-        />
+        <div className={cx(styles['into'])}>
+          <Select
+            label={ti('into')}
+            value={folder.uid}
+            options={options}
+            isDisabled={busy}
+            onChange={(uid) => {
+              const to = parentAt(model, uid);
+              if (to !== undefined) setAsked(chosen(to));
+            }}
+          />
+        </div>
         <Checkbox
           isSelected={s.folders}
           isDisabled={busy}

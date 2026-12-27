@@ -22,7 +22,7 @@ drop files anywhere on the Boards page. You need the role Editor.
    lie in a folder: open the folder and choose the files in it.
 2. **Look.** On the left are the dashboards, on the right is what becomes of the chosen one: the board in small, and its panels by
    what they will be ([reading the report](#reading-the-report)). A press on a panel in the small board goes to its line. **Nothing is written up to here.**
-3. **Choose.** **Into** is the folder; **Make the files' folders** makes the folders that the files name in it. You can change a title, and untick what you don't want.
+3. **Choose.** **Into** is the folder; **Keep the files' folders** makes the folders that the files name in it. You can change a title, and untick what you don't want.
 4. **Import.** Boards are made one after another. **Stop** ends after the board at hand. What failed says why, and **Try again** goes on with
    it; it first looks whether the board was made after all, so there is no second copy.
 

@@ -78,7 +78,7 @@ test.describe('e2e:import', () => {
     await expect(item(page, 'Shop')).toBeAttached();
     await d.getByRole('button', { name: 'Undo import' }).focus();
     await page.keyboard.press('Enter');
-    await expect(d.getByText('Deleted: 2 boards and 2 folders.')).toBeVisible();
+    await expect(d.getByText('This deletes 2 boards and 2 folders.')).toBeVisible();
     await d.getByRole('button', { name: 'Take back' }).focus();
     await page.keyboard.press('Enter');
     await expect(d.getByText('Taken back: 2 boards and 2 folders.')).toBeVisible();

@@ -15,7 +15,7 @@ export const importScreenMessages = {
   pasteHint: 'Press Ctrl+V, or ⌘V, to paste a dashboard.',
   pasted: 'Pasted {n}',
   into: 'Into',
-  sourceFolders: 'Make the files’ folders',
+  sourceFolders: 'Keep the files’ folders',
 
   // The list.
   list: 'Dashboards to import',
@@ -46,7 +46,7 @@ export const importScreenMessages = {
   openBoard: 'Open board',
   knownAs: 'Imported before as “{title}”.',
   knownMany: 'Imported before, {n} times.',
-  sameFile: 'Nothing has changed since.',
+  sameFile: 'The file has not changed since.',
   newFile: 'The file has changed since.',
   newConverter: 'The conversion has become better since.',
   what: 'What to do with it',
@@ -112,7 +112,7 @@ export const importScreenMessages = {
   undoAsk: 'Take this import back?',
   undoGo: 'Take back',
   undoKeep: 'Keep',
-  undoGoes: 'Deleted: {what}.',
+  undoGoes: 'This deletes {what}.',
   undoNothing: 'Nothing can be taken back.',
   undoStays: 'Stays:',
   undone: 'Taken back: {what}.',

@@ -3,12 +3,12 @@
   display: flex;
   flex: none;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--space-2) var(--space-4);
 }
 
 /* The folder: its label beside it, so that the bar is one line. */
-.bar > :first-child {
+.into > div {
   flex-direction: row;
   align-items: center;
   gap: var(--space-2);

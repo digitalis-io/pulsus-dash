@@ -87,7 +87,7 @@ describe('unit:import-dialog', () => {
   it('shows what becomes of each panel before anything is written', async () => {
     const o = await openWith([CHECKOUT, BAD]);
     expect(await row(/^Checkout/)).toHaveAttribute('aria-checked', 'true');
-    expect(await row(/notes\.json.*not JSON/)).toHaveAttribute('aria-disabled', 'true');
+    expect(await row(/notes\.json.*not JSON/)).not.toHaveAttribute('aria-checked');
     const report = within(await o.d.findByRole('region', { name: 'What becomes of Checkout' }));
     expect(report.getByText('Orders', { selector: 'strong' })).toBeVisible();
     expect(report.getByText(/has no equivalent; its queries are kept as text/)).toBeVisible();
@@ -167,7 +167,7 @@ describe('unit:import-dialog', () => {
     const head = await o.api.getBoard('demo', uid);
     await o.api.saveBoard('demo', uid, head.etag, { ...head.spec, tags: ['mine'] });
     await press(o, 'Undo import');
-    expect(await o.d.findByText('Deleted: 1 board and 1 folder.')).toBeVisible();
+    expect(await o.d.findByText('This deletes 1 board and 1 folder.')).toBeVisible();
     expect(o.d.getByText(/Checkout: changed since/)).toBeVisible();
     expect((await o.api.titles()).length).toBe(2);
     await press(o, 'Take back');

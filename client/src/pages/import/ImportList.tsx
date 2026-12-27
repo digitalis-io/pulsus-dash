@@ -133,15 +133,17 @@ export function ImportList({
   const fresh = rows.filter((r) => r.importable && (r.known.length === 0 || r.ticked));
   return (
     <div className={cx(styles['side'])}>
-      <div className={cx(styles['all'])}>
-        <Checkbox
-          isSelected={fresh.length > 0 && fresh.every((r) => r.ticked)}
-          isDisabled={busy || fresh.length === 0}
-          onChange={onTickAll}
-        >
-          {ti('all')}
-        </Checkbox>
-      </div>
+      {fresh.length > 0 && (
+        <div className={cx(styles['all'])}>
+          <Checkbox
+            isSelected={fresh.every((r) => r.ticked)}
+            isDisabled={busy}
+            onChange={onTickAll}
+          >
+            {ti('all')}
+          </Checkbox>
+        </div>
+      )}
       <div
         ref={list}
         role="listbox"
@@ -164,8 +166,7 @@ export function ImportList({
               role="option"
               aria-label={`${title}, ${status(r)}`}
               aria-selected={r.id === current}
-              aria-checked={r.ticked}
-              aria-disabled={!r.importable}
+              aria-checked={r.importable ? r.ticked : undefined}
               data-outcome={r.outcome?.result ?? (typeof r.job === 'string' ? 'bad' : undefined)}
               data-busy={r.busy || r.job === null ? '' : undefined}
               className={cx(styles['row'], toneOf(r))}
