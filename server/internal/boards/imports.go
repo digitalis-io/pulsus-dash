@@ -47,13 +47,15 @@ func (s *Service) unimported(ctx context.Context, tx *store.OrgTx, rc *core.Requ
 	return nil
 }
 
-// unedited refuses a replace of a board whose head is not the version of its newest record. The caller holds
-// the board's row.
-func (s *Service) unedited(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, head store.BoardHead) error {
+// replaceable refuses a replace of a board whose newest record has another key, or whose head is not that
+// record's version. The caller holds the board's row.
+func (s *Service) replaceable(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, head store.BoardHead, key string) error {
 	r, err := tx.BoardImport(ctx, rc.Actor.ID, head.UID, false)
 	switch {
 	case err != nil && !errors.Is(err, core.ErrNotFound):
 		return err
+	case err == nil && r.Key != key:
+		return &core.ImportKeyError{}
 	case err == nil && r.Version == head.Version:
 		return nil
 	}

@@ -1445,7 +1445,7 @@ release at schema 48 serves this schema; it never touches the table, and refuses
 
 | Object | What it is |
 |---|---|
-| `board_imports` | one row for each board version that an import wrote: `source_key`, `source_hash` (SHA-256), `source_name`, `converter` and the `report` as `jsonb`. `SELECT` and `INSERT` only, as `board_versions` |
+| `board_imports` | one row for each board version that an import wrote: `source_key`, `source_hash` (SHA-256), `source_name`, `converter` and the `report` as `json`, which keeps its text (`jsonb` writes a number like 1e-16383 out in full). `SELECT` and `INSERT` only, as `board_versions` |
 | `board_imports_key` | index `(org_id, source_key)`, for recognising a second import |
 
 - A create with a record holds a transaction-scoped advisory lock on (organisation, key), taken before any row.

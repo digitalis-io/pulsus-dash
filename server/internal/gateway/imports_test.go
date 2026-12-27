@@ -90,6 +90,7 @@ func TestImportRoutes(t *testing.T) {
 		{"imported", "POST", boardsPath, string(importBody(nil)), &core.ImportedError{UID: "b1"}, 409, `{"error":{"code":"conflict","hint":{"reason":"imported","uid":"b1"},`, []string{"import into root"}},
 		{"replace", "PUT", boardsPath + "/b1", string(importBody(nil)), nil, 200, `"changed":true`, []string{"replace b1"}},
 		{"edited", "PUT", boardsPath + "/b1", string(importBody(nil)), &core.ImportEditedError{Current: sampleBoard(3, 3)}, 409, `"hint":{"reason":"edited"}`, []string{"replace b1"}},
+		{"another key", "PUT", boardsPath + "/b1", string(importBody(nil)), &core.ImportKeyError{}, 400, `"fields":[{"message_key":"imports.key.other","pointer":"/import/key"}]`, []string{"replace b1"}},
 		{"a replace has no again", "PUT", boardsPath + "/b1", string(importBody(map[string]any{"again": true})), nil, 400, `/import/again`, nil},
 		{"lookup", "POST", lookupPath, `{"keys":["uid:a","uid:b"]}`, nil, 200,
 			`{"items":[{"converter":1,"edited":true,"etag":"4","folder":"root","hash":"` + strings.Repeat("00", 32) + `","key":"uid:a","title":"One","uid":"b1"}]}`, []string{"lookup"}},
@@ -156,10 +157,20 @@ func TestImportBounds(t *testing.T) {
 			}
 		})
 	}
-	// What a report may hold: a key and a report at their limits, and half a surrogate pair, which jsonb refuses.
+	// What a report may hold: a key and a report at their limits, and half a surrogate pair.
 	f := &fakeImports{board: sampleBoard(1, 1)}
 	body := importBody(map[string]any{"key": strings.Repeat("é", 200), "report": json.RawMessage(`{"a":"\ud800"}`)})
 	if r := call(t, importServer(f), "POST", boardsPath, body); r.code != 201 || string(f.got.Report) != "{\"a\":\"\ufffd\"}" {
 		t.Errorf("%d %s, report %q", r.code, r.raw, f.got.Report)
+	}
+	// A report is kept and answered at the size it was sent with, whatever its numbers and signs (review r1, 1 and 2).
+	sent := `{"a":[` + strings.Repeat("1e-16383,1e308,", 5000) + `1e-99999],"b":"` + strings.Repeat("<&>", 5000) + `"}`
+	if r := call(t, importServer(f), "POST", boardsPath, []byte(strings.Replace(string(importBody(nil)), `{"panels":[]}`, sent, 1))); r.code != 201 || string(f.got.Report) != sent {
+		t.Errorf("%d, %d bytes kept of %d", r.code, len(f.got.Report), len(sent))
+	}
+	numbers := `{"a":[` + strings.Repeat("1e-16383,1e308,", 5000) + `1e-99999]}`
+	f.record = core.ImportRecord{Version: 1, Report: []byte(numbers)}
+	if r := call(t, importServer(f), "GET", boardsPath+"/b1/import", nil); r.code != 200 || len(r.raw) > len(numbers)+200 {
+		t.Errorf("%d, %d bytes answered of %d", r.code, len(r.raw), len(numbers))
 	}
 }

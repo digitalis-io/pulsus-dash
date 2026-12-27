@@ -12,8 +12,8 @@ import (
 )
 
 const boardImport = `-- name: BoardImport :one
-SELECT i.version, i.source_name, i.converter, i.created_at,
-       (CASE WHEN $1::boolean THEN i.report ELSE '{}'::jsonb END)::jsonb AS report
+SELECT i.version, i.source_key, i.source_name, i.converter, i.created_at,
+       (CASE WHEN $1::boolean THEN i.report ELSE '{}'::json END)::json AS report
 FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
 JOIN board_imports i ON i.org_id = b.org_id AND i.board_id = b.id
 JOIN board_versions v ON v.org_id = i.org_id AND v.board_id = i.board_id AND v.version = i.version
@@ -31,6 +31,7 @@ type BoardImportParams struct {
 
 type BoardImportRow struct {
 	Version    int64
+	SourceKey  string
 	SourceName string
 	Converter  int64
 	CreatedAt  pgtype.Timestamptz
@@ -49,6 +50,7 @@ func (q *Queries) BoardImport(ctx context.Context, arg BoardImportParams) (Board
 	var i BoardImportRow
 	err := row.Scan(
 		&i.Version,
+		&i.SourceKey,
 		&i.SourceName,
 		&i.Converter,
 		&i.CreatedAt,

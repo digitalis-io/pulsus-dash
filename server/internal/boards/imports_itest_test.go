@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -26,8 +27,11 @@ func imported(key, report string) core.BoardImport {
 func outcome(err error) string {
 	var ie *core.ImportedError
 	var ee *core.ImportEditedError
+	var ke *core.ImportKeyError
 	var ce *core.ConflictError
 	switch {
+	case errors.As(err, &ke):
+		return "other key"
 	case errors.As(err, &ie):
 		return "imported " + ie.UID
 	case errors.As(err, &ee):
@@ -110,6 +114,22 @@ func TestImportRecordedWithBoard(t *testing.T) {
 		}
 		if got := e.reportOf(t, u, plain); got != "notFound" {
 			t.Errorf("report of an ordinary board: %s", got)
+		}
+	})
+}
+
+// itest:board-import-as-sent: a report comes back as it was sent; a short number is not written out (review r1, 1 and 2).
+func TestImportReportAsSent(t *testing.T) {
+	forClusters(t, func(t *testing.T, e *env) {
+		u := e.someone()
+		sent := `{"a":[` + strings.Repeat("1e-16383,1e308,", 5000) + `1e-99999],"b":"<é>"}`
+		b, err := e.svc.ImportBoard(itestCtx(t), u, titled(t, "One"), core.RootFolder, imported("uid:a", sent))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := e.svc.ImportReport(itestCtx(t), u, b.UID)
+		if err != nil || string(r.Report) != sent {
+			t.Errorf("%d bytes for the %d sent, %v", len(r.Report), len(sent), err)
 		}
 	})
 }
@@ -213,11 +233,21 @@ func TestReplaceImported(t *testing.T) {
 		if l := e.lookupAs(t, u, "uid:a"); len(l) != 1 || !l[0].Edited {
 			t.Errorf("lookup of an edited board %+v", l)
 		}
+		// The record of another source board (review r1, 3): neither with a new spec, nor with the same.
+		other := e.importAs(t, u, "Other", core.RootFolder, "uid:b")
+		for _, title := range []string{"Three", "Other"} {
+			if _, got := replace(other.UID, 1, title); got != "other key" {
+				t.Errorf("a replace with another key: %s", got)
+			}
+		}
+		if l := e.lookupAs(t, u, "uid:a", "uid:b"); len(l) != 2 || l[1].UID != other.UID || l[1].Edited || records() != 3 {
+			t.Errorf("after another key %+v, %d records", l, records())
+		}
 		plain := e.boardAs(t, u, "Plain", core.RootFolder)
 		if _, got := replace(plain, 1, "Three"); got != "edited" {
 			t.Errorf("the replace of a board that was never imported: %s", got)
 		}
-		if h, err := e.svc.GetBoard(ctx, u, b.UID); err != nil || h.Title != "Mine" || h.Version != 3 || records() != 2 {
+		if h, err := e.svc.GetBoard(ctx, u, b.UID); err != nil || h.Title != "Mine" || h.Version != 3 || records() != 3 {
 			t.Errorf("after the refusals %q version %d, %d records", h.Title, h.Version, records())
 		}
 	})

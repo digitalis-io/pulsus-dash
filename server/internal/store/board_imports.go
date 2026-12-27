@@ -56,5 +56,5 @@ func (t *OrgTx) BoardImport(ctx context.Context, viewer uuid.UUID, uid string, r
 	if err != nil {
 		return core.ImportRecord{}, notFound("board import", err)
 	}
-	return core.ImportRecord{Version: r.Version, Name: r.SourceName, Converter: r.Converter, CreatedAt: r.CreatedAt.Time, Report: r.Report}, nil
+	return core.ImportRecord{Version: r.Version, Key: r.SourceKey, Name: r.SourceName, Converter: r.Converter, CreatedAt: r.CreatedAt.Time, Report: r.Report}, nil
 }

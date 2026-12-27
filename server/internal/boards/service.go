@@ -282,7 +282,7 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 			return &core.ConflictError{Current: cur}
 		}
 		if i != nil {
-			if err := s.unedited(ctx, tx, rc, head); err != nil {
+			if err := s.replaceable(ctx, tx, rc, head, i.Key); err != nil {
 				return err
 			}
 		}

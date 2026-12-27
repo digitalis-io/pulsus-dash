@@ -24,6 +24,7 @@ type imports struct{ b boards }
 // Message keys of a refused import.
 const (
 	importKeyInvalid       = "imports.key.invalid"
+	importKeyOther         = "imports.key.other"
 	importKeysInvalid      = "imports.keys.invalid"
 	importHashInvalid      = "imports.hash.invalid"
 	importNameInvalid      = "imports.name.invalid"
@@ -59,7 +60,7 @@ func storable(s string, least, most int) bool {
 
 // reportFault is the message key of a report that can't be stored, "" for one that can: an object of at most
 // core.ImportReportMax bytes, not deeper than importReportDepth, whose strings hold no U+0000 and whose
-// numbers are finite, as jsonb wants. Nothing else about it is checked.
+// numbers are finite. Nothing else about it is checked.
 func reportFault(raw json.RawMessage) string {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) > core.ImportReportMax {
@@ -141,7 +142,8 @@ func coreImport(i api.BoardImport) core.BoardImport {
 	return out
 }
 
-// textReport is a report that reportFault took, with U+FFFD for a lone surrogate, which jsonb refuses.
+// textReport is a report that reportFault took, with U+FFFD for a lone surrogate. Its numbers stay as they were
+// written, and <, > and & aren't escaped, so that it isn't longer than what was checked.
 func textReport(raw json.RawMessage) []byte {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -149,11 +151,13 @@ func textReport(raw json.RawMessage) []byte {
 	if err := dec.Decode(&v); err != nil {
 		return raw
 	}
-	out, err := json.Marshal(v)
-	if err != nil {
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return raw
 	}
-	return out
+	return bytes.TrimSpace(out.Bytes())
 }
 
 // importIn creates a board with its record.
