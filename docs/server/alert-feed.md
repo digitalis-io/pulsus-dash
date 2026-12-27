@@ -56,7 +56,7 @@ Server → client:
 |---|---|
 | `{type: "alerts.snapshot", id, reset, seq, resumed, rows, last}` | The subscription's live instances (state other than `normal`), at most 500 rows a frame, `last` on the final frame (also when there are none). `seq` is the ack seq the rows include; `reset` is set on a resync (replace the set); `resumed` says whether every ack frame since `resumeSeq` was sent before it |
 | `{type: "alerts.delta", id, upsert, remove}` | Rows changed: `upsert` live rows, `remove` `{rule, instance}` of rows no longer live (gone, `normal`, or their rule deleted) |
-| `{type: "alerts.ack", id, seq, rule, instance, acked, actor: {kind, id}, at}` | One per ack and unack, in seq order (never n+1 without n, for the rules shown), always before the row's upsert |
+| `{type: "alerts.ack", id, seq, rule, instance, acked, actor: {kind, id, name?}, at}` | One per ack and unack, in seq order (never n+1 without n, for the rules shown), always before the row's upsert |
 | `{type: "alerts.ruleRemoved", id, rule}` | A rule of the subscription was deleted or is no longer readable; no row of that rule follows it (a snapshot in flight restarts without it, as a `reset` snapshot) |
 | `{type: "alerts.error", id?, code, message}` | With `id`, that subscription ended (an incident subscription's too) |
 | `{type: "incidents.snapshot", id, reset, rows, last}` | The visible open incidents (`Incident` rows), at most 500 a frame, `last` on the final frame; `reset` on a resync |
@@ -65,8 +65,8 @@ Server → client:
 | `{type: "pong"}` | The answer to a ping |
 
 A row is `AlertFeedRow`: the [instance](alert-history-api.md#routes) without `annotations` and
-`lastNotification`, labels redacted by the organisation's policy (T16-019), `acked`, `ackedBy`
-and `ackedAt` only while the ack is effective, and (#695) `incident`, the `INC-n` of the incident it
+`lastNotification`, labels redacted by the organisation's policy (T16-019), `acked`, `ackedBy`,
+`ackedByName` (a user's, #60) and `ackedAt` only while the ack is effective, and (#695) `incident`, the `INC-n` of the incident it
 is active in (its newest active membership; absent when none; never in a state-at row). The
 schemas are `AlertFeedClient`,
 `AlertFeedServer` and `AlertFeedRow` in `api/openapi.yaml`.

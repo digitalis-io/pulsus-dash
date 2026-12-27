@@ -50,6 +50,11 @@ func (g Grants) reads(r core.RuleAuthzRef) bool {
 	return slices.Contains(g.ReadRules, r.ID) || slices.Contains(g.ReadTeams, r.OwnerTeam)
 }
 
+// Holds implements core.Authorizer: always, so that the routes' own checks are what the tests see.
+func (f *Fixture) Holds(context.Context, *core.RequestCtx, core.Permission) (bool, error) {
+	return true, nil
+}
+
 // ReadableRules implements core.Authorizer.
 func (f *Fixture) ReadableRules(ctx context.Context, rc *core.RequestCtx) (core.RuleSet, error) {
 	rules, err := f.Rules(ctx)

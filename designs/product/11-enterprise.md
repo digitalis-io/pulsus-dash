@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.3-rc · 2026-12-26 |
+| **Version** | 1.4-rc · 2026-12-27 |
 | **Requirement area** | `ENT` |
 | **Source draft** | plans/11-enterprise.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [06](06-ai-copilot.md), [07](07-alerting.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -77,6 +77,10 @@ Dash MUST ship the roles of Table 3.1.
 *Acceptance:* Given a Viewer, when they try to ack an alert, then the Ack control is disabled with a
 "request access" link (ENT-010); given a Responder, the ack succeeds; given an Editor, saving a board
 succeeds; only an Admin can open user management.
+
+*As built (#60, 2026-12-27):* the four roles are a fixed table of permissions for the whole organisation, checked on every
+route ([authorization](../../docs/server/authorization.md)). An Editor also reads contact points and policies, and `board.write`
+covers the own Personal area. Silences and investigations aren't built. The client doesn't disable controls yet.
 
 #### ENT-004 — Custom roles
 **MUST** · M-UI6 · Admin
@@ -453,6 +457,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
 | 1.1-rc | 2026-11-20 | Decision D12 (owner): authentication deferred. ENT-001, ENT-003 and ENT-011 and their dependents ENT-002, ENT-005, ENT-010, ENT-014 and ENT-015 move to M-UI6 (ENT-020 stays M-UI1); ENT-028's acceptance serves the application shell as the fixed local principal, with no login page until M-UI6; note 5 updated |
 | 1.2-rc | 2026-12-26 | #879: ENT-005 a note on Personal areas, administrators and users who leave |
 | 1.3-rc | 2026-12-26 | #60 part A ([ADR-0089](../adr/0089-local-users-beside-oidc.md)): ENT-011 local users without an IdP; ENT-028 the shell while sign-in is not required |
+| 1.4-rc | 2026-12-27 | #60 part B: ENT-003 the built-in roles as built |
 
 ## Resolved during formalisation
 

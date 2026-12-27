@@ -49,6 +49,11 @@ func (a *teamAuthz) TeamRulesWritable(_ context.Context, _ *core.RequestCtx, tea
 	return slices.Contains(a.writable, team), nil
 }
 
+// Holds lets every route through: the tests ask about the rule and the board.
+func (*teamAuthz) Holds(context.Context, *core.RequestCtx, core.Permission) (bool, error) {
+	return true, nil
+}
+
 func (a *teamAuthz) BoardAllowed(context.Context, *core.RequestCtx, core.Permission, string) (bool, error) {
 	return true, nil
 }

@@ -65,12 +65,17 @@ func (a *setAuthz) TeamRulesWritable(context.Context, *core.RequestCtx, string) 
 	return false, a.err
 }
 
+// Holds lets every route through: the tests ask about the rule and the board.
+func (*setAuthz) Holds(context.Context, *core.RequestCtx, core.Permission) (bool, error) {
+	return true, nil
+}
+
 func (a *setAuthz) BoardAllowed(context.Context, *core.RequestCtx, core.Permission, string) (bool, error) {
 	return false, a.err
 }
 
 // linkServer is a gateway over f with the client document (so a fall-through would answer it)
-// and the authoriser az (nil: authz.Local).
+// and the authoriser az (nil: authz.Roles).
 func linkServer(t *testing.T, f core.AlertRules, az core.Authorizer) http.Handler {
 	t.Helper()
 	return New(Deps{AlertRules: f, Org: core.OrgID{1}, Authz: az, Assets: testSet(t)})

@@ -105,6 +105,7 @@ type AlertInstance struct {
 	DataStatus             string
 	Severity               string
 	EntityID, AckedBy      *uuid.UUID
+	AckedByName            string // when it is a user's
 	AckedAt                *time.Time
 	Labels, Annotations    map[string]string
 	LastNotification       *AlertNotification // the single-instance read only
@@ -120,6 +121,7 @@ type AlertInstance struct {
 type TransitionActor struct {
 	Kind string
 	ID   uuid.UUID
+	Name string // of a user
 }
 
 // AlertTransition is one alert_transitions row: a state change, or a flag change (Kind flag).

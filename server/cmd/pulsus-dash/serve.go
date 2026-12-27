@@ -325,9 +325,9 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		<-feedDone
 	}()
 	// One authoriser for the rule service, the gateway, the overlay read (#530) and the contact
-	// points' used-by (#635) and the moves between board areas (#879): the local principal holds every permission until sign-in and roles
-	// land (D12, #391–#393).
-	az := authz.Local{}
+	// points' used-by (#635) and the moves between board areas (#879): the built-in roles (#60). While sign-in is
+	// off, the local principal is an administrator. Nothing of the alerting pass asks it.
+	az := authz.Roles{}
 	cps := contacts.New(db, sec, logger, delivery, tpl).WithAuthz(az)
 	boardSvc := boards.NewWith(db, logger, boards.Options{Authz: az})
 	ruleSvc := rules.NewWith(db, logger, rules.Options{Authz: az})
@@ -344,7 +344,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	hist := history.New(db, loader, sec).WithLogger(logger)
 	srv := &http.Server{
 		Handler: gateway.New(gateway.Deps{
-			Auth:   signIn,
+			Auth: signIn, Registerer: reg,
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,

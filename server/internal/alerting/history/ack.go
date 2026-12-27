@@ -212,9 +212,9 @@ func (s *Service) ack(ctx context.Context, rc *core.RequestCtx, rd *reader, rule
 	rec.Flags = after
 	if ack {
 		by, at, ep := rc.Actor.ID, t, row.Episode
-		rec.AckedBy, rec.AckedAt, rec.AckedEpisode = &by, &at, &ep
+		rec.AckedBy, rec.AckedByName, rec.AckedAt, rec.AckedEpisode = &by, rc.Actor.Name, &at, &ep
 	} else {
-		rec.AckedBy, rec.AckedAt, rec.AckedEpisode = nil, nil, nil
+		rec.AckedBy, rec.AckedByName, rec.AckedAt, rec.AckedEpisode = nil, "", nil, nil
 	}
 	inst, err := rd.answer(ctx, rec)
 	return inst, seq, err

@@ -37,6 +37,31 @@ pulsus-dash sign-in status --config pulsus.yaml
 - The last active administrator with a password of their own can't be given another role.
 - Each change is in the audit log, by the name of the account that ran the command, without the password or the e-mail.
 
+## Roles
+
+Every user has one role. Each holds what the one before it does, and more:
+
+| Role | For | May |
+|---|---|---|
+| `viewer` | people who look | Read shared boards, annotations, alert rules, alerts and incidents; run queries in Explore and on boards; star boards |
+| `responder` | people on call | Also acknowledge alerts, and acknowledge and resolve incidents |
+| `editor` | people who build | Also create, change, move and delete boards, folders, annotations and alert rules, in Shared and in a Personal area of their own; read contact points, templates and the notification policy |
+| `admin` | people who run it | Also change contact points, templates and the notification policy, the redaction policy and how long data is kept, and manage users |
+
+- **Nobody opens somebody else's Personal area**, administrators included.
+- Boards, rules and data aren't divided by team: a role holds for the whole organisation.
+- **Alerts don't depend on roles.** Rules are evaluated and notifications sent as before when their author gets another role, is
+  disabled, or nobody is signed in at all.
+- A new role holds at once on the node that made the change and within 2 seconds on the others.
+- Who tries something the role doesn't allow gets a 403 that names the role it needs, and nothing happens. The log has
+  `permission_denied` with the user's id, the role, the permission and the route, and `dash_permission_denied_total{permission}`
+  counts them. They aren't in the audit log.
+- While sign-in is off everybody is an administrator, whatever roles you have given.
+
+The exact table for each permission is in [the authorization page](../server/authorization.md#the-built-in-roles).
+
+## Passwords
+
 A password has 12 to 128 characters. It is refused when it holds the person's name, the name in the e-mail or the
 product's name, repeats itself, or is mostly a sequence such as `abcd` or `qwerty`. There is no rule about digits or
 signs, and it never runs out.
@@ -99,7 +124,8 @@ They hold for all nodes together. A user who is kept out can use a browser they 
 A node checks at most two passwords at once, with 32 MiB each, one of the places being for known browsers. When too many
 wait, the answer is 503 with `Retry-After`. The same answer comes when too many sign-ins wait for the database: they, and the
 look-ups of sessions, each hold at most a quarter of `postgres.pool_max` and never more than 8 connections, so that boards
-and alert rules keep theirs. With `pool_max` below 4 that can't be kept.
+and alert rules keep theirs. With `pool_max` below 4 that can't be kept. Of the sign-ins' share one address gets half at
+most, so that a client that tries again and again doesn't keep others from signing in.
 
 `dash_sign_ins_total{result}` counts the outcomes: `ok`, `failed`, `throttled`, `busy`, `change_required`, `weak` and
 `error`. The log line `sign_in_refused` holds the reason and the address, and never what was typed.

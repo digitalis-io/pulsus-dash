@@ -6,7 +6,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 CHECK="$HERE/api-gen-check.sh"
-GENERATED=(api/openapi.yaml server/internal/gateway/api/api.gen.go client/src/api/gen/schema.d.ts server/internal/store/dbgen)
+GENERATED=(api/openapi.yaml server/internal/gateway/api/api.gen.go server/internal/gateway/access.gen.go client/src/api/gen/schema.d.ts server/internal/store/dbgen)
 
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -31,16 +31,27 @@ failed=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; failed=1; }
 
-# F5: a spec with one more path makes both generated files stale.
-awk '{ print } /^paths:/ { print "  /drift-probe:"; print "    get: { operationId: getDriftProbe, responses: { '"'"'200'"'"': { description: Probe } } }" }' \
+# F5: a spec with one more path makes the three generated files stale.
+awk '{ print } /^paths:/ { print "  /drift-probe:"; print "    get: { operationId: getDriftProbe, x-access: public, responses: { '"'"'200'"'"': { description: Probe } } }" }' \
   "$W/api/openapi.yaml" > "$W/drift.yaml"
 set +e
 out=$("$CHECK" --root "$W" --spec "$W/drift.yaml" 2>&1); code=$?
 set -e
-if [[ $code -eq 1 && $out == *"client/src/api/gen/schema.d.ts"* && $out == *"server/internal/gateway/api/api.gen.go"* ]]; then
+if [[ $code -eq 1 && $out == *"client/src/api/gen/schema.d.ts"* && $out == *"server/internal/gateway/api/api.gen.go"* && $out == *"server/internal/gateway/access.gen.go"* ]]; then
   pass "F5 drift is reported"
 else
   fail "F5 drift is reported" "exit $code, output: $out"
+fi
+
+# F5b: an operation that doesn't say who may call it fails the check (#60).
+sed 's/x-access: public, responses/responses/' "$W/drift.yaml" > "$W/open.yaml"
+set +e
+out=$("$CHECK" --root "$W" --spec "$W/open.yaml" 2>&1); code=$?
+set -e
+if [[ $code -eq 1 && $out == *"GET /drift-probe: declares no access"* ]]; then
+  pass "F5b an operation without an access is refused"
+else
+  fail "F5b an operation without an access is refused" "exit $code, output: $out"
 fi
 
 # F6: an edit to the spec that does not change the output passes and is kept.

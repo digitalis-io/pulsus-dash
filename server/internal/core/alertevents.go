@@ -69,6 +69,7 @@ type AlertEvent struct {
 	Labels             map[string]string
 	AckedAt            *time.Time
 	AckedBy            string
+	AckedByName        string // when it is a user's
 }
 
 // EventGap is a run of hours in which alerting did not run.

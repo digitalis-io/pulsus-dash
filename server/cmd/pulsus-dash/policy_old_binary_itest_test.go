@@ -134,7 +134,7 @@ func (p *policyEnv) exec(t *testing.T, sql string, args ...any) {
 
 func (p *policyEnv) save(t *testing.T, tree string) {
 	t.Helper()
-	rc := &core.RequestCtx{Org: p.org, Actor: core.LocalActor(), RequestID: "itest"}
+	rc := &core.RequestCtx{Org: p.org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "itest"}
 	v, err := p.pol.Get(itestCtx(t), rc)
 	if err != nil {
 		t.Fatal(err)

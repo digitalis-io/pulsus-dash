@@ -20,7 +20,7 @@ import (
 // under it and the rules that use it, as the caller may see them (T16-036), and the confirmed
 // delete.
 
-// WithAuthz sets the authoriser used-by and delete read the caller's rule scope from (nil: Local).
+// WithAuthz sets the authoriser used-by and delete read the caller's rule scope from (nil: Roles).
 func (s *Service) WithAuthz(a core.Authorizer) *Service {
 	s.authz = a
 	return s

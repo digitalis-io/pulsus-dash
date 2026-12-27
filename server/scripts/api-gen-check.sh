@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# ci:api-gen (ADR-0015): regenerates the Go server, the TypeScript client types and the sqlc code
+# ci:api-gen (ADR-0015): regenerates the Go server, who may call each route (#60; it fails on an operation
+# that declares no access), the TypeScript client types and the sqlc code
 # into a temporary directory and compares them with the committed files. It never writes inside
 # the checked tree.
 #
@@ -29,6 +30,13 @@ report() { echo "error[api-gen] $1 is stale: run make api-gen"; stale=1; }
 # Go server: the committed generator configuration with the output moved into $T.
 sed "s|^output:.*|output: $T/api.gen.go|" "$ROOT/server/oapi-codegen.yaml" > "$T/oapi.yaml"
 go -C "$ROOT/server" tool oapi-codegen -config "$T/oapi.yaml" "$SPEC"
+
+# The access of each operation, which the server refuses to start without.
+if go -C "$ROOT/server" run ./internal/gateway/accessgen -spec "$SPEC" -out "$T/access.gen.go"; then
+  cmp -s "$T/access.gen.go" "$ROOT/server/internal/gateway/access.gen.go" || report server/internal/gateway/access.gen.go
+else
+  echo "error[api-gen] an operation's access can't be generated"; stale=1
+fi
 
 # TypeScript client types.
 "$ROOT/tools/api-gen/node_modules/.bin/openapi-typescript" "$SPEC" -o "$T/schema.d.ts" > /dev/null 2>&1
