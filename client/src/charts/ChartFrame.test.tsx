@@ -1203,6 +1203,32 @@ describe('unit:area-allowed (#282 Part 2b §4.3, T08-019)', () => {
   });
 });
 
+describe('the right axis and the corner (#883)', () => {
+  it.each([
+    ['its title', { label: 'p99 latency' }, '24px'],
+    ['no title', {}, ''],
+    ['its title hidden', { label: 'p99 latency', placement: 'hidden' as const }, ''],
+  ])('%s: what lies in the corner stands under it', async (_, axis, want) => {
+    const engine = fakeEngine();
+    renderFrame(
+      engine,
+      { ...LINE7, axes: [{ side: 'right', ...axis }], seriesStyle: { k1: { axis: 'right' } } },
+      DATA,
+    );
+    await waitFor(() => {
+      expect(engine.frames).toHaveLength(1);
+    });
+    act(() => {
+      lastFrame(engine).emit('a11y', {
+        ...summary('line', 3, 7, 7, 7),
+        plot: { x: 40, y: 24, width: 200, height: 100 },
+      });
+    });
+    const host = document.querySelector<HTMLElement>('[data-chart-frame]');
+    expect(host?.style.getPropertyValue('--right-title')).toBe(want);
+  });
+});
+
 describe('component hover emphasis (#535)', () => {
   async function ready(o: { emphasis?: string | null; onEmphasis?: (k: string | null) => void }) {
     const engine = fakeEngine();

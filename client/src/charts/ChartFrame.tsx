@@ -1570,19 +1570,28 @@ function ChartFrameBody({
     s.style.height = px(Math.max(0, p.height));
   }, [summary]);
 
-  // The corner's 3D key and notices keep clear of the right axis's labels (#565): over the plot.
+  // The corner's 3D key and notices keep clear of the right axis's labels (#565): over the plot, and under
+  // the axis's title, which ends there (#883).
   const sides = useMemo(() => stackSides(spec), [spec]);
   const rightAxis = sides !== null && at2d;
+  const rightTitle =
+    rightAxis &&
+    spec.kind === 'line' &&
+    (spec.axes ?? []).some(
+      (a) => a.side === 'right' && a.placement !== 'hidden' && (a.label ?? '') !== '',
+    );
   useLayoutEffect(() => {
     const host = hostRef.current;
     const canvas = canvasRef.current;
     if (host === null || canvas === null || summary === null || !rightAxis) return undefined;
-    const { x, width } = summary.plot;
+    const { x, y, width } = summary.plot;
     host.style.setProperty('--right-axis', px(Math.max(0, canvas.offsetWidth - x - width)));
+    if (rightTitle) host.style.setProperty('--right-title', px(y));
     return () => {
       host.style.removeProperty('--right-axis');
+      host.style.removeProperty('--right-title');
     };
-  }, [summary, rightAxis]);
+  }, [summary, rightAxis, rightTitle]);
 
   // The Reset Y axis button over the plot's top-left corner (CSSOM, T08-023).
   useLayoutEffect(() => {

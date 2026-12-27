@@ -475,8 +475,8 @@
 
 .notice {
   position: absolute;
-  top: var(--space-2);
-  /* Clear of the colour bar's room (T30-007) and the right axis's labels (#565). */
+  top: calc(var(--space-2) + var(--right-title, 0px));
+  /* Clear of the colour bar's room (T30-007) and the right axis's labels (#565); its title is above (#883). */
   right: calc(var(--space-2) + var(--colour-room, 0px) + var(--right-axis, 0px));
   margin: 0;
   padding: var(--space-1) var(--space-2);
@@ -542,7 +542,7 @@
 /* #69 Part 1: with the 3D toggle in the corner, the notices sit under it (not when the host's
    action row has it). */
 [data-has-3d]:not([data-view3d-slotted]) > .notice {
-  top: calc(var(--space-2) + var(--size-target-min));
+  top: calc(var(--space-2) + var(--size-target-min) + var(--right-title, 0px));
 }
 
 /* The comparison layers' notice (plan §4.5): under the truncation notice's place. */
