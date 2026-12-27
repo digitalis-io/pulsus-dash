@@ -9,6 +9,7 @@ import { createBoard, deleteBoard } from './boardApi.ts';
 import { AREAS, DEEP, openTree, rowOf, seedTree } from './boardTreeKit.ts';
 import {
   ALL_PAGES,
+  dropTreeLabels,
   EXPLORE_RESULT,
   LOGS_RESULT,
   frame,
@@ -72,12 +73,7 @@ async function seriousViolations(
   const include = o.include;
   const builder = new AxeBuilder({ page }).withTags(TAGS).disableRules(skip);
   const r = await (include === undefined ? builder : builder.include(include)).analyze();
-  // The strict scan below knows that the items inside a tree's folder or area are not its label (#877). The
-  // folder's item itself only: what is in its row stays.
-  const label = r.violations.find((v) => v.id === LABEL_RULE);
-  if (label !== undefined) {
-    label.nodes = label.nodes.filter((n) => !/^#board-tree-[af][^\s>]*$/.test(String(n.target[0])));
-  }
+  dropTreeLabels(r.violations);
   const out = r.violations
     .filter((v) => v.nodes.length > 0)
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
