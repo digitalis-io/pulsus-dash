@@ -62,7 +62,7 @@ import { MAX_THRESHOLD_STEPS } from '../vis/thresholds';
 import { AXIS_LABEL_MAX, AXIS_LIMIT, AXIS_MEMBERS, AXIS_PLACEMENTS, axisScaleValid } from './axes';
 import { checkFields } from './fields';
 import { isLegendFormat } from '../vis/legendFormat';
-import { isUnitSuffix, UNIT_IDS } from '../vis/units';
+import { COLUMN_UNIT_IDS, isUnitSuffix, UNIT_IDS } from '../vis/units';
 import { fits, overlaps } from './layout';
 import {
   BOARD_LIMIT,
@@ -924,8 +924,8 @@ function checkRules(c: Collector, b: BoardSpec): void {
           c.add(p, k);
         },
         str,
-        unit: (p, u) => {
-          unit(p, u, false);
+        unit: (p, u, dates) => {
+          unit(p, u, false, dates ? COLUMN_UNIT_IDS : UNIT_IDS);
         },
         style: lineStyleRules,
       },
@@ -998,17 +998,18 @@ function checkRules(c: Collector, b: BoardSpec): void {
     }
   };
   // The unit (`validate.go` `unit`, #290 §3.1), after the legend: a widget has none; the id is
-  // one of UNIT_IDS; a suffix with custom only, of 1 to 16 code points, no White_Space or Cc.
+  // one of `ids` (a table's column takes dates too, v36); a suffix with custom only, of 1 to 16 code points, no White_Space or Cc.
   const unit = (
     pointer: string,
     u: NonNullable<PanelSpec['vis']['unit']>,
     widget: boolean,
+    ids: readonly string[] = UNIT_IDS,
   ): void => {
     if (widget) {
       c.add(pointer, 'board.json.unknownKey');
       return;
     }
-    str(`${pointer}/id`, u.id, oneOf(UNIT_IDS, 'board.unit.id.invalid'));
+    str(`${pointer}/id`, u.id, oneOf(ids, 'board.unit.id.invalid'));
     const bad = 'board.unit.suffix.invalid';
     if (u.id === 'custom' && u.suffix === undefined) c.add(pointer, bad);
     else if (u.id !== 'custom' && u.suffix !== undefined) c.add(`${pointer}/suffix`, bad);

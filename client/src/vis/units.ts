@@ -32,6 +32,21 @@ export const UNIT_IDS = [
   'percentUnit',
 ] as const;
 export type UnitId = (typeof UNIT_IDS)[number];
+
+/**
+ * The units of a number that is a time (board spec v36; Go `dateUnitIDs`): milliseconds and seconds
+ * since 1970. Only a table's override takes one: its cells read as a time (`vis/table/cells.ts`), and
+ * no renderer ever gets one.
+ */
+export const DATE_UNIT_IDS = ['dateTime', 'dateTimeSeconds'] as const;
+export type DateUnitId = (typeof DATE_UNIT_IDS)[number];
+/** What a table column's unit is one of. */
+export const COLUMN_UNIT_IDS: readonly string[] = [...UNIT_IDS, ...DATE_UNIT_IDS];
+
+/** What a date unit's numbers count; null for any other unit. */
+export const dateOf = (u: PanelUnit | undefined): 'ms' | 's' | null =>
+  u?.id === 'dateTime' ? 'ms' : u?.id === 'dateTimeSeconds' ? 's' : null;
+
 export type UnitGroup = 'general' | 'time' | 'data' | 'rate' | 'percent';
 
 /** The most code points of a custom suffix (Go `maxUnitSuffixRunes`). */

@@ -10,8 +10,9 @@ import (
 	"unicode/utf8"
 )
 
-// FieldConfig is a line or stat panel's field configuration (board spec v31, the field-config
-// version, #421; T28 §6, T28-001): defaults for every field, then overrides in list order.
+// FieldConfig is a panel's field configuration (board spec v31, the field-config version, #421;
+// from v36, the table-fields version, a table's too; T28 §6, T28-001): defaults for every field,
+// then overrides in list order. Which kind takes which property is fieldKindProps.
 type FieldConfig struct {
 	Defaults  *FieldDefaults  `json:"defaults,omitempty"`
 	Overrides []FieldOverride `json:"overrides,omitempty"`
@@ -74,11 +75,30 @@ var (
 	fieldTypes      = []string{"number", "string", "time", "boolean"}
 	fieldRefs       = []string{"A", "B", "C", "D"}
 	fieldPlacements = []string{"left", "right", "hidden"}
+	// fieldKindProps are the kinds that take vis.fields, and the properties each takes in its
+	// defaults and in an override's set (the client's boards/fields.ts FIELD_KIND_PROPS). A stat's
+	// min and max live in its options (T28-003); a table's fields are its columns (v36). Any other
+	// property is an unknown key at its place.
+	fieldKindProps = map[string]kindProps{
+		"line": {defaults: []string{"decimals", "min", "max", "noValue"},
+			set: []string{"unit", "decimals", "min", "max", "noValue", "displayName", "axisPlacement", "style"}},
+		"stat": {defaults: []string{"decimals", "noValue"},
+			set: []string{"unit", "decimals", "min", "max", "noValue", "displayName"}},
+		"table": {defaults: []string{"decimals", "noValue"},
+			set: []string{"unit", "decimals", "noValue", "displayName"}},
+	}
+	// dateUnitIDs are the units of a number that is a time (board spec v36): milliseconds and
+	// seconds since 1970. Only a table's override takes one; elsewhere they are unknown units.
+	dateUnitIDs   = []string{"dateTime", "dateTimeSeconds"}
+	columnUnitIDs = slices.Concat(unitIDs, dateUnitIDs)
 	// regexEscapes are the characters a backslash may escape outside a class (R3); classEscapes
 	// inside one (no \D or \W, and -).
 	regexEscapes = "dDwWtfv^$\\.*+?()[]{}|/"
 	classEscapes = "dwtfv^$\\.*+?()[]{}|/-"
 )
+
+// kindProps are the field properties one kind takes.
+type kindProps struct{ defaults, set []string }
 
 // lineTerminator reports U+000A, U+000D, U+2028 or U+2029 (a raw one is refused, R4; a name's is
 // read as a space).
@@ -264,30 +284,21 @@ func runesWithin(key string, lo, hi int) func(string) string {
 }
 
 // fieldConfig checks a panel's field configuration (board spec v31, #421, T28 §6), after its axes:
-// only a line or stat takes one (else an unknown key at fields); the defaults (a stat's min and max
-// live in options, T28-003: unknown keys here), then the override count and each override's
-// matcher and properties in member order.
+// only the kinds of fieldKindProps take one (else an unknown key at fields); the defaults, then the
+// override count and each override's matcher and properties in member order. A property the kind
+// doesn't take is an unknown key.
 func (v *validator) fieldConfig(pointer, kind string, f FieldConfig) {
-	if kind != "line" && kind != "stat" {
+	takes, ok := fieldKindProps[kind]
+	if !ok {
 		v.add(pointer, keyUnknownKey)
 		return
 	}
-	stat := kind == "stat"
 	if d := f.Defaults; d != nil {
 		dp := pointer + "/defaults"
 		if d.Decimals != nil && !fieldDecimalsValid(*d.Decimals) {
 			v.add(dp+"/decimals", "board.fields.decimals.invalid")
 		}
-		if stat {
-			if d.Min != nil {
-				v.add(dp+"/min", keyUnknownKey)
-			}
-			if d.Max != nil {
-				v.add(dp+"/max", keyUnknownKey)
-			}
-		} else {
-			v.fieldBounds(dp, d.Min, d.Max)
-		}
+		v.fieldLimits(dp, takes.defaults, d.Min, d.Max)
 		if d.NoValue != nil {
 			v.str(dp+"/noValue", *d.NoValue, runesWithin("board.fields.noValue.invalid", 0, maxNoValueRunes))
 		}
@@ -298,7 +309,21 @@ func (v *validator) fieldConfig(pointer, kind string, f FieldConfig) {
 	for i, o := range f.Overrides {
 		op := pointer + "/overrides/" + strconv.Itoa(i)
 		v.fieldMatcher(op+"/match", o.Match)
-		v.fieldProps(op+"/set", o.Set, stat)
+		v.fieldProps(op+"/set", o.Set, kind, takes.set)
+	}
+}
+
+// fieldLimits checks min and max where the kind takes them (fieldBounds); else each is an unknown key.
+func (v *validator) fieldLimits(pointer string, takes []string, lo, hi *float64) {
+	if slices.Contains(takes, "min") {
+		v.fieldBounds(pointer, lo, hi)
+		return
+	}
+	if lo != nil {
+		v.add(pointer+"/min", keyUnknownKey)
+	}
+	if hi != nil {
+		v.add(pointer+"/max", keyUnknownKey)
 	}
 }
 
@@ -347,10 +372,10 @@ func (v *validator) fieldMatcher(mp string, m FieldMatcher) {
 }
 
 // fieldProps checks an override's properties (T28-003, T28-006, T27-006) in member order: 1 to 24
-// of them; the unit by vis.unit's rules; decimals, min and max; the no-value text; the display
-// name; the axis placement and the style (a line's only), which sets at least one key, each by its
+// of them; the unit by vis.unit's rules (a table's may be a date, dateUnitIDs); decimals, min and
+// max; the no-value text; the display name; the axis placement and the style (a line's only), which sets at least one key, each by its
 // vis.options rule: a key that needs another needs it in the same style.
-func (v *validator) fieldProps(sp string, s FieldProps, stat bool) {
+func (v *validator) fieldProps(sp string, s FieldProps, kind string, takes []string) {
 	n := 0
 	for _, set := range []bool{s.Unit != nil, s.Decimals != nil, s.Min != nil, s.Max != nil, s.NoValue != nil,
 		s.DisplayName != nil, s.AxisPlacement != nil, s.Style != nil} {
@@ -362,12 +387,16 @@ func (v *validator) fieldProps(sp string, s FieldProps, stat bool) {
 		v.add(sp, "board.fields.set.count")
 	}
 	if s.Unit != nil {
-		v.unit(sp+"/unit", *s.Unit, false)
+		ids := unitIDs
+		if kind == "table" {
+			ids = columnUnitIDs
+		}
+		v.unitOf(sp+"/unit", *s.Unit, ids)
 	}
 	if s.Decimals != nil && !fieldDecimalsValid(*s.Decimals) {
 		v.add(sp+"/decimals", "board.fields.decimals.invalid")
 	}
-	v.fieldBounds(sp, s.Min, s.Max)
+	v.fieldLimits(sp, takes, s.Min, s.Max)
 	if s.NoValue != nil {
 		v.str(sp+"/noValue", *s.NoValue, runesWithin("board.fields.noValue.invalid", 0, maxNoValueRunes))
 	}
@@ -375,7 +404,7 @@ func (v *validator) fieldProps(sp string, s FieldProps, stat bool) {
 		v.str(sp+"/displayName", *s.DisplayName, runesWithin("board.fields.displayName.invalid", 1, maxFieldNameRunes))
 	}
 	if s.AxisPlacement != nil {
-		if stat {
+		if !slices.Contains(takes, "axisPlacement") {
 			v.add(sp+"/axisPlacement", keyUnknownKey)
 		} else {
 			v.str(sp+"/axisPlacement", *s.AxisPlacement, oneOf(fieldPlacements, "board.fields.axisPlacement.invalid"))
@@ -383,7 +412,7 @@ func (v *validator) fieldProps(sp string, s FieldProps, stat bool) {
 	}
 	if s.Style != nil {
 		switch {
-		case stat:
+		case !slices.Contains(takes, "style"):
 			v.add(sp+"/style", keyUnknownKey)
 		case reflect.ValueOf(*s.Style).IsZero():
 			v.add(sp+"/style", "board.fields.style.invalid")
@@ -392,5 +421,3 @@ func (v *validator) fieldProps(sp string, s FieldProps, stat bool) {
 		}
 	}
 }
-
-var dateUnitIDs []string

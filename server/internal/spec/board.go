@@ -46,8 +46,9 @@ import (
 // its mode and sort (#583, T27-016); 33, the log-patterns version, adds a Logs panel's options
 // mode (lines or patterns) and patternBaseline (#376, T26 §5.3); 34, the field-style version,
 // adds a line override's set.style (#565, T28 §6); 35, the pie-style version, adds a pie's
-// options.pieStyle (T22 §6.5.3). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 35 // adds a pie's style, the pie-style version (T22 §6.5.3)
+// options.pieStyle (T22 §6.5.3); 36, the table-fields version, adds a table's vis.fields and the
+// date units of its columns (#888, T28 §6). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 36 // adds a table's column settings, the table-fields version (T28 §6)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
