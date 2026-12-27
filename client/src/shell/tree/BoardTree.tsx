@@ -596,8 +596,10 @@ export function BoardTree(p: BoardTreeProps) {
   };
 
   const refocus = useRef(0);
+  const restored = useRef(0);
   useEffect(
     () => () => {
+      cancelAnimationFrame(restored.current);
       window.clearTimeout(refocus.current);
     },
     [],
@@ -621,7 +623,7 @@ export function BoardTree(p: BoardTreeProps) {
       focusMade();
     };
     // After the dialog's own restore, which is in an animation frame.
-    requestAnimationFrame(() => {
+    restored.current = requestAnimationFrame(() => {
       window.clearTimeout(refocus.current);
       refocus.current = window.setTimeout(settle, 0);
     });
