@@ -169,8 +169,8 @@ moved by the next run. Their leaves are held until then.
 
 ## API
 
-The routes are hand-written (strict body) and organisation-scoped (D12). The permission is
-`retention.write`, which the local principal holds.
+The routes are hand-written (strict body) and organisation-scoped. Each checks
+`retention.write` (Admin, see [Authorization](authorization.md)).
 
 **`GET /api/dash/v1/retention`** answers `{"domains": [RetentionPolicy, …]}` in the order of the
 domains table above. `503` means the store is unavailable.

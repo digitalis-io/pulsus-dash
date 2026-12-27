@@ -26,7 +26,7 @@ transaction); [T05](../../designs/technical/T05-testing-and-performance.md) §7.
 ## Connecting
 
 `GET /api/dash/v1/alerting/feed` with the WebSocket upgrade headers (`openAlertFeed`,
-`x-permission` `alert.rule.read`; the local principal holds it, D12).
+`x-permission` `alert.rule.read`; every role holds it). While sign-in is on, the page sends the id of its user as `user`.
 
 | Answer | When |
 |---|---|

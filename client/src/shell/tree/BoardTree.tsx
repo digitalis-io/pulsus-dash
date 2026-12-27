@@ -17,6 +17,7 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from 'react';
+import { useCan } from '../../app/can';
 import { MenuTrigger } from 'react-aria-components';
 import { useHref, useNavigate } from 'react-router';
 import { preloadRoute } from '../../app/routeModules';
@@ -138,7 +139,8 @@ export function AddButton({
   className: string;
   onAsk: (ask: TreeAsk) => void;
 }) {
-  const ready = useBoardTree(tenant, false).data !== undefined;
+  const mayWrite = useCan('board.write');
+  const ready = useBoardTree(tenant, false).data !== undefined && mayWrite;
   if (!ready) return null;
   return (
     <MenuTrigger
@@ -196,7 +198,8 @@ export function BoardTree(p: BoardTreeProps) {
   const { routeId, uid } = useShellRoute();
   const { search } = useTimeContext();
   const navigate = useNavigate();
-  const model = useMemo(() => buildModel(tree), [tree]);
+  const mayWrite = useCan('board.write');
+  const model = useMemo(() => buildModel(tree, mayWrite), [tree, mayWrite]);
   const [view] = useState(() => new TreeView(safeStorage(), sessionStore()));
   const current = routeId === 'board' ? (uid ?? null) : null;
   const { inPage, phase } = useUnfold(shown, p.animate);
@@ -206,8 +209,8 @@ export function BoardTree(p: BoardTreeProps) {
   const query = contextSearchString(search);
   const notice = model.private ? null : tt('notPrivate');
   const context = useMemo(
-    () => ({ view, notice, href: (board: string) => `${base}${board}${query}` }),
-    [view, notice, base, query],
+    () => ({ view, notice, mayWrite, href: (board: string) => `${base}${board}${query}` }),
+    [view, notice, mayWrite, base, query],
   );
 
   const row = useCallback(
@@ -562,11 +565,11 @@ export function BoardTree(p: BoardTreeProps) {
     else if (enter && newTab) window.open(context.href(node.uid), '_blank', 'noopener');
     else if (enter) openBoard(node.uid);
     else if (key === '*') setOpen(node.kind === 'area' ? model.areas : node.parent.items, true);
-    else if (key === 'F2' && node.kind !== 'area') {
+    else if (key === 'F2' && mayWrite && node.kind !== 'area') {
       onAsk(
         node.kind === 'folder' ? { kind: 'renameFolder', node } : { kind: 'renameBoard', node },
       );
-    } else if (key === 'Delete' && node.kind !== 'area') {
+    } else if (key === 'Delete' && mayWrite && node.kind !== 'area') {
       onAsk(
         node.kind === 'folder' ? { kind: 'deleteFolder', node } : { kind: 'deleteBoard', node },
       );
@@ -676,7 +679,7 @@ export function BoardTree(p: BoardTreeProps) {
       {inPage && (
         <div className={cx(styles['unfold'])} data-phase={phase} id="board-tree">
           <div className={cx(styles['group'], styles['body'])}>
-            <TreeScroller pinned={standIn}>
+            <TreeScroller pinned={model.shown.includes(personal) ? standIn : null}>
               <TreeContext value={context}>
                 <div
                   role="tree"
@@ -700,7 +703,7 @@ export function BoardTree(p: BoardTreeProps) {
                   }}
                   onPointerLeave={endHint}
                 >
-                  <TreeRows items={model.areas} way={null} />
+                  <TreeRows items={model.shown} way={null} />
                 </div>
               </TreeContext>
               {tree.truncated && <p className={cx(styles['cut'])}>{tt('cut')}</p>}
@@ -715,6 +718,7 @@ export function BoardTree(p: BoardTreeProps) {
           menu={menu}
           tenant={tenant}
           href={context.href}
+          mayWrite={mayWrite}
           onAsk={onAsk}
           onNote={say}
           onClose={() => {

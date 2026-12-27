@@ -11,6 +11,7 @@
  * Retry and Close (`LazyDialog`).
  */
 import { useContext, useEffect, type JSX, type ReactNode } from 'react';
+import { useCan } from '../../app/can';
 import type { DataPanelSpec } from '../../api/types';
 import { useAlertAuthoring } from '../../alerts/authoring';
 import { addAlertBlock } from '../../alerts/fromPanel';
@@ -39,7 +40,7 @@ export function preloadPanelAlertDialogs(): void {
 export function PanelAlertMenuItems({ panel }: { readonly panel: DataPanelSpec }): ReactNode {
   const authoring = useAlertAuthoring();
   const { vars } = useContext(BoardRunContext);
-  const on = authoring !== null && CAPABILITIES.alerting;
+  const on = useCan('alert.rule.write') && authoring !== null && CAPABILITIES.alerting;
   // Rendered while the panel menu is open: the alert window's chunk starts with it (#752).
   useEffect(() => {
     if (on) preloadPanelAlertDialogs();

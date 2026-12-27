@@ -4,6 +4,7 @@
  * tree and the counts are always of one version (§4.2): a newer policy replaces both together.
  */
 import { focusManager } from '@tanstack/react-query';
+import { useCan } from '../../../app/can';
 import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { NotificationPolicy, RoutingDestinations } from '../../../api/types';
@@ -70,6 +71,7 @@ function Notice({ children }: { readonly children: ReactNode }): JSX.Element {
 
 export function RoutingPage(): JSX.Element {
   usePageTitle(tr('title'));
+  const mayWrite = useCan('alert.policy.write');
   const api = useApi();
   const { tenant } = useShellRoute();
   const { search, rest } = useTimeContext();
@@ -392,30 +394,34 @@ export function RoutingPage(): JSX.Element {
         {updating && dest !== null && <span className={cx(base['hint'])}>{tr('updating')}</span>}
         <span className={cx(base['spacer'])} />
         <span className={cx(base['hint'])}>{blocked && tr('blocked')}</span>
-        <ImportButton
-          isDisabled={change !== null}
-          onFile={(name, yaml) => {
-            // A change started while the file was read stays.
-            if (now.current.change !== null) return;
-            start(null, null);
-            setFile({ name, yaml, n: (files.current += 1) });
-          }}
-          onRefused={setNotice}
-        />
+        {mayWrite && (
+          <ImportButton
+            isDisabled={change !== null}
+            onFile={(name, yaml) => {
+              // A change started while the file was read stays.
+              if (now.current.change !== null) return;
+              start(null, null);
+              setFile({ name, yaml, n: (files.current += 1) });
+            }}
+            onRefused={setNotice}
+          />
+        )}
         <Button isDisabled={blocked} onPress={() => void exportYaml()}>
           {tr('export')}
         </Button>
-        <Button
-          variant="primary"
-          isDisabled={blocked}
-          data-add=""
-          onPress={() => {
-            add(null);
-          }}
-        >
-          <Icon name="plus" />
-          {tr('add')}
-        </Button>
+        {mayWrite && (
+          <Button
+            variant="primary"
+            isDisabled={blocked}
+            data-add=""
+            onPress={() => {
+              add(null);
+            }}
+          >
+            <Icon name="plus" />
+            {tr('add')}
+          </Button>
+        )}
       </div>
       {notice !== '' && <Notice>{notice}</Notice>}
       {late && <Notice>{tr('late', { old: policy.routedVersion, n: version })}</Notice>}
@@ -459,22 +465,24 @@ export function RoutingPage(): JSX.Element {
             <span className={cx(base['meta'])}>
               {countText(dest?.routes.find((r) => r.at.length === 0))}
             </span>
-            <Button
-              variant="ghost"
-              className={cx(base['quiet'])}
-              isDisabled={blocked}
-              aria-label={`${tr('edit')}: ${tr('root')}`}
-              onPress={() => {
-                edit(null, []);
-              }}
-            >
-              {tr('edit')}
-            </Button>
+            {mayWrite && (
+              <Button
+                variant="ghost"
+                className={cx(base['quiet'])}
+                isDisabled={blocked}
+                aria-label={`${tr('edit')}: ${tr('root')}`}
+                onPress={() => {
+                  edit(null, []);
+                }}
+              >
+                {tr('edit')}
+              </Button>
+            )}
           </RouteCard>
           {key === '' && panel}
           {routes.length === 0 && (
             <Notice>
-              {known.complete && known.items.length === 0 ? (
+              {mayWrite && known.complete && known.items.length === 0 ? (
                 <>
                   {tc('contacts.list.empty')}
                   <Link
@@ -495,6 +503,7 @@ export function RoutingPage(): JSX.Element {
           {routes.length > 0 && (
             <RouteList
               list={{
+                fixed: !mayWrite,
                 counts: dest?.routes ?? [],
                 point,
                 pending: key,

@@ -138,6 +138,7 @@ export const historyMessages = {
   'event.ack': 'Acknowledge',
   'event.unack': 'Undo',
   'event.ack.moved': 'The alert has changed. This is how it is now.',
+  'event.ack.role': 'Your role can’t acknowledge. Ask an administrator.',
   'event.ack.failed': 'That didn’t work. Try again.',
   'event.value': 'when it began',
   'event.condition': 'Alerts when {condition}',

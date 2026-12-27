@@ -82,6 +82,7 @@ e2e-build:
 	VITE_ENGINE=$(E2E_ENGINE) $(MAKE) build API_MODE=stub VERSION=0.1.0-e2e OUT=$(CURDIR)/build/e2e-stub/pulsus-dash
 	VITE_ENGINE=$(E2E_ENGINE) $(MAKE) build API_MODE=http VERSION=0.1.0-e2e OUT=$(CURDIR)/build/e2e-http/pulsus-dash
 	CGO_ENABLED=0 go -C server build -trimpath -o $(CURDIR)/build/e2e-fake/pulsus-fake ./cmd/pulsus-fake
+	CGO_ENABLED=0 go -C server build -trimpath -o $(CURDIR)/build/e2e-fake/e2esignin ./internal/store/e2esignin
 
 # The probe build of e2e:shim-fuzz (plan #68 C2a1 §3.5): the fault build with the probe engine
 # (VITE_ENGINE_PROBE=1: client/src/engine/wasm/gen-probe/) in client/dist-probe, served by its own

@@ -63,7 +63,7 @@ exists, doesn't, or is somebody's own:
 ```
 
 `reason` is the missing permission (`a|b` when any one would do), `role` the least role that has it. Each refusal logs
-`permission_denied` at WARN with `user_id`, `role`, `permission`, `route` (the pattern) and `request_id`, and counts in
+`permission_denied` at WARN with `user_id`, `role`, `permission`, `route` (the pattern), the client's `address` and `request_id`, and counts in
 `dash_permission_denied_total{permission}`. It isn't in the audit log: that is a chain with one lock for the organisation, and
 somebody without a permission must not be able to hold it, as with failed sign-ins. An authoriser that fails is 503.
 
@@ -73,7 +73,7 @@ falls back to the local user.
 **The live alert feed** is checked when it is opened, and every 5 s with its session: it closes with 1008 when its user may no
 longer read alert rules. A change of role holds at once on the node where it was made and within 2 s on the others.
 
-**The bootstrap** has `permissions`, the list for the caller's role, while sign-in is on. The client doesn't use it yet.
+**The bootstrap** has `permissions`, the list for the caller's role, while sign-in is on. The client hides what the list doesn't allow (`useCan`, [sign-in in the client](../client/sign-in.md#what-a-role-is-offered)).
 
 ## The server's own work asks nobody
 

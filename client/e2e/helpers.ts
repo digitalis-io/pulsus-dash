@@ -31,7 +31,7 @@ export function ns(ms: number): string {
   return String(BigInt(ms) * 1000000n);
 }
 
-export const STANDALONE_PAGES = ['/nope', '/signed-out'] as const;
+export const STANDALONE_PAGES = ['/nope'] as const;
 export const ALL_PAGES = [...SHELL_PAGES, ...STANDALONE_PAGES] as const;
 
 /** Freezes `Date.now()` at `time` (timers keep running), then opens `url`. */

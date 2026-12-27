@@ -10,6 +10,7 @@
  * list, the chart's alert layer and underlay, and ⚠ before each problem series' row.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCan } from '../../app/can';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { RankBy } from '../../boards/rank';
@@ -319,6 +320,7 @@ export function MetricsPage() {
     diagnostics,
   });
 
+  const mayAlert = useCan('alert.rule.write');
   // Create alert (#528 §3.5, T09): the query, the rate chip and the label filters go in
   // navigation state, never in the URL; the search sent keeps only the time context. From the
   // Inspector (#527 §4.1) the inspected series, its entity and a threshold over its values too.
@@ -360,7 +362,7 @@ export function MetricsPage() {
       filters={exploreFilters.filters}
       originKey={originKey}
       onEditQuery={onEditQuery}
-      onCreateAlert={onInspectorAlert}
+      {...(mayAlert ? { onCreateAlert: onInspectorAlert } : {})}
     >
       <div className={cx(styles['page'])}>
         <ContextSummary />
@@ -378,7 +380,7 @@ export function MetricsPage() {
           onPick={onPick}
           status={<QueryStatus view={view} onNarrow={onNarrow} />}
           runReady={runReady}
-          onCreateAlert={onCreateAlert}
+          onCreateAlert={mayAlert ? onCreateAlert : null}
           editorRef={editorRef}
           runButtonRef={runButtonRef}
         />

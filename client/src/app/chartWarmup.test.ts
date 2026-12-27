@@ -55,7 +55,7 @@ describe('unit:chart-warmup', () => {
     ['/t/demo/alerts/rules', false],
     ['/t/demo/admin', false],
     ['/t/demo/board/b-1/extra', false],
-    ['/signed-out', false],
+    ['/nope', false],
   ])('isChartPath(%s) = %s', (path, want) => {
     expect(isChartPath(path)).toBe(want);
   });

@@ -36,4 +36,13 @@ function subscribe(changed: () => void): () => void {
   };
 }
 
-export const useAnyUnsaved = (): boolean => useSyncExternalStore(subscribe, () => holding > 0);
+/** Outside a component: whether a view holds unsaved changes, and `changed` as that may change. */
+export const hasUnsaved = (): boolean => holding > 0;
+export const onUnsaved = subscribe;
+
+/** The person has agreed to lose them: the browser doesn't ask again. */
+export function letUnsavedGo(): void {
+  window.removeEventListener('beforeunload', onUnload);
+}
+
+export const useAnyUnsaved = (): boolean => useSyncExternalStore(subscribe, hasUnsaved);

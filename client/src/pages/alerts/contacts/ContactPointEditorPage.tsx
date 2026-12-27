@@ -4,6 +4,7 @@
  * nothing else's: it leaves in the save's body only, and the save's answer replaces it.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCan } from '../../../app/can';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -245,8 +246,11 @@ function Editor({
 
   const { base } = draft;
   const managedBy = base?.managedBy?.startsWith(PROVISIONED) === true ? base.managedBy : null;
-  const readOnly = managedBy !== null || refusedAsManaged;
-  const dirty = !readOnly && !sameDraft(draft, clean);
+  const mayWrite = useCan('alert.contact.write');
+  const managed = managedBy !== null || refusedAsManaged;
+  const readOnly = managed || !mayWrite;
+  // A role lost meanwhile keeps the changes (#60).
+  const dirty = !managed && !sameDraft(draft, clean);
   const guard = useUnsavedGuard(dirty, tc('contacts.leave.body'));
 
   // First use (§4.2): without a default contact point nothing is delivered, so the first is one. That
@@ -730,7 +734,7 @@ function Editor({
         <p className={cx(styles['message'])} role="status">
           {message ?? (reachesNobody ? tc('contacts.editor.reachNobody') : '')}
         </p>
-        {base !== null && (!readOnly || managedBy === HEARTBEAT_OWNER) && (
+        {base !== null && mayWrite && (!managed || managedBy === HEARTBEAT_OWNER) && (
           <Button
             isDisabled={busy}
             onPress={() => {
@@ -762,7 +766,9 @@ function Editor({
       {readOnly && (
         <p className={cx(styles['notice'])}>
           <Icon name="lock" />
-          {tc('contacts.editor.managedBanner', { by: managedBy ?? PROVISIONED.slice(0, -1) })}
+          {managed
+            ? tc('contacts.editor.managedBanner', { by: managedBy ?? PROVISIONED.slice(0, -1) })
+            : tc('contacts.editor.looking')}
         </p>
       )}
       {live.length > 0 && <FormErrorSummary ref={summary} errors={live} onGo={go} />}

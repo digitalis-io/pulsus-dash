@@ -75,3 +75,26 @@ func TestWrapNewUsesPrimaryOnly(t *testing.T) {
 		t.Errorf("ExtraIDs = %v, want [%s]", got, ringA.CurrentID())
 	}
 }
+
+// A derived key is the same on every server, differs by label and KEK, and isn't the KEK or its id.
+func TestKeyringDerive(t *testing.T) {
+	a, b := bytes.Repeat([]byte{1}, keyLen), bytes.Repeat([]byte{2}, keyLen)
+	one, err := NewKeyring(a, [][]byte{b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := NewKeyring(b, [][]byte{a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, y := one.Derive("cookies"), two.Derive("cookies")
+	if len(x) != 2 || !bytes.Equal(x[0], y[1]) || !bytes.Equal(x[1], y[0]) || bytes.Equal(x[0], x[1]) {
+		t.Errorf("two servers in the middle of a rotation: %x and %x", x, y)
+	}
+	if bytes.Equal(x[0], one.Derive("others")[0]) || bytes.Equal(x[0], a) || strings.Contains(one.CurrentID(), hex.EncodeToString(x[0])[:16]) {
+		t.Error("the key isn't its label's own")
+	}
+	if none := (*Keyring)(nil).Derive("cookies"); none != nil {
+		t.Errorf("without a KEK: %x", none)
+	}
+}

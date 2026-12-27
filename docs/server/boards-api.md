@@ -8,10 +8,10 @@ TypeScript types are generated from it.
 
 Boards belong to the organisation: every tenant binding of the organisation sees the same boards. A board
 in a [Personal area](#shared-and-personal) is for its owner only.
-There is no authentication or permission check yet (decision D12 in
-[the designs README](../../designs/README.md)). Every request acts as the fixed local principal:
-id `00000000-0000-0000-0000-000000000001`, kind `local`, shown as `Local user`. It is the author of
-every version, the actor of every audit event, and the owner of the starred and recent lists.
+Each route checks its permission first: `board.read` to look, `board.write` to change
+([Authorization](authorization.md)). The user is the author of a version, the actor of the audit event, and the owner of the
+starred and recent lists. While sign-in is off every request is the local principal, an administrator:
+id `00000000-0000-0000-0000-000000000001`, kind `local`, shown as `Local user`.
 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).

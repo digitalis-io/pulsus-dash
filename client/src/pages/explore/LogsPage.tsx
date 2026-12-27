@@ -11,6 +11,7 @@
  * the kept answer is the URL query's.
  */
 import { useQueryClient } from '@tanstack/react-query';
+import { useCan } from '../../app/can';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../app/providers';
@@ -260,6 +261,7 @@ export function LogsPage() {
     diagnostics,
   });
 
+  const mayAlert = useCan('alert.rule.write');
   // Create alert (#528 §3.5, T09): the query and the label filters go in navigation state.
   const onCreateAlert = useCallback(() => {
     void navigate(`/t/${tenant}/alerts/rules/new${contextSearchString(search)}`, {
@@ -284,7 +286,7 @@ export function LogsPage() {
       filters={exploreFilters.filters}
       originKey={originKey}
       onEditQuery={onEditQuery}
-      onCreateAlert={onInspectorAlert}
+      {...(mayAlert ? { onCreateAlert: onInspectorAlert } : {})}
     >
       <div className={cx(pageStyles['page'])}>
         <ContextSummary />
@@ -299,7 +301,7 @@ export function LogsPage() {
           onEscape={onEscape}
           status={<QueryStatus view={view} onNarrow={onNarrow} />}
           runReady={runReady}
-          onCreateAlert={onCreateAlert}
+          onCreateAlert={mayAlert ? onCreateAlert : null}
           editorRef={editorRef}
           runButtonRef={runButtonRef}
         />
