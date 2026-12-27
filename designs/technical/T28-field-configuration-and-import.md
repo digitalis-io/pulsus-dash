@@ -320,7 +320,7 @@ Filed with this design, in build order:
 |---|---|---|---|---|
 | F-1 (#421) | Field config model, board spec v31 on `line` and `stat`: defaults, overrides by name, regex, type and query; per-field unit, decimals, min/max, no-value text, display name and axis placement (ADR-0071) | #405 | VIZ-140, VIZ-057 | F1, F2, F5, F6 |
 | F-1c (#565) | Panel editor Overrides section for F-1's properties on `line` and `stat`; Canvas 2D stacks per axis | F-1 | VIZ-140, VIZ-144 (first part) | F9 |
-| F-1b (#565) | Part B: a line's override `style` drawn per series by every renderer, board spec v34 (ADR-0089). Parts C and D: `fields` on every other data kind and `auto`; table column types | F-1 | VIZ-140, VIZ-057 | F1, F6 |
+| F-1b (#565) | Part B: a line's override `style` drawn per series by every renderer, board spec v34 (ADR-0090). Parts C and D: `fields` on every other data kind and `auto`; table column types | F-1 | VIZ-140, VIZ-057 | F1, F6 |
 | F-2 (#422) | Colour modes and schemes; percent and per-field thresholds | F-1 | VIZ-057, VIZ-067 | F1, F4 |
 | F-3 (#423) | Value and range mappings with text, colour and icon; no-value text | F-1 | VIZ-141 | F3, F4, F5 |
 | F-4 (#425) | Value matcher and hide-from | F-1 | VIZ-140 | F1 |
@@ -346,4 +346,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.0-rc | 2026-11-29 | #158: first version |
 | 1.1-rc | 2026-12-02 | #421 (F-1): T28-002 normalised names, label text, the portable regex subset R1 to R7 and linear matching; T28-003 rating per producing ref, `1.20k`, the zero time `0.00 s`; §5 types per part; §6 field-config versions (v31) and the F-1 rows; §11 F-1b; ADR-0071 |
 | 1.2-rc | 2026-12-26 | #565: §4.2 the first part of the editor (Overrides: drafts, undo, focus, narrow column); §11 F-1c, and F-6 completes it |
-| 1.3-rc | 2026-12-26 | #565 part B: §4.2 the Style property and parts held over a change of kind; T28-001 `nulls` brings its span; §5, §6 `style` (v34) and its rules; §11 F-1b by part; ADR-0089 |
+| 1.3-rc | 2026-12-26 | #565 part B: §4.2 the Style property and parts held over a change of kind; T28-001 `nulls` brings its span; §5, §6 `style` (v34) and its rules; §11 F-1b by part; ADR-0090 |

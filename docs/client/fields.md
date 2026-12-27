@@ -117,7 +117,7 @@ goes together is `nulls` and `connectBelowMs`: a style that sets `nulls` brings 
 ## A style per series
 
 `ResolvedField.style` holds a series' merged option keys, or null. `boards/fieldStyles.ts` turns it into
-the seam's `seriesStyle[key].own`, a complete `LineStyle` ([ADR-0089](../../designs/adr/0089-a-line-style-per-series.md)):
+the seam's `seriesStyle[key].own`, a complete `LineStyle` ([ADR-0090](../../designs/adr/0090-a-line-style-per-series.md)):
 its keys over what the series is drawn with when nothing styles it. That is `vis.options`, or on the
 right axis beside left series `plainOptions(vis.options)`: a plain line of the panel's width, stack,
 transform and missing data. `own` is there whenever an override sets a `style`, even one that changes

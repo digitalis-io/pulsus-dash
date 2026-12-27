@@ -1,4 +1,4 @@
-//! The styles of a panel's series (#565, ADR-0089; T27-006, T27-010, T28-001): each series' own
+//! The styles of a panel's series (#565, ADR-0090; T27-006, T27-010, T28-001): each series' own
 //! style, and the series drawn together. A port of the client's `vis/style.ts` (`styleFor`,
 //! `styleGroups`, `plainOf`); both read `engine/fixtures/style-groups.json`.
 

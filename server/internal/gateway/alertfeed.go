@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
+	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
@@ -34,6 +35,9 @@ const (
 
 // feedReadTimeout closes a socket that sent nothing for this long (1008).
 var feedReadTimeout = 60 * time.Second
+
+// feedSessionCheck is how often an open socket asks whether its user is still signed in (#60).
+var feedSessionCheck = 5 * time.Second
 
 // feedRoutes serves the upgrade.
 type feedRoutes struct{ d Deps }
@@ -64,6 +68,14 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	// A browser can't send a header with an upgrade, so the page says in the query whom it was loaded for.
+	page, token := r.URL.Query().Get("user"), cookieToken(r, sessionCookie)
+	if a.d.Auth != nil && page != "" {
+		if _, e := identify(ctx, a.d.Auth, token, page); e != nil {
+			writeReqError(w, e)
+			return
+		}
+	}
 	sess, err := a.d.AlertFeed.Open(ruleRC(ctx))
 	switch {
 	case errors.Is(err, core.ErrScopeDenied):
@@ -89,12 +101,37 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 		},
 		Handler: func(ws *websocket.Conn) {
 			started = true
+			if c, ok := callerFrom(ctx); ok {
+				go a.watch(context.WithoutCancel(ctx), sess, c, token)
+			}
 			serveFeed(context.WithoutCancel(ctx), ws, hj.conn, sess)
 		},
 	}
 	srv.ServeHTTP(hj, r)
 	if !started {
 		sess.Close()
+	}
+}
+
+// watch ends the socket with 4401 once its caller is no longer who opened it. While the database doesn't answer,
+// it stays open.
+func (a *feedRoutes) watch(ctx context.Context, sess *feed.Session, opened caller, token auth.Token) {
+	t := time.NewTicker(feedSessionCheck)
+	defer t.Stop()
+	for {
+		select {
+		case <-sess.Done():
+			return
+		case <-t.C:
+		}
+		now, e := identify(ctx, a.d.Auth, token, "")
+		if e != nil && e.status == http.StatusServiceUnavailable {
+			continue
+		}
+		if e != nil || now.local != opened.local {
+			sess.End(feed.CloseReason{Code: feed.CloseSignedOut, Text: "signed out"})
+			return
+		}
 	}
 }
 

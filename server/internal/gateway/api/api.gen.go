@@ -1614,6 +1614,7 @@ const (
 	NotFound           ErrorCode = "not_found"
 	ScopeDenied        ErrorCode = "scope_denied"
 	TooBroad           ErrorCode = "too_broad"
+	Unauthenticated    ErrorCode = "unauthenticated"
 	Unavailable        ErrorCode = "unavailable"
 	VirtualUnsupported ErrorCode = "virtual_unsupported"
 )
@@ -1636,6 +1637,8 @@ func (e ErrorCode) Valid() bool {
 	case ScopeDenied:
 		return true
 	case TooBroad:
+		return true
+	case Unauthenticated:
 		return true
 	case Unavailable:
 		return true
@@ -3518,6 +3521,21 @@ const (
 func (e SecretKeepKeep) Valid() bool {
 	switch e {
 	case SecretKeepKeepTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SignInOptionsMethods.
+const (
+	Password SignInOptionsMethods = "password"
+)
+
+// Valid indicates whether the value is a known member of the SignInOptionsMethods enum.
+func (e SignInOptionsMethods) Valid() bool {
+	switch e {
+	case Password:
 		return true
 	default:
 		return false
@@ -6739,7 +6757,10 @@ type Bootstrap struct {
 	Org           OrgInfo      `json:"org"`
 	Principal     Principal    `json:"principal"`
 	Server        Version      `json:"server"`
-	Tenants       []TenantInfo `json:"tenants"`
+
+	// SignIn Present and true while sign-in is required (#60); principal is then the signed-in user.
+	SignIn  *bool        `json:"sign_in,omitempty"`
+	Tenants []TenantInfo `json:"tenants"`
 }
 
 // ClockCountdown defines model for ClockCountdown.
@@ -8424,6 +8445,19 @@ type PanelUnit struct {
 	Suffix *string `json:"suffix,omitempty"`
 }
 
+// PasswordChange defines model for PasswordChange.
+type PasswordChange struct {
+	Current string `json:"current"`
+	New     string `json:"new"`
+}
+
+// PasswordSignIn defines model for PasswordSignIn.
+type PasswordSignIn struct {
+	Email       string  `json:"email"`
+	NewPassword *string `json:"new_password,omitempty"`
+	Password    string  `json:"password"`
+}
+
 // PatternCoverage What the patterns route's baseline diff covered (T26-042). candidates = verified_new + verified_seen + unverified.
 type PatternCoverage struct {
 	Candidates   int  `json:"candidates"`
@@ -9482,6 +9516,30 @@ type SeriesFrame struct {
 type SeriesLabels struct {
 	Key    string            `json:"key"`
 	Labels map[string]string `json:"labels"`
+}
+
+// SignInOptions defines model for SignInOptions.
+type SignInOptions struct {
+	Methods []SignInOptionsMethods `json:"methods"`
+
+	// Ready False while no active administrator exists
+	Ready bool `json:"ready"`
+
+	// SignIn Whether sign-in is required
+	SignIn bool `json:"sign_in"`
+}
+
+// SignInOptionsMethods defines model for SignInOptions.Methods.
+type SignInOptionsMethods string
+
+// SignOut defines model for SignOut.
+type SignOut struct {
+	Everywhere *bool `json:"everywhere,omitempty"`
+}
+
+// SignedIn defines model for SignedIn.
+type SignedIn struct {
+	UserId openapi_types.UUID `json:"user_id"`
 }
 
 // SlackIntegration defines model for SlackIntegration.
@@ -14572,6 +14630,20 @@ func (response GetBootstrap200JSONResponse) VisitGetBootstrapResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBootstrap401JSONResponse ErrorEnvelope
+
+func (response GetBootstrap401JSONResponse) VisitGetBootstrapResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }

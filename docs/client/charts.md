@@ -798,7 +798,7 @@ along the screen.
 
 #### A style per series
 
-[ADR-0089](../../designs/adr/0089-a-line-style-per-series.md) (#565); where `own` comes from is in
+[ADR-0090](../../designs/adr/0090-a-line-style-per-series.md) (#565); where `own` comes from is in
 [Field configuration](fields.md#a-style-per-series). `vis/style.ts`, mirrored in `dash-scene::style` on
 `engine/fixtures/style-groups.json`:
 

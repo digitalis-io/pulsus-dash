@@ -1,4 +1,4 @@
-//! unit:mixed-styles (#565, ADR-0089; T27-003, T27-004, T27-006, T27-010, T27-011, T27-014): a panel
+//! unit:mixed-styles (#565, ADR-0090; T27-003, T27-004, T27-006, T27-010, T27-011, T27-014): a panel
 //! whose series have styles of their own.
 //!
 //! - the groups equal the client's on `engine/fixtures/style-groups.json`;

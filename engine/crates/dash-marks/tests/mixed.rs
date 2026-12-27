@@ -1,4 +1,4 @@
-//! unit:mixed-items (#565, ADR-0089; T27-003, T27-011, ADR-0032): a list of several Line items, as
+//! unit:mixed-items (#565, ADR-0090; T27-003, T27-011, ADR-0032): a list of several Line items, as
 //! a panel of several styles draws them, on T1 and T2.
 //!
 //! - a sweep draws every item's area before any stroke, an item without one draws its own;

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-12-23 |
+| **Version** | 1.26-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -138,7 +138,7 @@ sessions and tokens, action capability, audit integrity.
 
 | | Threat | Where | Primary controls |
 |---|---|---|---|
-| **S**poofing | Session theft or fixation; forged SAML; stolen API token; forged webhook callbacks (Slack/Teams interactive ack, PagerDuty/ServiceNow sync) | ①, IdP, ③ | `__Host-` HttpOnly cookies, session rotation at login, SAML hardening (signed assertions required, XML signature wrapping defence, `InResponseTo` + one-time assertion IDs against replay; T10 (draft)), token prefixes + scanning, inbound callback signature verification (T18-029) |
+| **S**poofing | Session theft or fixation; forged SAML; stolen API token; forged webhook callbacks (Slack/Teams interactive ack, PagerDuty/ServiceNow sync) | ①, IdP, ③ | `__Host-` HttpOnly cookies, session rotation at login, guesses counted before a password is checked and local passwords as argon2id ([ADR-0089](../adr/0089-local-users-beside-oidc.md)), writes from other sites refused by `Sec-Fetch-Site` or `Origin`, SAML hardening (signed assertions required, XML signature wrapping defence, `InResponseTo` + one-time assertion IDs against replay; T10 (draft)), token prefixes + scanning, inbound callback signature verification (T18-029) |
 | | BFF impersonating users to PulsusDB | ② | Single service credential per tenant binding (Basic today), mTLS recommended, R12 scoped credential later |
 | **T**ampering | Modified WASM/JS assets (CDN compromise); config edits bypassing review; audit edits; Git-sync poisoning; forged fenced writes | ①, ⑥, Git | Every JS module, CSS file and worker same-origin, engine WASM from the CDN only through an `integrity` fetch; per-file BFF verification against the signed manifest before serving; SRI-checked engine WASM from the CDN (§4.3, ADR-0016); RBAC + versions; append-only hash-chained audit ([T11](T11-postgres-schema.md) T11-017); Git sync applies only signed-off branches (optional commit-signature verification); lease fencing on derived state |
 | **R**epudiation | "I didn't silence that"; AI did something | all | Audit with actor + `on_behalf_of` + request id; actions record proposer, confirmer and approvers |
@@ -925,6 +925,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.18-rc | 2026-12-09 | #641: permission `retention.write` (Admin) for the retention class routes, for #391 to provide |
 | 1.19-rc | 2026-12-14 | #662: §4.8 the organisation-owned VAPID key of the push integration |
 | 1.22-rc | 2026-12-21 | #755: T18-020 a secret whose value ends in a credential (the Teams Workflows URL) is sealed without `last4` |
+| 1.26-rc | 2026-12-26 | #60 part A ([ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.1 local passwords, the counters of guesses and the refusal of writes from other sites |
 | 1.25-rc | 2026-12-23 | #757: T18-030 the ticket reasons, a closed grammar; a Jira token is bound to its site and account |
 | 1.24-rc | 2026-12-22 | #767: T18-021 what a refusal tells the tenant (one value for both address rules in every API answer, never the destination or a resolved address) |
 | 1.23-rc | 2026-12-22 | #603: T18-020 the KEK rotation as built (five gated phases, `secrets rewrap`, `check` and `recover`), a write opens the active DEK's stored wrapping, and the server-made keys after a KEK loss |

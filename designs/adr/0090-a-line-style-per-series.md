@@ -1,4 +1,4 @@
-# ADR-0089: A line series may have a style of its own; amends 0043 and 0071
+# ADR-0090: A line series may have a style of its own; amends 0043 and 0071
 
 | | |
 |---|---|

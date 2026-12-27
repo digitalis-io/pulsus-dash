@@ -9,6 +9,9 @@ server:
   admin_listen: 127.0.0.1:9090  # host:port of the admin listener (GET /metrics only, T19-018);
                                 # "" disables it. Never expose it through the ingress.
   shutdown_grace: 15s           # 1s to 30s
+  # trusted_proxies: [10.0.4.10/32] # exact addresses of the reverse proxies in front, as CIDRs,
+                                # whose X-Forwarded-For is believed; [] = none is. Without this key nobody can sign in
+                                # (docs/operations/sign-in.md)
   public_url: ""                # optional: the URL users open; serve checks once that the
                                 # document headers arrive intact (T19-002). No path, query or
                                 # fragment: the app is served only at the root. At most 40

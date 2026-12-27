@@ -1,6 +1,6 @@
 /**
  * A line layer's marks on Canvas 2D: the series, group by group of axis and style (#565, T27-010;
- * `styleGroups`), in the passes the engine draws them in (T27 §4.3, ADR-0089). Each pass runs over
+ * `styleGroups`), in the passes the engine draws them in (T27 §4.3, ADR-0090). Each pass runs over
  * every group before the next starts, so a fill is under every stroke (ADR-0043):
  *
  * 1. the fills: every styled fill, then every automatic area (ADR-0036);

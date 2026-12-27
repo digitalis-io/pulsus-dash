@@ -139,7 +139,7 @@ and, stacked, `drawn` (the top), where the overlay's dots and the click's neares
 `Stacked` keeps every layer in data space (times, tops, bases) for the depth layers of T27 §4.3,
 which land with the 3D work (#69, #410).
 
-**A style per series** (#565, [ADR-0089](../../designs/adr/0089-a-line-style-per-series.md)).
+**A style per series** (#565, [ADR-0090](../../designs/adr/0090-a-line-style-per-series.md)).
 `dash_scene::style::style_groups` splits each axis's drawn chunk into groups, each a chunk of its own
 (`subset`, its id a hash of the parent's id and the indices, so none is uploaded twice), and `build`
 pushes the passes over all of them: fills, sweeps, bars, then a Line item (and points) per group.

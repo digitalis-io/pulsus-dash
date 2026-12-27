@@ -1,4 +1,4 @@
-//! A list of several styles (#565, ADR-0089): one Line item per axis and style, drawn in passes
+//! A list of several styles (#565, ADR-0090): one Line item per axis and style, drawn in passes
 //! over all of them.
 //!
 //! A [`MarkItem::Sweep`] draws the under passes of the items after it before any of their strokes:

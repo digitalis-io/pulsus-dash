@@ -1408,6 +1408,36 @@ Personal, which it can't change, and can put boards and folders into it; the tri
 repaired by the [link sweeper](alert-rules-api.md) of this one. There is no Down section; the reverse
 drops the trigger, its function, the index and the two columns.
 
+## Schema (migration 48)
+
+Local users and sessions (#60 part A, [authentication](authentication.md)). Additive: one nullable column, five empty
+tables, functions and a trigger. No row is read or rewritten, and a release at schema 47 serves this schema while sign-in
+is off.
+
+| Object | What it is |
+|---|---|
+| `install_state.sign_in_since` | whether sign-in is required; null is off. `pulsus_app` may only read it |
+| `users` | id (never the local principal's, `users_not_local`), e-mail in one normal form (unique per organisation), name, role, `active`, `etag`, last sign-in. No `DELETE` for `pulsus_app` |
+| `user_passwords` | the argon2id hash, a `version` that each write names, `temporary_until`. **No grant** |
+| `sessions` | the SHA-256 of the id, user, idle and absolute expiry, address. **No grant** |
+| `known_devices` | the browsers a user has signed in on, by the hash of a cookie |
+| `sign_in_failures` | the counters of failed sign-ins, by hashed keys |
+
+- **Policies.** Beside `org_isolation` the five tables have `owner_all`, which lets the owner through: the functions run as
+  the owner, and a session is looked up before an organisation is known. So the queries on these tables name the
+  organisation themselves.
+- **Functions.** `auth_password`, `auth_set_password`, `auth_own_passwords`, `auth_open_session` and
+  `auth_close_user_sessions` work in the bound organisation only. `auth_lookup_session`, `auth_touch_session`,
+  `auth_close_session` and `auth_prune` need none.
+- **Lock order:** counters by key, users by id, the password, sessions, devices, the audit chain.
+- **Binding.** This release binds with `pulsus_bind_org(org, audit_floor, caps, viewer)`; the viewer is null until part E.
+  The form with two arguments, which earlier releases call, works as before while sign-in is off and raises **`PD401`**
+  while it is on.
+- **The alerting lease.** The lease statements bind no organisation, so the trigger `job_leases_sign_in_bar` guards them:
+  while sign-in is on, an update that moves `expires_at` forward for a holder without the capability `sessions_v1` in
+  `members` is skipped. A release or a yield passes. If the leader yields to such a process, the lease goes to
+  another one when it runs out (15 s).
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

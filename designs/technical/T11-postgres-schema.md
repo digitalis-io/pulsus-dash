@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.62-rc · 2026-12-26 |
+| **Version** | 1.63-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -238,7 +238,8 @@ RLS enabled and forced with policy `org_isolation`, and grants nothing to `PUBLI
 **MUST** — Lookups that happen before the org is known (session cookie, API token, SCIM bearer,
 kiosk pairing code) MUST go through `SECURITY DEFINER` functions (`auth_lookup_session(sid_hash)`,
 `auth_lookup_token(token_id)`, `auth_lookup_pairing(code_hash)`) that return only the row's
-`org_id` and principal. `pulsus_app` MUST have no direct `SELECT` on `sessions`, `api_tokens` or
+`org_id` and principal. A user's password hash is reached in the same way (#60, `auth_password`,
+`auth_set_password`), for the bound org only. `pulsus_app` MUST have no direct access to `sessions` or `user_passwords`, and no `SELECT` on `api_tokens` or
 `kiosk_pairings`, so these tables stay under the same RLS as the rest.
 
 - Cross-org jobs (retention, the migration runner, the audit exporter's cursor scan) use
@@ -256,9 +257,24 @@ filtered set.
 
 ### 4.2 Identity & access (semantics owned by T10 (draft))
 
-`orgs` and `tenant_bindings` ship first (#59, migration 1). The identity tables (`users`, `teams`,
-`memberships`, `roles`, `role_permissions`, `grants`, `idps`, `sessions` and the rest of this
-section) arrive with authentication at M-UI6 (D12).
+`orgs` and `tenant_bindings` ship first (#59, migration 1). The local users and sessions follow with
+migration 48 (#60, [ADR-0089](../adr/0089-local-users-beside-oidc.md)), as below; the other identity tables (`teams`,
+`memberships`, `roles`, `role_permissions`, `grants`, `idps` and the rest of this
+section) arrive at M-UI6.
+
+As built in migration 48, all under the RLS template (T11-003) and a policy that lets the owner through, as whom the
+definer functions run:
+
+- `install_state.sign_in_since`: whether sign-in is required. `pulsus_app` can't write it.
+- `users`: `email` in one normal form (unique per organisation), `role` as text under a CHECK, no password; never the
+  local principal's id.
+- `user_passwords`: the argon2id hash with a `version` that a write must name, and `temporary_until`.
+- `sessions`: the SHA-256 of the id, idle and absolute expiry. No grant on these two for `pulsus_app` (T11-027).
+- `known_devices` and `sign_in_failures`: the browsers a user has signed in on, and the counters of failures, by hashes.
+- `pulsus_bind_org(org, audit_floor, caps, viewer)` binds a transaction from this release on. The form with two
+  arguments fails with `PD401` while sign-in is on, and is otherwise unchanged.
+- The trigger `job_leases_sign_in_bar` skips an acquire or a renewal by a process without the capability `sessions_v1`
+  while sign-in is on.
 
 ```sql
 CREATE TABLE orgs (id uuid PRIMARY KEY, slug text UNIQUE NOT NULL, name text NOT NULL,
@@ -279,9 +295,8 @@ CREATE TABLE tenant_bindings (org_id uuid REFERENCES orgs, id uuid, slug text NO
   PRIMARY KEY (org_id, id), UNIQUE (org_id, slug));
 
 CREATE TABLE users (org_id uuid, id uuid, email text NOT NULL, display_name text,
-  idp_id uuid, external_id text, active bool NOT NULL DEFAULT true,
-  password_hash text,                           -- local login (bootstrap / no IdP); no Dash MFA (ENT-011)
-  last_login_at timestamptz,
+  idp_id uuid, external_id text, active bool NOT NULL DEFAULT true, -- the first two with OIDC; no Dash MFA (ENT-011)
+  last_sign_in_at timestamptz,
   PRIMARY KEY (org_id, id), UNIQUE (org_id, idp_id, external_id));
 CREATE UNIQUE INDEX ON users (org_id, lower(email));
 
@@ -2512,6 +2527,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.63-rc | 2026-12-26 | #60 part A (migration 48, [ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.2 `users`, `user_passwords`, `sessions`, `known_devices`, `sign_in_failures` and the switch as built, the two forms of `pulsus_bind_org`, `job_leases_sign_in_bar`; T11-027 the password hashes |
 | 1.62-rc | 2026-12-26 | #879 part A, code review: §4.3 one lock order for rules in any locale, at most 10 000 boards in a move between areas |
 | 1.61-rc | 2026-12-26 | #879 part A (migration 47): §4.3 the areas Shared and Personal: `folders.owner_id` with its trigger and root index, `boards.shared_version`, the audience of each statement, the locks of a move between areas; §3 IA-029 |
 | 1.60-rc | 2026-12-26 | #877 part 1a (migration 46): §4.3 `folders.parent_id`, `deleted_at`, the sibling-title index, paths of uids, the soft delete that moves the contents up, the tree lock |

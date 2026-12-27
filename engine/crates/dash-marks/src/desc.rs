@@ -447,7 +447,7 @@ pub enum MarkItem {
     },
     /// The matched lines waiting in a dim layer (`Emphasis::layer`) of the items before it, then the
     /// under passes of the Line items after it, up to the next `Sweep` or the list's end, before
-    /// any stroke of theirs (#565, ADR-0089: a panel of several styles draws one Line item per
+    /// any stroke of theirs (#565, ADR-0090: a panel of several styles draws one Line item per
     /// style, and no area may lie over another's line). In 2D every item's area (ADR-0036), in 3D
     /// every item's depth prepass and ribbon, then after the last item their veils. Without one
     /// each item draws its own under passes with its strokes.

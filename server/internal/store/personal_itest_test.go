@@ -27,7 +27,7 @@ func TestMigration47(t *testing.T) {
 				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
 					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
 			}
-			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 46), Seed: seed}); err != nil {
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 46), Seed: seed}.BindDefaultsForTest()); err != nil {
 				t.Fatalf("migrate to 46: %v", err)
 			}
 			str := func(sql string, args ...any) string {

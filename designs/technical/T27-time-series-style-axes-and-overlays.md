@@ -179,7 +179,7 @@ vertex. A renderer that cannot draw a resolved style is a defect, never a silent
 and stacking are computed once in TS (`vis/style.ts`) for Canvas 2D and in Rust (`dash-scene::style`)
 for the engine, on the same fixtures.
 
-Series with styles of their own ([ADR-0089](../adr/0089-a-line-style-per-series.md)) are drawn in passes
+Series with styles of their own ([ADR-0090](../adr/0090-a-line-style-per-series.md)) are drawn in passes
 over **all** series: (1) fills, then automatic areas; (2) bars; (3) strokes and points, group by group,
 the groups being the series of one side and one style, left before right, then the panel's own style, then
 by first series; (4) the problem series. So no fill or bar covers a line, and a panel of one style is
@@ -437,7 +437,7 @@ export interface RegionBand { readonly id: string; readonly label: string; reado
 // The line VisSpec gains (all optional; absent = today's picture):
 //   style?: LineStyle; seriesStyle?: Readonly<Record<string, SeriesStyle>>; axes?: readonly AxisSpec[];
 //   (SeriesStyle = { axis?; own?: LineStyle }: its side, and its complete style where an override sets
-//   one, ADR-0089; each axis's series draw in that axis's scale units)
+//   one, ADR-0090; each axis's series draw in that axis's scale units)
 //   thresholdDisplay?: 'lines' | 'areas' | 'linesAndAreas' | 'off'; thresholdDirection?: 'above' | 'below';
 //   regions?: readonly RegionBand[]; breach?: boolean;
 //   tooltip?: { mode: 'single' | 'all' | 'hidden'; sort: 'none' | 'asc' | 'desc' };  // T27-016,
@@ -626,4 +626,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.39-rc | 2026-12-26 | #856: T27-013 the alerts of heatmaps and state timelines: marks and lanes under the cells, no line, the tint behind a heatmap's cells only, no band on a low plot; §5 `alerts` on both specs and `alertBand` |
 | 1.40-rc | 2026-12-26 | #866: T27-006 an axis shows more decimals than chosen when its ticks need them to differ |
 | 1.41-rc | 2026-12-26 | #565: T27-006 a stored right axis keeps the automatic sides; T27-004 the tooltip's stacked total is each axis's own |
-| 1.42-rc | 2026-12-26 | #565 part B: T27-005, T27-006, T27-010, T27-014 series with styles of their own: the passes, a plain right-axis series on every renderer, shares as a dimension, swatch shapes, the hover's dim per axis; T27-004 a total takes two stacked series on its axis; §5 `SeriesStyle { axis, own }`; S8 `line-mixed`; ADR-0089 |
+| 1.42-rc | 2026-12-26 | #565 part B: T27-005, T27-006, T27-010, T27-014 series with styles of their own: the passes, a plain right-axis series on every renderer, shares as a dimension, swatch shapes, the hover's dim per axis; T27-004 a total takes two stacked series on its axis; §5 `SeriesStyle { axis, own }`; S8 `line-mixed`; ADR-0090 |

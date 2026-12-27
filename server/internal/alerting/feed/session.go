@@ -21,6 +21,7 @@ const (
 	ClosePolicy       = 1008 // a bad message, or none for 60 s
 	CloseTooBig       = 1009 // a message over 4 KiB
 	CloseSlowConsumer = 4001 // over 32 MiB queued, or a snapshot unread past its wait (T06 §4.10)
+	CloseSignedOut    = 4401 // the user's session ended, or sign-in was turned on or off (#60)
 )
 
 // CloseReason is why a session ended: the WebSocket close code and its text.

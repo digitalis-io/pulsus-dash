@@ -223,7 +223,7 @@ export interface AxisSpec {
 }
 
 /**
- * A series' entry in `seriesStyle` (T27 §5, T28 §5; #565, ADR-0089): the axis it is drawn on, and
+ * A series' entry in `seriesStyle` (T27 §5, T28 §5; #565, ADR-0090): the axis it is drawn on, and
  * its own style when an override sets one, complete (resolved by the host over what the series is
  * drawn with otherwise). Without `own` a series on the left, or on the only axis in use, takes the
  * spec's `style`; one on the right beside left ones is a plain line (`plainOf`, `vis/style.ts`).

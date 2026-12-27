@@ -1,0 +1,185 @@
+package gateway
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+)
+
+// Who a request comes from (#60, T06-022, ADR-0089). Both middlewares run before any body is read.
+
+const (
+	// sessionCookie holds a session's id, deviceCookie that of a browser somebody has signed in on.
+	sessionCookie = "__Host-dash_session"
+	deviceCookie  = "__Host-dash_device"
+	// userHeader is the id of the user the page was loaded for.
+	userHeader = "X-Pulsus-User"
+)
+
+// caller is who the session middleware found: session for a signed-in user; neither for nobody, on a public path.
+type caller struct {
+	local   bool
+	session *auth.Session
+}
+
+type callerKey struct{}
+
+func callerFrom(ctx context.Context) (caller, bool) {
+	c, ok := ctx.Value(callerKey{}).(caller)
+	return c, ok
+}
+
+// crossOrigin refuses a write that a page of another site makes with the user's cookies: every method but GET,
+// HEAD and OPTIONS whose Sec-Fetch-Site names another origin. Browsers send that header only to HTTPS and
+// localhost; without it Origin is compared with Host. When those differ, a proxy that doesn't pass on Host is the
+// likely cause, and the refusal would empty every board: so while sign-in is off the request is served. Both are
+// logged. The browser itself sends CSP reports, without a page's origin.
+func crossOrigin(d Deps) func(http.Handler) http.Handler {
+	check := http.NewCrossOriginProtection()
+	mismatch := hostMismatch(d)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.EscapedPath() != cspReportPath && check.Check(r) != nil {
+				serve := false
+				if r.Header.Get("Sec-Fetch-Site") == "" {
+					serve = d.Auth == nil || !d.Auth.On()
+					mismatch(r, !serve)
+				}
+				if !serve {
+					WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.Forbidden, Message: "the request comes from another site",
+						Hint: hint("reason", "cross_origin")})
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// hostMismatch notes a request whose Origin isn't its Host, for sign-in status, and logs it at most once a minute.
+func hostMismatch(d Deps) func(r *http.Request, refused bool) {
+	now := d.Now
+	if now == nil {
+		now = time.Now
+	}
+	var mu sync.Mutex
+	var last time.Time
+	return func(r *http.Request, refused bool) {
+		at := now()
+		if d.Auth != nil {
+			d.Auth.SawHostMismatch(at)
+		}
+		mu.Lock()
+		due := last.IsZero() || at.Sub(last) >= time.Minute
+		if due {
+			last = at
+		}
+		mu.Unlock()
+		if !due {
+			return
+		}
+		origin := "none" // "null", or no URL
+		if u, err := url.Parse(r.Header.Get("Origin")); err == nil && u.Host != "" {
+			origin = u.Host
+		}
+		d.Logger.WarnContext(r.Context(), "origin_host_mismatch", "origin_host", shorten(origin), "host", shorten(r.Host), "refused", refused,
+			"help", "the reverse proxy must pass on the Host that the browser sent; without it, writes and board queries are refused once sign-in is on")
+	}
+}
+
+// shorten bounds what a client wrote, for the log.
+func shorten(s string) string { return s[:min(len(s), 255)] }
+
+// publicPaths are answered without a session, compared exactly with the escaped path: another spelling of one only
+// loses access. The two manifest files, the root files and /assets/ hold no data (assets.public).
+var publicPaths = map[string]bool{
+	"/healthz": true, "/startupz": true, "/readyz": true, cspReportPath: true,
+	authOptionsPath: true, authPasswordPath: true, authLogoutPath: true,
+	"/asset-manifest.json": true, "/asset-manifest.sig": true,
+}
+
+// public reports a path of the client build that isn't a document.
+func (a assets) public(path string) bool {
+	if strings.HasPrefix(path, "/assets/") {
+		return true
+	}
+	name := strings.TrimPrefix(path, "/")
+	if a.set == nil || name == "" || strings.HasSuffix(name, ".html") || strings.Contains(name, "/") {
+		return false
+	}
+	_, ok := a.set.Lookup(name)
+	return ok
+}
+
+// session finds the caller. Sign-in off: everyone is the local principal. On: the user of the cookie, else 401;
+// 503 when the database doesn't answer and hasn't confirmed the session in the last minute.
+func session(d Deps, a assets) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		if d.Auth == nil {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			as := func(c caller) { next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c))) }
+			if p := r.URL.EscapedPath(); publicPaths[p] || a.public(p) {
+				as(caller{})
+				return
+			}
+			c, e := identify(r.Context(), d.Auth, cookieToken(r, sessionCookie), r.Header.Get(userHeader))
+			if e != nil {
+				writeReqError(w, e)
+				return
+			}
+			as(c)
+		})
+	}
+}
+
+// identify is the caller of a session's token. page is the id of the user the page was loaded for, "" when it
+// doesn't say.
+func identify(ctx context.Context, a *auth.Service, t auth.Token, page string) (caller, *reqError) {
+	if !a.On() {
+		if page != "" && page != core.LocalPrincipal.ID {
+			return caller{}, errUserChanged
+		}
+		return caller{local: true}, nil
+	}
+	s, err := a.Session(ctx, t)
+	switch {
+	case errors.Is(err, auth.ErrNoSession):
+		return caller{}, errSignedOut
+	case err != nil:
+		return caller{}, &reqError{status: http.StatusServiceUnavailable, body: api.ErrorBody{Code: api.Unavailable, Message: msgUnavailable}, retryAfter: "1"}
+	case page != "" && page != s.User.String():
+		return caller{}, errUserChanged
+	case s.Role != core.RoleAdmin:
+		// This release checks no roles on its routes, so while sign-in is on it serves administrators only.
+		return caller{}, errAdminOnly
+	}
+	return caller{session: s}, nil
+}
+
+var (
+	errSignedOut = &reqError{status: http.StatusUnauthorized, body: api.ErrorBody{Code: api.Unauthenticated, Message: "sign in first",
+		Hint: hint("reason", "signed_out")}}
+	errUserChanged = &reqError{status: http.StatusUnauthorized, body: api.ErrorBody{Code: api.Unauthenticated,
+		Message: "this browser is signed in as somebody else", Hint: hint("reason", "user_changed")}}
+	errAdminOnly = &reqError{status: http.StatusForbidden, body: api.ErrorBody{Code: api.Forbidden,
+		Message: "only administrators can use this server yet", Hint: hint("reason", "admin_only")}}
+)
+
+// cookieToken reads a cookie; a missing or malformed one is a token nobody has.
+func cookieToken(r *http.Request, name string) auth.Token {
+	c, err := r.Cookie(name)
+	if err != nil {
+		return auth.Token{}
+	}
+	return auth.ParseToken(c.Value)
+}

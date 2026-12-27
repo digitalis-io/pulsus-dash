@@ -201,7 +201,7 @@ pub enum AxisPlacement {
 }
 
 /// A series' entry in `seriesStyle` (T27 §5): the axis it is drawn on (T27-006: `hidden` draws it on
-/// the left scale; None = left) and its own style (#565, ADR-0089), complete, in place of the
+/// the left scale; None = left) and its own style (#565, ADR-0090), complete, in place of the
 /// spec's `style`; None = the panel's (`style_groups::style_for`).
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
