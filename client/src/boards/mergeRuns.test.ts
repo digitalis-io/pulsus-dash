@@ -503,3 +503,30 @@ describe('unit:value-first (refs, #828)', () => {
     expect(merged('pending', undefined)).toBe('failed');
   });
 });
+
+describe('an empty answer of several queries (#888)', () => {
+  const part = (
+    ref: 'A' | 'B',
+    o: PanelOutcome | null,
+    extra: Partial<PanelRun> = {},
+  ): RunPart => ({
+    ref,
+    legendFormat: null,
+    run: run(o, extra),
+    blank: false,
+  });
+  const view = (...parts: RunPart[]) => panelView(mergeRuns(parts, null), { kind: 'line' }, 'T');
+  const A = outcome('a', []);
+  const B = outcome('b', []);
+
+  it('no data once every query has a whole answer; Loading before', () => {
+    expect(view(part('A', A), part('B', B))).toMatchObject({ state: 'noData' });
+    expect(view(part('A', A), part('B', null))).toEqual({ kind: 'loading' });
+    expect(view(part('A', A), part('B', { ...B, partial: true }))).toEqual({ kind: 'loading' });
+    expect(view(part('A', A), part('B', B, { moved: true }))).toEqual({ kind: 'loading' });
+    const some = outcome('b', [ser('00000000000000b1', { a: 'b' }, [1, 2])]);
+    expect(view(part('A', { ...A, partial: true }), part('B', some))).toMatchObject({
+      kind: 'frame',
+    });
+  });
+});

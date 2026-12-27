@@ -364,15 +364,26 @@ describe('unit:geo-states', () => {
     kept(k);
   });
 
-  it('(g) 0 series: the <p> "No series in this window" focused, meter 100 %', () => {
+  it('(g) 0 series: "No data" over the map focused, meter 100 %', () => {
     const k = okG();
     k.set({ run: run({}, []) });
     const p = status();
-    expect(p?.tagName).toBe('P');
-    expect(p).toHaveTextContent('No series in this window');
+    expect(p?.querySelector('[data-no-data]')).toHaveTextContent(
+      'No dataNothing in this time range',
+    );
+    expect(p).not.toHaveAttribute('role');
     expect(document.activeElement).toBe(p);
     expect(document.querySelector('[data-geo-meter]')).toHaveTextContent('100 %');
     kept(k);
+  });
+
+  it('(g) 0 series of the range before: Loading over the map until its own answer (#888)', () => {
+    const k = okG();
+    k.set({ run: { ...run({}, []), moved: true } });
+    expect(status()).toHaveTextContent('Loading');
+    expect(document.querySelector('[data-no-data]')).toBeNull();
+    k.set({ run: run({}, []) });
+    expect(status()).toHaveTextContent('No data');
   });
 
   it('(h) only k09–k11, k15: the <p> with the parts', () => {

@@ -297,6 +297,42 @@ describe('MetricsPage time and refresh', () => {
     });
   });
 
+  // #888 A3a (VIZ-151).
+  it.each(['auto', 'line', 'heatmap', 'barchart', 'pie', 'stat'])(
+    'an empty answer as %s is no data: through a refresh, not over another query or an error',
+    async (vis) => {
+      const api = new StubApi();
+      const NONE = range([]);
+      const rng = spyRange(api, [NONE, HOLD, HOLD, HOLD]);
+      const { user, router } = openExplore(url('up', `&vis=${vis}`), { api });
+      await ready();
+      const said = () => document.querySelector('[data-no-data]')?.textContent;
+      await waitFor(() => {
+        expect(said()).toBe('No dataNothing in this time range');
+      });
+      expect(document.querySelector('[data-chart-frame]')).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+      await waitFor(() => {
+        expect(rng).toHaveLength(2);
+      });
+      await flush();
+      expect(said()).toBe('No dataNothing in this time range');
+      rng[1]?.release(NONE);
+      await flush();
+      await act(() => router.navigate(url('down', `&vis=${vis}`)));
+      await waitFor(() => {
+        expect(rng).toHaveLength(3);
+      });
+      await flush();
+      expect(said()).toBeUndefined();
+      expect(screen.getByText('Loading')).toBeInTheDocument();
+      rng[2]?.release(new ApiError('unavailable', 'down'));
+      await screen.findByRole('alert');
+      expect(said()).toBeUndefined();
+      expect(screen.queryByText('Loading')).toBeNull();
+    },
+  );
+
   it('MetricsPage interval refresh', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const api = new StubApi();

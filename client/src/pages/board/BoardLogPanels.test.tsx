@@ -1109,3 +1109,90 @@ describe('unit:board-log-panels', () => {
     expect(patterns).toHaveBeenCalledTimes(1);
   });
 });
+
+// #888 A3a (VIZ-151): an empty answer of a log panel, and what a refresh does with it.
+describe('no log lines, no log metric (#888)', () => {
+  const refresh = (): void => {
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+  };
+  const said = (): string | undefined => panelOf('S').querySelector('[data-no-data]')?.textContent;
+
+  it.each([
+    ['no lines', () => lines(0), 'No dataNo log lines in this time range'],
+    ['a metric without series', () => metric([]), 'No dataNothing in this time range'],
+  ] as const)(
+    '%s: no data, kept by a refresh, and Loading for another range',
+    async (_n, r, text) => {
+      const t = await open([S]);
+      show('S');
+      await waitFor(() => {
+        expect(t.pages()).toHaveLength(1);
+      });
+      expect(panelState('S')).toBe('loading');
+      await t.pages()[0]?.resolve(r());
+      await waitFor(() => {
+        expect(said()).toBe(text);
+      });
+      expect(panelState('S')).toBe('noData');
+
+      refresh();
+      await waitFor(() => {
+        expect(t.pages()).toHaveLength(2);
+      });
+      await flush();
+      expect(said()).toBe(text);
+      expect(panelState('S')).toBe('noData');
+      await t.pages()[1]?.resolve(r());
+      expect(said()).toBe(text);
+
+      // Another range: nobody has answered it yet.
+      windowKey('[');
+      await waitFor(() => {
+        expect(t.pages()).toHaveLength(3);
+      });
+      await flush();
+      expect(said()).toBeUndefined();
+      expect(panelState('S')).toBe('loading');
+      await t.pages()[2]?.resolve(lines(2));
+      await streamShows('S', 'p0r0');
+      expect(said()).toBeUndefined();
+    },
+  );
+
+  it('an error after an empty answer is an error', async () => {
+    const t = await open([S]);
+    show('S');
+    await waitFor(() => {
+      expect(t.pages()).toHaveLength(1);
+    });
+    await t.pages()[0]?.resolve(lines(0));
+    refresh();
+    await waitFor(() => {
+      expect(t.pages()).toHaveLength(2);
+    });
+    await t.pages()[1]?.reject(new ApiError('unavailable', 'down'));
+    await waitFor(() => {
+      expect(panelState('S')).toBe('error');
+    });
+    expect(said()).toBeUndefined();
+  });
+
+  it('another value of a variable is another question', async () => {
+    const t = await open([logPanel('p-1', 'S', '{app="$svc"}')], '&var-svc=a');
+    show('S');
+    await waitFor(() => {
+      expect(t.pages()).toHaveLength(1);
+    });
+    await t.pages()[0]?.resolve(lines(0));
+    expect(panelState('S')).toBe('noData');
+    const q = search(t);
+    q.set('var-svc', 'b');
+    await act(() => t.router.navigate(`${t.router.state.location.pathname}?${q.toString()}`));
+    await waitFor(() => {
+      expect(t.pages()).toHaveLength(2);
+    });
+    await flush();
+    expect(said()).toBeUndefined();
+    expect(panelState('S')).toBe('loading');
+  });
+});

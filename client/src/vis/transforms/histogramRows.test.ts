@@ -113,7 +113,7 @@ describe('unit:dist-bins histogramRows', () => {
     const empty = histogram([], 'range', opt(), Q);
     if (empty.kind === 'frame') throw new Error('frame');
     expect(cells(histogramNoticeRows(empty, NONE))).toEqual([
-      ['No values in this window', '', '', '', '', '', '', ''],
+      ['No data', '', '', '', '', '', '', ''],
     ]);
     const buckets = histogram([series({ le: '0.1' }, [1])], 'range', opt(), Q);
     if (buckets.kind === 'frame') throw new Error('frame');

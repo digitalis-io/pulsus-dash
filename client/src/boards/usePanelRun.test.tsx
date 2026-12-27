@@ -81,6 +81,8 @@ interface Mounted {
   rerenderProviders(): void;
   /** Replaces a panel's vis (an editor's draft). */
   setVis(id: string, vis: DataPanelSpec['vis']): void;
+  /** On screen or not (default on), as a scroll does. */
+  setShown(on: boolean): void;
   go(fromMs: number, toMs: number): Promise<void>;
   /** The shell's Refresh now (`useTimeContext().refreshNow`), as a click calls it. */
   refreshNow(): void;
@@ -140,12 +142,12 @@ function mount(
   // The bootstrap the app always has before a board (its tenants' scope, §4.5).
   store.observeScope('demo', STUB, clock.t);
   const recs = new Map<string, Rec>();
-  function Run({ p }: { p: DataPanelSpec }) {
+  function Run({ p, shown }: { p: DataPanelSpec; shown: boolean }) {
     const run = usePanelRun({
       tenant: 'demo',
       panel: p,
       text: p.query?.text ?? '',
-      enabled: true,
+      enabled: shown,
       // 600 CSS px: 1 200 points (two per px).
       widthPx: o.widthPx ?? 600,
       ...(o.degraded === true ? { degraded: true } : {}),
@@ -162,15 +164,18 @@ function mount(
   }
   let setPanels: (f: (ps: readonly DataPanelSpec[]) => readonly DataPanelSpec[]) => void = () =>
     undefined;
+  let setShown: (on: boolean) => void = () => undefined;
   let refreshNow: () => void = () => undefined;
   let refreshTick: () => void = () => undefined;
   function Panels() {
     const [ps, set] = useState(panels);
     setPanels = set;
+    const [shown, setOn] = useState(true);
+    setShown = setOn;
     const time = useTimeContext();
     refreshNow = time.refreshNow;
     refreshTick = time.refreshTick;
-    return ps.map((p) => <Run key={p.id} p={p} />);
+    return ps.map((p) => <Run key={p.id} p={p} shown={shown} />);
   }
   const engine = fakeEngine();
   const router = createMemoryRouter(
@@ -217,6 +222,11 @@ function mount(
     setVis: (id, vis) => {
       act(() => {
         setPanels((ps) => ps.map((p) => (p.id === id ? { ...p, vis } : p)));
+      });
+    },
+    setShown: (on) => {
+      act(() => {
+        setShown(on);
       });
     },
     rerenderProviders: () => {
@@ -994,5 +1004,140 @@ describe('instant bar chart, pie, bar gauge and histogram', () => {
     expect(key?.[6]).toBeNull();
     expect(key?.[7]).toBe('instant');
     instant.mockRestore();
+  });
+});
+
+// #888 A3a: "No data" is for a whole answer to what the panel asks now.
+describe('partial is not empty (#888)', () => {
+  const REL = `/t/demo/x?from=now-1h&to=now&refresh=off`;
+  const seen = (m: Mounted, from = 0): string[] => [
+    ...new Set(
+      (m.recs.get('p')?.views ?? [])
+        .slice(from)
+        .map((v) => (v.kind === 'message' ? v.state : v.kind)),
+    ),
+  ];
+  const count = (m: Mounted): number => m.recs.get('p')?.views.length ?? 0;
+  const last = (m: Mounted): string | undefined => seen(m, count(m) - 1)[0];
+  /** The bounds of a 24 h window whose newest bucket answers empty, and the rest with one series. */
+  const DAY_W = { fromMs: T0, toMs: T0 + DAY };
+
+  /** The newest part has answered, empty; the rest is out. */
+  const newestIn = async (m: Mounted): Promise<void> => {
+    await waitFor(() => {
+      expect(m.recs.get('p')?.run?.outcome?.partial).toBe(true);
+      expect(m.api.open().length).toBeGreaterThan(0);
+    });
+  };
+
+  it('a cold 24 h: the newest request empty, the older ones out: Loading, then the chart', async () => {
+    const m = mount([panel('p', 'up')], DAY_W, { lengths: null });
+    m.api.auto = (c) => (c.req.toMs >= DAY_W.toMs ? { series: [], scope: STUB } : null);
+    await newestIn(m);
+    expect(seen(m)).toEqual(['loading']);
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(last(m)).toBe('frame');
+    });
+    expect(seen(m)).toEqual(['loading', 'frame']);
+  });
+
+  it('nothing anywhere is no data, once all of it is in', async () => {
+    const m = mount([panel('p', 'up')], DAY_W, { lengths: null });
+    m.api.auto = answer([]);
+    await waitFor(() => {
+      expect(last(m)).toBe('noData');
+    });
+    expect(seen(m)).toEqual(['loading', 'noData']);
+  });
+
+  it.each([
+    ['a line of the store', { kind: 'line' }],
+    ['a single request', { kind: 'bars' }],
+  ] as const)('%s: a refresh of an empty panel says no data throughout', async (_n, vis) => {
+    const m = mount([panel('p', 'up', vis)], { fromMs: 0, toMs: 0 }, { url: REL });
+    m.api.auto = answer([]);
+    await waitFor(() => {
+      expect(last(m)).toBe('noData');
+    });
+    await drain(8);
+    const at = count(m);
+    m.api.auto = null;
+    for (const ms of [30_000, 60_000]) {
+      m.refreshTick(ms);
+      await drain(8);
+    }
+    expect(m.api.open().length).toBeGreaterThan(0);
+    expect(seen(m, at)).toEqual(['noData']);
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(last(m)).toBe('frame');
+    });
+    expect(seen(m, at)).toEqual(['noData', 'frame']);
+  });
+
+  it.each([
+    ['a line of the store', { kind: 'line' }],
+    ['a single request', { kind: 'bars' }],
+  ] as const)(
+    '%s: another range of an empty panel is Loading until its answer',
+    async (_n, vis) => {
+      const m = mount([panel('p', 'up', vis)], { fromMs: T0, toMs: T0 + H });
+      m.api.auto = answer([]);
+      await waitFor(() => {
+        expect(last(m)).toBe('noData');
+      });
+      await drain(8);
+      m.api.auto = null;
+      const at = count(m);
+      await m.go(T0 + 5 * DAY, T0 + 6 * DAY);
+      await drain(8);
+      // The first view may be the last of the range before.
+      expect(last(m)).toBe('loading');
+      // A tick meanwhile doesn't make the old answer one to the new range.
+      m.refreshTick(30_000);
+      await drain(4);
+      expect(last(m)).toBe('loading');
+      m.api.auto = answer([]);
+      await waitFor(() => {
+        expect(last(m)).toBe('noData');
+      });
+      expect(seen(m, at)).toEqual(['loading', 'noData']);
+    },
+  );
+
+  it('data stay over an empty fill, and until an empty answer is in', async () => {
+    const m = mount([panel('p', 'up', { kind: 'bars' })], { fromMs: 0, toMs: 0 }, { url: REL });
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(last(m)).toBe('frame');
+    });
+    const at = count(m);
+    m.api.auto = null;
+    m.refreshTick(H);
+    await drain(6);
+    expect(seen(m, at).filter((x) => x !== 'frame')).toEqual([]);
+    m.api.auto = answer([]);
+    await waitFor(() => {
+      expect(last(m)).toBe('noData');
+    });
+    expect(seen(m, at)).not.toContain('loading');
+  });
+
+  it('a load let go with only its empty newest part, then shown again: Loading', async () => {
+    const m = mount([panel('p', 'up')], DAY_W, { lengths: null });
+    m.api.auto = (c) => (c.req.toMs >= DAY_W.toMs ? { series: [], scope: STUB } : null);
+    await newestIn(m);
+    m.api.auto = null;
+    m.setShown(false);
+    await drain(20);
+    m.setShown(true);
+    await drain(20);
+    expect(seen(m)).toEqual(['loading']);
+    expect(m.recs.get('p')?.run?.outcome?.partial).toBe(true);
+    m.api.auto = answer([]);
+    await waitFor(() => {
+      expect(last(m)).toBe('noData');
+    });
   });
 });
