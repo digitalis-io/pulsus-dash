@@ -234,6 +234,13 @@ export interface AxisSpec {
 export type SeriesStyle = Partial<LineStyle>;
 
 /**
+ * How a pie looks (T22 §4.2, owner decision 2026-12-27): flat parts with fine gaps (`clean`), a
+ * bright ring with a scale around it (`dial`, the default), one raised ring (`raised`), or a solid
+ * ring seen from above (`3d`, T22-001).
+ */
+export type PieStyle = 'clean' | 'dial' | 'raised' | '3d';
+
+/**
  * A pie or donut of reduced parts (T22 §5.1, ADR-0028 as amended by #175): one wedge per
  * `categories` row, in data order, clockwise from 12 o'clock; at most 6 rows, each ≥ 0, the
  * `other (n)` aggregate last. The panel's guard (T22-009) has already turned anything else into a
@@ -243,8 +250,10 @@ export interface PieSpec {
   readonly kind: 'pie';
   readonly title: string;
   readonly unit: Unit;
-  /** A ring: the hole is 60 % of the radius. */
+  /** A ring, its hole sized by the style. */
   readonly donut: boolean;
+  /** Absent: `dial`. Forced colours draw every style as a plain `clean`. */
+  readonly style?: PieStyle;
   /** The text on each wedge that has room for it. */
   readonly labels: 'percent' | 'value' | 'name' | 'none';
   /** n/a on a pie (T22 §4.3): accepted and drawn as nothing. */

@@ -7,6 +7,7 @@ import { formatValue, type Unit } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { space } from '../../styles/tokens';
 import type { CategoryRow } from '../../data/frames';
+import type { PieStyle } from '../api';
 import { CATEGORY_PATTERNS, OTHER_PATTERN } from '../patterns';
 
 /** A drawn wedge: its row's key, its angles (radians, clockwise from 12 o'clock) and its pattern. */
@@ -18,12 +19,20 @@ export interface Wedge {
 }
 
 export interface PieLayout {
+  readonly style: PieStyle;
   readonly cx: number;
+  /** The centre of the top face. */
   readonly cy: number;
   /** The outer radius, CSS px. */
   readonly r: number;
-  /** The donut's hole (60 % of `r`), else 0. */
+  /** The donut's hole, else 0. */
   readonly inner: number;
+  /** The radius the total may take in the hole; 0 without a hole, and in `3d`. */
+  readonly room: number;
+  /** The top's height over its width: 1, less when `3d` is seen from above. */
+  readonly squash: number;
+  /** The height of the visible wall under the top (`3d`), CSS px; else 0. */
+  readonly depth: number;
   readonly wedges: readonly Wedge[];
 }
 
@@ -104,26 +113,75 @@ export function pieTotalText(rows: readonly CategoryRow[], unit: Unit): string {
   return s.atLeast ? t('pie.atLeast', { value: text }) : text;
 }
 
-/** The donut's hole as a share of the radius. */
-export const DONUT_HOLE = 0.7;
+/** Each style's hole as a share of its radius (T22 §4.2). */
+const HOLE: Readonly<Record<PieStyle, number>> = {
+  clean: 0.62,
+  dial: 0.42,
+  raised: 0.58,
+  '3d': 0.54,
+};
+/** `3d` is seen from above: its height over its width, and its wall as a share of the radius. */
+const SQUASH = 0.62;
+const WALL = 0.24;
+/** A dial's scale takes this much of the radius (CSS px); a smaller dial has no scale. */
+const SCALE_PX = 12;
+const SCALE_MIN_R = 56;
+/** A raised ring's edge and shadow at full size, CSS px. */
+export const RAISED = { edge: 6, blur: 12, drop: 6 } as const;
 
-/** The radius of a pie in a `w` × `h` cell: half the smaller side less `space-2`, whole px. */
+/** The radius a pie may take in a `w` × `h` cell: half the smaller side less `space-2`, whole px. */
 export function pieRadius(w: number, h: number): number {
   return Math.max(0, Math.floor(Math.min(w, h) / 2) - space['2']);
 }
 
+/** The drawn radius of `style` where a pie may take `room` (`pieRadius`). */
+function styleRadius(room: number, style: PieStyle): number {
+  switch (style) {
+    case 'clean':
+      return room;
+    case 'dial':
+      return room >= SCALE_MIN_R ? room - SCALE_PX : room;
+    case 'raised':
+      return room * 0.92;
+    case '3d':
+      return Math.min(room * 1.04, room + space['1']);
+  }
+}
+
 /**
- * The wedges of `rows` in a `w` × `h` cell, centred: in draw order from 12 o'clock clockwise, each
- * spanning its share of the total; row i takes `CATEGORY_PATTERNS[i]` and the `other (n)` aggregate
- * `OTHER_PATTERN` (never `solid` or `hatch`, T22-004).
+ * The radius an arc's shortest look has: a wedge under 6 px on it joins `other (n)` (T22-004). A
+ * tilted ring's arcs are shorter at its sides, so `3d` counts them there, wherever the wedge lies.
+ */
+export function pieArcRadius(w: number, h: number, style: PieStyle): number {
+  return styleRadius(pieRadius(w, h), style) * (style === '3d' ? SQUASH : 1);
+}
+
+/** Whether a dial of this cell has room for its scale. */
+export function dialScale(l: PieLayout): boolean {
+  return l.style === 'dial' && l.r >= SCALE_MIN_R - SCALE_PX && l.cx - l.r >= SCALE_PX + space['1'];
+}
+
+/** How large a raised ring's edge and shadow are: whole from a radius of 110 px, less below. */
+export function raisedScale(r: number): number {
+  return Math.min(1, r / 110);
+}
+
+/**
+ * The wedges of `rows` in a `w` × `h` cell: in draw order from 12 o'clock clockwise, each spanning
+ * its share of the total; row i takes `CATEGORY_PATTERNS[i]` and the `other (n)` aggregate
+ * `OTHER_PATTERN` (never `solid` or `hatch`, T22-004). The pie stands in the middle of the cell with
+ * what its style adds: the wall of `3d`, the shadow of `raised`.
  */
 export function pieLayout(
   rows: readonly CategoryRow[],
   w: number,
   h: number,
   donut: boolean,
+  style: PieStyle = 'dial',
 ): PieLayout {
-  const r = pieRadius(w, h);
+  const room = pieRadius(w, h);
+  const r = styleRadius(room, style);
+  const depth = style === '3d' ? r * WALL : 0;
   const whole = pieRowWhole(rows);
   let at = -Math.PI / 2;
   let part = 0;
@@ -135,22 +193,28 @@ export function pieLayout(
       x.members !== null ? OTHER_PATTERN : (CATEGORY_PATTERNS[part++] ?? OTHER_PATTERN);
     return { key: x.key, a0, a1: at, pattern };
   });
-  return { cx: w / 2, cy: h / 2, r, inner: donut ? Math.round(r * DONUT_HOLE) : 0, wedges };
+  let cy = h / 2 - depth / 2;
+  if (style === 'raised') {
+    // The edge and the shadow under the ring stay in the cell.
+    const under = (RAISED.edge + RAISED.blur + RAISED.drop) * raisedScale(r);
+    cy = Math.min(cy, h / 2 + room + space['2'] - r - under);
+  }
+  const inner = donut ? r * HOLE[style] : 0;
+  return {
+    style,
+    cx: w / 2,
+    cy,
+    r,
+    inner,
+    // A dial's light fades before its hole's edge, so its total may be larger than the hole.
+    room: !donut || style === '3d' ? 0 : style === 'dial' ? r * 0.6 : inner,
+    squash: style === '3d' ? SQUASH : 1,
+    depth,
+    wedges,
+  };
 }
 
-/** The point at angle `a` and radius `rad` about the centre. */
+/** The point at angle `a` and radius `rad` on the top face. */
 export function polar(l: PieLayout, a: number, rad: number): { x: number; y: number } {
-  return { x: l.cx + rad * Math.cos(a), y: l.cy + rad * Math.sin(a) };
-}
-
-/** The index of the wedge under (x, y), or null outside the ring. */
-export function wedgeAt(l: PieLayout, x: number, y: number): number | null {
-  const dx = x - l.cx;
-  const dy = y - l.cy;
-  const d = Math.hypot(dx, dy);
-  if (d > l.r || d < l.inner) return null;
-  let a = Math.atan2(dy, dx);
-  if (a < -Math.PI / 2) a += 2 * Math.PI;
-  const i = l.wedges.findIndex((w) => a >= w.a0 && a < w.a1);
-  return i < 0 ? null : i;
+  return { x: l.cx + rad * Math.cos(a), y: l.cy + rad * l.squash * Math.sin(a) };
 }
