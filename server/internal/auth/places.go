@@ -103,7 +103,7 @@ func (l *lanes) do(ctx context.Context, addr netip.Addr, device bool, f func() e
 		}
 		l.mu.Unlock()
 	}()
-	return x.places.do(ctx, false, f)
+	return x.do(ctx, false, f)
 }
 
 func (l *lanes) size() int {

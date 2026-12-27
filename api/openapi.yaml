@@ -33,6 +33,10 @@ paths:
   # Sign-in (#60, T06-022, docs/server/authentication.md). While it is required, every route but the probes,
   # csp-report and the first three here answers 401 unauthenticated without a session (hint.reason signed_out), or
   # when X-Pulsus-User names somebody else (user_changed). A write from another site is 403 (cross_origin).
+  # Who may call an operation is declared by x-access (public or session) or x-permission (T06-023,
+  # docs/server/authorization.md): a role without the permission gets 403 forbidden, with the permission as
+  # hint.reason and the least role that has it as hint.request_access.role, before anything is read. While sign-in
+  # is off everybody is an administrator. An operation that declares neither stops the generator and the server.
   # Hand-written handlers; excluded from server generation.
   /auth/options:
     get:
