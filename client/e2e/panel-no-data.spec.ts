@@ -7,7 +7,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { axeSerious, open, T } from './helpers.ts';
+import { animationsDone, axeSerious, open, T } from './helpers.ts';
 import { answerAll, KINDS, type Answers } from './noDataBoard.ts';
 
 const TICK = 10_000;
@@ -124,8 +124,8 @@ test.describe('e2e:panel-no-data', () => {
         await expect(p.locator('[data-no-data]'), title).toContainText(
           title === 'Own text' ? '0' : 'No data',
         );
-        // The basemap stays under it; nothing else is drawn.
-        await expect(p.locator('canvas'), title).toHaveCount(title === 'Map' ? 1 : 0);
+        // The basemap stays under it; nothing else is drawn (a log list keeps its minimap, unseen).
+        await expect(p.locator('canvas:visible'), title).toHaveCount(title === 'Map' ? 1 : 0);
         await expect(p.locator('[data-panel-legend]'), title).toHaveCount(0);
       }
       expect(await axeSerious(page)).toEqual([]);
@@ -179,6 +179,7 @@ test.describe('e2e:panel-no-data', () => {
     await page.getByRole('button', { name: 'Full screen: Line' }).click();
     const said = page.getByRole('dialog').locator('[data-no-data]');
     await expect(said).toHaveText('No dataNothing in this time range');
+    await animationsDone(page);
     const [box, dialog] = [await said.boundingBox(), await page.getByRole('dialog').boundingBox()];
     if (box === null || dialog === null) throw new Error('not shown');
     expect(Math.abs(box.x + box.width / 2 - (dialog.x + dialog.width / 2))).toBeLessThan(2);
