@@ -191,6 +191,9 @@ func viewOf(row store.PolicyRow, found bool, routed int64) (View, error) {
 
 func head(ctx context.Context, tx *store.OrgTx) (View, store.PolicyRow, bool, error) {
 	row, found, err := tx.PolicyHead(ctx)
+	if err == nil {
+		err = tx.NameActors(ctx, &row.CreatedBy)
+	}
 	if err != nil {
 		return View{}, row, false, err
 	}

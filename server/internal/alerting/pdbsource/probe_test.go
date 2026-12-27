@@ -165,7 +165,7 @@ func TestProberCoversEveryBinding(t *testing.T) {
 		for _, pr := range ps {
 			rc := pr.rc
 			if rc.Org != b.OrgID || rc.Tenant.Org != b.OrgID || rc.Tenant.Binding != b || rc.Priority != core.PriorityAlertingProbe ||
-				rc.RequestID != "alert/probe/"+b.Slug || !rc.Scope.IsFullTenant() || rc.Principal != core.LocalPrincipal {
+				rc.RequestID != "alert/probe/"+b.Slug || !rc.Scope.IsFullTenant() || rc.Principal != core.SystemPrincipal || rc.Actor != core.SystemActor() {
 				t.Errorf("binding %s: probe rc %+v", b.Slug, *rc)
 				break
 			}

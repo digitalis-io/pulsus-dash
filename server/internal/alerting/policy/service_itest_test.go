@@ -60,7 +60,7 @@ func newEnv(t *testing.T, c storetest.Cluster) *env {
 }
 
 func rc(org core.OrgID) *core.RequestCtx {
-	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), RequestID: "itest"}
+	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "itest"}
 }
 
 const savedTree = `{"groupBy":["team"],"groupWait":"500ms","groupInterval":"1h30m","repeatInterval":"2w","routes":[{"name":"db","matchers":[{"name":"team","op":"=","value":"db"}],"continue":true,"routes":[]}]}`

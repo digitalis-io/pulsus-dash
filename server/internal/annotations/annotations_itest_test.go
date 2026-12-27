@@ -63,7 +63,7 @@ func newEnv(t *testing.T, c storetest.Cluster) *env {
 }
 
 func (e *env) rc(org core.OrgID) *core.RequestCtx {
-	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), RequestID: "itest-1", Scope: core.FullTenantScope()}
+	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "itest-1", Scope: core.FullTenantScope()}
 }
 
 func (e *env) newOrg(t *testing.T, slug string) core.OrgID {

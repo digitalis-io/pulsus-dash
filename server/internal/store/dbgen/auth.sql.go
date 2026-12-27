@@ -480,3 +480,38 @@ func (q *Queries) UserForUpdate(ctx context.Context, arg UserForUpdateParams) (U
 	)
 	return i, err
 }
+
+const userNames = `-- name: UserNames :many
+SELECT id, display_name FROM users WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type UserNamesParams struct {
+	OrgID pgtype.UUID
+	Ids   []pgtype.UUID
+}
+
+type UserNamesRow struct {
+	ID          pgtype.UUID
+	DisplayName string
+}
+
+// UserNames is for answers that mention users by id; a disabled one is still there.
+func (q *Queries) UserNames(ctx context.Context, arg UserNamesParams) ([]UserNamesRow, error) {
+	rows, err := q.db.Query(ctx, userNames, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserNamesRow
+	for rows.Next() {
+		var i UserNamesRow
+		if err := rows.Scan(&i.ID, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

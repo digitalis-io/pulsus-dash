@@ -88,6 +88,10 @@ func appendFeedRow(b []byte, i core.AlertInstance) []byte {
 	b = appendJSONString(b, i.Severity)
 	b = appendUUID(b, `,"entityId":`, i.EntityID)
 	b = appendUUID(b, `,"ackedBy":`, i.AckedBy)
+	if i.AckedByName != "" {
+		b = append(b, `,"ackedByName":`...)
+		b = appendJSONString(b, i.AckedByName)
+	}
 	b = appendMs(b, `,"ackedAt":`, i.AckedAt)
 	b = append(b, `,"labels":`...)
 	if i.Labels == nil {

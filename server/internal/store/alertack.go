@@ -102,12 +102,13 @@ func (t *OrgTx) LockInstanceForAck(ctx context.Context, rule uuid.UUID, lh [8]by
 	if err != nil {
 		return AckInstance{}, notFound("lock instance", err)
 	}
-	return AckInstance{RuleVersion: r.HeadVersion, InstanceRecord: InstanceRecord{RuleUID: r.Uid, Rule: uuid.UUID(r.RuleID.Bytes),
+	out := AckInstance{RuleVersion: r.HeadVersion, InstanceRecord: InstanceRecord{RuleUID: r.Uid, Rule: uuid.UUID(r.RuleID.Bytes),
 		LabelsHash: hash8(r.LabelsHash), Labels: []byte(r.Labels), Placeholder: r.IsPlaceholder, State: r.State,
 		StateSince: r.StateSince.Time.UTC(), ActiveAt: tsPtr(r.ActiveAt), FiredAt: tsPtr(r.FiredAt), ResolvedAt: tsPtr(r.ResolvedAt),
 		LastEvalAt: tsPtr(r.LastEvalAt), LastValue: f8Ptr(r.LastValue), Flags: r.Flags, Data: r.Data, EntityID: uuidPtr(r.EntityID),
 		AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt), Severity: r.Severity, Annotations: []byte(r.Annotations),
-		Episode: r.Episode, AckedEpisode: i8Ptr(r.AckedEpisode)}}, nil
+		Episode: r.Episode, AckedEpisode: i8Ptr(r.AckedEpisode)}}
+	return out, t.nameAcks(ctx, []*InstanceRecord{&out.InstanceRecord})
 }
 
 // InstanceBinding is the tenant binding of the instance's newest transition; false when it has none.
@@ -184,7 +185,11 @@ func (t *OrgTx) AckLogPage(ctx context.Context, after, high int64, limit int) (i
 		out = append(out, AckLogRow{Seq: r.Seq, At: r.At.Time.UTC(), Rule: uuid.UUID(r.RuleID.Bytes), RuleUID: r.Uid, RuleDeleted: r.Deleted,
 			LabelsHash: hash8(r.LabelsHash), Acked: r.Acked, Actor: core.Actor{Kind: core.ActorKind(r.ActorKind), ID: uuid.UUID(r.ActorID.Bytes)}})
 	}
-	return pt, out, nil
+	actors := make([]*core.Actor, len(out))
+	for i := range out {
+		actors[i] = &out[i].Actor
+	}
+	return pt, out, t.NameActors(ctx, actors...)
 }
 
 // PruneAckLog deletes the contiguous prefix of the log older than cutoff and moves
@@ -260,9 +265,8 @@ func incidentNumber(n int64) *int64 {
 // FeedInstancesByKeys reads the given instances of live rules with their labels; an instance gone
 // (or of a deleted rule) is absent.
 func (t *OrgTx) FeedInstancesByKeys(ctx context.Context, keys []core.InstanceKey) (map[core.InstanceKey]InstanceRecord, error) {
-	out := make(map[core.InstanceKey]InstanceRecord, len(keys))
 	if len(keys) == 0 {
-		return out, nil
+		return map[core.InstanceKey]InstanceRecord{}, nil
 	}
 	p := dbgen.FeedInstancesByKeysParams{OrgID: pgUUID(t.org), RuleIds: make([]pgtype.UUID, len(keys)), LabelsHashes: make([][]byte, len(keys))}
 	for i, k := range keys {
@@ -273,11 +277,11 @@ func (t *OrgTx) FeedInstancesByKeys(ctx context.Context, keys []core.InstanceKey
 	if err != nil {
 		return nil, fmt.Errorf("store: feed instances by keys: %w", err)
 	}
+	recs := make([]InstanceRecord, 0, len(rows))
 	for _, r := range rows {
-		rec := feedRecord(dbgen.FeedLiveInstancesRow(r))
-		out[core.InstanceKey{Rule: rec.Rule, LabelsHash: rec.LabelsHash}] = rec
+		recs = append(recs, feedRecord(dbgen.FeedLiveInstancesRow(r)))
 	}
-	return out, nil
+	return t.byKey(ctx, recs)
 }
 
 // FeedLiveInstances reads one page of live instances (state ≠ normal) of the given live rules
@@ -295,7 +299,7 @@ func (t *OrgTx) FeedLiveInstances(ctx context.Context, rules []uuid.UUID, afterR
 	for _, r := range rows {
 		out = append(out, feedRecord(r))
 	}
-	return out, nil
+	return t.named(ctx, out)
 }
 
 // FeedRules reads the uid and deleted flag of the given rules; an unknown id is absent.
@@ -380,5 +384,5 @@ func (t *OrgTx) FeedLiveRange(ctx context.Context, rules []uuid.UUID, afterRule 
 	for _, r := range rows {
 		out = append(out, feedRecord(dbgen.FeedLiveInstancesRow(r)))
 	}
-	return out, nil
+	return t.named(ctx, out)
 }

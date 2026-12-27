@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"net/netip"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -56,4 +58,56 @@ func (p *places) queue(ctx context.Context, finishing bool) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// lanes bound the attempts under way of one address before they wait for one of the shared places, so that a client
+// that holds many connections, refused or not, never has all the places. An address has two lanes: attempts that
+// come with the cookie of a known browser, true or made up, don't wait behind those without. However many wait in a
+// lane, they hold nothing but their own connections, and each turn is short: so they wait, for placeWait at most,
+// and a known browser behind the same address gets its turn too.
+type lanes struct {
+	each int32 // an address's places in one lane
+	mu   sync.Mutex
+	m    map[laneKey]*lane
+}
+
+type laneKey struct {
+	address string
+	device  bool
+}
+
+type lane struct {
+	*places
+	users int // who runs or waits; at 0 the lane is forgotten
+}
+
+func newLanes(shared *places) *lanes {
+	return &lanes{each: int32(max(cap(shared.c)/4, 1)), m: map[laneKey]*lane{}} // #nosec G115 -- maxPlaces at most
+}
+
+// do runs f in the lane, or returns ErrBusy (or ctx's error) without running it.
+func (l *lanes) do(ctx context.Context, addr netip.Addr, device bool, f func() error) error {
+	k := laneKey{addressKey(addr), device}
+	l.mu.Lock()
+	x := l.m[k]
+	if x == nil {
+		x = &lane{places: &places{c: make(chan struct{}, l.each)}}
+		l.m[k] = x
+	}
+	x.users++
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		if x.users--; x.users == 0 {
+			delete(l.m, k)
+		}
+		l.mu.Unlock()
+	}()
+	return x.do(ctx, false, f)
+}
+
+func (l *lanes) size() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.m)
 }

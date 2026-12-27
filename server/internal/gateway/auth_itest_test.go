@@ -197,7 +197,7 @@ func TestSignInOff(t *testing.T) {
 	})
 }
 
-// On, nobody gets past the gateway without a session, and in this release only administrators with one (#60).
+// On, nobody gets past the gateway without a session, and with one only as far as the role goes (#60).
 func TestSignInOn(t *testing.T) {
 	authClusters(t, func(e *authEnv) {
 		e.turn(true)
@@ -280,12 +280,12 @@ func TestSignInOn(t *testing.T) {
 		if a := e.send(vic, "POST", authPasswordPath, signInBody(vicMail, vicPass)); a.status != 200 {
 			t.Fatalf("Vic: %d %s", a.status, a.raw)
 		}
-		e.want("a viewer in this release", e.send(vic, "GET", bootstrapPath, ""), 403, "admin_only")
-		e.want("a viewer's query", e.send(vic, "POST", "/api/dash/v1/query/promql/range", "{}"), 403, "admin_only")
+		e.want("a viewer", e.send(vic, "GET", bootstrapPath, ""), 200, "")
+		e.want("a viewer's board", e.send(vic, "POST", "/api/dash/v1/boards", "{}"), 403, "board.write")
 
 		// Ada's old tab doesn't sign Vic out; Vic's does.
 		e.want("sign-out from somebody else's page", e.send(vic, "POST", authLogoutPath, "", userHeader, e.ada.ID.String()), 401, "user_changed")
-		e.want("Vic's session after it", e.send(vic, "GET", bootstrapPath, ""), 403, "admin_only")
+		e.want("Vic's session after it", e.send(vic, "GET", bootstrapPath, ""), 200, "")
 		id := vic[sessionCookie]
 		if a := e.send(vic, "POST", authLogoutPath, `{"everywhere":true}`, userHeader, e.vic.ID.String()); a.status != 204 || a.cookies[sessionCookie] == nil || a.cookies[sessionCookie].MaxAge >= 0 {
 			t.Errorf("sign-out: %d %s", a.status, a.raw)

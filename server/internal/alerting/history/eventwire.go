@@ -31,6 +31,7 @@ type (
 		Labels        map[string]string `json:"labels"`
 		AckedAt       *int64            `json:"ackedAt,omitempty"`
 		AckedBy       *string           `json:"ackedBy,omitempty"`
+		AckedByName   string            `json:"ackedByName,omitempty"`
 	}
 )
 
@@ -40,7 +41,7 @@ func eventImage(e core.AlertEvent) eventJSON {
 	return eventJSON{Rule: eventRuleJSON{UID: e.RuleUID, Title: e.RuleTitle, Deleted: e.RuleDeleted}, Instance: e.Instance,
 		At: e.At.UnixMilli(), Start: e.Start.UnixMilli(), StartsBefore: e.StartsBefore, State: e.State, End: msPtr(e.End), EndedBy: strPtr(e.EndedBy),
 		Severity: e.Severity, Value: numText(e.Value), Threshold: numText(e.Threshold), RuleVersion: e.RuleVersion, Silenced: e.Silenced,
-		IsPlaceholder: e.IsPlaceholder, Labels: e.Labels, AckedAt: msPtr(e.AckedAt), AckedBy: strPtr(e.AckedBy)}
+		IsPlaceholder: e.IsPlaceholder, Labels: e.Labels, AckedAt: msPtr(e.AckedAt), AckedBy: strPtr(e.AckedBy), AckedByName: e.AckedByName}
 }
 
 // The JSON image of an event's page (AlertEventDetail): the event, then the rest.
