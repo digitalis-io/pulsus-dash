@@ -51,7 +51,8 @@ several boards, "Title (1)", "Title (2)", …; the key of the second is `<key>#2
   link in the report has no values of its query at all. In a query of metrics or logs the same goes for its strings and comments, up to the
   end of the string or line (`queryCredentials`, approximated); a matcher such as `token="b"` stays.
 - **A text in a language that doesn't run here is never cut**, since nobody can parse it. With any sign of a credential (`mayHoldSecret`: a
-  word such as password or bearer in any spelling or escaping, a link with a user, a long random-looking string) the whole text is left out,
+  word such as password or bearer in any spelling or escaping, any name of `CREDENTIAL_NAMES` before a value, a link with a user, a long
+  random-looking string) the whole text is left out,
   and only the type of its source is named (`textLeftOut`). That goes for panels and annotations; the query of a variable of such a source
   isn't in the board or the report at all. False alarms are meant to happen. A secret in a link's path, or a short one without any sign,
   isn't recognised.

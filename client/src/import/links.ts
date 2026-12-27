@@ -73,17 +73,29 @@ export function scrub(s: string): SafeText {
   return { text, secret };
 }
 
-/** What a text with a credential in it may say, without separators. */
-const SIGNS =
-  /passw|pwd|passphrase|secret|token|apikey|accesskey|privatekey|authoriz|authentic|bearer|basic|credential|identifiedby|signature|jwt|cookie|session/;
+/**
+ * What a text with a credential in it may say, without separators: the names above but `auth`, which many words hold,
+ * and what only a text says.
+ */
+const SIGNS = new RegExp(
+  [
+    ...PARTS.filter((x) => x !== 'auth').map((x) => x.replaceAll(' ', '')),
+    ...['authoriz', 'authentic', 'basic', 'identifiedby'],
+  ].join('|'),
+);
+/** A name before a value: `key=x`, `"key" : "x"`, `key => 'x'`. */
+const NAMED = /([\w.-]{1,100})[\\"'`\]]{0,8}\s{0,20}(?:=|:)/g;
 
 /** `s` without the escapes of JSON, of strings and of addresses, in which a word can hide. */
 function unescaped(s: string): string {
-  const point = (_w: string, a?: string, b?: string, c?: string): string => {
-    const n = Number.parseInt(a ?? b ?? c ?? '', 16);
+  const point = (_w: string, a?: string, b?: string, c?: string, d?: string): string => {
+    const n = Number.parseInt(a ?? b ?? c ?? d ?? '', 16);
     return n <= 0x10ffff ? String.fromCodePoint(n) : '';
   };
-  return s.replace(/\\+u\{?([0-9a-fA-F]{4,6})\}?|\\+x([0-9a-fA-F]{2})|%([0-9a-fA-F]{2})/g, point);
+  return s.replace(
+    /\\+u(?:\{([0-9a-fA-F]{1,6})\}|([0-9a-fA-F]{4}))|\\+x([0-9a-fA-F]{2})|%([0-9a-fA-F]{2})/g,
+    point,
+  );
 }
 
 /** A run of characters that hardly is a word: letters with digits, or of mixed case, long enough for a key. */
@@ -93,13 +105,19 @@ const random = (s: string): boolean =>
       /[A-Za-z]/.test(x) && (/\d/.test(x) || (/[a-z][A-Z].*[a-z][A-Z]/.test(x) && x.length >= 24)),
   );
 
+/** A longer text is no query that somebody would look up. */
+const MAX_FOREIGN = 65_536;
+
 /**
  * Whether a text in a language that doesn't run here may hold a credential. Nobody can parse it, so nothing is cut
  * out of it: with any sign the whole text is left out. A false alarm only costs a text that someone can look up.
  */
 export function mayHoldSecret(s: string): boolean {
+  if (s.length > MAX_FOREIGN) return true;
   return [s, unescaped(s), unescaped(unescaped(s))].some(
     (x) =>
+      scrub(x).secret ||
+      [...x.matchAll(NAMED)].some((m) => CREDENTIAL.test(m[1] ?? '')) ||
       SIGNS.test(x.toLowerCase().replace(/[^a-z]/g, '')) ||
       /:\/\/[^\s/]*@/.test(x) ||
       /(^|\s)-{1,2}(u|user)\b/.test(x) ||

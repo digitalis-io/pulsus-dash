@@ -39,7 +39,7 @@ import {
   type PanelReport,
   type VariableReport,
 } from './report';
-import { mayHoldSecret, scrubQuery } from './links';
+import { mayHoldSecret } from './links';
 import {
   runsHere,
   sourceLang,
@@ -229,10 +229,8 @@ function tagsOf(xs: readonly unknown[], notes: Note[]): string[] {
   return tags.slice(0, MAX_BOARD_TAGS);
 }
 
-/** The query of an annotation as the report has it: a foreign one only without a sign of a credential. */
+/** The query of an annotation as the report has it. None is ever run, so each is a foreign text. */
 function annotated(x: SourceBoard['annotations'][number], types: SourceTypes): string {
-  const lang = sourceLang([x.datasource], types);
-  if (runsHere(lang)) return line(scrubQuery(x.query, lang).text, 300);
   if (!mayHoldSecret(x.query)) return line(x.query, 300);
   return `(a query of the source type ${typeName(sourceType([x.datasource], types))}, left out)`;
 }
