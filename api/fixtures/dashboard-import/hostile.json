@@ -1,0 +1,469 @@
+{
+  "about": "A file with other things than expected in most places. Nothing of it is run, and what can be read is kept.",
+  "source": {
+    "uid": 7,
+    "title": [
+      "no"
+    ],
+    "schemaVersion": 39,
+    "__proto__": {
+      "polluted": true
+    },
+    "time": "soon",
+    "tags": "x",
+    "links": {},
+    "templating": {
+      "list": [
+        3,
+        {
+          "name": "a",
+          "type": "query",
+          "query": "label_values(up{b=\"$b\"}, a)"
+        },
+        {
+          "name": "b",
+          "type": "query",
+          "query": "label_values(up{a=\"$a\"}, b)"
+        },
+        {
+          "name": "c",
+          "type": "alien"
+        }
+      ]
+    },
+    "panels": [
+      null,
+      5,
+      {
+        "id": 1,
+        "type": "row",
+        "panels": [
+          {
+            "id": 2,
+            "type": "row",
+            "panels": []
+          }
+        ]
+      },
+      {
+        "id": "x y",
+        "type": "timeseries",
+        "title": {
+          "a": 1
+        },
+        "gridPos": {
+          "x": -5,
+          "y": 1e+99,
+          "w": 900,
+          "h": "tall"
+        },
+        "targets": [
+          {
+            "expr": "up{a=\"$a\", b=~\"$b\", c=\"$c\"}",
+            "refId": 4
+          },
+          {
+            "expr": "sum((("
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": [],
+            "thresholds": {
+              "steps": [
+                {
+                  "color": 4,
+                  "value": "x"
+                },
+                {
+                  "color": "red",
+                  "value": 1e+300
+                }
+              ]
+            },
+            "unit": 9
+          },
+          "overrides": [
+            1,
+            {
+              "matcher": {},
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": []
+                }
+              ]
+            }
+          ]
+        },
+        "options": []
+      },
+      {
+        "id": 1,
+        "title": "a\u0000b",
+        "type": "stat",
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "x"
+          }
+        ],
+        "options": {
+          "reduceOptions": {
+            "calcs": "no"
+          }
+        }
+      },
+      {
+        "id": 1,
+        "type": "timeseries",
+        "targets": "many"
+      }
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Untitled",
+        "variables": [
+          {
+            "name": "b",
+            "label": "b",
+            "kind": "query",
+            "query": {
+              "lang": "promql",
+              "text": "label_values(up{a=~\".*\"}, b)"
+            },
+            "multi": false,
+            "includeAll": false,
+            "sort": "none",
+            "refresh": "load"
+          }
+        ],
+        "panels": [],
+        "sections": [
+          {
+            "id": "s1",
+            "title": "",
+            "collapsed": false,
+            "panels": [
+              {
+                "title": "",
+                "vis": {
+                  "kind": "text",
+                  "options": {
+                    "mode": "code",
+                    "content": "# This panel was a \"row\" of the source. It has no query.",
+                    "language": "plaintext"
+                  }
+                },
+                "id": "p2",
+                "grid": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 6,
+                  "h": 6
+                }
+              },
+              {
+                "title": "ab",
+                "query": {
+                  "lang": "promql",
+                  "text": "(x\n)"
+                },
+                "vis": {
+                  "kind": "stat",
+                  "options": {
+                    "reducer": "last",
+                    "sort": "none",
+                    "layout": "grid",
+                    "colourMode": "value",
+                    "graphMode": "sparkline"
+                  }
+                },
+                "id": "p1",
+                "grid": {
+                  "x": 0,
+                  "y": 6,
+                  "w": 6,
+                  "h": 6
+                }
+              },
+              {
+                "title": "",
+                "vis": {
+                  "kind": "text",
+                  "options": {
+                    "mode": "code",
+                    "content": "# This panel was a \"timeseries\" of the source. It has no query.",
+                    "language": "plaintext"
+                  }
+                },
+                "id": "p1-2",
+                "grid": {
+                  "x": 0,
+                  "y": 12,
+                  "w": 6,
+                  "h": 6
+                }
+              },
+              {
+                "title": "",
+                "queries": [
+                  {
+                    "ref": "A",
+                    "lang": "promql",
+                    "text": "(up{a=~\".*\", b=~\"$b\", c=~\".*\"}\n)"
+                  },
+                  {
+                    "ref": "B",
+                    "lang": "promql",
+                    "text": "sum((("
+                  }
+                ],
+                "vis": {
+                  "kind": "line",
+                  "legend": {
+                    "mode": "list",
+                    "placement": "bottom",
+                    "value": "none"
+                  },
+                  "options": {
+                    "lineWidth": 1,
+                    "fillOpacity": 0
+                  }
+                },
+                "id": "pn4",
+                "grid": {
+                  "x": 0,
+                  "y": 18,
+                  "w": 12,
+                  "h": 6
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "report": {
+        "verdicts": {
+          "exact": 0,
+          "approximated": 2,
+          "missing": 2
+        },
+        "look": 0,
+        "board": [
+          {
+            "code": "memberType",
+            "level": "look",
+            "at": "/tags",
+            "args": {
+              "member": "tags"
+            }
+          },
+          {
+            "code": "memberType",
+            "level": "look",
+            "at": "/links",
+            "args": {
+              "member": "links"
+            }
+          },
+          {
+            "code": "memberType",
+            "level": "look",
+            "at": "/time",
+            "args": {
+              "member": "time"
+            }
+          },
+          {
+            "code": "memberType",
+            "level": "look",
+            "at": "/panels/0",
+            "args": {
+              "member": "panel"
+            }
+          },
+          {
+            "code": "memberType",
+            "level": "look",
+            "at": "/templating/list/0",
+            "args": {
+              "member": "variable"
+            }
+          }
+        ],
+        "variables": [
+          {
+            "name": "c",
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "varKind",
+                "level": "approximated",
+                "at": "/templating/list/3",
+                "args": {
+                  "kind": "alien"
+                }
+              },
+              {
+                "code": "varUnresolved",
+                "level": "approximated",
+                "at": "/templating/list/3",
+                "args": {
+                  "name": "c"
+                }
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "a",
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "unknownVariable",
+                "level": "approximated",
+                "at": "/templating/list/1",
+                "args": {
+                  "name": "b"
+                }
+              },
+              {
+                "code": "varUnresolved",
+                "level": "approximated",
+                "at": "/templating/list/1",
+                "args": {
+                  "name": "a"
+                }
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "b",
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "varUnchecked",
+                "level": "approximated",
+                "at": "/templating/list/2"
+              },
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/templating/list/2",
+                "args": {
+                  "name": "a"
+                }
+              }
+            ],
+            "panels": 1
+          }
+        ],
+        "panels": [
+          {
+            "source": "2",
+            "title": "",
+            "kind": "row",
+            "target": [
+              "p2"
+            ],
+            "verdict": "missing",
+            "notes": [
+              {
+                "code": "noPanel",
+                "level": "missing",
+                "at": "/panels/2/panels/0",
+                "args": {
+                  "kind": "row"
+                }
+              }
+            ]
+          },
+          {
+            "source": "1",
+            "title": "ab",
+            "kind": "stat",
+            "target": [
+              "p1"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "thresholdDefault",
+                "level": "approximated",
+                "at": "/panels/4"
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/4"
+              }
+            ]
+          },
+          {
+            "source": "1",
+            "title": "",
+            "kind": "timeseries",
+            "target": [
+              "p1-2"
+            ],
+            "verdict": "missing",
+            "notes": [
+              {
+                "code": "empty",
+                "level": "missing",
+                "at": "/panels/5",
+                "args": {
+                  "kind": "timeseries"
+                }
+              }
+            ]
+          },
+          {
+            "source": "n4",
+            "title": "",
+            "kind": "timeseries",
+            "target": [
+              "pn4"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/3",
+                "args": {
+                  "name": "a"
+                }
+              },
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/3",
+                "args": {
+                  "name": "b"
+                }
+              },
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/3",
+                "args": {
+                  "name": "c"
+                }
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/3"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

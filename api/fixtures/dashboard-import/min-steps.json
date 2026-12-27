@@ -1,0 +1,677 @@
+{
+  "about": "Minimum steps of a query and of a panel, with each step macro and with none.",
+  "source": {
+    "uid": "fix-minimum-steps",
+    "title": "Minimum steps",
+    "schemaVersion": 39,
+    "time": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Query, rate window",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "rate(x_total[$__rate_interval])",
+            "interval": "1m"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Query, step",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 8,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "increase(x_total[$__interval])",
+            "interval": ">10m"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Panel, rate",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 16,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "rate(x_total[$__rate_interval])"
+          }
+        ],
+        "interval": "1m"
+      },
+      {
+        "id": 4,
+        "title": "Panel, increase",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "increase(x_total[$__rate_interval])"
+          }
+        ],
+        "interval": "1m"
+      },
+      {
+        "id": 5,
+        "title": "Panel, step",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 8,
+          "y": 8,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum_over_time(x[$__interval])"
+          }
+        ],
+        "interval": "$step"
+      },
+      {
+        "id": 6,
+        "title": "Neither",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 16,
+          "y": 8,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(rate(x_total[5m]))",
+            "interval": "1m"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "title": "Factor",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 16,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "rate(x_total[$__interval])",
+            "intervalFactor": 2
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "title": "No minimum",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 8,
+          "y": 16,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "rate(x_total[$__rate_interval])",
+            "interval": "",
+            "intervalFactor": 1
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "title": "Shorter than a scrape",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 16,
+          "y": 16,
+          "w": 8,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "rate(x_total[$__rate_interval])",
+            "interval": "5s"
+          }
+        ]
+      }
+    ],
+    "templating": {
+      "list": [
+        {
+          "name": "step",
+          "type": "interval",
+          "query": "30s,2m",
+          "current": {
+            "value": "2m"
+          }
+        }
+      ]
+    }
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Minimum steps",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        },
+        "panels": [
+          {
+            "title": "Query, rate window",
+            "query": {
+              "lang": "promql",
+              "text": "rate(x_total[4m])"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 4,
+              "h": 6
+            }
+          },
+          {
+            "title": "Query, step",
+            "query": {
+              "lang": "promql",
+              "text": "increase(x_total[10m])"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 4,
+              "y": 0,
+              "w": 4,
+              "h": 6
+            }
+          },
+          {
+            "title": "Panel, rate",
+            "query": {
+              "lang": "promql",
+              "text": "rate(x_total[$__rate_interval])"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 8,
+              "y": 0,
+              "w": 4,
+              "h": 6
+            }
+          },
+          {
+            "title": "Panel, increase",
+            "query": {
+              "lang": "promql",
+              "text": "increase(x_total[$__rate_interval])"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p4",
+            "grid": {
+              "x": 0,
+              "y": 6,
+              "w": 4,
+              "h": 6
+            }
+          },
+          {
+            "title": "Panel, step",
+            "query": {
+              "lang": "promql",
+              "text": "sum_over_time(x[2m])"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p5",
+            "grid": {
+              "x": 4,
+              "y": 6,
+              "w": 4,
+              "h": 6
+            }
+          },
+          {
+            "title": "Neither",
+            "query": {
+              "lang": "promql",
+              "text": "sum(rate(x_total[5m]))"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p6",
+            "grid": {
+              "x": 8,
+              "y": 6,
+              "w": 4,
+              "h": 6
+            }
+          },
+          {
+            "title": "Factor",
+            "query": {
+              "lang": "promql",
+              "text": "rate(x_total[$__interval])"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p7",
+            "grid": {
+              "x": 0,
+              "y": 12,
+              "w": 4,
+              "h": 6
+            }
+          },
+          {
+            "title": "No minimum",
+            "query": {
+              "lang": "promql",
+              "text": "rate(x_total[$__rate_interval])"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p8",
+            "grid": {
+              "x": 4,
+              "y": 12,
+              "w": 4,
+              "h": 6
+            }
+          },
+          {
+            "title": "Shorter than a scrape",
+            "query": {
+              "lang": "promql",
+              "text": "rate(x_total[$__rate_interval])"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p9",
+            "grid": {
+              "x": 8,
+              "y": 12,
+              "w": 4,
+              "h": 6
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 2,
+          "approximated": 7,
+          "missing": 0
+        },
+        "look": 0,
+        "board": [
+          {
+            "code": "minStepDropped",
+            "level": "info",
+            "at": ""
+          },
+          {
+            "code": "stepFollowsWidth",
+            "level": "info",
+            "at": ""
+          }
+        ],
+        "variables": [
+          {
+            "name": "step",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varUnused",
+                "level": "info",
+                "at": "/templating/list/0"
+              }
+            ],
+            "panels": 1
+          }
+        ],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Query, rate window",
+            "kind": "timeseries",
+            "target": [
+              "p1"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "minStepRate",
+                "level": "approximated",
+                "at": "/panels/0",
+                "args": {
+                  "step": "1m",
+                  "window": "4m"
+                }
+              }
+            ],
+            "queries": [
+              "rate(x_total[$__rate_interval])"
+            ]
+          },
+          {
+            "source": "2",
+            "title": "Query, step",
+            "kind": "timeseries",
+            "target": [
+              "p2"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "minStepInterval",
+                "level": "approximated",
+                "at": "/panels/1",
+                "args": {
+                  "step": "10m"
+                }
+              }
+            ],
+            "queries": [
+              "increase(x_total[$__interval])"
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Panel, rate",
+            "kind": "timeseries",
+            "target": [
+              "p3"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "minStepRateLeft",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "step": "1m"
+                }
+              }
+            ]
+          },
+          {
+            "source": "4",
+            "title": "Panel, increase",
+            "kind": "timeseries",
+            "target": [
+              "p4"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "minStepWindow",
+                "level": "approximated",
+                "at": "/panels/3",
+                "args": {
+                  "step": "1m"
+                }
+              }
+            ]
+          },
+          {
+            "source": "5",
+            "title": "Panel, step",
+            "kind": "timeseries",
+            "target": [
+              "p5"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "minStepInterval",
+                "level": "approximated",
+                "at": "/panels/4",
+                "args": {
+                  "step": "2m"
+                }
+              },
+              {
+                "code": "minStepUnsure",
+                "level": "approximated",
+                "at": "/panels/4",
+                "args": {
+                  "step": "$step"
+                }
+              }
+            ],
+            "queries": [
+              "sum_over_time(x[$__interval])"
+            ]
+          },
+          {
+            "source": "6",
+            "title": "Neither",
+            "kind": "timeseries",
+            "target": [
+              "p6"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "7",
+            "title": "Factor",
+            "kind": "timeseries",
+            "target": [
+              "p7"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "stepFactor",
+                "level": "approximated",
+                "at": "/panels/6"
+              }
+            ]
+          },
+          {
+            "source": "8",
+            "title": "No minimum",
+            "kind": "timeseries",
+            "target": [
+              "p8"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "9",
+            "title": "Shorter than a scrape",
+            "kind": "timeseries",
+            "target": [
+              "p9"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "minStepWindow",
+                "level": "approximated",
+                "at": "/panels/8",
+                "args": {
+                  "step": "5s"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

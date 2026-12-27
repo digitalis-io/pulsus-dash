@@ -1,0 +1,181 @@
+{
+  "about": "What a board has beside its panels: times, zone, refresh, tags, links and annotation queries.",
+  "source": {
+    "uid": "fix---board\tlevel--",
+    "title": "  Board\tlevel  ",
+    "schemaVersion": 39,
+    "time": {
+      "from": "1700000000000",
+      "to": "now/w"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 24,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(x)"
+          }
+        ]
+      }
+    ],
+    "refresh": "5s",
+    "timezone": "Europe/Atlantis",
+    "tags": [
+      "Shop",
+      "EU West",
+      "shop",
+      7,
+      "a/b"
+    ],
+    "links": [
+      {
+        "title": "Shop",
+        "url": "https://example.org/shop"
+      },
+      {
+        "type": "dashboards",
+        "tags": [
+          "x"
+        ]
+      }
+    ],
+    "annotations": {
+      "list": [
+        {
+          "builtIn": 1,
+          "name": "Annotations"
+        },
+        {
+          "name": "Deploys",
+          "expr": "changes(version[1m]) > 0"
+        }
+      ]
+    }
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Board level",
+        "time": {
+          "from": "2023-11-14T22:13:20.000Z",
+          "to": "now"
+        },
+        "refresh": "10s",
+        "tags": [
+          "shop",
+          "eu-west",
+          "a/b"
+        ],
+        "panels": [
+          {
+            "title": "",
+            "query": {
+              "lang": "promql",
+              "text": "sum(x)"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 12,
+              "h": 6
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 1,
+          "approximated": 0,
+          "missing": 0
+        },
+        "look": 0,
+        "board": [
+          {
+            "code": "boardTime",
+            "level": "look",
+            "at": "",
+            "args": {
+              "from": "1700000000000 – now/w",
+              "to": "2023-11-14T22:13:20.000Z – now"
+            }
+          },
+          {
+            "code": "boardZone",
+            "level": "look",
+            "at": "",
+            "args": {
+              "zone": "Europe/Atlantis"
+            }
+          },
+          {
+            "code": "boardLinks",
+            "level": "look",
+            "at": "",
+            "args": {
+              "links": "Shop: https://example.org/shop; dashboards: x",
+              "count": 2
+            }
+          },
+          {
+            "code": "boardAnnotations",
+            "level": "look",
+            "at": "",
+            "args": {
+              "queries": "Deploys: changes(version[1m]) > 0",
+              "count": 1
+            }
+          },
+          {
+            "code": "boardRefresh",
+            "level": "info",
+            "at": "",
+            "args": {
+              "from": "5s",
+              "to": "10s"
+            }
+          }
+        ],
+        "variables": [],
+        "panels": [
+          {
+            "source": "1",
+            "title": "",
+            "kind": "timeseries",
+            "target": [
+              "p1"
+            ],
+            "verdict": "exact",
+            "notes": []
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,585 @@
+{
+  "about": "The oldest form: rows with spans, the old graph and the single stat with their own defaults, and saved copies of a repeated panel.",
+  "source": {
+    "uid": "old",
+    "title": "Old rows",
+    "schemaVersion": 14,
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "rows": [
+      {
+        "title": "Hidden title",
+        "showTitle": false,
+        "height": "250px",
+        "panels": [
+          {
+            "id": 1,
+            "title": "Up",
+            "type": "singlestat",
+            "span": 3,
+            "format": "none",
+            "valueName": "current",
+            "colorBackground": true,
+            "thresholds": "1,1",
+            "colors": [
+              "#d44a3a",
+              "rgba(237, 129, 40, 0.89)",
+              "#299c46"
+            ],
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum(up)"
+              }
+            ],
+            "valueMaps": [
+              {
+                "op": "=",
+                "text": "N/A",
+                "value": "null"
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "title": "Average load",
+            "type": "singlestat",
+            "span": 3,
+            "format": "short",
+            "postfix": " load",
+            "thresholds": "2,4",
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "host_load"
+              }
+            ]
+          },
+          {
+            "id": 3,
+            "title": "Disk",
+            "type": "singlestat",
+            "span": 6,
+            "format": "percent",
+            "gauge": {
+              "show": true,
+              "minValue": 0,
+              "maxValue": 100
+            },
+            "thresholds": "70,90",
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "disk_used_percent"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Network",
+        "showTitle": true,
+        "collapse": true,
+        "height": 300,
+        "panels": [
+          {
+            "id": 4,
+            "title": "Traffic",
+            "type": "graph",
+            "span": 8,
+            "fill": 2,
+            "linewidth": 2,
+            "nullPointMode": "null as zero",
+            "stack": true,
+            "steppedLine": true,
+            "yaxes": [
+              {
+                "format": "Bps",
+                "label": "bytes",
+                "min": "0",
+                "logBase": 1
+              },
+              {
+                "format": "pps",
+                "min": 0
+              }
+            ],
+            "legend": {
+              "show": true,
+              "values": true,
+              "current": true,
+              "alignAsTable": false
+            },
+            "tooltip": {
+              "shared": true,
+              "sort": 2
+            },
+            "seriesOverrides": [
+              {
+                "alias": "packets",
+                "yaxis": 2
+              },
+              {
+                "alias": "/tx.*/",
+                "transform": "negative-Y"
+              }
+            ],
+            "aliasColors": {
+              "rx": "#fff"
+            },
+            "thresholds": [
+              {
+                "value": 80,
+                "op": "gt",
+                "colorMode": "warning"
+              },
+              {
+                "value": 90,
+                "op": "gt",
+                "colorMode": "critical"
+              }
+            ],
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "rate(net_rx_bytes_total[5m])",
+                "legendFormat": "rx"
+              },
+              {
+                "refId": "B",
+                "expr": "rate(net_tx_bytes_total[5m])",
+                "legendFormat": "tx {{device}}"
+              },
+              {
+                "refId": "C",
+                "expr": "rate(net_packets_total[5m])",
+                "legendFormat": "packets"
+              }
+            ]
+          },
+          {
+            "id": 5,
+            "title": "Copy",
+            "type": "graph",
+            "span": 4,
+            "repeatPanelId": 4,
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "up"
+              }
+            ]
+          },
+          {
+            "id": 6,
+            "title": "By host",
+            "type": "graph",
+            "span": 4,
+            "xaxis": {
+              "mode": "series",
+              "values": [
+                "total"
+              ]
+            },
+            "bars": true,
+            "lines": false,
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum by (host) (rate(net_rx_bytes_total[5m]))",
+                "legendFormat": "{{host}}"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Old rows",
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        },
+        "panels": [],
+        "sections": [
+          {
+            "id": "s1",
+            "title": "Hidden title",
+            "collapsed": false,
+            "panels": [
+              {
+                "title": "Up",
+                "query": {
+                  "lang": "promql",
+                  "text": "sum(up)"
+                },
+                "vis": {
+                  "kind": "stat",
+                  "unit": {
+                    "id": "none"
+                  },
+                  "fields": {
+                    "defaults": {
+                      "noValue": "N/A"
+                    }
+                  },
+                  "thresholds": {
+                    "direction": "below",
+                    "steps": [
+                      {
+                        "value": 0.9999999999999999,
+                        "state": "failing",
+                        "label": "< 1"
+                      }
+                    ]
+                  },
+                  "options": {
+                    "reducer": "last",
+                    "sort": "none",
+                    "layout": "single",
+                    "colourMode": "background",
+                    "textMode": "value",
+                    "graphMode": "none"
+                  }
+                },
+                "id": "p1",
+                "grid": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 3,
+                  "h": 5
+                }
+              },
+              {
+                "title": "Average load",
+                "query": {
+                  "lang": "promql",
+                  "text": "(host_load\n)"
+                },
+                "vis": {
+                  "kind": "stat",
+                  "unit": {
+                    "id": "custom",
+                    "suffix": "load"
+                  },
+                  "options": {
+                    "reducer": "mean",
+                    "sort": "none",
+                    "layout": "single",
+                    "colourMode": "none",
+                    "textMode": "value",
+                    "graphMode": "none"
+                  }
+                },
+                "id": "p2",
+                "grid": {
+                  "x": 3,
+                  "y": 0,
+                  "w": 3,
+                  "h": 5
+                }
+              },
+              {
+                "title": "Disk",
+                "query": {
+                  "lang": "promql",
+                  "text": "(disk_used_percent\n)"
+                },
+                "vis": {
+                  "kind": "gauge",
+                  "unit": {
+                    "id": "percent"
+                  },
+                  "thresholds": {
+                    "direction": "above",
+                    "steps": [
+                      {
+                        "value": 70,
+                        "state": "degraded",
+                        "label": ""
+                      },
+                      {
+                        "value": 90,
+                        "state": "failing",
+                        "label": ""
+                      }
+                    ]
+                  },
+                  "options": {
+                    "reducer": "mean",
+                    "sort": "none",
+                    "min": 0,
+                    "max": 100,
+                    "layout": "single"
+                  }
+                },
+                "id": "p3",
+                "grid": {
+                  "x": 6,
+                  "y": 0,
+                  "w": 6,
+                  "h": 5
+                }
+              }
+            ]
+          },
+          {
+            "id": "s2",
+            "title": "Network",
+            "collapsed": true,
+            "panels": [
+              {
+                "title": "Traffic",
+                "queries": [
+                  {
+                    "ref": "A",
+                    "lang": "promql",
+                    "text": "rate(net_rx_bytes_total[5m])",
+                    "legendFormat": "rx"
+                  },
+                  {
+                    "ref": "B",
+                    "lang": "promql",
+                    "text": "rate(net_tx_bytes_total[5m])",
+                    "legendFormat": "tx {{device}}"
+                  },
+                  {
+                    "ref": "C",
+                    "lang": "promql",
+                    "text": "rate(net_packets_total[5m])",
+                    "legendFormat": "packets"
+                  }
+                ],
+                "vis": {
+                  "kind": "line",
+                  "unit": {
+                    "id": "bytesSIPerSecond"
+                  },
+                  "axes": {
+                    "left": {
+                      "label": "bytes"
+                    }
+                  },
+                  "fields": {
+                    "defaults": {
+                      "min": 0
+                    },
+                    "overrides": [
+                      {
+                        "match": {
+                          "by": "name",
+                          "name": "packets"
+                        },
+                        "set": {
+                          "axisPlacement": "right",
+                          "unit": {
+                            "id": "custom",
+                            "suffix": "p/s"
+                          },
+                          "min": 0
+                        }
+                      }
+                    ]
+                  },
+                  "thresholds": {
+                    "direction": "above",
+                    "steps": [
+                      {
+                        "value": 80.00000000000001,
+                        "state": "degraded",
+                        "label": "> 80"
+                      },
+                      {
+                        "value": 90.00000000000001,
+                        "state": "failing",
+                        "label": "> 90"
+                      }
+                    ]
+                  },
+                  "legend": {
+                    "mode": "list",
+                    "placement": "bottom",
+                    "value": "last"
+                  },
+                  "options": {
+                    "lineWidth": 2,
+                    "fillOpacity": 20,
+                    "lineInterpolation": "stepAfter",
+                    "nulls": "zero",
+                    "showPoints": "never",
+                    "stack": "normal",
+                    "tooltip": {
+                      "mode": "all",
+                      "sort": "desc"
+                    }
+                  }
+                },
+                "id": "p4",
+                "grid": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 8,
+                  "h": 6
+                }
+              },
+              {
+                "title": "By host",
+                "query": {
+                  "lang": "promql",
+                  "text": "sum by (host) (rate(net_rx_bytes_total[5m]))"
+                },
+                "vis": {
+                  "kind": "barchart",
+                  "legend": {
+                    "mode": "list",
+                    "placement": "bottom",
+                    "value": "none"
+                  },
+                  "legendFormat": "{{host}}",
+                  "options": {
+                    "reducer": "sum",
+                    "sort": "none",
+                    "orientation": "vertical"
+                  }
+                },
+                "id": "p6",
+                "grid": {
+                  "x": 0,
+                  "y": 6,
+                  "w": 4,
+                  "h": 6
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "report": {
+        "verdicts": {
+          "exact": 3,
+          "approximated": 2,
+          "missing": 0
+        },
+        "look": 0,
+        "board": [
+          {
+            "code": "repeatCopy",
+            "level": "info",
+            "at": "/rows/1/panels/1",
+            "args": {
+              "id": "5",
+              "title": "Copy"
+            }
+          }
+        ],
+        "variables": [],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Up",
+            "kind": "singlestat",
+            "target": [
+              "p1"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "2",
+            "title": "Average load",
+            "kind": "singlestat",
+            "target": [
+              "p2"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/rows/0/panels/1"
+              }
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Disk",
+            "kind": "singlestat",
+            "target": [
+              "p3"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/rows/0/panels/2"
+              }
+            ]
+          },
+          {
+            "source": "4",
+            "title": "Traffic",
+            "kind": "graph",
+            "target": [
+              "p4"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "overrideValues",
+                "level": "approximated",
+                "at": "/rows/1/panels/0",
+                "args": {
+                  "count": 1,
+                  "what": "custom.transform"
+                }
+              },
+              {
+                "code": "thresholdBand",
+                "level": "approximated",
+                "at": "/rows/1/panels/0"
+              },
+              {
+                "code": "lineOption",
+                "level": "look",
+                "at": "/rows/1/panels/0",
+                "args": {
+                  "what": "aliasColors"
+                }
+              }
+            ]
+          },
+          {
+            "source": "6",
+            "title": "By host",
+            "kind": "graph",
+            "target": [
+              "p6"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "barsBySeries",
+                "level": "approximated",
+                "at": "/rows/1/panels/2"
+              },
+              {
+                "code": "reducerPoints",
+                "level": "approximated",
+                "at": "/rows/1/panels/2",
+                "args": {
+                  "reducer": "sum"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

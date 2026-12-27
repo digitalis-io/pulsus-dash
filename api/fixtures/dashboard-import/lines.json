@@ -1,0 +1,610 @@
+{
+  "about": "Time charts: style, stacking, axes, limits, thresholds as bands, overrides, legend and tooltip.",
+  "source": {
+    "meta": {
+      "folderTitle": "Shop"
+    },
+    "dashboard": {
+      "uid": "fix-lines",
+      "title": "Lines",
+      "schemaVersion": 39,
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "panels": [
+        {
+          "id": 1,
+          "title": "Requests",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "metrics"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (code) (rate(shop_requests_total[$__rate_interval]))",
+              "legendFormat": "{{ code }}"
+            },
+            {
+              "refId": "B",
+              "expr": "shop_target_rps",
+              "legendFormat": "target"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "min": 0,
+              "decimals": 1,
+              "noValue": "none",
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 15,
+                "gradientMode": "opacity",
+                "lineInterpolation": "smooth",
+                "spanNulls": 60000,
+                "showPoints": "never",
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                },
+                "axisLabel": "per second",
+                "axisSoftMax": 100,
+                "thresholdsStyle": {
+                  "mode": "line+area"
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 70
+                  },
+                  {
+                    "color": "dark-red",
+                    "value": 90
+                  }
+                ]
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "target"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "ops"
+                  },
+                  {
+                    "id": "custom.axisPlacement",
+                    "value": "right"
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "blue"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/^5../"
+                },
+                "properties": [
+                  {
+                    "id": "displayName",
+                    "value": "errors ${__field.labels.code}"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byFrameRefID",
+                  "options": "B"
+                },
+                "properties": [
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  },
+                  {
+                    "id": "custom.stacking",
+                    "value": {
+                      "mode": "none"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/(?=x)/"
+                },
+                "properties": [
+                  {
+                    "id": "max",
+                    "value": 5
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "showLegend": true,
+              "calcs": [
+                "mean",
+                "min",
+                "lastNotNull"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "How many requests the shop answers."
+        },
+        {
+          "id": 2,
+          "title": "Memory left",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "metrics"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "node_memory_free_bytes",
+              "legendFormat": "{{instance}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "custom": {
+                "thresholdsStyle": {
+                  "mode": "area"
+                },
+                "scaleDistribution": {
+                  "type": "log",
+                  "log": 2
+                }
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "green",
+                    "value": 1000
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": false
+            }
+          }
+        },
+        {
+          "id": 3,
+          "title": "Bars",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 8,
+            "w": 24,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "metrics"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(increase(shop_orders_total[1h]))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "bars",
+                "barAlignment": 1,
+                "barWidthFactor": 0.5,
+                "fillOpacity": 80,
+                "lineStyle": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    5
+                  ]
+                },
+                "axisPlacement": "right"
+              }
+            },
+            "overrides": []
+          }
+        }
+      ]
+    }
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Lines",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        },
+        "panels": [
+          {
+            "title": "Requests",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum by (code) (rate(shop_requests_total[$__rate_interval]))",
+                "legendFormat": "{{ code }}"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "(shop_target_rps\n)",
+                "legendFormat": "target"
+              }
+            ],
+            "vis": {
+              "kind": "line",
+              "unit": {
+                "id": "reqPerSecond"
+              },
+              "axes": {
+                "left": {
+                  "softMax": 100,
+                  "label": "per second"
+                }
+              },
+              "fields": {
+                "defaults": {
+                  "decimals": 1,
+                  "noValue": "none",
+                  "min": 0
+                },
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "target"
+                    },
+                    "set": {
+                      "unit": {
+                        "id": "perSecond"
+                      },
+                      "axisPlacement": "right"
+                    }
+                  },
+                  {
+                    "match": {
+                      "by": "regex",
+                      "pattern": "5...*"
+                    },
+                    "set": {
+                      "displayName": "errors {{code}}"
+                    }
+                  },
+                  {
+                    "match": {
+                      "by": "query",
+                      "ref": "B"
+                    },
+                    "set": {
+                      "decimals": 0
+                    }
+                  }
+                ]
+              },
+              "thresholds": {
+                "direction": "above",
+                "steps": [
+                  {
+                    "value": 70,
+                    "state": "degraded",
+                    "label": ""
+                  },
+                  {
+                    "value": 90,
+                    "state": "failing",
+                    "label": ""
+                  }
+                ]
+              },
+              "legend": {
+                "mode": "table"
+              },
+              "options": {
+                "lineWidth": 2,
+                "fillOpacity": 15,
+                "gradientMode": "opacity",
+                "lineInterpolation": "smooth",
+                "nulls": "connect",
+                "connectBelowMs": 60000,
+                "showPoints": "never",
+                "stack": "normal",
+                "tooltip": {
+                  "mode": "all",
+                  "sort": "desc"
+                }
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Memory left",
+            "query": {
+              "lang": "promql",
+              "text": "(node_memory_free_bytes\n)"
+            },
+            "vis": {
+              "kind": "line",
+              "unit": {
+                "id": "bytes"
+              },
+              "axes": {
+                "left": {
+                  "scale": {
+                    "kind": "log",
+                    "base": 2
+                  }
+                }
+              },
+              "thresholds": {
+                "direction": "below",
+                "steps": [
+                  {
+                    "value": 999.9999999999999,
+                    "state": "failing",
+                    "label": "< 1000"
+                  }
+                ]
+              },
+              "legend": {
+                "mode": "hidden"
+              },
+              "legendFormat": "{{instance}}",
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Bars",
+            "query": {
+              "lang": "promql",
+              "text": "sum(increase(shop_orders_total[1h]))"
+            },
+            "vis": {
+              "kind": "line",
+              "fields": {
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "type",
+                      "type": "number"
+                    },
+                    "set": {
+                      "axisPlacement": "right"
+                    }
+                  }
+                ]
+              },
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "drawStyle": "bars",
+                "lineWidth": 1,
+                "fillOpacity": 80,
+                "lineStyle": "dash",
+                "dash": [
+                  10,
+                  5
+                ],
+                "barWidth": 0.5,
+                "barAlignment": "after"
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 0,
+              "y": 6,
+              "w": 12,
+              "h": 6
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 1,
+          "approximated": 2,
+          "missing": 0
+        },
+        "look": 0,
+        "board": [
+          {
+            "code": "stepFollowsWidth",
+            "level": "info",
+            "at": ""
+          }
+        ],
+        "variables": [],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Requests",
+            "kind": "timeseries",
+            "target": [
+              "p1"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "overrideMatcher",
+                "level": "approximated",
+                "at": "/dashboard/panels/0",
+                "args": {
+                  "matcher": "byRegexp /(?=x)/"
+                }
+              },
+              {
+                "code": "overrideValues",
+                "level": "approximated",
+                "at": "/dashboard/panels/0",
+                "args": {
+                  "count": 1,
+                  "what": "custom.stacking"
+                }
+              },
+              {
+                "code": "panelDescription",
+                "level": "look",
+                "at": "/dashboard/panels/0",
+                "args": {
+                  "text": "How many requests the shop answers."
+                }
+              },
+              {
+                "code": "overrideDropped",
+                "level": "look",
+                "at": "/dashboard/panels/0",
+                "args": {
+                  "count": 1,
+                  "what": "color"
+                }
+              },
+              {
+                "code": "legendValues",
+                "level": "look",
+                "at": "/dashboard/panels/0",
+                "args": {
+                  "values": "min"
+                }
+              },
+              {
+                "code": "legendPlace",
+                "level": "look",
+                "at": "/dashboard/panels/0"
+              },
+              {
+                "code": "lineOption",
+                "level": "look",
+                "at": "/dashboard/panels/0",
+                "args": {
+                  "what": "thresholdsStyle line+area"
+                }
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/dashboard/panels/0"
+              }
+            ]
+          },
+          {
+            "source": "2",
+            "title": "Memory left",
+            "kind": "timeseries",
+            "target": [
+              "p2"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "thresholdBand",
+                "level": "approximated",
+                "at": "/dashboard/panels/1"
+              },
+              {
+                "code": "lineOption",
+                "level": "look",
+                "at": "/dashboard/panels/1",
+                "args": {
+                  "what": "thresholdsStyle area"
+                }
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/dashboard/panels/1"
+              }
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Bars",
+            "kind": "timeseries",
+            "target": [
+              "p3"
+            ],
+            "verdict": "exact",
+            "notes": []
+          }
+        ]
+      }
+    }
+  ]
+}

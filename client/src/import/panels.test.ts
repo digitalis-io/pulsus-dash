@@ -1,0 +1,540 @@
+/** Panels (#888 M2, M5; VIZ-060, VIZ-062), and the leading rule: never exact when something may differ. */
+import { describe, expect, it } from 'vitest';
+import { checkBoardSpec } from '../boards/spec';
+import { convertBoard, type Answers } from './convert';
+import { readSource } from './read';
+import type { ImportReport } from './report';
+
+const PROM = { type: 'prometheus', uid: 'm' };
+const target = (refId: string, expr: string, more: object = {}) => ({ refId, expr, ...more });
+const panel = (type: string, targets: readonly object[], more: object = {}) => ({
+  id: 1,
+  title: 'P',
+  type,
+  gridPos: { x: 0, y: 0, w: 12, h: 8 },
+  datasource: PROM,
+  targets,
+  ...more,
+});
+
+async function convert(
+  p: object | readonly object[],
+  more: object = {},
+  answers: Answers = new Map(),
+) {
+  const r = await readSource(
+    JSON.stringify({
+      uid: 'u',
+      title: 'T',
+      schemaVersion: 39,
+      panels: Array.isArray(p) ? p : [p],
+      ...more,
+    }),
+  );
+  if (!r.ok) throw new Error(r.code);
+  const boards = convertBoard(r.board, answers);
+  for (const b of boards) expect(checkBoardSpec(b.spec)).toEqual([]);
+  const [first] = boards;
+  if (first === undefined) throw new Error('no board');
+  return { ...first, boards };
+}
+const codes = (r: ImportReport): string[] => (r.panels[0]?.notes ?? []).map((n) => n.code);
+const list = (...v: object[]) => ({ templating: { list: v } });
+
+describe('unknown kinds', () => {
+  it('a plugin is a table of its queries', async () => {
+    const { spec, report } = await convert(panel('acme-panel', [target('A', 'sum by (a) (x)')]));
+    expect(spec.panels[0]).toMatchObject({
+      title: 'P',
+      grid: { x: 0, y: 0, w: 6, h: 6 },
+      vis: { kind: 'table' },
+      query: { text: 'sum by (a) (x)' },
+    });
+    expect(report.panels[0]).toMatchObject({
+      verdict: 'approximated',
+      notes: [{ code: 'otherKind', args: { kind: 'acme-panel' } }],
+    });
+  });
+
+  it('a query that can’t run here is kept as text, in its place', async () => {
+    const sql = {
+      id: 1,
+      title: 'Rows',
+      type: 'table',
+      gridPos: { x: 12, y: 0, w: 12, h: 8 },
+      datasource: { type: 'mysql' },
+      targets: [{ refId: 'A', rawSql: 'SELECT 1' }],
+    };
+    const { spec, report } = await convert(sql);
+    expect(spec.panels[0]).toMatchObject({
+      title: 'Rows',
+      grid: { x: 6, y: 0, w: 6, h: 6 },
+      vis: { kind: 'text', options: { mode: 'code', language: 'sql' } },
+    });
+    expect(spec.panels[0]?.vis.options?.content).toContain('SELECT 1');
+    expect(report.panels[0]).toMatchObject({ verdict: 'missing', queries: ['SELECT 1'] });
+  });
+});
+
+describe('never exact when unsure', () => {
+  const steps = (...xs: (readonly [number | null, string])[]) => ({
+    fieldConfig: {
+      defaults: {
+        thresholds: { mode: 'absolute', steps: xs.map(([value, color]) => ({ value, color })) },
+      },
+      overrides: [],
+    },
+    options: { colorMode: 'value' },
+  });
+  const custom = (c: object, more: object = {}) => ({
+    fieldConfig: { defaults: { custom: c, ...more }, overrides: [] },
+  });
+  const x = [target('A', 'sum(x)')];
+  const table = { format: 'table', instant: true };
+  /** One panel for each rule that approximates; `list` for its variables, `code` for the note that says why. */
+  const rows: [string, string, object, object?][] = [
+    ['another kind', 'otherKind', panel('acme', x)],
+    ['its own time', 'panelTime', panel('stat', x, { ...steps([null, 'green']), timeFrom: '1d' })],
+    ['a shifted time', 'panelTime', panel('timeseries', x, { timeShift: '1w' })],
+    ['a status history', 'statusHistory', panel('status-history', x)],
+    ['a heatmap of raw series', 'heatmapRaw', panel('heatmap', x)],
+    ['states by thresholds', 'stateColours', panel('state-timeline', x)],
+    ['histograms of each series', 'histogramOption', panel('histogram', x)],
+    ['bars of each series', 'barsBySeries', panel('barchart', x)],
+    [
+      'small slices joined',
+      'overrideValues',
+      panel('acme-piechart-panel', x, { combine: { threshold: 0.1 } }),
+    ],
+    [
+      'a calculation we lack',
+      'reducer',
+      panel('stat', x, {
+        ...steps([null, 'green']),
+        options: { colorMode: 'none', reduceOptions: { calcs: ['stdDev'] } },
+      }),
+    ],
+    [
+      'a sum over the points',
+      'reducerPoints',
+      panel('stat', x, { options: { colorMode: 'none', reduceOptions: { calcs: ['sum'] } } }),
+    ],
+    [
+      'every row',
+      'allValues',
+      panel('stat', x, { options: { colorMode: 'none', reduceOptions: { values: true } } }),
+    ],
+    [
+      'some fields',
+      'fieldFilter',
+      panel('stat', x, { options: { colorMode: 'none', reduceOptions: { fields: '/a/' } } }),
+    ],
+    ['no thresholds in the file', 'thresholdDefault', panel('stat', x)],
+    [
+      'colours without a state',
+      'thresholdColours',
+      panel('stat', x, steps([null, 'blue'], [5, 'red'])),
+    ],
+    ['always red', 'thresholdsConstant', panel('stat', x, steps([null, 'red']))],
+    [
+      'up and down',
+      'thresholdsDropped',
+      panel('stat', x, steps([null, 'green'], [1, 'red'], [2, 'green'])),
+    ],
+    ['an edge of 0', 'thresholdZero', panel('stat', x, steps([null, 'red'], [0, 'green']))],
+    [
+      'a falling band',
+      'thresholdBand',
+      panel(
+        'timeseries',
+        x,
+        custom(
+          { thresholdsStyle: { mode: 'area' } },
+          steps([null, 'red'], [5, 'green']).fieldConfig.defaults,
+        ),
+      ),
+    ],
+    [
+      'a line coloured by state',
+      'thresholdsUnread',
+      panel(
+        'timeseries',
+        x,
+        custom(
+          {},
+          {
+            color: { mode: 'thresholds' },
+            ...steps([null, 'green'], [5, 'red']).fieldConfig.defaults,
+          },
+        ),
+      ),
+    ],
+    [
+      'texts for values',
+      'mappings',
+      panel('gauge', x, {
+        fieldConfig: {
+          defaults: {
+            mappings: [{ type: 'value', options: { 1: { text: 'up' } } }],
+            thresholds: steps([null, 'green']).fieldConfig.defaults.thresholds,
+          },
+        },
+      }),
+    ],
+    ['a date', 'unitTime', panel('timeseries', x, custom({}, { unit: 'dateTimeAsIso' }))],
+    [
+      'a series out of the stack',
+      'overrideValues',
+      panel('timeseries', x, {
+        fieldConfig: {
+          defaults: {},
+          overrides: [
+            {
+              matcher: { id: 'byName', options: 'a' },
+              properties: [{ id: 'custom.stacking', value: {} }],
+            },
+          ],
+        },
+      }),
+    ],
+    [
+      'an instant query over time',
+      'instantOnLine',
+      panel('timeseries', [target('A', 'sum(x)', { instant: true })]),
+    ],
+    [
+      'instant and range',
+      'instantMixed',
+      panel('stat', [target('A', 'sum(x)', { instant: true }), target('B', 'sum(y)')], {
+        options: { colorMode: 'none' },
+      }),
+    ],
+    [
+      'a minimum step of the query',
+      'minStepRate',
+      panel('timeseries', [target('A', 'rate(x[$__rate_interval])', { interval: '1m' })]),
+    ],
+    [
+      'a minimum step of the panel',
+      'minStepRateLeft',
+      panel('timeseries', [target('A', 'rate(x[$__rate_interval])')], { interval: '1m' }),
+    ],
+    [
+      'the same under increase',
+      'minStepWindow',
+      panel('timeseries', [target('A', 'increase(x[$__rate_interval])')], { interval: '1m' }),
+    ],
+    [
+      'a minimum step as the step',
+      'minStepInterval',
+      panel('timeseries', [target('A', 'rate(x[$__interval])')], { interval: '1m' }),
+    ],
+    [
+      'a step factor',
+      'stepFactor',
+      panel('timeseries', [target('A', 'rate(x[$__interval])', { intervalFactor: 2 })]),
+    ],
+    ['a macro we lack', 'macro', panel('timeseries', [target('A', 'sum(x) * $__interval_ms')])],
+    [
+      'a format',
+      'format',
+      panel('timeseries', [target('A', 'sum(x{a=~"${v:csv}"})')]),
+      list({ name: 'v', type: 'custom', query: 'a' }),
+    ],
+    [
+      'an unknown variable',
+      'unknownVariable',
+      panel('timeseries', [target('A', 'sum(x{a="$v"})')]),
+    ],
+    [
+      'a value written in',
+      'valueWritten',
+      panel('timeseries', [target('A', 'sum by ($v) (x)')]),
+      list({ name: 'v', type: 'custom', query: 'a,b' }),
+    ],
+    [
+      'five queries',
+      'split',
+      panel(
+        'timeseries',
+        'ABCDE'.split('').map((r) => target(r, `sum(${r})`)),
+      ),
+    ],
+    [
+      'five queries with names',
+      'packed',
+      panel(
+        'timeseries',
+        'ABCDE'.split('').map((r) => target(r, `sum(${r})`, { legendFormat: r })),
+      ),
+    ],
+    [
+      'a stack in parts',
+      'unstacked',
+      panel(
+        'timeseries',
+        'ABCDE'.split('').map((r) => target(r, `sum(${r})`)),
+        custom({ stacking: { mode: 'normal' } }),
+      ),
+    ],
+    [
+      'math',
+      'expression',
+      panel('timeseries', [
+        ...x,
+        { refId: 'B', datasource: { type: '__expr__' }, type: 'math', expression: '$A * 2' },
+      ]),
+    ],
+    [
+      'math that we lack',
+      'expressionDropped',
+      panel('timeseries', [
+        ...x,
+        { refId: 'B', datasource: { type: '__expr__' }, type: 'resample', expression: 'A' },
+      ]),
+    ],
+    [
+      'a query of another language',
+      'queryDropped',
+      panel('timeseries', [
+        ...x,
+        { refId: 'B', datasource: { type: 'mysql' }, rawSql: 'SELECT 1' },
+      ]),
+    ],
+    [
+      'a repeated panel',
+      'repeat',
+      panel('timeseries', [target('A', 'sum by (a) (x{a="$v"})')], { repeat: 'v' }),
+      list({ name: 'v', type: 'custom', query: 'a,b', multi: true }),
+    ],
+    [
+      'a total of a repeat',
+      'repeatTotal',
+      panel('timeseries', [target('A', 'sum(x{a="$v"})')], { repeat: 'v' }),
+      list({ name: 'v', type: 'custom', query: 'a,b', multi: true }),
+    ],
+    [
+      'a transformation',
+      'transformation',
+      panel('timeseries', x, { transformations: [{ id: 'calculateField', options: {} }] }),
+    ],
+    [
+      'a join by more',
+      'joinKey',
+      panel(
+        'table',
+        [target('A', 'sum by (a, b) (x)', table), target('B', 'sum by (a, b) (y)', table)],
+        { transformations: [{ id: 'joinByField', options: { byField: 'a' } }] },
+      ),
+    ],
+    [
+      'a join that merges',
+      'joinMerged',
+      panel('table', [target('A', 'sum by (a) (x)', table), target('B', 'y', table)], {
+        transformations: [{ id: 'joinByField', options: { byField: 'a' } }],
+      }),
+    ],
+    [
+      'rows of two queries',
+      'rowsAfter',
+      panel('table', [target('A', 'sum(x)', table), target('B', 'sum(y)', table)]),
+    ],
+    [
+      'columns with units',
+      'columnUnits',
+      panel('table', [target('A', 'sum by (a) (x)', table), target('B', 'sum by (a) (y)', table)], {
+        transformations: [{ id: 'merge' }],
+        fieldConfig: {
+          defaults: {},
+          overrides: [
+            {
+              matcher: { id: 'byName', options: 'Value #A' },
+              properties: [{ id: 'unit', value: 's' }],
+            },
+          ],
+        },
+      }),
+    ],
+    [
+      'an approximated variable',
+      'variable',
+      panel('timeseries', [target('A', 'sum(x{a="$v"})')]),
+      list({ name: 'v', type: 'textbox', query: 'a' }),
+    ],
+    [
+      'a variable that was not checked',
+      'variable',
+      panel('timeseries', [target('A', 'sum(x{a="$v"})')]),
+      list({ name: 'v', type: 'query', query: 'label_values(a)' }),
+    ],
+  ];
+  it.each(rows)('%s', async (_name, code, p, more) => {
+    const { report } = await convert(p, more);
+    expect(codes(report)).toContain(code);
+    expect(report.panels[0]?.verdict).toBe('approximated');
+    expect(report.verdicts).toEqual({ exact: 0, approximated: 1, missing: 0 });
+  });
+
+  it('and exact when nothing does, a lost detail counted apart', async () => {
+    const stat = panel('stat', x, { ...steps([null, 'green'], [5, 'red']), description: 'why' });
+    const { report } = await convert(stat);
+    expect(report.panels[0]).toMatchObject({
+      verdict: 'exact',
+      notes: [{ code: 'panelDescription', level: 'look', args: { text: 'why' } }],
+    });
+    expect(report).toMatchObject({ verdicts: { exact: 1, approximated: 0, missing: 0 }, look: 1 });
+  });
+});
+
+describe('data sources', () => {
+  const run = async (datasource: unknown, expr: string, vars: object[] = []) => {
+    const { spec, report } = await convert(
+      { ...panel('timeseries', [target('A', expr)]), datasource },
+      list(...vars),
+    );
+    return spec.panels[0]?.query?.lang ?? report.panels[0]?.verdict;
+  };
+  it('by type, by variable, by name, or by the query', async () => {
+    const chosen = (query: string) => [{ name: 'ds', type: 'datasource', query }];
+    expect(await run({ type: 'loki', uid: 'x' }, '{a="b"}')).toBe('logql');
+    expect(await run('$ds', 'sum(rate({a="b"}[1m]))', chosen('loki'))).toBe('logql');
+    expect(await run({ uid: '${ds}' }, 'up', chosen('prometheus'))).toBe('promql');
+    expect(await run('Loki', 'sum(rate({a="b"}[1m]))')).toBe('logql');
+    expect(await run(null, '{a="b"} |= "x"')).toBe('logql');
+    expect(await run(null, 'up')).toBe('promql');
+    expect(await run({ type: 'influxdb' }, 'x')).toBe('missing');
+  });
+
+  it('more than one of metrics is said of the board', async () => {
+    const two = [
+      panel('timeseries', [target('A', 'x')]),
+      {
+        ...panel('timeseries', [target('A', 'x')]),
+        id: 2,
+        datasource: { type: 'prometheus', uid: 'other' },
+      },
+    ];
+    expect((await convert(two)).report.board.map((n) => n.code)).toEqual(['sources']);
+  });
+});
+
+it('variables go when no query uses them, also through another; more than 32 are written in', async () => {
+  const vs = [
+    { name: 'a', type: 'custom', query: '1' },
+    { name: 'b', type: 'query', query: 'label_values(x{a="$a"}, b)' },
+    { name: 'c', type: 'query', query: 'label_values(x{b="$b"}, c)' },
+    { name: 'd', type: 'custom', query: '1' },
+  ];
+  const got = await convert(
+    panel('timeseries', [target('A', 'sum(x{b="$b", d="${d:csv}"})')], { title: '$d' }),
+    list(...vs),
+    new Map([
+      ['b', ['1']],
+      ['c', ['1']],
+    ]),
+  );
+  expect(got.spec.variables?.map((v) => v.name)).toEqual(['a', 'b', 'd']);
+  expect(got.report.variables.map((v) => [v.name, v.panels, v.notes.map((n) => n.code)])).toEqual([
+    ['a', 0, []],
+    ['b', 1, []],
+    ['c', 0, ['varUnused']],
+    ['d', 1, []],
+  ]);
+  const many = Array.from({ length: 40 }, (_, i) => ({
+    name: `v${String(i)}`,
+    type: 'custom',
+    query: `x${String(i)}`,
+  }));
+  const all = await convert(
+    panel('timeseries', [
+      target('A', `sum(x{${many.map((v) => `${v.name}="$${v.name}"`).join(', ')}})`),
+    ]),
+    list(...many),
+  );
+  expect(all.spec.variables).toHaveLength(32);
+  expect(all.spec.panels[0]).toMatchObject({
+    query: { text: expect.stringContaining('v31="$v31", v32="x32"') as string },
+  });
+  expect(
+    all.report.variables.filter((v) => v.notes.some((n) => n.code === 'varTooMany')),
+  ).toHaveLength(8);
+});
+
+it('a file with more panels than a board holds becomes several boards', async () => {
+  const many = Array.from({ length: 450 }, (_, i) => ({
+    ...panel('timeseries', [target('A', 'sum(x)')]),
+    id: i + 1,
+    gridPos: { x: 0, y: i * 8, w: 24, h: 8 },
+  }));
+  const { boards } = await convert(many);
+  expect(
+    boards.map((b) => [
+      b.spec.title,
+      b.spec.panels.length + b.spec.sections.reduce((n, s) => n + s.panels.length, 0),
+    ]),
+  ).toEqual([
+    ['T (1)', 200],
+    ['T (2)', 200],
+    ['T (3)', 50],
+  ]);
+  expect(boards.map((b) => b.report.panels.length)).toEqual([200, 200, 50]);
+  const rows = Array.from({ length: 120 }, (_, i) => ({
+    id: i + 1,
+    type: 'row',
+    title: `R${String(i)}`,
+    gridPos: { x: 0, y: i, w: 24, h: 1 },
+    panels: [],
+  }));
+  expect((await convert(rows)).boards.map((b) => b.spec.sections.length)).toEqual([50, 50, 20]);
+});
+
+it('a setting that nothing reads is named, and one that says nothing is not', async () => {
+  const options = {
+    colorMode: 'none',
+    justifyMode: 'center',
+    text: {},
+    wideLayout: true,
+    madeUp: 3,
+  };
+  const fieldConfig = { defaults: { custom: { axisGridShow: true, axisWidth: 5 } }, overrides: [] };
+  const { report } = await convert(
+    panel('stat', [target('A', 'sum(x)')], { options, fieldConfig }),
+    { graphTooltip: 1, weekStart: 'monday' },
+  );
+  expect(report.panels[0]?.notes).toMatchObject([
+    { code: 'settingValues', args: { what: 'madeUp 3' } },
+    { code: 'lineOption', args: { what: 'justifyMode center' } },
+  ]);
+  expect(report.board).toMatchObject([
+    { code: 'boardSettings', args: { what: 'graphTooltip, weekStart' } },
+  ]);
+});
+
+it('old kinds: a label shown as a value, a limit that is no number, texts of a table', async () => {
+  const x = [target('A', 'sum(x)')];
+  const stat = await convert(
+    panel('singlestat', x, { valueName: 'current', tableColumn: 'version' }),
+  );
+  expect(stat.report.panels[0]?.notes).toMatchObject([
+    { code: 'fieldFilter', args: { fields: 'version' } },
+  ]);
+  const avg = await convert(panel('singlestat', x, { maxDataPoints: 1 }));
+  expect(codes(avg.report)).toEqual(['reducerPoints']);
+  const graph = await convert(
+    panel('graph', x, {
+      yaxes: [{ min: 'auto' }, { label: 'errors' }],
+      seriesOverrides: [{ alias: 'e', yaxis: 2 }],
+    }),
+  );
+  expect(graph.report.panels[0]?.notes).toMatchObject([
+    { code: 'lineOption', args: { what: 'yaxes[1], min auto' } },
+  ]);
+  const table = await convert(
+    panel('table-old', [target('A', 'sum by (a) (x)', { instant: true })], {
+      styles: [
+        { pattern: 'Value', type: 'string', valueMaps: [{ text: 'up', value: '1' }], link: true },
+      ],
+    }),
+  );
+  expect(codes(table.report)).toEqual(['mappings', 'columnOption', 'columnOption']);
+});
