@@ -13,9 +13,19 @@ export interface SafeText {
 }
 
 const GONE = '…';
-/** Names of query members that hold a credential. */
-const CREDENTIAL =
-  /token|secret|passw|pwd|passphrase|api[-_.]?key|access[-_.]?key|private[-_.]?key|auth|credential|signature|session|jwt|bearer|cookie|^(?:key|sig|sid|code|pass|user|username)$/i;
+/** What the name of a credential can hold; a space stands for any separator or none. */
+const PARTS = [
+  ...['token', 'secret', 'passw', 'pwd', 'passphrase', 'api key', 'access key'],
+  ...['private key', 'auth', 'credential', 'signature', 'session', 'jwt', 'bearer', 'cookie'],
+];
+/** Names of a credential that are common in other words. */
+const WHOLE = ['key', 'sig', 'sid', 'code', 'pass', 'user', 'username'];
+/** The one list that both `scrub` and `mayHoldSecret` go by. */
+export const CREDENTIAL_NAMES: readonly string[] = [...PARTS, ...WHOLE];
+const CREDENTIAL = new RegExp(
+  `${PARTS.join('|').replaceAll(' ', '[-_.]?')}|^(?:${WHOLE.join('|')})$`,
+  'i',
+);
 
 /** A link's address: no user, no values of its query, no fragment. Their names stay. */
 export function safeLink(url: string): SafeText {
