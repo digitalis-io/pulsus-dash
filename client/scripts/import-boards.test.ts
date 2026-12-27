@@ -650,7 +650,7 @@ describe('--replace', () => {
       ['Board 2', 2],
     ]);
     expect(said).toContain('replaced: Board 1 (2) (u2)');
-    expect(said).toContain('left: Board 2: edited since its import: u3');
+    expect(said).toContain('left: Board 2: changed or moved since its import: u3');
     // The same file again changes nothing.
     said = [];
     await importAll('--replace');
@@ -671,7 +671,7 @@ describe('--replace', () => {
     writeFileSync(join(dir, 'files/b1.json'), JSON.stringify(board(1, 'sum(down)')));
     server.faults.set('PUT /boards/u2', 409);
     await importAll('--replace');
-    expect(said).toContain('left: Board 1: edited since its import');
+    expect(said).toContain('left: Board 1: changed or moved since its import');
   });
 });
 

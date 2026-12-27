@@ -17,6 +17,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   titleCut: 'The title was cut to 200 characters',
   sources:
     'The file reads {count} sources of metrics; here all queries go to the one source of the board',
+  variablesCut: 'The file has too many variables: {count} were left out, {max} are kept',
   stepFollowsWidth: 'The step of the queries follows the width of the chart, as in the source',
   minStepDropped: 'A minimum step is not kept where no query text uses the step',
   tabs: 'Tabs became sections, one below the other',
@@ -101,6 +102,8 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   hiddenQuery: 'A hidden query was left out ({ref})',
   hiddenShown: 'The hidden query {ref} is shown, since an expression uses it',
   queryDropped: 'The query {ref} ({lang}) has no place in this panel and was left out',
+  queryCredentials:
+    'A user, a password or a token in a query was taken out: it may find something else, or nothing',
   expression: 'The expression "{text}" matches the series of both sides by all their labels',
   expressionDropped: 'The expression {ref} was left out, its inputs are shown: {text}',
   format: 'The format of {format} is not kept: the value is written as it is',

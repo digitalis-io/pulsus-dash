@@ -245,6 +245,9 @@ export interface ImportOptions {
   readonly done?: (o: Outcome) => void;
 }
 
+/** Saved by somebody, or moved to another area and back: the server tells no more. */
+const CHANGED = 'changed or moved since its import';
+
 const version = (etag: string): string => `"${etag}"`;
 
 /** Imports the jobs one at a time. A failure is an outcome; the next board follows. */
@@ -316,7 +319,7 @@ async function one(
         result: 'left',
         uid: first.uid,
         title,
-        why: `edited since its import: ${have.map((k) => k.uid).join(', ')}`,
+        why: `${CHANGED}: ${have.map((k) => k.uid).join(', ')}`,
       };
     if (untouched.length > 1)
       return {
@@ -353,7 +356,7 @@ async function replace(job: Job, target: Known, o: ImportOptions): Promise<Outco
       result: 'left',
       uid: target.uid,
       title: target.title,
-      why: 'edited since its import',
+      why: CHANGED,
     };
   const body = expect(a, 200);
   if (own(body, 'changed') !== true)
@@ -373,6 +376,15 @@ async function replace(job: Job, target: Known, o: ImportOptions): Promise<Outco
   return { job, result: 'replaced', uid: target.uid, title: target.title };
 }
 
+/** A status that comes from something before the server, which may have done what it was asked. */
+const unanswered = (status: number): boolean => status === 502 || status === 504;
+
+/** The server has said no: what was asked for isn't there, and isn't of this run if it comes later. */
+function settle(o: ImportOptions): void {
+  delete o.record.pending;
+  o.save(o.record);
+}
+
 async function folderFor(job: Job, tree: Tree, o: ImportOptions): Promise<string> {
   let at = o.folder;
   if (!o.folders) return at;
@@ -384,7 +396,13 @@ async function folderFor(job: Job, tree: Tree, o: ImportOptions): Promise<string
     }
     o.record.pending = { what: 'folder', title, parent: at };
     o.save(o.record);
-    const made = await tree.make(at, title);
+    let made: TreeFolder;
+    try {
+      made = await tree.make(at, title);
+    } catch (e) {
+      if (e instanceof ServerError && !unanswered(e.status)) settle(o);
+      throw e;
+    }
     o.record.folders.push({ uid: made.uid, title: made.title });
     delete o.record.pending;
     o.save(o.record);
@@ -425,6 +443,7 @@ async function create(
   let a: Answer;
   try {
     a = await o.send('POST', '/boards', body);
+    if (unanswered(a.status)) throw new ServerError(a.status, refusal(a));
   } catch (e) {
     // No answer: the board may be there all the same.
     const now = (await lookup(o.send, [job.key])).filter(
@@ -433,6 +452,7 @@ async function create(
     if (now[0] !== undefined) return made(now[0].uid);
     throw e;
   }
+  if (a.status !== 201) settle(o);
   if (a.status === 409 && text(a.body, 'error', 'hint', 'reason') === 'imported') {
     const uid = text(a.body, 'error', 'hint', 'uid');
     return { job, result: 'skipped', uid, title, why: `imported already as ${uid}` };
@@ -468,7 +488,7 @@ export async function undo(r: RunRecord, send: Send, dry: boolean): Promise<Undo
   const gone = new Set<string>();
   const last = await pendingOf(r, send);
   for (const b of [...r.created, ...last.boards]) {
-    const step = await undoBoard(b, send, dry);
+    const step = unsure(await undoBoard(b, send, dry), last.boards.includes(b));
     if (step.action !== 'keep') gone.add(b.uid);
     out.push(step);
   }
@@ -486,12 +506,16 @@ export async function undo(r: RunRecord, send: Send, dry: boolean): Promise<Undo
   // The folders were made from the top down.
   const left = new Set<string>();
   for (const f of [...r.folders, ...last.folders].reverse()) {
-    const step = await undoFolder(f, send, dry, gone, left);
+    const step = unsure(await undoFolder(f, send, dry, gone, left), last.folders.includes(f));
     if (step.action !== 'keep') left.add(f.uid);
     out.push(step);
   }
   return out;
 }
+
+/** A step for something that is only known by its name and its content, not by an answer. */
+const unsure = (s: UndoStep, pending: boolean): UndoStep =>
+  pending && s.action === 'delete' ? { ...s, why: 'may be of this run: its answer never came' } : s;
 
 /** What the last request of a run that stopped has made after all. */
 async function pendingOf(
@@ -545,14 +569,14 @@ async function undoBoard(
   if (head.status !== 200) return say('keep', refusal(head));
   const last = await send('GET', `/boards/${b.uid}/import`);
   if (last.status !== 200 || number(last.body, 'version') !== number(head.body, 'version'))
-    return say('keep', 'edited since its import');
+    return say('keep', CHANGED);
   const rule = await ruled(send, 'board', b.uid);
   if (rule !== null) return say('keep', rule);
   if (dry) return say('delete');
   const a = await send('DELETE', `/boards/${b.uid}`, undefined, version(text(head.body, 'etag')));
   if (a.status === 204) return say('delete');
   if (a.status === 404) return say('gone');
-  return say('keep', a.status === 409 ? 'edited just now' : refusal(a));
+  return say('keep', a.status === 409 ? 'changed just now' : refusal(a));
 }
 
 async function undoFolder(

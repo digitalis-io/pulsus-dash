@@ -48,7 +48,10 @@ several boards, "Title (1)", "Title (2)", …; the key of the second is `<key>#2
   what looks around an offset does so in one pass.
 - Links in the report and in text panels lose their user, their password and the values of query members with the name of a
   credential, with the note `linkCredentials`. A link in the report has no values of its query at all. A secret in a link's path isn't
-  recognised. The text of a query stays as it is.
+  recognised. The same goes for the texts of queries, variables and all other members of a panel. A query that loses something is approximated
+  (`queryCredentials`). In a language that doesn't run here every value after a name of a credential goes too (`password='…'`); one that only its place
+  gives away, such as the third argument of a function, can't be recognised.
+- At most 500 variables are read (`variablesCut`).
 - Arguments of notes, and what the command prints, have no control characters. The command takes the cookie out of every message, and
   refuses one that no header can hold before it sends anything.
 - Text goes through `convertImportedText`, and is drawn by the sanitising renderer like any text panel.
@@ -121,7 +124,7 @@ where no healthy value would get a state. An old graph's `gt` and `lt` are both 
 | `topk`, `bottomk` | `rankBy: "step"` |
 | a pattern of a filter or an override | without slashes it is of the whole name, `^…$` as the source has it; with slashes it is found anywhere |
 | a query of no stated language | logs if it has a pipeline or compares a selector with a string. A selector without a metric's name can be either: approximated |
-| a query without a text, such as one with members | kept as JSON in the report, `queryDropped` or `sqlOnly` |
+| a query without a text, such as one with members | the type of its source and the names of its members, never a value: `queryDropped` or `sqlOnly` |
 | more than four queries | on a line whose PromQL queries all have legends: packed into four, as `label_replace((q), "import_name", …) or …`; else split over panels. Parts of a stack aren't stacked |
 | math over refs | an expression, approximated |
 

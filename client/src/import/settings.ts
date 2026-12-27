@@ -39,7 +39,7 @@ const TOOLTIP = words(
 );
 const HIDE = words('c.hideFrom.legend c.hideFrom.tooltip');
 const AXIS = words(
-  'c.axisLabel c.axisPlacement c.axisSoftMin c.axisSoftMax c.axisCenteredZero c.axisWidth c.axisColorMode c.axisGridShow c.axisBorderShow c.scaleDistribution c.thresholdsStyle',
+  'c.axisLabel c.axisPlacement c.axisSoftMin c.axisSoftMax c.axisCenteredZero c.axisWidth c.axisColorMode c.axisGridShow c.axisBorderShow c.scaleDistribution',
 );
 const SIZES = words('o.text o.sizing o.minVizWidth o.minVizHeight o.maxVizHeight');
 
@@ -160,7 +160,7 @@ const KINDS: Readonly<Partial<Record<DataVisKind, Catalogue>>> = {
       'o.showTime o.showLabels o.showCommonLabels o.wrapLogMessage o.prettifyLogMessage o.dedupStrategy o.sortOrder',
     ),
     look: words(
-      'o.enableLogDetails o.enableInfiniteScrolling o.syntaxHighlighting o.fontSize o.detailsMode o.noCardStyle o.showControls o.showLogContextToggle o.displayedFields o.timestampResolution o.unwrappedColumns o.showLogAttributes',
+      'o.enableLogDetails o.enableInfiniteScrolling o.syntaxHighlighting o.fontSize o.detailsMode o.noCardStyle o.showControls o.showLogContextToggle o.timestampResolution o.unwrappedColumns o.showLogAttributes',
     ),
     inert: words('c d.min d.max o.controlsStorageKey'),
   },

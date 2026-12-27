@@ -1,5 +1,7 @@
+import { isRec } from './json';
+
 /**
- * Links of a source file without what gives access (#888; review of A2): the report is stored for good, and everyone
+ * Links and other texts of a source file without what gives access (#888; review of A2): the report is stored for good, and everyone
  * who can open the board reads it.
  */
 export interface SafeText {
@@ -57,4 +59,61 @@ export function scrub(s: string): SafeText {
       },
     );
   return { text, secret };
+}
+
+/** `password = "x"`, `"token": 'x'`, `Authorization: Basic x`: a value after a name. */
+const NAMED_VALUE =
+  /(["']?)([\w.-]{1,100})\1(\s{0,20}[:=]\s{0,20})("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|(?:(?:Bearer|Basic|Digest|Token)\s{1,20})?[^\s,;&)}\]"']+)/gi;
+/** `{"key": "X-Api-Key", "value": "x"}`: a header or a parameter as a pair. */
+const PAIR =
+  /("(?:key|name)"\s{0,20}:\s{0,20}"([^"\\]{1,100})"\s{0,20},\s{0,20}"value"\s{0,20}:\s{0,20})"(?:[^"\\]|\\.)*"?/gi;
+const SCHEME = /\b(Bearer|Basic|Digest)\s{1,20}[^\s"',;)}\]]+/gi;
+
+/**
+ * The text of a query in a language that doesn't run here, which nobody can parse: every value after a name of a
+ * credential goes too. In a query that runs `secret="x"` is a matcher, so it only gets `scrub`.
+ */
+export function scrubForeign(s: string): SafeText {
+  const first = scrub(s);
+  let { secret } = first;
+  const text = first.text
+    .replace(PAIR, (w, head: string, name: string) => {
+      if (!CREDENTIAL.test(name)) return w;
+      secret = true;
+      return `${head}"${GONE}"`;
+    })
+    .replace(NAMED_VALUE, (w, quote: string, name: string, sign: string, value: string) => {
+      // `"key":"X"` names the pair above; `…` is gone already.
+      if (!CREDENTIAL.test(name) || /^key$/i.test(name) || value.includes(GONE)) return w;
+      secret = true;
+      const q = /^["']/.exec(value)?.[0] ?? '';
+      return `${quote}${name}${quote}${sign}${q}${GONE}${q}`;
+    })
+    .replace(SCHEME, (w, scheme: string) => {
+      if (w.includes(GONE)) return w;
+      secret = true;
+      return `${scheme} ${GONE}`;
+    });
+  return { text, secret };
+}
+
+/** `v` with every text in it as `scrub` leaves it; the same value when nothing goes. */
+export function scrubAll<T>(v: T): { readonly value: T; readonly secret: boolean } {
+  let secret = false;
+  const walk = (x: unknown): unknown => {
+    if (typeof x === 'string') {
+      const got = scrub(x);
+      secret ||= got.secret;
+      return got.secret ? got.text : x;
+    }
+    if (Array.isArray(x)) {
+      const out = x.map(walk);
+      return out.some((y, i) => y !== x[i]) ? out : x;
+    }
+    if (!isRec(x)) return x;
+    const entries = Object.entries(x).map(([k, y]): [string, unknown] => [k, walk(y)]);
+    return entries.some(([k, y]) => y !== x[k]) ? Object.fromEntries(entries) : x;
+  };
+  const value = walk(v) as T;
+  return { value, secret };
 }

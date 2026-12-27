@@ -12,6 +12,7 @@ import { convertRefs, durationMs, oneForm, type VarPlan } from './queries';
 import { MAX_QUERY_BYTES } from '../boards/spec';
 import type { SourceVariable } from './read';
 import { quoteBody, scan } from './refs';
+import { scrubAll } from './links';
 import { anchored, portable, quoteRegex, unwrap } from './regex';
 import { note, type Note, type NoteCode } from './report';
 import { langOfSource, langOfType, type SourceLang } from './sources';
@@ -227,7 +228,10 @@ class Planner {
     const say = (code: NoteCode, args?: Record<string, string | number>): void => {
       notes.push(note(code, v.at, args));
     };
-    const { raw, at } = v;
+    const { at } = v;
+    const safe = scrubAll(v.raw);
+    const raw = safe.value;
+    if (safe.secret) say('queryCredentials');
     const type = text(raw, 'type');
     const done = (def: BoardVariable | null, uses: readonly string[] = []): void => {
       this.variables.push({ source: name, at, def, notes, uses });
@@ -785,6 +789,38 @@ function dependsOn(raw: Rec, names: ReadonlySet<string>): string[] {
     .filter((n) => names.has(n));
 }
 
+interface Ordered {
+  readonly name: string;
+  readonly v: SourceVariable;
+  /** It uses itself, maybe through others. */
+  readonly cyclic: boolean;
+}
+const orders = new WeakMap<readonly SourceVariable[], readonly Ordered[]>();
+
+/** The variables with a name, each after those that it uses. The same for every plan of a board. */
+function inOrder(vs: readonly SourceVariable[]): readonly Ordered[] {
+  const have = orders.get(vs);
+  if (have !== undefined) return have;
+  const named = new Map<string, SourceVariable>();
+  for (const v of vs) {
+    const name = text(v.raw, 'name');
+    if (name !== '' && !named.has(name)) named.set(name, v);
+  }
+  const names = new Set(named.keys());
+  const left = new Map([...named].map(([name, v]) => [name, { v, uses: dependsOn(v.raw, names) }]));
+  const out: Ordered[] = [];
+  while (left.size > 0) {
+    const free = [...left].find(([name, x]) => x.uses.every((d) => d === name || !left.has(d)));
+    const next = free ?? [...left][0];
+    if (next === undefined) break;
+    const [name, { v, uses }] = next;
+    left.delete(name);
+    out.push({ name, v, cyclic: free === undefined || uses.includes(name) });
+  }
+  orders.set(vs, out);
+  return out;
+}
+
 /** Every variable in the order of their use, with what is still to be asked. */
 export function planVariables(
   vs: readonly SourceVariable[],
@@ -792,21 +828,6 @@ export function planVariables(
   forced: Forced,
 ): VariablePlan {
   const p = new Planner(answers, forced);
-  const named = new Map<string, SourceVariable>();
-  for (const v of vs) {
-    const name = text(v.raw, 'name');
-    if (name !== '' && !named.has(name)) named.set(name, v);
-  }
-  const names = new Set(named.keys());
-  const left = new Map(named);
-  while (left.size > 0) {
-    const free = [...left].find(([name, v]) =>
-      dependsOn(v.raw, names).every((d) => d === name || !left.has(d)),
-    );
-    const next = free ?? [...left][0];
-    if (next === undefined) break;
-    left.delete(next[0]);
-    p.add(next[1], next[0], free === undefined || dependsOn(next[1].raw, names).includes(next[0]));
-  }
+  for (const { v, name, cyclic } of inOrder(vs)) p.add(v, name, cyclic);
   return { plans: p.plans, variables: p.variables, questions: p.questions, sources: p.sources };
 }

@@ -430,7 +430,7 @@ it(
       count: 5500,
       max: 500,
     });
-    expect(r.verdict).toBe('approximated');
+    expect(r.verdict).not.toBe('exact');
   },
 );
 

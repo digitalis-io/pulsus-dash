@@ -171,7 +171,6 @@ const SAMPLES: Record<string, Sample> = {
   'o.noCardStyle': [false, true],
   'o.showControls': [false, true],
   'o.showLogContextToggle': [false, true],
-  'o.displayedFields': [['a'], ['b']],
   'o.timestampResolution': ['ms', 'ns'],
   'o.unwrappedColumns': [false, true],
   'o.showLogAttributes': [true, false],

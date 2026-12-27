@@ -4,12 +4,14 @@
  * with a layout) is rewritten as the classic one, so that the rest of the converter knows one shape.
  */
 import { canonical, isRec, line, list, number, own, rec, text, type Rec } from './json';
-import { safeLink, scrub } from './links';
+import { safeLink, scrub, scrubAll } from './links';
 import { note, type Note } from './report';
 
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
 export const MAX_DEPTH = 64;
 export const MAX_SOURCE_PANELS = 1000;
+/** A board holds 32; what these use of each other is looked up for every one. */
+export const MAX_SOURCE_VARIABLES = 500;
 
 /** A panel as the classic form has it, wherever it came from. Its grid has 24 columns. */
 export interface SourcePanel {
@@ -591,6 +593,28 @@ function find(v: unknown): { board: Rec; at: string; nested: boolean } | null {
   return null;
 }
 
+/** The board with at most `MAX_SOURCE_VARIABLES`, and its title and tags without credentials. */
+function bounded(b: SourceBoard): SourceBoard {
+  const over = b.variables.length - MAX_SOURCE_VARIABLES;
+  const names = scrubAll({ title: b.title, tags: b.tags });
+  const groups = b.groups.map((g) => {
+    const title = scrubAll(g.title);
+    return title.secret ? { ...g, title: title.value } : g;
+  });
+  const secret = names.secret || groups.some((g, i) => g !== b.groups[i]);
+  return {
+    ...b,
+    ...names.value,
+    groups,
+    variables: b.variables.slice(0, MAX_SOURCE_VARIABLES),
+    notes: [
+      ...b.notes,
+      ...(over > 0 ? [note('variablesCut', '', { count: over, max: MAX_SOURCE_VARIABLES })] : []),
+      ...(secret ? [note('linkCredentials', '')] : []),
+    ],
+  };
+}
+
 /** Reads one file. Whatever it holds, it answers. */
 export async function readSource(source: string): Promise<ReadResult> {
   const s = source.startsWith('\ufeff') ? source.slice(1) : source;
@@ -618,7 +642,7 @@ export async function readSource(source: string): Promise<ReadResult> {
   const folder = line(text(v, 'meta', 'folderTitle'), 100);
   return {
     ok: true,
-    board,
+    board: bounded(board),
     key: uid === '' ? `sha:${hash}` : `uid:${uid}`,
     hash,
     folder: folder === '' || folder === 'General' ? [] : [folder],

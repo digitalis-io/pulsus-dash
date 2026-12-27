@@ -59,7 +59,8 @@ A board is recognised by its id in the source, in the area (Shared or Personal) 
 
 - **By default it is skipped**, and the command says whether the file or the converter has changed since.
 - **`--replace`** writes a new version of the board. It keeps its title and its folder, and its earlier versions stay. **A board that
-  anybody has edited since its import is never touched**; it is named instead. So is one that was imported several times.
+  anybody has edited since its import is never touched**; it is named instead, as "changed or moved": one that somebody else has moved to
+  Personal and back looks the same to you. So is one that was imported several times.
 - **`--again`** makes another board. A title that the folder has already gets " (2)".
 
 ### Taking an import back
@@ -86,7 +87,8 @@ Each panel is one of three:
 
 When the converter isn't certain, a panel is approximated. Every setting that says something and isn't carried over is named, for each
 panel; one that the converter doesn't know makes the panel approximated. Every query that was changed is kept in the report as it was.
-Users, passwords and tokens in links are taken out. The report also stays with the
+Users, passwords and tokens are taken out of links and queries, as far as they can be recognised: look at the queries in text panels before
+you share a board. The report also stays with the
 board on the server ([boards API](../server/boards-api.md#imported-boards)).
 
 The most common reasons for "approximated", and what to do:

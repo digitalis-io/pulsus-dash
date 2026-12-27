@@ -51,7 +51,7 @@ import {
 } from './queries';
 import type { SourcePanel } from './read';
 import { quoteRegex } from './regex';
-import { safeLink, scrub } from './links';
+import { safeLink, scrub, scrubAll, scrubForeign } from './links';
 import { ordered, type Note } from './report';
 import { catalogueOf, unread, unreadOld } from './settings';
 import { blanked, scan } from './refs';
@@ -111,9 +111,11 @@ interface Query {
   readonly lang: SourceLang | null;
   /** The file, or the text itself, says its language. */
   readonly sure: boolean;
-  /** It has a text; else `text` is all that it says, as JSON. */
+  /** It has a text; else `text` says what it is. */
   readonly readable: boolean;
   readonly text: string;
+  /** A credential was taken out of its text. */
+  readonly secret: boolean;
   /** Members that nothing reads. */
   readonly rest: readonly string[];
   readonly hidden: boolean;
@@ -155,7 +157,21 @@ const LEFT_IN_QUERY = (t: Rec): string[] =>
     )
     .map(([k]) => k);
 
-const NO_QUERY_TEXT = 4000;
+/** A name that is hardly anything else than one. */
+const NAME = /^[A-Za-z_$][\w.$-]{0,40}$/;
+
+/**
+ * What is said of a query without a text: the type of its source and the names of its members. Never a value: some
+ * sources keep headers, parameters and passwords in the query, under names that nobody knows here.
+ */
+function described(t: Rec, whole: unknown): string {
+  const type = text(t, 'datasource', 'type') || text(whole, 'type');
+  const names = LEFT_IN_QUERY(t);
+  const known = names.filter((k) => NAME.test(k)).slice(0, 40);
+  const more = names.length - known.length;
+  const list1 = [...known, ...(more > 0 ? [`${String(more)} more`] : [])].join(', ');
+  return `A query of the source type "${NAME.test(type) ? type : 'unknown'}". Its values are not copied; it sets: ${list1}`;
+}
 
 function queriesOf(raw: Rec, kind: string, c: PanelContext): Query[] {
   const step = (s: string): { ms: number | null; unsure?: string; uses: readonly string[] } => {
@@ -179,7 +195,10 @@ function queriesOf(raw: Rec, kind: string, c: PanelContext): Query[] {
       // The editor leaves a query that nobody has written: it asks nothing.
       if (!readable && rest.length === 0) return [];
       const own1 = own(t, 'datasource');
-      const stated = (own1 == null ? null : langOfSource(own1, c.sources)) ?? panelLang;
+      const stated =
+        (own1 == null ? null : langOfSource(own1, c.sources)) ??
+        // A type that nobody knows here is not that of the panel.
+        (isAlien(own1) ? null : panelLang);
       const guessed =
         stated === null
           ? guess(t, written, kind, isAlien(own1 ?? own(raw, 'datasource')))
@@ -191,15 +210,17 @@ function queriesOf(raw: Rec, kind: string, c: PanelContext): Query[] {
       seen.add(ref);
       const [mine, panels] = [step(text(t, 'interval')), step(text(raw, 'interval'))];
       const unsure = mine.unsure ?? (mine.ms === null ? panels.unsure : undefined);
+      const runs = guessed.lang === 'promql' || guessed.lang === 'logql';
+      const safe = runs ? { text: written, secret: false } : scrubForeign(written);
       return [
         {
           ref,
           lang: guessed.lang,
           sure: guessed.sure,
           readable,
-          // Of a query without a text all that it says.
-          text: readable ? written : clean(JSON.stringify(t)).slice(0, NO_QUERY_TEXT),
-          rest: readable ? rest.filter((k) => !TEXTS.includes(k)) : [],
+          text: readable ? safe.text : described(t, own(raw, 'datasource')),
+          secret: readable && safe.secret,
+          rest: readable ? rest.filter((k) => !TEXTS.includes(k) && NAME.test(k)) : [],
           hidden: flag(t, 'hide'),
           legend: text(t, 'legendFormat') === '__auto' ? '' : text(t, 'legendFormat'),
           instant: both || text(t, 'queryType') === 'instant',
@@ -448,8 +469,17 @@ function isTotal(q: Query, name: string, kept: string): boolean {
 
 const minRows = (kind: string): number => (['stat', 'text', 'gauge'].includes(kind) ? 2 : 3);
 
-export function convertPanel(p: SourcePanel, c: PanelContext): ConvertedPanel {
-  const n = new Notes(p.at);
+export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPanel {
+  const n = new Notes(source.at);
+  // Before anything is read: no credential of a link gets into the board or the report.
+  const { targets, ...others } = source.raw;
+  const [asked, rest] = [scrubAll(targets), scrubAll(others)];
+  if (asked.secret) n.say('queryCredentials');
+  if (rest.secret) n.say('linkCredentials');
+  const p: SourcePanel = {
+    ...source,
+    raw: { ...rest.value, ...(targets === undefined ? {} : { targets: asked.value }) },
+  };
   const m: Modern = modernise(p.raw);
   const { raw } = m;
   const kind = text(p.raw, 'type');
@@ -503,6 +533,7 @@ export function convertPanel(p: SourcePanel, c: PanelContext): ConvertedPanel {
   }
 
   const all = queriesOf(raw, kind, c);
+  if (all.some((q) => q.secret)) n.say('queryCredentials');
   const tooMuch =
     all.length > MAX_SOURCE_QUERIES
       ? `${String(all.length)} queries`
