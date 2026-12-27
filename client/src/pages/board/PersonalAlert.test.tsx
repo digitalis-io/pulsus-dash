@@ -52,6 +52,7 @@ const save = async (t: ReturnType<typeof openBoard>): Promise<void> => {
 describe('unit:personal-alerts', () => {
   it('its overlays are missing: no failure, and no more requests, however slow the tree', async () => {
     const overlays = vi.spyOn(StubApi.prototype, 'getBoardAlertOverlays');
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- applied to the instance below
     const tree = StubApi.prototype.getBoardTree;
     vi.spyOn(StubApi.prototype, 'getBoardTree').mockImplementation(async function (
       this: StubApi,
