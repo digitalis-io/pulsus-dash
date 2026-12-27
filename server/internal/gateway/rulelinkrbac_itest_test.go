@@ -213,7 +213,7 @@ func newRBACEnv(t *testing.T, c storetest.Cluster) *rbacEnv {
 	return e
 }
 
-// gateway is the full gateway over the env's services with the authoriser a (nil: Local) and
+// gateway is the full gateway over the env's services with the authoriser a (nil: Roles) and
 // identify (nil: the local principal).
 func (e *rbacEnv) gateway(t *testing.T, a core.Authorizer, identify func(*http.Request) (core.Principal, core.Actor)) http.Handler {
 	t.Helper()

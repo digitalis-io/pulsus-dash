@@ -98,9 +98,9 @@ type Deps struct {
 	// Incidents is the incident history of the backtest context (#578): incidents.Source in
 	// production (#678); nil is backtestinc.Unavailable.
 	Incidents core.IncidentSource
-	// Authz answers the permission checks of the alert rule, history and overlay routes
-	// (T16-036, #530 §3.5); nil is authz.Roles (D12). The push link route (#630) keeps the rule
-	// through authz.ReadFilter of it.
+	// Authz answers what a caller may do: the check of every route (#60, T06-023), then those of the alert rule,
+	// history and overlay routes (T16-036, #530 §3.5); nil is authz.Roles. The push link route (#630) keeps the
+	// rule through authz.ReadFilter of it.
 	Authz core.Authorizer
 	// Auth is sign-in (#60); nil is a server without it, where everyone is the local principal.
 	Auth *auth.Service
