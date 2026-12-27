@@ -40,13 +40,13 @@ type BoardHead struct {
 	Author                       core.Actor
 }
 
-// NewBoardVersion is one immutable board version, written with source 'ui'.
+// NewBoardVersion is one immutable board version. Source is 'ui' when empty.
 type NewBoardVersion struct {
 	BoardID                uuid.UUID
 	Version, SchemaVersion int64
 	Spec, ContentHash      []byte
 	Author                 core.Actor
-	Message                string
+	Message, Source        string
 }
 
 // notFound maps pgx.ErrNoRows to core.ErrNotFound and wraps any other error.
@@ -107,10 +107,13 @@ func (t *OrgTx) InsertBoard(ctx context.Context, id uuid.UUID, uid string, folde
 
 // InsertBoardVersion appends an immutable version (T11-006).
 func (t *OrgTx) InsertBoardVersion(ctx context.Context, v NewBoardVersion) error {
+	if v.Source == "" {
+		v.Source = "ui"
+	}
 	err := t.q.InsertBoardVersion(ctx, dbgen.InsertBoardVersionParams{
 		OrgID: pgUUID(t.org), BoardID: pgUUID(v.BoardID), Version: v.Version, Spec: v.Spec,
 		SchemaVersion: v.SchemaVersion, ContentHash: v.ContentHash, AuthorKind: string(v.Author.Kind),
-		Source: "ui", AuthorID: nullUUID(v.Author.ID), Message: nullText(v.Message),
+		Source: v.Source, AuthorID: nullUUID(v.Author.ID), Message: nullText(v.Message),
 	})
 	if err != nil {
 		return fmt.Errorf("store: insert board version: %w", err)

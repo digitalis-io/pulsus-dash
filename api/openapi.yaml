@@ -134,6 +134,7 @@ paths:
             Location: { description: URL of the new board, schema: { type: string } }
           content: { application/json: { schema: { $ref: '#/components/schemas/Board' } } }
         '400': { description: Invalid board, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'An import of a board that is imported already in the area, without again (hint.reason imported, hint.uid the board); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/boards/{uid}:
@@ -159,7 +160,7 @@ paths:
         '200': { description: Saved, or unchanged when the spec equals the head, headers: { ETag: { description: Strong entity tag of the board head, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/BoardSaveResult' } } } }
         '400': { description: Invalid board or If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Board not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: Board changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/BoardConflict' } } } }
+        '409': { description: 'Board changed since it was read; or, of an import, edited since its last one (hint.reason edited)', content: { application/json: { schema: { $ref: '#/components/schemas/BoardConflict' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -191,6 +192,30 @@ paths:
         '400': { description: No such folder (/folder boards.folder.unknown), or a malformed body, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Board not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'The move to Personal needs confirm (hint.reason confirm); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/MoveConflict' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/boards/{uid}/import:
+    get:
+      operationId: getBoardImport
+      x-permission: board.read
+      tags: [boards]
+      description: 'The newest import of a board with its report (#888). Records from before a move to Shared are their author''s alone.'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The record, content: { application/json: { schema: { $ref: '#/components/schemas/BoardImportRecord' } } } }
+        '404': { description: No such board or no record, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/board-imports/lookup:
+    post:
+      operationId: lookupBoardImports
+      x-permission: board.read
+      tags: [boards]
+      description: 'The live boards the caller may see that were imported from the given keys, at most 1000, by key, then uid (#888).'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BoardImportLookup' } } } }
+      responses:
+        '200': { description: The boards, content: { application/json: { schema: { $ref: '#/components/schemas/ImportedBoardList' } } } }
+        '400': { description: Invalid keys, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/board-tree:
@@ -2679,8 +2704,15 @@ components:
       properties: { uid: { type: string }, title: { type: string }, version: { type: integer, format: int64 }, updated_at: { type: string, format: date-time }, updated_by: { $ref: '#/components/schemas/Author' }, etag: { type: string }, schema_version: { type: integer, format: int64 }, spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage } }
     BoardList: { type: object, additionalProperties: false, required: [items, truncated, applied, tagsStale], properties: { items: { type: array, items: { $ref: '#/components/schemas/BoardSummary' } }, truncated: { type: boolean }, applied: { $ref: '#/components/schemas/BoardListApplied' }, tagsStale: { type: integer, format: int64, minimum: 0 } } }
     BoardListApplied: { type: object, additionalProperties: false, properties: { q: { type: string, minLength: 1, maxLength: 100 }, tag: { $ref: '#/components/schemas/AnnotationTag' } } }
-    BoardCreate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, folder: { type: string, description: 'The uid of the folder the board goes into, root or personal; absent, root (#877)' } } }
-    BoardUpdate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, message: { type: string, maxLength: 500 } } }
+    BoardCreate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, folder: { type: string, description: 'The uid of the folder the board goes into, root or personal; absent, root (#877)' }, import: { $ref: '#/components/schemas/BoardImportCreate' } } }
+    BoardUpdate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, message: { type: string, maxLength: 500 }, import: { $ref: '#/components/schemas/BoardImport' } } }
+    # Imported boards (#888, SRF-025). The report is stored and answered as data.
+    BoardImport: { type: object, additionalProperties: false, required: [key, hash, name, converter, report], description: Where an imported board came from, properties: { key: { type: string, minLength: 1, maxLength: 200, description: Names the board at its source }, hash: { type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 of the board at its source }, name: { type: string, maxLength: 200, description: The name of the file }, converter: { type: integer, format: int32, minimum: 1 }, report: { type: object, description: 'At most 512 KiB', x-go-type: json.RawMessage } } }
+    BoardImportCreate: { type: object, additionalProperties: false, required: [key, hash, name, converter, report], description: 'A BoardImport of a new board', properties: { key: { type: string, minLength: 1, maxLength: 200 }, hash: { type: string, pattern: '^[0-9a-f]{64}$' }, name: { type: string, maxLength: 200 }, converter: { type: integer, format: int32, minimum: 1 }, report: { type: object, x-go-type: json.RawMessage }, again: { type: boolean, description: Make another board of a key that has one in the area } } }
+    BoardImportLookup: { type: object, additionalProperties: false, required: [keys], properties: { keys: { type: array, minItems: 1, maxItems: 200, items: { type: string, minLength: 1, maxLength: 200 } } } }
+    ImportedBoard: { type: object, additionalProperties: false, required: [key, hash, converter, uid, title, folder, etag, edited], properties: { key: { type: string }, hash: { type: string }, converter: { type: integer, format: int64 }, uid: { type: string }, title: { type: string }, folder: { type: string, description: 'The uid of its folder; root or personal at the top level' }, etag: { type: string }, edited: { type: boolean, description: The board changed since its import } } }
+    ImportedBoardList: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/ImportedBoard' } } } }
+    BoardImportRecord: { type: object, additionalProperties: false, required: [version, name, converter, created_at, report], properties: { version: { type: integer, format: int64, description: The version the import wrote }, name: { type: string }, converter: { type: integer, format: int64 }, created_at: { type: string, format: date-time }, report: { type: object, x-go-type: json.RawMessage } } }
     BoardSaveResult: { type: object, additionalProperties: false, required: [board, changed], properties: { board: { $ref: '#/components/schemas/Board' }, changed: { type: boolean } } }
     BoardConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/Board' }, submitted: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage } } }
     # Board folders (#877). "root" names the top level of Shared and "personal" that of the caller's own

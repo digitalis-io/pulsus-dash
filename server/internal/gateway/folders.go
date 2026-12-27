@@ -46,9 +46,12 @@ func moveConflict(e *core.MoveConfirmError) errResponse {
 // confirmed is an optional confirm member.
 func confirmed(c *bool) bool { return c != nil && *c }
 
-// createIn creates a board at the top level, or in the folder the request names.
+// createIn creates a board at the top level, or in the folder the request names; with its record when it is
+// an import (#888).
 func (b *boards) createIn(ctx context.Context, req *api.CreateBoardJSONRequestBody) (core.Board, error) {
 	switch {
+	case req.Import != nil:
+		return b.importIn(ctx, req)
 	case req.Folder == nil || *req.Folder == core.RootFolder:
 		return b.deps.Boards.CreateBoard(ctx, rcFrom(ctx), req.Spec)
 	case b.deps.Folders == nil:
