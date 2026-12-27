@@ -201,6 +201,15 @@ describe('unit:pie-draw styles (T22 §4.2)', () => {
     }
   });
 
+  it('the largest part has its label where a smaller one has: along the ring when not in the middle', () => {
+    for (const style of STYLES) {
+      for (let size = 150; size <= 300; size += 10) {
+        const t = texts(draw(spec(true, style), { size })).filter((x) => x.endsWith('%'));
+        if (t.length > 0) expect(t, `${style} ${String(size)}`).toContain('30 %');
+      }
+    }
+  });
+
   it('a dial writes on its light in the text colour, and has a scale from a radius of 44 px', () => {
     const c = draw(spec(true));
     expect(c.calls('fillText').find((x) => x.args[0] === '30 %')?.fillStyle).toBe(colours.text);

@@ -613,7 +613,8 @@ layer lies the same (`PieChart` passes `clean` on).
 Under the [Patterns on charts](charts.md#patterns-on-charts-opt-in) preference the part's pattern goes
 over it in `pattern-ink`, `CATEGORY_PATTERNS[i]` (`backDiagonal`, `horizontal`, `vertical`, `dots`,
 `crossHatch`, `checker`) and `grid` for the aggregate, tiled at 6 × 6 px (on a dial over its light). A
-part that holds the whole box of its label carries it (semibold):
+part that holds the whole box of its label carries it (semibold), in its middle or, where the ring is too
+thin there, further along it:
 `percent` (default), `value`, `name` or `none`; under the patterns preference or forced colours it
 sits on a `surface-2` chip. A percent on a part is whole, or has one decimal above 90 %; the legend and the
 tooltip have the decimals. A donut's labels are always the percent (`labels: none` still hides

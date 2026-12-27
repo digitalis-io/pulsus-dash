@@ -137,10 +137,16 @@ function labelOf(ctx: Ctx2D, l: PieLayout, w: Wedge, text: string | null): Label
   const at = l.r * LABEL_AT[l.style][l.inner > 0 ? 0 : 1];
   const to = (l.style === 'dial' ? dialRadii(l).ring : l.r) - 1;
   const from = l.inner > 0 ? Math.max(l.inner + 1, l.style === 'dial' ? l.r * 0.48 : 0) : 0;
-  for (let d = 0; d < l.r / 3; d += 2) {
-    for (const rad of [at - d, at + d]) {
-      const label = { text, ...polar(l, (w.a0 + w.a1) / 2, rad), half };
-      if (fits(l, w, label, from, to)) return label;
+  const mid = (w.a0 + w.a1) / 2;
+  // Across the ring first, then along the part: a large part has a place wherever the ring lies flat.
+  for (let turn = 0; turn < (w.a1 - w.a0) / 2; turn += 0.08) {
+    for (let d = 0; d < l.r / 3; d += 2) {
+      for (const a of turn === 0 ? [mid] : [mid + turn, mid - turn]) {
+        for (const rad of d === 0 ? [at] : [at - d, at + d]) {
+          const label = { text, ...polar(l, a, rad), half };
+          if (fits(l, w, label, from, to)) return label;
+        }
+      }
     }
   }
   return null;
