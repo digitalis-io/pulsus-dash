@@ -175,11 +175,12 @@ func (t *OrgTx) BoardHead(ctx context.Context, viewer uuid.UUID, uid string) (Bo
 	if err != nil {
 		return BoardHead{}, notFound("board head", err)
 	}
-	return BoardHead{
+	h := BoardHead{
 		ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Version: r.HeadVersion, ETag: r.Etag,
 		SchemaVersion: r.SchemaVersion, Spec: r.Spec, ContentHash: r.ContentHash,
 		UpdatedAt: r.CreatedAt.Time, Author: actorOf(r.AuthorKind, r.AuthorID),
-	}, nil
+	}
+	return h, t.NameActors(ctx, &h.Author)
 }
 
 // MoveBoardHead points the board at version, sets its title and its tags cache (fresh at version)
@@ -245,7 +246,11 @@ func (t *OrgTx) ListBoards(ctx context.Context, viewer uuid.UUID, f core.BoardFi
 		}
 		out = append(out, s)
 	}
-	return out, truncated, stale, nil
+	authors := make([]*core.Actor, len(out))
+	for i := range out {
+		authors[i] = &out[i].UpdatedBy
+	}
+	return out, truncated, stale, t.NameActors(ctx, authors...)
 }
 
 // BoardID returns the id of a live board the viewer may see, or core.ErrNotFound.

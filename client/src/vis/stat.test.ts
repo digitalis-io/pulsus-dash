@@ -42,7 +42,7 @@ describe('unit:stat-defaults', () => {
     const p = plan(r, undefined, { thresholds: null });
     expect(p.spec).toMatchObject({
       kind: 'stat',
-      colourMode: 'value',
+      colourMode: 'background',
       textMode: 'auto',
       graphMode: 'sparkline',
       orientation: 'auto',

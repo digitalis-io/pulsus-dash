@@ -16,6 +16,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
 	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
@@ -113,8 +114,8 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// watch ends the socket with 4401 once its caller is no longer who opened it. While the database doesn't answer,
-// it stays open.
+// watch ends the socket with 4401 once its caller is no longer who opened it, and with 1008 once they may no longer
+// open it. While the database or the authoriser doesn't answer, it stays open.
 func (a *feedRoutes) watch(ctx context.Context, sess *feed.Session, opened caller, token auth.Token) {
 	t := time.NewTicker(feedSessionCheck)
 	defer t.Stop()
@@ -130,6 +131,12 @@ func (a *feedRoutes) watch(ctx context.Context, sess *feed.Session, opened calle
 		}
 		if e != nil || now.local != opened.local {
 			sess.End(feed.CloseReason{Code: feed.CloseSignedOut, Text: "signed out"})
+			return
+		}
+		rc := ruleRC(ctx)
+		rc.Principal, rc.Actor = now.who()
+		if p, err := operationAccess["GET "+feedRoute].missing(ctx, authz.Or(a.d.Authz), rc); err == nil && p != "" {
+			sess.End(feed.CloseReason{Code: feed.ClosePolicy, Text: "not allowed"})
 			return
 		}
 	}

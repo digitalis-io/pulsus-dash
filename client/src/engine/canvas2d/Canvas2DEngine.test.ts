@@ -15,7 +15,8 @@ import { bucketScale } from './bucketScale';
 import { barStats } from './summary';
 import { brushSnapUnit } from './columns';
 import { Canvas2DEngine, ChartUnsupportedError, MAX_SERIES } from './Canvas2DEngine';
-import { seriesColourIndex, withAlpha } from './palette';
+import { withAlpha, themeColours } from './palette';
+import { lightOf } from './statGround';
 import { barFills } from '../../test/barFills';
 
 const K = (i: number): string => `00000000000000${i.toString(16).padStart(2, '0')}`;
@@ -43,9 +44,21 @@ const SPARK_OPS = [
 
 /** A stat's own colour under the title `T`: a total's comes from its panel's title. */
 const statColour = (s: SeriesFrame): string =>
-  Object.keys(s.labels).length > 0
-    ? (seriesPalette.dark[seriesColourIndex(s)] ?? '')
-    : (seriesPalette.dark[[0, 2, 3, 4, 6]['T'.charCodeAt(0) % 5] ?? 0] ?? '');
+  lightOf(
+    themeColours('dark'),
+    { kind: 'stat', title: 'T', unit: { kind: 'none' } },
+    {
+      key: s.key,
+      labels: s.labels,
+      name: '',
+      value: 1,
+      state: null,
+      baseline: null,
+      anomaly: null,
+      spark: null,
+    },
+    true,
+  );
 
 function show(
   h: Harness,
@@ -308,7 +321,12 @@ describe('engine', () => {
     const W0 = Date.UTC(2026, 10, 19, 12);
     const MIN = 60_000;
     const s = seriesFrame(K(3), [W0, W0 + 30 * MIN, W0 + 60 * MIN], [1, 3, 2]);
-    const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
+    const spec: VisSpec = {
+      kind: 'stat',
+      title: 'T',
+      unit: { kind: 'none' },
+      colourMode: 'value',
+    };
     show(h, spec, seriesData(s), { fromMs: W0, toMs: W0 + 60 * MIN }, [300, 160, 1]);
     const ops = h.layer().ops.filter((o) => ['moveTo', 'lineTo', 'stroke'].includes(o.op));
     // #282 Part 2a: full width under the 104 px head; the area's path, then the line's.
@@ -341,7 +359,12 @@ describe('engine', () => {
     const W0 = Date.UTC(2026, 10, 19, 12);
     const MIN = 60_000;
     const s = seriesFrame(K(3), [W0, W0 + 30 * MIN, W0 + 60 * MIN], [NaN, 3, NaN]);
-    const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
+    const spec: VisSpec = {
+      kind: 'stat',
+      title: 'T',
+      unit: { kind: 'none' },
+      colourMode: 'value',
+    };
     show(h, spec, seriesData(s), { fromMs: W0, toMs: W0 + 60 * MIN }, [300, 160, 1]);
     const layer = h.layer();
     expect(layer.calls('lineTo')).toHaveLength(0);

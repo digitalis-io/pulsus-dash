@@ -197,8 +197,8 @@ func (p *Prober) slot(ctx context.Context, b core.TenantBinding, first time.Time
 func (p *Prober) probe(ctx context.Context, b core.TenantBinding, failing bool) bool {
 	pctx, cancel := context.WithTimeout(ctx, p.o.Timeout)
 	defer cancel()
-	rc := &core.RequestCtx{Org: b.OrgID, Actor: core.LocalActor(), Tenant: core.TenantCtx{Org: b.OrgID, Binding: b},
-		Principal: core.LocalPrincipal, Scope: core.FullTenantScope(), Priority: core.PriorityAlertingProbe,
+	rc := &core.RequestCtx{Org: b.OrgID, Actor: core.SystemActor(), Tenant: core.TenantCtx{Org: b.OrgID, Binding: b},
+		Principal: core.SystemPrincipal, Scope: core.FullTenantScope(), Priority: core.PriorityAlertingProbe,
 		RequestID: "alert/probe/" + b.Slug}
 	err := p.call(pulsusdb.WithOnHeaders(pctx, p.hook), rc)
 	if ctx.Err() != nil {

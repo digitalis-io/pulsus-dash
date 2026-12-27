@@ -56,6 +56,7 @@ export function drawSparkline(
   colour: string,
   range: ValueRange | null = null,
   rich = false,
+  area = RICH_AREA,
 ): ValueRange | null {
   const pts: [number, number][] = [];
   /** The nearest finite sample before the window and after it. */
@@ -105,8 +106,8 @@ export function drawSparkline(
   ctx.clip();
   const floor = r.y + r.height;
   const fade = ctx.createLinearGradient(0, r.y, 0, floor);
-  fade.addColorStop(0, withAlpha(colour, rich ? RICH_AREA : opacity.area));
-  if (rich) fade.addColorStop(0.55, withAlpha(colour, RICH_AREA * 0.4));
+  fade.addColorStop(0, withAlpha(colour, rich ? area : opacity.area));
+  if (rich) fade.addColorStop(0.55, withAlpha(colour, area * 0.4));
   fade.addColorStop(1, withAlpha(colour, 0));
   path();
   ctx.lineTo(x(last[0]), floor);

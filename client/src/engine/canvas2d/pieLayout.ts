@@ -105,7 +105,7 @@ export function pieTotalText(rows: readonly CategoryRow[], unit: Unit): string {
 }
 
 /** The donut's hole as a share of the radius. */
-export const DONUT_HOLE = 0.6;
+export const DONUT_HOLE = 0.7;
 
 /** The radius of a pie in a `w` × `h` cell: half the smaller side less `space-2`, whole px. */
 export function pieRadius(w: number, h: number): number {

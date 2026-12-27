@@ -114,6 +114,11 @@ func (a *testAuthz) TeamRulesWritable(_ context.Context, _ *core.RequestCtx, tea
 	return !a.noWrite[team], nil
 }
 
+// Holds lets every route through: the tests ask about the rule and the board.
+func (*testAuthz) Holds(context.Context, *core.RequestCtx, core.Permission) (bool, error) {
+	return true, nil
+}
+
 func (a *testAuthz) BoardAllowed(_ context.Context, _ *core.RequestCtx, _ core.Permission, board string) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -153,6 +153,11 @@ func (a *fakeAuthz) TeamRulesWritable(_ context.Context, _ *core.RequestCtx, tea
 	return !a.denied[team], nil
 }
 
+// Holds lets every route through: the tests ask about the rule and the board.
+func (*fakeAuthz) Holds(context.Context, *core.RequestCtx, core.Permission) (bool, error) {
+	return true, nil
+}
+
 func (a *fakeAuthz) BoardAllowed(context.Context, *core.RequestCtx, core.Permission, string) (bool, error) {
 	return true, nil
 }

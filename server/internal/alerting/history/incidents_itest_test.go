@@ -128,6 +128,12 @@ func (o onlyRules) RuleAllowed(_ context.Context, _ *core.RequestCtx, p core.Per
 func (o onlyRules) TeamRulesWritable(context.Context, *core.RequestCtx, string) (bool, error) {
 	return true, nil
 }
+
+// Holds lets every route through: the tests ask about the rule and the board.
+func (onlyRules) Holds(context.Context, *core.RequestCtx, core.Permission) (bool, error) {
+	return true, nil
+}
+
 func (o onlyRules) BoardAllowed(context.Context, *core.RequestCtx, core.Permission, string) (bool, error) {
 	return true, nil
 }

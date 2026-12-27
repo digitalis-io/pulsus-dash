@@ -81,7 +81,7 @@ func (h *harness) org(t *testing.T, slug string) core.OrgID {
 }
 
 func rc(org core.OrgID) *core.RequestCtx {
-	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), RequestID: "req-1"}
+	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "req-1"}
 }
 
 func (h *harness) set(t *testing.T, org core.OrgID, d core.RetentionDomain, class int64) bool {

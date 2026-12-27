@@ -59,7 +59,7 @@ type Service struct {
 
 var _ core.Boards = (*Service)(nil)
 
-// Options are a service's options: Authz, nil for authz.Local.
+// Options are a service's options: Authz, nil for authz.Roles.
 type Options struct{ Authz core.Authorizer }
 
 // New returns the service over db (the pulsus_app pool); a nil logger discards.

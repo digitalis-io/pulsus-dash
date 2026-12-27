@@ -60,14 +60,14 @@ describe('unit:stat-options-field (#174)', () => {
   it('colour and orientation write their keys; the defaults remove them', async () => {
     const { calls, user } = mount({ kind: 'stat' });
     expect(screen.getByRole('radiogroup', { name: 'Colour' })).toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: 'Background' }));
-    expect(calls.at(-1)).toEqual({ kind: 'stat', options: { colourMode: 'background' } });
+    await user.click(screen.getByRole('radio', { name: 'Value' }));
+    expect(calls.at(-1)).toEqual({ kind: 'stat', options: { colourMode: 'value' } });
     await user.click(screen.getByRole('radio', { name: 'Horizontal' }));
     expect(calls.at(-1)).toEqual({
       kind: 'stat',
-      options: { colourMode: 'background', orientation: 'horizontal' },
+      options: { colourMode: 'value', orientation: 'horizontal' },
     });
-    await user.click(screen.getByRole('radio', { name: 'Value' }));
+    await user.click(screen.getByRole('radio', { name: 'Background' }));
     await user.click(screen.getByRole('radio', { name: 'Auto' }));
     expect(calls.at(-1)).toEqual({ kind: 'stat' });
   });

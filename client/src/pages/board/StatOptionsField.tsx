@@ -29,7 +29,7 @@ const DEFAULTS: Partial<Record<OptionKey, string>> = {
   queryType: 'range',
   reducer: 'last',
   layout: 'single',
-  colourMode: 'value',
+  colourMode: 'background',
   textMode: 'auto',
   graphMode: 'sparkline',
   orientation: 'auto',

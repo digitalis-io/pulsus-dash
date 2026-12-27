@@ -204,8 +204,8 @@ answers the envelope.
 row, and it has no clock: the same link answers the same window forever, as long as the rule
 exists and the caller may read it.
 
-**Permission.** The route asks the gateway's authoriser (`Deps.Authz`; `authz.Local` until
-authentication and roles land, D12) for `alert.rule.read` on the rule as its read saw it (the head's
+**Permission.** The route asks the gateway's authoriser (`Deps.Authz`; the built-in
+roles, #60) for `alert.rule.read` on the rule as its read saw it (the head's
 owner team from the same snapshot), as `GET /api/dash/v1/alerting/rules/{uid}` does, and a rule the
 caller cannot read is the unknown rule's 404 ([Authorization](authorization.md)). A link opened in another
 organisation reads nothing and answers that 404.

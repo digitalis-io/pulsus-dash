@@ -212,7 +212,7 @@ func TestBatchRetryWithConcurrentSameTitle(t *testing.T) {
 
 // denyRead refuses alert.rule.read on the rule uid; it allows everything else.
 type denyRead struct {
-	authz.Local
+	authz.Roles
 	uid string
 }
 
@@ -220,7 +220,7 @@ func (d denyRead) RuleAllowed(ctx context.Context, rc *core.RequestCtx, p core.P
 	if p == core.PermRuleRead && r.UID == d.uid {
 		return false, nil
 	}
-	return d.Local.RuleAllowed(ctx, rc, p, r)
+	return d.Roles.RuleAllowed(ctx, rc, p, r)
 }
 
 func TestBatchKeyReuse(t *testing.T) {

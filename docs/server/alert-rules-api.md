@@ -822,7 +822,7 @@ the owner team and link summary of each list item, and the [filter options](#fil
 
 **Shipped with #530.** The detach route (`DELETE …/rules/{uid}/links/{board}/{panel}`, used by the
 panel list's Detach) and the permission checks of every rule, history and overlay route behind the
-`core.Authorizer` seam, answered by `authz.Local` until roles land ([Authorization](authorization.md)).
+`core.Authorizer` seam, answered by the built-in roles (`authz.Roles`, #60) ([Authorization](authorization.md)).
 
 **Shipped with #579.** Link states and their checked head (migration 27), the recompute on board
 create, save and delete, the link sweeper, the pin, drift and re-sync routes, and the `unlinked` and

@@ -37,6 +37,7 @@ type (
 		Severity         string            `json:"severity"`
 		EntityID         *uuid.UUID        `json:"entityId,omitempty"`
 		AckedBy          *uuid.UUID        `json:"ackedBy,omitempty"`
+		AckedByName      string            `json:"ackedByName,omitempty"`
 		AckedAt          *int64            `json:"ackedAt,omitempty"`
 		Labels           map[string]string `json:"labels"`
 		Annotations      map[string]string `json:"annotations"`
@@ -45,6 +46,7 @@ type (
 	actorJSON struct {
 		Kind string    `json:"kind"`
 		ID   uuid.UUID `json:"id"`
+		Name string    `json:"name,omitempty"`
 	}
 	transitionJSON struct {
 		At          int64             `json:"at"`
@@ -155,7 +157,7 @@ func EncodeInstance(i core.AlertInstance) ([]byte, error) {
 	out := instanceJSON{Rule: i.Rule, Instance: i.Instance, IsPlaceholder: i.IsPlaceholder, State: i.State, Since: i.Since.UnixMilli(),
 		ActiveAt: msPtr(i.ActiveAt), FiredAt: msPtr(i.FiredAt), ResolvedAt: msPtr(i.ResolvedAt), LastEvalAt: msPtr(i.LastEvalAt),
 		Value: numText(i.Value), Flags: i.Flags, DataStatus: i.DataStatus, Severity: i.Severity, EntityID: i.EntityID, AckedBy: i.AckedBy,
-		AckedAt: msPtr(i.AckedAt), Labels: i.Labels, Annotations: i.Annotations}
+		AckedByName: i.AckedByName, AckedAt: msPtr(i.AckedAt), Labels: i.Labels, Annotations: i.Annotations}
 	if i.LastNotification != nil {
 		n := notificationImage(*i.LastNotification)
 		out.LastNotification = &n
@@ -170,7 +172,7 @@ func transitionImage(t core.AlertTransition) transitionJSON {
 		Instance: t.Instance, RuleVersion: t.RuleVersion, Severity: t.Severity, DataStatus: t.DataStatus, Value: numText(t.Value),
 		Threshold: numText(t.Threshold), EntityID: t.EntityID, Labels: t.Labels}
 	if t.Actor != nil {
-		it.Actor = &actorJSON{Kind: t.Actor.Kind, ID: t.Actor.ID}
+		it.Actor = &actorJSON{Kind: t.Actor.Kind, ID: t.Actor.ID, Name: t.Actor.Name}
 	}
 	return it
 }

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.34-rc · 2026-12-26 |
+| **Version** | 1.35-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -780,7 +780,8 @@ M-UI6; where it differs from the paragraph above, that one is as built.
 - **Principal.** On each request the session resolves to `Principal { org, user, teams: SmallVec,
   roles: RoleSet, auth: AuthContext{idp, acr, amr} }`. Users can belong to several teams (ENT-001).
 - **Built-in roles** (ENT-003; [11 §3.1](../product/11-enterprise.md)) are a static
-  `Role → PermissionSet` table compiled into `dash-auth`. Custom roles arrive with T10 (M-UI6).
+  `Role → PermissionSet` table compiled into `dash-auth` (as built, #60: `authz.RolePermissions`, viewer, responder, editor and
+  admin; the server's own work, the alerting pass included, asks no authoriser). Custom roles arrive with T10 (M-UI6).
 - **Data scope.** `DataScope` is compiled per principal by `dash-auth` from the org's scope rules
   (T10 (draft)) and cached by `scope_fp`. At M-UI1 every principal has the full-tenant scope unless
   the org defines scopes; the plumbing (non-optional `RequestCtx.scope`, `ScopeProof`) is present from
@@ -796,11 +797,13 @@ NOT implement its own second factor, and MUST refuse a login through an IdP whos
 #### T06-023 — Authorization at the gateway
 **MUST** — Every route MUST declare the permission it requires (`#[require(Permission::BoardWrite)]`
 on the axum handler), and the gateway MUST check it against the principal's role set before the
-handler runs. Until it does (#60 part B), a server that requires sign-in MUST admit administrators only. List endpoints MUST filter by permission in the query rather than return items for the
+handler runs, and before it reads the body. A route that declares nothing MUST NOT be served: the server MUST refuse to
+start with one. List endpoints MUST filter by permission in the query rather than return items for the
 UI to hide. A refused action returns `forbidden` with a `request_access` hint (§5.2), never a bare
 `403` page. *(Go form, 2026-11-20, #62: the declaration is `x-permission: <permission>` on the
 operation in `api/openapi.yaml`, for example `query.read` on the query routes; the gateway checks it
-from M-UI6. `x-permission-any: [<permission>, …]` lists alternative permissions, any one of which
+from M-UI6. *(2026-12-27, #60:)* routes for everyone, or for whoever is signed in, declare `x-access: public` or `x-access: session`
+instead; the generated table is `internal/gateway/access.gen.go`, and a comma in `x-permission` means all of them. `x-permission-any: [<permission>, …]` lists alternative permissions, any one of which
 allows the operation, beside its `x-permission` (#530: detach by `alert.rule.write` or
 `board.write`).)*
 
@@ -887,7 +890,7 @@ MUST NOT make replicas unready, so alert state, silences and investigations stay
 `{"error":{"code":"scope_denied|budget_exhausted|too_broad|unavailable|invalid|forbidden|virtual_unsupported|not_found|conflict|internal","message":"…","hint":{…},"query_id":"…","fields":[{"pointer":"/rules/0/expr","message_key":"…"}]}}`.
 
 - `hint` carries machine-readable narrowing suggestions, for example the label to add (PRF-031), or
-  `request_access{owner_team}` for `forbidden` (ENT-010).
+  `request_access{owner_team}`, `{board}` or, when the role lacks the permission, `{role}` for `forbidden` (ENT-010).
 - `fields` maps server validation errors to form fields by JSON pointer ([T08](T08-dom-component-kit.md) forms).
 - `not_found` answers an unknown route or object (404); `internal` answers an unexpected server error
   (500), whose details are logged and never returned. A wrong method on a known route is `invalid`
@@ -1084,3 +1087,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.32-rc | 2026-12-26 | #879: §5.1 the areas Shared and Personal in the folder routes, `confirm` |
 | 1.33-rc | 2026-12-26 | #60 part A ([ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.11 local users, sessions and the switch as built; T06-022 allows local passwords; T06-023 administrators only until the routes check roles |
 | 1.34-rc | 2026-12-26 | #60 part A, code review: §4.11 the share of the connection pool that sign-ins and look-ups of sessions may hold |
+| 1.35-rc | 2026-12-27 | #60 part B: T06-023 as built: `x-access`, no route without a declaration; §4.11 the roles' table; §5.2 `request_access{role}` |

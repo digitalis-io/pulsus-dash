@@ -30,6 +30,17 @@ type caller struct {
 	session *auth.Session
 }
 
+// who is the caller as the principal and the author of writes; for nobody both are zero.
+func (c caller) who() (core.Principal, core.Actor) {
+	switch {
+	case c.session != nil:
+		return c.session.Principal(), c.session.Actor()
+	case c.local:
+		return core.LocalPrincipal, core.LocalActor()
+	}
+	return core.Principal{}, core.Actor{}
+}
+
 type callerKey struct{}
 
 func callerFrom(ctx context.Context) (caller, bool) {
@@ -159,9 +170,6 @@ func identify(ctx context.Context, a *auth.Service, t auth.Token, page string) (
 		return caller{}, &reqError{status: http.StatusServiceUnavailable, body: api.ErrorBody{Code: api.Unavailable, Message: msgUnavailable}, retryAfter: "1"}
 	case page != "" && page != s.User.String():
 		return caller{}, errUserChanged
-	case s.Role != core.RoleAdmin:
-		// This release checks no roles on its routes, so while sign-in is on it serves administrators only.
-		return caller{}, errAdminOnly
 	}
 	return caller{session: s}, nil
 }
@@ -171,8 +179,6 @@ var (
 		Hint: hint("reason", "signed_out")}}
 	errUserChanged = &reqError{status: http.StatusUnauthorized, body: api.ErrorBody{Code: api.Unauthenticated,
 		Message: "this browser is signed in as somebody else", Hint: hint("reason", "user_changed")}}
-	errAdminOnly = &reqError{status: http.StatusForbidden, body: api.ErrorBody{Code: api.Forbidden,
-		Message: "only administrators can use this server yet", Hint: hint("reason", "admin_only")}}
 )
 
 // cookieToken reads a cookie; a missing or malformed one is a token nobody has.

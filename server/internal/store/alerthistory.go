@@ -46,6 +46,7 @@ type InstanceRecord struct {
 	Flags                  int16
 	Data                   string
 	EntityID, AckedBy      *uuid.UUID
+	AckedByName            string // when it is a user's (names.go)
 	AckedAt                *time.Time
 	Severity               string
 	Annotations            []byte
@@ -85,6 +86,7 @@ type TransitionRecord struct {
 	EntityID                *uuid.UUID
 	ActorKind               *string
 	ActorID                 *uuid.UUID
+	ActorName               string // when it is a user's (names.go)
 	Labels                  []byte
 }
 
@@ -304,16 +306,15 @@ func (t *OrgTx) InstancesByKeys(ctx context.Context, keys []core.InstanceKey) (m
 	if err != nil {
 		return nil, fmt.Errorf("store: instances by keys: %w", err)
 	}
-	out := make(map[core.InstanceKey]InstanceRecord, len(rows))
+	out := make([]InstanceRecord, 0, len(rows))
 	for _, r := range rows {
-		rec := InstanceRecord{RuleUID: r.Uid, Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Placeholder: r.IsPlaceholder,
+		out = append(out, InstanceRecord{RuleUID: r.Uid, Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Placeholder: r.IsPlaceholder,
 			State: r.State, StateSince: r.StateSince.Time.UTC(), ActiveAt: tsPtr(r.ActiveAt), FiredAt: tsPtr(r.FiredAt),
 			ResolvedAt: tsPtr(r.ResolvedAt), LastEvalAt: tsPtr(r.LastEvalAt), LastValue: f8Ptr(r.LastValue), Flags: r.Flags, Data: r.Data,
 			EntityID: uuidPtr(r.EntityID), AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt), Episode: r.Episode,
-			AckedEpisode: i8Ptr(r.AckedEpisode)}
-		out[core.InstanceKey{Rule: rec.Rule, LabelsHash: rec.LabelsHash}] = rec
+			AckedEpisode: i8Ptr(r.AckedEpisode)})
 	}
-	return out, nil
+	return t.byKey(ctx, out)
 }
 
 // RuleDisplays reads the head severity and annotations of the given rules.
@@ -340,7 +341,8 @@ func (t *OrgTx) Instance(ctx context.Context, rule uuid.UUID, lh [8]byte) (Insta
 	if err != nil {
 		return InstanceRecord{}, notFound("instance", err)
 	}
-	return instanceRecord(r), nil
+	out := instanceRecord(r)
+	return out, t.nameAcks(ctx, []*InstanceRecord{&out})
 }
 
 func transitionRecord(r dbgen.RuleTransitionsRow) TransitionRecord {
@@ -376,7 +378,7 @@ func (t *OrgTx) Transitions(ctx context.Context, f TransitionFilter) ([]Transiti
 	for _, r := range rows {
 		out = append(out, transitionRecord(r))
 	}
-	return out, nil
+	return t.namedTransitions(ctx, out)
 }
 
 // HistorySummary is the window's summary counts (§3.3, #640 §4.4): entries into firing, flap

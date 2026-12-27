@@ -12,7 +12,7 @@ import (
 // refused before any I/O (the service has no database).
 func TestSetRetentionInvalid(t *testing.T) {
 	s := New(nil, nil, nil)
-	rc := &core.RequestCtx{Actor: core.LocalActor()}
+	rc := &core.RequestCtx{Actor: core.LocalActor(), Principal: core.LocalPrincipal}
 	for _, tc := range []struct {
 		d     core.RetentionDomain
 		class int64

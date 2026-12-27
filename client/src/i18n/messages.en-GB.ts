@@ -1290,6 +1290,7 @@ export const messages = {
   'motion.reduced': 'Reduced',
   'role.admin': 'Admin',
   'role.editor': 'Editor',
+  'role.responder': 'Responder',
   'role.viewer': 'Viewer',
 
   'about.title': 'About Pulsus Dash',

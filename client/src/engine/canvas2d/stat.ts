@@ -10,43 +10,31 @@
  *
  * **A grid** (`statGrid`): each tile on a `surface-2` card of `radius-xs`, its name (always shown
  * in a grid, T22-004), its value fitted to the tile, the delta (T22-012) and, with room, its
- * sparkline (in its series colour, a total's in a colour of its panel's title). Colour (`colourMode`): `value` a non-OK value in its
- * state's text colour (an OK value stays in the text colour, so problems stand out, T22-023),
- * `background` a wash of the state colour rising from the foot, `none` neither. Every non-OK
- * tile draws its glyph before the value (VIZ-067, T22-023), and colours come only from
- * `StateColours` (T02-004). A selection dims the tiles it does not hold (T25-006) and rings the
+ * sparkline. Colour (`statGround.ts`): figures and trend shine in the tile's own hue, its state's or
+ * its series'; under `background` that colour fills the tile; `none` leaves the figures in the text
+ * colour. Every non-OK tile draws its glyph before the value (VIZ-067, T22-023), and state colours
+ * come only from `StateColours` (T02-004). A selection dims the tiles it does not hold (T25-006) and rings the
  * ones it does.
  */
 import { font, radius, size, space } from '../../styles/tokens';
-import { statValue, type FrameData, type SeriesFrame, type StatTile } from '../../data/frames';
+import { type FrameData, type SeriesFrame, type StatTile } from '../../data/frames';
 import { formatField, formatOf } from '../../vis/fieldFormat';
 import { StateColours } from '../../theme/stateColours';
 import { statDelta } from '../../vis/statDelta';
 import type { PlotRect, StatSpec, ValueRange } from '../api';
-import { darken, isLight, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import { BAR_FONT, layoutPlot, SPARK_MIN_H, statHead, statValuePx, statValueY } from './layout';
-import { seriesColourIndex, withAlpha } from './palette';
+import { withAlpha } from './palette';
 import { drawFocusRing, matchedKeys } from './selection';
 import { drawSparkline, finiteInWindow } from './sparkline';
+import { groundOf, lightOf, tilesOf, type Ground } from './statGround';
 import { statGrid, statHasTrend, statTextMode } from './statLayout';
 import { splitValue } from './gauge';
 import { frameSummary } from './summary';
 import { fillTabular, tabularWidth } from './tabular';
 import { distinctLabels, fitText } from './text';
 
-/**
- * A tile's wash at its foot, by what it says (T22 §4.2): under `background` a problem burns
- * stronger than an OK, so problems still stand out (T22-023); a plain tile glows faintly in its own
- * colour. The wash is clear at the head, where the text is. On a dark ground the light hues are held
- * back, so the text on them keeps 4.5:1 (VL-009).
- */
-export const WASH = {
-  dark: { ok: 0.32, watch: 0.36, degraded: 0.46, failing: 0.62, unknown: 0.32 },
-  light: { ok: 0.4, watch: 0.62, degraded: 0.62, failing: 0.62, unknown: 0.4 },
-  plain: 0.16,
-} as const;
 /** The tile's inner padding. */
 const PAD = space['2'];
 /** The smallest value font in a grid tile. */
@@ -64,58 +52,11 @@ const UNIT_SHARE = 0.55;
 const unitFont = (px: number): string =>
   `${String(font.weight.medium)} ${String(px * UNIT_SHARE)}px ${font.family.ui}`;
 
-/**
- * The figures' fill: the text colour at their caps, taking on the tile's own colour towards their
- * feet. A problem's figures keep their state's flat colour, and plain ones the text colour.
- */
-function figuresFill(
-  i: LayerInput,
-  text: string,
-  own: string,
-  y: number,
-  px: number,
-): string | CanvasGradient {
-  if (i.plain === true || own === '' || text !== i.colours.text) return text;
-  const g = i.ctx.createLinearGradient(0, y - px * 0.36, 0, y + px * 0.4);
-  g.addColorStop(0, text);
-  g.addColorStop(0.3, text);
-  g.addColorStop(1, mix(text, own, 0.5));
-  return g;
-}
-
-/** `a` mixed towards `b` by `k`, both `#RRGGBB`. */
-function mix(a: string, b: string, k: number): string {
-  const at = (h: string, n: number): number => parseInt(h.slice(n, n + 2), 16);
-  const ch = (n: number): string =>
-    Math.round(at(a, n) + (at(b, n) - at(a, n)) * k)
-      .toString(16)
-      .padStart(2, '0');
-  return `${a.slice(0, 1)}${ch(1)}${ch(3)}${ch(5)}`.toUpperCase();
-}
-
 /** A delta of the usual length (`statDelta`): the room a tile with a baseline run keeps for one. */
 const DELTA_ROOM = '▲ 88.8 %';
 
 const isNonOk = (s: StatTile['state']): boolean =>
   s === 'watch' || s === 'degraded' || s === 'failing';
-
-/** The tiles a frame draws: a `stats` frame's, else one stateless tile of the series or scalar. */
-function tilesOf(data: FrameData): readonly StatTile[] {
-  if (data.kind === 'stats') return data.tiles;
-  const first = data.kind === 'series' ? data.series[0] : undefined;
-  return [
-    {
-      key: first?.key ?? '',
-      labels: first?.labels ?? {},
-      name: '',
-      value: statValue(data),
-      state: null,
-      baseline: null,
-      anomaly: null,
-      spark: first === undefined ? null : { timestamps: first.timestamps, values: first.values },
-    },
-  ];
-}
 
 /** An empty `stats` frame's tile: no value. */
 const NO_TILE: StatTile = Object.freeze({
@@ -151,95 +92,41 @@ function roundRect(ctx: Ctx2D, r: PlotRect, rad: number): void {
   ctx.closePath();
 }
 
-/** A tile's lit ground: `colour` rising from clear at the head to `strength` at the foot. */
-function wash(ctx: Ctx2D, r: PlotRect, colour: string, strength: number): void {
-  const g = ctx.createLinearGradient(r.x, r.y, r.x + r.width * 0.25, r.y + r.height);
-  g.addColorStop(0, withAlpha(colour, strength * 0.12));
-  g.addColorStop(0.45, withAlpha(colour, strength * 0.42));
-  g.addColorStop(1, withAlpha(colour, strength));
+/** The trend's area at its top: rich on the plain card, a veil on a ground, so the colour stays. */
+const CARD_AREA = 0.75;
+const GROUND_AREA = 0.36;
+
+/**
+ * A tile's lit ground: solid at the head, where the board's panel header joins it, a neighbouring
+ * hue at the foot, and a brighter light in the far corner that never reaches the head.
+ */
+function drawGround(ctx: Ctx2D, r: PlotRect, ground: Ground): void {
+  const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.height);
+  g.addColorStop(0, ground.colour);
+  g.addColorStop(0.3, ground.colour);
+  g.addColorStop(1, ground.foot);
   ctx.fillStyle = g;
   ctx.fillRect(r.x, r.y, r.width, r.height);
   const x = r.x + r.width;
   const y = r.y + r.height;
-  const reach = Math.max(r.width, r.height) * 0.65;
-  const glow = ctx.createRadialGradient(x, y, 0, x, y, reach);
-  glow.addColorStop(0, withAlpha(lighten(colour, 0.2), strength * 0.4));
-  glow.addColorStop(1, withAlpha(colour, 0));
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, r.height);
+  glow.addColorStop(0, withAlpha(ground.light, 0.26));
+  glow.addColorStop(1, withAlpha(ground.light, 0));
   ctx.fillStyle = glow;
   ctx.fillRect(r.x, r.y, r.width, r.height);
 }
 
-/** The wash of `x`: its state's under `background`, else its own colour's; null when plain. */
-function washOf(
-  i: LayerInput,
-  spec: StatSpec,
-  x: StatTile,
-  own: string,
-): { colour: string; strength: number } | null {
-  if (i.plain === true) return null;
-  if ((spec.colourMode ?? 'value') === 'background' && x.state !== null) {
-    const strength = WASH[isLight(i.colours.background) ? 'light' : 'dark'][x.state];
-    return { colour: i.colours.state[x.state], strength };
-  }
-  return own === '' ? null : { colour: own, strength: WASH.plain };
-}
-
-/** Whether `x` stands on its state's colour, so its text takes the full text colour and its glyph a stronger tone. */
-const onStateGround = (i: LayerInput, spec: StatSpec, x: StatTile): boolean =>
-  spec.colourMode === 'background' && x.state !== null && i.plain !== true;
-
-/** The glyph's colour: its state's text colour, further from that state's ground when it is on it. */
-function glyphColour(
-  i: LayerInput,
-  spec: StatSpec,
-  x: StatTile,
-  s: NonNullable<StatTile['state']>,
-): string {
-  const own = i.colours.stateText[s];
-  if (!onStateGround(i, spec, x)) return own;
-  return isLight(i.colours.background) ? darken(own, 0.35) : lighten(own, 0.35);
-}
-
 /**
- * The series colours a total may take: blue, green, magenta, teal and violet. The amber, coral and
- * olive ones would read as a warning over a large area of a healthy tile (T22-023).
+ * The colours of `x`: on a ground its text for everything; on the plain card the tile's own light for
+ * the figures and the trend. Under forced colours, without a value, and with `none` the figures are
+ * in the text colour.
  */
-const CALM_SERIES = [0, 2, 3, 4, 6] as const;
-
-/**
- * A series' own colour. A total has no labels, so its key says nothing and every total would share
- * one colour: it takes a colour of its panel's title instead, the same on every load. So does a
- * tile on its own, which has nothing beside it to be told apart from.
- */
-function ownColour(i: LayerInput, spec: StatSpec, x: StatTile, single: boolean): string {
-  if (!Number.isFinite(x.value)) return '';
-  if (!single && Object.keys(x.labels).length > 0) {
-    const at = seriesColourIndex(x);
-    // Beside a sparkline the tile is its series; with none, a warm hue would only read as a warning.
-    const calm = x.spark === null ? (CALM_SERIES[at % CALM_SERIES.length] ?? 0) : at;
-    return i.colours.series[calm] ?? '';
-  }
-  if (spec.title === '') return i.colours.series[seriesColourIndex(x)] ?? '';
-  let h = 0;
-  for (const c of spec.title) h = (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) >>> 0;
-  return i.colours.series[CALM_SERIES[h % CALM_SERIES.length] ?? 0] ?? '';
-}
-
-/** The value's text colour and the sparkline's colour of `x` under the spec's colour mode. */
 function coloursOf(i: LayerInput, spec: StatSpec, x: StatTile, single: boolean) {
-  const series = ownColour(i, spec, x, single);
-  if ((spec.colourMode ?? 'value') !== 'value' || x.state === null || i.plain === true) {
-    // On a state's ground the trend is drawn in that state's lighter text colour, not a second hue.
-    const onState = spec.colourMode === 'background' && i.plain !== true ? x.state : null;
-    return {
-      text: i.colours.text,
-      line: onState === null ? series : lighten(i.colours.stateText[onState], 0.15),
-    };
-  }
-  // Problems stand out (T22-023): only watch, degraded and failing values are coloured; the
-  // sparkline keeps its series colour (ADR-0022), so a state colour marks only the value.
-  const text = isNonOk(x.state) ? i.colours.stateText[x.state] : i.colours.text;
-  return { text, line: series };
+  const ground = i.plain === true ? null : groundOf(i.colours, spec, x, single);
+  if (ground !== null) return { ground, text: ground.text, line: ground.text };
+  const light = lightOf(i.colours, spec, x, single);
+  const lit = i.plain !== true && spec.colourMode !== 'none' && light !== '';
+  return { ground, text: lit ? light : i.colours.text, line: light };
 }
 
 /** Text in the UI sans at `font.size.sm`, quieter than the value, fitted to `room` (null: nothing fits). */
@@ -250,13 +137,11 @@ function fillSmall(
   x: number,
   y: number,
   room: number,
-  full: boolean,
+  on: string | null,
 ): void {
   ctx.font = BAR_FONT;
-  // On a tile's colour wash the muted grey would sink; the text colour, a little quieter, reads; on a
-  // state's ground (`full`) at its full strength.
-  ctx.fillStyle =
-    i.plain === true ? i.colours.axisText : withAlpha(i.colours.text, full ? 1 : 0.82);
+  // On a solid ground (`on`, its text colour) the muted grey would sink.
+  ctx.fillStyle = on ?? i.colours.axisText;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   const fitted = ctx.measureText(text).width <= room ? text : fitText(ctx, text, room);
@@ -271,11 +156,11 @@ function centreSmall(
   x: number,
   y: number,
   room: number,
-  full: boolean,
+  on: string | null,
 ): void {
   ctx.font = BAR_FONT;
   const at = x + Math.max(0, (room - ctx.measureText(text).width) / 2);
-  fillSmall(ctx, i, text, at, y, room, full);
+  fillSmall(ctx, i, text, at, y, room, on);
 }
 
 /** A tile's value in its field format (#421, ADR-0071): `—` or its no-value text when missing. */
@@ -295,15 +180,11 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
     i.cssH >= SPARK_MIN_H &&
     finiteInWindow(spark, i.window) >= 1;
   const mode = statTextMode(spec.textMode, 1);
-  const ground = washOf(i, spec, x, ownColour(i, spec, x, true));
-  const full = onStateGround(i, spec, x);
-  if (ground !== null) {
-    const all = { x: 0, y: 0, width: i.cssW, height: i.cssH };
-    wash(ctx, all, ground.colour, ground.strength);
-  }
+  const c = coloursOf(i, spec, x, true);
+  const on = c.ground?.text ?? null;
+  if (c.ground !== null) drawGround(ctx, { x: 0, y: 0, width: i.cssW, height: i.cssH }, c.ground);
   // A refresh counts the number on screen to the new one (`statMotion.ts`).
   const drawn = i.stat?.value ?? x.value;
-  const c = coloursOf(i, spec, x, true);
   // The value centred, 36 % of the tile's height, over its trend or in the middle of the tile without
   // one; the DOM subline sits under it; the sparkline spans the tile under the head. Tabular figures: a counting number keeps its width.
   const main = mode === 'name' ? x.name : statValueText(spec, x.key, drawn);
@@ -331,7 +212,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   ctx.textBaseline = 'middle';
   const valueY = statValueY(i.cssH, statHasTrend(spec.graphMode, data));
   const d = x.baseline === null ? null : statDelta(x.value, x.baseline, baselineOf(data)).text;
-  const name = mode === 'valueAndName' && x.name !== '' ? x.name : null;
+  const name = mode === 'valueAndName' && x.name !== '' && x.name !== '{}' ? x.name : null;
   // The delta and the name on a line of their own at the tile's foot; a tile too short for that
   // keeps them beside the value.
   const small = [d, name].filter((s) => s !== null).join(' · ');
@@ -359,11 +240,11 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   ctx.font = valueFont(px);
   let at = (i.cssW - shownW - (besideW > 0 ? besideW + space['3'] : 0)) / 2;
   if (glyph !== null && x.state !== null) {
-    ctx.fillStyle = glyphColour(i, spec, x, x.state);
+    ctx.fillStyle = i.plain === true ? i.colours.stateText[x.state] : c.text;
     ctx.fillText(glyph, at, valueY);
     at += ctx.measureText(glyph).width + space['1'];
   }
-  ctx.fillStyle = figuresFill(i, c.text, c.line, valueY, px);
+  ctx.fillStyle = c.text;
   if (mode === 'name')
     ctx.fillText(fitText(ctx, main, i.cssW - at - space['3']) ?? main, at, valueY);
   else if (counting) fillTabular(ctx, split.figures, at, valueY);
@@ -372,19 +253,19 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   if (split.unit !== '') {
     // The unit is quieter and smaller, on the figures' baseline.
     ctx.font = unitFont(px);
-    ctx.fillStyle = withAlpha(c.text, full ? 1 : 0.72);
+    ctx.fillStyle = withAlpha(c.text, on !== null ? 0.9 : 0.72);
     ctx.fillText(` ${split.unit}`, end, valueY + px * 0.32 * (1 - UNIT_SHARE));
     end += ctx.measureText(` ${split.unit}`).width;
   }
   if (small !== '' && foot) {
     ctx.font = BAR_FONT;
     const w = Math.min(fit, smallW);
-    fillSmall(ctx, i, small, (i.cssW - w) / 2 + lead, footY, fit - lead, full);
+    fillSmall(ctx, i, small, (i.cssW - w) / 2 + lead, footY, fit - lead, on);
   } else if (small !== '' && besideW > 0) {
     // A name that doesn't fit after the delta's room starts in it; the value stays where it is.
     ctx.font = BAR_FONT;
     const off = besideW - lead >= ctx.measureText(small).width ? lead : 0;
-    fillSmall(ctx, i, small, end + space['3'] + off, valueY, besideW - off, full);
+    fillSmall(ctx, i, small, end + space['3'] + off, valueY, besideW - off, on);
   }
   const range = sparkOn
     ? drawSparkline(
@@ -395,6 +276,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
         c.line,
         i.stat?.spark ?? spec.tileRange?.[x.key] ?? spec.valueRange ?? null,
         i.plain !== true,
+        on === null ? CARD_AREA : GROUND_AREA,
       )
     : null;
   // T25-006: the tile's own key selected → a 2 px focus ring inside the tile.
@@ -446,14 +328,14 @@ function drawTile(
   ctx.save();
   roundRect(ctx, r, radius.xs);
   ctx.clip();
-  const ground = washOf(i, spec, x, ownColour(i, spec, x, false));
-  const full = onStateGround(i, spec, x);
-  if (ground !== null) wash(ctx, r, ground.colour, ground.strength);
+  const c = coloursOf(i, spec, x, false);
+  const on = c.ground?.text ?? null;
+  if (c.ground !== null) drawGround(ctx, r, c.ground);
   const mode = statTextMode(spec.textMode, n);
   const room = r.width - 2 * PAD;
   let y = r.y + PAD;
   if (mode !== 'name') {
-    centreSmall(ctx, i, label, r.x + PAD, y + LINE_H / 2, room, full);
+    centreSmall(ctx, i, label, r.x + PAD, y + LINE_H / 2, room, on);
     y += LINE_H;
   }
   const spark = sparkSeries(x);
@@ -488,7 +370,6 @@ function drawTile(
       ctx.font = valueFont(px);
     }
   }
-  const c = coloursOf(i, spec, x, false);
   // Without a trend the value (or the name) sits in the middle of what is left.
   if (sparkH === 0) y += Math.max(0, (free - px * font.lineHeight.tight) / 2);
   if (free >= MIN_VALUE_PX) {
@@ -499,17 +380,17 @@ function drawTile(
     const whole = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
     let at = r.x + PAD + Math.max(0, (room - whole) / 2);
     if (glyph !== null && x.state !== null) {
-      ctx.fillStyle = glyphColour(i, spec, x, x.state);
+      ctx.fillStyle = i.plain === true ? i.colours.stateText[x.state] : c.text;
       ctx.fillText(glyph, at, vy);
       at += ctx.measureText(`${glyph} `).width;
     }
-    ctx.fillStyle = figuresFill(i, c.text, c.line, vy, px);
+    ctx.fillStyle = c.text;
     const fitted = mode === 'name' ? (fitText(ctx, main, r.x + r.width - PAD - at) ?? main) : main;
     if (mode === 'name') ctx.fillText(fitted, at, vy);
     else ctx.fillText(fitted, at, vy);
     y += px * font.lineHeight.tight;
     if (d !== null && line) {
-      centreSmall(ctx, i, d, r.x + PAD, y + LINE_H / 2, room, full);
+      centreSmall(ctx, i, d, r.x + PAD, y + LINE_H / 2, room, on);
       y += LINE_H;
     }
   }
@@ -522,6 +403,7 @@ function drawTile(
       c.line,
       spec.tileRange?.[x.key] ?? spec.valueRange ?? null,
       i.plain !== true,
+      on === null ? CARD_AREA : GROUND_AREA,
     );
   }
   ctx.restore();

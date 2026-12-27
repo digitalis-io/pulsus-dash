@@ -2830,9 +2830,10 @@ func (e PreviewPayload2Kind) Valid() bool {
 
 // Defines values for PrincipalRole.
 const (
-	Admin  PrincipalRole = "admin"
-	Editor PrincipalRole = "editor"
-	Viewer PrincipalRole = "viewer"
+	Admin     PrincipalRole = "admin"
+	Editor    PrincipalRole = "editor"
+	Responder PrincipalRole = "responder"
+	Viewer    PrincipalRole = "viewer"
 )
 
 // Valid indicates whether the value is a known member of the PrincipalRole enum.
@@ -2841,6 +2842,8 @@ func (e PrincipalRole) Valid() bool {
 	case Admin:
 		return true
 	case Editor:
+		return true
+	case Responder:
 		return true
 	case Viewer:
 		return true
@@ -5077,6 +5080,9 @@ type AlertEvent struct {
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
 
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName *string `json:"ackedByName,omitempty"`
+
 	// At ms since the Unix epoch
 	At EpochMs `json:"at"`
 
@@ -5126,6 +5132,9 @@ type AlertEventDetail struct {
 	// AckedAt ms since the Unix epoch
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName *string `json:"ackedByName,omitempty"`
 
 	// At ms since the Unix epoch
 	At EpochMs `json:"at"`
@@ -5310,6 +5319,9 @@ type AlertFeedRow struct {
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
 
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName *string `json:"ackedByName,omitempty"`
+
 	// ActiveAt ms since the Unix epoch
 	ActiveAt   *EpochMs               `json:"activeAt,omitempty"`
 	DataStatus AlertFeedRowDataStatus `json:"dataStatus"`
@@ -5386,6 +5398,9 @@ type AlertFeedServer2 struct {
 	Actor struct {
 		Id   openapi_types.UUID `json:"id"`
 		Kind string             `json:"kind"`
+
+		// Name A user's name, as it is now (#60)
+		Name *string `json:"name,omitempty"`
 	} `json:"actor"`
 
 	// At ms since the Unix epoch
@@ -5497,6 +5512,9 @@ type AlertInstance struct {
 	// AckedAt ms since the Unix epoch
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName *string `json:"ackedByName,omitempty"`
 
 	// ActiveAt ms since the Unix epoch
 	ActiveAt    *EpochMs                `json:"activeAt,omitempty"`
@@ -5793,7 +5811,7 @@ type AlertRule struct {
 	Uid           string        `json:"uid"`
 	UpdatedAt     time.Time     `json:"updatedAt"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
@@ -5953,7 +5971,7 @@ type AlertRuleListItem struct {
 	Uid       string    `json:"uid"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
@@ -6147,14 +6165,14 @@ type AlertRuleSummary struct {
 	Uid       string    `json:"uid"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
 
 // AlertRuleVersion defines model for AlertRuleVersion.
 type AlertRuleVersion struct {
-	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	Author        Author                 `json:"author"`
 	CreatedAt     time.Time              `json:"createdAt"`
 	SchemaVersion int64                  `json:"schemaVersion"`
@@ -6168,7 +6186,7 @@ type AlertRuleVersionSource string
 
 // AlertRuleVersionInfo defines model for AlertRuleVersionInfo.
 type AlertRuleVersionInfo struct {
-	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	Author    Author                     `json:"author"`
 	CreatedAt time.Time                  `json:"createdAt"`
 	Source    AlertRuleVersionInfoSource `json:"source"`
@@ -6201,6 +6219,9 @@ type AlertTransition struct {
 	Actor *struct {
 		Id   openapi_types.UUID `json:"id"`
 		Kind string             `json:"kind"`
+
+		// Name A user's name, as it is now (#60)
+		Name *string `json:"name,omitempty"`
 	} `json:"actor,omitempty"`
 
 	// At ms since the Unix epoch
@@ -6548,7 +6569,7 @@ type AttemptPage struct {
 	NextCursor *string   `json:"nextCursor,omitempty"`
 }
 
-// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 type Author struct {
 	Id   *openapi_types.UUID `json:"id,omitempty"`
 	Kind AuthorKind          `json:"kind"`
@@ -6598,7 +6619,7 @@ type Board struct {
 	Uid           string          `json:"uid"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updated_by"`
 	Version   int64  `json:"version"`
 }
@@ -6702,7 +6723,7 @@ type BoardSummary struct {
 	Uid       string           `json:"uid"`
 	UpdatedAt time.Time        `json:"updated_at"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updated_by"`
 	Version   int64  `json:"version"`
 }
@@ -6755,8 +6776,11 @@ type Bootstrap struct {
 	DefaultTenant string       `json:"default_tenant"`
 	Http2Limits   *Http2Limits `json:"http2_limits,omitempty"`
 	Org           OrgInfo      `json:"org"`
-	Principal     Principal    `json:"principal"`
-	Server        Version      `json:"server"`
+
+	// Permissions Present while sign-in is required (#60): what the user's role allows, as in x-permission.
+	Permissions *[]string `json:"permissions,omitempty"`
+	Principal   Principal `json:"principal"`
+	Server      Version   `json:"server"`
 
 	// SignIn Present and true while sign-in is required (#60); principal is then the signed-in user.
 	SignIn  *bool        `json:"sign_in,omitempty"`
@@ -7469,13 +7493,16 @@ type Http2Limits struct {
 // Incident An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R's latest leave, with resolvedBy for a human resolve); severity is R's highest head severity; title and firstEntity are R's earliest-joined member's (redacted); entityIds R's redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R's active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0); mergedInto (the detail only) the incident this one merged into, always the survivor (#693: a merged incident is resolved and never listed); originEntity the entity of R's earliest-joined member with role origin (redacted), absent when none.
 type Incident struct {
 	// AckedAt ms since the Unix epoch
-	AckedAt          *EpochMs            `json:"ackedAt,omitempty"`
-	AckedBy          *openapi_types.UUID `json:"ackedBy,omitempty"`
-	ActiveAlertCount int                 `json:"activeAlertCount"`
-	AlertCount       int                 `json:"alertCount"`
-	CareScore        float32             `json:"careScore"`
-	EntityIds        []string            `json:"entityIds"`
-	FirstEntity      *string             `json:"firstEntity,omitempty"`
+	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
+	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName      *string  `json:"ackedByName,omitempty"`
+	ActiveAlertCount int      `json:"activeAlertCount"`
+	AlertCount       int      `json:"alertCount"`
+	CareScore        float32  `json:"careScore"`
+	EntityIds        []string `json:"entityIds"`
+	FirstEntity      *string  `json:"firstEntity,omitempty"`
 
 	// Id An incident id: INC-n, n the organisation's incident number (#678, #695)
 	Id IncidentId `json:"id"`
@@ -7499,9 +7526,12 @@ type Incident struct {
 	// ResolvedAt ms since the Unix epoch
 	ResolvedAt *EpochMs            `json:"resolvedAt,omitempty"`
 	ResolvedBy *openapi_types.UUID `json:"resolvedBy,omitempty"`
-	Severity   string              `json:"severity"`
-	Status     IncidentStatus      `json:"status"`
-	Title      string              `json:"title"`
+
+	// ResolvedByName The name of the user who resolved it, as it is now (#60); absent for the local user
+	ResolvedByName *string        `json:"resolvedByName,omitempty"`
+	Severity       string         `json:"severity"`
+	Status         IncidentStatus `json:"status"`
+	Title          string         `json:"title"`
 
 	// UnownedSince ms since the Unix epoch
 	UnownedSince *EpochMs `json:"unownedSince,omitempty"`
@@ -7513,13 +7543,16 @@ type IncidentStatus string
 // IncidentDetail An Incident with at most 200 members of R (the active ones first) and their lanes (lanes[i] is members[i]'s) over [timelineFrom, timelineTo].
 type IncidentDetail struct {
 	// AckedAt ms since the Unix epoch
-	AckedAt          *EpochMs            `json:"ackedAt,omitempty"`
-	AckedBy          *openapi_types.UUID `json:"ackedBy,omitempty"`
-	ActiveAlertCount int                 `json:"activeAlertCount"`
-	AlertCount       int                 `json:"alertCount"`
-	CareScore        float32             `json:"careScore"`
-	EntityIds        []string            `json:"entityIds"`
-	FirstEntity      *string             `json:"firstEntity,omitempty"`
+	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
+	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName      *string  `json:"ackedByName,omitempty"`
+	ActiveAlertCount int      `json:"activeAlertCount"`
+	AlertCount       int      `json:"alertCount"`
+	CareScore        float32  `json:"careScore"`
+	EntityIds        []string `json:"entityIds"`
+	FirstEntity      *string  `json:"firstEntity,omitempty"`
 
 	// Id An incident id: INC-n, n the organisation's incident number (#678, #695)
 	Id    IncidentId     `json:"id"`
@@ -7544,10 +7577,13 @@ type IncidentDetail struct {
 	OriginEntity *string `json:"originEntity,omitempty"`
 
 	// ResolvedAt ms since the Unix epoch
-	ResolvedAt *EpochMs             `json:"resolvedAt,omitempty"`
-	ResolvedBy *openapi_types.UUID  `json:"resolvedBy,omitempty"`
-	Severity   string               `json:"severity"`
-	Status     IncidentDetailStatus `json:"status"`
+	ResolvedAt *EpochMs            `json:"resolvedAt,omitempty"`
+	ResolvedBy *openapi_types.UUID `json:"resolvedBy,omitempty"`
+
+	// ResolvedByName The name of the user who resolved it, as it is now (#60); absent for the local user
+	ResolvedByName *string              `json:"resolvedByName,omitempty"`
+	Severity       string               `json:"severity"`
+	Status         IncidentDetailStatus `json:"status"`
 
 	// TimelineFrom ms since the Unix epoch
 	TimelineFrom EpochMs `json:"timelineFrom"`
@@ -8205,7 +8241,7 @@ type NotificationPolicy struct {
 	RoutedVersion int64      `json:"routedVersion"`
 	UpdatedAt     *time.Time `json:"updatedAt,omitempty"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy *Author `json:"updatedBy,omitempty"`
 	Version   int64   `json:"version"`
 }
@@ -9055,7 +9091,7 @@ type RedactionPolicy struct {
 	Policy    RedactionPolicyDocument `json:"policy"`
 	UpdatedAt *time.Time              `json:"updatedAt,omitempty"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy *Author `json:"updatedBy,omitempty"`
 	Version   int64   `json:"version"`
 }

@@ -305,7 +305,7 @@ func buildInstance(r store.InstanceRecord, id string, labels map[string]string, 
 		Labels: labels, Annotations: ann}
 	if alertcore.EffectiveAck(r.State, r.Flags, r.AckedEpisode, r.Episode) {
 		out.Flags = flagNames(r.Flags)
-		out.AckedBy, out.AckedAt = r.AckedBy, r.AckedAt
+		out.AckedBy, out.AckedByName, out.AckedAt = r.AckedBy, r.AckedByName, r.AckedAt
 	}
 	if r.IncidentNumber != nil {
 		out.Incident = core.IncidentID(*r.IncidentNumber)
@@ -740,7 +740,7 @@ func (rd *reader) transition(rule uuid.UUID, r store.TransitionRecord, labels ma
 		FlagsAfter: flagNames(r.FlagsAfter), Instance: instanceID(rd.k, rule, r.LabelsHash), RuleVersion: r.RuleVersion,
 		Severity: r.Severity, DataStatus: r.DataStatus, Value: r.Value, Threshold: r.Threshold, EntityID: r.EntityID, Labels: labels}
 	if r.ActorKind != nil && r.ActorID != nil {
-		it.Actor = &core.TransitionActor{Kind: *r.ActorKind, ID: *r.ActorID}
+		it.Actor = &core.TransitionActor{Kind: *r.ActorKind, ID: *r.ActorID, Name: r.ActorName}
 	}
 	return it
 }

@@ -5,6 +5,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -628,5 +629,62 @@ func TestPruneRuns(t *testing.T) {
 		}
 		cancel()
 		<-done
+	})
+}
+
+// A client that holds many connections takes some of the places, and never all: beside it a browser that the user
+// has signed in on gets in, from another address, and from the same one unless the client makes up known browsers
+// (row 1 of #884's second code review).
+func TestOneClientLeavesPlaces(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+		for i, x := range []struct {
+			what  string
+			made  bool // the client sends made-up cookies of known browsers
+			froms []netip.Addr
+			held  int64
+		}{{"without cookies", false, []netip.Addr{home, addr(0)}, 2}, {"with made-up cookies", true, []netip.Addr{home}, 2}} {
+			s, client := nodeOf(t, tdb.AppURL, Options{}, 32), addr(i)
+			device := mustSignIn(t, s, adaMail, adaPass).Device
+			if _, err := signIn(t, s, "x@example.org", wrong, client, ""); !errors.Is(err, ErrSignIn) {
+				t.Fatal(err)
+			}
+			// The client's attempts stick in the database: they all want the row of its address.
+			commit := storetest.InTx(t, tdb.SuperURL, "SELECT 1 FROM sign_in_failures WHERE account IS NULL FOR UPDATE")
+			var wg sync.WaitGroup
+			for range 90 {
+				cookie := ""
+				if x.made {
+					cookie, _, _ = newToken()
+				}
+				wg.Go(func() {
+					_, err := signIn(t, s, "x@example.org", wrong, client, cookie)
+					var throttled *ThrottledError
+					if !errors.Is(err, ErrBusy) && !errors.Is(err, ErrSignIn) && !errors.As(err, &throttled) {
+						t.Errorf("the client: %v", err)
+					}
+				})
+			}
+			const stuck = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+			for deadline := time.Now().Add(10 * time.Second); storetest.QueryInt(t, tdb.SuperURL, stuck) < x.held; time.Sleep(5 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the client's places aren't taken")
+				}
+			}
+			for _, from := range x.froms {
+				for range 5 {
+					if _, err := signIn(t, s, adaMail, adaPass, from, device); err != nil {
+						t.Errorf("%s: a known browser at %s: %v", x.what, from, err)
+					}
+				}
+			}
+			if n := storetest.QueryInt(t, tdb.SuperURL, stuck); n != x.held {
+				t.Errorf("%s: one client holds %d of the 8 places, want %d", x.what, n, x.held)
+			}
+			commit()
+			wg.Wait()
+			if n := s.perAddress.size(); n != 0 {
+				t.Errorf("%d addresses are still remembered", n)
+			}
+		}
 	})
 }

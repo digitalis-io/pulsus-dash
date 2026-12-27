@@ -20,7 +20,7 @@ import type { Group, IncidentHistory } from '../alerts/core/figures';
 
 export type { LogqlPlannedQuery, PlannedQuery };
 
-export type Role = 'admin' | 'editor' | 'viewer';
+export type Role = 'admin' | 'editor' | 'responder' | 'viewer';
 
 export interface User {
   id: string;

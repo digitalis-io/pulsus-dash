@@ -2,12 +2,13 @@ openapi: 3.1.0
 info: { title: Pulsus Dash API, version: 0.1.0, license: { name: AGPL-3.0-only, identifier: AGPL-3.0-only } }
 paths:
   /healthz:
-    get: { operationId: getHealthz, tags: [ops], responses: { '200': { description: Process alive, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } } } }
+    get: { operationId: getHealthz, x-access: public, tags: [ops], responses: { '200': { description: Process alive, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } } } }
   /startupz:
-    get: { operationId: getStartupz, tags: [ops], responses: { '200': { description: Start-up complete, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } } } }
+    get: { operationId: getStartupz, x-access: public, tags: [ops], responses: { '200': { description: Start-up complete, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } } } }
   /readyz:
     get:
       operationId: getReadyz
+      x-access: public
       tags: [ops]
       responses:
         '200': { description: Ready, content: { application/json: { schema: { $ref: '#/components/schemas/Ready' } } } }
@@ -15,6 +16,7 @@ paths:
   /api/dash/v1/version:
     get:
       operationId: getVersion
+      x-access: session
       tags: [meta]
       responses:
         '200': { description: Server version, content: { application/json: { schema: { $ref: '#/components/schemas/Version' } } } }
@@ -22,6 +24,7 @@ paths:
   /api/dash/v1/bootstrap:
     get:
       operationId: getBootstrap
+      x-access: session
       tags: [meta]
       responses:
         '200': { description: Principal, organisation, tenants and server, content: { application/json: { schema: { $ref: '#/components/schemas/Bootstrap' } } } }
@@ -30,10 +33,15 @@ paths:
   # Sign-in (#60, T06-022, docs/server/authentication.md). While it is required, every route but the probes,
   # csp-report and the first three here answers 401 unauthenticated without a session (hint.reason signed_out), or
   # when X-Pulsus-User names somebody else (user_changed). A write from another site is 403 (cross_origin).
+  # Who may call an operation is declared by x-access (public or session) or x-permission (T06-023,
+  # docs/server/authorization.md): a role without the permission gets 403 forbidden, with the permission as
+  # hint.reason and the least role that has it as hint.request_access.role, before anything is read. While sign-in
+  # is off everybody is an administrator. An operation that declares neither stops the generator and the server.
   # Hand-written handlers; excluded from server generation.
   /auth/options:
     get:
       operationId: getSignInOptions
+      x-access: public
       tags: [auth]
       responses:
         '200': { description: Whether and how to sign in, content: { application/json: { schema: { $ref: '#/components/schemas/SignInOptions' } } } }
@@ -41,6 +49,7 @@ paths:
   /auth/password:
     post:
       operationId: signInWithPassword
+      x-access: public
       tags: [auth]
       description: 'Opens a session under a new id and sets its cookie, and one that marks the browser as known. A temporary password opens none: it needs new_password in the same request, which is read only then.'
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordSignIn' } } } }
@@ -56,6 +65,7 @@ paths:
   /auth/logout:
     post:
       operationId: signOut
+      x-access: public
       tags: [auth]
       description: Ends the session and clears its cookie. Without a session it does nothing.
       requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/SignOut' } } } }
@@ -68,6 +78,7 @@ paths:
   /auth/password/change:
     post:
       operationId: changePassword
+      x-access: session
       tags: [auth]
       description: Sets the signed-in user's password, ends all their sessions and gives this browser a new one. A wrong current password counts as a failed sign-in does.
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordChange' } } } }
@@ -82,6 +93,7 @@ paths:
   /api/dash/v1/csp-report:
     post:
       operationId: postCspReport
+      x-access: public
       tags: [ops]
       description: CSP violation reports (T18-003). Hand-written handler; excluded from server generation.
       requestBody:
@@ -100,6 +112,7 @@ paths:
   /api/dash/v1/boards:
     get:
       operationId: listBoards
+      x-permission: board.read
       tags: [boards]
       parameters:
         - { name: q, in: query, required: false, description: 'Title substring or exact tag, ASCII case-insensitive; 1–100 characters, no Cc', schema: { type: string, minLength: 1, maxLength: 100 } }
@@ -110,6 +123,7 @@ paths:
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     post:
       operationId: createBoard
+      x-permission: board.write
       tags: [boards]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BoardCreate' } } } }
       responses:
@@ -125,6 +139,7 @@ paths:
   /api/dash/v1/boards/{uid}:
     get:
       operationId: getBoard
+      x-permission: board.read
       tags: [boards]
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -134,6 +149,7 @@ paths:
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     put:
       operationId: updateBoard
+      x-permission: board.write
       tags: [boards]
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -149,6 +165,7 @@ paths:
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     delete:
       operationId: deleteBoard
+      x-permission: board.write
       tags: [boards]
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -163,6 +180,7 @@ paths:
   /api/dash/v1/boards/{uid}/folder:
     put:
       operationId: moveBoard
+      x-permission: board.write
       tags: [boards]
       description: Moves a board into a folder. Its version, ETag and link stay (#877). A move from Shared to Personal by which others lose something needs confirm (#879).
       parameters:
@@ -178,6 +196,7 @@ paths:
   /api/dash/v1/board-tree:
     get:
       operationId: getBoardTree
+      x-permission: board.read
       tags: [boards]
       description: 'The folders of Shared and of the caller''s Personal area, and at most 2000 boards of each, each with where it is; both by title, ignoring case, then uid (#877, #879).'
       responses:
@@ -186,6 +205,7 @@ paths:
   /api/dash/v1/folders:
     post:
       operationId: createFolder
+      x-permission: board.write
       tags: [boards]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FolderCreate' } } } }
       responses:
@@ -196,6 +216,7 @@ paths:
   /api/dash/v1/folders/{uid}:
     patch:
       operationId: updateFolder
+      x-permission: board.write
       tags: [boards]
       description: 'Renames a folder, moves it with all it holds, or both. A move from Shared to Personal by which others lose something needs confirm; alert rules filed in the folder then go to the top level of Shared (#879).'
       parameters:
@@ -210,6 +231,7 @@ paths:
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     delete:
       operationId: deleteFolder
+      x-permission: board.write
       tags: [boards]
       description: Deletes a folder and moves its boards and folders to its parent. No board is deleted.
       parameters:
@@ -223,6 +245,7 @@ paths:
   /api/dash/v1/me/starred-boards:
     get:
       operationId: listStarredBoards
+      x-access: session
       tags: [boards]
       responses:
         '200': { description: Boards starred by the principal, content: { application/json: { schema: { $ref: '#/components/schemas/BoardRefList' } } } }
@@ -230,6 +253,7 @@ paths:
   /api/dash/v1/me/starred-boards/{uid}:
     put:
       operationId: starBoard
+      x-access: session
       tags: [boards]
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -239,6 +263,7 @@ paths:
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
     delete:
       operationId: unstarBoard
+      x-access: session
       tags: [boards]
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -248,6 +273,7 @@ paths:
   /api/dash/v1/me/recent-boards:
     get:
       operationId: listRecentBoards
+      x-access: session
       tags: [boards]
       parameters:
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 5 } }
@@ -257,6 +283,7 @@ paths:
   /api/dash/v1/me/recent-boards/{uid}:
     put:
       operationId: recordBoardView
+      x-access: session
       tags: [boards]
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -1643,7 +1670,7 @@ components:
         id: { type: string }
         name: { type: string }
         email: { type: string }
-        role: { type: string, enum: [admin, editor, viewer] }
+        role: { type: string, enum: [admin, editor, responder, viewer] }
     SignInOptions:
       type: object
       additionalProperties: false
@@ -2082,6 +2109,7 @@ components:
         server: { $ref: '#/components/schemas/Version' }
         can_sign_out: { type: boolean }
         sign_in: { type: boolean, description: 'Present and true while sign-in is required (#60); principal is then the signed-in user.' }
+        permissions: { type: array, items: { type: string }, description: 'Present while sign-in is required (#60): what the user''s role allows, as in x-permission.' }
         http2_limits: { $ref: '#/components/schemas/Http2Limits' }   # #554; absent from an old BFF
     Http2Limits:   # the board range scheduler's caps over HTTP/2 or HTTP/3 (config client.http2_*, #554)
       type: object
@@ -2664,7 +2692,7 @@ components:
     # when absent) and value (last when absent); placement and value only with list
     # (board.json.unknownKey otherwise). Server rules.
     Legend: { type: object, additionalProperties: false, required: [mode], properties: { mode: { type: string, enum: [table, list, hidden] }, placement: { type: string, enum: [bottom, right] }, value: { type: string, enum: [last, none] } } }
-    Author: { type: object, additionalProperties: false, required: [kind, name], description: 'The principal of a write (#530 §3.7): name is the display name stored with it, else the kind''s default; id is absent for local and system', properties: { kind: { type: string, enum: [local, user, service_account, system] }, name: { type: string }, id: { type: string, format: uuid } } }
+    Author: { type: object, additionalProperties: false, required: [kind, name], description: 'The principal of a write (#530 §3.7): name is the display name stored with it, else the user''s name now (#60), else the kind''s default; id is absent for local and system', properties: { kind: { type: string, enum: [local, user, service_account, system] }, name: { type: string }, id: { type: string, format: uuid } } }
     BoardSummary:
       type: object
       additionalProperties: false
@@ -3132,6 +3160,7 @@ components:
         labels: { type: object, additionalProperties: { type: string }, description: 'Redacted, without the rule''s own' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
     AlertEventDetail:
       type: object
       additionalProperties: false
@@ -3159,6 +3188,7 @@ components:
         labels: { type: object, additionalProperties: { type: string }, description: 'Redacted, without the rule''s own' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs', description: The rule's newest evaluation }
         stale: { type: boolean, description: 'The rule should run and is overdue for an evaluation: what is said here is as of lastEvalAt' }
         canAck: { type: boolean, description: The caller may acknowledge this rule's alerts (alert.ack) }
@@ -3226,6 +3256,7 @@ components:
         severity: { type: string }
         entityId: { type: string, format: uuid }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         labels: { type: object, additionalProperties: { type: string } }
         annotations: { type: object, additionalProperties: { type: string } }
@@ -3251,6 +3282,7 @@ components:
         severity: { type: string }
         entityId: { type: string, format: uuid }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         labels: { type: object, additionalProperties: { type: string } }
         incident: { $ref: '#/components/schemas/IncidentId', description: 'The incident the alert is active in (#695); absent when none, and never set by state-at' }
@@ -3330,7 +3362,7 @@ components:
             rule: { type: string }
             instance: { type: string, pattern: '^[0-9a-f]{32}$' }
             acked: { type: boolean }
-            actor: { type: object, additionalProperties: false, required: [kind, id], properties: { kind: { type: string }, id: { type: string, format: uuid } } }
+            actor: { type: object, additionalProperties: false, required: [kind, id], properties: { kind: { type: string }, id: { type: string, format: uuid }, name: { type: string, description: 'A user''s name, as it is now (#60)' } } }
             at: { $ref: '#/components/schemas/EpochMs' }
         - type: object
           additionalProperties: false
@@ -3399,8 +3431,10 @@ components:
         lastActivityAt: { $ref: '#/components/schemas/EpochMs' }
         resolvedAt: { $ref: '#/components/schemas/EpochMs' }
         resolvedBy: { type: string, format: uuid }
+        resolvedByName: { type: string, description: 'The name of the user who resolved it, as it is now (#60); absent for the local user' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
         unownedSince: { $ref: '#/components/schemas/EpochMs' }
         careScore: { type: number, minimum: 0, maximum: 1 }
         alertCount: { type: integer, minimum: 1 }
@@ -3459,8 +3493,10 @@ components:
         lastActivityAt: { $ref: '#/components/schemas/EpochMs' }
         resolvedAt: { $ref: '#/components/schemas/EpochMs' }
         resolvedBy: { type: string, format: uuid }
+        resolvedByName: { type: string, description: 'The name of the user who resolved it, as it is now (#60); absent for the local user' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
         unownedSince: { $ref: '#/components/schemas/EpochMs' }
         careScore: { type: number, minimum: 0, maximum: 1 }
         alertCount: { type: integer, minimum: 1 }
@@ -3506,7 +3542,7 @@ components:
         value: { type: string }
         threshold: { type: string }
         entityId: { type: string, format: uuid }
-        actor: { type: object, additionalProperties: false, required: [kind, id], properties: { kind: { type: string }, id: { type: string, format: uuid } } }
+        actor: { type: object, additionalProperties: false, required: [kind, id], properties: { kind: { type: string }, id: { type: string, format: uuid }, name: { type: string, description: 'A user''s name, as it is now (#60)' } } }
         labels: { type: object, additionalProperties: { type: string } }
     AlertHistorySummary:
       type: object
