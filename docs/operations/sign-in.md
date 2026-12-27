@@ -159,7 +159,10 @@ sign-ins have connections of their own, up to 2 more on a node.
 - It holds for the last four people who signed in on a browser.
 - **It doesn't cover new browsers.** While an account is under attack, its owner may have to wait up to an hour on a browser that isn't
   known, or be told that too many people are signing in.
-- Whoever copies a browser's cookies can make that browser wait, with ten wrong passwords. Clearing the site's data ends it.
+- Whoever copies a browser's cookies can make a person wait there, with ten wrong passwords for their e-mail. Clearing the site's
+  data ends it.
+- **People who share a browser don't hold each other up.** Each has a turn and a count of failures of their own there, whatever the
+  other does with the cookie, here or elsewhere.
 - One user can't crowd the others out, whatever they do with cookies of their own; many who work together could. `sign_in_refused`
   and the audit log name the address and the user: disable them.
 

@@ -50,7 +50,7 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    attempts that only the cookie of a known browser could save share a quarter of them, since anybody can make one up. **A cookie
    that this server gave out is told apart without the database**: it has a tag over its value and the person's e-mail, an HMAC under
    a key made from the KEK for this alone. Attempts with a true tag have places of their own, a sixteenth of the pool and 2 at most.
-   From first to last there is one such attempt at a time for each browser and two for each person. The tag gives a place, no access: whether the browser is known is still asked of the database. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
+   From first to last there is one such attempt at a time for each person on each browser, and two for each person, so that people who share a browser don't wait for each other. The tag gives a place, no access: whether the browser is known is still asked of the database. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
 
 9. **Every route declares who may call it**, in the API file: everyone, whoever is signed in, or a permission. The router wraps
    each handler with that check as it is registered, and the server doesn't start with a route that declares nothing. The built-in

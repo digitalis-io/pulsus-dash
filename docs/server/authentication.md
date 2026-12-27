@@ -118,7 +118,7 @@ quarter of the places (`TestManyAddressesLeavePlaces`).
 the last four people who signed in on the browser, the last one first. It is sent anew at every sign-in, so its 180 days count from there. A tag is `HMAC(key, organisation ‖ SHA-256(value) ‖ e-mail)` cut to 16 bytes. The key is
 `HMAC(KEK, "pulsus-dash device cookie v1")` (`secrets.Keyring.Derive`), so all servers have the same. New tags are made with the
 primary KEK, and the extra ones still check. An attempt with a true tag passes by the queues above: it has places of its own for all its transactions, a quarter as many as
-the sign-ins' share, and it waits for its turn (`inTurn`): from first to last one at a time for each browser and two for each person
+the sign-ins' share, and it waits for its turn (`inTurn`): from first to last one at a time for each person on each browser, and two for each person
 (`TestTargetedAttackLeavesOwner`, `TestStolenCookieHasOnePlace`, `TestInsiderLeavesOthers`). Its own counter is
 remembered as the others are. The tag opens nothing: a browser that the database doesn't know is held to the counters of strangers.
 A cookie without a tag, or a server without a KEK, goes the way of made-up ones. What is promised is in

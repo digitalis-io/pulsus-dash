@@ -903,6 +903,51 @@ func TestInsiderLeavesOthers(t *testing.T) {
 	})
 }
 
+// Two people share a browser, and so its cookie (review r3 of #894). One of them who copied it goes on signing in with it
+// from elsewhere, with their own right password or a wrong one: the other still gets in there every time.
+func TestSharedBrowserLeavesTheOther(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+		s := nodeOf(t, tdb.AppURL, Options{}, 32)
+		out, err := signIn(t, s, benMail, benPass, home, mustSignIn(t, s, adaMail, adaPass).Device)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shared := ParseDevice(out.Device)
+		for _, m := range []string{adaMail, benMail} {
+			if !shared.vouched(s.o.DeviceKeys, s.o.Org, m) {
+				t.Fatalf("the shared browser has no tag for %s", m)
+			}
+		}
+		for _, password := range []string{benPass, wrong} {
+			ctx, stop := context.WithCancel(itestCtx(t))
+			var wg sync.WaitGroup
+			for range 20 {
+				wg.Go(func() {
+					for ctx.Err() == nil {
+						_, _ = s.SignIn(ctx, SignIn{Email: benMail, Password: password, Address: addr(1), Device: shared})
+					}
+				})
+			}
+			time.Sleep(200 * time.Millisecond)
+			in, worst := 0, time.Duration(0)
+			for end := time.Now().Add(3 * time.Second); time.Now().Before(end); in++ {
+				start := time.Now()
+				if _, err := signIn(t, s, adaMail, adaPass, home, out.Device); err != nil {
+					t.Errorf("Ada on the shared browser, after %d times: %v", in, err)
+					break
+				}
+				worst = max(worst, time.Since(start))
+			}
+			stop()
+			wg.Wait()
+			t.Logf("Ada got in %d times, %v at most", in, worst)
+			if n := s.perDevice.size() + s.perAccount.size(); n != 0 {
+				t.Errorf("%d lanes are left", n)
+			}
+		}
+	})
+}
+
 // tagSuffix is the cookie's tags as they stand behind its value.
 func (d Device) tagSuffix() string {
 	out := ""
