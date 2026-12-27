@@ -14,6 +14,10 @@
  * nested repetition, an inverted range, an unbalanced group). `\d` and `\w` are ASCII. `{n,m}` is
  * unrolled (m ≤ 16 by R5), so the longest valid pattern's program stays under 10 000
  * instructions. Pure; a program keeps its match buffers, so a match allocates nothing.
+ *
+ * `capture` (#888) finds a match anywhere in a subject and returns its first group, by the same
+ * instructions and two save slots per thread: linear too, leftmost, a quantifier as greedy or as
+ * lazy as it is written.
  */
 
 const OP_CHAR = 0;
@@ -24,6 +28,8 @@ const OP_JMP = 4;
 const OP_START = 5;
 const OP_END = 6;
 const OP_MATCH = 7;
+/** The start (a = 0) or end (a = 1) of the first group; only in a program compiled for `capture`. */
+const OP_SAVE = 8;
 
 /** A compiled pattern: its instructions and the Pike VM's reusable thread sets. */
 export interface Program {
@@ -49,7 +55,14 @@ type Node =
   | { readonly t: 'empty' }
   | { readonly t: 'cat'; readonly items: readonly Node[] }
   | { readonly t: 'alt'; readonly items: readonly Node[] }
-  | { readonly t: 'rep'; readonly sub: Node; readonly min: number; readonly max: number };
+  | { readonly t: 'group'; readonly sub: Node }
+  | {
+      readonly t: 'rep';
+      readonly sub: Node;
+      readonly min: number;
+      readonly max: number;
+      readonly lazy: boolean;
+    };
 
 const DIGIT: readonly number[] = [0x30, 0x39];
 const WORD: readonly number[] = [0x30, 0x39, 0x41, 0x5a, 0x5f, 0x5f, 0x61, 0x7a];
@@ -104,6 +117,8 @@ function escapedChar(e: number | undefined): number {
 /** A recursive descent parser over the pattern's code points. */
 class Parser {
   private i = 0;
+  /** Capturing groups opened so far. */
+  groups = 0;
   private readonly s: readonly number[];
 
   constructor(s: readonly number[]) {
@@ -137,8 +152,9 @@ class Parser {
       let atom = this.atom();
       const q = this.quantifier();
       if (q !== null) {
-        atom = { t: 'rep', sub: atom, min: q[0], max: q[1] };
-        if (this.at() === 0x3f) this.i += 1;
+        const lazy = this.at() === 0x3f;
+        if (lazy) this.i += 1;
+        atom = { t: 'rep', sub: atom, min: q[0], max: q[1], lazy };
         // A repetition of a repetition (`a**`, `a{2}{3}`) is refused, as the server's parser does.
         if (this.repeatStart()) throw new SyntaxFault('nested repetition');
       }
@@ -229,14 +245,18 @@ class Parser {
         return { t: 'end' };
       case 0x28: {
         this.i += 1;
+        let first = false;
         if (this.at() === 0x3f) {
           if (this.at(1) !== 0x3a) throw new SyntaxFault('group flag');
           this.i += 2;
+        } else {
+          first = this.groups === 0;
+          this.groups += 1;
         }
         const inner = this.alt();
         if (this.at() !== 0x29) throw new SyntaxFault('missing )');
         this.i += 1;
-        return inner;
+        return first ? { t: 'group', sub: inner } : inner;
       }
       case 0x5b:
         return this.klass();
@@ -308,6 +328,11 @@ class Emitter {
   readonly a: number[] = [];
   readonly b: number[] = [];
   readonly classes: Int32Array[] = [];
+  private readonly saves: boolean;
+
+  constructor(saves: boolean) {
+    this.saves = saves;
+  }
 
   emit(op: number, a = 0, b = 0): number {
     this.op.push(op);
@@ -335,6 +360,11 @@ class Emitter {
         this.emit(OP_END);
         return;
       case 'empty':
+        return;
+      case 'group':
+        if (this.saves) this.emit(OP_SAVE, 0);
+        this.node(n.sub);
+        if (this.saves) this.emit(OP_SAVE, 1);
         return;
       case 'class': {
         const ranges = merged(n.ranges);
@@ -364,22 +394,24 @@ class Emitter {
       }
       case 'rep': {
         for (let k = 0; k < n.min; k++) this.node(n.sub);
+        // A split tries `a` first: the body, or the way out of a lazy repetition.
+        const [body, out] = n.lazy ? [this.b, this.a] : [this.a, this.b];
         if (n.max === -1) {
           const loop = this.emit(OP_SPLIT);
-          this.a[loop] = this.pc;
+          body[loop] = this.pc;
           this.node(n.sub);
           this.emit(OP_JMP, loop);
-          this.b[loop] = this.pc;
+          out[loop] = this.pc;
           return;
         }
         const exits: number[] = [];
         for (let k = n.min; k < n.max; k++) {
           const split = this.emit(OP_SPLIT);
-          this.a[split] = this.pc;
+          body[split] = this.pc;
           exits.push(split);
           this.node(n.sub);
         }
-        for (const e of exits) this.b[e] = this.pc;
+        for (const e of exits) out[e] = this.pc;
       }
     }
   }
@@ -390,20 +422,30 @@ class Emitter {
  * other syntax. A caller refuses what R1 to R6 refuse first (`portableRegexIssue`).
  */
 export function compileRegex(p: string): Program | null {
+  return compile(p, false)?.program ?? null;
+}
+
+/** `p` for `capture`, and how many capturing groups it has; null as `compileRegex`. */
+export function compileCapture(p: string): { program: Program; groups: number } | null {
+  return compile(p, true);
+}
+
+function compile(p: string, saves: boolean): { program: Program; groups: number } | null {
   const cps: number[] = [];
   for (const ch of p) cps.push(ch.codePointAt(0) ?? 0);
+  const parser = new Parser(cps);
   let tree: Node;
   try {
-    tree = new Parser(cps).parse();
+    tree = parser.parse();
   } catch (e) {
     if (e instanceof SyntaxFault) return null;
     throw e;
   }
-  const em = new Emitter();
+  const em = new Emitter(saves);
   em.node(tree);
   em.emit(OP_MATCH);
   const size = em.op.length;
-  return {
+  const program: Program = {
     size,
     op: Uint8Array.from(em.op),
     a: Int32Array.from(em.a),
@@ -413,6 +455,7 @@ export function compileRegex(p: string): Program | null {
     sparse: [new Int32Array(size), new Int32Array(size)],
     stack: new Int32Array(2 * size + 2),
   };
+  return { program, groups: parser.groups };
 }
 
 /** Whether code point `c` lies in the sorted pairs `r`. */
@@ -508,4 +551,90 @@ export function fullMatch(prog: Program, s: string): boolean {
   const dense = prog.dense[cur];
   for (let k = 0; k < count; k++) if (op[dense[k] ?? 0] === OP_MATCH) return true;
   return false;
+}
+
+/** A thread of `capture`: its instruction and its two save slots (-1: not set). */
+interface Thread {
+  readonly pc: number;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Follows splits, jumps, saves and assertions from `t`, best first; each instruction once a position. */
+function follow(
+  prog: Program,
+  into: Thread[],
+  seen: Uint8Array,
+  t: Thread,
+  at: number,
+  end: number,
+): void {
+  const stack: Thread[] = [t];
+  for (let x = stack.pop(); x !== undefined; x = stack.pop()) {
+    const { pc, from, to } = x;
+    if (seen[pc] === 1) continue;
+    seen[pc] = 1;
+    const go = (next: number): void => {
+      stack.push({ pc: next, from, to });
+    };
+    switch (prog.op[pc]) {
+      case OP_SPLIT:
+        go(prog.b[pc] ?? 0);
+        go(prog.a[pc] ?? 0);
+        break;
+      case OP_JMP:
+        go(prog.a[pc] ?? 0);
+        break;
+      case OP_START:
+        if (at === 0) go(pc + 1);
+        break;
+      case OP_END:
+        if (at === end) go(pc + 1);
+        break;
+      case OP_SAVE:
+        stack.push(prog.a[pc] === 0 ? { pc: pc + 1, from: at, to } : { pc: pc + 1, from, to: at });
+        break;
+      default:
+        into.push(x);
+    }
+  }
+}
+
+/**
+ * The first group of the leftmost match of `prog` (`compileCapture`) in `s`: null without a match, '' for a
+ * group that took no part in it.
+ */
+export function capture(prog: Program, s: string): string | null {
+  const end = s.length;
+  let cur: Thread[] = [];
+  let best: Thread | null = null;
+  for (let i = 0; ;) {
+    const seen = new Uint8Array(prog.size);
+    const here: Thread[] = [];
+    for (const t of cur) follow(prog, here, seen, t, i, end);
+    // A match can begin here only while none has: the leftmost wins.
+    if (best === null) follow(prog, here, seen, { pc: 0, from: -1, to: -1 }, i, end);
+    const c = i < end ? (s.codePointAt(i) ?? 0) : -1;
+    const next: Thread[] = [];
+    for (const t of here) {
+      const o = prog.op[t.pc];
+      if (o === OP_MATCH) {
+        // Threads after this one are worse, and those before it may still find a better match.
+        best = t;
+        break;
+      }
+      const a = prog.a[t.pc] ?? 0;
+      const ok =
+        c >= 0 &&
+        (o === OP_ANY ||
+          (o === OP_CHAR && a === c) ||
+          (o === OP_CLASS && inRanges(prog.classes[a] ?? new Int32Array(0), c)));
+      if (ok) next.push({ ...t, pc: t.pc + 1 });
+    }
+    if (i >= end || (best !== null && next.length === 0)) break;
+    cur = next;
+    i += c > 0xffff ? 2 : 1;
+  }
+  if (best === null) return null;
+  return best.from < 0 || best.to < best.from ? '' : s.slice(best.from, best.to);
 }
