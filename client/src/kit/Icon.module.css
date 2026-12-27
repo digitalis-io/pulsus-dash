@@ -37,6 +37,10 @@
   mask-image: url('../icons/panel-left-open.svg');
 }
 
+.moveHorizontal {
+  mask-image: url('../icons/move-horizontal.svg');
+}
+
 .clock {
   mask-image: url('../icons/clock.svg');
 }

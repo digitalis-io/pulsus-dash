@@ -1,11 +1,20 @@
 .shell {
-  --size-sidebar: var(--size-sidebar-expanded);
+  /* The user's width in px (`SidebarWidth`), at most half of the window. */
+  --size-sidebar: min(
+    calc(var(--sidebar-width) * var(--border-hairline)),
+    max(var(--size-sidebar-expanded), 50vw)
+  );
 
   display: grid;
   grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
   min-height: 100vh;
   /* The sidebar collapses and expands over 240 ms (none under reduced motion). */
   transition: grid-template-columns var(--motion-sidebar) var(--motion-easing-out);
+}
+
+.shell[data-resizing] {
+  cursor: col-resize;
+  transition: none;
 }
 
 .shell[data-sidebar='collapsed'] {

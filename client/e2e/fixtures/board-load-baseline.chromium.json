@@ -20,6 +20,7 @@
   "GET image /assets/history-{hash}.svg": 1,
   "GET image /assets/info-{hash}.svg": 1,
   "GET image /assets/layout-dashboard-{hash}.svg": 1,
+  "GET image /assets/move-horizontal-{hash}.svg": 1,
   "GET image /assets/panel-left-close-{hash}.svg": 1,
   "GET image /assets/people-{hash}.svg": 1,
   "GET image /assets/person-{hash}.svg": 1,

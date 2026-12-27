@@ -214,6 +214,8 @@ async function shellLoops(s: Script): Promise<void> {
       'link "Service overview"',
       'link "Admin"',
       'button "Collapse sidebar"',
+      'button "Show whole names"',
+      'separator "Sidebar width"',
       // The inline quick ranges (#282 Part 2a): one tab stop, the group's first preset.
       'radio "15m (Last 15 minutes)"',
       TRIGGER,
@@ -309,6 +311,22 @@ async function shellLoops(s: Script): Promise<void> {
     const again = page.getByRole('button', { name: 'Collapse sidebar' });
     await expect(again).toBeFocused();
     await expect(again).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  await test.step('L3b Sidebar width', async () => {
+    await s.goto('/t/demo/boards');
+    await s.on('separator "Sidebar width"', 'ArrowRight');
+    await expect.poll(navWidth).toBe(220);
+    await press('Enter');
+    await expect.poll(navWidth).toBeGreaterThan(220);
+    await press('Enter');
+    await expect.poll(navWidth).toBe(220);
+    await press('ArrowLeft');
+    await expect.poll(navWidth).toBe(212);
+    await s.on('button "Show whole names"');
+    await expect.poll(navWidth).toBeGreaterThan(212);
+    await press('Enter');
+    await expect.poll(navWidth).toBe(212);
   });
 
   await test.step('L4 Quick ranges', async () => {

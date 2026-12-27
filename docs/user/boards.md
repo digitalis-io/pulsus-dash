@@ -15,6 +15,12 @@ lighter mark.
 
 A folder with nothing in it is drawn as an outline.
 
+**Names that don't fit.** Drag the right edge of the sidebar to make it wider or narrower. **↔** at its foot (or a double click
+on the edge) switches between your width and one that shows every name in the list whole; press it again to go back.
+While names are whole, the sidebar widens by itself when you open a folder with longer names. It takes at most half of the
+window. Dragged almost to the left, it collapses. With the keyboard, go to the edge with Tab: the arrow keys move it, and Enter
+switches. The width is kept in this browser.
+
 The boards are in two areas, **Shared** and **Personal** ([below](#shared-and-personal)). An area opens and closes as a folder does.
 
 **+** beside **Boards** makes a **New board** or a **New folder** in Shared; **Folder** in the dialog chooses another place. Everything else is in the menu of

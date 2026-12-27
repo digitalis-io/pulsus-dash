@@ -108,7 +108,9 @@ function BoardLinks({
                 ★
               </span>
             )}
-            <span className={cx(styles['label'])}>{b.title}</span>
+            <span className={cx(styles['label'])} data-menu-name="">
+              {b.title}
+            </span>
             {b.personal && <PersonalMark />}
           </Link>
         </li>
