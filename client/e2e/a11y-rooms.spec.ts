@@ -740,7 +740,9 @@ test.describe('e2e:a11y-rooms logs', () => {
  */
 /** Opens the Inspector on the stub board's "Request rate" chart (T25, #192). */
 async function openInspector(page: Page): Promise<void> {
-  const frame = page.locator('[data-panel-id="p-1"] [data-chart-frame][data-frame-ready="true"]');
+  // Drawn, not only laid out (`data-frame-ready`): the GPU engine's first picture comes up to 200 ms later, and
+  // until then there is no mark to click.
+  const frame = page.locator('[data-panel-id="p-1"] [data-chart-frame][data-frame-drawn="true"]');
   await frame.waitFor();
   const box = await frame.boundingBox();
   const [px = 0, py = 0, pw = 0, ph = 0] =
@@ -748,7 +750,15 @@ async function openInspector(page: Page): Promise<void> {
   if (box === null) throw new Error('no chart box');
   for (let f = 0.1; f < 0.95; f += 0.05) {
     await page.mouse.click(box.x + px + pw * 0.7, box.y + py + ph * f);
-    if ((await page.locator('[data-inspector]').count()) > 0) break;
+    // The engine answers a click from its worker, a moment later.
+    const opened = await page
+      .locator('[data-inspector]')
+      .waitFor({ timeout: 1_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (opened) break;
   }
   await expect(page.locator('[data-inspector]')).toHaveCount(1);
 }
