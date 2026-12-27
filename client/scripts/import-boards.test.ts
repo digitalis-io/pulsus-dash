@@ -719,6 +719,74 @@ describe('--undo', () => {
     expect(server.folders).toEqual([]);
   });
 
+  it('keeps a board that was moved, or replaced by another import, since', async () => {
+    put(1, 2, 3);
+    await importAll();
+    const [one, two] = server.boards;
+    if (one === undefined || two?.record == null) throw new Error('not made');
+    one.folder = 'other';
+    two.version = 2;
+    two.record.version = 2;
+    said = [];
+    await undo('--yes');
+    expect(server.boards.map((b) => b.title)).toEqual(['Board 1', 'Board 2']);
+    expect(said).toContain('kept: board Board 1 (u2): changed or moved since its import');
+    expect(said).toContain('kept: board Board 2 (u3): changed or moved since its import');
+  });
+
+  it('of an older run file: only boards that are in a folder of the run', async () => {
+    /** As the command wrote it before it kept the place. */
+    const older = (): void => {
+      const f = runFile();
+      const r = JSON.parse(readFileSync(f, 'utf8')) as {
+        created: Record<string, unknown>[];
+        folders: Record<string, unknown>[];
+      };
+      for (const b of r.created) {
+        delete b['folder'];
+        delete b['version'];
+      }
+      for (const x of r.folders) delete x['parent'];
+      writeFileSync(f, JSON.stringify(r));
+    };
+    put(1, 2);
+    await importAll();
+    older();
+    if (server.boards[0] !== undefined) server.boards[0].folder = 'other';
+    said = [];
+    await undo('--yes');
+    expect(server.boards.map((b) => b.title)).toEqual(['Board 1']);
+    expect(
+      said.some((x) => x.startsWith('kept: board Board 1 (u2): its run file is an older')),
+    ).toBe(true);
+    // Replaced by another import: what a run makes is version 1.
+    server = new FakeServer();
+    rmSync(join(dir, 'out'), { recursive: true });
+    await importAll();
+    older();
+    const b = server.boards[0];
+    if (b?.record == null) throw new Error('not made');
+    b.version = 2;
+    b.record.version = 2;
+    await undo('--yes');
+    expect(server.boards).toHaveLength(1);
+  });
+
+  it('knows a folder whose answer was lost: the next board goes into it, and Undo names it', async () => {
+    put(1, 2);
+    server.faults.set('POST /folders', 'lost');
+    expect(await importAll()).toBe(1);
+    expect(server.folders).toHaveLength(1);
+    expect(server.boards.map((b) => [b.title, b.folder])).toEqual([['Board 2', 'u1']]);
+    said = [];
+    await undo();
+    expect(said).toContain(
+      'would delete: folder Shop (u1): may be of this run: its answer never came',
+    );
+    await undo('--yes');
+    expect([server.boards, server.folders]).toEqual([[], []]);
+  });
+
   it('keeps a board with an alert rule, or whose rules can’t be read', async () => {
     put(1, 2);
     await importAll();
