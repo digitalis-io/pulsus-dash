@@ -109,6 +109,9 @@ kind was (`kindChanged`), and a logs panel over a metric a line. A heatmap whose
 histogram gets `vector(…)`. Lines and metrics of one panel become panels of their own. `drawn.test.ts` gives every panel of the fixtures, and every
 kind with every kind of answer, to `panelView`: a message instead of data is a fault.
 
+A log query whose matchers all take the empty text is refused by the store. When only an All of `.*` makes it so, that All becomes `.+`
+(`varAllWide`); when a variable lists nothing, or can't, the panel is a text (`logSelector`, missing).
+
 **Places.** The source closes gaps when it opens a board: from the top down each panel moves up until it touches one above it. `layout.ts` does the same in
 each section before it scales the grid.
 
