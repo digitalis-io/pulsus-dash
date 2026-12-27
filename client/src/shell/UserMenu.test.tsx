@@ -1,10 +1,12 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { StubApi } from '../api/StubApi';
 import { ApiError } from '../api/types';
 import { locationOf, renderApp } from '../test/renderApp';
 import { seedWith } from '../test/seeds';
+import { go } from '../app/sessionEnd';
 import { t } from '../i18n/t';
+import { useUnsaved } from '../state/unsaved';
 import { setPatternsPref } from '../theme/chartPatterns';
 import { initials, userMenuButtonLabel } from './UserMenu';
 
@@ -17,8 +19,14 @@ function mockMatchMedia(light: boolean): void {
   }));
 }
 
+/** Where a sign-out goes: a new document. */
+let home: MockInstance;
+beforeEach(() => {
+  home = vi.spyOn(go, 'home').mockImplementation(() => undefined);
+});
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('user menu', () => {
@@ -26,7 +34,8 @@ describe('user menu', () => {
     mockMatchMedia(true);
     const api = new StubApi();
     const signOut = vi.spyOn(api, 'signOut');
-    const { router, user } = renderApp('/t/demo/boards', { api });
+    localStorage.setItem('pulsus-dash.boardTree', '{}');
+    const { user } = renderApp('/t/demo/boards', { api });
     await user.click(await screen.findByRole('button', { name: 'AA, user menu: Ada Admin' }));
     // The board list shows the name too (Updated by); the menu's identity is a paragraph.
     expect(await screen.findByText('Ada Admin', { selector: 'p' })).toBeInTheDocument();
@@ -54,14 +63,12 @@ describe('user menu', () => {
     await user.click(screen.getByRole('button', { name: 'AA, user menu: Ada Admin' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() => {
-      expect(locationOf(router)).toBe('/signed-out');
+      expect(home).toHaveBeenCalledOnce();
     });
-    expect(signOut).toHaveBeenCalledTimes(1);
-    expect(await screen.findByRole('heading', { name: 'You have signed out' })).toBeInTheDocument();
-    expect(screen.queryByRole('navigation')).toBeNull();
-    await waitFor(() => {
-      expect(screen.getByRole('main')).toHaveFocus();
-    });
+    expect(signOut).toHaveBeenCalledExactlyOnceWith(false);
+    // The device keeps how it looks; what the user did there goes.
+    expect(localStorage.getItem('pulsus-dash.theme')).toBe('system');
+    expect(localStorage.getItem('pulsus-dash.boardTree')).toBeNull();
   });
 });
 
@@ -160,10 +167,9 @@ describe('sign out rejected', () => {
 
     await user.click(retry);
     await waitFor(() => {
-      expect(locationOf(router)).toBe('/signed-out');
+      expect(home).toHaveBeenCalledOnce();
     });
     expect(signOut).toHaveBeenCalledTimes(2);
-    expect(queryClient.getQueryData(['session'])).toBeUndefined();
   });
 
   it('Dismiss closes the alert and returns focus to the user menu', async () => {
@@ -243,5 +249,92 @@ describe('user menu button label (WCAG 2.5.3, label in name)', () => {
     await user.click(button);
     const menu = await screen.findByRole('menu', { name: 'LU, user menu: Local user' });
     expect(menu.getAttribute('aria-labelledby')?.split(' ')).toContain(button.id);
+  });
+});
+
+describe('unsaved changes and signing out (#60)', () => {
+  it('asks first, and Stay keeps the page', async () => {
+    const api = new StubApi();
+    const signOut = vi.spyOn(api, 'signOut');
+    const { user } = renderApp('/t/demo/boards', { api });
+    const trigger = await screen.findByRole('button', { name: 'AA, user menu: Ada Admin' });
+    const { unmount } = render(<Draft />);
+    await user.click(trigger);
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out everywhere' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Sign out?' });
+    expect(dialog).toHaveTextContent(t('user.leaveUnsaved'));
+    await user.click(within(dialog).getByRole('button', { name: 'Stay' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(signOut).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+
+    await user.click(trigger);
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out everywhere' }));
+    await user.click(await screen.findByRole('button', { name: 'Sign out everywhere' }));
+    await waitFor(() => {
+      expect(home).toHaveBeenCalledOnce();
+    });
+    expect(signOut).toHaveBeenCalledExactlyOnceWith(true);
+    unmount();
+  });
+});
+
+function Draft() {
+  useUnsaved(true);
+  return null;
+}
+
+describe('change password (#60)', () => {
+  const answer = vi.fn<(path: string, init: RequestInit) => Promise<Response>>();
+  const refuse = (status: number, error: object): Promise<Response> =>
+    Promise.resolve(new Response(JSON.stringify({ error }), { status }));
+  const open = async () => {
+    vi.stubGlobal('fetch', answer.mockReset());
+    const { user } = renderApp('/t/demo/boards', { api: new StubApi() });
+    await user.click(await screen.findByRole('button', { name: 'AA, user menu: Ada Admin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Change password…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change password…' });
+    const field = (name: string) => within(dialog).findByLabelText(name);
+    await user.type(await field('Current password'), 'old one');
+    return { user, field, send: () => user.keyboard('{Enter}') };
+  };
+
+  it('sends both once they agree, and says what has happened', async () => {
+    const { user, field, send } = await open();
+    await user.type(await field('New password'), 'a new long one');
+    await user.type(await field('New password again'), 'another{Enter}');
+    expect(await screen.findByText('The two passwords aren’t the same.')).toBeInTheDocument();
+    expect(answer).not.toHaveBeenCalled();
+    await user.clear(await field('New password again'));
+    await user.type(await field('New password again'), 'a new long one');
+    answer.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await send();
+    expect(await screen.findByRole('dialog', { name: 'Password changed' })).toBeInTheDocument();
+    const [path, init] = answer.mock.calls[0] ?? [];
+    expect(path).toBe('/auth/password/change');
+    expect(JSON.parse(init?.body as string)).toEqual({ current: 'old one', new: 'a new long one' });
+    expect(init?.headers).toMatchObject({ 'X-Pulsus-User': 'local' });
+  });
+
+  it('a refusal is at its field', async () => {
+    const { user, field, send } = await open();
+    await user.type(await field('New password'), 'short');
+    await user.type(await field('New password again'), 'short');
+    answer.mockReturnValueOnce(
+      refuse(400, { fields: [{ pointer: '/current', message_key: 'password.wrong' }] }),
+    );
+    await send();
+    expect(await screen.findByText('That isn’t your current password.')).toBeInTheDocument();
+    expect(await field('Current password')).toHaveFocus();
+    answer.mockReturnValueOnce(
+      refuse(400, { fields: [{ pointer: '/new', message_key: 'password.weak.length' }] }),
+    );
+    await send();
+    expect(await screen.findByText('Use 12 to 128 characters.')).toBeInTheDocument();
+    expect(await field('New password')).toHaveFocus();
   });
 });

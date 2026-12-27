@@ -101,6 +101,8 @@ export const messages = {
   'board.saving': 'Saving',
   'board.saveFailed': 'Could not save. Your changes are kept.',
   'board.saveInvalid': 'Problems to fix before saving: {n}',
+  'board.saveDenied':
+    'Your role can’t save boards. Your changes stay here while this page is open.',
   'board.saveGone': 'This board was deleted elsewhere. Your changes are not saved.',
   'board.save.geomapUnsupported': 'This server does not support map panels yet',
   'board.save.stateTimelineUnsupported': 'This server does not support state timeline panels yet',
@@ -1179,8 +1181,14 @@ export const messages = {
   'admin.identity': 'Identity',
   'admin.noIdentity': 'Sign-in is not configured',
 
-  'signedOut.title': 'You have signed out',
-  'signedOut.again': 'Sign in again',
+  // A page for some roles (#60).
+  'needs.title': 'This page needs the role {role}',
+  'needs.ask': 'An administrator can give it to you.',
+
+  // A page whose session has ended (#60); the form has its own (`signin/text.ts`).
+  'session.over': 'Signed out',
+  'session.elsewhere': 'You are signed out. Sign in in another tab, then press Continue.',
+  'session.continue': 'Continue',
 
   'notFound.title': 'Page not found',
   'notFound.detail': 'The address does not match a page in Pulsus Dash.',
@@ -1263,7 +1271,13 @@ export const messages = {
   'user.charts': 'Charts',
   'user.patterns': 'Patterns on charts',
   'user.about': 'About Pulsus Dash',
+  'user.changePassword': 'Change password…',
+  'user.passwordChanged': 'Password changed',
   'user.signOut': 'Sign out',
+  'user.signOutEverywhere': 'Sign out everywhere',
+  'user.leaveTitle': 'Sign out?',
+  'user.leaveUnsaved': 'The unsaved changes on this page will be lost.',
+  'user.leaveStay': 'Stay',
   'user.signOutFailed': 'Could not sign out. You are still signed in.',
   'user.signOutDismiss': 'Dismiss',
   'theme.dark': 'Dark',

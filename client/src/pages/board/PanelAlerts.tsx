@@ -13,6 +13,7 @@
  * state, and only Open rule and History.
  */
 import { QueryClientContext } from '@tanstack/react-query';
+import { useCan } from '../../app/can';
 import { useContext, useEffect, useId, useRef, useState, type JSX, type RefObject } from 'react';
 import { Heading } from 'react-aria-components';
 import { Link, useLocation } from 'react-router';
@@ -113,6 +114,7 @@ function RuleRow({
   const api = useApi();
   // On a board, Edit opens the rule in the panel's alert window (#527 §4.1).
   const authoring = useAlertAuthoring();
+  const mayWrite = useCan('alert.rule.write');
   // Outside a query client (a bare Inspector) there is no read to refresh.
   const queryClient = useContext(QueryClientContext);
   const notYetId = useId();
@@ -227,7 +229,7 @@ function RuleRow({
           role="group"
           aria-label={ta('alerts.overlay.actions', { title: rule.title })}
         >
-          {authoring === null ? (
+          {!mayWrite ? null : authoring === null ? (
             <Link className={cx(styles['action'])} to={href}>
               {ta('alerts.overlay.edit')}
             </Link>
@@ -245,7 +247,7 @@ function RuleRow({
             {ta('alerts.overlay.open')}
           </Link>
           {panel.link.state === 'drifted' &&
-            (['compare', 'resync'] as const).map((view) => {
+            (mayWrite ? (['compare', 'resync'] as const) : (['compare'] as const)).map((view) => {
               const label = ta(view === 'compare' ? 'alerts.drift.compare' : 'alerts.drift.resync');
               // On a board, the link's dialog over the board (#674 §4.1); else the rule's links.
               return authoring === null ? (
@@ -264,14 +266,16 @@ function RuleRow({
                 </Button>
               );
             })}
-          <Button
-            variant="ghost"
-            onPress={() => {
-              setConfirming(true);
-            }}
-          >
-            {ta('alerts.overlay.detach')}
-          </Button>
+          {mayWrite && (
+            <Button
+              variant="ghost"
+              onPress={() => {
+                setConfirming(true);
+              }}
+            >
+              {ta('alerts.overlay.detach')}
+            </Button>
+          )}
           <HistoryLink tenant={ctx.tenant} rules={[rule.uid]} />
           <Button variant="ghost" isDisabled aria-describedby={notYetId}>
             {ta('alerts.overlay.silence')}

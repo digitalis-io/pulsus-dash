@@ -17,6 +17,7 @@
  * underlined; `Mark`/`Highlight` in forced colours); two 160 px preview cards on `surface-2`.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCan } from '../../app/can';
 import { useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
 import { FigureCells } from './BacktestFigures';
 import { BacktestNotice } from './BacktestNotice';
@@ -328,6 +329,7 @@ function Drifted(p: {
 }
 
 export function LinkDriftDialog(p: LinkDriftDialogProps): JSX.Element {
+  const mayWrite = useCan('alert.rule.write');
   const api = useApi();
   const queryClient = useQueryClient();
   const blockedId = useId();
@@ -427,7 +429,7 @@ export function LinkDriftDialog(p: LinkDriftDialogProps): JSX.Element {
       </div>
     );
   } else if (state === 'drifted') {
-    canResync = true;
+    canResync = mayWrite;
     body = (
       <Drifted pair={pair} view={view} after={after ?? pair.head.spec} afterError={afterError} />
     );

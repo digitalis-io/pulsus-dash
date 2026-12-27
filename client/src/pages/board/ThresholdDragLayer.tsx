@@ -9,6 +9,7 @@
  * the reason.
  */
 import { useContext, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { useCan } from '../../app/can';
 import { Dialog } from 'react-aria-components';
 import type { DataPanelSpec } from '../../api/types';
 import { useAlertAuthoring } from '../../alerts/authoring';
@@ -37,6 +38,7 @@ export interface ThresholdDragLayerProps {
 export function ThresholdDragLayer(p: ThresholdDragLayerProps): JSX.Element | null {
   const { panel, summary } = p;
   const authoring = useAlertAuthoring();
+  const mayWrite = useCan('alert.rule.write');
   const { vars } = useContext(BoardRunContext);
   const box = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLDivElement>(null);
@@ -56,6 +58,7 @@ export function ThresholdDragLayer(p: ThresholdDragLayerProps): JSX.Element | nu
   });
   if (
     authoring === null ||
+    !mayWrite ||
     !CAPABILITIES.alerting ||
     p.editing ||
     t === undefined ||

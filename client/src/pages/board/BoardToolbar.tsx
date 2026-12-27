@@ -52,7 +52,8 @@ function Updated() {
 }
 
 export type BoardToolbarProps =
-  | { mode: 'view'; onEdit: () => void }
+  /** Null: the user's role can't edit boards. */
+  | { mode: 'view'; onEdit: (() => void) | null }
   | {
       mode: 'edit';
       /** A save or Discard's reload is in flight: every edit control is disabled. */
@@ -90,9 +91,11 @@ export function BoardToolbar(props: BoardToolbarProps) {
       >
         <Updated />
         <BoardShare />
-        <Button variant="primary" onPress={props.onEdit}>
-          {t('board.edit')}
-        </Button>
+        {props.onEdit !== null && (
+          <Button variant="primary" onPress={props.onEdit}>
+            {t('board.edit')}
+          </Button>
+        )}
       </div>
     );
   }

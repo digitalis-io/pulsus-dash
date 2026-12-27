@@ -16,6 +16,7 @@
  * the summary and reads the rule again, so a rule managed after it was opened locks too.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCan } from '../../app/can';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useBlocker, useLocation, useNavigate } from 'react-router';
 import {
@@ -138,12 +139,15 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     ...alertRuleQuery(api, head?.uid ?? ''),
     enabled: head !== null,
   });
+  // Nor does a role that may only look (#60) change it.
+  const mayWrite = useCan('alert.rule.write');
   const [managedRefused, setManagedRefused] = useState(false);
   // A refusal as managed locks at once (review r1 #1): the 409 names no source, so until the rule
   // is read again the lock reads "Managed by its source".
   const managed =
     managedLabel((live.data ?? head)?.managedBy) ??
-    (managedRefused ? { text: ta('alerts.managed.other'), propose: false } : null);
+    (managedRefused ? { text: ta('alerts.managed.other'), propose: false } : null) ??
+    (mayWrite ? null : { text: ta('alerts.editor.looking'), propose: false });
   const [draft, setDraft] = useState<RuleDraft>(() => {
     if (initial !== null) return draftFromSpec(initial.spec);
     const d = emptyDraft(tenant, session.defaultTenant, ownerTeamStored());
@@ -295,7 +299,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     update,
     unit: undefined,
     fired: firstLink === undefined ? null : { board: firstLink.board },
-    preview: backtestDraft,
+    preview: mayWrite ? backtestDraft : null,
     fetchUnsupported: false,
   });
   // The preview, only for a saved condition the backtest cannot simulate: on the page's window.
@@ -342,8 +346,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   /** The saved rule as the new head; with `reset` the draft and base become its spec. */
   const accept = (r: AlertRule, reset: boolean): void => {
     setHead(r);
-    // Saves, pins and detaches land here. To be tied to the issuing session once #60 lands
-    // (sessions deferred: one fixed local principal, no sign-out).
+    // Saves, pins and detaches land here. An answer after a sign-out doesn't (`api/sessionGate.ts`).
     queryClient.setQueryData(['alertRule', r.uid], r);
     void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
     if (reset) {
@@ -503,9 +506,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       } catch {
         // Storage is optional: the owner team is only a default.
       }
-      // Kept after the author navigates away. Sessions are deferred (#60, one fixed local
-      // principal, no sign-out); once they land, this write must be tied to the session that sent
-      // the request and dropped when it has ended.
+      // Kept after the author navigates away, within the session: an answer after a sign-out never
+      // comes (`api/sessionGate.ts`, #60).
       // A replay (#629) is the first create's answer as it was: the rule is read afresh instead (it
       // may have been edited or deleted since; a deleted one is the page's not-found).
       if (r.replayed === true) queryClient.removeQueries({ queryKey: ['alertRule', r.uid] });
@@ -661,7 +663,6 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     setSaving(true);
     try {
       await api.deleteAlertRule(head.uid, head.etag);
-      // See create: to be tied to the issuing session once #60 lands.
       queryClient.removeQueries({ queryKey: ['alertRule', head.uid] });
       void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
       // Left while the delete was in flight: the author's destination stands (review r6 R6-1).
@@ -795,21 +796,23 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
               titleLocked={uncertain !== null}
             />
             <RowsCard draft={draft} onChange={update} errorOf={errorOf} />
-            <NotificationsCard
-              draft={draft}
-              uid={head?.uid}
-              onNotify={(notify) => {
-                update({ notify });
-              }}
-              preview={{
-                head,
-                dirty,
-                draft: backtestDraft,
-                meta: ruleMeta(draft),
-                live: bt.live,
-                data: bt.run.data,
-              }}
-            />
+            {mayWrite && (
+              <NotificationsCard
+                draft={draft}
+                uid={head?.uid}
+                onNotify={(notify) => {
+                  update({ notify });
+                }}
+                preview={{
+                  head,
+                  dirty,
+                  draft: backtestDraft,
+                  meta: ruleMeta(draft),
+                  live: bt.live,
+                  data: bt.run.data,
+                }}
+              />
+            )}
           </div>
           <BoardsCard
             tenant={tenant}
@@ -870,26 +873,28 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           />
           <RuleYamlCard head={head} />
         </div>
-        <div className={cx(styles['previewRow'])}>
-          <RuleBacktest
-            bt={bt}
-            title={draft.title}
-            severity={draft.severity}
-            readOnly={managed !== null || locked}
-          />
-          {bt.unsupported && (
-            <RulePreview
-              draft={draft}
-              data={preview.data}
-              error={
-                step !== null && !fits ? new Error(ta('alerts.preview.tooLong')) : preview.error
-              }
-              fetching={preview.fetching}
-              runnable={runnable}
-              candidateStepMs={step}
+        {mayWrite && (
+          <div className={cx(styles['previewRow'])}>
+            <RuleBacktest
+              bt={bt}
+              title={draft.title}
+              severity={draft.severity}
+              readOnly={managed !== null || locked}
             />
-          )}
-        </div>
+            {bt.unsupported && (
+              <RulePreview
+                draft={draft}
+                data={preview.data}
+                error={
+                  step !== null && !fits ? new Error(ta('alerts.preview.tooLong')) : preview.error
+                }
+                fetching={preview.fetching}
+                runnable={runnable}
+                candidateStepMs={step}
+              />
+            )}
+          </div>
+        )}
       </div>
       <RuleEditorFooter
         status={

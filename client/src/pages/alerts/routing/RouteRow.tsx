@@ -27,6 +27,8 @@ export type Verb = 'edit' | 'inside' | 'up' | 'down' | 'delete';
 
 /** What every row needs of the page. */
 export interface ListProps {
+  /** The user's role can look at routes, not change them (#60). */
+  readonly fixed: boolean;
   /** The answer's routes: the rules at each. */
   readonly counts: RoutingDestinations['routes'];
   readonly point: (receiver: string | null) => Point;
@@ -136,7 +138,7 @@ export function RouteList(p: {
                   type="button"
                   className={cx(styles['open'])}
                   aria-label={tr('route', { n, what: routeText(r) })}
-                  disabled={blocked}
+                  disabled={blocked || list.fixed}
                   onClick={verb('edit')}
                 >
                   {r.name && <strong>{r.name}</strong>}
@@ -149,27 +151,29 @@ export function RouteList(p: {
                 <span className={cx(base['meta'])}>
                   {countText(list.counts.find((x) => x.routeId === id))}
                 </span>
-                <MenuTrigger>
-                  <IconButton
-                    icon="ellipsis"
-                    isDisabled={blocked}
-                    aria-label={tr('actions', { n })}
-                  />
-                  <Popover placement="bottom end">
-                    <Menu
-                      disabledKeys={[
-                        ...(i === 0 ? ['up'] : []),
-                        ...(i === routes.length - 1 ? ['down'] : []),
-                      ]}
-                    >
-                      {(['edit', 'inside', 'up', 'down', 'delete'] as const).map((v) => (
-                        <MenuItem key={v} id={v} onAction={verb(v)}>
-                          {v === 'delete' ? tc('contacts.editor.delete') : tr(v)}
-                        </MenuItem>
-                      ))}
-                    </Menu>
-                  </Popover>
-                </MenuTrigger>
+                {!list.fixed && (
+                  <MenuTrigger>
+                    <IconButton
+                      icon="ellipsis"
+                      isDisabled={blocked}
+                      aria-label={tr('actions', { n })}
+                    />
+                    <Popover placement="bottom end">
+                      <Menu
+                        disabledKeys={[
+                          ...(i === 0 ? ['up'] : []),
+                          ...(i === routes.length - 1 ? ['down'] : []),
+                        ]}
+                      >
+                        {(['edit', 'inside', 'up', 'down', 'delete'] as const).map((v) => (
+                          <MenuItem key={v} id={v} onAction={verb(v)}>
+                            {v === 'delete' ? tc('contacts.editor.delete') : tr(v)}
+                          </MenuItem>
+                        ))}
+                      </Menu>
+                    </Popover>
+                  </MenuTrigger>
+                )}
               </RouteCard>
             )}
             {mine && list.panel}

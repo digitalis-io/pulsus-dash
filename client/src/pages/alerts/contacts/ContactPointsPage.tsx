@@ -5,6 +5,7 @@
  * is led to its first.
  */
 import { useQuery } from '@tanstack/react-query';
+import { useCan } from '../../../app/can';
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Input, SearchField } from 'react-aria-components';
 import { Link } from 'react-router';
@@ -128,7 +129,8 @@ export function ContactPointsPage(): JSX.Element {
   const preload = (): void => {
     preloadRoute('contactPoint');
   };
-  const add = (
+  const mayWrite = useCan('alert.contact.write');
+  const add = mayWrite && (
     <Link
       to={to('new')}
       className={cx(styles['primaryLink'])}

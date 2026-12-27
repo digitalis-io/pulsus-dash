@@ -1,20 +1,23 @@
 /**
  * The user menu (D9): identity, theme (Dark, Light, System; VL-001), motion (Follow system, Full,
  * Reduced; VL-016 as amended), the "Patterns on charts" toggle (off by default; T21-003 as amended
- * 2026-11-30), About and Sign out. Sign out is hidden when the session cannot sign
- * out (the fixed local principal, D12).
+ * 2026-11-30), About, and with sign-in on Change password, Sign out and Sign out everywhere (#60).
  */
-import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Button as AriaButton, MenuTrigger } from 'react-aria-components';
-import { useNavigate } from 'react-router';
+import { chunkLoader } from '../app/chunkLoader';
 import { useApi, useSession } from '../app/providers';
+import { leaveSignedOut } from '../app/sessionEnd';
+import { useChunk } from '../app/useChunk';
 import type { Role } from '../api/types';
 import { t, type MessageId } from '../i18n/t';
 import { Button } from '../kit/Button';
+import { ModalDialog } from '../kit/Dialog';
 import { Icon, type IconName } from '../kit/Icon';
+import { LoadFailed } from '../kit/LoadFailed';
 import { Menu, MenuItem, MenuSection } from '../kit/Menu';
 import { Popover } from '../kit/Popover';
+import { useAnyUnsaved } from '../state/unsaved';
 import { MOTION_PREFS, type MotionPref } from '../theme/motion';
 import { THEME_PREFS, type ThemePref } from '../theme/theme';
 import { useMotion } from '../theme/useMotion';
@@ -61,37 +64,69 @@ export function userMenuButtonLabel(name: string): string {
   return i === '' ? t('user.menu', { name }) : t('user.menuButton', { initials: i, name });
 }
 
+const passwordLoader = chunkLoader(() => import('./ChangePasswordDialog'));
+
+/** The dialog once its chunk is in; it is small, and asked for as the menu opens. */
+function ChangePassword({ email, onClose }: { email: string; onClose: () => void }) {
+  const chunk = useChunk(passwordLoader);
+  if (chunk.kind === 'ready') {
+    const { ChangePasswordDialog } = chunk.value;
+    return <ChangePasswordDialog email={email} onClose={onClose} />;
+  }
+  return (
+    <ModalDialog
+      title={t('user.changePassword')}
+      icon="lock"
+      isOpen
+      busy={chunk.kind === 'loading'}
+      onOpenChange={onClose}
+    >
+      {chunk.kind === 'failed' ? <LoadFailed load={chunk} /> : <p>{t('panel.loading')}</p>}
+    </ModalDialog>
+  );
+}
+
 export function UserMenu() {
   const session = useSession();
   const api = useApi();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const { pref, setPref } = useTheme();
   const motion = useMotion();
   const patterns = usePatternsPref();
   const [about, setAbout] = useState(false);
-  const [signOutFailed, setSignOutFailed] = useState(false);
+  /** What failed, for Retry: `everywhere`. */
+  const [signOutFailed, setSignOutFailed] = useState<boolean | null>(null);
+  const [changing, setChanging] = useState(false);
+  /** Signing out would lose changes: asked first. The value is `everywhere`. */
+  const [leaving, setLeaving] = useState<boolean | null>(null);
+  const unsaved = useAnyUnsaved();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { user } = session;
 
-  // Only a confirmed sign-out clears the cached session and leaves the shell. A rejected one keeps
-  // everything as it was and shows a recoverable alert with Retry.
-  const signOut = (): void => {
-    setSignOutFailed(false);
-    api.signOut().then(
-      () => {
-        queryClient.clear();
-        void navigate('/signed-out');
-      },
-      () => {
-        setSignOutFailed(true);
-      },
-    );
+  // Only a confirmed sign-out leaves the page. A failed one keeps everything as it was and shows a
+  // recoverable alert with Retry.
+  const signOut = (everywhere: boolean): void => {
+    setLeaving(null);
+    setSignOutFailed(null);
+    api.signOut(everywhere).then(leaveSignedOut, () => {
+      setSignOutFailed(everywhere);
+    });
+  };
+  const askSignOut = (everywhere: boolean) => (): void => {
+    if (unsaved) setLeaving(everywhere);
+    else signOut(everywhere);
+  };
+  // The menu item that opened a dialog is gone; the focus returns to the menu button.
+  const refocus = (): void => {
+    requestAnimationFrame(() => triggerRef.current?.focus());
   };
 
   return (
     <>
-      <MenuTrigger>
+      <MenuTrigger
+        onOpenChange={(open) => {
+          if (open && session.canSignOut) passwordLoader.load().catch(() => undefined);
+        }}
+      >
         <AriaButton
           ref={triggerRef}
           aria-label={userMenuButtonLabel(user.name)}
@@ -164,29 +199,53 @@ export function UserMenu() {
               >
                 {t('user.about')}
               </MenuItem>
-              {session.canSignOut && (
-                <MenuItem id="signOut" icon={<Icon name="log-out" />} onAction={signOut}>
+            </MenuSection>
+            {session.canSignOut && (
+              <MenuSection aria-label={user.name}>
+                <MenuItem
+                  id="password"
+                  icon={<Icon name="lock" />}
+                  onAction={() => {
+                    setChanging(true);
+                  }}
+                >
+                  {t('user.changePassword')}
+                </MenuItem>
+                <MenuItem id="signOut" icon={<Icon name="log-out" />} onAction={askSignOut(false)}>
                   {t('user.signOut')}
                 </MenuItem>
-              )}
-            </MenuSection>
+                <MenuItem
+                  id="signOutEverywhere"
+                  icon={<Icon name="log-out" />}
+                  onAction={askSignOut(true)}
+                >
+                  {t('user.signOutEverywhere')}
+                </MenuItem>
+              </MenuSection>
+            )}
           </Menu>
         </Popover>
       </MenuTrigger>
-      {signOutFailed && (
+      {signOutFailed !== null && (
         <div role="alert" className={cx(styles['alert'])}>
           <p className={cx(styles['alertText'])}>{t('user.signOutFailed')}</p>
           <div className={cx(styles['alertActions'])}>
             <Button
               variant="ghost"
               onPress={() => {
-                setSignOutFailed(false);
+                setSignOutFailed(null);
                 triggerRef.current?.focus();
               }}
             >
               {t('user.signOutDismiss')}
             </Button>
-            <Button variant="primary" onPress={signOut} autoFocus>
+            <Button
+              variant="primary"
+              onPress={() => {
+                signOut(signOutFailed);
+              }}
+              autoFocus
+            >
               {t('error.retry')}
             </Button>
           </div>
@@ -197,10 +256,44 @@ export function UserMenu() {
         serverVersion={session.server?.version ?? null}
         onOpenChange={(open) => {
           setAbout(open);
-          // The menu item that opened the dialog is gone; return focus to the menu button.
-          if (!open) requestAnimationFrame(() => triggerRef.current?.focus());
+          if (!open) refocus();
         }}
       />
+      {changing && (
+        <ChangePassword
+          email={user.email}
+          onClose={() => {
+            setChanging(false);
+            refocus();
+          }}
+        />
+      )}
+      {leaving !== null && (
+        <ModalDialog
+          title={t('user.leaveTitle')}
+          icon="log-out"
+          isOpen
+          onOpenChange={() => {
+            setLeaving(null);
+            refocus();
+          }}
+        >
+          <p className={cx(styles['aboutLine'])}>{t('user.leaveUnsaved')}</p>
+          <div className={cx(styles['alertActions'])}>
+            <Button slot="close" autoFocus>
+              {t('user.leaveStay')}
+            </Button>
+            <Button
+              variant="primary"
+              onPress={() => {
+                signOut(leaving);
+              }}
+            >
+              {t(leaving ? 'user.signOutEverywhere' : 'user.signOut')}
+            </Button>
+          </div>
+        </ModalDialog>
+      )}
     </>
   );
 }

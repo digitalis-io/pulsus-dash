@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, useNavigate } from 'react-router';
+import { useCan } from '../../app/can';
 import { preloadRoute } from '../../app/routeModules';
 import { ROOT_FOLDER, type Board } from '../../api/types';
 import { formatDate, formatTime } from '../../i18n/format';
@@ -50,6 +51,7 @@ export function BoardsPage() {
   const { tenant } = useShellRoute();
   const { search, timeZone } = useTimeContext();
   const boards = useBoards(tenant);
+  const mayWrite = useCan('board.write');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState<BoardDialog | null>(null);
@@ -130,36 +132,38 @@ export function BoardsPage() {
                 </td>
                 <td className={cx(styles['meta'])}>{b.updatedBy}</td>
                 <td className={cx(styles['actions'])}>
-                  <MenuTrigger>
-                    <IconButton
-                      icon="ellipsis"
-                      onHoverStart={preloadDialogs}
-                      onFocus={preloadDialogs}
-                      aria-label={t('boards.actions', { title: b.title })}
-                    />
-                    <Popover placement="bottom end">
-                      <Menu aria-label={t('boards.actions', { title: b.title })}>
-                        <MenuItem
-                          id="rename"
-                          onAction={() => {
-                            setNotice('');
-                            setOpen({ kind: 'rename', board: b });
-                          }}
-                        >
-                          {t('boards.rename')}
-                        </MenuItem>
-                        <MenuItem
-                          id="delete"
-                          onAction={() => {
-                            setNotice('');
-                            setOpen({ kind: 'delete', board: b });
-                          }}
-                        >
-                          {t('boards.delete')}
-                        </MenuItem>
-                      </Menu>
-                    </Popover>
-                  </MenuTrigger>
+                  {mayWrite && (
+                    <MenuTrigger>
+                      <IconButton
+                        icon="ellipsis"
+                        onHoverStart={preloadDialogs}
+                        onFocus={preloadDialogs}
+                        aria-label={t('boards.actions', { title: b.title })}
+                      />
+                      <Popover placement="bottom end">
+                        <Menu aria-label={t('boards.actions', { title: b.title })}>
+                          <MenuItem
+                            id="rename"
+                            onAction={() => {
+                              setNotice('');
+                              setOpen({ kind: 'rename', board: b });
+                            }}
+                          >
+                            {t('boards.rename')}
+                          </MenuItem>
+                          <MenuItem
+                            id="delete"
+                            onAction={() => {
+                              setNotice('');
+                              setOpen({ kind: 'delete', board: b });
+                            }}
+                          >
+                            {t('boards.delete')}
+                          </MenuItem>
+                        </Menu>
+                      </Popover>
+                    </MenuTrigger>
+                  )}
                 </td>
               </tr>
             );
@@ -172,18 +176,20 @@ export function BoardsPage() {
   return (
     <div className={cx(pages['page'])}>
       <div className={cx(styles['header'])}>
-        <Button
-          variant="primary"
-          onHoverStart={preloadDialogs}
-          onFocus={preloadDialogs}
-          onPress={() => {
-            setNotice('');
-            setOpen({ kind: 'new', folder: { uid: ROOT_FOLDER, title: '', area: ROOT_FOLDER } });
-          }}
-        >
-          <Icon name="plus" />
-          {t('boards.new')}
-        </Button>
+        {mayWrite && (
+          <Button
+            variant="primary"
+            onHoverStart={preloadDialogs}
+            onFocus={preloadDialogs}
+            onPress={() => {
+              setNotice('');
+              setOpen({ kind: 'new', folder: { uid: ROOT_FOLDER, title: '', area: ROOT_FOLDER } });
+            }}
+          >
+            <Icon name="plus" />
+            {t('boards.new')}
+          </Button>
+        )}
       </div>
       <p role="status" aria-label={t('boards.status')} className={cx(styles['notice'])}>
         {notice}

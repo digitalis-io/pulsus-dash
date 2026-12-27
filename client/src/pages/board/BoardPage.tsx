@@ -10,6 +10,7 @@
  * invalid local field to be fixed (plan #216 Part 2b §4.1, §4.2).
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCan } from '../../app/can';
 import {
   startTransition,
   useCallback,
@@ -243,6 +244,7 @@ function BoardEditor({
   const location = useLocation();
   const navigate = useNavigate();
   const [s, dispatch] = useReducer(boardReducer, latest, initialState);
+  const [denied, setDenied] = useState(false);
   const [gone, setGone] = useState(false);
   const [doneGuard, setDoneGuard] = useState(false);
   // Discard's read of the head is in flight: Edit is read-only, as while saving, so no edit or
@@ -360,6 +362,8 @@ function BoardEditor({
       dirty && currentLocation.pathname !== nextLocation.pathname,
   );
   useUnsaved(dirty);
+  const mayEdit = useCan('board.write');
+  const mayAlert = useCan('alert.rule.write');
 
   const save = (etag: string = s.head.etag): void => {
     if (busy) return;
@@ -376,6 +380,7 @@ function BoardEditor({
       return;
     }
     setGone(false);
+    setDenied(false);
     dispatch({ type: 'saveStart' });
     api.saveBoard(tenant, uid, etag, draft).then(
       (r) => {
@@ -398,6 +403,7 @@ function BoardEditor({
           if (id !== null) dispatch({ type: 'select', id });
         } else {
           setGone(isApiError(e, 'notFound'));
+          setDenied(isApiError(e, 'forbidden'));
           dispatch({ type: 'saveFailed' });
         }
       },
@@ -435,7 +441,7 @@ function BoardEditor({
   };
 
   // Shift+E and ⌘S / Ctrl+S (T08-024), on the latest state.
-  const keys = useRef({ edit, done, save, busy: false, discarding: false });
+  const keys = useRef({ edit, done, save, busy: false, discarding: false, mayEdit });
   useEffect(() => {
     keys.current = {
       edit: edit && !solo,
@@ -443,6 +449,7 @@ function BoardEditor({
       save,
       busy: busy || s.conflict !== null,
       discarding,
+      mayEdit,
     };
   });
   useEffect(() => {
@@ -455,7 +462,7 @@ function BoardEditor({
         if (!k.busy) k.save();
       } else if (k.discarding) return;
       else if (k.edit) k.done();
-      else {
+      else if (k.mayEdit) {
         setSolo(false);
         dispatch({ type: 'enterEdit' });
       }
@@ -571,7 +578,7 @@ function BoardEditor({
         idle: full,
         saving: t('board.saving'),
         saved: t('board.saved'),
-        failed: gone ? t('board.saveGone') : t('board.saveFailed'),
+        failed: t(gone ? 'board.saveGone' : denied ? 'board.saveDenied' : 'board.saveFailed'),
         invalid: t('board.saveInvalid', { n: s.save.fields.length }),
         discardFailed: t('board.discardFailed'),
       }[s.save.status];
@@ -661,9 +668,9 @@ function BoardEditor({
   );
   const onEditQuery = useCallback(
     (o: InspectOrigin) => {
-      if (o.panelId !== null) onEdit(o.panelId);
+      if (o.panelId !== null && mayEdit) onEdit(o.panelId);
     },
-    [onEdit],
+    [onEdit, mayEdit],
   );
   const panelProps = (p: PanelSpec): PanelFrameProps => ({
     panel: p,
@@ -899,14 +906,18 @@ function BoardEditor({
         ) : (
           <BoardToolbar
             mode="view"
-            onEdit={() => {
-              // In a transition, as the panel editor's opening (#111): React renders the Edit
-              // chrome in slices.
-              setSolo(false);
-              startTransition(() => {
-                dispatch({ type: 'enterEdit' });
-              });
-            }}
+            onEdit={
+              mayEdit
+                ? () => {
+                    // In a transition, as the panel editor's opening (#111): React renders the Edit
+                    // chrome in slices.
+                    setSolo(false);
+                    startTransition(() => {
+                      dispatch({ type: 'enterEdit' });
+                    });
+                  }
+                : null
+            }
           />
         )}
       </div>
@@ -1116,7 +1127,7 @@ function BoardEditor({
                           filters={boardParams.params.filters}
                           originKey={originKey}
                           onEditQuery={onEditQuery}
-                          onCreateAlert={onCreateAlert}
+                          {...(mayAlert ? { onCreateAlert } : {})}
                         >
                           {page}
                         </InspectorHost>

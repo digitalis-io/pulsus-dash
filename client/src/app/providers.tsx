@@ -3,7 +3,12 @@
  * query cache, the board preferences (Starred and Recent, plan #61 Part C §3.8), the page's range
  * store slot (#304: the store is made in the route chunks) and React Aria's locale.
  */
-import { QueryClientProvider, useSuspenseQuery, type QueryClient } from '@tanstack/react-query';
+import {
+  QueryClientProvider,
+  useQuery,
+  useSuspenseQuery,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { I18nProvider } from 'react-aria-components';
 import type { Api } from '../api/Api';
@@ -13,6 +18,7 @@ import type { RangeStore } from '../data/rangeStore';
 import { createBoardPrefs, type BoardPrefs } from '../boards/prefs';
 import { TimeZoneContext } from '../state/timeZone';
 import { ClockContext } from '../state/useTimeContext';
+import { HeldContext } from './can';
 import { sessionQuery, type RouterDeps } from './router';
 
 /**
@@ -135,6 +141,12 @@ export function useOptionalRangeStore(): RangeStore | null {
   return useContext(RangeStoreContext)?.current() ?? null;
 }
 
+/** What the user may do (`useCan`), as soon as the session is there. It asks for none itself. */
+function HeldProvider({ api, children }: { api: Api; children: ReactNode }) {
+  const { data } = useQuery({ ...sessionQuery(api), enabled: false });
+  return <HeldContext.Provider value={data?.permissions}>{children}</HeldContext.Provider>;
+}
+
 export function Providers({
   deps,
   children,
@@ -172,7 +184,9 @@ export function Providers({
             <TimeZoneContext.Provider value={deps.timeZone}>
               <ShellFocusContext.Provider value={focus}>
                 <BoardPrefsContext.Provider value={prefs}>
-                  <RangeStoreContext.Provider value={slot}>{children}</RangeStoreContext.Provider>
+                  <RangeStoreContext.Provider value={slot}>
+                    <HeldProvider api={deps.api}>{children}</HeldProvider>
+                  </RangeStoreContext.Provider>
                 </BoardPrefsContext.Provider>
               </ShellFocusContext.Provider>
             </TimeZoneContext.Provider>

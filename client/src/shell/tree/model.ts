@@ -42,7 +42,10 @@ export type RowNode = TreeNode | AreaNode;
 
 export interface TreeModel {
   /** Shared, which takes what has no parent, and Personal. */
+  /** Shared, then Personal. */
   readonly areas: readonly [AreaNode, AreaNode];
+  /** The areas in the menu: without write, an empty Personal is nothing to somebody (#60). */
+  readonly shown: readonly AreaNode[];
   /** Personal boards are kept from other people: only then may a text say so. */
   readonly private: boolean;
   readonly folders: ReadonlyMap<string, FolderNode>;
@@ -76,12 +79,13 @@ function areaNode(personal: boolean, items: readonly TreeNode[]): AreaNode {
 
 export const EMPTY_MODEL: TreeModel = {
   areas: [areaNode(false, []), areaNode(true, [])],
+  shown: [areaNode(false, []), areaNode(true, [])],
   private: false,
   folders: new Map(),
   boards: new Map(),
 };
 
-export function buildModel(tree: BoardTree): TreeModel {
+export function buildModel(tree: BoardTree, mayWrite = true): TreeModel {
   const known = new Map(tree.folders.map((f) => [f.uid, f]));
   const isArea = (uid: string): boolean => uid === ROOT_FOLDER || uid === PERSONAL_FOLDER;
   /** The parent, or Shared's top level where it is missing or the folders form a ring. */
@@ -131,8 +135,10 @@ export function buildModel(tree: BoardTree): TreeModel {
     items.push(...itemsOf(area.uid, area));
     return area;
   };
+  const areas = [areaOfUid(false), areaOfUid(true)] as const;
   return {
-    areas: [areaOfUid(false), areaOfUid(true)],
+    areas,
+    shown: areas.filter((a) => mayWrite || !a.personal || a.items.length > 0),
     private: tree.private === true,
     folders: folderByUid,
     boards: boardByUid,
