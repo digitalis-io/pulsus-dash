@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,6 +13,11 @@ const (
 	// attemptsWaiting is how many sign-ins may wait for a connection; the next is refused at once.
 	attemptsWaiting = 64
 	placeWait       = 3 * time.Second
+	// deviceWaiting is how many attempts may wait behind another of the same known browser.
+	deviceWaiting = 2
+	// accountAttempts and accountWaiting bound the attempts of one person on known browsers, whichever they are.
+	accountAttempts = 2
+	accountWaiting  = 8
 )
 
 // places bounds the connections that people who aren't signed in can hold at once. Boards and the evaluation of
@@ -66,13 +70,14 @@ func (p *places) queue(ctx context.Context, finishing bool) error {
 // lane, they hold nothing but their own connections, and each turn is short: so they wait, for placeWait at most,
 // and a known browser behind the same address gets its turn too.
 type lanes struct {
-	each int32 // an address's places in one lane
+	each int32 // places in one lane
+	most int64 // who may wait in one; 0 is no bound
 	mu   sync.Mutex
 	m    map[laneKey]*lane
 }
 
 type laneKey struct {
-	address string
+	address string // or a browser's hash, or an e-mail
 	device  bool
 }
 
@@ -86,12 +91,11 @@ func newLanes(shared *places) *lanes {
 }
 
 // do runs f in the lane, or returns ErrBusy (or ctx's error) without running it.
-func (l *lanes) do(ctx context.Context, addr netip.Addr, device bool, f func() error) error {
-	k := laneKey{addressKey(addr), device}
+func (l *lanes) do(ctx context.Context, k laneKey, f func() error) error {
 	l.mu.Lock()
 	x := l.m[k]
 	if x == nil {
-		x = &lane{places: &places{c: make(chan struct{}, l.each)}}
+		x = &lane{places: &places{c: make(chan struct{}, l.each), most: l.most}}
 		l.m[k] = x
 	}
 	x.users++
@@ -104,6 +108,62 @@ func (l *lanes) do(ctx context.Context, addr netip.Addr, device bool, f func() e
 		l.mu.Unlock()
 	}()
 	return x.do(ctx, false, f)
+}
+
+// askAgain is how long a refusal is remembered at most. It is short because a count can be taken back or cleared
+// meanwhile, on another node too; it is long enough that a client which goes on trying costs the database next to
+// nothing.
+const askAgain = 5 * time.Second
+
+// maxRefusals bounds the memory of a process. Each entry has cost a transaction, so it isn't reached in practice.
+const maxRefusals = 20_000
+
+// refusals remember which counters let nothing pass, so that the next attempt they hold gets its 429 from memory and
+// takes no place. A refused attempt counts nothing, so without them a client with many addresses could keep all
+// places busy with attempts that are refused, and never use up an address.
+type refusals struct {
+	now func() time.Time
+	mu  sync.Mutex
+	m   map[[32]byte]refusal
+}
+
+type refusal struct{ until, ask time.Time }
+
+// add notes that the counter lets nothing pass for wait.
+func (r *refusals) add(key [32]byte, wait time.Duration) {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.m) >= maxRefusals {
+		for k, x := range r.m {
+			if !now.Before(x.ask) {
+				delete(r.m, k)
+			}
+		}
+		if len(r.m) >= maxRefusals {
+			return
+		}
+	}
+	r.m[key] = refusal{until: now.Add(wait), ask: now.Add(min(wait, askAgain))}
+}
+
+// wait is how long the counters are known to let nothing pass; 0 when the database has to be asked.
+func (r *refusals) wait(counters []counted) time.Duration {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var wait time.Duration
+	for _, c := range counters {
+		x, ok := r.m[c.Key]
+		if ok && !now.Before(x.ask) {
+			delete(r.m, c.Key)
+			ok = false
+		}
+		if ok {
+			wait = max(wait, x.until.Sub(now))
+		}
+	}
+	return wait
 }
 
 func (l *lanes) size() int {

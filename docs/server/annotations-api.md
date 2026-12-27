@@ -22,12 +22,10 @@ board of every tenant, sees the same annotations. The routes take no `tenant` pa
 checks its tenant as it does for boards and then calls the organisation's route. A tenant column is
 a later, expand-only change.
 
-There is no authentication or permission check yet (decision D12 in
-[the designs README](../../designs/README.md)). The routes declare `x-permission`
-`annotation.read` (list) and `annotation.write` (create, delete) for when permissions arrive. Every
-request acts as the fixed local principal with the full data scope, which is the author of every
-annotation and the actor of every audit event. The data scope rules below are enforced already and
-apply as soon as authentication gives a principal a narrower scope.
+Each route checks its permission first: `annotation.read` (list) or `annotation.write` (create, delete), see
+[Authorization](authorization.md). The user is the author of the annotation and the actor of the audit event; while sign-in
+is off that is the local principal, an administrator. Everybody has the full data scope so far. The rules for a narrower
+one, below, are enforced already.
 
 ## The annotation
 

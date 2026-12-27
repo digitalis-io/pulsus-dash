@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-12-22 |
+| **Version** | 1.14-rc · 2026-12-27 |
 | **Requirement area** | `VL` |
 | **Source draft** | plans/08-visual-language.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [T02](../technical/T02-vis-engine.md), [T08](../technical/T08-dom-component-kit.md) |
@@ -130,7 +130,8 @@ objects with depth: a bar, tile, arc, wedge, run or marker MAY carry light and s
 colour, a track MAY be a groove, a pie MAY cast a soft shadow on its panel, and a mark that shows
 the value now (a dial's arc and bead, a stat's newest point) MAY glow in its own colour. The light
 changes how light or deep a colour is, never its hue, so a mark still matches its legend and its
-state; it never tilts or foreshortens, so lengths, angles and areas stay true (VIZ-086); and forced
+state; it never tilts or foreshortens, so lengths, angles and areas stay true (VIZ-086; the pie's style `3d`,
+which a person must choose, is the one exception, T22-001); and forced
 colours draw every mark flat.
 
 **A problem always outshines the rest.** On one panel, the glow or wash that shows a non-OK state MUST
@@ -644,3 +645,4 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | 1.11-rc | 2026-12-03 | VL-004: a non-OK gauge's value arc carries a halo (and a faint wash inside the arc) in its state colour, stronger with severity, a health encoding with its glyph (T22-032) |
 | 1.12-rc | 2026-12-21 | VL-002, owner request 2026-12-21: the series palette is vivid instead of desaturated, in both themes; the hues keep their order and the log-level mapping, stay within ±3 L* and are better separated than before; the `level-*` tokens follow |
 | 1.13-rc | 2026-12-22 | Owner decision 2026-12-22, resolution 14: VL-004 (retitled) allows lit marks with depth in 2D panels, a problem's glow always the strongest; VL-006 places heatmap counts on a log scale over three decades; §1 follows |
+| 1.14-rc | 2026-12-27 | Owner decision 2026-12-27: VL-004 names the pie's chosen style `3d` as the one tilted mark in a 2D panel (T22-001) |

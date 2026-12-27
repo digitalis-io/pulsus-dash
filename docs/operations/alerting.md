@@ -1772,12 +1772,10 @@ Every replica serves the [live alert feed](../server/alert-feed.md), a WebSocket
 
 ## Permissions
 
-There is nothing to configure. Every alert rule, history, board overlay and Explore overlay route
+There is nothing to configure but the [role of each user](sign-in.md#roles). Every alert rule, history, board overlay and Explore overlay route
 checks the permissions of T16-036 and product 07 Table 4.4 (who may read, write, link and detach a
-rule) at one seam, but until sign-in and roles land every request is the local principal's, which holds every
-permission: nothing is refused and no row is hidden ([Authorization](../server/authorization.md)).
-An authoriser failure answers `503 unavailable`, never an allow; with the local principal it cannot
-fail. The panel list's **Detach** uses `DELETE …/rules/{uid}/links/{board}/{panel}`
+rule) at one seam, by the user's role ([Authorization](../server/authorization.md)). While sign-in is off everybody is an
+administrator: nothing is refused and no row is hidden. An authoriser failure answers `503 unavailable`, never an allow. The panel list's **Detach** uses `DELETE …/rules/{uid}/links/{board}/{panel}`
 (`alert_rule.detach` in the audit log). To see who wrote a rule's versions (after binding the
 organisation as in [looking at the tables](#looking-at-the-tables)):
 

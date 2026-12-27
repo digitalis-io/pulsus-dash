@@ -4,6 +4,7 @@
  * nothing that the stored data doesn't prove, and each of its three reads fails alone.
  */
 import { useCallback, useEffect, useRef, type JSX, type ReactNode, type RefObject } from 'react';
+import { useCan } from '../../../app/can';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { isApiError, type AlertEventDetail, type AlertEventRef } from '../../../api/types';
 import { eventPath, eventUrl, eventWindow, readEventPath } from '../../../alerts/history/address';
@@ -76,6 +77,7 @@ function Ack(p: {
 }): JSX.Element {
   const { e } = p;
   const ack = useAck(p.at);
+  const mayAck = useCan('alert.ack');
   const acked = e.ackedAt !== undefined;
   return (
     <div className={cx(styles['ack'])} data-acked={acked}>
@@ -84,9 +86,11 @@ function Ack(p: {
           ? th('event.unacked')
           : th('event.acked', { time: p.moment(e.ackedAt) })}
       </span>
-      {e.end === undefined && e.canAck && (
+      {e.end === undefined && (e.canAck || !mayAck) && (
         <Button
           variant={acked ? 'ghost' : 'primary'}
+          isDisabled={!mayAck}
+          {...(mayAck ? {} : { 'aria-describedby': 'ack-role' })}
           isPending={ack.isPending}
           onPress={() => {
             ack.mutate({ since: e.start, acked: !acked });
@@ -94,6 +98,11 @@ function Ack(p: {
         >
           {th(acked ? 'event.unack' : 'event.ack')}
         </Button>
+      )}
+      {e.end === undefined && !mayAck && (
+        <span id="ack-role" className={cx(styles['ackNote'])}>
+          {th('event.ack.role')}
+        </span>
       )}
       <span role="status" className={cx(styles['ackNote'])}>
         {ack.error !== null &&

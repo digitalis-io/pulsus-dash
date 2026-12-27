@@ -171,7 +171,7 @@ tree: a root `receiver` that names today's default contact point is stored as "t
 
 ## The API
 
-The routes are organisation-scoped (D12); the local principal holds both permissions.
+The routes are organisation-scoped and check the permission below ([Authorization](authorization.md)).
 
 | Route | Permission | |
 |---|---|---|

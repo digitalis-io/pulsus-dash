@@ -127,7 +127,7 @@ func TestSignInThrottle(t *testing.T) {
 			for i := range 50 {
 				wg.Go(func() {
 					var th *ThrottledError
-					switch _, err := []*Service{a, b}[i%2].begin(itestCtx(t), email, from(i), Token{}); {
+					switch _, err := []*Service{a, b}[i%2].begin(itestCtx(t), email, from(i), Device{}); {
 					case err == nil:
 						c.Add(1)
 					case errors.As(err, &th):

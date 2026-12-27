@@ -122,7 +122,7 @@ func (a *authRoutes) signIn(w http.ResponseWriter, r *http.Request) {
 		writeReqError(w, fieldError("", "auth.schema.invalid", msgInvalidRequest))
 		return
 	}
-	in := auth.SignIn{Email: *b.Email, Password: *b.Password, Address: a.d.Auth.Proxies().Client(r), Device: cookieToken(r, deviceCookie),
+	in := auth.SignIn{Email: *b.Email, Password: *b.Password, Address: a.d.Auth.Proxies().Client(r), Device: deviceOf(r),
 		Session: cookieToken(r, sessionCookie), RequestID: rcFrom(r.Context()).RequestID}
 	if b.NewPassword != nil {
 		in.New = *b.NewPassword
@@ -154,7 +154,7 @@ func (a *authRoutes) change(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := a.d.Auth.ChangePassword(r.Context(), auth.Change{Session: c.session, Current: *b.Current, New: *b.New,
-		Address: a.d.Auth.Proxies().Client(r), Device: cookieToken(r, deviceCookie), RequestID: rcFrom(r.Context()).RequestID})
+		Address: a.d.Auth.Proxies().Client(r), Device: deviceOf(r), RequestID: rcFrom(r.Context()).RequestID})
 	if err != nil {
 		a.fail(w, r, "password change", err)
 		return

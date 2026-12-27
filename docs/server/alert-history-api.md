@@ -22,10 +22,10 @@ T16-009, T16-023, T16-036.
 
 ## Routes
 
-All routes need `alert.rule.read` (the local principal holds it, D12) and a full-tenant data
+All routes need `alert.rule.read` ([Authorization](authorization.md)) and a full-tenant data
 scope: a restricted scope is `403 scope_denied` with `hint.reason` `scope.restricted` and no data
 (T16-023, until T10). The gateway builds each request's scope once, from its principal
-(`Deps.Scope`; D12's local principal sees the full tenant), and carries it unchanged to the
+(`Deps.Scope`; everybody sees the full tenant so far), and carries it unchanged to the
 services, which check it; the data routes, the annotation routes and the bootstrap's scope epoch
 use the same scope. Times are ms since the Unix epoch.
 
@@ -77,7 +77,7 @@ from `paused` (`normal`, `pending`, `firing`, `nodata` or `error`).
 | 503 | `hint.reason` `redaction_policy_failed`, `secret_store_unconfigured`, `query_timeout` (the 5 s statement timeout; 10 s for `state-at`; for an ack, 2 s, or a wait over 1 s for a tick in flight) or `store_unavailable` (also a read filter that fails) |
 
 The ack routes also answer `400 alerts.ack.body.invalid` for a body and `405` for another method;
-they need `alert.ack` (the local principal holds it, D12) and a full-tenant scope.
+they need `alert.ack` (Responder) and a full-tenant scope.
 
 ## Alert events
 
@@ -140,7 +140,7 @@ has it, and
 | Member | |
 |---|---|
 | `lastEvalAt`, `stale` | the rule's newest evaluation, and whether it should run and is overdue (the limits of `staleSince`): what is said is then as of `lastEvalAt` |
-| `canAck` | the caller may acknowledge it (`alert.ack`, asked of the same authoriser); never for a deleted rule. The ack routes themselves don't ask it until roles exist (#391) |
+| `canAck` | the caller may acknowledge it (`alert.ack`, asked of the same authoriser); never for a deleted rule. The ack routes ask it too, and refuse with 403 |
 | `headVersion` | absent for a deleted rule |
 | `seriesKey` | the instance's series in the answer of `…/series` |
 | `summary`, `description`, `runbookUrl` | the annotations `summary`, `description` and `runbook_url` of the rule as it is now, or was last, redacted. `runbookRedacted`: the redaction changed the address, so it is no link |
@@ -216,8 +216,8 @@ they return, who sees which incident and what each write does are in
 | `POST …/incidents/{id}/ack`, `/unack` (`ackIncident`, `unackIncident`) | no body | 400 `alerts.incident.body.invalid`; 404; 409 `alerts.incident.merged` (an incident merged into another, #693: checked first; nothing written or audited), 409 `alerts.incident.notOpen` (ack of an incident resolved for the caller); 403; 503 `query_timeout` past a 1 s lock wait |
 | `POST …/incidents/{id}/resolve` (`resolveIncident`) | no body | as ack, without the 409; 403 `forbidden` with `hint.reason` `incident.partialRead` when a member's rule is unreadable (only after the 404 checks) |
 
-The list and the detail need `alert.rule.read`, the writes `alert.ack` (the local principal holds
-both, D12), and every route a full-tenant scope. The list carries no ETag. Its status and window apply to each incident as the caller sees it (from R after the read check), so a page scans at most 10 × `limit` incidents and may be short with a `nextCursor`.
+The list and the detail need `alert.rule.read`, the writes `alert.ack` (Responder),
+and every route a full-tenant scope. The list carries no ETag. Its status and window apply to each incident as the caller sees it (from R after the read check), so a page scans at most 10 × `limit` incidents and may be short with a `nextCursor`.
 
 Since #693 (part 1) an `Incident` may carry `originEntity` (the entity of the caller's
 earliest-joined member with role `origin`, redacted; absent when none), the detail's members carry

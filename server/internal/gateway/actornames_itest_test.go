@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,24 +105,27 @@ func TestActorNames(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		var unread []string // frames that came before the one waited for: the two subscriptions answer in any order
 		frame := func(what string, parts ...string) {
 			t.Helper()
-			var seen []string
+			is := func(m string) bool {
+				return !slices.ContainsFunc(parts, func(p string) bool { return !strings.Contains(m, p) })
+			}
+			if i := slices.IndexFunc(unread, is); i >= 0 {
+				unread = slices.Delete(unread, i, i+1)
+				return
+			}
 			for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
 				m, err := c.Read(time.Until(end))
 				if err != nil {
 					break
 				}
-				seen = append(seen, string(m))
-				ok := true
-				for _, p := range parts {
-					ok = ok && strings.Contains(string(m), p)
-				}
-				if ok {
+				if is(string(m)) {
 					return
 				}
+				unread = append(unread, string(m))
 			}
-			t.Errorf("%s: no frame with %v in\n%s", what, parts, strings.Join(seen, "\n"))
+			t.Errorf("%s: no frame with %v in\n%s", what, parts, strings.Join(unread, "\n"))
 		}
 		frame("the snapshot of alerts", `"type":"alerts.snapshot"`, `"last":true`)
 		frame("the snapshot of incidents", `"type":"incidents.snapshot"`, `"last":true`)

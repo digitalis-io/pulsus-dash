@@ -19,9 +19,13 @@ export type InspectorAccent =
 
 export const NO_ACCENT: InspectorAccent = Object.freeze({ kind: 'none' });
 
-const series = (key: string, labels: Readonly<Record<string, string>>): InspectorAccent => ({
+const series = (
+  key: string,
+  labels: Readonly<Record<string, string>>,
+  given?: number,
+): InspectorAccent => ({
   kind: 'series',
-  index: seriesColourIndex({ key, labels }),
+  index: given ?? seriesColourIndex({ key, labels }),
 });
 
 /**
@@ -40,9 +44,12 @@ export function accentOf(target: InspectorTarget, primaryState: State | null): I
     case 'value':
       return target.key === null ? NO_ACCENT : series(target.key, target.labels);
     case 'mark': {
-      // A bar is drawn in its state's colour when it has one, else its series colour (T22-004).
+      // Drawn in its state's colour when it has one, else its series colour, or the one its pie gave
+      // it (T22-004).
       const m = target.target.mark;
-      return m.state !== null ? { kind: 'state', state: m.state } : series(m.key, m.labels);
+      return m.state !== null
+        ? { kind: 'state', state: m.state }
+        : series(m.key, m.labels, m.colourIndex);
     }
     case 'stateRun': {
       const s = target.target.selected.state ?? target.target.run.state;

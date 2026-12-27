@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Focusable } from 'react-aria-components';
 import { Link } from 'react-router';
 import { preloadRoute, type RouteModuleId } from '../app/routeModules';
+import { useCan } from '../app/can';
 import { useSession } from '../app/providers';
 import { t, type MessageId } from '../i18n/t';
 import { Button } from '../kit/Button';
@@ -224,7 +225,8 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
   const collapsed = state === 'collapsed';
   const shown = useShownState(state);
   const showLabel = shown === 'expanded';
-  const isAdmin = session.user.role === 'admin';
+  const isAdmin = useCan('user.manage') && session.user.role === 'admin';
+  const [routing, contacts] = [useCan('alert.policy.read'), useCan('alert.contact.read')];
   /** The current page is a board's row in the tree. */
   const [inTree, setInTree] = useState(false);
   const { nav: navRef, indicator: indicatorRef } = useSelectionIndicator(
@@ -277,8 +279,10 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           <ul className={cx(styles['list'])}>
             <NavLink item={HISTORY} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={RULES} collapsed={collapsed} showLabel={showLabel} />
-            <NavLink item={ROUTING} collapsed={collapsed} showLabel={showLabel} />
-            <NavLink item={CONTACT_POINTS} collapsed={collapsed} showLabel={showLabel} />
+            {routing && <NavLink item={ROUTING} collapsed={collapsed} showLabel={showLabel} />}
+            {contacts && (
+              <NavLink item={CONTACT_POINTS} collapsed={collapsed} showLabel={showLabel} />
+            )}
           </ul>
           {showLabel && <SidebarBoards />}
         </div>

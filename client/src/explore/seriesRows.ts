@@ -3,6 +3,7 @@
  * with its colour, mean, last and max (mean by #64 Part B for the board legend); sorting and the
  * isolation toggle. Explore and the board legend render them (`charts/SeriesTable`).
  */
+import type { Mark } from '../data/frames';
 import { MAX_SERIES } from '../engine/canvas2d/limits';
 import { seriesColourIndex } from '../engine/canvas2d/palette';
 import type { ExploreResult } from '../vis/autovis';
@@ -34,9 +35,15 @@ export const TABLE_ROWS = MAX_SERIES;
 
 /**
  * The rows of `r`, each series named by the panel's legend name template `format` (#204), or by
- * its full label set without one; the key stays the series key.
+ * its full label set without one; the key stays the series key. `drawn`: the marks beside the table
+ * that were given a colour of their own (a pie's parts, T22-004), so a row has its mark's.
  */
-export function seriesRows(r: ExploreResult, format: string | null = null): SeriesRow[] {
+export function seriesRows(
+  r: ExploreResult,
+  format: string | null = null,
+  drawn: readonly Pick<Mark, 'key' | 'colourIndex'>[] = [],
+): SeriesRow[] {
+  const given = new Map(drawn.map((m) => [m.key, m.colourIndex]));
   switch (r.kind) {
     case 'string':
       return [];
@@ -68,7 +75,7 @@ export function seriesRows(r: ExploreResult, format: string | null = null): Seri
         return {
           key: s.key,
           name: seriesDisplayName(s, format),
-          colourIndex: seriesColourIndex(s),
+          colourIndex: given.get(s.key) ?? seriesColourIndex(s),
           last,
           max,
           mean,

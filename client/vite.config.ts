@@ -10,6 +10,7 @@ import { devHeaders, productionHeaders } from './config/headers.ts';
 import { shortClassNames } from './config/classNames.ts';
 import { moduleGraphPlugins } from './config/moduleGraph.ts';
 import { previewManifest } from './config/previewManifest.ts';
+import { signinPage } from './config/signinPage.ts';
 import { slimPackages } from './config/slimPackages.ts';
 
 /**
@@ -86,6 +87,8 @@ export function clientConfig(engine: (root: string) => Plugin): UserConfig {
       // Builds only (#777): short CSS module class names, and no package code the app cannot reach.
       shortClassNames(root),
       slimPackages(root),
+      // Builds only (#60): the sign-in page, in a build of its own.
+      signinPage(root),
       // `vite preview` only: the computed `/asset-manifest.json`, loopback only (plan #256 §3.5).
       previewManifest(),
     ],

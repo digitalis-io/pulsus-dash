@@ -249,8 +249,10 @@ export interface Session {
   defaultTenant: string;
   /** The BFF build; null in stub mode. */
   server: ServerInfo | null;
-  /** False under the fixed local principal (D12). */
+  /** False while sign-in is off (#60). */
   canSignOut: boolean;
+  /** What the user's role allows; absent while sign-in is off: everything (`app/can.ts`). */
+  permissions?: readonly string[];
   /**
    * The board range scheduler's caps over HTTP/2 or HTTP/3 (config `client.http2_*`, #554);
    * absent from an old BFF or the stub.

@@ -5,7 +5,7 @@
  */
 import { act, fireEvent, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { instant, PIE_SMALL } from '../test/categoryFixtures';
+import { instant, PIE_SIX, PIE_SMALL } from '../test/categoryFixtures';
 import { renderChart } from '../test/chartFrameKit';
 import { fakeEngine } from '../test/fakeEngine';
 import { installResizeObserver, resizeOf } from '../test/fakeResizeObserver';
@@ -193,5 +193,54 @@ describe('unit:pie-chart (overflowing aggregate, review r3)', () => {
     expect(value.startsWith('≥ ')).toBe(true);
     const legend = screen.getByRole('list', { name: 'Big: legend' });
     expect(legend.textContent).toContain(value);
+  });
+});
+
+describe('unit:pie-chart styles (T22-001)', () => {
+  const paths = (style: string | undefined): string[] => {
+    const p = piePlan(instant(PIE_SIX) as Exclude<ExploreResult, { kind: 'string' }>, {
+      title: 'Versions',
+      unit: { kind: 'none' },
+      options: style === undefined ? undefined : ({ pieStyle: style } as never),
+      thresholds: null,
+      legendFormat: null,
+    });
+    if (p.kind !== 'pie') throw new Error('not a pie');
+    const { unmount } = renderChart(
+      fakeEngine(),
+      <PieChart model={p.model} title="Versions" onNarrow={vi.fn()} />,
+    );
+    const area = document.querySelector('[data-pie-area]');
+    if (area === null) throw new Error('no area');
+    act(() => {
+      resizeOf(area, 260, 260);
+    });
+    const out = [...document.querySelectorAll('[data-wedge-key]')].map(
+      (e) => e.getAttribute('d') ?? '',
+    );
+    unmount();
+    return out;
+  };
+
+  it('the areas follow the style, the tilted one too; the default is the dial’s', () => {
+    expect(paths(undefined)).toEqual(paths('dial'));
+    const all = ['clean', 'dial', 'raised', '3d'].map((s) => paths(s).join('|'));
+    expect(new Set(all).size).toBe(4);
+  });
+
+  it('under forced colours every style has the level areas the plain drawing has', () => {
+    const level = paths('clean');
+    const real = globalThis.matchMedia;
+    globalThis.matchMedia = ((q: string) => ({
+      matches: q === '(forced-colors: active)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as never;
+    try {
+      expect(paths('raised')).toEqual(level);
+      expect(paths('3d')).toEqual(level);
+    } finally {
+      globalThis.matchMedia = real;
+    }
   });
 });

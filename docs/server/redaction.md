@@ -176,8 +176,7 @@ document with a `PUT`.
 
 ## API
 
-Organisation-scoped (the local principal until authentication, D12); the permission is
-`redaction.write` (Admin, #391). The routes are hand-written
+Organisation-scoped; each route checks `redaction.write` (Admin, see [Authorization](authorization.md)). The routes are hand-written
 (`server/internal/gateway/redaction.go`) and described in `api/openapi.yaml`.
 
 | Route | Request | Responses |

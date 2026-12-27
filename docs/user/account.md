@@ -1,0 +1,61 @@
+# Your account
+
+Signing in, signing out and your password (#60). Where nobody has to sign in yet, none of this shows: everyone is
+"Local user", and the user menu ends with About.
+
+## Signing in
+
+Open any address of PulsusIX, a link in an alert message too. When you aren't signed in, the sign-in form stands at that
+address. Enter your e-mail and your password; the page you asked for opens, with its time range and everything else in the
+address.
+
+- **There is no "forgotten password" mail.** An administrator can give you a new one.
+- **Too many attempts** make you wait: the button says for how long. On a browser that you have signed in on before, attempts
+  that others make elsewhere don't make you wait. On a new one they can, for up to an hour.
+- **A temporary password** from an administrator works once. The form then asks for a password of your own: 12
+  characters or more. Several words are good. Your name, the name in your e-mail, or a run such as `1234` or `qwerty` are not.
+- You stay signed in for 3 days after you last used PulsusIX, and for 14 days at most. An open board that refreshes itself
+  counts as use.
+
+## When your session ends while a page is open
+
+Without unsaved changes the page goes to the sign-in form, and back to where it was.
+
+**With unsaved changes nothing is lost.** The page is covered by the form and stays as it is beneath, with your changes and
+any open dialog. Sign in again and carry on. A save that was under way is then finished, once.
+
+- Somebody else has signed in in the same browser: your page is covered too. Nothing on it is saved under their name.
+- **Use another account** leaves the page. It asks first, since your changes on it are lost.
+- Changes are kept in the open page only, never on disk. They are gone when you close or reload it.
+
+## Signing out
+
+**Sign out** in the user menu ends the session in this browser, in all its tabs. **Sign out everywhere** ends it on your other
+devices too, within a few seconds. If the page has unsaved changes, it asks first.
+
+What you did here goes with it: the folders you opened, the last owner team, the sizes of the editor. How the screen looks
+stays: theme, motion, patterns, the width of the menu.
+
+On a computer that isn't yours, sign out before you leave. A tab with unsaved changes keeps them in memory, covered,
+until you sign in again, somebody chooses another account, or the tab is closed. Close it if you won't come back.
+
+## Changing your password
+
+**Change password…** in the user menu asks for the current one and twice for the new one. All your other devices are
+signed out.
+
+## What you may do
+
+Your role stands under your name in the user menu. Controls that your role doesn't allow aren't shown, and a page
+for another role says which one it needs.
+
+| Role | May |
+|---|---|
+| Viewer | look at shared boards, rules and alerts, run queries, star boards |
+| Responder | also acknowledge alerts |
+| Editor | also make and change boards and alert rules, have a Personal area, and see contact points and routing |
+| Admin | also change contact points and routing, and manage users |
+
+If you lose a role while you are editing, your changes stay on the page, and saving says why it can't.
+
+For administrators: [Sign-in for operators](../operations/sign-in.md).

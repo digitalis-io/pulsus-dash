@@ -53,16 +53,15 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v34, the field-style version,
-// #565), whose first override sets style first; oldRefusal is the previous release's first field
-// error for it (a v33 binary knows no style in an override's set, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v35, the pie-style version,
+// T22 §6.5.3), whose first panel has the newest key, a pie's pieStyle; oldRefusal is the previous
+// release's first field error for it (a v34 binary knows no pieStyle, T05 §7.1).
 const (
-	newFixture = "v34-field-style.json"
-	oldRefusal = "/panels/0/vis/fields/overrides/0/set/style board.json.unknownKey"
+	newFixture = "v35-pie-style.json"
+	oldRefusal = "/panels/0/vis/options/pieStyle board.json.unknownKey"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a line with one series
-// drawn as bars) added below its top-level panels.
+// withNewestKind is spec with a panel of the newest version's shape (a raised pie) added below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -77,12 +76,10 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "style-newest", "title": "Styles",
+	s["panels"] = append(panels, map[string]any{"id": "pie-newest", "title": "Pie",
 		"grid":  map[string]any{"x": 0, "y": bottom, "w": 6, "h": 8},
 		"query": map[string]any{"lang": "promql", "text": "up"},
-		"vis": map[string]any{"kind": "line", "fields": map[string]any{"overrides": []any{map[string]any{
-			"match": map[string]any{"by": "name", "name": "a"},
-			"set":   map[string]any{"style": map[string]any{"drawStyle": "bars"}}}}}}})
+		"vis":   map[string]any{"kind": "pie", "options": map[string]any{"pieStyle": "raised"}}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)

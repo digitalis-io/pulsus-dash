@@ -71,6 +71,7 @@ export const contactsMessages = {
     'No alerts are sent here yet: make it the default or route to it.',
   'contacts.editor.defaultUnused':
     'No alerts are sent here yet: the notification policy sends them to other contact points.',
+  'contacts.editor.looking': 'Only administrators can change contact points.',
   'contacts.editor.managedBanner':
     'This contact point is managed by the deployment ({by}), so it can only be read and tested here.',
   'contacts.editor.templates':

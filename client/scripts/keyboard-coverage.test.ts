@@ -189,7 +189,6 @@ describe('keyboard coverage over the parts (#130, IA-015, T05-002)', () => {
     expect(routeOf('/t/acme/nope', 'Page not found')).toBe('/t/:tenant/*');
     expect(routeOf('/nope', 'Page not found')).toBe('not-found');
     expect(routeOf('/', 'Pulsus Dash could not load your session')).toBe('session-error');
-    expect(routeOf('/signed-out', '')).toBe('/signed-out');
   });
 
   it('drainPending leaves out operated and done keys', () => {

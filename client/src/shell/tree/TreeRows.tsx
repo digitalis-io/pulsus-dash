@@ -26,6 +26,8 @@ export interface TreeRowsContext {
   readonly href: (uid: string) => string;
   /** What to know about Personal before trusting it (#879); null once it is private. */
   readonly notice: string | null;
+  /** Else boards and folders are to look at only, by the user's role (#60). */
+  readonly mayWrite: boolean;
 }
 
 export const TreeContext = createContext<TreeRowsContext | null>(null);
@@ -105,7 +107,10 @@ const Row = memo(function Row({ node, at, of, lit }: RowProps) {
   );
 });
 
-function More({ title }: { title: string }) {
+/** `look`: its menu has something for who can't change it. */
+function More({ title, look = false }: { title: string; look?: boolean }) {
+  const { mayWrite } = useTree();
+  if (!mayWrite && !look) return null;
   return (
     <button
       type="button"
@@ -122,7 +127,7 @@ function More({ title }: { title: string }) {
 
 /** Quieter than the folders under it: a heading that opens and closes, which stays in view. */
 function AreaRow({ node, id, open }: { node: AreaNode; id: string; open: boolean }) {
-  const { view, notice } = useTree();
+  const { view, notice, mayWrite } = useTree();
   const moving = view.animate && visibleNodes(node.items, view.isOpen).length <= MOVING_ROWS_MAX;
   const { inPage, phase } = useUnfold(open, moving);
   return (
@@ -154,9 +159,16 @@ function AreaRow({ node, id, open }: { node: AreaNode; id: string; open: boolean
             <div role="group" className={cx(styles['none'])}>
               {tt(node.personal ? 'noPersonal' : 'none')}
               {/* The keyboard has it in the row's menu: the tree is one tab stop. */}
-              <button type="button" tabIndex={-1} className={cx(styles['quiet'])} data-tree-new="">
-                {tt('newBoard')}
-              </button>
+              {mayWrite && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  className={cx(styles['quiet'])}
+                  data-tree-new=""
+                >
+                  {tt('newBoard')}
+                </button>
+              )}
             </div>
           ) : (
             <div role="group" className={cx(styles['areaGroup'])}>
@@ -179,7 +191,7 @@ function BoardRow({ node, id }: { node: BoardNode; id: string }) {
           {node.title}
         </span>
       </a>
-      <More title={node.title} />
+      <More title={node.title} look />
     </div>
   );
 }

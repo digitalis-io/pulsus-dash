@@ -545,6 +545,22 @@ async function shellLoops(s: Script): Promise<void> {
     await expect(user).toBeFocused();
   });
 
+  await test.step('L13b Change password (#60)', async () => {
+    await s.goto('/t/demo/boards');
+    const dialog = page.getByRole('dialog', { name: 'Change password' });
+    const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Change password…');
+    await expect(dialog).toBeVisible();
+    await s.replaceText('textbox "Current password"', 'not a password');
+    await s.replaceText('textbox "New password"', 'one');
+    await s.replaceText('textbox "New password again"', 'two');
+    await s.on('button "Change password"');
+    await expect(dialog).toContainText('The two passwords aren’t the same.');
+    await s.on('button "Cancel"');
+    await expect(dialog).toBeHidden();
+    await expect(user).toBeFocused();
+  });
+
   await test.step('L14 Page links', async () => {
     await s.goto('/t/demo/board/zzz');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Board not found');
@@ -554,12 +570,8 @@ async function shellLoops(s: Script): Promise<void> {
     await s.on('link "Back to boards"');
     await expect.poll(() => s.path()).toBe('/t/demo/boards');
     await s.ready();
-    await s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out');
-    await expect.poll(() => s.path()).toBe('/signed-out');
-    await s.ready();
-    // The menu item that had focus is gone; the page puts focus on its main content.
-    await expect(page.locator('main')).toBeFocused();
-    await s.on('link "Sign in again"');
+    await leaves(page, () => s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out'));
+    // A new document at the start page (#60); the stub has nobody to sign in.
     await expect
       .poll(() => new URL(page.url()).pathname + new URL(page.url()).search)
       .toBe('/t/demo/boards?from=now-1h&to=now&refresh=off');
@@ -699,9 +711,9 @@ async function shellLoops(s: Script): Promise<void> {
     await expect(retry).toBeFocused();
     expect(s.path()).toBe('/t/demo/boards');
     await expect(nav).toBeVisible();
-    await s.on('button "Retry"');
-    await expect.poll(() => s.path()).toBe('/signed-out');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('You have signed out');
+    await leaves(page, () => s.on('button "Retry"'));
+    await expect(alert).toBeHidden();
+    await s.ready();
     expect(await page.evaluate(() => localStorage.getItem('pulsus-dash.stub.failSignOut'))).toBe(
       '0',
     );
@@ -935,6 +947,15 @@ async function shellLoops(s: Script): Promise<void> {
   });
 }
 
+/** `act` ends in a new document, so nothing of the old one is left (#60). */
+async function leaves(page: Page, act: () => Promise<void>): Promise<void> {
+  await page.evaluate(() => {
+    document.documentElement.dataset['old'] = '';
+  });
+  await act();
+  await expect(page.locator('html[data-shell-ready="true"]:not([data-old])')).toBeAttached();
+}
+
 /** Operates every sidebar and header control on `url`, including each overlay's controls. */
 async function chrome(s: Script, url: string): Promise<void> {
   const { page, h } = s;
@@ -1015,6 +1036,7 @@ async function chrome(s: Script, url: string): Promise<void> {
   }
   await s.menuItem('button "AA, user menu: Ada Admin"', 'About Pulsus Dash');
   await s.on('button "Close"');
-  await s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out');
-  await expect.poll(() => s.path()).toBe('/signed-out');
+  await leaves(page, () => s.menuItem('button "AA, user menu: Ada Admin"', 'Sign out everywhere'));
+  await expect.poll(() => s.path()).toBe('/t/demo/boards');
+  await s.ready();
 }

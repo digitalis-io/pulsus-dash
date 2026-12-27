@@ -212,7 +212,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	}
 	// Sign-in (#60): whether it is required is read from the database, now and then every second. Every
 	// replica prunes ended sessions once an hour.
-	signIn, err := newAuth(ctx, cfg, auth.Options{DB: db, Org: install.BootstrapOrg, Logger: logger, Registerer: reg})
+	signIn, err := newAuth(ctx, cfg, auth.Options{DB: db, Org: install.BootstrapOrg, Logger: logger, Registerer: reg, DeviceKeys: ring.Derive(auth.DeviceKeyLabel)})
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}

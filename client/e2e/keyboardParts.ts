@@ -51,7 +51,6 @@ export const REQUIRED_STATES: readonly string[] = [
   '/t/:tenant/alerts/contact-points/new',
   '/t/:tenant/alerts/contact-points/:uid',
   '/t/:tenant/dev/gallery',
-  '/signed-out',
   'not-found',
   'session-error',
 ];

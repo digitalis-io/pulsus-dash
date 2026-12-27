@@ -80,6 +80,7 @@ export function barAction(e: PickEvent, c: BarContext): BarAction {
         state: row.state,
         baseline: row.baseline,
         anomaly: row.anomaly,
+        ...(row.colourIndex === undefined ? {} : { colourIndex: row.colourIndex }),
       },
       members: row.members,
       unit: c.model.spec.unit,

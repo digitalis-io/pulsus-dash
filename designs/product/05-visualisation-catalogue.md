@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2026-12-22 |
+| **Version** | 1.25-rc · 2026-12-27 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -594,7 +594,8 @@ single-value kinds of §1, §2 and §5) MUST be drawn on the GPU engine and MUST
 and a 3D form on `T`; where its data has no third dimension, the design of the kind MUST define one
 that carries data: series or entity on depth, time-shifted comparison layers, a value extrusion, or a
 baseline surface. Signal vis still open in 2D (VIZ-077). There MUST NOT be decorative perspective on 2D
-charts, and a 3D pie MUST NOT be a tilted pie (its depth is time or comparison layers).
+charts, and a pie's 3D form on `T` MUST NOT be a tilted pie (its depth is time or comparison layers). The one
+exception is the pie's style `3d`, a tilted drawing a person chooses and no default takes (T22-001).
 
 > **Note:** Owner decision D16, 2026-11-29: all metrics charts on the GPU, and all morph between 2D
 > and 3D, for easy viewing of infrastructure performance and issues. The time kinds are designed in
@@ -961,7 +962,8 @@ never tilted, with depth carrying time: one ring per comparison layer (now, −1
 current one ([T29](../technical/T29-3d-forms-of-the-metrics-kinds.md) T29-007).
 
 > **Note:** Following owner decision D16 (2026-11-29), which puts every metrics chart in 3D, this
-> replaces the earlier "a pie MUST NOT be rendered in 3D"; VIZ-031 still bans a tilted pie.
+> replaces the earlier "a pie MUST NOT be rendered in 3D"; VIZ-031 still bans a tilted pie, but as a
+> style a person chooses (owner decision 2026-12-27, T22-001).
 
 *Acceptance:* Given a pie query returning 9 categories, when it renders, then a bar chart is shown
 with the notice "9 parts: shown as bars", and `T` gives the bar chart's 3D form; and given a 4-part
@@ -1780,6 +1782,7 @@ board.
 | 1.22-rc | 2026-11-30 | Owner request: VIZ-150 Colour by series, value or thresholds ([T30](../technical/T30-colour-by.md)); numbered after #482's 1.21-rc |
 | 1.23-rc | 2026-11-30 | Owner decision: VIZ-085 look: the 3D workspace modal, the waterfall in one cool hue with a white selected lane and a warm comparison lane, a Perspective toggle on a level floor, no darkening |
 | 1.24-rc | 2026-12-22 | Owner decision 2026-12-22 ([08](08-visual-language.md) VL-004): VIZ-086 a 2D panel's marks may be lit in their own colour, never tilted or foreshortened; VIZ-027 a chart panel's coverage meter is hidden when nothing is missing |
+| 1.25-rc | 2026-12-27 | Owner decision 2026-12-27: VIZ-031 and VIZ-038 allow a tilted pie as a style a person chooses, never by default (T22-001) |
 
 ## Resolved during formalisation
 

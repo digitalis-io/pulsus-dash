@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.207-rc · 2026-12-27 |
+| **Version** | 1.208-rc · 2026-12-27 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1170,6 +1170,20 @@ the merge train), nightly (release blocker).
 | `itest:alerting-without-session` | #60: With sign-in on, every user disabled and every session ended, a rule fires, notifies and resolves and the heartbeat goes out; PulsusDB hears of no user; the alerting packages don't import the authoriser | PR | yes |
 | `itest:actor-names` | #60: Answers and the live feed name the user who wrote, acknowledged or resolved, also a disabled one; the local user's answers are unchanged | PR | yes |
 | `itest:sign-in-places` | #60: One address with 90 sign-ins holds at most half the places for them; a known browser gets in beside it, behind the same address too | PR | yes |
+| `itest:sign-in-many-addresses` | #60: 25 addresses that a counter holds back get their 429 from memory and hold no place; those with made-up cookies of known browsers share a quarter; a known browser gets in beside them | PR | yes |
+| `itest:sign-in-targeted-attack` | #60: An account used up, 40 and 60 addresses with made-up cookies and tags for its e-mail: its owner's browser gets in every time; a true tag on a forgotten browser waits as strangers do; a stolen cookie has one place, and one insider with 100 tagged cookies leaves the others theirs | PR | yes |
+| `unit:device-tag` | #60: The tag of a known browser's cookie holds for its value, person, organisation and key only; through a rotation of the KEK; four people of one browser | PR | yes |
+| `itest:document-choice` | #60: Signed out, a page load gets the sign-in page at its address, never stored; the API, other requests and the probes answer as themselves; without the database it is the application; no document is served by its own name | PR | yes |
+| `unit:session-gate` | #60: Every call names the page's user; a refused one is tried again, then held and sent once, whole; aborted, it ends; after a sign-out none is sent or answered | PR | yes |
+| `unit:session-end` | #60: What an open page does: reloads, or is covered with its changes; the same person, another one, sign-in turned on or off, the other tabs, Back | PR | yes |
+| `unit:sign-in-card` | #60: Each state of the form; the password is in the request only | PR | yes |
+| `unit:storage-keys` | #60: Every stored key is of the device or of its user; the user's go at a sign-out and when another person's page opens | PR | yes |
+| `unit:can` | #60: Each control per role; an older server's bootstrap allows all | PR | yes |
+| `e2e:sign-in`, `e2e:sign-in-dev-server` | #60: A deep link with search and fragment, on `localhost` and the loopback address, no CSP report; on the dev server one load, then one reload | PR | yes |
+| `e2e:session-ends-while-editing` | #60: A changed board with an open dialog and a save in flight, the rule and the contact point editors: after signing in all is there, with one new version | PR | yes |
+| `e2e:session-other-user` | #60: With somebody else's session in the browser nothing is saved under their name, and leaving asks first | PR | yes |
+| `e2e:sign-out-leaves-nothing` | #60: After a sign-out, Back, another tab and the storage hold nothing of the user | PR | yes |
+| `golden:sign-in` | #60: The page, its states and the cover in both themes and three sizes, with axe | PR | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
 | `itest:annotations-scope` | C + c10 + c11: full → 10 rows; P_eu in pages of 3 → `[c11, c6, c2]`, `[c1, c5]`; P_shop → c11, c6, c2 with c11's text and tag unchanged and its entity `service shop / payments`; P_shop with checkout@e1 → `[]`, `"orgWideHidden": null`; c10 and checkout@e2 in no structured field, page, cursor, count, CSV entity cell or Inspector fact; unset → 403; P_shop creates checkout@e1 → 403 `annotations.entity.scope`, no entity → 403 `annotations.scope`, payments@e1 → 201 (T12-018; #181) | PR | yes |
@@ -2002,6 +2016,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.208-rc | 2026-12-27 | #60 part C: §7.1 adds the gates of the sign-in page and of pages whose session ends, `itest:document-choice` to `golden:sign-in`, `itest:sign-in-many-addresses`, `itest:sign-in-targeted-attack` and `unit:device-tag` |
 | 1.207-rc | 2026-12-27 | #565 part B ([T27](T27-time-series-style-axes-and-overlays.md), [T28](T28-field-configuration-and-import.md)): §7.1 `golden:engine-style` gains `line-mixed`, `golden:3d-style-forms` `style-mixed`, `e2e:panel-field-overrides` a style per series on both renderers, `unit:board-spec-fields` v34, `bench:frame-line-1e8` a mixed case |
 | 1.206-rc | 2026-12-27 | #888 part A2: §7.1 adds `unit:import-fields`, `unit:import-fixtures`, `unit:import-fuzz`, `unit:import-command`, `unit:import-settings`, `unit:import-drawn` and `unit:import-exactness` |
 | 1.205-rc | 2026-12-27 | #888 part A1: §7.1 adds `itest:board-import-record`, `itest:board-import-as-sent`, `itest:board-import-again`, `itest:board-import-replace`, `itest:board-import-shared` and `itest:imports-old-binary` |

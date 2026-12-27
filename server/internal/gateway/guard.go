@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
@@ -132,12 +133,21 @@ func (g *guard) authorise(route string, a access, h http.Handler) http.Handler {
 		case p != "":
 			g.refused.WithLabelValues(string(p)).Inc()
 			g.d.Logger.WarnContext(ctx, "permission_denied", "user_id", rc.Principal.ID, "role", rc.Principal.Role, "permission", string(p),
-				"route", route, "request_id", rc.RequestID)
+				"route", route, "address", clientAddress(g.d, r), "request_id", rc.RequestID)
 			writeReqError(w, errRole(p, a.role()))
 		default:
 			h.ServeHTTP(w, r)
 		}
 	})
+}
+
+// clientAddress is the address sign_in_refused has too, for the log; without sign-in the peer's.
+func clientAddress(d Deps, r *http.Request) string {
+	var p auth.Proxies
+	if d.Auth != nil {
+		p = d.Auth.Proxies()
+	}
+	return p.Client(r).String()
 }
 
 // errRole refuses a caller whose role lacks p, and names the least role that has it.

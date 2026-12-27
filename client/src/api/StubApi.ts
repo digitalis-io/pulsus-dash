@@ -782,9 +782,10 @@ export class StubApi implements Api {
     }, signal);
   }
 
-  signOut(): Promise<void> {
+  signOut(): Promise<'out' | 'others'> {
     return settle(() => {
       if (failOnce(STUB_FAIL_SIGN_OUT_KEY)) throw new ApiError('network', 'stub: sign-out failed');
+      return 'out';
     });
   }
 

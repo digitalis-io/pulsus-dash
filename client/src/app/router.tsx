@@ -19,6 +19,7 @@ import type { Api } from '../api/Api';
 import { isApiError } from '../api/types';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
+import { needs } from '../pages/Needs';
 import { NotFoundPage, ShellNotFoundPage } from '../pages/NotFoundPage';
 import pages from '../pages/pages.module.css';
 import { AppShell } from '../shell/AppShell';
@@ -88,7 +89,7 @@ function OpeningLink() {
 export function createRoutes(deps: RouterDeps): RouteObject[] {
   const { api, queryClient, clock, timeZone } = deps;
   const env = () => ({ nowMs: clock.anchor(), timeZone });
-  // Cached for the page's lifetime; `removeQueries` (Retry) and `clear()` (Sign out) drop it.
+  // Cached for the page's lifetime; `removeQueries` (Retry) drops it.
   const session = () => queryClient.query({ ...sessionQuery(api), staleTime: 'static' });
 
   /**
@@ -156,11 +157,6 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
             throw replace(alertLinkList(await session(), env()));
           },
           HydrateFallback: OpeningLink,
-        },
-        {
-          id: 'signedOut',
-          path: 'signed-out',
-          lazy: () => routeModules.signedOut().then((m) => ({ Component: m.SignedOutPage })),
         },
         {
           id: 'tenant',
@@ -253,7 +249,15 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
             {
               id: 'alertRuleNew',
               path: 'alerts/rules/new',
-              lazy: () => routeModules.alertRule().then((m) => ({ Component: m.RuleEditorPage })),
+              lazy: () =>
+                routeModules.alertRule().then((m) => ({
+                  Component: needs(
+                    'alert.rule.write',
+                    'role.editor',
+                    'nav.rules',
+                    m.RuleEditorPage,
+                  ),
+                })),
             },
             {
               id: 'alertRule',
@@ -276,30 +280,62 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               id: 'contactPoints',
               path: 'alerts/contact-points',
               lazy: () =>
-                routeModules.contactPoints().then((m) => ({ Component: m.ContactPointsPage })),
+                routeModules.contactPoints().then((m) => ({
+                  Component: needs(
+                    'alert.contact.read',
+                    'role.editor',
+                    'nav.contactPoints',
+                    m.ContactPointsPage,
+                  ),
+                })),
             },
             {
               id: 'contactPointNew',
               path: 'alerts/contact-points/new',
               lazy: () =>
-                routeModules.contactPoint().then((m) => ({ Component: m.ContactPointEditorPage })),
+                routeModules.contactPoint().then((m) => ({
+                  Component: needs(
+                    'alert.contact.write',
+                    'role.admin',
+                    'nav.contactPoints',
+                    m.ContactPointEditorPage,
+                  ),
+                })),
             },
             {
               id: 'contactPoint',
               path: 'alerts/contact-points/:uid',
               lazy: () =>
-                routeModules.contactPoint().then((m) => ({ Component: m.ContactPointEditorPage })),
+                routeModules.contactPoint().then((m) => ({
+                  Component: needs(
+                    'alert.contact.read',
+                    'role.editor',
+                    'nav.contactPoints',
+                    m.ContactPointEditorPage,
+                  ),
+                })),
             },
             // Alerts › Routing (#764): `?rule=` fills Try it, `?route=` focuses a route.
             {
               id: 'routing',
               path: 'alerts/routing',
-              lazy: () => routeModules.routing().then((m) => ({ Component: m.RoutingPage })),
+              lazy: () =>
+                routeModules.routing().then((m) => ({
+                  Component: needs(
+                    'alert.policy.read',
+                    'role.editor',
+                    'nav.routing',
+                    m.RoutingPage,
+                  ),
+                })),
             },
             {
               id: 'admin',
               path: 'admin',
-              lazy: () => routeModules.admin().then((m) => ({ Component: m.AdminPage })),
+              lazy: () =>
+                routeModules.admin().then((m) => ({
+                  Component: needs('user.manage', 'role.admin', 'nav.admin', m.AdminPage),
+                })),
             },
             // The chart and widget galleries and the LogQL editor and log stream harnesses: dev and stub builds only. The condition is inline, so Vite's
             // static replacement lets Rollup drop the branch and its chunk from `http` builds.

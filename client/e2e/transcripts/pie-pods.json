@@ -1,0 +1,21 @@
+{
+  "name": "pie-pods",
+  "provenance": {
+    "synthetic": "pie styles (T22 §4.2 e2e:pie-styles): six namespaces, 91 in all, at every sample of the 2026-01-01 00:00–01:00 window"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "pie_pods"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-pie-pods-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"namespace":"storage"},"values":[[1767225600,"27"],[1767227400,"27"],[1767229200,"27"]]},{"metric":{"namespace":"database"},"values":[[1767225600,"17"],[1767227400,"17"],[1767229200,"17"]]},{"metric":{"namespace":"monitoring"},"values":[[1767225600,"15"],[1767227400,"15"],[1767229200,"15"]]},{"metric":{"namespace":"ingress"},"values":[[1767225600,"13"],[1767227400,"13"],[1767229200,"13"]]},{"metric":{"namespace":"payments"},"values":[[1767225600,"13"],[1767227400,"13"],[1767229200,"13"]]},{"metric":{"namespace":"search"},"values":[[1767225600,"6"],[1767227400,"6"],[1767229200,"6"]]}]}}
+  }
+}

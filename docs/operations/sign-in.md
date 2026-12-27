@@ -8,6 +8,26 @@ proxies in front must do, and getting back in. How it works inside is in
 administrator, so keep restricting who can reach it at the proxy or the network. You can add users already, and you
 should set `server.trusted_proxies`, so that nothing is missing on the day sign-in is turned on.
 
+## The sign-in page
+
+Once sign-in is on, a browser without a session gets the sign-in page at whatever address it opens, with status 200 and
+`Cache-Control: no-store`. Nothing is redirected, so links keep working. Requests that aren't page loads get 401.
+How it looks to people: [Your account](../user/account.md).
+
+What it says when the fault is on the server's side:
+
+| Message | Cause |
+|---|---|
+| "No administrator yet", with a command | No active administrator exists: run `users add … --role admin` |
+| "Open this page with https" | Plain `http` on another host than `localhost`: the browser wouldn't keep the cookies, so nothing is sent |
+| "`server.trusted_proxies` is missing" | [Set the key](#servertrusted_proxies) on this node |
+| "The proxy in front of it has to pass on the Host" | [The proxy](#what-the-proxy-must-do) puts its own `Host` there |
+
+**An open page keeps what it shows.** When a session ends, a page without unsaved changes goes to the sign-in page. A page
+with unsaved changes is covered, and keeps them in the memory of that tab until its person signs in again, somebody
+chooses another account, or the tab is closed. Nothing of it is written to disk. On shared computers people should
+close the tab.
+
 ## The commands
 
 They use `postgres.owner_url_ref`, like `migrate`, and one run on any host serves every node. They need the schema of
@@ -52,9 +72,9 @@ Every user has one role. Each holds what the one before it does, and more:
 - Boards, rules and data aren't divided by team: a role holds for the whole organisation.
 - **Alerts don't depend on roles.** Rules are evaluated and notifications sent as before when their author gets another role, is
   disabled, or nobody is signed in at all.
-- A new role holds at once on the node that made the change and within 2 seconds on the others.
+- A new role holds on every node within 2 seconds.
 - Who tries something the role doesn't allow gets a 403 that names the role it needs, and nothing happens. The log has
-  `permission_denied` with the user's id, the role, the permission and the route, and `dash_permission_denied_total{permission}`
+  `permission_denied` with the user's id, the role, the permission, the route and the client's address, and `dash_permission_denied_total{permission}`
   counts them. They aren't in the audit log.
 - While sign-in is off everybody is an administrator, whatever roles you have given.
 
@@ -125,7 +145,26 @@ A node checks at most two passwords at once, with 32 MiB each, one of the places
 wait, the answer is 503 with `Retry-After`. The same answer comes when too many sign-ins wait for the database: they, and the
 look-ups of sessions, each hold at most a quarter of `postgres.pool_max` and never more than 8 connections, so that boards
 and alert rules keep theirs. With `pool_max` below 4 that can't be kept. Of the sign-ins' share one address gets half at
-most, so that a client that tries again and again doesn't keep others from signing in.
+most, and what a limit above refuses is refused from memory for up to 5 seconds, so that a client that tries again and again
+doesn't keep others from signing in. For the same reason a limit that you clear with
+`users set-password` can hold for 5 seconds more.
+
+**What this promises.** Somebody who has signed in on a browser in the last 180 days gets in there with the right password, even
+while others try that account from many addresses. The browser's cookie has a tag that only your servers can make, so these
+sign-ins have connections of their own, up to 2 more on a node.
+
+- **It needs the KEK** (`kek.provider`, `kek.key_ref`), the same on every node. Without one there are no tags, and some tens of
+  addresses can keep people out on their known browsers too. [Rotating the KEK](secrets-kek.md#rotating-the-kek) keeps the tags
+  as long as the old one is in `kek.extra_key_refs`; after that a browser gets a new tag at its next sign-in.
+- It holds for the last four people who signed in on a browser.
+- **It doesn't cover new browsers.** While an account is under attack, its owner may have to wait up to an hour on a browser that isn't
+  known, or be told that too many people are signing in.
+- Whoever copies a browser's cookies can make that browser wait, with ten wrong passwords. Clearing the site's data ends it.
+- One user can't crowd the others out, whatever they do with cookies of their own; many who work together could. `sign_in_refused`
+  and the audit log name the address and the user: disable them.
+
+Who is signed in notices nothing of an attack. Shut the client out at the proxy;
+`sign_in_refused` has the addresses.
 
 `dash_sign_ins_total{result}` counts the outcomes: `ok`, `failed`, `throttled`, `busy`, `change_required`, `weak` and
 `error`. The log line `sign_in_refused` holds the reason and the address, and never what was typed.
@@ -134,6 +173,9 @@ most, so that a client that tries again and again doesn't keep others from signi
 
 Who was signed in goes on for up to 60 seconds, for example during a failover. After that the server answers 503 until
 the database is back. Nobody is signed out by it.
+
+**Limits.** During a failover a user who was just disabled may go on for those 60 seconds instead of 2. A long answer that has
+begun, such as an export or a backtest, runs to its end after a sign-out; the page doesn't show it any more.
 
 ## Rolling back
 

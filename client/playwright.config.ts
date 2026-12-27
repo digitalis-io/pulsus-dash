@@ -11,7 +11,7 @@ const updateGoldens = process.env['PW_UPDATE_GOLDENS'] === '1';
 // Chromium only: pixel goldens and benches are not compared across engines; `log-stream` and
 // `log-fling` by owner policy until #462 (Firefox and WebKit deferred).
 const chromiumOnly =
-  /(golden-gallery|golden-inspector|golden-log-stream|golden-panel-style-editor|golden-panel-fields-editor|panel-fields-editor|widget-gallery|perf-text-render|perf-widget-lists|perf-chart-redraw|perf-refresh-glide|perf-inspector-redraw|perf-cold-load|perf-heatmap-draw|perf-geomap-markers|perf-inp-rooms|perf-rooms-long-tasks|bff-headers|bff-http|dev-proxy|editor-ime|perf-editor-keystroke|perf-logql-completion|perf-log-scroll|perf-promql-completion|standalone-rule-editor|golden-rule-editor|board-near-lead|panel-add-alert|promote-thresholds|create-alert-from-inspector|alert-drawer-backtest|alert-drawer-burn|rule-drift-resync|golden-panel-alert-overlays|perf-alert-layer|rule-notification-preview|contact-points|contact-point-send|alert-links|alert-chart-link|alert-share|routing|alert-history|log-patterns|log-stream|log-fling|failed-stylesheets|lazy-views|quick-edits|board-tree|board-tree-http|golden-board-tree|perf-board-tree|area-rows|golden-board-areas|personal-boards-http)\.spec\.ts/;
+  /(golden-gallery|golden-inspector|golden-log-stream|golden-panel-style-editor|golden-panel-fields-editor|panel-fields-editor|widget-gallery|perf-text-render|perf-widget-lists|perf-chart-redraw|perf-refresh-glide|perf-inspector-redraw|perf-cold-load|perf-heatmap-draw|perf-geomap-markers|perf-inp-rooms|perf-rooms-long-tasks|bff-headers|bff-http|dev-proxy|editor-ime|perf-editor-keystroke|perf-logql-completion|perf-log-scroll|perf-promql-completion|standalone-rule-editor|golden-rule-editor|board-near-lead|panel-add-alert|promote-thresholds|create-alert-from-inspector|alert-drawer-backtest|alert-drawer-burn|rule-drift-resync|golden-panel-alert-overlays|perf-alert-layer|rule-notification-preview|contact-points|contact-point-send|alert-links|alert-chart-link|alert-share|routing|alert-history|log-patterns|log-stream|log-fling|failed-stylesheets|lazy-views|quick-edits|board-tree|board-tree-http|golden-board-tree|perf-board-tree|area-rows|golden-board-areas|personal-boards-http|sign-in|session-ends|golden-sign-in)\.spec\.ts/;
 
 // The servers of plan #59 §3.7: the PulsusDB fake both BFFs use as their data source (plan #63
 // §4.5), the stub-mode and http-mode BFF builds (`make e2e-build`), and the Vite dev server
@@ -53,6 +53,32 @@ const bffServers = [
     timeout: 120_000,
   },
 ];
+// Sign-in on (#60): a server on a database of its own, and the dev server before it. Without that
+// database (`E2E_PG_SIGNIN_OWNER_URL`) its specs skip.
+const signInServers =
+  process.env['E2E_PG_SIGNIN_OWNER_URL'] === undefined
+    ? []
+    : [
+        {
+          command: 'tools/e2e/serve.sh signin 4178',
+          cwd: '..',
+          url: 'http://localhost:4178/healthz',
+          reuseExistingServer: !ci,
+          timeout: 120_000,
+        },
+        {
+          command: 'npx --no-install vite --port 5175 --strictPort',
+          cwd: '.',
+          env: {
+            VITE_API_MODE: 'http',
+            VITE_ENGINE: 'canvas2d',
+            PULSUS_DASH_DEV_BFF: 'http://localhost:4178',
+          },
+          url: 'http://localhost:5175',
+          reuseExistingServer: !ci,
+          timeout: 120_000,
+        },
+      ];
 const previewServer = {
   command: 'npm run build && npm run preview',
   env: { VITE_ENGINE: 'canvas2d' },
@@ -114,5 +140,5 @@ export default defineConfig({
       testIgnore: [chromiumOnly, engineOnly],
     },
   ],
-  webServer: preview ? previewServer : bffServers,
+  webServer: preview ? previewServer : [...bffServers, ...signInServers],
 });
