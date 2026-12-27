@@ -39,9 +39,10 @@ describe('unit:pie-face', () => {
         for (const from of [0.05, 0.2, 0.4, 0.6, 0.75]) {
           const f = litFace(colour, 0.26, 0.16, [c.textOnTint, c.text], [from, from + 0.2]);
           for (let t = from; t <= from + 0.2; t += 0.02) {
-            expect(contrast(f.ink, at(f.stops, t)), `${theme} ${colour} ${String(t)}`).toBeGreaterThan(
-              4.49,
-            );
+            expect(
+              contrast(f.ink, at(f.stops, t)),
+              `${theme} ${colour} ${String(t)}`,
+            ).toBeGreaterThan(4.49);
           }
         }
       }

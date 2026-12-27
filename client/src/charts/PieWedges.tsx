@@ -1,6 +1,7 @@
 /**
  * The pie's DOM layer (T22 §4.3, T22-007, T22-010; #175): an SVG over the canvas with one
- * transparent hit path per drawn wedge, laid out by the same `pieLayout` the engine draws, and a
+ * transparent hit path per drawn wedge, on the shapes the engine draws (`pieLayout`,
+ * `pieOutline`: in `3d` the tilted top and its walls), and a
  * visually hidden mirror listbox, the pie's one tab stop. A pointer over a wedge lights it (its rim
  * stands out of the pie in its colour, the other wedges recede; so does its legend entry, through
  * `hot` and `onHot`) and opens the readout card outside the panel; a click picks it. On the listbox, the arrows, Home and
@@ -24,10 +25,9 @@ import {
   pieRowWhole,
   pieValueText,
   polar,
-  type PieLayout,
   type PieWhole,
-  type Wedge,
 } from '../engine/canvas2d/pieLayout';
+import { rimOutline, wedgeOutline } from '../engine/canvas2d/pieOutline';
 import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
@@ -39,33 +39,6 @@ import { MarkTooltip } from './MarkTooltip';
 import { useReadout } from './readout';
 
 const NO_UNIT = { kind: 'none' } as const;
-/** How far a lit wedge's rim stands out of the pie (CSS px): inside the pie's `space-2` margin. */
-const LIFT = 5;
-
-/** The SVG path of `w` (a ring segment for a donut). */
-function pathOf(l: PieLayout, w: Wedge): string {
-  const large = w.a1 - w.a0 > Math.PI ? 1 : 0;
-  const o0 = polar(l, w.a0, l.r);
-  const o1 = polar(l, w.a1, l.r);
-  const f = (n: number): string => n.toFixed(2);
-  // A full circle (one wedge) is two half arcs.
-  if (w.a1 - w.a0 >= 2 * Math.PI - 1e-9) {
-    const m = polar(l, w.a0 + Math.PI, l.r);
-    const ring = `M ${f(o0.x)} ${f(o0.y)} A ${f(l.r)} ${f(l.r)} 0 1 1 ${f(m.x)} ${f(m.y)} A ${f(l.r)} ${f(l.r)} 0 1 1 ${f(o0.x)} ${f(o0.y)} Z`;
-    if (l.inner <= 0) return ring;
-    const i0 = polar(l, w.a0, l.inner);
-    const im = polar(l, w.a0 + Math.PI, l.inner);
-    return `${ring} M ${f(i0.x)} ${f(i0.y)} A ${f(l.inner)} ${f(l.inner)} 0 1 0 ${f(im.x)} ${f(im.y)} A ${f(l.inner)} ${f(l.inner)} 0 1 0 ${f(i0.x)} ${f(i0.y)} Z`;
-  }
-  const outer = `A ${f(l.r)} ${f(l.r)} 0 ${String(large)} 1 ${f(o1.x)} ${f(o1.y)}`;
-  if (l.inner <= 0) {
-    return `M ${f(l.cx)} ${f(l.cy)} L ${f(o0.x)} ${f(o0.y)} ${outer} Z`;
-  }
-  const i0 = polar(l, w.a0, l.inner);
-  const i1 = polar(l, w.a1, l.inner);
-  return `M ${f(i0.x)} ${f(i0.y)} L ${f(o0.x)} ${f(o0.y)} ${outer} L ${f(i1.x)} ${f(i1.y)} A ${f(l.inner)} ${f(l.inner)} 0 ${String(large)} 0 ${f(i0.x)} ${f(i0.y)} Z`;
-}
-
 const SWATCHES = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'] as const;
 
 /**
@@ -131,7 +104,7 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
   const [over, setOver] = useState<number | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
-  const l = pieLayout(rows, size.width, size.height, spec.donut);
+  const l = pieLayout(rows, size.width, size.height, spec.donut, spec.style);
   const whole = pieRowWhole(rows);
   const n = rows.length;
   const active = focused && focus !== null ? Math.min(focus, n - 1) : null;
@@ -201,7 +174,7 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
           return (
             <path
               key={`rim:${w.key}`}
-              d={pathOf({ ...l, inner: l.r - 2, r: l.r + LIFT }, w)}
+              d={rimOutline(l, w)}
               className={cx(styles['pieRim'], wedgeColour(r))}
               data-pie-rim=""
             />
@@ -214,7 +187,7 @@ export const PieWedges = forwardRef<PieWedgesHandle, PieWedgesProps>(function Pi
           return (
             <path
               key={w.key}
-              d={pathOf(l, w)}
+              d={wedgeOutline(l, w)}
               className={cx(styles['pieHit'], wedgeColour(r))}
               data-wedge-key={w.key}
               data-pattern={w.pattern}

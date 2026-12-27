@@ -105,7 +105,7 @@ of the picked mark plus one depth line: `−1d: 120/s (now 150/s, +25 %)`, `lane
 layer. The `a11y` summary is the 2D one plus `3D view` and the layer or lane count.
 
 #### T29-007 — The pie in 3D
-**MUST** — (VIZ-038, VIZ-031.) The pie or donut never leaves the X–Y plane and is never tilted: its
+**MUST** — (VIZ-038, VIZ-031.) The pie or donut never leaves the X–Y plane and is never tilted, whatever its 2D style (T22-001 has a tilted one): its
 3D form is **comparison rings**, one M5 wedge prism per (wedge, layer), `now` at Z = 0 and `−1d`,
 `−7d` behind, each ring 0.6 × spacing thick. The guard (T22-009) runs on the `now` layer before any
 cap: past 6 parts, a negative part or a zero total, the panel is the bar chart, and its 3D form is

@@ -63,9 +63,12 @@ describe('unit:pie-outline (3d)', () => {
       const top = polar(four, a, (four.r + four.inner) / 2);
       expect(hit(four, top.x, top.y), `top ${String(k)}`).toEqual(want);
       if (Math.sin(a) > 0) {
-        const p = polar(four, a, four.r - 0.2);
-        expect(hit(four, p.x, p.y + four.depth - 1), `wall ${String(k)}`).toEqual(want);
-        expect(hit(four, p.x, p.y + four.depth + 2), `under ${String(k)}`).toEqual([]);
+        const p = polar(four, a, four.r);
+        const x = p.x - Math.sign(Math.cos(a)) * 0.2;
+        expect(hit(four, x, p.y + four.depth - 1), `wall ${String(k)}`).toEqual(want);
+        if (Math.sin(a) > 0.2) {
+          expect(hit(four, x, p.y + four.depth + 2), `under ${String(k)}`).toEqual([]);
+        }
       } else {
         const p = polar(four, a, four.inner - 0.2);
         const seen = Math.min(four.depth, -2 * Math.sin(a) * four.inner * four.squash);

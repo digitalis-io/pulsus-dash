@@ -568,7 +568,8 @@ A fallback is a `category` view (the bar chart's cap, meter, keys and table appl
 thresholds and legend name. A pie runs no baseline (T22 §4.3: compare parts in the table view).
 
 **The fit** (`fitPie`): the pie area is square (`aspect-ratio: 1`), its radius half the smaller
-side less 8 px (`pieRadius`). A part whose arc 2πr × share is under 6 px joins one
+side less 8 px (`pieRadius`), less what its style puts around it (a dial's scale is 12 px). A part whose arc
+2πr × share is under 6 px (`pieArcRadius`; in `3d` counted at the ring's side, where the tilt shortens it) joins one
 `other (n)` row (key `other:pie`, value the members' sum, its `members` listed), drawn last; one
 thin part alone makes `other (1)`, and a non-OK part never merges (T22-023). Every share comes from
 `pieShare` (`pieLayout.ts`): each part is divided by the largest before they are summed, and the
@@ -580,36 +581,61 @@ shown as `≥ ‹value›` in the legend, the listbox, the labels and the toolti
 stays valid. The coverage counts
 every part as drawn (the merged ones inside the aggregate), so nothing is missing.
 
-**Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`). Wedges clockwise from 12 o'clock in draw
-order: the state colour with thresholds, else the series colour (`series-{1 + key_hash mod 8}`),
-the aggregate `category-other`, as one lit, rounded surface: each wedge runs from light to deep in its own
-colour from the upper left, a donut's ring is domed as a tube and a pie as a lens, with one gloss over
-the whole and a soft shadow under it (none of it under forced colours). Under the
-[Patterns on charts](charts.md#patterns-on-charts-opt-in) preference the wedge's pattern goes over
-it in `pattern-ink`, `CATEGORY_PATTERNS[i]` (`backDiagonal`, `horizontal`, `vertical`, `dots`,
-`crossHatch`, `checker`) and `grid` for the aggregate, tiled at 6 × 6 px. Wedges are parted by a
-seam of the panel's ground (`surface-1`), 1.5 px (1 px below a 48 px radius). A wedge whose ring
-holds a text line and whose arc at the label radius holds the label carries it straight on its
-fill in `text-on-tint` (medium weight): `percent` (default), `value`, `name` or `none`; under the
-patterns preference or forced colours the label sits on a `surface-2` chip instead. A donut's
-labels are always the percent (`labels: none` still hides them): its hole holds the total and its
-legend the names and values. A wedge too thin for its label has none, the thin aggregate included:
-the legend names it. A donut (the default) has a hole of 70 % of the radius with the total in it, its figures
-sized to the hole (at most the display size, semibold) and the caption `total` under them when the
-hole has room. Nothing is tilted or extruded (T22-001, T29-007).
+**Colours** (`vis/pieColours.ts`, T22-004). `piePlan` gives every part its `colourIndex`, so no two
+parts of one pie share a colour while the palette's eight last: a part keeps its own (`key_hash mod 8`)
+where it is free, and the others take the next free one after theirs. Parts are asked in key order, over
+all of them before any merge, so neither the values, the sort nor the panel's size changes a colour; a
+part that appears or goes can move another that clashes with it. Levels keep their colours, so two
+parts of one level (`error` and `fatal`) share theirs, and a part in a state colour takes none of the
+eight. A pie draws six parts at most, so the palette always lasts; `withPartColours` gives a ninth its own
+colour again. `seriesColourIndex` reads the index, so the canvas, the legend's swatch, the lit rim and
+the Inspector's accent (`barAction` passes it on) agree. Another panel shows the same series in its own colour.
+
+**Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`, `pieStyles.ts`, `pieFace.ts`). Parts clockwise from
+12 o'clock in draw order: the state colour with thresholds, else the part's colour, the aggregate
+`category-other`, in one of four styles (`PieSpec.style`, T22 §4.2):
+
+| `pieStyle` | Look | Hole, share of the radius |
+|---|---|---|
+| `dial` (default) | a thin bright ring whose light falls inward; from a radius of 44 px a scale of 100 marks around it | 42 % (its light fades before that) |
+| `clean` | flat parts, fine gaps, slightly rounded corners | 62 % |
+| `raised` | one closed ring on one shadow, an even edge in each part's deep colour, a light round its rim | 58 % |
+| `3d` | a solid ring seen from above (62 % as high as wide), one height all round, the inner wall seen through the hole | 54 % |
+
+`donut: false` draws the same without the hole; a dial's light then reaches the centre. Gaps and seams are at
+most a third of a tiny part beside them. `litFace` runs a part's colour from light to deep and gives its label at
+least 4.5 : 1 in both themes: where the light or shade would take that away, the part keeps one colour
+under the label. A dial's labels are in `text` on its light. A selection takes the other parts toward
+the panel's ground (35 %), opaque. A canvas shadow takes no transform, so its blur and offset are multiplied
+by the DPR. Under forced colours every style is drawn as a flat, level `clean` with seams, and the DOM
+layer lies the same (`PieChart` passes `clean` on).
+
+Under the [Patterns on charts](charts.md#patterns-on-charts-opt-in) preference the part's pattern goes
+over it in `pattern-ink`, `CATEGORY_PATTERNS[i]` (`backDiagonal`, `horizontal`, `vertical`, `dots`,
+`crossHatch`, `checker`) and `grid` for the aggregate, tiled at 6 × 6 px (on a dial over its light). A
+part whose ring holds a text line and whose arc at the label's radius holds the label carries it (semibold):
+`percent` (default), `value`, `name` or `none`; under the patterns preference or forced colours it
+sits on a `surface-2` chip. A percent on a part is whole, or has one decimal above 90 %; the legend and the
+tooltip have the decimals. A donut's labels are always the percent (`labels: none` still hides
+them): its hole holds the total and its legend the names and values. A part too thin for its label
+has none, the thin aggregate included: the legend names it. A donut's hole has the total in it, its
+figures sized to the hole (at most the display size, semibold), and the caption `total` under them when it
+has room; `3d` shows its inner wall there instead.
 
 | Option | Values | Default |
 |---|---|---|
 | `donut` | bool | `true` |
+| `pieStyle` | `clean`, `dial`, `raised`, `3d` ([board spec v35](../server/boards-api.md#pie-style-v35)) | `dial` |
 | `labels` | `percent`, `value`, `name`, `none` | `percent` |
 | `parts` | bool: the values are parts of a whole (auto-vis) | `false` |
 | `reducer`, `categoryBy`, `sort` | as the bar chart's | `last`, the effective label, `valueDesc` |
 
 **The DOM layer** (`charts/PieWedges.tsx`). An SVG over the canvas holds one transparent path per
-wedge, from the same `pieLayout`; it takes every pointer event over the pie, so the time camera
+wedge on the drawn shape (`pieOutline.ts` over the same `pieLayout`; in `3d` the tilted top with its part of the
+outer wall and of the inner wall seen through the hole); it takes every pointer event over the pie, so the time camera
 under it never brushes. Hover lights a wedge and opens the readout card outside the panel. A lit
 wedge (under the pointer, its legend entry hovered or focused, or the keyboard's focus wedge;
-`data-lit` on the path and the SVG) gets a rim (`data-pie-rim`) 5 px out of the pie in its own
+`data-lit` on the path and the SVG) gets a rim (`data-pie-rim`) 5 px out of the pie (3 px on a dial, 4 px in `3d`) in its own
 colour, fading in over `motion.hover` (no motion under reduced motion), and the other wedges
 recede under `surface-1` at 45 %; forced colours keep only the `Highlight` outline. The readout: name, value, state, percent, each member's name and value for `other (n)`, the filter
 hint and the window the parts are reduced over. The pie's one tab stop is a visually hidden
@@ -645,12 +671,14 @@ are ≥ 0 with a total above 0 are a pie; else the row stays a bar chart. Explor
 (the default set, the bar chart and the pie) and the planned `partition`; a board `auto` panel keeps
 the default set. Explore's Vis control lists Pie, and draws a guarded pie as bars with the notice.
 
-**The editor** (`PieOptionsField`): Reducer, Category label, Sort, Labels (Percent, Value, Name,
+**The editor** (`PieOptionsField`): Reducer, Category label, Sort, Style (`PieStylePicker`: one radio
+group of four small pies with their names, drawn by `drawPreview` with the panel's own drawing code, as a donut or a
+full pie as the panel is), Labels (Percent, Value, Name,
 None), Donut and Values are parts of a whole, with the hint that more than 6 parts, a negative part
 or a total of 0 is drawn as bars.
 
-**Gallery** (`dev/galleryPies.ts`): `pie-six` (six large parts, patterns 0…5), `pie-small` (90, 6,
-1.5, 1, 1 and 0.5 at a 60 px radius: `other (4)` of 15 px) and `pie-guard` (nine parts as bars);
+**Gallery** (`dev/galleryPies.ts`), in the default style: `pie-six` (six large parts, patterns 0…5), `pie-small` (90, 6,
+1.5, 1, 1 and 0.5 in a 136 px cell: `other (4)`) and `pie-guard` (nine parts as bars);
 each in dark and light, and whole (legend included) in greyscale.
 
 **Engine marks and 3D (D16).** The GPU engine draws pies once #69 adds M5 wedges and M8 text, with

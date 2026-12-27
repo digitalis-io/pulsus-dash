@@ -10,11 +10,12 @@ import type { VisOptions } from '../api/types';
 import { isChartSort } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import type { CategoryMember, CategoryRow, Coverage, Mark } from '../data/frames';
-import type { PieSpec, SummaryFacts, Unit } from '../engine/api';
-import { pieRadius, pieShare, pieSum, pieWhole } from '../engine/canvas2d/pieLayout';
+import type { PieSpec, PieStyle, SummaryFacts, Unit } from '../engine/api';
+import { pieArcRadius, pieShare, pieSum, pieWhole } from '../engine/canvas2d/pieLayout';
 import { t } from '../i18n/t';
 import type { ExploreResult } from './autovis';
 import { barchartModel, type BarchartModel } from './barchart';
+import { withPartColours } from './pieColours';
 import { categoryCoverage, categoryRows, panelRows, summaryFacts, type PanelRows } from './reduce';
 import type { Thresholds } from './thresholds';
 
@@ -24,6 +25,8 @@ type NonString = Exclude<ExploreResult, { kind: 'string' }>;
 export const PIE_MAX_PARTS = 6;
 /** A wedge whose arc is under this many CSS px joins `other (n)` (T22-004). */
 export const MIN_ARC_PX = 6;
+/** The styles, in the order the editor lists them; the default is `dial` (owner decision 2026-12-27). */
+export const PIE_STYLES: readonly PieStyle[] = ['clean', 'dial', 'raised', '3d'];
 /** The aggregate's key (T22-004). */
 export const OTHER_PIE_KEY = 'other:pie';
 
@@ -51,7 +54,7 @@ export function pieGuard(all: readonly Mark[]): PieGuard {
 export interface PieModel {
   /** The title is set per call. */
   readonly spec: PieSpec;
-  /** Every part, sorted (`categoryRows`). */
+  /** Every part, sorted (`categoryRows`), with its colour among them (`withPartColours`). */
   readonly all: readonly CategoryRow[];
   readonly label: string | null;
   readonly duplicates: number;
@@ -64,7 +67,7 @@ export type PiePlan =
   | { readonly kind: 'pie'; readonly model: PieModel }
   | { readonly kind: 'bars'; readonly model: BarchartModel; readonly notice: string };
 
-/** A pie's options with the T22 §6.1 defaults: `last`, the effective label, `valueDesc`, a donut, `percent`. */
+/** A pie's options with the T22 §6.1 defaults: `last`, the effective label, `valueDesc`, a `dial` donut, `percent`. */
 export function pieOptions(o: VisOptions | undefined) {
   const labels = o?.labels;
   return {
@@ -72,6 +75,7 @@ export function pieOptions(o: VisOptions | undefined) {
     categoryBy: o?.categoryBy ?? '',
     sort: isChartSort(o?.sort) ? o.sort : 'valueDesc',
     donut: o?.donut ?? true,
+    style: PIE_STYLES.find((s) => s === o?.pieStyle) ?? 'dial',
     labels: labels === 'value' || labels === 'name' || labels === 'none' ? labels : 'percent',
     parts: o?.parts ?? false,
   } as const;
@@ -121,11 +125,12 @@ export function piePlan(
         title: o.title,
         unit: o.unit,
         donut: p.donut,
+        style: p.style,
         labels: p.labels,
         ghost: false,
         anomaly: false,
       },
-      all: c.rows,
+      all: withPartColours(c.rows),
       label: c.label,
       duplicates: c.duplicates,
       conflicts: c.conflicts,
@@ -137,7 +142,7 @@ export function piePlan(
 
 export interface PieFit {
   readonly spec: PieSpec;
-  /** The pie's radius in the cell, CSS px (`pieRadius`). */
+  /** The radius the thinnest wedge is measured on, CSS px (`pieArcRadius`). */
   readonly radius: number;
   /** The drawn wedges in draw order: the parts, then `other (n)` when any merged. */
   readonly data: {
@@ -196,7 +201,7 @@ export function fitPie(
   m: PieModel,
   size: { readonly width: number; readonly height: number },
 ): PieFit {
-  const radius = pieRadius(size.width, size.height);
+  const radius = pieArcRadius(size.width, size.height, m.spec.style ?? 'dial');
   const categories = pieWedges(m.all, radius);
   const coverage = categoryCoverage({
     all: m.all,
