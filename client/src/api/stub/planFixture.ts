@@ -44,6 +44,7 @@ export interface FixtureCase {
     readonly step_ms: number;
     readonly rate: boolean;
     readonly range_ms?: number;
+    readonly scrape_ms?: number;
   };
   readonly types: Readonly<Record<string, MetricKind>>;
   readonly needs_types?: boolean;
@@ -83,7 +84,12 @@ export interface Fixture {
     metadata: Record<string, { type: string; help: string; unit: string }[]>;
     types: Record<string, MetricKind>;
   }[];
-  readonly rate_window: readonly { step_ms: number; window_ms: number; text: string }[];
+  readonly rate_window: readonly {
+    step_ms: number;
+    scrape_ms?: number;
+    window_ms: number;
+    text: string;
+  }[];
   readonly durations: readonly { ms: number; text: string }[];
   readonly bytes: readonly { text: Text; bytes: number }[];
   readonly reserved: readonly { text: Text; want: string | null }[];

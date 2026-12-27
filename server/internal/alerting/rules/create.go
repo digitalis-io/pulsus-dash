@@ -183,7 +183,7 @@ func (s *Service) insertRule(ctx context.Context, rc *core.RequestCtx, tx *store
 	if err != nil {
 		return core.AlertRule{}, err
 	}
-	if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: 1, SchemaVersion: rulespec.SchemaVersion,
+	if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: 1, SchemaVersion: rulespec.SchemaVersionOf(p.rule),
 		Spec: p.canon, ContentHash: p.hash[:], Author: rc.Actor, Source: o.Source}); err != nil {
 		return core.AlertRule{}, err
 	}

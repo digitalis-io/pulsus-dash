@@ -31,6 +31,7 @@ export function previewDraft(
       text: runTexts[q.ref] ?? q.text,
       ...(q.rate === undefined ? {} : { rate: q.rate }),
       ...(q.planStepMs === undefined ? {} : { planStepMs: q.planStepMs }),
+      ...(q.scrapeMs === undefined ? {} : { scrapeMs: q.scrapeMs }),
     })),
     condition: { ref: d.condition.ref },
     interval: d.interval,

@@ -244,8 +244,16 @@ new version.
 A version that does not decode, that is of a newer schema, that the core does not evaluate (kind
 or condition), or whose binding is unknown is left out of the cache. It is logged once per (rule,
 version) as `alerting_rule_skipped` with `rule`, `version` and `reason` (`decode`,
-`schema_too_new`, `unsupported`, `invalid`, `unknown_binding`). A failed refresh keeps the
-previous cache and logs `alerting_rules_refresh_failed`.
+`schema_too_new`, `unsupported`, `invalid`, `unknown_binding`), and counted by the gauge
+`dash_alerting_rules_skipped{reason}` (#888). Every refresh sets the gauge for every reason, zeros
+included, so it falls when a rule is fixed or deleted. Every server keeps the cache, so each reports
+its own count, leading or not: a server that can't evaluate a rule shows it before it leads. Alert on
+the maximum over the servers, not the sum. A failed refresh keeps the previous cache and the gauge,
+and logs `alerting_rules_refresh_failed`.
+
+**Spec versions.** This release reads versions 1 and 2. A rule is version 2 only if a query has a
+data interval (`scrapeMs`, [rule API](alert-rules-api.md#the-rule-spec)); a server of the release before
+skips such a rule as `schema_too_new`.
 
 **Leaving and coming back.** A rule can leave the cache: its binding was deleted, or its head
 version does not compile. When it comes back in the same term, it is reloaded from Postgres before
@@ -482,7 +490,7 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 The unit tests run the evaluator over an in-memory fake inside `testing/synctest` bubbles. They
 cover the grid and the offset, the key golden values, the result mapping, retention, the query
 deadline and abandoned calls, background reloads, chunking, checkpoints, term resets and fenced
-writes, the cache, and the carries, row timers and replay hours (`TestCarryRows`, `TestRowTimers`,
+writes, the cache (`TestSkippedRules`, `TestTooNewRuleIsCounted`), and the carries, row timers and replay hours (`TestCarryRows`, `TestRowTimers`,
 `TestReplayHours`, #666).
 
 The itests (`make itest`, PostgreSQL 15 and 16) are:

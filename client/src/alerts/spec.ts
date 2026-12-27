@@ -8,8 +8,8 @@
  *    `"" rule.text.malformed`. So no text is ever rewritten to U+FFFD on either side.
  * 2. Shape: a token walk over the text in document order (never `JSON.parse` key order): one
  *    object, exact keys, the §5.3 types, finite numbers, no U+0000 in any key or string
- *    (`rule.text.nul`), and the two integers (`planStepMs`, `source.boardVersion`) checked on their
- *    raw token: no `.`/`e`/`E`, and within [minimum, 2^53 − 1].
+ *    (`rule.text.nul`), and the integers (`planStepMs`, `scrapeMs`, `source.boardVersion`) checked on
+ *    their raw token: no `.`/`e`/`E`, and within [minimum, maximum], 2^53 − 1 without one.
  * 3. Rules: the `rule.<prefix>.<reason>` keys, lists by index and maps by byte-sorted key. A
  *    fan-out variable's uses are read by the planner mirrors' scanners (`varUses`, T16-034).
  */
@@ -26,6 +26,8 @@ export interface RuleQuery {
   readonly text: string;
   readonly rate?: string;
   readonly planStepMs?: number;
+  /** The data interval of the query in ms (#888); an expression without one takes the largest of the queries it names. */
+  readonly scrapeMs?: number;
 }
 
 /** RuleCondition (product 07 Table 4.3). */
@@ -167,7 +169,14 @@ function rawProblem(text: string): boolean {
 
 type ValueType =
   | { readonly kind: 'string' | 'bool' | 'number' }
-  | { readonly kind: 'int'; readonly min: string; readonly notInt: string; readonly range: string }
+  | {
+      readonly kind: 'int';
+      readonly min: string;
+      /** Absent: 2^53 − 1. */
+      readonly max?: string;
+      readonly notInt: string;
+      readonly range: string;
+    }
   | { readonly kind: 'array'; readonly elem: ValueType }
   | { readonly kind: 'object'; readonly shape: readonly Field[] }
   | { readonly kind: 'map'; readonly elem: ValueType };
@@ -195,6 +204,13 @@ const QUERY_SHAPE = [
     min: '1000',
     notInt: 'rule.queries.planStepMs.notInteger',
     range: 'rule.queries.planStepMs.outOfRange',
+  }),
+  fld('scrapeMs', false, {
+    kind: 'int',
+    min: '15000',
+    max: '86400000',
+    notInt: 'rule.queries.scrapeMs.notInteger',
+    range: 'rule.queries.scrapeMs.outOfRange',
   }),
 ];
 const CONDITION_SHAPE = [
@@ -390,7 +406,11 @@ class ShapeWalk {
       if (!Number.isFinite(Number(tok))) this.add(pointer, 'rule.json.type');
     } else if (t.kind === 'int') {
       if (/[.eE]/.test(tok)) this.add(pointer, t.notInt);
-      else if (tok.startsWith('-') || cmpDecimal(tok, t.min) < 0 || cmpDecimal(tok, MAX_SAFE) > 0) {
+      else if (
+        tok.startsWith('-') ||
+        cmpDecimal(tok, t.min) < 0 ||
+        cmpDecimal(tok, t.max ?? MAX_SAFE) > 0
+      ) {
         this.add(pointer, t.range);
       }
     } else {

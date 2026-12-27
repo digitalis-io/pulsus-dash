@@ -44,6 +44,8 @@ export interface DraftQuery {
   readonly text: string;
   readonly rate?: string;
   readonly planStepMs?: number;
+  /** The data interval in ms (#888): written by a panel, kept by the editor. */
+  readonly scrapeMs?: number;
 }
 
 /** The condition as typed: numbers are text until `checkDraft` reads them. */
@@ -252,6 +254,7 @@ export function draftFromSpec(s: AlertRuleSpec): RuleDraft {
       text: q.text,
       ...(q.rate === undefined ? {} : { rate: q.rate }),
       ...(q.planStepMs === undefined ? {} : { planStepMs: q.planStepMs }),
+      ...(q.scrapeMs === undefined ? {} : { scrapeMs: q.scrapeMs }),
     });
   }
   const keep: { -readonly [K in keyof DraftKeep]: DraftKeep[K] } = {};
@@ -451,6 +454,7 @@ export function specFromDraft(d: RuleDraft): AlertRuleSpec {
     text: q.text,
     ...(q.rate === undefined ? {} : { rate: q.rate }),
     ...(q.planStepMs === undefined ? {} : { planStepMs: q.planStepMs }),
+    ...(q.scrapeMs === undefined ? {} : { scrapeMs: q.scrapeMs }),
   }));
   const has = (k: PresentKey, isDefault: boolean): boolean => !isDefault || d.present.has(k);
   const labels = rowMap(d.labels);

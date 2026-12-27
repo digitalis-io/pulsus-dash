@@ -42,6 +42,7 @@ function inputsOf(c: LogsPlanCase) {
     kind: c.inputs.kind,
     stepMs: c.inputs.step_ms,
     ...(c.inputs.range_ms === undefined ? {} : { rangeMs: c.inputs.range_ms }),
+    ...(c.inputs.scrape_ms === undefined ? {} : { scrapeMs: c.inputs.scrape_ms }),
   };
 }
 
@@ -118,7 +119,7 @@ describe('unit:plan-parity (TS, logs)', () => {
 
   it('rate_window', () => {
     for (const r of LOGS_FIXTURE.rate_window) {
-      expect(logsRateWindowMs(r.step_ms)).toBe(r.window_ms);
+      expect(logsRateWindowMs(r.step_ms, r.scrape_ms)).toBe(r.window_ms);
       expect(logsFormatDuration(r.window_ms)).toBe(r.text);
     }
   });

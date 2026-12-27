@@ -23,7 +23,7 @@ const exportPage = 200
 // same filters, readable set and per-row re-check, a board filter only on a live board the caller
 // may read), page by page, and their heads read, all in one READ ONLY snapshot with a 5 s
 // statement timeout under a 20 s deadline. Past s.exportMax matches only their count is returned.
-// Each spec is canonical at rulespec.SchemaVersion; a head of a newer schema is
+// Each spec is canonical at its rulespec.SchemaVersionOf; a head of a newer schema is
 // rulespec.ErrSchemaTooNew. A restricted data scope is core.ErrScopeDenied (T16-023, as the list).
 func (s *Service) ExportRules(ctx context.Context, rc *core.RequestCtx, f core.RuleFilter) (core.RuleExport, error) {
 	full, _, err := rc.Scope.AnnotationScope()

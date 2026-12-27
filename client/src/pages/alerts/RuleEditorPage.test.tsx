@@ -147,6 +147,43 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     expect(create.mock.calls[0]?.[0].condition.ref).toBe('B');
   });
 
+  it('shows a data interval with Remove, and keeps it through other edits (#888 A3d)', async () => {
+    const api = new StubApi();
+    const r = await api.createAlertRule({
+      ...SPEC,
+      queries: SPEC.queries.map((q) => (q.ref === 'B' ? q : { ...q, scrapeMs: 60_000 })),
+    });
+    const update = vi.spyOn(api, 'saveAlertRule');
+    const { user } = open(`/t/demo/alerts/rules/${r.uid}`, api);
+    await field('Query A');
+    // On A and on the expression C; B has none and shows none.
+    expect(screen.getAllByText(/^Data interval 1m/)).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Remove the data interval of B' })).toBeNull();
+    // Rate off and back rewrites A's entry: the interval stays.
+    const off = screen.getAllByRole('checkbox', { name: 'Rate off' })[0] as HTMLElement;
+    await user.click(off);
+    await user.click(off);
+    await user.click(screen.getByRole('button', { name: 'Remove the data interval of C' }));
+    expect(screen.getAllByText(/^Data interval/)).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+    const saved = await api.getAlertRule(r.uid);
+    expect([r.schemaVersion, saved.schemaVersion]).toEqual([2, 2]);
+    expect(saved.spec.queries).toEqual(
+      SPEC.queries.map((q) => (q.ref === 'A' ? { ...q, scrapeMs: 60_000 } : q)),
+    );
+  });
+
+  it('shows no data interval for a rule without one (#888 A3d)', async () => {
+    const api = new StubApi();
+    const r = await api.createAlertRule(SPEC);
+    open(`/t/demo/alerts/rules/${r.uid}`, api);
+    await field('Query A');
+    expect(screen.queryByText(/Data interval/)).toBeNull();
+  });
+
   it('falls back to the first query when the condition’s query is removed', async () => {
     const { user } = open(NEW);
     await paste(user, await field('Query A'), A);

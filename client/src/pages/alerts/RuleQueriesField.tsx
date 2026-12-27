@@ -3,11 +3,13 @@
  * tenant the rule queries (absent = the organisation's default), the rule's one data language, and
  * refs A–D, each a PromQL or LogQL editor (Explore's, through the panel editor's fields) or an
  * expression of the data refs (`A / B`). A query runs on Run, Mod+Enter, Shift+Enter or blur
- * (`useQueryFieldRun`), an expression on Enter or blur; the preview reads the texts that ran.
+ * (`useQueryFieldRun`), an expression on Enter or blur; the preview reads the texts that ran. A data
+ * interval (#888) comes from a panel: it is kept, and shown with Remove.
  */
 import { useId, type JSX } from 'react';
 import type { DraftQuery, QueryRef, RuleDraft } from '../../alerts/draft';
 import type { Diagnostic } from '../../editor/lang/types';
+import { formatSpan } from '../../i18n/span';
 import { t } from '../../i18n/t';
 import { ta } from '../../alerts/t';
 import { Button } from '../../kit/Button';
@@ -42,6 +44,13 @@ export interface RuleQueriesFieldProps {
 /** The first free ref, or null with four. */
 function nextRef(qs: readonly DraftQuery[]): QueryRef | null {
   return REFS.find((r) => !qs.some((q) => q.ref === r)) ?? null;
+}
+
+/** `q` without its data interval: rates span at least four of 15 s again. */
+function withoutInterval(q: DraftQuery): DraftQuery {
+  const rest: { -readonly [K in keyof DraftQuery]: DraftQuery[K] } = { ...q };
+  delete rest.scrapeMs;
+  return rest;
 }
 
 export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
@@ -122,6 +131,7 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
               kind: q.kind,
               text: q.text,
               ...(q.planStepMs === undefined ? {} : { planStepMs: q.planStepMs }),
+              ...(q.scrapeMs === undefined ? {} : { scrapeMs: q.scrapeMs }),
             };
             set(at(i, off ? { ...rest, rate: 'off' } : rest));
           }}
@@ -180,7 +190,24 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
             <span className={cx(styles['refLetter'])} aria-hidden="true">
               {q.ref}
             </span>
-            <div className={cx(styles['refBody'])}>{field(q, i)}</div>
+            <div className={cx(styles['refBody'])}>
+              {field(q, i)}
+              {q.scrapeMs !== undefined && (
+                <div className={cx(styles['inline'])}>
+                  <span className={cx(styles['hint'])}>
+                    {ta('alerts.queries.interval', { interval: formatSpan(0, q.scrapeMs) })}
+                  </span>
+                  <Button
+                    aria-label={ta('alerts.queries.intervalRemoveOf', { ref: q.ref })}
+                    onPress={() => {
+                      set(at(i, withoutInterval(q)));
+                    }}
+                  >
+                    {ta('alerts.queries.intervalRemove')}
+                  </Button>
+                </div>
+              )}
+            </div>
             {qs.length > 1 && (
               <IconButton
                 icon="x"

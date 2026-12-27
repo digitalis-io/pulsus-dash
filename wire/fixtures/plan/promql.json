@@ -8668,6 +8668,144 @@
     "histogram": false,
     "step_ms": 5000
    }
+  },
+  {
+   "name": "SC1 bare counter, a data interval of 1m",
+   "from": "#888 A3d",
+   "inputs": {
+    "query": "x_total",
+    "vars": {},
+    "kind": "range",
+    "step_ms": 60000,
+    "rate": true,
+    "scrape_ms": 60000
+   },
+   "types": {},
+   "needs_types": false,
+   "shape": {
+    "bare": {
+     "metric": "x_total",
+     "from": 0,
+     "to": 7
+    },
+    "metrics": [
+     "x_total"
+    ],
+    "has_histogram_quantile": false,
+    "value_type": "vector"
+   },
+   "planned": {
+    "query": "rate(x_total[4m])",
+    "expanded": "x_total",
+    "bytes": 17,
+    "value_type": "vector",
+    "rate_candidate": true,
+    "rate_applied": true,
+    "histogram": false,
+    "step_ms": 60000,
+    "rate_window_ms": 240000
+   }
+  },
+  {
+   "name": "SC2 rate interval, a data interval of 1m at a 5m step",
+   "from": "#888 A3d",
+   "inputs": {
+    "query": "rate(x[$__rate_interval])",
+    "vars": {},
+    "kind": "range",
+    "step_ms": 300000,
+    "rate": true,
+    "scrape_ms": 60000
+   },
+   "types": {},
+   "needs_types": false,
+   "shape": {
+    "bare": null,
+    "metrics": [
+     "x"
+    ],
+    "has_histogram_quantile": false,
+    "value_type": "vector"
+   },
+   "planned": {
+    "query": "rate(x[6m])",
+    "expanded": "rate(x[6m])",
+    "bytes": 11,
+    "value_type": "vector",
+    "rate_candidate": false,
+    "rate_applied": false,
+    "histogram": false,
+    "step_ms": 300000
+   }
+  },
+  {
+   "name": "SC3 bare histogram, instant, a data interval of 1m",
+   "from": "#888 A3d",
+   "inputs": {
+    "query": "x_bucket",
+    "vars": {},
+    "kind": "instant",
+    "step_ms": 15000,
+    "rate": true,
+    "scrape_ms": 60000
+   },
+   "types": {},
+   "needs_types": true,
+   "shape": {
+    "bare": {
+     "metric": "x_bucket",
+     "from": 0,
+     "to": 8
+    },
+    "metrics": [
+     "x_bucket"
+    ],
+    "has_histogram_quantile": false,
+    "value_type": "vector"
+   },
+   "planned": {
+    "query": "sum by (le) (rate(x_bucket[4m]))",
+    "expanded": "x_bucket",
+    "bytes": 32,
+    "value_type": "vector",
+    "rate_candidate": true,
+    "rate_applied": true,
+    "histogram": true,
+    "step_ms": 15000,
+    "rate_window_ms": 240000
+   }
+  },
+  {
+   "name": "SC4 $__interval ignores the data interval",
+   "from": "#888 A3d",
+   "inputs": {
+    "query": "max_over_time(x[$__interval])",
+    "vars": {},
+    "kind": "range",
+    "step_ms": 15000,
+    "rate": true,
+    "scrape_ms": 60000
+   },
+   "types": {},
+   "needs_types": false,
+   "shape": {
+    "bare": null,
+    "metrics": [
+     "x"
+    ],
+    "has_histogram_quantile": false,
+    "value_type": "vector"
+   },
+   "planned": {
+    "query": "max_over_time(x[15s])",
+    "expanded": "max_over_time(x[15s])",
+    "bytes": 21,
+    "value_type": "vector",
+    "rate_candidate": false,
+    "rate_applied": false,
+    "histogram": false,
+    "step_ms": 15000
+   }
   }
  ],
  "kind_of": [
@@ -8851,6 +8989,30 @@
    "step_ms": 300000,
    "window_ms": 315000,
    "text": "315s"
+  },
+  {
+   "step_ms": 15000,
+   "scrape_ms": 15000,
+   "window_ms": 60000,
+   "text": "1m"
+  },
+  {
+   "step_ms": 60000,
+   "scrape_ms": 60000,
+   "window_ms": 240000,
+   "text": "4m"
+  },
+  {
+   "step_ms": 300000,
+   "scrape_ms": 60000,
+   "window_ms": 360000,
+   "text": "6m"
+  },
+  {
+   "step_ms": 15000,
+   "scrape_ms": 60000,
+   "window_ms": 240000,
+   "text": "4m"
   }
  ],
  "durations": [

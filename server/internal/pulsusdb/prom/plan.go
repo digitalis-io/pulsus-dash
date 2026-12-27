@@ -25,7 +25,8 @@ const (
 	// MaxExpandedBytes is the processing cap, the request-body limit (T06-021): a substituted
 	// text over it is refused (row 9) even if a rewrite would shrink it.
 	MaxExpandedBytes = 2 << 20
-	// DefaultScrapeMs is the scrape interval S of ADR-0021 until a per-binding one exists.
+	// DefaultScrapeMs is the scrape interval S of ADR-0021 of a query without a data interval of
+	// its own (Inputs.ScrapeMs, #888).
 	DefaultScrapeMs = 15_000
 )
 
@@ -49,6 +50,9 @@ type Inputs struct {
 	// RangeMs is the request window, to − from, for $__range, $__range_s and $__range_ms: range,
 	// the request's; instant, the request's range_ms (#563), or 0 when it has none.
 	RangeMs int64
+	// ScrapeMs is the data interval S of the query (scrape_ms): 0 is DefaultScrapeMs. It sets the
+	// rate window alone (RateWindowMs), of $__rate_interval and of the rate rewrites.
+	ScrapeMs int64
 	// Filters are the label filters (#193): every selector gains each as an equality matcher.
 	Filters []labelfilter.Filter
 	// Rank is the statistic of a stable top-k (SRF-079, T07-032), range only; RankNone ranks per
@@ -185,11 +189,14 @@ func FloorStep(stepMs, floorMs int64) int64 {
 	return (stepMs + floorMs - 1) / floorMs * floorMs
 }
 
-// RateWindowMs is max(step + DefaultScrapeMs, 4 × DefaultScrapeMs) (#303): the conventional
-// window, one scrape longer than the step and at least four scrapes, so a rate follows the step
-// and keeps its short spikes.
-func RateWindowMs(stepMs int64) int64 {
-	return max(stepMs+DefaultScrapeMs, 4*DefaultScrapeMs)
+// RateWindowMs is max(step + S, 4 × S) (#303) for the data interval S = scrapeMs (#888), or
+// DefaultScrapeMs when scrapeMs is 0: the conventional window, one scrape longer than the step and
+// at least four scrapes, so a rate follows the step and keeps its short spikes.
+func RateWindowMs(stepMs, scrapeMs int64) int64 {
+	if scrapeMs <= 0 {
+		scrapeMs = DefaultScrapeMs
+	}
+	return max(stepMs+scrapeMs, 4*scrapeMs)
 }
 
 var durationUnits = []struct {
@@ -418,7 +425,7 @@ func isHistogram(n string, t MetricTypes) bool {
 // text. It is pure: the routes call it right after resolving the step, before tenant resolution or
 // any metadata read; Plan repeats it.
 func (p *Prepared) CheckCap(stepMs int64) *PlanError {
-	if substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), false, scanOptions{regexVars: p.in.RegexVars}).size > MaxExpandedBytes {
+	if substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.ScrapeMs, p.in.RangeMs), false, scanOptions{regexVars: p.in.RegexVars}).size > MaxExpandedBytes {
 		return processingCap()
 	}
 	return nil
@@ -434,7 +441,7 @@ func (p *Prepared) Plan(stepMs int64, types MetricTypes) (Planned, *PlanError) {
 	if pe := p.CheckCap(stepMs); pe != nil {
 		return Planned{}, pe
 	}
-	sub := substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), true, scanOptions{regexVars: p.in.RegexVars})
+	sub := substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.ScrapeMs, p.in.RangeMs), true, scanOptions{regexVars: p.in.RegexVars})
 	expanded := sub.text
 	// The label filters (#193) go on every selector before the rewrites, so a rate wraps the
 	// filtered selector; Expanded stays the substituted text.
@@ -459,14 +466,14 @@ func (p *Prepared) Plan(stepMs int64, types MetricTypes) (Planned, *PlanError) {
 		span := filtered[b.From:b.To]
 		out.Query = prefix + span + suffix
 		out.RateCandidate, out.RateApplied, out.Histogram = true, true, histogram
-		out.RateWindowMs = RateWindowMs(stepMs)
+		out.RateWindowMs = RateWindowMs(stepMs, p.in.ScrapeMs)
 		out.rw = []segment{
 			{sentFrom: 0, sentLen: len(prefix), kind: segAdded},
 			{sentFrom: len(prefix), sentLen: len(span), rawFrom: b.From, rawLen: len(span), kind: segCopy},
 			{sentFrom: len(prefix) + len(span), sentLen: len(suffix), kind: segAdded},
 		}
 	}
-	window := func() string { return FormatDuration(RateWindowMs(stepMs)) }
+	window := func() string { return FormatDuration(RateWindowMs(stepMs, p.in.ScrapeMs)) }
 	switch b := shape.Bare; {
 	case b != nil && isHistogram(b.Metric, types):
 		if rated {

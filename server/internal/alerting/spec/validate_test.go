@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,7 +87,7 @@ func fieldsOf(t *testing.T, name string, err error) []fixtureField {
 var allKeys = []string{
 	"rule.text.malformed", "rule.text.nul",
 	"rule.json.invalid", "rule.json.duplicateKey", "rule.json.unknownKey", "rule.json.required", "rule.json.null", "rule.json.type",
-	"rule.queries.planStepMs.notInteger", "rule.links.source.boardVersion.notInteger",
+	"rule.queries.planStepMs.notInteger", "rule.queries.scrapeMs.notInteger", "rule.queries.scrapeMs.outOfRange", "rule.links.source.boardVersion.notInteger",
 	"rule.queries.planStepMs.outOfRange", "rule.links.source.boardVersion.outOfRange", "rule.fanout.tooMany",
 	"rule.title.invalid", "rule.ownerTeam.invalid", "rule.tenant.invalid", "rule.kind.invalid", "rule.kind.unsupported",
 	"rule.queries.count", "rule.queries.data.none", "rule.queries.ref.invalid", "rule.queries.ref.duplicate",
@@ -447,6 +448,48 @@ func TestSloBurnValidation(t *testing.T) {
 	for _, k := range burnKeys {
 		if !seen[k] {
 			t.Errorf("no burn case gives %s", k)
+		}
+	}
+}
+
+// TestSchemaVersionOf (#888 A3d, T11-015): a rule is stored at version 2 only when a query has a data
+// interval; without one its version, canonical bytes and hash are those of version 1.
+func TestSchemaVersionOf(t *testing.T) {
+	if SchemaVersion != 2 {
+		t.Errorf("SchemaVersion %d, want 2", SchemaVersion)
+	}
+	for name, hash := range map[string]string{
+		"valid-standalone.json": "f6cdea6de5ef0798bb842f0a87b37b7dfeedde9f05eb7118bf175776aa0875b4",
+		"valid-linked.json":     "c3845af7aedfe67b15e8c5f7bb4617aa9f418d3177ac2751894003e21a6a82e9",
+	} {
+		r, err := Parse(readFixture(t, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		canon, err := Canonical(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h := ContentHash(canon); hex.EncodeToString(h[:]) != hash || SchemaVersionOf(r) != 1 {
+			t.Errorf("%s: hash %x at version %d, want %s at 1", name, h, SchemaVersionOf(r), hash)
+		}
+		// On any query, an expression's included.
+		for i := range r.Queries {
+			with := r
+			with.Queries = slices.Clone(r.Queries)
+			ms := int64(60_000)
+			with.Queries[i].ScrapeMs = &ms
+			canon, err := Canonical(with)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back, err := Parse(canon)
+			if err != nil || !reflect.DeepEqual(back, with) {
+				t.Errorf("%s: query %d with a data interval reads back %+v, %v", name, i, back, err)
+			}
+			if v := SchemaVersionOf(with); v != 2 {
+				t.Errorf("%s: query %d has a data interval: version %d, want 2", name, i, v)
+			}
 		}
 	}
 }

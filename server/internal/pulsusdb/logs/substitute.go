@@ -63,9 +63,9 @@ func placeholders() macroText {
 	return macroText{interval: "1s", rateInterval: "1s", rng: "1s", rngS: "1", rngMs: "1"}
 }
 
-func macrosAt(stepMs, rangeMs int64) macroText {
+func macrosAt(stepMs, scrapeMs, rangeMs int64) macroText {
 	s := RangeSeconds(rangeMs)
-	return macroText{interval: FormatDuration(stepMs), rateInterval: FormatDuration(RateWindowMs(stepMs)),
+	return macroText{interval: FormatDuration(stepMs), rateInterval: FormatDuration(RateWindowMs(stepMs, scrapeMs)),
 		rng: FormatDuration(s * 1000), rngS: strconv.FormatInt(s, 10), rngMs: strconv.FormatInt(rangeMs, 10)}
 }
 

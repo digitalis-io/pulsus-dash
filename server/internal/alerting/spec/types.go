@@ -6,10 +6,22 @@ package spec
 
 import (
 	"errors"
+	"slices"
 )
 
-// SchemaVersion is the rule spec version this build writes and reads.
-const SchemaVersion int64 = 1
+// SchemaVersion is the newest rule spec version this build reads and writes: 2 since a query may
+// have a data interval (Query.ScrapeMs, #888). A rule is stored at SchemaVersionOf, the oldest
+// version that has its fields, so a server of the previous release reads every other rule.
+const SchemaVersion int64 = 2
+
+// SchemaVersionOf is the schema version r is written at (T11-015): 2 when a query has a data
+// interval, else 1, with the bytes and hash of version 1.
+func SchemaVersionOf(r Rule) int64 {
+	if slices.ContainsFunc(r.Queries, func(q Query) bool { return q.ScrapeMs != nil }) {
+		return 2
+	}
+	return 1
+}
 
 // ErrSchemaTooNew is returned for a stored spec of a newer schema version than this build's.
 var ErrSchemaTooNew = errors.New("rulespec: schema version too new")
@@ -63,6 +75,10 @@ type Query struct {
 	Text       string  `json:"text"`
 	Rate       *string `json:"rate,omitempty"`
 	PlanStepMs *int64  `json:"planStepMs,omitempty"`
+	// ScrapeMs is the data interval in ms (#888), 15 s to 1 d, of the rate window alone; absent is
+	// 15 s, or on an expression the largest of the queries it names (decided by the planner,
+	// pdbsource).
+	ScrapeMs *int64 `json:"scrapeMs,omitempty"`
 }
 
 // Condition is RuleCondition (product 07 Table 4.3).

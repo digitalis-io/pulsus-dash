@@ -2,12 +2,14 @@ package eval_test
 
 import (
 	"errors"
+	"maps"
 	"reflect"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
@@ -161,6 +163,93 @@ func TestSkippedRules(t *testing.T) {
 				t.Errorf("rule %s not logged", id)
 			}
 		}
+	})
+}
+
+// skippedRules reads dash_alerting_rules_skipped by reason.
+func skippedRules(t *testing.T, reg *prometheus.Registry) map[string]float64 {
+	t.Helper()
+	mfs, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]float64{}
+	for _, mf := range mfs {
+		if mf.GetName() != "dash_alerting_rules_skipped" {
+			continue
+		}
+		for _, m := range mf.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "reason" {
+					out[l.GetValue()] = m.GetGauge().GetValue()
+				}
+			}
+		}
+	}
+	return out
+}
+
+// TestTooNewRuleIsCounted (#888 A3d): a live rule of a newer spec version is left out, logged once
+// and counted by dash_alerting_rules_skipped{reason}, as every other reason is, an unknown binding
+// included; the others are evaluated. Every refresh sets every reason, so a rule fixed or deleted
+// is no longer counted.
+func TestTooNewRuleIsCounted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := newFakeDB()
+		canon, err := rulespec.Canonical(defaultSpec())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tooNew := db.addRaw(uuid.UUID{}, canon, 3)
+		two := defaultSpec()
+		two.Queries[0].ScrapeMs = ptr(int64(60_000))
+		twoCanon, err := rulespec.Canonical(two)
+		if err != nil {
+			t.Fatal(err)
+		}
+		evaluated := []uuid.UUID{db.addRule(t, uuid.UUID{}, defaultSpec()), db.addRaw(uuid.UUID{}, twoCanon, 2)}
+		m, reg := metricsFor(t)
+		h := newHarness(t, db, &evaltest.FakeSource{Fn: valueA}, eval.Options{Workers: 4, Metrics: m})
+		check := func(when string, want map[string]float64) {
+			t.Helper()
+			all := map[string]float64{"decode": 0, "schema_too_new": 0, "unsupported": 0, "invalid": 0, "unknown_binding": 0}
+			maps.Copy(all, want)
+			if got := skippedRules(t, reg); !maps.Equal(got, all) {
+				t.Errorf("%s: dash_alerting_rules_skipped %v, want %v", when, got, all)
+			}
+		}
+		refresh := func() {
+			t.Helper()
+			if err := h.ev.Refresh(h.ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check("at the start", map[string]float64{"schema_too_new": 1})
+		refresh()
+		check("after a second refresh", map[string]float64{"schema_too_new": 1})
+		if logged := h.log.find("alerting_rule_skipped"); len(logged) != 1 {
+			t.Errorf("%d alerting_rule_skipped, want 1: %+v", len(logged), logged)
+		}
+		h.until(40*time.Second, "both other rules' ticks", func() bool {
+			return len(h.commitsOf(evaluated[0])) > 0 && len(h.commitsOf(evaluated[1])) > 0
+		})
+		if _, in := h.ev.Rule(tooNew); in {
+			t.Error("the rule of version 3 is in the snapshot")
+		}
+
+		unknown := defaultSpec()
+		unknown.Tenant = ptr("nowhere")
+		u := db.addRule(t, uuid.UUID{}, unknown)
+		broken := db.addRaw(uuid.UUID{}, []byte(`{"title":1}`), 1)
+		refresh()
+		check("with an unknown binding and a broken spec", map[string]float64{"schema_too_new": 1, "unknown_binding": 1, "decode": 1})
+
+		// Fixed by a new version, or deleted: 0 again.
+		db.addRule(t, u, defaultSpec())
+		db.addRule(t, broken, defaultSpec())
+		db.removeRule(tooNew)
+		refresh()
+		check("fixed and deleted", nil)
 	})
 }
 

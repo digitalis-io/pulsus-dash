@@ -145,8 +145,8 @@ func TestPlanTables(t *testing.T) {
 		}
 	}
 	for _, r := range f.RateWindow {
-		if w := RateWindowMs(r.StepMs); w != r.WindowMs || FormatDuration(w) != r.Text {
-			t.Errorf("RateWindowMs(%d) = %d %q, want %d %q", r.StepMs, w, FormatDuration(w), r.WindowMs, r.Text)
+		if w := RateWindowMs(r.StepMs, r.ScrapeMs); w != r.WindowMs || FormatDuration(w) != r.Text {
+			t.Errorf("RateWindowMs(%d, %d) = %d %q, want %d %q", r.StepMs, r.ScrapeMs, w, FormatDuration(w), r.WindowMs, r.Text)
 		}
 	}
 	for _, d := range f.Durations {
@@ -305,7 +305,7 @@ func TestStepAndWindow303(t *testing.T) {
 		if g.Step != c.step {
 			t.Errorf("%s: step %d, want %d", c.name, g.Step, c.step)
 		}
-		if w := RateWindowMs(g.Step); w != c.window || FormatDuration(w) != c.windowText {
+		if w := RateWindowMs(g.Step, 0); w != c.window || FormatDuration(w) != c.windowText {
 			t.Errorf("%s: window %d %q, want %d %q", c.name, w, FormatDuration(w), c.window, c.windowText)
 		}
 		for q, want := range map[string]string{"rate(x[$__rate_interval])": "rate(x[" + c.macro + "])", "x_total": "rate(x_total[" + c.macro + "])"} {
@@ -391,6 +391,24 @@ func TestPlannedPartitionShapes(t *testing.T) {
 		}
 		if pl.Partition != c.want {
 			t.Errorf("%s (%s): partition %v, want %v", c.name, c.q, pl.Partition, c.want)
+		}
+	}
+}
+
+// TestRateWindowScrape (#888 A3d): the rate window is max(step + S, 4 × S) for the data interval S,
+// 15 s without one, in $__rate_interval and in the rewrite of a bare counter alike.
+func TestRateWindowScrape(t *testing.T) {
+	for _, c := range []struct {
+		step, scrape int64
+		want         string
+	}{{15_000, 0, "1m"}, {60_000, 0, "75s"}, {60_000, 60_000, "4m"}, {300_000, 60_000, "6m"}, {60_000, DefaultScrapeMs, "75s"}} {
+		for q, want := range map[string]string{"rate(x[$__rate_interval])": "rate(x[" + c.want + "])", "x_total": "rate(x_total[" + c.want + "])"} {
+			for _, k := range []Kind{KindRange, KindInstant} {
+				pl, perr := Plan(Inputs{Query: q, Kind: k, Rate: true, StepMs: c.step, ScrapeMs: c.scrape}, MetricTypes{})
+				if perr != nil || pl.Query != want || pl.StepMs != c.step {
+					t.Errorf("step %d, S %d: %s planned %q %v, want %q", c.step, c.scrape, q, pl.Query, perr, want)
+				}
+			}
 		}
 	}
 }

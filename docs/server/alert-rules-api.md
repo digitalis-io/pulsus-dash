@@ -78,7 +78,7 @@ A linked rule adds `links` (here made on panel `p-1` of board `checkout` at its 
 | `ownerTeam` | a uid, `^[a-z0-9-]{1,40}$` (teams arrive with T10; `owner_team_id` stays null) |
 | `tenant` | optional; the slug of a tenant binding of the organisation (`^[a-z0-9-]{1,40}$`), checked at save (`rule.tenant.unknown`). Absent means the organisation's default binding, resolved at evaluation, so an exported rule stays portable |
 | `kind` | `threshold`, `absence` or `sloBurn`; the other kinds of the schema (`entityTemplate`, `anomaly`, `journey`, `composite`) are refused with `rule.kind.unsupported` until their stores ship |
-| `queries` | 1 to 4 refs `A`–`D`, each `promql`, `logql` or `expression`, one data language per rule; a text of at most 16 384 bytes, not blank; an expression names at least one data ref of the rule and no expression (T07 §4.14 v1); `rate` at most 64 bytes; `planStepMs` an integer from 1 000 to 2^53 − 1 |
+| `queries` | 1 to 4 refs `A`–`D`, each `promql`, `logql` or `expression`, one data language per rule; a text of at most 16 384 bytes, not blank; an expression names at least one data ref of the rule and no expression (T07 §4.14 v1); `rate` at most 64 bytes; `planStepMs` an integer from 1 000 to 2^53 − 1; `scrapeMs` (#888), how often the query's data arrives, an integer from 15 000 to 86 400 000 (`rule.queries.scrapeMs.notInteger`, `.outOfRange`), on an expression too ([what a tick sends](alert-query-source.md#what-a-tick-sends)) |
 | `condition` | `threshold` (`op` `above`/`below`, `value`), `range` (`inside`/`outside`, `low` < `high`), `change` (`increase`/`decrease`, `by` > 0, `byMode` `absolute`/`percent`, `over`), `noData` (no `op`, `over`) or `sloBurn` (no `op`, `objective`, `windows`; [below](#slo-burn-conditions)); `ref` names a query, for every type; a `threshold` rule takes the first three, an `absence` rule `noData`, an `sloBurn` rule `sloBurn`; `anomaly` is refused as unsupported |
 | `interval`, `for`, `keepFiringFor` | `^[1-9][0-9]{0,4}[smh]$` with `interval` at least 30 s; `for` and `keepFiringFor` may be `0` |
 | `severity` | `SEV1`–`SEV4`; `noData` and `error` are `alert`, `ignore`, `keepLast` or `ok` (absent: `alert`); absent `keepFiringFor` is 0 |
@@ -131,10 +131,13 @@ The client mirrors the three passes in `client/src/alerts/spec.ts` (`checkRuleSp
 `wire/fixtures/alert-rule-spec/`. Valid text is stored byte for byte.
 
 **Canonical form.** A rule is stored as canonical JSON (sorted keys, empty optional members
-dropped, so `links: []` and `labels: {}` are not stored) at `schema_version` 1, with its SHA-256
-`content_hash`. A save whose canonical spec equals the head is unchanged. `varAll` and
+dropped, so `links: []` and `labels: {}` are not stored) with its SHA-256 `content_hash`, at
+`schema_version` 2 when a query has `scrapeMs` and at 1 otherwise (`rulespec.SchemaVersionOf`, #888).
+So a rule without the field is stored as every release before stored it, and `schemaVersion` in an answer is the
+version of the spec it holds. A server of the previous release lists a rule of version 2, and answers 503 for
+the rule itself (all but its list of versions) and for an export that holds it ([upgrading](../operations/alerting.md#upgrading-rules-with-a-data-interval)). A save whose canonical spec equals the head is unchanged. `varAll` and
 `fanOut.allValue` (#570) are optional: a spec without them keeps its canonical form and hash, and
-`schema_version` stays 1. There is no compatibility shim for `$__all`: rule specs shipped only in
+`schema_version` 1. There is no compatibility shim for `$__all`: rule specs shipped only in
 #585 and no release carried them, so a stored `$__all` value is a literal.
 
 ## Links

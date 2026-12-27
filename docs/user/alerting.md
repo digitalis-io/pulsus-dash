@@ -391,7 +391,7 @@ nothing is downloaded. **Import**, after it, reads such a file back ([importing 
 
 | Card | What it holds |
 |---|---|
-| Queries | The tenant the rule queries (the default is the organisation's first; a rule without one stays portable), the data language (PromQL or LogQL) and refs A to D: queries in the same editors as Explore, and expressions over them such as `A / B`. A query runs on Run, Mod+Enter, Shift+Enter or when you leave it; an expression on Enter or when you leave it. **Rate off** sends a bare counter as written |
+| Queries | The tenant the rule queries (the default is the organisation's first; a rule without one stays portable), the data language (PromQL or LogQL) and refs A to D: queries in the same editors as Explore, and expressions over them such as `A / B`. A query runs on Run, Mod+Enter, Shift+Enter or when you leave it; an expression on Enter or when you leave it. **Rate off** sends a bare counter as written. A query with a **Data interval** shows it with **Remove**: how often its data arrives, so its rates span at least four of it ([data interval](#data-interval)) |
 | Condition | **Threshold**, **Range**, **Change**, **No data** or **SLO burn** (Anomaly is shown, disabled, with why). When ‹query› ‹comparison› ‹value› (the query is A until you choose another; removing it falls back to the first query), then **For**, **Keep firing for** and **Interval** (at least 30 s). The No data and Error policies (No data does not apply to a No data condition) and **Hold while flapping**. The strip across the top is the severity's colour |
 | Details | Title, owner team (remembered in this browser) and severity SEV1 to SEV4 |
 | Labels & annotations | Labels route and group notifications; the Summary, Description and Runbook URL annotations, and any of your own. Empty rows are not saved |
@@ -545,6 +545,20 @@ someone has changed it meanwhile you see their version, and if it was deleted, t
 draft after the lost attempt, the editor says "This draft was sent before with other content and
 may have been created"; check the Rules list, because the next **Create anyway** makes a new rule.
 The server keeps a key for 24 hours.
+
+### Data interval
+
+Rates are taken over a window that fits data arriving every 15 seconds. For data that arrives more rarely, once a
+minute say, such a window can hold a single sample, and the rate is empty. A query of a rule can therefore have a
+data interval (`scrapeMs` in the rule's YAML and in the API, in milliseconds, from 15 seconds to 1 day): its
+`$__rate_interval`, and the rate of a counter written bare, then span at least four of it. With one minute the
+window is at least 4 minutes.
+
+- The rule, its preview and its backtest all use it, and a re-sync keeps it.
+- An expression such as C = `A / B` takes the largest interval of the queries it names, unless it has one of its own.
+  The editor shows an interval under the query or expression that has it, and **Remove** takes away that one only:
+  C then takes A's or B's again.
+- A rule without one anywhere is as it always was.
 
 ### Rules as code
 

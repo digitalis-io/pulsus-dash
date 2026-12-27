@@ -50,6 +50,8 @@ export interface PlanInputs {
   readonly rate: boolean;
   /** The request window, to − from, of `$__range`, `$__range_s` and `$__range_ms`; absent or ≤ 0 = none. */
   readonly rangeMs?: number;
+  /** The data interval S (`scrape_ms`, #888), of the rate window alone; absent = 15 s. */
+  readonly scrapeMs?: number;
 }
 
 export type MetricTypes = Readonly<Record<string, MetricKind>>;
@@ -144,9 +146,12 @@ export function floorStep(stepMs: number, floorMs: number): number {
   return Math.ceil(stepMs / floorMs) * floorMs;
 }
 
-/** `max(step + S, 4 × S)` (#303), S the default scrape interval (15 s), as Go `prom.RateWindowMs`. */
-export function rateWindowMs(stepMs: number): number {
-  return Math.max(stepMs + DEFAULT_SCRAPE_MS, 4 * DEFAULT_SCRAPE_MS);
+/**
+ * `max(step + S, 4 × S)` (#303), S the query's data interval (#888), else 15 s, as Go
+ * `prom.RateWindowMs`.
+ */
+export function rateWindowMs(stepMs: number, scrapeMs = DEFAULT_SCRAPE_MS): number {
+  return Math.max(stepMs + scrapeMs, 4 * scrapeMs);
 }
 
 const DURATION_UNITS = [
@@ -259,11 +264,11 @@ const PLACEHOLDERS: Macros = {
   rangeMs: encoder.encode('1'),
 };
 
-function macrosAt(stepMs: number, rangeMs: number): Macros {
+function macrosAt(stepMs: number, rangeMs: number, scrapeMs?: number): Macros {
   const r = rangeMacros(rangeMs);
   return {
     interval: encoder.encode(formatDuration(stepMs)),
-    rateInterval: encoder.encode(formatDuration(rateWindowMs(stepMs))),
+    rateInterval: encoder.encode(formatDuration(rateWindowMs(stepMs, scrapeMs))),
     range: encoder.encode(r.range),
     rangeS: encoder.encode(r.rangeS),
     rangeMs: encoder.encode(r.rangeMs),
@@ -855,7 +860,7 @@ export function prepare(i: PlanInputs): Prepared | StubPlanError {
   const sub = (stepMs: number): Substitution | StubPlanError => {
     let s = expanded.get(stepMs);
     if (s === undefined) {
-      const m = macrosAt(stepMs, rangeMs);
+      const m = macrosAt(stepMs, rangeMs, i.scrapeMs);
       s =
         substitute(raw, vars, m, false).size > MAX_EXPANDED_BYTES
           ? PROCESSING_CAP
@@ -897,7 +902,7 @@ export function prepare(i: PlanInputs): Prepared | StubPlanError {
       };
       const rated = stepMs > 0 && i.rate;
       const bare = s.bare;
-      const w = (): string => formatDuration(rateWindowMs(stepMs));
+      const w = (): string => formatDuration(rateWindowMs(stepMs, i.scrapeMs));
       // A wrap sends the selector's exact bytes; the bytes of `expanded` outside it are dropped.
       const wrap = (
         b: NonNullable<ByteShape['bare']>,
@@ -952,7 +957,7 @@ export function prepare(i: PlanInputs): Prepared | StubPlanError {
         rateApplied,
         histogram,
         ...(stepMs > 0 ? { stepMs } : {}),
-        ...(rateApplied ? { rateWindowMs: rateWindowMs(stepMs) } : {}),
+        ...(rateApplied ? { rateWindowMs: rateWindowMs(stepMs, i.scrapeMs) } : {}),
       };
       if (bytes > MAX_SENT_BYTES) {
         return {

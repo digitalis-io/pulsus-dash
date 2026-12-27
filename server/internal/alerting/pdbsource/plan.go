@@ -34,7 +34,7 @@ func condRef(r *eval.Rule) string {
 func refused(ref, key, msg string) *PlanError { return &PlanError{Ref: ref, Key: key, Message: msg} }
 
 // plan is §4.1: the condition ref's text (an expression expanded over the data queries), its
-// language, step, rate, variables and filters, through the panels' planner with the reserved
+// language, step, data interval, rate, variables and filters, through the panels' planner with the reserved
 // class and byte guard checks before and after; metric types are read only when the plan depends
 // on them, and their failure is an error, never a degraded plan.
 func (s *Source) plan(ctx context.Context, r *eval.Rule, rc *core.RequestCtx) (Planned, error) {
@@ -66,6 +66,7 @@ func (s *Source) plan(ctx context.Context, r *eval.Rule, rc *core.RequestCtx) (P
 	if q.PlanStepMs != nil {
 		step = *q.PlanStepMs
 	}
+	scrape := dataInterval(r.Spec.Queries, q)
 	vs, regex := ruleVars(r.Spec)
 	filters := make([]labelfilter.Filter, 0, len(r.Spec.Filters))
 	for _, f := range r.Spec.Filters {
@@ -84,12 +85,38 @@ func (s *Source) plan(ctx context.Context, r *eval.Rule, rc *core.RequestCtx) (P
 			}
 		}
 		return s.planProm(ctx, rc, ref, promplan.Inputs{Query: text, Vars: vs, Kind: promplan.KindInstant, Rate: rate,
-			StepMs: step, Filters: filters, Rank: promplan.RankNone, RegexVars: regex})
+			StepMs: step, ScrapeMs: scrape, Filters: filters, Rank: promplan.RankNone, RegexVars: regex})
 	case langLogQL:
-		return planLogs(ref, logplan.Inputs{Query: text, Vars: vs, Kind: logplan.KindInstant, StepMs: step, Filters: filters,
-			RegexVars: regex})
+		return planLogs(ref, logplan.Inputs{Query: text, Vars: vs, Kind: logplan.KindInstant, StepMs: step, ScrapeMs: scrape,
+			Filters: filters, RegexVars: regex})
 	}
 	return Planned{}, refused(ref, "queries.data.none", "the rule has no PromQL or LogQL query")
+}
+
+// dataInterval is q's data interval in ms (#888, ADR-0092): its own scrapeMs, else, for an
+// expression, the largest of the queries of qs it names, through expressions too; 0, the default,
+// when none has one. Whatever wrote the rule (the editor, the API, a document), its tick, preview
+// and backtest get the same.
+func dataInterval(qs []rulespec.Query, q rulespec.Query) int64 {
+	seen := map[string]bool{}
+	var of func(q rulespec.Query) int64
+	of = func(q rulespec.Query) int64 {
+		switch {
+		case q.ScrapeMs != nil:
+			return *q.ScrapeMs
+		case q.Lang != "expression" || seen[q.Ref]:
+			return 0
+		}
+		seen[q.Ref] = true // a circle ends here; the expansion refuses it
+		var ms int64
+		for _, ref := range alertlinks.ReferencedRefs(q.Text) {
+			if i := slices.IndexFunc(qs, func(d rulespec.Query) bool { return d.Ref == ref }); i >= 0 {
+				ms = max(ms, of(qs[i]))
+			}
+		}
+		return ms
+	}
+	return of(q)
 }
 
 // expansionError is the refusal of an expression the expansion cannot write.

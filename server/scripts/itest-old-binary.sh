@@ -4,13 +4,15 @@
 # build/old-binary/, removed on every exit, and runs every Test*OldBinary test with DASH_OLD_BINARY
 # set to it, DASH_OLD_SPEC_VERSION to its board spec version, DASH_OLD_FIXTURE to its own fixture
 # of that version (the first, by name, of api/fixtures/board-spec/v<P>-*.json in its tree) and
-# DASH_OLD_SCHEMA to its highest migration number (plan #222). The
+# DASH_OLD_SCHEMA to its highest migration number (plan #222), and DASH_OLD_RULE_SPEC_VERSION to its
+# alert rule spec version (#888). The
 # tests never skip for a missing binary here: a missing or failing binary fails them. A test may
 # skip when the previous release does not apply to it (itest:board-tags-old-binary needs one before
 # board spec 4). This script passes only when the run exits 0, no test fails, at least one test
 # passes, TestBoardSpecOldBinary passes whenever the previous release's spec version is older
 # than this one's, TestAnnotationsOldBinary passes whenever the previous release predates
-# migration 5 and this one has it, and TestTemplatesOldBinary passes whenever the previous release
+# migration 5 and this one has it, TestRuleSpecOldBinary passes whenever its rule spec version is 1 and
+# this one's is not (the data interval, #888), and TestTemplatesOldBinary passes whenever the previous release
 # predates migration 15 (notification templates, #573) and this one has it, and TestNotifyKindsOldBinary
 # whenever it predates migration 16 (the jobs' integration kind, #574) and this one has it, and
 # TestDispatchGuardOldLeaderOldBinary, TestOldReleaseDeleteInUseOldBinary, TestRetentionGuardOldBinary, TestHeldPayloadOldBinary pass whenever it predates migration 17 (notification policies, #575) and this one has it, and
@@ -117,6 +119,16 @@ if [ -z "$OLD_SPEC" ] || [ -z "$CUR_SPEC" ]; then
   echo "itest-old-binary: FAIL (no BoardSchemaVersion: previous '$OLD_SPEC', current '$CUR_SPEC')"
   exit 1
 fi
+# rule_spec_of prints the alert rule spec version of a source tree (rulespec.SchemaVersion).
+rule_spec_of() {
+  grep -oE 'const SchemaVersion int64 = [0-9]+' "$1/server/internal/alerting/spec/types.go" | grep -oE '[0-9]+$' || true
+}
+OLD_RULE_SPEC=$(rule_spec_of "$SRC")
+CUR_RULE_SPEC=$(rule_spec_of "$ROOT")
+if [ -z "$OLD_RULE_SPEC" ] || [ -z "$CUR_RULE_SPEC" ]; then
+  echo "itest-old-binary: FAIL (no rule SchemaVersion: previous '$OLD_RULE_SPEC', current '$CUR_RULE_SPEC')"
+  exit 1
+fi
 # schema_of prints the highest migration number of a source tree (server/migrations/NNNNN_*.sql).
 schema_of() {
   find "$1/server/migrations" -maxdepth 1 -name '[0-9]*_*.sql' -printf '%f\n' | sed -E 's/^0*([0-9]+)_.*/\1/' | LC_ALL=C sort -n | tail -n 1
@@ -129,11 +141,13 @@ if [ -z "$OLD_SCHEMA" ] || [ -z "$CUR_SCHEMA" ]; then
 fi
 OLD_FIXTURE=$(find "$SRC/api/fixtures/board-spec" -maxdepth 1 -name "v${OLD_SPEC}-*.json" | LC_ALL=C sort | head -n 1)
 echo "itest-old-binary: previous board spec $OLD_SPEC (fixture ${OLD_FIXTURE#"$SRC"/}), current $CUR_SPEC"
+echo "itest-old-binary: previous rule spec $OLD_RULE_SPEC, current $CUR_RULE_SPEC"
 echo "itest-old-binary: previous schema $OLD_SCHEMA, current $CUR_SCHEMA"
 
 LOG="$DIR/test.log"
 rc=0
 DASH_OLD_BINARY="$DIR/pulsus-dash" DASH_OLD_SPEC_VERSION="$OLD_SPEC" DASH_OLD_FIXTURE="$OLD_FIXTURE" DASH_OLD_SCHEMA="$OLD_SCHEMA" \
+  DASH_OLD_RULE_SPEC_VERSION="$OLD_RULE_SPEC" \
   CGO_ENABLED=1 go -C "$ROOT/server" test -race -tags itest -count=1 -v -timeout 60m \
   -run "$RUN_PATTERN" ./cmd/pulsus-dash >"$LOG" 2>&1 || rc=$?
 cat "$LOG"
@@ -146,6 +160,9 @@ fail() {
 grep -qE -- "$PASS_PATTERN" "$LOG" || fail "no old-binary test passed"
 if [ "$OLD_SPEC" -lt "$CUR_SPEC" ] && ! grep -qE -- '^--- PASS: TestBoardSpecOldBinary \(' "$LOG"; then
   fail "TestBoardSpecOldBinary did not pass for board spec $OLD_SPEC < $CUR_SPEC"
+fi
+if [ "$OLD_RULE_SPEC" -eq 1 ] && [ "$CUR_RULE_SPEC" -gt 1 ] && ! grep -qE -- '^--- PASS: TestRuleSpecOldBinary \(' "$LOG"; then
+  fail "TestRuleSpecOldBinary did not pass for rule spec $OLD_RULE_SPEC < $CUR_RULE_SPEC"
 fi
 if [ "$OLD_SCHEMA" -lt 5 ] && [ "$CUR_SCHEMA" -ge 5 ] && ! grep -qE -- '^--- PASS: TestAnnotationsOldBinary \(' "$LOG"; then
   fail "TestAnnotationsOldBinary did not pass for schema $OLD_SCHEMA < 5 <= $CUR_SCHEMA"
