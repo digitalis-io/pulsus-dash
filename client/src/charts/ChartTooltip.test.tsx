@@ -79,6 +79,20 @@ describe('unit:tooltip-options ChartTooltip', () => {
     expect(totals(one)).toEqual(['Stacked total60 b']);
   });
 
+  it('a total takes two stacked rows of its axis (#565)', () => {
+    const totals = (el: HTMLElement) =>
+      [...el.querySelectorAll('[data-stacked-total]')].map((e) => e.textContent);
+    const units = { left: { kind: 'none' }, right: { kind: 'suffix', suffix: 'b' } } as const;
+    const on = (right: string[], stacked: ChartTooltipProps['stacked'] = true) =>
+      totals(card({ hover: pointer(), stacked, sides: { right: new Set(right), units } }));
+    // One axis alone has a pile: its total has the plain name, also when it is the right one.
+    expect(on(['b'])).toHaveLength(1);
+    expect(on(['b'])[0]).toMatch(/^Stacked total\d+$/);
+    expect(on(['b', 'c', 'd'])[0]).toMatch(/^Stacked total\d+ b$/);
+    expect(on(['b'], (k) => k === 'a' || k === 'b')).toEqual([]);
+    expect(totals(card({ hover: pointer(), stacked: (k) => k === 'a' }))).toEqual([]);
+  });
+
   it('the total sums the rows of a stack alone, and a percent axis’s in their own unit (#565)', () => {
     const totals = (el: HTMLElement) =>
       [...el.querySelectorAll('[data-stacked-total]')].map((e) => e.textContent);
@@ -93,7 +107,7 @@ describe('unit:tooltip-options ChartTooltip', () => {
     const bytes = { unit: { kind: 'suffix', suffix: 'b' }, decimals: null, noValue: null } as const;
     const el = card({
       hover: pointer(),
-      stacked: inStack('a', 'b', 'c'),
+      stacked: inStack('a', 'b', 'c', 'd'),
       formats: { b: bytes },
       sides: {
         right: new Set(['b', 'd']),

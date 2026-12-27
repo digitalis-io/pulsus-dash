@@ -123,8 +123,8 @@ export function stackedRows(spec: VisSpec): boolean | ((key: string) => boolean)
 }
 
 /**
- * The "Stacked total" rows of a stack: one, or each axis's own in its unit when both have rows (a
- * stack never crosses the axes, T27-004). It sums the values, not the shares: an axis in percent
+ * The "Stacked total" rows of a stack: one, or each axis's own in its unit when both have a pile (a
+ * stack never crosses the axes, T27-004). One series alone is no pile and has no total. It sums the values, not the shares: an axis in percent
  * gives its rows' unit.
  */
 function stackedTotals(
@@ -134,13 +134,15 @@ function stackedTotals(
   formats: FieldFormats | null,
 ): readonly { readonly name: string; readonly value: number; readonly unit: Unit }[] {
   const plain = t('chart.tooltip.stackedTotal');
-  if (sides === null) return [{ name: plain, value: stackedTotal(rows), unit }];
+  if (sides === null) {
+    return rows.length < 2 ? [] : [{ name: plain, value: stackedTotal(rows), unit }];
+  }
   const parts = (['left', 'right'] as const)
     .map((side) => ({
       side,
       rows: rows.filter((r) => sides.right.has(r.key) === (side === 'right')),
     }))
-    .filter((x) => x.rows.length > 0);
+    .filter((x) => x.rows.length >= 2);
   return parts.map((x) => ({
     name: parts.length === 1 ? plain : t(`chart.tooltip.stackedTotal.${x.side}`),
     value: stackedTotal(x.rows),
@@ -215,8 +217,7 @@ export function ChartTooltip({
   const steps = shown !== null && 'steps' in shown ? shown.steps : undefined;
   const inStack =
     typeof stacked === 'function' ? rows.filter((r) => stacked(r.key)) : stacked ? rows : [];
-  const totals =
-    one === null && inStack.length > 0 ? stackedTotals(inStack, unit, sides, formats) : [];
+  const totals = one === null ? stackedTotals(inStack, unit, sides, formats) : [];
   const id = useId();
   useValueGrab(
     shown === null

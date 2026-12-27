@@ -102,7 +102,8 @@ order per group and axis, on the union of the group's sample times: a series wit
 adds 0 there, while its own band shows its gap. `percent` divides each value by the group's sum of
 absolute values at that time (sum 0 → every share 0) and the axis shows 0–100 %. Negative values stack
 downward from 0 in their own pile. Tooltips, the table view and the CSV show the raw value, plus
-"stacked total" for the group: one for each axis, in its unit, when both have series. A stacked series' fill runs from its base to its top.
+"stacked total" for the group: one for each axis with two or more stacked series, in its unit, and
+the axis in its name only when both have one. A stacked series' fill runs from its base to its top.
 
 #### T27-005 — Negative-Y
 **MUST** — `transform: 'negativeY'` draws −v; tooltips, the legend's Last, the table view and the CSV
@@ -625,4 +626,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.39-rc | 2026-12-26 | #856: T27-013 the alerts of heatmaps and state timelines: marks and lanes under the cells, no line, the tint behind a heatmap's cells only, no band on a low plot; §5 `alerts` on both specs and `alertBand` |
 | 1.40-rc | 2026-12-26 | #866: T27-006 an axis shows more decimals than chosen when its ticks need them to differ |
 | 1.41-rc | 2026-12-26 | #565: T27-006 a stored right axis keeps the automatic sides; T27-004 the tooltip's stacked total is each axis's own |
-| 1.42-rc | 2026-12-26 | #565 part B: T27-005, T27-006, T27-010, T27-014 series with styles of their own: the passes, a plain right-axis series on every renderer, shares as a dimension, swatch shapes, the hover's dim per axis; §5 `SeriesStyle { axis, own }`; S8 `line-mixed`; ADR-0089 |
+| 1.42-rc | 2026-12-26 | #565 part B: T27-005, T27-006, T27-010, T27-014 series with styles of their own: the passes, a plain right-axis series on every renderer, shares as a dimension, swatch shapes, the hover's dim per axis; T27-004 a total takes two stacked series on its axis; §5 `SeriesStyle { axis, own }`; S8 `line-mixed`; ADR-0089 |
