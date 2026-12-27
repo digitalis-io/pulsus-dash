@@ -958,9 +958,13 @@ export interface FrameSummary {
   readonly binned?: { readonly steps: number; readonly by: 'sum' | 'highest' };
   /**
    * Barchart: how far each bar and its value reach to the axis's high end, in draw order: an x of bars that
-   * lie (`along`), else a y.
+   * lie (`along`), else a y; and how much of its row or column the thicker of the two takes, around its middle.
    */
-  readonly bars?: { readonly along: boolean; readonly ends: readonly number[] };
+  readonly bars?: {
+    readonly along: boolean;
+    readonly ends: readonly number[];
+    readonly across: readonly number[];
+  };
   /** Barchart: no category names were drawn (T22-004). */
   readonly namesHidden?: true;
   /** Barchart: no value labels were drawn (the spec's `valueLabels` is false). */

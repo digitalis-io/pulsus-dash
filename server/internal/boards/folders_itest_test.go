@@ -139,7 +139,7 @@ func TestFolderCases(t *testing.T) {
 		for i, tc := range fx.Cases {
 			t.Run(c.Name+"/"+tc.Name, func(t *testing.T) {
 				rc, ctx := e.rc(e.newOrg(t, fmt.Sprintf("case-%d", i))), itestCtx(t)
-				uids, names := map[string]string{}, map[string]string{core.RootFolder: core.RootFolder}
+				uids, names := map[string]string{}, map[string]string{core.RootFolder: core.RootFolder, core.PersonalFolder: core.PersonalFolder}
 				uid := func(n string) string {
 					if u, ok := uids[n]; ok {
 						return u

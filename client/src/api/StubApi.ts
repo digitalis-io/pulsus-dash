@@ -38,7 +38,8 @@
  * (plan #198 Part 3b: `bench:text-widget-render`'s board); an entry whose spec fails the save's
  * rules, or whose uid is taken, is skipped, and anything but an array adds none.
  * `pulsus-dash.stub.folders`, `{ folders: [{ uid, title, parent }], boards: { uid: folder } }`, puts
- * those board folders in the seed (#877); `pulsus-dash.stub.failTree`, a count, fails `getBoardTree`.
+ * those board folders in the seed (#877; `parent` and `folder` take `root` and `personal`, and
+ * `private: true` answers as once people sign in, #879); `pulsus-dash.stub.failTree`, a count, fails `getBoardTree`.
  * `pulsus-dash.stub.rules`, a JSON array of alert rule specs, creates those rules when the rule
  * store first loads (#529: `bench:inp-rooms`'s Rules room); a spec a save refuses is skipped, and
  * anything but an array adds none. HTTP builds compile these hooks out.
@@ -50,7 +51,7 @@ import type { StubRouting } from './stub/routing';
 import type { StubRuleState, StubRules } from './stub/rules';
 import type { StubLinkedRule } from './stub/overlays';
 import type { BoardHead } from '../alerts/links/state';
-import { readStubFolders, StubFolders } from './stub/folders';
+import { readStubFolders, StubFolders, type AskMove } from './stub/folders';
 import { stubBacktestChunk, stubBacktestContext } from './stub/backtest';
 import type { Api } from './Api';
 import { RECENT_LIMIT } from '../boards/queries';
@@ -589,6 +590,7 @@ export class StubApi implements Api {
           updatedAt: b.updatedAt,
           updatedBy: b.updatedBy,
           tags: [...(b.spec.tags ?? [])],
+          ...this.personal(b.uid),
         }))
         .filter(
           (b) =>
@@ -649,10 +651,35 @@ export class StubApi implements Api {
     });
   }
 
-  updateFolder(tenant: string, uid: string, change: FolderChange): Promise<Folder> {
+  /** The server's question before a move to Personal (#879): the stub reads every rule. */
+  private async askMove(): Promise<AskMove> {
+    const any = this.rulesStore !== null || read(STUB_RULES_KEY) !== null;
+    const rules = any ? await this.rules() : null;
+    return (boards) => {
+      const linked = new Set(
+        boards.flatMap((b) =>
+          (rules?.linked(b) ?? []).filter((r) => r.links.length > 0).map((r) => r.uid),
+        ),
+      ).size;
+      if (linked === 0 && !this.folders.private) return;
+      throw new ApiError('conflict', 'stub: the move needs to be confirmed', {
+        detail: {
+          hint: {
+            reason: 'confirm',
+            boards: boards.length,
+            links: { count: linked, hidden: false },
+            filed: { count: 0, hidden: false },
+          },
+        },
+      });
+    };
+  }
+
+  async updateFolder(tenant: string, uid: string, change: FolderChange): Promise<Folder> {
+    const ask = await this.askMove();
     return settle(() => {
       this.checkTenant(tenant);
-      return this.folders.update(uid, change);
+      return this.folders.update(uid, change, ask);
     });
   }
 
@@ -663,11 +690,11 @@ export class StubApi implements Api {
     });
   }
 
-  moveBoard(tenant: string, uid: string, folder: string): Promise<void> {
+  async moveBoard(tenant: string, uid: string, folder: string, confirm = false): Promise<void> {
+    const ask = await this.askMove();
     return settle(() => {
       this.find(tenant, uid);
-      this.folders.checkBoardFolder(folder);
-      this.folders.place(uid, folder);
+      this.folders.move(uid, folder, confirm, ask);
     });
   }
 
@@ -1073,8 +1100,12 @@ export class StubApi implements Api {
   private refs(uids: readonly string[]): BoardRef[] {
     return uids.flatMap((uid) => {
       const b = this.boards.find((x) => x.uid === uid);
-      return b === undefined ? [] : [{ uid, title: b.title }];
+      return b === undefined ? [] : [{ uid, title: b.title, ...this.personal(uid) }];
     });
+  }
+
+  private personal(uid: string): { personal?: true } {
+    return this.folders.isPersonal(uid) ? { personal: true } : {};
   }
 
   /**
@@ -1221,6 +1252,8 @@ export class StubApi implements Api {
         () => this.seed.session.user.name,
         () => this.seed.session.tenants.map((t) => t.slug),
         (uid): BoardHead => {
+          // To alerting a personal board is a missing one (#879).
+          if (this.folders.isPersonal(uid)) return { status: 'missing' };
           const b = this.boards.find((x) => x.uid === uid);
           if (b !== undefined) return { status: 'live', version: b.version, spec: b.spec };
           const v = this.deletedBoards.get(uid);
@@ -1569,6 +1602,8 @@ export class StubApi implements Api {
     _prior?: BoardAlertOverlays,
     signal?: AbortSignal,
   ): Promise<BoardAlertOverlays> {
+    if (this.folders.isPersonal(uid))
+      return Promise.reject(new ApiError('notFound', 'board not found'));
     return this.stubOverlays({ board: uid }, w, (store) => store.linked(uid), signal);
   }
 

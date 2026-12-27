@@ -42,6 +42,36 @@ export function api(): StubApi {
   );
 }
 
+/** The same with Personal (Drafts, Mine). */
+export function personalApi(o: { private?: true } = {}): StubApi {
+  localStorage.setItem(
+    STUB_FOLDERS_KEY,
+    JSON.stringify({
+      folders: [
+        f('infra', 'Infra'),
+        f('kafka', 'Kafka', 'infra'),
+        f('empty', 'Empty one', 'infra'),
+        f('shop', 'Shop'),
+        f('drafts', 'Drafts', 'personal'),
+      ],
+      boards: { lag: 'kafka', topics: 'kafka', carts: 'shop', mine: 'personal' },
+      ...o,
+    }),
+  );
+  return new StubApi(
+    seedWith({
+      boards: [
+        board('lag', 'Lag'),
+        board('topics', 'Topics'),
+        board('carts', 'Carts'),
+        board('over', 'Overview'),
+        board('pay', 'Payments'),
+        board('mine', 'Mine'),
+      ],
+    }),
+  );
+}
+
 export const theTree = () => screen.findByRole('tree', { name: 'Boards' });
 export const row = (name: string) => screen.getByRole('treeitem', { name });
 export const names = () =>

@@ -1,5 +1,6 @@
 /**
- * The boards in the left menu as a tree of folders (#877, IA-006, IA-021, plan §4.5). Loaded on demand
+ * The boards in the left menu as a tree of folders (#877, IA-006, IA-021, plan §4.5) in the areas Shared
+ * and Personal (#879, IA-029). Loaded on demand
  * by `BoardsNav`, with its menus and dialogs. The tree is one tab stop with the ARIA tree pattern's
  * keys; it handles the events of all rows (`TreeRows.tsx`), and `TreeView` holds what is open.
  */
@@ -30,19 +31,23 @@ import { t } from '../../i18n/t';
 import { LazyDialog } from '../../pages/board/lazyDialog';
 import { contextSearchString } from '../../state/contextSearch';
 import { useTimeContext } from '../../state/useTimeContext';
-import { space } from '../../styles/tokens';
+import { size, space } from '../../styles/tokens';
+import { reducedMotion } from '../../theme/motion';
 import { safeStorage } from '../../theme/theme';
 import { BOARD_LINK_STATE, useBoardTree } from '../SidebarBoards';
 import { useShellRoute } from '../useShellRoute';
 import { rowOf, type TreeAsk } from './asks';
 import { preloadTreeDialogs, treeDialogsLoader } from './dialogs';
-import { FolderGlyph } from './FolderGlyph';
-import { ancestors, buildModel, EMPTY_MODEL, pathText, type TreeNode } from './model';
+import { AreaGlyph, FolderGlyph } from './FolderGlyph';
+import { around, buildModel, EMPTY_MODEL, parentAt, pathText, type RowNode } from './model';
+import type { Moved } from './moves';
 import { TreeView } from './openState';
 import { tt } from './text';
 import { TreeMenu, type MenuFor } from './TreeMenu';
+import { TreeNote, type Note } from './TreeNote';
 import { rowId, TreeContext, TreeRows } from './TreeRows';
 import { TreeScroller } from './TreeScroller';
+import { useUndo } from './useUndo';
 import { useUnfold } from './useUnfold';
 import styles from './BoardTree.module.css';
 
@@ -53,8 +58,6 @@ const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 8;
 /** Letters typed within this time are one search. */
 const TYPED_MS = 700;
-/** The note of what a change did stays this long. */
-const NOTE_MS = 6_000;
 /** How often to look whether a menu or dialog on its way out has gone. */
 const EXIT_POLL_MS = 16;
 
@@ -92,22 +95,38 @@ function focusLost(): boolean {
   return now === null || now === document.body || !now.isConnected;
 }
 
-/** The row is wholly in view, and not under a faded edge: the list fades where more rows follow. */
+/**
+ * The row is wholly in view: not under a faded edge, where more rows follow, nor under the row of its
+ * area, which stays at the top, or Personal's at the bottom.
+ */
 function inView(area: Element, line: Element): boolean {
+  const held = size.control;
+  const pinned = area.parentElement?.hasAttribute('data-pinned') === true ? held : 0;
   const [a, r] = [area.getBoundingClientRect(), line.getBoundingClientRect()];
   const below = area.scrollHeight - area.clientHeight - area.scrollTop;
-  const top = a.top + (area.scrollTop > 0 ? space[2] : 0);
-  const bottom = a.bottom - (below > 1 ? space[2] : 0);
+  const top = a.top + (area.scrollTop > 0 ? held + space[2] : 0);
+  const bottom = a.bottom - (below > 1 ? pinned + space[2] : 0);
   return r.height > 0 && r.top >= top - 1 && r.bottom <= bottom + 1;
 }
 
-/** The row's key, then those of the folders around it, the nearest first. */
-const around = (node: TreeNode): string[] => [
+/** The row's key, then those of the folders and the area around it, the nearest first. */
+const keysFrom = (node: RowNode): string[] => [
   node.key,
-  ...ancestors(node)
+  ...around(node)
     .reverse()
     .map((f) => f.key),
 ];
+
+const NO_NOTE: Note = { text: '' };
+
+/** An Undo that waits for an answer nobody was asked for: it is offered again. */
+const unfinished = (undo: Moved): Note => ({
+  text: tt('did.undoLater', { title: undo.node.title }),
+  undo,
+});
+
+/** What an Undo said once the menu was collapsed: the tree says it when it is back. */
+let unsaid: { readonly tenant: string; readonly note: Note } | null = null;
 
 /** The "+" on the Boards row, once there is a tree to add to. */
 export function AddButton({
@@ -185,9 +204,10 @@ export function BoardTree(p: BoardTreeProps) {
   // The full address (with the app's base) without a router subscription in each row.
   const base = useHref({ pathname: `/t/${tenant}/board/`, search: '' });
   const query = contextSearchString(search);
+  const notice = model.private ? null : tt('notPrivate');
   const context = useMemo(
-    () => ({ view, href: (board: string) => `${base}${board}${query}` }),
-    [view, base, query],
+    () => ({ view, notice, href: (board: string) => `${base}${board}${query}` }),
+    [view, notice, base, query],
   );
 
   const row = useCallback(
@@ -196,10 +216,20 @@ export function BoardTree(p: BoardTreeProps) {
   );
   const show = useCallback(
     (key: string, block: ScrollLogicalPosition): void => {
+      const item = row(key);
+      const area = item?.closest('[data-tree-area]');
+      if (view.node(key)?.kind === 'area' && item && area) {
+        // Its row stays in view while its contents pass: the list goes back to where it begins.
+        const above = area.getBoundingClientRect().top - item.getBoundingClientRect().top;
+        if (above > 0) {
+          area.scrollTop -= above;
+          return;
+        }
+      }
       // The row, not its item: an open folder's item is as tall as all it holds.
-      row(key)?.firstElementChild?.scrollIntoView({ block });
+      item?.firstElementChild?.scrollIntoView({ block });
     },
-    [row],
+    [view, row],
   );
   /** To the middle of the list, with a whole row at its top. A row in view stays under the pointer. */
   const reveal = useCallback(
@@ -223,16 +253,23 @@ export function BoardTree(p: BoardTreeProps) {
     [view, row, show],
   );
 
-  /** The row that has the focus and the folders around it. */
+  /** The row that has the focus and what is around it. */
   const held = useRef<readonly string[]>([]);
+  /** What to focus once the row that `view` awaits is drawn. */
+  const later = useRef<readonly string[]>([]);
   /** Focuses the first of `keys` that has a row, else Boards. */
   const focusFirst = useCallback(
-    (keys: readonly string[]): void => {
+    (keys: readonly string[], drawn = false): void => {
       // The first is the row itself, which may be under another folder now.
       const now = view.node(keys[0] ?? null);
-      const key = [...(now === null ? [] : around(now)), ...keys].find(
-        (k) => view.shows(k) && row(k) !== null,
-      );
+      const all = [...(now === null ? [] : keysFrom(now)), ...keys].filter((k) => view.shows(k));
+      if (!drawn && all[0] !== undefined && row(all[0]) === null) {
+        // Personal opens with its first board, and draws it with the next render.
+        later.current = keys;
+        view.wait(all[0]);
+        return;
+      }
+      const key = all.find((k) => row(k) !== null);
       if (key !== undefined) focus(key);
       else {
         // Out of the tree: no row has the focus to keep any more.
@@ -268,9 +305,9 @@ export function BoardTree(p: BoardTreeProps) {
     if (!focusLost() && document.activeElement !== rest.current) wanted.current = null;
     else if (view.node(key) !== null) {
       wanted.current = null;
-      focus(key);
+      focusFirst([key]);
     }
-  }, [view, focus]);
+  }, [view, focusFirst]);
 
   useLayoutEffect(() => {
     view.settle(model, current, shown);
@@ -286,6 +323,13 @@ export function BoardTree(p: BoardTreeProps) {
     reveal(due);
   }, [view, due, model, shown, row, reveal]);
 
+  const awaited = useSyncExternalStore(view.subscribe, () => view.awaited);
+  useLayoutEffect(() => {
+    if (awaited === null) return;
+    view.wait(null);
+    focusFirst(later.current, true);
+  }, [view, awaited, focusFirst]);
+
   const marked = useSyncExternalStore(view.subscribe, () => view.marked !== null);
   useLayoutEffect(() => {
     onMarked(marked);
@@ -294,16 +338,56 @@ export function BoardTree(p: BoardTreeProps) {
     };
   }, [marked, onMarked]);
 
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(() => (unsaid?.tenant === tenant ? unsaid.note : NO_NOTE));
+  const here = useRef(false);
+  /** The move that the open question would take back: it goes with the menu, unanswered. */
+  const undoing = useRef<Moved | null>(null);
   useEffect(() => {
-    if (note === '') return undefined;
-    const id = window.setTimeout(() => {
-      setNote('');
-    }, NOTE_MS);
+    here.current = true;
+    unsaid = null;
     return () => {
-      window.clearTimeout(id);
+      here.current = false;
+      if (undoing.current !== null) unsaid = { tenant, note: unfinished(undoing.current) };
     };
-  }, [note]);
+  }, [tenant]);
+  const tell = useCallback(
+    (next: Note): void => {
+      if (here.current) setNote(next);
+      else unsaid = { tenant, note: next };
+    },
+    [tenant],
+  );
+  const say = useCallback(
+    (text: string): void => {
+      tell({ text });
+    },
+    [tell],
+  );
+  const endNote = useCallback((): void => {
+    setNote(NO_NOTE);
+  }, []);
+  const askUndo = useCallback(
+    (a: TreeAsk, moved: Moved): void => {
+      // The server's question may come late: a dialog opened meanwhile stays, and a menu that was
+      // collapsed offers the Undo again.
+      if (here.current && asked.current === null) {
+        undoing.current = moved;
+        onAsk(a);
+      } else tell(unfinished(moved));
+    },
+    [onAsk, tell],
+  );
+  const undo = useUndo(tenant, say, askUndo);
+  /** The note stands over the end of the list, but not over the row with the focus: then over its start. */
+  const placeNote = useCallback((): void => {
+    const el = document.querySelector('[data-tree-note]');
+    const line = document.activeElement?.closest('[data-tree-key]')?.firstElementChild;
+    const list = line?.closest('[data-tree-area]');
+    if (!el || !line || !list) return;
+    const end = list.getBoundingClientRect().bottom - el.clientHeight - space[2];
+    el.toggleAttribute('data-at-start', line.getBoundingClientRect().bottom > end);
+  }, []);
+  useLayoutEffect(placeNote, [note, placeNote]);
 
   // The hint: the row's full path, once the pointer or the keyboard's focus rests on it.
   const [hint, setHint] = useState<{ readonly text: string; readonly el: Element } | null>(null);
@@ -315,23 +399,27 @@ export function BoardTree(p: BoardTreeProps) {
     setHint(null);
   }, []);
   useEffect(() => endHint, [endHint]);
-  const startHint = (node: TreeNode | null): void => {
+  const startHint = (node: RowNode | null): void => {
     if (node?.key === hintKey.current) return;
     endHint();
     if (node === null) return;
+    // An area's name says all, but for what Personal isn't yet.
+    const about = node.kind === 'area' ? (node.personal ? notice : null) : pathText(node);
+    if (about === null) return;
     hintKey.current = node.key;
     hintTimer.current = window.setTimeout(() => {
       const el = row(node.key)?.firstElementChild;
       const name = document.getElementById(`${rowId(node.key)}-name`);
       if (el === null || el === undefined || name === null) return;
       // A short name at the top level already says it all.
-      if (node.parent.kind === 'area' && name.scrollWidth <= name.clientWidth) return;
-      setHint({ text: pathText(node), el });
+      const top = node.kind !== 'area' && node.parent.kind === 'area';
+      if (top && name.scrollWidth <= name.clientWidth) return;
+      setHint({ text: about, el });
     }, HINT_MS);
   };
 
   const [menu, setMenu] = useState<MenuFor | null>(null);
-  const openMenu = (node: TreeNode, at: { x: number; y: number } | null): void => {
+  const openMenu = (node: RowNode, at: { x: number; y: number } | null): void => {
     endHint();
     preloadTreeDialogs();
     focus(node.key);
@@ -341,13 +429,15 @@ export function BoardTree(p: BoardTreeProps) {
     setMenu({ node, li, more, at });
   };
 
-  const nodeAt = (target: EventTarget): TreeNode | null => {
+  const nodeAt = (target: EventTarget): RowNode | null => {
     const li = target instanceof Element ? target.closest<HTMLElement>('[data-tree-key]') : null;
     return view.node(li?.dataset['treeKey'] ?? null);
   };
-  const setOpen = (nodes: readonly TreeNode[], open: boolean): void => {
+  const setOpen = (nodes: readonly RowNode[], open: boolean): void => {
+    // The row of an area that closes may stand over rows that go: first back to where it begins.
+    for (const n of nodes) if (!open && n.kind === 'area') show(n.key, 'nearest');
     view.setOpen(
-      nodes.filter((n) => n.kind === 'folder').map((n) => n.uid),
+      nodes.filter((n) => n.kind !== 'board').map((n) => n.uid),
       open,
     );
   };
@@ -395,9 +485,16 @@ export function BoardTree(p: BoardTreeProps) {
       e.preventDefault();
       return;
     }
-    if ((e.target as Element).closest('[data-tree-more]') !== null) {
-      openMenu(node, null);
-    } else if (node.kind === 'folder') {
+    const on = (what: string): boolean =>
+      (e.target as Element).closest(`[data-tree-${what}]`) !== null;
+    if (on('new')) {
+      if (node.kind !== 'board') onAsk({ kind: 'newBoard', parent: node });
+    } else if (!on('row')) return;
+    else if (on('more')) openMenu(node, null);
+    else if (on('about')) {
+      const el = row(node.key)?.querySelector('[data-tree-about]');
+      if (notice !== null && el) setHint({ text: notice, el });
+    } else if (node.kind !== 'board') {
       setOpen([node], !view.isOpen(node.uid));
     } else if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
       e.preventDefault();
@@ -416,7 +513,7 @@ export function BoardTree(p: BoardTreeProps) {
 
   const typed = useRef({ text: '', at: -TYPED_MS });
   /** The next row whose name starts with what was typed, after `from`, round the end. */
-  const typeAhead = (letter: string, from: TreeNode, rows: readonly TreeNode[]): void => {
+  const typeAhead = (letter: string, from: RowNode, rows: readonly RowNode[]): void => {
     const now = performance.now();
     const text = (now - typed.current.at < TYPED_MS ? typed.current.text : '') + letter;
     typed.current = { text, at: now };
@@ -446,30 +543,30 @@ export function BoardTree(p: BoardTreeProps) {
     if ((key.length > 1 && key !== 'Shift') || enter || key === '*')
       typed.current = { text: '', at: -TYPED_MS };
     const rows = view.visible();
-    const to = (n: TreeNode | undefined): void => {
+    const to = (n: RowNode | undefined): void => {
       if (n !== undefined) focus(n.key);
     };
     const i = rows.findIndex((n) => n.key === node.key);
-    const open = node.kind === 'folder' && view.isOpen(node.uid);
+    const open = node.kind !== 'board' && view.isOpen(node.uid);
     if (key === 'ArrowDown') to(rows[i + 1]);
     else if (key === 'ArrowUp') to(rows[i - 1]);
     else if (key === 'Home') to(rows[0]);
     else if (key === 'End') to(rows.at(-1));
     else if (key === 'ArrowRight') {
-      if (node.kind === 'folder' && !open) setOpen([node], true);
-      else if (node.kind === 'folder') to(node.items[0]);
+      if (node.kind !== 'board' && !open) setOpen([node], true);
+      else if (node.kind !== 'board') to(node.items[0]);
     } else if (key === 'ArrowLeft') {
       if (open) setOpen([node], false);
-      else if (node.parent.kind === 'folder') to(node.parent);
-    } else if (enter && node.kind === 'folder') setOpen([node], !open);
+      else if (node.kind !== 'area') to(node.parent);
+    } else if (enter && node.kind !== 'board') setOpen([node], !open);
     else if (enter && newTab) window.open(context.href(node.uid), '_blank', 'noopener');
     else if (enter) openBoard(node.uid);
-    else if (key === '*') setOpen(node.parent.items, true);
-    else if (key === 'F2') {
+    else if (key === '*') setOpen(node.kind === 'area' ? model.areas : node.parent.items, true);
+    else if (key === 'F2' && node.kind !== 'area') {
       onAsk(
         node.kind === 'folder' ? { kind: 'renameFolder', node } : { kind: 'renameBoard', node },
       );
-    } else if (key === 'Delete') {
+    } else if (key === 'Delete' && node.kind !== 'area') {
       onAsk(
         node.kind === 'folder' ? { kind: 'deleteFolder', node } : { kind: 'deleteBoard', node },
       );
@@ -482,8 +579,9 @@ export function BoardTree(p: BoardTreeProps) {
   const onFocus = (e: FocusEvent): void => {
     const node = nodeAt(e.target);
     if (node === null) return;
+    requestAnimationFrame(placeNote);
     view.setActive(node.key);
-    held.current = around(node);
+    held.current = keysFrom(node);
     if (e.target.matches(':focus-visible')) startHint(node);
   };
 
@@ -504,6 +602,7 @@ export function BoardTree(p: BoardTreeProps) {
   /** After a dialog: the focus goes back to its row, else the folder around it, else Boards. */
   const closeAsk = (): void => {
     const from = ask === null ? null : rowOf(ask);
+    undoing.current = null;
     onAsk(null);
     const settle = (): void => {
       // A menu or dialog that is on its way out still holds the focus, and then gives it back.
@@ -512,7 +611,7 @@ export function BoardTree(p: BoardTreeProps) {
         return;
       }
       if (asked.current !== null) return;
-      if (focusLost()) focusFirst(from === null ? [] : around(from));
+      if (focusLost()) focusFirst(from === null ? [] : keysFrom(from));
       // On the way here someone may have gone out of the menu's boards.
       else if (document.activeElement?.closest('[data-boards]') === null) wanted.current = null;
       rest.current = document.activeElement;
@@ -525,66 +624,91 @@ export function BoardTree(p: BoardTreeProps) {
     });
   };
 
+  const onUndo = (moved: Moved): void => {
+    // Its button goes; the row that moves takes the focus along.
+    if (document.activeElement?.closest('[data-tree-note]') !== null)
+      focusFirst(keysFrom(view.node(moved.node.key) ?? moved.to));
+    endNote();
+    void undo(moved);
+  };
+
+  const personal = model.areas[1];
+  const personalOpen = useSyncExternalStore(view.subscribe, () => view.isOpen(personal.uid));
+  /** Personal's row while its own is below the rows in view: for the pointer only. */
+  const standIn = (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-hidden="true"
+      className={cx(styles['standIn'])}
+      data-tree-pin=""
+      data-open={personalOpen ? '' : undefined}
+      onMouseDown={(e) => {
+        // It is hidden from assistive technology, so it never takes the focus.
+        e.preventDefault();
+      }}
+      onClick={(e) => {
+        const about = (e.target as Element).closest('[data-pin-about]');
+        if (about !== null && notice !== null) {
+          setHint({ text: notice, el: about });
+          return;
+        }
+        const item = row(personal.key);
+        const area = item?.closest('[data-tree-area]');
+        if (!item || !area) return;
+        const by = item.getBoundingClientRect().top - area.getBoundingClientRect().top;
+        area.scrollBy({ top: by, behavior: reducedMotion() ? 'auto' : 'smooth' });
+      }}
+    >
+      <AreaGlyph personal />
+      {personal.title}
+      {notice !== null && (
+        <span className={cx(styles['about'])} data-pin-about="">
+          <Icon name="info" />
+        </span>
+      )}
+      <Icon name="chevron-down" className={cx(styles['areaChevron'])} />
+    </button>
+  );
+
   return (
     <>
       {inPage && (
         <div className={cx(styles['unfold'])} data-phase={phase} id="board-tree">
           <div className={cx(styles['group'], styles['body'])}>
-            {model.areas.every((a) => a.items.length === 0) ? (
-              <div className={cx(styles['none'])}>
-                {tt('none')}
-                <Button
-                  variant="ghost"
-                  className={cx(styles['quiet'])}
-                  onHoverStart={preloadTreeDialogs}
-                  onFocus={preloadTreeDialogs}
-                  onPress={() => {
-                    onAsk({ kind: 'newBoard', parent: EMPTY_MODEL.areas[0] });
+            <TreeScroller pinned={standIn}>
+              <TreeContext value={context}>
+                <div
+                  role="tree"
+                  tabIndex={-1}
+                  aria-label={tt('tree')}
+                  className={cx(styles['tree'])}
+                  onClick={onClick}
+                  onContextMenu={onContextMenu}
+                  onKeyDown={onKeyDown}
+                  onFocus={onFocus}
+                  onBlur={onBlur}
+                  onPointerDown={onPointerDown}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={endPress}
+                  onPointerCancel={endPress}
+                  onPointerEnter={() => {
+                    preloadRoute('board');
                   }}
+                  onPointerOver={(e) => {
+                    if (e.pointerType === 'mouse' && menu === null) startHint(nodeAt(e.target));
+                  }}
+                  onPointerLeave={endHint}
                 >
-                  {tt('newBoard')}
-                </Button>
-              </div>
-            ) : (
-              <TreeScroller>
-                <TreeContext value={context}>
-                  <div
-                    role="tree"
-                    tabIndex={-1}
-                    aria-label={tt('tree')}
-                    className={cx(styles['tree'])}
-                    onClick={onClick}
-                    onContextMenu={onContextMenu}
-                    onKeyDown={onKeyDown}
-                    onFocus={onFocus}
-                    onBlur={onBlur}
-                    onPointerDown={onPointerDown}
-                    onPointerMove={onPointerMove}
-                    onPointerUp={endPress}
-                    onPointerCancel={endPress}
-                    onPointerEnter={() => {
-                      preloadRoute('board');
-                    }}
-                    onPointerOver={(e) => {
-                      if (e.pointerType === 'mouse' && menu === null) startHint(nodeAt(e.target));
-                    }}
-                    onPointerLeave={endHint}
-                  >
-                    {model.areas.map((a) => (
-                      <TreeRows key={a.key} items={a.items} way={null} />
-                    ))}
-                  </div>
-                </TreeContext>
-                {tree.truncated && <p className={cx(styles['cut'])}>{tt('cut')}</p>}
-              </TreeScroller>
-            )}
+                  <TreeRows items={model.areas} way={null} />
+                </div>
+              </TreeContext>
+              {tree.truncated && <p className={cx(styles['cut'])}>{tt('cut')}</p>}
+            </TreeScroller>
           </div>
         </div>
       )}
-      {/* Always in the page, so that a screen reader hears its first text too. */}
-      <p role="status" className={cx(styles[inPage && note !== '' ? 'note' : 'unseen'])}>
-        {note}
-      </p>
+      <TreeNote note={note} shown={inPage} onUndo={onUndo} onEnd={endNote} />
       {hint !== null && <AnchoredTooltip label={hint.text} anchor={hint.el} />}
       {menu !== null && (
         <TreeMenu
@@ -592,7 +716,7 @@ export function BoardTree(p: BoardTreeProps) {
           tenant={tenant}
           href={context.href}
           onAsk={onAsk}
-          onNote={setNote}
+          onNote={say}
           onClose={() => {
             setMenu(null);
           }}
@@ -610,12 +734,13 @@ export function BoardTree(p: BoardTreeProps) {
             model,
             whole: !tree.truncated,
             onClose: closeAsk,
-            onDone: (text, folder) => {
-              setNote(text);
+            onDone: (text, folder, undo) => {
+              setNote(undo === undefined ? { text } : { text, undo });
               if (folder === undefined) return;
               // A new folder shows, and takes the focus, once the tree has it.
               if (asked.current === ask) wanted.current = `f:${folder.uid}`;
-              view.setOpen([folder.parent], true);
+              const at = parentAt(model, folder.parent);
+              view.setOpen(at === undefined ? [] : [...around(at), at].map((n) => n.uid), true);
               onShow();
             },
           }}

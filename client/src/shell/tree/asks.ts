@@ -1,5 +1,6 @@
 /** What a menu of the board tree asks for (#877): the dialog to open and the row it is about. */
-import type { BoardNode, FolderNode, ParentNode, TreeNode } from './model';
+import type { BoardNode, FolderNode, ParentNode, RowNode, TreeNode } from './model';
+import type { Loss } from './moves';
 
 export type TreeAsk =
   | { readonly kind: 'newBoard'; readonly parent: ParentNode }
@@ -8,10 +9,14 @@ export type TreeAsk =
   | { readonly kind: 'deleteFolder'; readonly node: FolderNode }
   | { readonly kind: 'renameBoard'; readonly node: BoardNode }
   | { readonly kind: 'deleteBoard'; readonly node: BoardNode }
-  | { readonly kind: 'move'; readonly node: TreeNode };
+  | {
+      readonly kind: 'move';
+      readonly node: TreeNode;
+      /** Where to, chosen beforehand. */
+      readonly to?: ParentNode;
+      /** The server's question about a move to `to`, asked at once (#879): an Undo that takes something. */
+      readonly asked?: { readonly to: ParentNode; readonly loss: Loss };
+    };
 
-/** The row the focus returns to, and the one it falls back to; null: the Boards row. */
-export function rowOf(ask: TreeAsk): TreeNode | null {
-  if ('node' in ask) return ask.node;
-  return ask.parent.kind === 'area' ? null : ask.parent;
-}
+/** The row the focus returns to; the rows around it are what it falls back to. */
+export const rowOf = (ask: TreeAsk): RowNode => ('node' in ask ? ask.node : ask.parent);

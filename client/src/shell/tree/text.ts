@@ -33,3 +33,8 @@ export function refusal(e: unknown, to = ''): { readonly at: string; readonly te
     }),
   };
 }
+
+/** Refused because the folder it was to go into is gone. */
+export const isGone = (e: unknown): boolean =>
+  isApiError(e, 'invalid') &&
+  e.fields.some((f) => /\.(folder|parent)\.unknown$/.test(f.messageKey));

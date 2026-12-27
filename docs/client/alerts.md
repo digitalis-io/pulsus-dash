@@ -859,7 +859,7 @@ the summary's `binned.by` is `sum`: the bars add up several steps, and the engin
 steps (`highest`, #849) is a value of the series, so the line and the areas stay. On a **`barchart`** the layer is
 `CategoryChart`'s `overlay`: only lines and chips, as there is no time axis (`summary.kind`). `axis` is `x` for bars that lie: `StaticValueLine`
 turns the line upright and off the axis its chip has → or ←. `chipRoom` places the chips by `FrameSummary.bars`, how far each bar
-and its value reach: at the top of upright bars, in the rows of lying ones, where they hide nothing; as many as have room, else none.
+and its value reach and how thick they are: at the top of upright bars, in the rows of lying ones, where they hide nothing, between two bars too; as many as have room, else none.
 A model that isn't `single` (a reducer other than `last`, `first`, `min` and `max` over a range) has `axis` null. Over both kinds the line has an edge in the surface's colour (`cased`), to be seen on a filled bar.
 
 <a id="cells-856"></a>**Heatmap and state timeline (#856).** Their whole plot is cells, so nothing stands over it: the marks have a 12 px row of

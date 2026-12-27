@@ -318,11 +318,17 @@ describe('AlertLayer on bars', () => {
   const chipOf = (c: HTMLElement): HTMLElement | null =>
     c.querySelector<HTMLElement>('[data-alert-chip]');
 
-  /** A bar chart of these bars; `ends`: how far each reaches with its value. */
-  const bars = (along: boolean, ends: number[]): FrameSummary => ({
+  /** A bar chart of these bars; `ends`: how far each reaches with its value; `across`: all of its row, if not told. */
+  const bars = (along: boolean, ends: number[], across?: number): FrameSummary => ({
     ...SUMMARY,
     kind: 'barchart',
-    bars: { along, ends },
+    bars: {
+      along,
+      ends,
+      across: ends.map(
+        () => across ?? (along ? SUMMARY.plot.height : SUMMARY.plot.width) / ends.length,
+      ),
+    },
   });
 
   it('bars that lie: the line stands at its value, and its chip in the rows with room, over its end mark', () => {
@@ -357,6 +363,26 @@ describe('AlertLayer on bars', () => {
     expect(at([180, 120, 60, 12])).toEqual([right - SUMMARY.plot.width / 4, 10]);
     // High all along: the line alone, as the badge leads to the rules.
     expect(at([12, 14, 13, 12])).toBeNull();
+  });
+
+  it('long bars that leave room between them: the chip is there, clear of each (#883)', () => {
+    const { x, y, width, height } = SUMMARY.plot;
+    const bottom = (ends: number[], across: number): number | null => {
+      const chip = chipOf(layer(one(1.5), 'x', bars(true, ends, across)).container);
+      const got = chip === null ? null : px(chip.style.top) + px(chip.style.height);
+      cleanup();
+      return got;
+    };
+    // Two rows of 100 px with bars of 28: under the last, over the line's end mark.
+    expect(bottom([430, 420], 28)).toBe(y + height - 8);
+    // Three of 67 px: no room under the last, so over it.
+    expect(bottom([430, 420, 410], 28)).toBeCloseTo(y + (5 / 6) * height - 15);
+    // Bars of 90 px in rows of 100: nowhere.
+    expect(bottom([430, 420], 90)).toBeNull();
+    // Upright, two far apart: between them, right to left.
+    const mid = chipOf(layer(one(1.5), 'y', bars(false, [12, 14], 28)).container);
+    expect(px(mid?.style.left)).toBeLessThan(x + (3 / 4) * width - 14);
+    expect(px(mid?.style.left)).toBeGreaterThan(x + width / 2);
   });
 
   it('a stack or a sum: no line, and the chip without a place on the axis', () => {
