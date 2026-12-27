@@ -19,13 +19,13 @@ export type Send = (method: string, path: string, body?: unknown, etag?: string)
 export function sender(
   fetch: (url: string, init: RequestInit) => Promise<Response>,
   base: string,
-  o: { readonly timeoutMs: number; readonly headers?: Readonly<Record<string, string>> },
+  o: { readonly timeoutMs?: number; readonly headers?: Readonly<Record<string, string>> },
 ): Send {
   return async (method, path, body, etag) => {
     const r = await fetch(`${base}/api/dash/v1${path}`, {
       method,
       redirect: 'error',
-      signal: AbortSignal.timeout(o.timeoutMs),
+      ...(o.timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(o.timeoutMs) }),
       headers: {
         Accept: 'application/json',
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -86,14 +86,31 @@ export function asker(send: Send, tenant: string, clock: () => number, time: Tim
   };
 }
 
+/** A board that a run made. A run file from before #888 part B has neither its folder nor its version. */
+export interface MadeBoard {
+  readonly uid: string;
+  readonly key: string;
+  readonly title: string;
+  readonly folder?: string;
+  readonly version?: number;
+  /** Found by its name and content after a lost answer: somebody else may have made it. */
+  readonly unsure?: true;
+}
+export interface MadeFolder {
+  readonly uid: string;
+  readonly title: string;
+  readonly parent?: string;
+  readonly unsure?: true;
+}
+
 /** What a run wrote, enough to take it back. */
 export interface RunRecord {
   readonly format: 1;
   readonly server: string;
   readonly run: string;
-  readonly created: { readonly uid: string; readonly key: string; readonly title: string }[];
+  readonly created: MadeBoard[];
   readonly replaced: { readonly uid: string; readonly version: number; readonly title: string }[];
-  readonly folders: { readonly uid: string; readonly title: string }[];
+  readonly folders: MadeFolder[];
   /** What the next request makes: it may be there without its answer. */
   pending?: Pending;
   /** Earlier ones of this run whose answers never came. */
@@ -319,9 +336,9 @@ export async function importAll(jobs: readonly Job[], o: ImportOptions): Promise
     o.begin?.(job);
     let got: Outcome;
     try {
-      const mine = found.find((b) => b.key === job.key);
+      const mine = found.find((b) => b.key === job.key && b.hash === job.hash);
       got =
-        mine === undefined
+        mine === undefined || mine.folder !== placeOf(job, tree, o)
           ? await one(
               job,
               here.filter((k) => k.key === job.key),
@@ -345,27 +362,40 @@ export async function importAll(jobs: readonly Job[], o: ImportOptions): Promise
   return out;
 }
 
+/** The folder that the job's board goes into, if it is there already. */
+function placeOf(job: Job, tree: Tree, o: ImportOptions): string | null {
+  let at: string | null = o.folder;
+  for (const title of o.folders ? job.folder : []) if (at !== null) at = tree.child(at, title);
+  return at;
+}
+
+type Found = MadeBoard & { readonly hash: string };
+
 /**
- * What this run has made without an answer, found when it goes on: it is this run's, to be taken back with it, and
- * isn't made again. The boards among it.
+ * Looks for what the run has made without an answer, and takes it into the record as unsure: Undo names it. What
+ * isn't there stays among the lost: it may come yet. The boards that were found.
  */
-async function adopt(o: ImportOptions): Promise<RunRecord['created']> {
-  const { record: r } = o;
-  if (r.pending === undefined && r.lost === undefined) return [];
-  const out: RunRecord['created'] = [];
+async function findLost(r: RunRecord, send: Send): Promise<Found[]> {
+  const out: Found[] = [];
   const left: Pending[] = [];
   for (const p of unanswereds(r)) {
-    const { boards, folders } = await pendingOf(p, r, o.send);
-    out.push(...boards);
+    const { boards, folders } = await pendingOf(p, r, send);
     r.created.push(...boards);
     r.folders.push(...folders);
+    if (p.what === 'board') out.push(...boards.map((b) => ({ ...b, hash: p.hash })));
     if (boards.length + folders.length === 0) left.push(p);
   }
   delete r.pending;
   if (left.length === 0) delete r.lost;
   else r.lost = left;
-  o.save(r);
   return out;
+}
+
+async function adopt(o: ImportOptions): Promise<Found[]> {
+  if (unanswereds(o.record).length === 0) return [];
+  const found = await findLost(o.record, o.send);
+  o.save(o.record);
+  return found;
 }
 
 const unanswereds = (r: RunRecord): Pending[] => [
@@ -373,13 +403,14 @@ const unanswereds = (r: RunRecord): Pending[] => [
   ...(r.pending === undefined ? [] : [r.pending]),
 ];
 
-/** Records what the next request makes; one before it that had no answer is kept. */
+/** Records what the next request makes. One before it that had no answer is kept, also an equal one: a refusal of the next says nothing of it. */
 function expectNext(o: ImportOptions, next: Pending): void {
   const { record: r } = o;
-  const same = JSON.stringify(next);
-  const lost = unanswereds(r).filter((p) => JSON.stringify(p) !== same);
-  if (lost.length > 0) r.lost = lost;
-  else delete r.lost;
+  if (r.pending !== undefined) {
+    const same = JSON.stringify(r.pending);
+    const before = r.lost ?? [];
+    if (!before.some((p) => JSON.stringify(p) === same)) r.lost = [...before, r.pending];
+  }
   r.pending = next;
   o.save(r);
 }
@@ -500,7 +531,19 @@ async function folderFor(job: Job, tree: Tree, o: ImportOptions): Promise<string
   let at = o.folder;
   if (!o.folders) return at;
   for (const title of job.folder) {
-    const have = tree.child(at, title);
+    let have = tree.child(at, title);
+    const parent = at;
+    if (
+      have === null &&
+      unanswereds(o.record).some(
+        (p) => p.what === 'folder' && p.parent === parent && p.title === title,
+      )
+    ) {
+      // It was asked for before, without an answer: it may be there.
+      await adopt(o);
+      await tree.load();
+      have = tree.child(at, title);
+    }
     if (have !== null) {
       at = have;
       continue;
@@ -513,7 +556,7 @@ async function folderFor(job: Job, tree: Tree, o: ImportOptions): Promise<string
       if (e instanceof ServerError && !unanswered(e.status)) settle(o);
       throw e;
     }
-    o.record.folders.push({ uid: made.uid, title: made.title });
+    o.record.folders.push({ uid: made.uid, title: made.title, parent: at });
     delete o.record.pending;
     o.save(o.record);
     at = made.uid;
@@ -530,8 +573,9 @@ async function create(
 ): Promise<Outcome> {
   const folder = await folderFor(job, tree, o);
   const title = tree.free(folder, job.spec.title);
-  const made = (uid: string): Outcome => {
-    o.record.created.push({ uid, key: job.key, title });
+  const made = (uid: string, v: number, unsure?: true): Outcome => {
+    const about = { uid, key: job.key, title, folder, version: v };
+    o.record.created.push(unsure === undefined ? about : { ...about, unsure });
     delete o.record.pending;
     o.save(o.record);
     tree.added(folder, title);
@@ -559,7 +603,7 @@ async function create(
     const now = (await lookup(o.send, [job.key])).filter(
       (k) => !known.has(k.uid) && k.hash === job.hash && k.folder === folder && k.title === title,
     );
-    if (now[0] !== undefined) return made(now[0].uid);
+    if (now[0] !== undefined) return made(now[0].uid, 1, true);
     throw e;
   }
   if (a.status !== 201) settle(o);
@@ -574,7 +618,8 @@ async function create(
       code: 'known',
     };
   }
-  return made(text(expect(a, 201), 'uid'));
+  const board = expect(a, 201);
+  return made(text(board, 'uid'), number(board, 'version') ?? 1);
 }
 
 export interface UndoStep {
@@ -587,8 +632,9 @@ export interface UndoStep {
   /** What `why` is about, for a caller with words of its own. */
   readonly code?: UndoCode;
 }
-/** `unread`: its alert rules, or whether it is empty, could not be read; `unsure`: made without an answer. */
-export type UndoCode = 'changed' | 'replaced' | 'rule' | 'unread' | 'filled' | 'refused' | 'unsure';
+/** `place`: an older run file doesn't tell whether it was moved; `unread`: its alert rules, or whether it is empty, could not be read; `unsure`: made without an answer. */
+export type UndoCode =
+  'place' | 'changed' | 'replaced' | 'rule' | 'unread' | 'filled' | 'refused' | 'unsure';
 
 /** A reason to keep something. */
 type Reason = readonly [UndoCode, string];
@@ -623,14 +669,15 @@ async function ruled(send: Send, by: 'board' | 'folder', uid: string): Promise<R
 export async function undo(r: RunRecord, send: Send, dry: boolean): Promise<UndoStep[]> {
   const out: UndoStep[] = [];
   const gone = new Set<string>();
-  const last = { boards: [] as RunRecord['created'], folders: [] as RunRecord['folders'] };
-  for (const p of unanswereds(r)) {
-    const f = await pendingOf(p, r, send);
-    last.boards.push(...f.boards.filter((b) => !last.boards.some((x) => x.uid === b.uid)));
-    last.folders.push(...f.folders.filter((b) => !last.folders.some((x) => x.uid === b.uid)));
-  }
-  for (const b of [...r.created, ...last.boards]) {
-    const s = unsure(await undoBoard(b, send, dry), last.boards.includes(b));
+  await findLost(r, send);
+  const places = new Set(r.folders.map((f) => f.uid));
+  for (const b of r.created) {
+    // The run's own replace of its board is no change by somebody else.
+    const replaced = r.replaced.filter((x) => x.uid === b.uid).map((x) => x.version);
+    const s = unsure(
+      await undoBoard(b, Math.max(b.version ?? 1, ...replaced), places, send, dry),
+      b.unsure === true,
+    );
     if (s.action !== 'keep') gone.add(b.uid);
     out.push(s);
   }
@@ -646,8 +693,8 @@ export async function undo(r: RunRecord, send: Send, dry: boolean): Promise<Undo
   }
   // The folders were made from the top down.
   const left = new Set<string>();
-  for (const f of [...r.folders, ...last.folders].reverse()) {
-    const s = unsure(await undoFolder(f, send, dry, gone, left), last.folders.includes(f));
+  for (const f of [...r.folders].reverse()) {
+    const s = unsure(await undoFolder(f, send, dry, gone, left), f.unsure === true);
     if (s.action !== 'keep') left.add(f.uid);
     out.push(s);
   }
@@ -678,7 +725,16 @@ async function pendingOf(
     // More than one: another run made one of them too, and nothing tells them apart.
     return {
       boards:
-        found.length === 1 ? found.map((k) => ({ uid: k.uid, key: k.key, title: k.title })) : [],
+        found.length === 1
+          ? found.map(({ uid, key, title, folder }) => ({
+              uid,
+              key,
+              title,
+              folder,
+              version: 1,
+              unsure: true,
+            }))
+          : [],
       folders: [],
     };
   }
@@ -689,11 +745,22 @@ async function pendingOf(
       text(f, 'parent') === p.parent &&
       !r.folders.some((x) => x.uid === text(f, 'uid')),
   );
-  return { boards: [], folders: found.map((f) => ({ uid: text(f, 'uid'), title: p.title })) };
+  return {
+    boards: [],
+    folders: found.map((f) => ({
+      uid: text(f, 'uid'),
+      title: p.title,
+      parent: p.parent,
+      unsure: true,
+    })),
+  };
 }
 
 async function undoBoard(
-  b: RunRecord['created'][number],
+  b: MadeBoard,
+  made: number,
+  /** The folders that the run made. */
+  places: ReadonlySet<string>,
   send: Send,
   dry: boolean,
 ): Promise<UndoStep> {
@@ -702,9 +769,16 @@ async function undoBoard(
   const head = await send('GET', `/boards/${b.uid}`);
   if (head.status === 404) return say('gone');
   if (head.status !== 200) return say('keep', ['refused', refusal(head)]);
-  const last = await send('GET', `/boards/${b.uid}/import`);
-  if (last.status !== 200 || number(last.body, 'version') !== number(head.body, 'version'))
+  // Its place too: a move changes no version.
+  const now = (await lookup(send, [b.key])).find((k) => k.uid === b.uid);
+  if (now?.edited !== false || number(head.body, 'version') !== made)
     return say('keep', ['changed', CHANGED]);
+  if (b.folder === undefined && !places.has(now.folder))
+    return say('keep', [
+      'place',
+      'its run file is an older one, and does not say where it was made',
+    ]);
+  if (b.folder !== undefined && b.folder !== now.folder) return say('keep', ['changed', CHANGED]);
   const rule = await ruled(send, 'board', b.uid);
   if (rule !== null) return say('keep', rule);
   if (dry) return say('delete');
@@ -715,7 +789,7 @@ async function undoBoard(
 }
 
 async function undoFolder(
-  f: RunRecord['folders'][number],
+  f: MadeFolder,
   send: Send,
   dry: boolean,
   boards: ReadonlySet<string>,
@@ -724,7 +798,13 @@ async function undoFolder(
   const say = (action: UndoStep['action'], reason?: Reason): UndoStep =>
     step('folder', f, action, reason);
   const tree = expect(await send('GET', '/board-tree'), 200);
-  if (!list(tree, 'folders').some((x) => text(x, 'uid') === f.uid)) return say('gone');
+  const now = list(tree, 'folders').find((x) => text(x, 'uid') === f.uid);
+  if (now === undefined) return say('gone');
+  if (
+    text(now, 'title') !== f.title ||
+    (f.parent !== undefined && text(now, 'parent') !== f.parent)
+  )
+    return say('keep', ['changed', 'renamed or moved since its import']);
   if (own(tree, 'truncated') !== false)
     return say('keep', ['unread', 'the server does not list all boards']);
   // A dry run counts what it would have deleted as gone.
@@ -767,16 +847,27 @@ export function readRun(v: unknown): RunRecord | null {
     format: 1,
     server: text(v, 'server'),
     run: text(v, 'run'),
-    created: of('created').map((x) => ({
-      uid: text(x, 'uid'),
-      key: text(x, 'key'),
-      title: text(x, 'title'),
-    })),
+    created: of('created').map((x): MadeBoard => {
+      const made = number(x, 'version');
+      return {
+        uid: text(x, 'uid'),
+        key: text(x, 'key'),
+        title: text(x, 'title'),
+        ...(text(x, 'folder') === '' ? {} : { folder: text(x, 'folder') }),
+        ...(made === null ? {} : { version: made }),
+        ...(own(x, 'unsure') === true ? { unsure: true } : {}),
+      };
+    }),
     replaced: of('replaced').map((x) => ({
       uid: text(x, 'uid'),
       version: number(x, 'version') ?? 0,
       title: text(x, 'title'),
     })),
-    folders: of('folders').map((x) => ({ uid: text(x, 'uid'), title: text(x, 'title') })),
+    folders: of('folders').map((x): MadeFolder => ({
+      uid: text(x, 'uid'),
+      title: text(x, 'title'),
+      ...(text(x, 'parent') === '' ? {} : { parent: text(x, 'parent') }),
+      ...(own(x, 'unsure') === true ? { unsure: true } : {}),
+    })),
   };
 }
