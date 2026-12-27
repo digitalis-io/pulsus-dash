@@ -139,8 +139,8 @@ A panel whose query has nothing to show says **No data**, whatever its kind:
 
 - **Nothing in this time range**: the query gave no series, rows or log lines. Try a wider range, or
   check the query's labels.
-- **The series have no values in this time range**: a line or bars panel found series, but no number in
-  them.
+- **The series have no values in this time range**: a line, bars or histogram panel found series, but no
+  number in them.
 
 While a first answer is out the panel says **Loading**, and a query that fails shows its error, so
 **No data** always is the answer. A refresh leaves it as it is until data come. Another time range or

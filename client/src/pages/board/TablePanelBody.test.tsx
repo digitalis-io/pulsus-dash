@@ -1,5 +1,5 @@
 /** A table's empty answer (#888, VIZ-151): "No data"; a filter that hides every row keeps the grid. */
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import type { DataPanelSpec } from '../../api/types';
@@ -87,6 +87,22 @@ describe('an empty table', () => {
     mount(runs);
     expect(screen.getByText('Loading')).toBeInTheDocument();
     expect(screen.queryByText('No data')).toBeNull();
+  });
+
+  it('a string shows once every query has answered', () => {
+    const text: PanelRun = {
+      ...run(NONE),
+      outcome: {
+        key: [],
+        planned: R_A.planned,
+        result: { kind: 'string', value: 'hello', completeness: R_A.completeness },
+      },
+    };
+    mount([text, run(null)]);
+    expect(screen.getByText('Loading')).toBeInTheDocument();
+    cleanup();
+    mount([text, run(NONE)]);
+    expect(screen.getByText('String result: hello')).toBeInTheDocument();
   });
 
   it('a filter that hides every row keeps the grid', () => {

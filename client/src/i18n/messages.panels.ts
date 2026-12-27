@@ -4,8 +4,8 @@ export const panelMessages = {
   'panel.noData': 'No data',
   'panel.noData.range': 'Nothing in this time range',
   'panel.noData.values': 'The series have no values in this time range',
-  // Several queries of one panel whose answers are all scalars or strings.
-  'panel.singleValues': 'These queries answer single values, which one panel can’t show together.',
+  // Several queries of one panel: at least one answers a scalar or a string, and none a series.
+  'panel.singleValues': 'A single value can’t be shown in a panel of several queries.',
   // Above a board whose spec has members this version doesn't know.
   'board.newer': 'This board uses settings of a newer version. Reload the page.',
   // In the conflict dialog, when the other side is such a board.

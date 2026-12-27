@@ -211,18 +211,16 @@ export function TablePanelBody({
     );
   }
   const text = results.map((r) => r.result).find((r) => r.kind === 'string');
-  if (model.n === 0 && text !== undefined) {
-    // A string is an answer, without a row.
-    return (
-      <p className={cx(styles['message'])}>{t('explore.result.string', { value: text.value })}</p>
-    );
-  }
   if (model.n === 0) {
     // Before any filter: a table whose filters hide every row keeps its grid, and its filters.
-    return loading || refs.some((r) => r.run.blocked === null && !isAnswered(r.run)) ? (
-      <p className={cx(styles['message'])}>{t('panel.loading')}</p>
-    ) : (
+    if (loading || refs.some((r) => r.run.blocked === null && !isAnswered(r.run))) {
+      return <p className={cx(styles['message'])}>{t('panel.loading')}</p>;
+    }
+    // A string is an answer, without a row.
+    return text === undefined ? (
       <NoData />
+    ) : (
+      <p className={cx(styles['message'])}>{t('explore.result.string', { value: text.value })}</p>
     );
   }
   return (

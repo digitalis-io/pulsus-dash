@@ -305,8 +305,8 @@ pattern.
 
 A panel of any kind, and a chart of Explore, whose complete answer has nothing to draw MUST say "No data"
 in the middle of its body, in one look: two muted lines, no icon, border, axes or legend. A map keeps its
-basemap under them. The second line says why: nothing in the time range, or, on a line or bars, series
-without a value in it. A panel with a text of its own for no value (VIZ-140) shows that text instead when
+basemap under them. The second line says why: nothing in the time range, or, on a line, bars or a
+histogram, series without a value in it. A panel with a text of its own for no value (VIZ-140) shows that text instead when
 the answer has no series.
 
 - **Only a whole answer to what the panel asks now is "No data".** It MUST NOT show while a first load is
