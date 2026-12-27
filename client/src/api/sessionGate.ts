@@ -87,9 +87,12 @@ export function createSessionGate(
     onShut(why);
   };
 
-  /** One attempt: a copy, since a body can be sent once only. */
-  const attempt = async (request: Request): Promise<Response> => {
-    const copy = request.clone();
+  /**
+   * One attempt: a request of its own with the text of the body, since a body can be sent once only. Not
+   * `clone()`: that keeps the body as a stream, which developer tools and browser tests can't read.
+   */
+  const attempt = async (request: Request, body: string | null): Promise<Response> => {
+    const copy = new Request(request, body === null ? undefined : { body });
     if (user !== null) copy.headers.set(USER_HEADER, user);
     const r = await send(copy);
     return ended ? never : r;
@@ -97,16 +100,18 @@ export function createSessionGate(
 
   return {
     async fetch(request) {
+      const text = /^(?:GET|HEAD)$/.test(request.method) ? '' : await request.text();
+      const body = text === '' ? null : text;
       for (;;) {
         if (held !== null) await orAborted(held.wait, request.signal);
         if (ended) return never;
-        const first = await attempt(request);
+        const first = await attempt(request, body);
         if ((await refusal(first)) === null) return first;
         const pause = new Promise<void>((resolve) => {
           setTimeout(resolve, AGAIN_MS);
         });
         await orAborted(pause, request.signal);
-        const second = await attempt(request);
+        const second = await attempt(request, body);
         const why = await refusal(second);
         if (why === null) return second;
         shut(why);

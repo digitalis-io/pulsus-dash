@@ -47,6 +47,33 @@ async function after<T>(p: Promise<T>, ms = 400): Promise<T | 'waits'> {
 }
 
 describe('unit:session-gate', () => {
+  it('sends the body as text at each attempt, never a stream of a clone', async () => {
+    const clone = vi.spyOn(Request.prototype, 'clone');
+    const { g, sent } = gate(refused('signed_out'));
+    await g.fetch(put('{"a":1}'));
+    expect(sent.map((s) => s.body)).toEqual(['{"a":1}', '{"a":1}']);
+    expect(clone).not.toHaveBeenCalled();
+    clone.mockRestore();
+  });
+
+  it('a call without a body gets none, and keeps its method and headers', async () => {
+    const seen: Request[] = [];
+    const g = createSessionGate({ onShut: vi.fn(), onUser: vi.fn() }, (r) => {
+      seen.push(r);
+      return Promise.resolve(ok());
+    });
+    await g.fetch(
+      new Request('http://localhost/api/x', { method: 'DELETE', headers: { 'If-Match': '"3"' } }),
+    );
+    await g.fetch(put('{}'));
+    expect(
+      seen.map((r) => [r.method, r.headers.get('If-Match'), r.headers.get('Content-Type')]),
+    ).toEqual([
+      ['DELETE', '"3"', null],
+      ['PUT', '"3"', 'text/plain;charset=UTF-8'],
+    ]);
+  });
+
   it('names the user of the page, once it is known', async () => {
     const { g, sent, users } = gate();
     await g.fetch(get());
