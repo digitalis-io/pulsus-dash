@@ -389,6 +389,11 @@
   transition: transform var(--motion-hover) var(--motion-easing-out);
 }
 
+.builtIn {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
 .compact .cell {
   padding: 0 var(--space-1);
 }

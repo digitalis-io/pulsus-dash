@@ -37,7 +37,7 @@ import { tableView, type View } from '../../vis/table/view';
 import { MAIN_THREAD_ROWS, runTableView } from '../../vis/table/viewClient';
 import { IssueChip } from '../IssueChip';
 import { renderCell, type CellRenderer } from './cells';
-import { TableGrid, type TableGridHandle } from './TableGrid';
+import { TableGrid, type ColumnEditor, type TableGridHandle } from './TableGrid';
 import styles from './TablePanel.module.css';
 
 export interface TablePanelProps {
@@ -60,6 +60,8 @@ export interface TablePanelProps {
   readonly onPick?: (row: number, source: 'pointer' | 'keyboard', el: HTMLElement) => void;
   /** A range (Shift) or a toggled set (Ctrl/Cmd) of rows: select their keys. */
   readonly onSelectRows?: (rows: readonly number[]) => void;
+  /** Where the table is edited: the editor of a column's name and format, at its header. */
+  readonly formatEditor?: ColumnEditor;
   /** The cell renderer; default the DOM's (`cells.tsx`). */
   readonly renderCell?: CellRenderer;
 }
@@ -102,7 +104,8 @@ function useView(panelId: string | null, m: TableModel, state: TableState): View
     };
   }, [small, panelId, m, q]);
   if (sync !== null) return sync;
-  return async !== null && async.m === m ? async.v : identity(m);
+  // New names or formats over the same rows keep the order they have.
+  return async !== null && async.m.num === m.num ? async.v : identity(m);
 }
 
 /** Downloads `text` as `name`; the object URL is revoked on the next task. */
@@ -128,7 +131,7 @@ function ColumnsList({
   onState: (s: TableState) => void;
 }): JSX.Element {
   const present = state.columns.filter((c) => c.present);
-  const headerOf = (id: string): string => model.fields.find((f) => f.id === id)?.header ?? id;
+  const fieldOf = new Map(model.fields.map((f) => [f.id, f]));
   return (
     <Dialog aria-label={t('table.columns')} className={cx(styles['columns'])}>
       <p className={cx(styles['columnsHint'])}>{t('table.columns.hint')}</p>
@@ -163,7 +166,11 @@ function ColumnsList({
                 onState(setHidden(state, c.field, !on));
               }}
             >
-              {headerOf(c.field)}
+              {fieldOf.get(c.field)?.header ?? c.field}
+              {(fieldOf.get(c.field)?.header ?? c.field) !==
+                (fieldOf.get(c.field)?.name ?? c.field) && (
+                <span className={cx(styles['builtIn'])}> {fieldOf.get(c.field)?.name}</span>
+              )}
             </Checkbox>
           </li>
         ))}
@@ -184,6 +191,7 @@ export function TablePanel({
   density = 'comfortable',
   onPick,
   onSelectRows,
+  formatEditor,
   renderCell: render = renderCell,
 }: TablePanelProps): JSX.Element {
   const view = useView(panelId, model, state);
@@ -280,6 +288,7 @@ export function TablePanel({
         }}
         {...(onPick === undefined ? {} : { onPick })}
         {...(onSelectRows === undefined ? {} : { onSelectRows })}
+        {...(formatEditor === undefined ? {} : { formatEditor })}
         onOwnTable={() => {
           setOwnTable(true);
         }}

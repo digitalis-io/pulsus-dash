@@ -1,12 +1,12 @@
 /**
  * The field configuration resolver (#421; T28-001, T28-002, T28-003, T28-006, T22-017; board spec
- * v31, the field-config version): one `ResolvedField` per field of a line or stat panel from its
+ * v31, the field-config version): one `ResolvedField` per field of a line, stat or table panel from its
  * `vis.fields` defaults and ordered overrides, and the field value format every surface reads
  * (`formatField`, ADR-0071). Pure, the main thread; the engine's `dash-fieldcfg` mirrors it on the
  * shared corpus `api/fixtures/field-config/` (VIZ-057).
  *
- * A field is one series of a line (its shown name, `seriesDisplayName`) or one tile of a stat (its
- * T22-004 name). Matchers read normalised names (U+000A, U+000D, U+2028 and U+2029 as a space):
+ * A field is one series of a line (its shown name, `seriesDisplayName`), one tile of a stat (its
+ * T22-004 name) or one column of a table (its built-in header, `vis/table/columns.ts`; v36). Matchers read normalised names (U+000A, U+000D, U+2028 and U+2029 as a space):
  * `name` equals the shown name or the label text (`seriesName`, `scalar` for a scalar); `regex`
  * fully matches the shown name with the portable subset (`regexVm.ts`, never `RegExp`; a subject
  * over 256 code points never matches; a pattern that does not compile matches nothing); `type` is
@@ -23,7 +23,7 @@ import { SCALAR_KEY } from './framePlan';
 import { renderLegendFormat, seriesDisplayName } from './legendFormat';
 import { compileRegex, fullMatch, type Program } from './regexVm';
 import { overStyle } from './overStyle';
-import { panelUnits, rated, unitOf } from './units';
+import { dateOf, panelUnits, rated, unitOf } from './units';
 
 export type { FieldFormat, FieldFormats } from '../engine/api';
 export { formatField, formatOf } from './fieldFormat';
@@ -49,13 +49,18 @@ export interface FieldInfo {
   readonly labelText: string;
   readonly labels: Labels;
   readonly type: 'number' | 'string' | 'time' | 'boolean';
-  readonly source: FieldSource;
+  /** A table column of no one query has no ref: no `query` matcher selects it. */
+  readonly source: { readonly ref: FieldRef | null; readonly rateApplied: boolean };
+  /** A table column's other names (its id; over time its label text): `name` and `regex` read them. */
+  readonly aliases?: readonly string[];
 }
 
 /** A field's resolved properties (F-1's; later parts add theirs). */
 export interface ResolvedField {
   readonly key: string;
   readonly unit: Unit;
+  /** A table column's number is a time, in these since 1970 (board spec v36); its unit is none then. */
+  readonly date?: 'ms' | 's';
   readonly decimals: number | null;
   readonly min: number | null;
   readonly max: number | null;
@@ -310,9 +315,21 @@ function selects(
 ): boolean {
   switch (m.by) {
     case 'name':
-      return name !== null && (name === shown || name === label);
+      return (
+        name !== null &&
+        (name === shown ||
+          name === label ||
+          (f.aliases?.some((a) => normaliseName(a) === name) ?? false))
+      );
     case 'regex':
-      return prog !== null && !shownLong && fullMatch(prog, shown);
+      return (
+        prog !== null &&
+        ((!shownLong && fullMatch(prog, shown)) ||
+          (f.aliases?.some(
+            (a) => codePoints(a) <= MAX_SUBJECT && fullMatch(prog, normaliseName(a)),
+          ) ??
+            false))
+      );
     case 'type':
       return m.type === f.type;
     case 'query':
@@ -321,6 +338,11 @@ function selects(
       return false;
   }
 }
+
+/** The kinds whose fields are resolved: a line's series, a stat's tiles, a table's columns. */
+export type FieldsKind = 'line' | 'stat' | 'table';
+export const fieldsKindOf = (kind: PanelVis['kind']): FieldsKind =>
+  kind === 'stat' || kind === 'table' ? kind : 'line';
 
 /**
  * Every field's resolved properties (T28-001): the panel unit (`panelUnits`, rated per the field's
@@ -331,7 +353,7 @@ function selects(
  */
 export function resolveFields(
   vis: PanelVis,
-  kind: 'line' | 'stat',
+  kind: FieldsKind,
   fields: readonly FieldInfo[],
 ): readonly ResolvedField[] {
   const cfg = vis.fields;
@@ -339,12 +361,16 @@ export function resolveFields(
   const c = cfg === undefined ? null : compiledOf(cfg);
   const d = cfg?.defaults;
   const line = kind === 'line';
-  const unitBy = [panelUnits(vis, kind, false).value, panelUnits(vis, kind, true).value] as const;
-  const baseMin = line ? (d?.min ?? null) : (vis.options?.min ?? null);
-  const baseMax = line ? (d?.max ?? null) : (vis.options?.max ?? null);
+  // A table's numbers have the units of any value, never a heatmap's bounds.
+  const drawn = kind === 'table' ? 'line' : kind;
+  const unitBy = [panelUnits(vis, drawn, false).value, panelUnits(vis, drawn, true).value] as const;
+  const own = line ? d : kind === 'stat' ? vis.options : undefined;
+  const baseMin = own?.min ?? null;
+  const baseMax = own?.max ?? null;
   return fields.map((f): ResolvedField => {
     const rate = f.source.rateApplied;
     let unit = unitBy[rate ? 1 : 0];
+    let date = null as 'ms' | 's' | null;
     let decimals = d?.decimals ?? null;
     let min = baseMin;
     let max = baseMax;
@@ -363,7 +389,11 @@ export function resolveFields(
         if (!selects(o.match, name, c?.programs[i] ?? null, f, shown, shownLong, label)) return;
         matchedBy.push(i);
         const s = o.set;
-        if (s.unit !== undefined) unit = rate ? rated(unitOf(s.unit)) : unitOf(s.unit);
+        if (s.unit !== undefined) {
+          date = kind === 'table' ? dateOf(s.unit) : null;
+          // A date is no amount: never per second.
+          unit = rate && date === null ? rated(unitOf(s.unit)) : unitOf(s.unit);
+        }
         if (s.decimals !== undefined) decimals = s.decimals;
         if (s.min !== undefined) min = s.min;
         if (s.max !== undefined) max = s.max;
@@ -379,6 +409,7 @@ export function resolveFields(
     return {
       key: f.key,
       unit,
+      ...(date === null ? {} : { date }),
       decimals,
       min,
       max,
@@ -398,7 +429,7 @@ export function overrideMatchCounts(
   fields: readonly FieldInfo[],
 ): readonly number[] {
   const counts = (vis.fields?.overrides ?? []).map(() => 0);
-  for (const f of resolveFields(vis, vis.kind === 'stat' ? 'stat' : 'line', fields)) {
+  for (const f of resolveFields(vis, fieldsKindOf(vis.kind), fields)) {
     for (const i of f.matchedBy) counts[i] = (counts[i] ?? 0) + 1;
   }
   return counts;

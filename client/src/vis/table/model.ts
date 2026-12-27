@@ -13,6 +13,7 @@ import type { QueryRef } from '../../boards/panelQueries';
 import type { Completeness } from '../../data/decode';
 import type { Coverage, Labels, Reducer, SeriesFrame, State } from '../../data/frames';
 import { xxh3Hex } from '../../data/xxh3';
+import type { FieldFormat } from '../../engine/api';
 import type { Unit } from '../../i18n/format';
 import { t, type MessageId } from '../../i18n/t';
 import type { ExploreResult } from '../autovis';
@@ -24,9 +25,21 @@ import { SEVERITY, stateOf, type Thresholds } from '../thresholds';
 
 export type FieldType = 'string' | 'number' | 'time' | 'json';
 
-/** A column. `id` is stable (a label key, `Value`, `Last`, `Last #A`, …); `header` is shown. */
+/** How a column's cells read (board spec v36, #888): its own unit, decimals and no-value text. */
+export interface ColumnFormat extends FieldFormat {
+  /** The number is a time, in these since 1970: the cell shows it in the board's zone. */
+  readonly date: 'ms' | 's' | null;
+}
+
+/**
+ * A column. `id` is stable (a label key, `Value`, `Last`, `Last #A`, …), and what sorts, filters,
+ * links and stored columns go by; `header` is shown: `name`, or an override's display name
+ * (`columns.ts`).
+ */
 export interface TableField {
   readonly id: string;
+  /** The built-in header, which the overrides match. */
+  readonly name: string;
   readonly header: string;
   readonly type: FieldType;
   /** The panel unit on value columns; null on labels, `Query`, `Series` and `Time`. */
@@ -35,6 +48,10 @@ export interface TableField {
   readonly ref: QueryRef | null;
   /** The reducer of a value column. */
   readonly reducer: Reducer | null;
+  /** How its cells read; absent: in `unit`, at three digits. */
+  readonly format?: ColumnFormat;
+  /** A series' own column over time: its labels. */
+  readonly labels?: Labels;
 }
 
 export interface TableModel {
@@ -208,7 +225,8 @@ function unique<S extends { readonly field: TableField }>(specs: readonly S[]): 
     }
     seen.add(id);
     if (k === 1) return s;
-    return { ...s, field: { ...s.field, id, header: `${s.field.header} (${String(k)})` } };
+    const name = `${s.field.header} (${String(k)})`;
+    return { ...s, field: { ...s.field, id, name, header: name } };
   });
 }
 
@@ -216,14 +234,16 @@ const field = (
   id: string,
   header: string,
   type: FieldType,
-  extra: Partial<Pick<TableField, 'unit' | 'ref' | 'reducer'>> = {},
+  extra: Partial<Pick<TableField, 'unit' | 'ref' | 'reducer' | 'labels'>> = {},
 ): TableField => ({
   id,
+  name: header,
   header,
   type,
   unit: extra.unit ?? null,
   ref: extra.ref ?? null,
   reducer: extra.reducer ?? null,
+  ...(extra.labels === undefined ? {} : { labels: extra.labels }),
 });
 
 /** Label keys as columns: `__name__` first, then by how many rows have the key, then by key. */
@@ -518,7 +538,11 @@ function timeRows(rows: readonly Row[], ctx: TableContext, multi: boolean): Buil
     const name = (refsOf.get(base)?.size ?? 0) > 1 ? `${base} · ${r.ref}` : base;
     const id = scalar(r) && !multi ? VALUE_ID : name;
     return {
-      field: field(id, name, 'number', { unit: ctx.unit, ref: multi ? r.ref : null }),
+      field: field(id, name, 'number', {
+        unit: ctx.unit,
+        ref: multi ? r.ref : null,
+        labels: r.s.labels,
+      }),
       fill: { kind: 'value', reducer: 'last' },
     };
   });

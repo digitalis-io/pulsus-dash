@@ -75,7 +75,7 @@ describe('column formats', () => {
       ['Value #B', 'Memory'],
     ]);
     // A's query was rated; B's wasn't, so its bytes are no bytes per second.
-    expect(shown(m, 'Value #A')).toBe('10/s');
+    expect(shown(m, 'Value #A')).toBe('10 /s');
     expect(shown(m, 'Value #B')).toBe('0.5 B');
     const state = tableState({ sort: [{ field: 'Value #B', dir: 'asc' }] }, m.fields);
     const f = columnFilter({ field: 'Value #B', op: 'cmp', cmp: '>', value: 0.3 });
@@ -94,7 +94,7 @@ describe('column formats', () => {
     expect(shown(m, 'Value #B', 2)).toBe('');
     // One column for several queries keeps the rule of the panel: one rated query rates it.
     const rows = tableModel(joinRefs(), null, DEFAULT_TABLE_OPTIONS, CTX);
-    expect(shown(formatted(rows, undefined, refs), 'Value')).toBe('10/s');
+    expect(shown(formatted(rows, undefined, refs), 'Value')).toBe('10 /s');
   });
 
   it('matchers: the id or header, a pattern, the type, the query', () => {
@@ -137,7 +137,7 @@ describe('column formats', () => {
       ['i-1', 'host i-1'],
       ['i-2', 'second'],
     ]);
-    expect(shown(f, 'i-1')).toBe('1%');
+    expect(shown(f, 'i-1')).toBe('1 %');
   });
 
   it('the fields the editor counts are the built-in ones', () => {
@@ -236,7 +236,7 @@ it('the Inspector names the values as the header does, and keeps the labels thei
   expect(r.labels).toEqual({ instance: 'i-1' });
   expect(r.fields.map((f) => [f.id, f.header, f.text])).toEqual([
     ['instance', 'Host', 'i-1'],
-    ['Value #A', 'CPU', '10%'],
+    ['Value #A', 'CPU', '10 %'],
     ['Value #B', 'Value #B', '0.5'],
   ]);
 });

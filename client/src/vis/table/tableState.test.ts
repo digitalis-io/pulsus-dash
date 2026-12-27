@@ -13,6 +13,7 @@ import {
 
 const f = (id: string): TableField => ({
   id,
+  name: id,
   header: id,
   type: 'string',
   unit: null,
