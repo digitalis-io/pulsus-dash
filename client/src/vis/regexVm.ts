@@ -509,3 +509,7 @@ export function fullMatch(prog: Program, s: string): boolean {
   for (let k = 0; k < count; k++) if (op[dense[k] ?? 0] === OP_MATCH) return true;
   return false;
 }
+
+/** To be written (#888). */
+export const compileCapture = (_p: string): { program: Program; groups: number } | null => null;
+export const capture = (_p: Program, _s: string): string | null => null;

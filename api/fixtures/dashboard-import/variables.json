@@ -1,0 +1,1307 @@
+{
+  "about": "Every kind of variable, with the values that the server lists now.",
+  "source": {
+    "uid": "fix-variables",
+    "title": "Variables",
+    "schemaVersion": 39,
+    "time": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Uses sum(up{namespace=\"$namespace\", pod=\"$pod\"})",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(up{namespace=\"$namespace\", pod=\"$pod\"})"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Uses sum(up{instance=\"$node:9100\", namespace!=\"$namespace\"})",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(up{instance=\"$node:9100\", namespace!=\"$namespace\"})"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Uses sum(up{cluster=\"$cluster\"}) - sum(up{cluster!=\"$cluster\"})",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 16,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(up{cluster=\"$cluster\"}) - sum(up{cluster!=\"$cluster\"})"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Uses rate(disk_total{device=~\"$disk\"}[$window])",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 24,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "rate(disk_total{device=~\"$disk\"}[$window])"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "title": "Uses topk($size, up{instance=\"[[instance]]\", env=~\"${env:regex}\"})",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 32,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "topk($size, up{instance=\"[[instance]]\", env=~\"${env:regex}\"})"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "title": "Uses up{a=~\"$pattern\", team=\"$team\", path=~\"[$team]x\", s=~\".*$search.*\"}",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 40,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "up{a=~\"$pattern\", team=\"$team\", path=~\"[$team]x\", s=~\".*$search.*\"}"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "title": "Uses ${metric}_total",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 48,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "${metric}_total"
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "title": "Uses label_replace(up{x=\"$undefined\"}, \"a\", \"$namespace\", \"\", \"\") # $pod",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 56,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "label_replace(up{x=\"$undefined\"}, \"a\", \"$namespace\", \"\", \"\") # $pod"
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "title": "Uses up{a=\"$__bad\"}",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 64,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "up{a=\"$__bad\"}"
+          }
+        ]
+      }
+    ],
+    "templating": {
+      "list": [
+        {
+          "name": "source",
+          "type": "datasource",
+          "query": "prometheus",
+          "current": {
+            "text": "metrics",
+            "value": "metrics"
+          }
+        },
+        {
+          "name": "pod",
+          "type": "query",
+          "query": "label_values(up{namespace=\"$namespace\"}, pod)",
+          "current": {
+            "text": "All",
+            "value": [
+              "$__all"
+            ]
+          },
+          "datasource": {
+            "uid": "$source"
+          },
+          "multi": true,
+          "includeAll": true,
+          "refresh": 2,
+          "sort": 1
+        },
+        {
+          "name": "namespace",
+          "type": "query",
+          "query": {
+            "query": "label_values(kube_pod_info, namespace)",
+            "refId": "x"
+          },
+          "current": {
+            "value": "shop-b"
+          },
+          "regex": "/^shop-.*$/",
+          "includeAll": true,
+          "refresh": 1
+        },
+        {
+          "name": "node",
+          "type": "query",
+          "query": "label_values(node)",
+          "current": {
+            "value": [
+              "n1",
+              "gone"
+            ]
+          },
+          "includeAll": true,
+          "multi": true
+        },
+        {
+          "name": "cluster",
+          "type": "query",
+          "query": "label_values(kube_node_info, cluster)",
+          "current": {},
+          "hide": 2,
+          "refresh": 1
+        },
+        {
+          "name": "disk",
+          "type": "query",
+          "query": "label_values(node_disk_info, device)",
+          "current": {
+            "value": [
+              "$__all"
+            ]
+          },
+          "regex": "/^(sd[a-z]).*/",
+          "includeAll": true,
+          "multi": true
+        },
+        {
+          "name": "instance",
+          "type": "query",
+          "query": "query_result(up{job=\"node\"})",
+          "current": {
+            "value": "i1"
+          },
+          "regex": "/instance=\"([^\"]+)\"/"
+        },
+        {
+          "name": "metric",
+          "type": "query",
+          "query": "metrics(shop_.*)",
+          "current": {}
+        },
+        {
+          "name": "size",
+          "type": "custom",
+          "query": "small : 1,large : 10",
+          "current": {
+            "value": "10"
+          }
+        },
+        {
+          "name": "env",
+          "type": "custom",
+          "query": "dev,live",
+          "current": {
+            "value": [
+              "$__all"
+            ]
+          },
+          "includeAll": true,
+          "multi": true
+        },
+        {
+          "name": "pattern",
+          "type": "custom",
+          "query": "a.*|b",
+          "current": {
+            "value": "a.*|b"
+          },
+          "hide": 2
+        },
+        {
+          "name": "team",
+          "type": "constant",
+          "query": "shop",
+          "current": {},
+          "hide": 2
+        },
+        {
+          "name": "window",
+          "type": "interval",
+          "query": "1m,5m,1h",
+          "current": {
+            "value": "5m"
+          }
+        },
+        {
+          "name": "search",
+          "type": "textbox",
+          "query": "",
+          "current": {
+            "value": "ab+"
+          }
+        },
+        {
+          "name": "filters",
+          "type": "adhoc",
+          "query": null,
+          "current": {},
+          "filters": [
+            {
+              "key": "zone",
+              "operator": "=",
+              "value": "a"
+            }
+          ]
+        },
+        {
+          "name": "unused",
+          "type": "query",
+          "query": "label_values(x, y)",
+          "current": {}
+        },
+        {
+          "name": "__bad",
+          "type": "custom",
+          "query": "1",
+          "current": {
+            "value": "1"
+          }
+        }
+      ]
+    }
+  },
+  "answers": {
+    "namespace": [
+      "shop-a",
+      "shop-b"
+    ],
+    "pod": [
+      "p1",
+      "p2"
+    ],
+    "node": [
+      "n1",
+      "n2"
+    ],
+    "cluster": [
+      "c1"
+    ],
+    "disk": [
+      "sda1",
+      "sda2",
+      "sdb1",
+      "loop0"
+    ],
+    "instance": [
+      "i1",
+      "i2"
+    ],
+    "metric": [
+      "shop_a",
+      "shop_b"
+    ],
+    "unused": [
+      "1"
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Variables",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        },
+        "variables": [
+          {
+            "name": "namespace",
+            "label": "namespace",
+            "kind": "query",
+            "query": {
+              "lang": "promql",
+              "text": "label_values(kube_pod_info{namespace=~\"shop-.*\"}, namespace)"
+            },
+            "multi": false,
+            "includeAll": true,
+            "allValue": "shop-.*",
+            "default": [
+              "shop-b"
+            ],
+            "sort": "none",
+            "refresh": "load"
+          },
+          {
+            "name": "pod",
+            "label": "pod",
+            "kind": "query",
+            "query": {
+              "lang": "promql",
+              "text": "label_values(up{namespace=~\"$namespace\"}, pod)"
+            },
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".+",
+            "default": [
+              "$__all"
+            ],
+            "sort": "alphaAsc",
+            "refresh": "timeChange"
+          },
+          {
+            "name": "node",
+            "label": "node",
+            "kind": "query",
+            "query": {
+              "lang": "promql",
+              "text": "label_values(node)"
+            },
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".+",
+            "default": [
+              "n1"
+            ],
+            "sort": "none",
+            "refresh": "load"
+          },
+          {
+            "name": "cluster",
+            "label": "cluster",
+            "kind": "query",
+            "query": {
+              "lang": "promql",
+              "text": "label_values(kube_node_info, cluster)"
+            },
+            "multi": false,
+            "includeAll": false,
+            "sort": "none",
+            "refresh": "load"
+          },
+          {
+            "name": "disk",
+            "label": "disk",
+            "kind": "custom",
+            "values": [
+              "sda",
+              "sdb"
+            ],
+            "multi": true,
+            "includeAll": true,
+            "allValue": "(?:sda|sdb)",
+            "default": [
+              "$__all"
+            ],
+            "sort": "none"
+          },
+          {
+            "name": "instance",
+            "label": "instance",
+            "kind": "query",
+            "query": {
+              "lang": "promql",
+              "text": "label_values(up{job=\"node\"}, instance)"
+            },
+            "multi": false,
+            "includeAll": false,
+            "default": [
+              "i1"
+            ],
+            "sort": "none",
+            "refresh": "load"
+          },
+          {
+            "name": "size",
+            "label": "size",
+            "kind": "custom",
+            "values": [
+              "1",
+              "10"
+            ],
+            "multi": false,
+            "includeAll": false,
+            "default": [
+              "10"
+            ],
+            "sort": "none"
+          },
+          {
+            "name": "env",
+            "label": "env",
+            "kind": "custom",
+            "values": [
+              "dev",
+              "live"
+            ],
+            "multi": true,
+            "includeAll": true,
+            "allValue": "(?:dev|live)",
+            "default": [
+              "$__all"
+            ],
+            "sort": "none"
+          },
+          {
+            "name": "team",
+            "label": "team",
+            "kind": "constant",
+            "values": [
+              "shop"
+            ]
+          },
+          {
+            "name": "window",
+            "label": "window",
+            "kind": "custom",
+            "values": [
+              "1m",
+              "5m",
+              "1h"
+            ],
+            "multi": false,
+            "includeAll": false,
+            "default": [
+              "5m"
+            ],
+            "sort": "none"
+          },
+          {
+            "name": "v_bad",
+            "label": "__bad",
+            "kind": "custom",
+            "values": [
+              "1"
+            ],
+            "multi": false,
+            "includeAll": false,
+            "default": [
+              "1"
+            ],
+            "sort": "none"
+          }
+        ],
+        "panels": [
+          {
+            "title": "Uses sum(up{namespace=\"$namespace\", pod=\"$pod\"})",
+            "query": {
+              "lang": "promql",
+              "text": "sum(up{namespace=~\"$namespace\", pod=~\"$pod\"})"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Uses sum(up{instance=\"$node:9100\", namespace!=\"$namespace\"})",
+            "query": {
+              "lang": "promql",
+              "text": "sum(up{instance=~\"$node:9100\", namespace!~\"$namespace\"})"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 0,
+              "y": 6,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Uses sum(up{cluster=\"$cluster\"}) - sum(up{cluster!=\"$cluster\"})",
+            "query": {
+              "lang": "promql",
+              "text": "sum(up{cluster=\"$cluster\"}) - sum(up{cluster!=\"$cluster\"})"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 0,
+              "y": 12,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Uses rate(disk_total{device=~\"$disk\"}[$window])",
+            "query": {
+              "lang": "promql",
+              "text": "rate(disk_total{device=~\"$disk\"}[$window])"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p4",
+            "grid": {
+              "x": 0,
+              "y": 18,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Uses topk($size, up{instance=\"${instance}\", env=~\"${env}\"})",
+            "query": {
+              "lang": "promql",
+              "text": "topk($size, up{instance=\"${instance}\", env=~\"${env}\"})",
+              "rankBy": "step"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p5",
+            "grid": {
+              "x": 0,
+              "y": 24,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*$search.*\"}",
+            "query": {
+              "lang": "promql",
+              "text": "(up{a=~\"a.*|b\", team=\"$team\", path=~\"[shop]x\", s=~\".*ab+.*\"}\n)"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p6",
+            "grid": {
+              "x": 0,
+              "y": 30,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Uses ${metric}_total",
+            "query": {
+              "lang": "promql",
+              "text": "(shop_a_total\n)"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p7",
+            "grid": {
+              "x": 0,
+              "y": 36,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Uses label_replace(up{x=\"$undefined\"}, \"a\", \"$namespace\", \"\", \"\") # $pod",
+            "query": {
+              "lang": "promql",
+              "text": "label_replace(up{x=\"\\x24undefined\"}, \"a\", \"shop-b\", \"\", \"\") # pod"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p8",
+            "grid": {
+              "x": 0,
+              "y": 42,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Uses up{a=\"$__bad\"}",
+            "query": {
+              "lang": "promql",
+              "text": "(up{a=\"$v_bad\"}\n)"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p9",
+            "grid": {
+              "x": 0,
+              "y": 48,
+              "w": 6,
+              "h": 6
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 3,
+          "approximated": 6,
+          "missing": 0
+        },
+        "look": 3,
+        "board": [],
+        "variables": [
+          {
+            "name": "source",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varSource",
+                "level": "info",
+                "at": "/templating/list/0"
+              }
+            ],
+            "panels": 0
+          },
+          {
+            "name": "namespace",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varFilter",
+                "level": "info",
+                "at": "/templating/list/2",
+                "args": {
+                  "regex": "/^shop-.*$/"
+                }
+              }
+            ],
+            "panels": 3
+          },
+          {
+            "name": "pod",
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "varAllWide",
+                "level": "approximated",
+                "at": "/templating/list/1"
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "node",
+            "verdict": "exact",
+            "notes": [],
+            "panels": 1
+          },
+          {
+            "name": "cluster",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varHidden",
+                "level": "info",
+                "at": "/templating/list/4"
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "disk",
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "varFixedList",
+                "level": "approximated",
+                "at": "/templating/list/5",
+                "args": {
+                  "count": 2
+                }
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "instance",
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "varQuery",
+                "level": "approximated",
+                "at": "/templating/list/6",
+                "args": {
+                  "query": "query_result(up{job=\"node\"})"
+                }
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "metric",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varUnused",
+                "level": "info",
+                "at": "/templating/list/7"
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "size",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varNames",
+                "level": "look",
+                "at": "/templating/list/8"
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "env",
+            "verdict": "exact",
+            "notes": [],
+            "panels": 1
+          },
+          {
+            "name": "pattern",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varRegexWritten",
+                "level": "info",
+                "at": "/templating/list/10",
+                "args": {
+                  "value": "a.*|b"
+                }
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "team",
+            "verdict": "exact",
+            "notes": [],
+            "panels": 1
+          },
+          {
+            "name": "window",
+            "verdict": "exact",
+            "notes": [],
+            "panels": 1
+          },
+          {
+            "name": "search",
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "varText",
+                "level": "approximated",
+                "at": "/templating/list/13",
+                "args": {
+                  "value": "ab+"
+                }
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "filters",
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "varAdhocSet",
+                "level": "approximated",
+                "at": "/templating/list/14",
+                "args": {
+                  "count": 1
+                }
+              }
+            ],
+            "panels": 0
+          },
+          {
+            "name": "unused",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varUnused",
+                "level": "info",
+                "at": "/templating/list/15"
+              }
+            ],
+            "panels": 0
+          },
+          {
+            "name": "__bad",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varRenamed",
+                "level": "info",
+                "at": "/templating/list/16",
+                "args": {
+                  "name": "__bad",
+                  "to": "v_bad"
+                }
+              }
+            ],
+            "panels": 1
+          }
+        ],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Uses sum(up{namespace=\"$namespace\", pod=\"$pod\"})",
+            "kind": "timeseries",
+            "target": [
+              "p1"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/0",
+                "args": {
+                  "name": "pod"
+                }
+              },
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/panels/0",
+                "args": {
+                  "names": "namespace, pod"
+                }
+              }
+            ]
+          },
+          {
+            "source": "2",
+            "title": "Uses sum(up{instance=\"$node:9100\", namespace!=\"$namespace\"})",
+            "kind": "timeseries",
+            "target": [
+              "p2"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/panels/1",
+                "args": {
+                  "names": "node, namespace"
+                }
+              }
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Uses sum(up{cluster=\"$cluster\"}) - sum(up{cluster!=\"$cluster\"})",
+            "kind": "timeseries",
+            "target": [
+              "p3"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/panels/2",
+                "args": {
+                  "names": "cluster"
+                }
+              }
+            ]
+          },
+          {
+            "source": "4",
+            "title": "Uses rate(disk_total{device=~\"$disk\"}[$window])",
+            "kind": "timeseries",
+            "target": [
+              "p4"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/3",
+                "args": {
+                  "name": "disk"
+                }
+              },
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/panels/3",
+                "args": {
+                  "names": "disk, window"
+                }
+              }
+            ]
+          },
+          {
+            "source": "5",
+            "title": "Uses topk($size, up{instance=\"${instance}\", env=~\"${env}\"})",
+            "kind": "timeseries",
+            "target": [
+              "p5"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/4",
+                "args": {
+                  "name": "instance"
+                }
+              },
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/panels/4",
+                "args": {
+                  "names": "size, instance, env"
+                }
+              }
+            ]
+          },
+          {
+            "source": "6",
+            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*$search.*\"}",
+            "kind": "timeseries",
+            "target": [
+              "p6"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/5",
+                "args": {
+                  "name": "search"
+                }
+              },
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/panels/5",
+                "args": {
+                  "names": "search"
+                }
+              },
+              {
+                "code": "valueFixed",
+                "level": "info",
+                "at": "/panels/5",
+                "args": {
+                  "name": "pattern"
+                }
+              },
+              {
+                "code": "valueFixed",
+                "level": "info",
+                "at": "/panels/5",
+                "args": {
+                  "name": "team"
+                }
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/5"
+              }
+            ]
+          },
+          {
+            "source": "7",
+            "title": "Uses ${metric}_total",
+            "kind": "timeseries",
+            "target": [
+              "p7"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "valueWritten",
+                "level": "approximated",
+                "at": "/panels/6",
+                "args": {
+                  "name": "metric",
+                  "value": "shop_a"
+                }
+              },
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/panels/6",
+                "args": {
+                  "names": "metric"
+                }
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/6"
+              }
+            ],
+            "queries": [
+              "${metric}_total"
+            ]
+          },
+          {
+            "source": "8",
+            "title": "Uses label_replace(up{x=\"$undefined\"}, \"a\", \"$namespace\", \"\", \"\") # $pod",
+            "kind": "timeseries",
+            "target": [
+              "p8"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "unknownVariable",
+                "level": "approximated",
+                "at": "/panels/7",
+                "args": {
+                  "name": "undefined"
+                }
+              },
+              {
+                "code": "valueWritten",
+                "level": "approximated",
+                "at": "/panels/7",
+                "args": {
+                  "name": "namespace",
+                  "value": "shop-b"
+                }
+              },
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/panels/7",
+                "args": {
+                  "names": "undefined, namespace, pod"
+                }
+              }
+            ],
+            "queries": [
+              "label_replace(up{x=\"$undefined\"}, \"a\", \"$namespace\", \"\", \"\") # $pod"
+            ]
+          },
+          {
+            "source": "9",
+            "title": "Uses up{a=\"$__bad\"}",
+            "kind": "timeseries",
+            "target": [
+              "p9"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/panels/8",
+                "args": {
+                  "names": "__bad"
+                }
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/8"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

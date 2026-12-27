@@ -1,0 +1,1268 @@
+{
+  "about": "Kinds with and without an equivalent: each keeps its place, its title and its query.",
+  "source": {
+    "uid": "fix-kinds",
+    "title": "Kinds",
+    "schemaVersion": 39,
+    "time": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "A plugin",
+        "type": "acme-hive-panel",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (a) (x)"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Rows of a database",
+        "type": "table",
+        "gridPos": {
+          "x": 6,
+          "y": 0,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "mysql",
+          "uid": "db"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "rawSql": "SELECT 1"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Profile",
+        "type": "flamegraph",
+        "gridPos": {
+          "x": 12,
+          "y": 0,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "pyroscope-datasource",
+          "uid": "p"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "profileTypeId": "process_cpu:cpu",
+            "labelSelector": "{service=\"shop\"}"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "News",
+        "type": "news",
+        "gridPos": {
+          "x": 18,
+          "y": 0,
+          "w": 6,
+          "h": 8
+        }
+      },
+      {
+        "id": 5,
+        "title": "Notes",
+        "type": "text",
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 6,
+          "h": 4
+        },
+        "options": {
+          "mode": "html",
+          "content": "<h1>$team</h1><iframe src=\"https://example.org/x\"></iframe>"
+        }
+      },
+      {
+        "id": 6,
+        "title": "Boards",
+        "type": "dashlist",
+        "gridPos": {
+          "x": 6,
+          "y": 8,
+          "w": 6,
+          "h": 4
+        },
+        "options": {
+          "showStarred": false,
+          "showSearch": true,
+          "tags": [
+            "Shop"
+          ],
+          "maxItems": 10
+        }
+      },
+      {
+        "id": 7,
+        "title": "Latency",
+        "type": "heatmap",
+        "gridPos": {
+          "x": 12,
+          "y": 8,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (le) (rate(latency_bucket[5m]))",
+            "legendFormat": "{{le}}",
+            "format": "heatmap"
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "title": "Latency, raw",
+        "type": "heatmap",
+        "gridPos": {
+          "x": 18,
+          "y": 8,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "latency"
+          }
+        ],
+        "options": {
+          "calculate": true
+        }
+      },
+      {
+        "id": 9,
+        "title": "Spread",
+        "type": "histogram",
+        "gridPos": {
+          "x": 0,
+          "y": 12,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "latency"
+          }
+        ],
+        "options": {
+          "bucketCount": 30,
+          "combine": true
+        }
+      },
+      {
+        "id": 10,
+        "title": "Share",
+        "type": "piechart",
+        "gridPos": {
+          "x": 6,
+          "y": 12,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (a) (x)",
+            "legendFormat": "{{a}}",
+            "instant": true
+          }
+        ],
+        "options": {
+          "pieType": "donut",
+          "displayLabels": [
+            "percent"
+          ],
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ]
+          }
+        }
+      },
+      {
+        "id": 11,
+        "title": "Share, old",
+        "type": "acme-piechart-panel",
+        "gridPos": {
+          "x": 12,
+          "y": 16,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "format": "bytes",
+        "valueName": "current",
+        "combine": {
+          "threshold": 0.05
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (a) (x)",
+            "legendFormat": "{{a}}"
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "title": "States",
+        "type": "state-timeline",
+        "gridPos": {
+          "x": 18,
+          "y": 16,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (a) (up)",
+            "legendFormat": "{{a}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "mappings": [
+              {
+                "type": "value",
+                "options": {
+                  "0": {
+                    "text": "down",
+                    "color": "red"
+                  },
+                  "1": {
+                    "text": "up",
+                    "color": "green"
+                  }
+                }
+              },
+              {
+                "type": "special",
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "text": "gone",
+                    "color": "green"
+                  }
+                }
+              }
+            ]
+          },
+          "overrides": []
+        },
+        "options": {
+          "showValue": "never",
+          "rowHeight": 0.8
+        }
+      },
+      {
+        "id": 13,
+        "title": "By table",
+        "type": "barchart",
+        "gridPos": {
+          "x": 0,
+          "y": 20,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (table) (rows)",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "options": {
+          "xField": "table",
+          "orientation": "horizontal"
+        }
+      },
+      {
+        "id": 14,
+        "title": "Shared",
+        "type": "library-panel-ref",
+        "gridPos": {
+          "x": 6,
+          "y": 20,
+          "w": 6,
+          "h": 8
+        },
+        "libraryPanel": {
+          "name": "Shared CPU",
+          "uid": "x"
+        }
+      },
+      {
+        "id": 15,
+        "title": "Alerts",
+        "type": "table",
+        "gridPos": {
+          "x": 12,
+          "y": 24,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "ALERTS{alertstate=\"firing\"}",
+            "format": "table",
+            "instant": true
+          }
+        ]
+      },
+      {
+        "id": 16,
+        "title": "Math",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 18,
+          "y": 24,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "a",
+            "hide": true
+          },
+          {
+            "refId": "B",
+            "expr": "b"
+          },
+          {
+            "refId": "C",
+            "type": "math",
+            "datasource": {
+              "type": "__expr__",
+              "uid": "__expr__"
+            },
+            "expression": "$A / $B * 100"
+          },
+          {
+            "refId": "D",
+            "type": "reduce",
+            "datasource": {
+              "type": "__expr__",
+              "uid": "__expr__"
+            },
+            "expression": "A"
+          }
+        ]
+      },
+      {
+        "id": 17,
+        "title": "Hidden",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 28,
+          "w": 6,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "a",
+            "hide": true
+          },
+          {
+            "refId": "B",
+            "expr": "sum(b)"
+          }
+        ],
+        "timeFrom": "1d",
+        "links": [
+          {
+            "title": "More",
+            "url": "https://example.org"
+          }
+        ],
+        "alert": {
+          "name": "Too slow"
+        }
+      }
+    ],
+    "templating": {
+      "list": [
+        {
+          "name": "team",
+          "type": "constant",
+          "query": "shop",
+          "current": {}
+        }
+      ]
+    }
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Kinds",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        },
+        "panels": [
+          {
+            "title": "A plugin",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (a) (x)"
+            },
+            "vis": {
+              "kind": "table"
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Rows of a database",
+            "vis": {
+              "kind": "text",
+              "options": {
+                "mode": "code",
+                "content": "-- This panel was a \"table\" of the source. Its queries (sql) can't be shown here.\n\nSELECT 1",
+                "language": "sql"
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Profile",
+            "vis": {
+              "kind": "text",
+              "options": {
+                "mode": "code",
+                "content": "# This panel was a \"flamegraph\" of the source. Its queries (profiles) can't be shown here.\n\nprocess_cpu:cpu {service=\"shop\"}",
+                "language": "plaintext"
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 6,
+              "y": 0,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "News",
+            "vis": {
+              "kind": "text",
+              "options": {
+                "mode": "code",
+                "content": "# This panel was a \"news\" of the source. It has no query.",
+                "language": "plaintext"
+              }
+            },
+            "id": "p4",
+            "grid": {
+              "x": 9,
+              "y": 0,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Notes",
+            "vis": {
+              "kind": "text",
+              "options": {
+                "mode": "markdown",
+                "content": "<h1>shop</h1><iframe src=\"https://example.org/x\"></iframe>\n\n[Open embedded page \\(example\\.org\\)](<https://example.org/x>)\n"
+              }
+            },
+            "id": "p5",
+            "grid": {
+              "x": 0,
+              "y": 6,
+              "w": 3,
+              "h": 3
+            }
+          },
+          {
+            "title": "Boards",
+            "vis": {
+              "kind": "boardList",
+              "options": {
+                "mode": "tag",
+                "limit": 10,
+                "tag": "shop"
+              }
+            },
+            "id": "p6",
+            "grid": {
+              "x": 3,
+              "y": 6,
+              "w": 3,
+              "h": 3
+            }
+          },
+          {
+            "title": "Latency",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (le) (rate(latency_bucket[5m]))"
+            },
+            "vis": {
+              "kind": "heatmap",
+              "legendFormat": "{{le}}"
+            },
+            "id": "p7",
+            "grid": {
+              "x": 6,
+              "y": 6,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Latency, raw",
+            "query": {
+              "lang": "promql",
+              "text": "(latency\n)"
+            },
+            "vis": {
+              "kind": "heatmap"
+            },
+            "id": "p8",
+            "grid": {
+              "x": 9,
+              "y": 6,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Spread",
+            "query": {
+              "lang": "promql",
+              "text": "(latency\n)"
+            },
+            "vis": {
+              "kind": "histogram",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "binMode": "count",
+                "binCount": 30
+              }
+            },
+            "id": "p9",
+            "grid": {
+              "x": 0,
+              "y": 9,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Share",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (a) (x)"
+            },
+            "vis": {
+              "kind": "pie",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "legendFormat": "{{a}}",
+              "options": {
+                "reducer": "last",
+                "sort": "valueDesc",
+                "donut": true,
+                "labels": "percent",
+                "queryType": "instant"
+              }
+            },
+            "id": "p10",
+            "grid": {
+              "x": 3,
+              "y": 9,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Share, old",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (a) (x)"
+            },
+            "vis": {
+              "kind": "pie",
+              "unit": {
+                "id": "bytes"
+              },
+              "legend": {
+                "mode": "table"
+              },
+              "legendFormat": "{{a}}",
+              "options": {
+                "reducer": "last",
+                "sort": "valueDesc",
+                "donut": false,
+                "labels": "none"
+              }
+            },
+            "id": "p11",
+            "grid": {
+              "x": 6,
+              "y": 12,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "States",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (a) (up)"
+            },
+            "vis": {
+              "kind": "stateTimeline",
+              "legendFormat": "{{a}}",
+              "options": {
+                "mappings": [
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 0
+                    },
+                    "text": "down",
+                    "colour": {
+                      "role": "state",
+                      "state": "failing"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "value",
+                      "value": 1
+                    },
+                    "text": "up",
+                    "colour": {
+                      "role": "state",
+                      "state": "ok"
+                    }
+                  },
+                  {
+                    "match": {
+                      "kind": "nan"
+                    },
+                    "text": "gone",
+                    "colour": {
+                      "role": "state",
+                      "state": "unknown"
+                    }
+                  }
+                ],
+                "showValues": "never",
+                "rowHeight": 0.8
+              }
+            },
+            "id": "p12",
+            "grid": {
+              "x": 9,
+              "y": 12,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "By table",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (table) (rows)"
+            },
+            "vis": {
+              "kind": "barchart",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "categoryBy": "table",
+                "orientation": "horizontal",
+                "queryType": "instant"
+              }
+            },
+            "id": "p13",
+            "grid": {
+              "x": 0,
+              "y": 15,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Shared",
+            "vis": {
+              "kind": "text",
+              "options": {
+                "mode": "code",
+                "content": "# This panel was the shared panel \"Shared CPU\" of the source.",
+                "language": "plaintext"
+              }
+            },
+            "id": "p14",
+            "grid": {
+              "x": 3,
+              "y": 15,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Alerts",
+            "vis": {
+              "kind": "text",
+              "options": {
+                "mode": "code",
+                "content": "# This panel was a \"table\" of the source. It reads ALERTS, a name that is reserved here.\n\nALERTS{alertstate=\"firing\"}",
+                "language": "plaintext"
+              }
+            },
+            "id": "p15",
+            "grid": {
+              "x": 6,
+              "y": 18,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Math",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "(a\n)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "(b\n)"
+              },
+              {
+                "ref": "C",
+                "lang": "expression",
+                "text": "A / B * 100"
+              }
+            ],
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p16",
+            "grid": {
+              "x": 9,
+              "y": 18,
+              "w": 3,
+              "h": 6
+            }
+          },
+          {
+            "title": "Hidden",
+            "query": {
+              "lang": "promql",
+              "text": "sum(b)"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p17",
+            "grid": {
+              "x": 0,
+              "y": 21,
+              "w": 3,
+              "h": 6
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 7,
+          "approximated": 5,
+          "missing": 5
+        },
+        "look": 1,
+        "board": [],
+        "variables": [
+          {
+            "name": "team",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varUnused",
+                "level": "info",
+                "at": "/templating/list/0"
+              }
+            ],
+            "panels": 0
+          }
+        ],
+        "panels": [
+          {
+            "source": "1",
+            "title": "A plugin",
+            "kind": "acme-hive-panel",
+            "target": [
+              "p1"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "otherKind",
+                "level": "approximated",
+                "at": "/panels/0",
+                "args": {
+                  "kind": "acme-hive-panel"
+                }
+              }
+            ]
+          },
+          {
+            "source": "2",
+            "title": "Rows of a database",
+            "kind": "table",
+            "target": [
+              "p2"
+            ],
+            "verdict": "missing",
+            "notes": [
+              {
+                "code": "sqlOnly",
+                "level": "missing",
+                "at": "/panels/1",
+                "args": {
+                  "kind": "table",
+                  "what": "sql"
+                }
+              }
+            ],
+            "queries": [
+              "SELECT 1"
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Profile",
+            "kind": "flamegraph",
+            "target": [
+              "p3"
+            ],
+            "verdict": "missing",
+            "notes": [
+              {
+                "code": "sqlOnly",
+                "level": "missing",
+                "at": "/panels/2",
+                "args": {
+                  "kind": "flamegraph",
+                  "what": "profiles"
+                }
+              }
+            ],
+            "queries": [
+              "process_cpu:cpu {service=\"shop\"}"
+            ]
+          },
+          {
+            "source": "4",
+            "title": "News",
+            "kind": "news",
+            "target": [
+              "p4"
+            ],
+            "verdict": "missing",
+            "notes": [
+              {
+                "code": "noPanel",
+                "level": "missing",
+                "at": "/panels/3",
+                "args": {
+                  "kind": "news"
+                }
+              }
+            ]
+          },
+          {
+            "source": "5",
+            "title": "Notes",
+            "kind": "text",
+            "target": [
+              "p5"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "textHtml",
+                "level": "look",
+                "at": "/panels/4"
+              },
+              {
+                "code": "textFrames",
+                "level": "look",
+                "at": "/panels/4"
+              }
+            ]
+          },
+          {
+            "source": "6",
+            "title": "Boards",
+            "kind": "dashlist",
+            "target": [
+              "p6"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "7",
+            "title": "Latency",
+            "kind": "heatmap",
+            "target": [
+              "p7"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "8",
+            "title": "Latency, raw",
+            "kind": "heatmap",
+            "target": [
+              "p8"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "heatmapRaw",
+                "level": "approximated",
+                "at": "/panels/7"
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/7"
+              }
+            ]
+          },
+          {
+            "source": "9",
+            "title": "Spread",
+            "kind": "histogram",
+            "target": [
+              "p9"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/8"
+              }
+            ]
+          },
+          {
+            "source": "10",
+            "title": "Share",
+            "kind": "piechart",
+            "target": [
+              "p10"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "11",
+            "title": "Share, old",
+            "kind": "acme-piechart-panel",
+            "target": [
+              "p11"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "overrideValues",
+                "level": "approximated",
+                "at": "/panels/10",
+                "args": {
+                  "count": 1,
+                  "what": "combine"
+                }
+              },
+              {
+                "code": "legendPlace",
+                "level": "look",
+                "at": "/panels/10"
+              }
+            ]
+          },
+          {
+            "source": "12",
+            "title": "States",
+            "kind": "state-timeline",
+            "target": [
+              "p12"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "13",
+            "title": "By table",
+            "kind": "barchart",
+            "target": [
+              "p13"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "14",
+            "title": "Shared",
+            "kind": "library-panel-ref",
+            "target": [
+              "p14"
+            ],
+            "verdict": "missing",
+            "notes": [
+              {
+                "code": "libraryPanel",
+                "level": "missing",
+                "at": "/panels/13",
+                "args": {
+                  "name": "Shared CPU"
+                }
+              }
+            ]
+          },
+          {
+            "source": "15",
+            "title": "Alerts",
+            "kind": "table",
+            "target": [
+              "p15"
+            ],
+            "verdict": "missing",
+            "notes": [
+              {
+                "code": "reservedMetric",
+                "level": "missing",
+                "at": "/panels/14",
+                "args": {
+                  "name": "ALERTS"
+                }
+              }
+            ],
+            "queries": [
+              "ALERTS{alertstate=\"firing\"}"
+            ]
+          },
+          {
+            "source": "16",
+            "title": "Math",
+            "kind": "timeseries",
+            "target": [
+              "p16"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "hiddenShown",
+                "level": "approximated",
+                "at": "/panels/15",
+                "args": {
+                  "ref": "A"
+                }
+              },
+              {
+                "code": "expression",
+                "level": "approximated",
+                "at": "/panels/15",
+                "args": {
+                  "text": "$A / $B * 100"
+                }
+              },
+              {
+                "code": "expressionDropped",
+                "level": "approximated",
+                "at": "/panels/15",
+                "args": {
+                  "ref": "D",
+                  "text": "A"
+                }
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/15"
+              }
+            ],
+            "queries": [
+              "$A / $B * 100",
+              "A"
+            ]
+          },
+          {
+            "source": "17",
+            "title": "Hidden",
+            "kind": "timeseries",
+            "target": [
+              "p17"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "panelTime",
+                "level": "approximated",
+                "at": "/panels/16",
+                "args": {
+                  "time": "1d"
+                }
+              },
+              {
+                "code": "panelLinks",
+                "level": "look",
+                "at": "/panels/16",
+                "args": {
+                  "titles": "More https://example.org"
+                }
+              },
+              {
+                "code": "panelAlert",
+                "level": "look",
+                "at": "/panels/16",
+                "args": {
+                  "name": "Too slow"
+                }
+              },
+              {
+                "code": "hiddenQuery",
+                "level": "info",
+                "at": "/panels/16",
+                "args": {
+                  "ref": "A"
+                }
+              }
+            ],
+            "queries": [
+              "a"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

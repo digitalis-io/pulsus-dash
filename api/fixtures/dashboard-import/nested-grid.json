@@ -1,0 +1,593 @@
+{
+  "about": "The newest form with a grid: elements by name, a repeat, variables and a transformation.",
+  "source": {
+    "apiVersion": "dashboard/v2",
+    "kind": "Dashboard",
+    "metadata": {
+      "name": "nested-nested-grid"
+    },
+    "spec": {
+      "title": "Nested grid",
+      "tags": [
+        "shop"
+      ],
+      "elements": {
+        "panel-1": {
+          "kind": "Panel",
+          "spec": {
+            "id": 1,
+            "title": "CPU of $pod",
+            "description": "",
+            "links": [],
+            "data": {
+              "kind": "QueryGroup",
+              "spec": {
+                "queries": [
+                  {
+                    "kind": "PanelQuery",
+                    "spec": {
+                      "refId": "A",
+                      "hidden": false,
+                      "query": {
+                        "kind": "DataQuery",
+                        "group": "prometheus",
+                        "version": "v0",
+                        "datasource": {
+                          "name": "metrics"
+                        },
+                        "spec": {
+                          "expr": "sum by (pod) (rate(cpu_total{pod=~\"$pod\", env=\"$env\"}[$__rate_interval]))",
+                          "legendFormat": "{{pod}}"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "transformations": [],
+                "queryOptions": {
+                  "interval": "30s"
+                }
+              }
+            },
+            "vizConfig": {
+              "kind": "VizConfig",
+              "group": "timeseries",
+              "version": "1",
+              "spec": {
+                "options": {},
+                "fieldConfig": {
+                  "defaults": {
+                    "unit": "percentunit",
+                    "custom": {
+                      "fillOpacity": 10
+                    }
+                  },
+                  "overrides": []
+                }
+              }
+            }
+          }
+        },
+        "panel/2": {
+          "kind": "Panel",
+          "spec": {
+            "id": 2,
+            "title": "Table",
+            "description": "",
+            "links": [],
+            "data": {
+              "kind": "QueryGroup",
+              "spec": {
+                "queries": [
+                  {
+                    "kind": "PanelQuery",
+                    "spec": {
+                      "refId": "A",
+                      "hidden": false,
+                      "query": {
+                        "kind": "DataQuery",
+                        "group": "prometheus",
+                        "version": "v0",
+                        "datasource": {
+                          "name": "metrics"
+                        },
+                        "spec": {
+                          "expr": "sum by (pod) (a)",
+                          "legendFormat": ""
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "kind": "PanelQuery",
+                    "spec": {
+                      "refId": "B",
+                      "hidden": false,
+                      "query": {
+                        "kind": "DataQuery",
+                        "group": "prometheus",
+                        "version": "v0",
+                        "datasource": {
+                          "name": "metrics"
+                        },
+                        "spec": {
+                          "expr": "sum by (pod) (b)",
+                          "legendFormat": ""
+                        }
+                      }
+                    }
+                  }
+                ],
+                "transformations": [
+                  {
+                    "kind": "Transformation",
+                    "group": "joinByField",
+                    "spec": {
+                      "options": {
+                        "byField": "pod"
+                      }
+                    }
+                  }
+                ],
+                "queryOptions": {}
+              }
+            },
+            "vizConfig": {
+              "kind": "VizConfig",
+              "group": "table",
+              "version": "1",
+              "spec": {
+                "options": {},
+                "fieldConfig": {
+                  "defaults": {},
+                  "overrides": []
+                }
+              }
+            }
+          }
+        },
+        "panel-3": {
+          "kind": "LibraryPanel",
+          "spec": {
+            "id": 3,
+            "title": "Shared",
+            "libraryPanel": {
+              "name": "Shared CPU",
+              "uid": "u"
+            }
+          }
+        }
+      },
+      "layout": {
+        "kind": "GridLayout",
+        "spec": {
+          "items": [
+            {
+              "kind": "GridLayoutItem",
+              "spec": {
+                "x": 0,
+                "y": 0,
+                "width": 12,
+                "height": 8,
+                "element": {
+                  "kind": "ElementReference",
+                  "name": "panel-1"
+                },
+                "repeat": {
+                  "mode": "variable",
+                  "value": "pod",
+                  "direction": "h"
+                }
+              }
+            },
+            {
+              "kind": "GridLayoutItem",
+              "spec": {
+                "x": 12,
+                "y": 0,
+                "width": 12,
+                "height": 8,
+                "element": {
+                  "kind": "ElementReference",
+                  "name": "panel/2"
+                }
+              }
+            },
+            {
+              "kind": "GridLayoutItem",
+              "spec": {
+                "x": 0,
+                "y": 8,
+                "width": 24,
+                "height": 4,
+                "element": {
+                  "kind": "ElementReference",
+                  "name": "panel-3"
+                }
+              }
+            },
+            {
+              "kind": "GridLayoutItem",
+              "spec": {
+                "x": 0,
+                "y": 12,
+                "width": 24,
+                "height": 4,
+                "element": {
+                  "kind": "ElementReference",
+                  "name": "nowhere"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "variables": [
+        {
+          "kind": "QueryVariable",
+          "spec": {
+            "name": "pod",
+            "label": "Pod",
+            "hide": "dontHide",
+            "refresh": "onTimeRangeChanged",
+            "sort": "alphabeticalDesc",
+            "multi": true,
+            "includeAll": true,
+            "current": {
+              "text": "p1",
+              "value": [
+                "p1"
+              ]
+            },
+            "options": [],
+            "query": {
+              "kind": "DataQuery",
+              "group": "prometheus",
+              "version": "v0",
+              "datasource": {
+                "name": "metrics"
+              },
+              "spec": {
+                "__legacyStringValue": "label_values(up, pod)"
+              }
+            }
+          }
+        },
+        {
+          "kind": "CustomVariable",
+          "spec": {
+            "name": "env",
+            "query": "dev,live",
+            "hide": "hideVariable",
+            "current": {
+              "text": "live",
+              "value": "live"
+            },
+            "options": [],
+            "multi": false,
+            "includeAll": false
+          }
+        },
+        {
+          "kind": "DatasourceVariable",
+          "spec": {
+            "name": "ds",
+            "pluginId": "prometheus",
+            "current": {
+              "text": "metrics",
+              "value": "metrics"
+            }
+          }
+        },
+        {
+          "kind": "AdhocVariable",
+          "spec": {
+            "name": "filters",
+            "filters": []
+          }
+        }
+      ],
+      "annotations": [],
+      "links": [],
+      "timeSettings": {
+        "from": "now-3h",
+        "to": "now",
+        "autoRefresh": "1m",
+        "timezone": "utc"
+      }
+    }
+  },
+  "answers": {
+    "pod": [
+      "p1",
+      "p2"
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Nested grid",
+        "time": {
+          "from": "now-3h",
+          "to": "now"
+        },
+        "refresh": "1m",
+        "timeZone": "UTC",
+        "tags": [
+          "shop"
+        ],
+        "variables": [
+          {
+            "name": "pod",
+            "label": "Pod",
+            "kind": "query",
+            "query": {
+              "lang": "promql",
+              "text": "label_values(up, pod)"
+            },
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".+",
+            "default": [
+              "p1"
+            ],
+            "sort": "alphaDesc",
+            "refresh": "timeChange"
+          },
+          {
+            "name": "env",
+            "label": "env",
+            "kind": "custom",
+            "values": [
+              "dev",
+              "live"
+            ],
+            "multi": false,
+            "includeAll": false,
+            "default": [
+              "live"
+            ],
+            "sort": "none"
+          }
+        ],
+        "panels": [
+          {
+            "title": "CPU of $pod",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (pod) (rate(cpu_total{pod=~\"$pod\", env=\"$env\"}[$__rate_interval]))"
+            },
+            "vis": {
+              "kind": "line",
+              "unit": {
+                "id": "percentUnit"
+              },
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "legendFormat": "{{pod}}",
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Table",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum by (pod) (a)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "sum by (pod) (b)"
+              }
+            ],
+            "vis": {
+              "kind": "table",
+              "options": {
+                "joinBy": [
+                  "pod"
+                ]
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Shared",
+            "vis": {
+              "kind": "text",
+              "options": {
+                "mode": "code",
+                "content": "# This panel was the shared panel \"Shared CPU\" of the source.",
+                "language": "plaintext"
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 0,
+              "y": 6,
+              "w": 12,
+              "h": 3
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 0,
+          "approximated": 2,
+          "missing": 1
+        },
+        "look": 0,
+        "board": [
+          {
+            "code": "memberType",
+            "level": "look",
+            "at": "/spec/layout/spec/items/3",
+            "args": {
+              "member": "element nowhere"
+            }
+          },
+          {
+            "code": "stepFollowsWidth",
+            "level": "info",
+            "at": ""
+          }
+        ],
+        "variables": [
+          {
+            "name": "pod",
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "varAllWide",
+                "level": "approximated",
+                "at": "/spec/variables/0"
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "env",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varHidden",
+                "level": "info",
+                "at": "/spec/variables/1"
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "ds",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varSource",
+                "level": "info",
+                "at": "/spec/variables/2"
+              }
+            ],
+            "panels": 0
+          },
+          {
+            "name": "filters",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varAdhoc",
+                "level": "info",
+                "at": "/spec/variables/3"
+              }
+            ],
+            "panels": 0
+          }
+        ],
+        "panels": [
+          {
+            "source": "1",
+            "title": "CPU of $pod",
+            "kind": "timeseries",
+            "target": [
+              "p1"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "minStepRateLeft",
+                "level": "approximated",
+                "at": "/spec/elements/panel-1",
+                "args": {
+                  "step": "30s"
+                }
+              },
+              {
+                "code": "repeat",
+                "level": "approximated",
+                "at": "/spec/elements/panel-1",
+                "args": {
+                  "name": "pod"
+                }
+              },
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/spec/elements/panel-1",
+                "args": {
+                  "name": "pod"
+                }
+              },
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/spec/elements/panel-1",
+                "args": {
+                  "names": "pod"
+                }
+              }
+            ]
+          },
+          {
+            "source": "2",
+            "title": "Table",
+            "kind": "table",
+            "target": [
+              "p2"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "transformation",
+                "level": "approximated",
+                "at": "/spec/elements/panel~12",
+                "args": {
+                  "id": "joinByField"
+                }
+              }
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Shared",
+            "kind": "unknown",
+            "target": [
+              "p3"
+            ],
+            "verdict": "missing",
+            "notes": [
+              {
+                "code": "libraryPanel",
+                "level": "missing",
+                "at": "/spec/elements/panel-3",
+                "args": {
+                  "name": "Shared CPU"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

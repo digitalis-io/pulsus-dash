@@ -1,0 +1,734 @@
+{
+  "about": "More queries than a panel holds: packed on a chart whose queries have legends, split otherwise; a stack is never split as a stack.",
+  "source": {
+    "uid": "fix-packed",
+    "title": "Packed",
+    "schemaVersion": 39,
+    "time": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Six fixed legends",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(rate(m0_total[5m]))",
+            "legendFormat": "series 0"
+          },
+          {
+            "refId": "B",
+            "expr": "sum(rate(m1_total[5m]))",
+            "legendFormat": "series 1"
+          },
+          {
+            "refId": "C",
+            "expr": "sum(rate(m2_total[5m]))",
+            "legendFormat": "series 2"
+          },
+          {
+            "refId": "D",
+            "expr": "sum(rate(m3_total[5m]))",
+            "legendFormat": "series 3"
+          },
+          {
+            "refId": "E",
+            "expr": "sum(rate(m4_total[5m]))",
+            "legendFormat": "series 4"
+          },
+          {
+            "refId": "F",
+            "expr": "sum(rate(m5_total[5m]))",
+            "legendFormat": "series 5"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byFrameRefID",
+                "options": "E"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "bytes"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": 2,
+        "title": "Eight with one legend, in percent",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 12,
+          "y": 0,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (mode) (cpu{mode=\"m0\"}) # 0",
+            "legendFormat": "{{mode}}"
+          },
+          {
+            "refId": "B",
+            "expr": "sum by (mode) (cpu{mode=\"m1\"}) # 1",
+            "legendFormat": "{{mode}}"
+          },
+          {
+            "refId": "C",
+            "expr": "sum by (mode) (cpu{mode=\"m2\"}) # 2",
+            "legendFormat": "{{mode}}"
+          },
+          {
+            "refId": "D",
+            "expr": "sum by (mode) (cpu{mode=\"m3\"}) # 3",
+            "legendFormat": "{{mode}}"
+          },
+          {
+            "refId": "E",
+            "expr": "sum by (mode) (cpu{mode=\"m4\"}) # 4",
+            "legendFormat": "{{mode}}"
+          },
+          {
+            "refId": "F",
+            "expr": "sum by (mode) (cpu{mode=\"m5\"}) # 5",
+            "legendFormat": "{{mode}}"
+          },
+          {
+            "refId": "G",
+            "expr": "sum by (mode) (cpu{mode=\"m6\"}) # 6",
+            "legendFormat": "{{mode}}"
+          },
+          {
+            "refId": "H",
+            "expr": "sum by (mode) (cpu{mode=\"m7\"}) # 7",
+            "legendFormat": "{{mode}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "stacking": {
+                "mode": "percent"
+              }
+            }
+          },
+          "overrides": []
+        }
+      },
+      {
+        "id": 3,
+        "title": "A template, a scalar and a dollar",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "up",
+            "legendFormat": "{{job}}/{{instance}}"
+          },
+          {
+            "refId": "B",
+            "expr": "time() - scalar(max(start))",
+            "legendFormat": "up for"
+          },
+          {
+            "refId": "C",
+            "expr": "5",
+            "legendFormat": "limit"
+          },
+          {
+            "refId": "D",
+            "expr": "topk(3, x)",
+            "legendFormat": "{{a}} costs 5 $"
+          },
+          {
+            "refId": "E",
+            "expr": "y",
+            "legendFormat": "y"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Five without legends",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 12,
+          "y": 8,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "m0"
+          },
+          {
+            "refId": "B",
+            "expr": "m1"
+          },
+          {
+            "refId": "C",
+            "expr": "m2"
+          },
+          {
+            "refId": "D",
+            "expr": "m3"
+          },
+          {
+            "refId": "E",
+            "expr": "m4"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "stacking": {
+                "mode": "normal"
+              }
+            }
+          },
+          "overrides": []
+        }
+      },
+      {
+        "id": 5,
+        "title": "Below",
+        "type": "stat",
+        "gridPos": {
+          "x": 12,
+          "y": 16,
+          "w": 12,
+          "h": 4
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(m0)",
+            "legendFormat": "m0"
+          },
+          {
+            "refId": "B",
+            "expr": "sum(m1)",
+            "legendFormat": "m1"
+          },
+          {
+            "refId": "C",
+            "expr": "sum(m2)",
+            "legendFormat": "m2"
+          },
+          {
+            "refId": "D",
+            "expr": "sum(m3)",
+            "legendFormat": "m3"
+          },
+          {
+            "refId": "E",
+            "expr": "sum(m4)",
+            "legendFormat": "m4"
+          }
+        ],
+        "options": {
+          "colorMode": "none"
+        }
+      }
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Packed",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        },
+        "panels": [
+          {
+            "title": "Six fixed legends",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "label_replace(label_replace((sum(rate(m0_total[5m]))\n), \"import_name\", \"series 0\", \"\", \"\"), \"import_ref\", \"A\", \"\", \"\")\nor\nlabel_replace(label_replace((sum(rate(m1_total[5m]))\n), \"import_name\", \"series 1\", \"\", \"\"), \"import_ref\", \"B\", \"\", \"\")",
+                "legendFormat": "{{import_name}}"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "label_replace(label_replace((sum(rate(m2_total[5m]))\n), \"import_name\", \"series 2\", \"\", \"\"), \"import_ref\", \"C\", \"\", \"\")\nor\nlabel_replace(label_replace((sum(rate(m3_total[5m]))\n), \"import_name\", \"series 3\", \"\", \"\"), \"import_ref\", \"D\", \"\", \"\")",
+                "legendFormat": "{{import_name}}"
+              },
+              {
+                "ref": "C",
+                "lang": "promql",
+                "text": "label_replace(label_replace((sum(rate(m4_total[5m]))\n), \"import_name\", \"series 4\", \"\", \"\"), \"import_ref\", \"E\", \"\", \"\")\nor\nlabel_replace(label_replace((sum(rate(m5_total[5m]))\n), \"import_name\", \"series 5\", \"\", \"\"), \"import_ref\", \"F\", \"\", \"\")",
+                "legendFormat": "{{import_name}}"
+              }
+            ],
+            "vis": {
+              "kind": "line",
+              "fields": {
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "series 4"
+                    },
+                    "set": {
+                      "unit": {
+                        "id": "bytes"
+                      }
+                    }
+                  }
+                ]
+              },
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Eight with one legend, in percent",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "label_replace(label_join((sum by (mode) (cpu{mode=\"m0\"}) # 0\n), \"import_name\", \"\", \"import_name\", \"mode\"), \"import_ref\", \"A\", \"\", \"\")\nor\nlabel_replace(label_join((sum by (mode) (cpu{mode=\"m1\"}) # 1\n), \"import_name\", \"\", \"import_name\", \"mode\"), \"import_ref\", \"B\", \"\", \"\")",
+                "legendFormat": "{{import_name}}"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "label_replace(label_join((sum by (mode) (cpu{mode=\"m2\"}) # 2\n), \"import_name\", \"\", \"import_name\", \"mode\"), \"import_ref\", \"C\", \"\", \"\")\nor\nlabel_replace(label_join((sum by (mode) (cpu{mode=\"m3\"}) # 3\n), \"import_name\", \"\", \"import_name\", \"mode\"), \"import_ref\", \"D\", \"\", \"\")",
+                "legendFormat": "{{import_name}}"
+              },
+              {
+                "ref": "C",
+                "lang": "promql",
+                "text": "label_replace(label_join((sum by (mode) (cpu{mode=\"m4\"}) # 4\n), \"import_name\", \"\", \"import_name\", \"mode\"), \"import_ref\", \"E\", \"\", \"\")\nor\nlabel_replace(label_join((sum by (mode) (cpu{mode=\"m5\"}) # 5\n), \"import_name\", \"\", \"import_name\", \"mode\"), \"import_ref\", \"F\", \"\", \"\")",
+                "legendFormat": "{{import_name}}"
+              },
+              {
+                "ref": "D",
+                "lang": "promql",
+                "text": "label_replace(label_join((sum by (mode) (cpu{mode=\"m6\"}) # 6\n), \"import_name\", \"\", \"import_name\", \"mode\"), \"import_ref\", \"G\", \"\", \"\")\nor\nlabel_replace(label_join((sum by (mode) (cpu{mode=\"m7\"}) # 7\n), \"import_name\", \"\", \"import_name\", \"mode\"), \"import_ref\", \"H\", \"\", \"\")",
+                "legendFormat": "{{import_name}}"
+              }
+            ],
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0,
+                "stack": "percent"
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "A template, a scalar and a dollar",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "label_replace(label_join(label_replace(label_join(((up\n)\n), \"import_name\", \"\", \"import_name\", \"job\"), \"import_name\", \"${1}/\", \"import_name\", \"(.*)\"), \"import_name\", \"\", \"import_name\", \"instance\"), \"import_ref\", \"A\", \"\", \"\")\nor\nlabel_replace(label_replace(vector(time() - scalar(max(start))\n), \"import_name\", \"up for\", \"\", \"\"), \"import_ref\", \"B\", \"\", \"\")",
+                "legendFormat": "{{import_name}}"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "label_replace(label_replace(vector(5\n), \"import_name\", \"limit\", \"\", \"\"), \"import_ref\", \"C\", \"\", \"\")\nor\nlabel_replace(label_replace(label_join((topk(3, x)\n), \"import_name\", \"\", \"import_name\", \"a\"), \"import_name\", \"${1} costs 5 $\", \"import_name\", \"(.*)\"), \"import_ref\", \"D\", \"\", \"\")",
+                "legendFormat": "{{import_name}}",
+                "rankBy": "step"
+              },
+              {
+                "ref": "C",
+                "lang": "promql",
+                "text": "label_replace(label_replace(((y\n)\n), \"import_name\", \"y\", \"\", \"\"), \"import_ref\", \"E\", \"\", \"\")",
+                "legendFormat": "{{import_name}}"
+              }
+            ],
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 0,
+              "y": 6,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Five without legends (1/2)",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "(m0\n)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "(m1\n)"
+              },
+              {
+                "ref": "C",
+                "lang": "promql",
+                "text": "(m2\n)"
+              },
+              {
+                "ref": "D",
+                "lang": "promql",
+                "text": "(m3\n)"
+              }
+            ],
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p4",
+            "grid": {
+              "x": 6,
+              "y": 6,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Five without legends (2/2)",
+            "query": {
+              "lang": "promql",
+              "text": "(m4\n)"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p4-2",
+            "grid": {
+              "x": 6,
+              "y": 12,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Below (1/2)",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum(m0)",
+                "legendFormat": "m0"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "sum(m1)",
+                "legendFormat": "m1"
+              },
+              {
+                "ref": "C",
+                "lang": "promql",
+                "text": "sum(m2)",
+                "legendFormat": "m2"
+              },
+              {
+                "ref": "D",
+                "lang": "promql",
+                "text": "sum(m3)",
+                "legendFormat": "m3"
+              }
+            ],
+            "vis": {
+              "kind": "stat",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "grid",
+                "colourMode": "none",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p5",
+            "grid": {
+              "x": 6,
+              "y": 18,
+              "w": 6,
+              "h": 3
+            }
+          },
+          {
+            "title": "Below (2/2)",
+            "query": {
+              "lang": "promql",
+              "text": "sum(m4)"
+            },
+            "vis": {
+              "kind": "stat",
+              "legendFormat": "m4",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "single",
+                "colourMode": "none",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p5-2",
+            "grid": {
+              "x": 6,
+              "y": 21,
+              "w": 6,
+              "h": 3
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 0,
+          "approximated": 5,
+          "missing": 0
+        },
+        "look": 0,
+        "board": [],
+        "variables": [],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Six fixed legends",
+            "kind": "timeseries",
+            "target": [
+              "p1"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "packed",
+                "level": "approximated",
+                "at": "/panels/0",
+                "args": {
+                  "count": 6
+                }
+              }
+            ],
+            "queries": [
+              "sum(rate(m0_total[5m]))",
+              "sum(rate(m1_total[5m]))",
+              "sum(rate(m2_total[5m]))",
+              "sum(rate(m3_total[5m]))",
+              "sum(rate(m4_total[5m]))",
+              "sum(rate(m5_total[5m]))"
+            ]
+          },
+          {
+            "source": "2",
+            "title": "Eight with one legend, in percent",
+            "kind": "timeseries",
+            "target": [
+              "p2"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "packed",
+                "level": "approximated",
+                "at": "/panels/1",
+                "args": {
+                  "count": 8
+                }
+              }
+            ],
+            "queries": [
+              "sum by (mode) (cpu{mode=\"m0\"}) # 0",
+              "sum by (mode) (cpu{mode=\"m1\"}) # 1",
+              "sum by (mode) (cpu{mode=\"m2\"}) # 2",
+              "sum by (mode) (cpu{mode=\"m3\"}) # 3",
+              "sum by (mode) (cpu{mode=\"m4\"}) # 4",
+              "sum by (mode) (cpu{mode=\"m5\"}) # 5",
+              "sum by (mode) (cpu{mode=\"m6\"}) # 6",
+              "sum by (mode) (cpu{mode=\"m7\"}) # 7"
+            ]
+          },
+          {
+            "source": "3",
+            "title": "A template, a scalar and a dollar",
+            "kind": "timeseries",
+            "target": [
+              "p3"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "packed",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "count": 5
+                }
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/2"
+              }
+            ],
+            "queries": [
+              "up",
+              "time() - scalar(max(start))",
+              "5",
+              "topk(3, x)",
+              "y"
+            ]
+          },
+          {
+            "source": "4",
+            "title": "Five without legends",
+            "kind": "timeseries",
+            "target": [
+              "p4",
+              "p4-2"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "split",
+                "level": "approximated",
+                "at": "/panels/3",
+                "args": {
+                  "count": 5,
+                  "parts": 2
+                }
+              },
+              {
+                "code": "unstacked",
+                "level": "approximated",
+                "at": "/panels/3"
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/3"
+              }
+            ]
+          },
+          {
+            "source": "5",
+            "title": "Below",
+            "kind": "stat",
+            "target": [
+              "p5",
+              "p5-2"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "split",
+                "level": "approximated",
+                "at": "/panels/4",
+                "args": {
+                  "count": 5,
+                  "parts": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

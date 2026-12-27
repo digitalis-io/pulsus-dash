@@ -1,0 +1,1009 @@
+{
+  "about": "Tables: a join of two and of six queries with a second shared label, a join that merges rows, merge with equal and unequal labels, order, hidden columns, units and cells.",
+  "source": {
+    "uid": "fix-tables",
+    "title": "Tables",
+    "schemaVersion": 39,
+    "time": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Two joined",
+        "type": "table",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 24,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (pod) (cpu)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "B",
+            "expr": "sum by (pod) (memory)",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": [
+          {
+            "id": "joinByField",
+            "options": {
+              "byField": "pod",
+              "mode": "outer"
+            }
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time 1": true,
+                "Time 2": true
+              },
+              "indexByName": {
+                "pod": 0,
+                "Value #B": 1,
+                "Value #A": 2
+              },
+              "renameByName": {
+                "Value #A": "CPU",
+                "Value #B": "Memory"
+              }
+            }
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "bytes"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "CPU"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "bytes"
+                },
+                {
+                  "id": "custom.width",
+                  "value": 120
+                },
+                {
+                  "id": "custom.align",
+                  "value": "right"
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "sortBy": [
+            {
+              "displayName": "Memory",
+              "desc": true
+            }
+          ],
+          "footer": {
+            "show": true,
+            "reducer": [
+              "sum"
+            ]
+          }
+        }
+      },
+      {
+        "id": 2,
+        "title": "Six joined",
+        "type": "table",
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 24,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (workload, kind) (m0)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "B",
+            "expr": "sum by (workload, kind) (m1)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "C",
+            "expr": "sum by (workload, kind) (m2)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "D",
+            "expr": "sum by (workload, kind) (m3)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "E",
+            "expr": "sum by (workload, kind) (m4)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "F",
+            "expr": "sum by (workload, kind) (m5)",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": [
+          {
+            "id": "joinByField",
+            "options": {
+              "byField": "workload",
+              "mode": "outer"
+            }
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true,
+                "kind 2": true,
+                "kind 3": true
+              }
+            }
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {},
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #C"
+              },
+              "properties": [
+                {
+                  "id": "unit",
+                  "value": "percentunit"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": 3,
+        "title": "Joined, one keeps more",
+        "type": "table",
+        "gridPos": {
+          "x": 0,
+          "y": 16,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (name) (a)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "B",
+            "expr": "max by (name, role) (b)",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": [
+          {
+            "id": "joinByField",
+            "options": {
+              "byField": "name",
+              "mode": "outer"
+            }
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Merged",
+        "type": "table",
+        "gridPos": {
+          "x": 12,
+          "y": 16,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (ns) (a)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "B",
+            "expr": "sum by (ns) (b)",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": [
+          {
+            "id": "merge",
+            "options": {}
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "title": "Merged, unequal",
+        "type": "table",
+        "gridPos": {
+          "x": 0,
+          "y": 24,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (ns) (a)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "B",
+            "expr": "sum by (pod) (b)",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": [
+          {
+            "id": "merge",
+            "options": {}
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "title": "Over time",
+        "type": "table",
+        "gridPos": {
+          "x": 12,
+          "y": 24,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (ns) (a)",
+            "legendFormat": "{{ns}}",
+            "format": "table",
+            "range": true
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "title": "Coloured",
+        "type": "table",
+        "gridPos": {
+          "x": 0,
+          "y": 32,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (disk) (used)",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "cellOptions": {
+                "type": "color-background",
+                "mode": "basic"
+              }
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 80
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "transformations": [
+          {
+            "id": "filterByValue",
+            "options": {}
+          }
+        ]
+      },
+      {
+        "id": 8,
+        "title": "Grouped",
+        "type": "table",
+        "gridPos": {
+          "x": 12,
+          "y": 32,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "image_info",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": [
+          {
+            "id": "groupBy",
+            "options": {
+              "fields": {
+                "image": {
+                  "operation": "groupby",
+                  "aggregations": []
+                },
+                "Value": {
+                  "operation": "aggregate",
+                  "aggregations": [
+                    "max"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "title": "Old table",
+        "type": "table-old",
+        "gridPos": {
+          "x": 0,
+          "y": 40,
+          "w": 24,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "transform": "timeseries_aggregations",
+        "columns": [
+          {
+            "text": "Avg",
+            "value": "avg"
+          },
+          {
+            "text": "Current",
+            "value": "current"
+          }
+        ],
+        "styles": [
+          {
+            "pattern": "Time",
+            "type": "date"
+          },
+          {
+            "pattern": "/.*/",
+            "type": "number",
+            "unit": "s",
+            "alias": ""
+          }
+        ],
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "latency",
+            "legendFormat": "{{path}}"
+          }
+        ]
+      }
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Tables",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        },
+        "panels": [
+          {
+            "title": "Two joined",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum by (pod) (cpu)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "sum by (pod) (memory)"
+              }
+            ],
+            "vis": {
+              "kind": "table",
+              "unit": {
+                "id": "bytes"
+              },
+              "options": {
+                "queryType": "instant",
+                "joinBy": [
+                  "pod"
+                ],
+                "columns": [
+                  {
+                    "field": "pod"
+                  },
+                  {
+                    "field": "Value #B",
+                    "footer": "sum"
+                  },
+                  {
+                    "field": "Value #A",
+                    "width": 120,
+                    "align": "right",
+                    "footer": "sum"
+                  }
+                ],
+                "sort": [
+                  {
+                    "field": "Value #B",
+                    "dir": "desc"
+                  }
+                ]
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 12,
+              "h": 6
+            }
+          },
+          {
+            "title": "Six joined (1/2)",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum by (workload, kind) (m0)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "sum by (workload, kind) (m1)"
+              },
+              {
+                "ref": "C",
+                "lang": "promql",
+                "text": "sum by (workload, kind) (m2)"
+              },
+              {
+                "ref": "D",
+                "lang": "promql",
+                "text": "sum by (workload, kind) (m3)"
+              }
+            ],
+            "vis": {
+              "kind": "table",
+              "unit": {
+                "id": "none"
+              },
+              "options": {
+                "queryType": "instant",
+                "joinBy": [
+                  "workload",
+                  "kind"
+                ]
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 0,
+              "y": 6,
+              "w": 12,
+              "h": 6
+            }
+          },
+          {
+            "title": "Six joined (2/2)",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum by (workload, kind) (m4)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "sum by (workload, kind) (m5)"
+              }
+            ],
+            "vis": {
+              "kind": "table",
+              "unit": {
+                "id": "none"
+              },
+              "options": {
+                "queryType": "instant",
+                "joinBy": [
+                  "workload",
+                  "kind"
+                ]
+              }
+            },
+            "id": "p2-2",
+            "grid": {
+              "x": 0,
+              "y": 12,
+              "w": 12,
+              "h": 6
+            }
+          },
+          {
+            "title": "Joined, one keeps more",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum by (name) (a)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "max by (name, role) (b)"
+              }
+            ],
+            "vis": {
+              "kind": "table",
+              "options": {
+                "queryType": "instant",
+                "joinBy": [
+                  "name"
+                ]
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 0,
+              "y": 18,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Merged",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum by (ns) (a)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "sum by (ns) (b)"
+              }
+            ],
+            "vis": {
+              "kind": "table",
+              "options": {
+                "queryType": "instant",
+                "joinBy": [
+                  "ns"
+                ]
+              }
+            },
+            "id": "p4",
+            "grid": {
+              "x": 6,
+              "y": 18,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Merged, unequal",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum by (ns) (a)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "sum by (pod) (b)"
+              }
+            ],
+            "vis": {
+              "kind": "table",
+              "options": {
+                "queryType": "instant"
+              }
+            },
+            "id": "p5",
+            "grid": {
+              "x": 0,
+              "y": 24,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Over time",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (ns) (a)"
+            },
+            "vis": {
+              "kind": "table",
+              "legendFormat": "{{ns}}",
+              "options": {
+                "rows": "time"
+              }
+            },
+            "id": "p6",
+            "grid": {
+              "x": 6,
+              "y": 24,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Coloured",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (disk) (used)"
+            },
+            "vis": {
+              "kind": "table",
+              "thresholds": {
+                "direction": "above",
+                "steps": [
+                  {
+                    "value": 80,
+                    "state": "failing",
+                    "label": ""
+                  }
+                ]
+              },
+              "options": {
+                "queryType": "instant",
+                "columns": [
+                  {
+                    "field": "Value",
+                    "cell": {
+                      "type": "colorBackground",
+                      "mode": "basic"
+                    }
+                  }
+                ]
+              }
+            },
+            "id": "p7",
+            "grid": {
+              "x": 0,
+              "y": 30,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Grouped",
+            "query": {
+              "lang": "promql",
+              "text": "(image_info\n)"
+            },
+            "vis": {
+              "kind": "table",
+              "options": {
+                "queryType": "instant"
+              }
+            },
+            "id": "p8",
+            "grid": {
+              "x": 6,
+              "y": 30,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Old table",
+            "query": {
+              "lang": "promql",
+              "text": "(latency\n)"
+            },
+            "vis": {
+              "kind": "table",
+              "unit": {
+                "id": "seconds"
+              },
+              "legendFormat": "{{path}}",
+              "options": {
+                "labels": "name",
+                "reducers": [
+                  "mean",
+                  "last"
+                ]
+              }
+            },
+            "id": "p9",
+            "grid": {
+              "x": 0,
+              "y": 36,
+              "w": 12,
+              "h": 6
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 4,
+          "approximated": 5,
+          "missing": 0
+        },
+        "look": 1,
+        "board": [],
+        "variables": [],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Two joined",
+            "kind": "table",
+            "target": [
+              "p1"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "columnNames",
+                "level": "look",
+                "at": "/panels/0",
+                "args": {
+                  "names": "Value #A → CPU, Value #B → Memory"
+                }
+              }
+            ]
+          },
+          {
+            "source": "2",
+            "title": "Six joined",
+            "kind": "table",
+            "target": [
+              "p2",
+              "p2-2"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "split",
+                "level": "approximated",
+                "at": "/panels/1",
+                "args": {
+                  "count": 6,
+                  "parts": 2
+                }
+              },
+              {
+                "code": "joinKey",
+                "level": "approximated",
+                "at": "/panels/1",
+                "args": {
+                  "labels": "workload, kind"
+                }
+              },
+              {
+                "code": "columnUnits",
+                "level": "approximated",
+                "at": "/panels/1",
+                "args": {
+                  "units": "Value #A: none, Value #B: none, Value #C: percentunit, Value #D: none, Value #E: none, Value #F: none"
+                }
+              }
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Joined, one keeps more",
+            "kind": "table",
+            "target": [
+              "p3"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "joinLost",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "labels": "role"
+                }
+              },
+              {
+                "code": "joinMerged",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "labels": "name"
+                }
+              }
+            ]
+          },
+          {
+            "source": "4",
+            "title": "Merged",
+            "kind": "table",
+            "target": [
+              "p4"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "5",
+            "title": "Merged, unequal",
+            "kind": "table",
+            "target": [
+              "p5"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "rowsAfter",
+                "level": "approximated",
+                "at": "/panels/4"
+              }
+            ]
+          },
+          {
+            "source": "6",
+            "title": "Over time",
+            "kind": "table",
+            "target": [
+              "p6"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "7",
+            "title": "Coloured",
+            "kind": "table",
+            "target": [
+              "p7"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "transformation",
+                "level": "approximated",
+                "at": "/panels/6",
+                "args": {
+                  "id": "filterByValue"
+                }
+              }
+            ]
+          },
+          {
+            "source": "8",
+            "title": "Grouped",
+            "kind": "table",
+            "target": [
+              "p8"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "grouped",
+                "level": "approximated",
+                "at": "/panels/7",
+                "args": {
+                  "by": "image"
+                }
+              },
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/7"
+              }
+            ]
+          },
+          {
+            "source": "9",
+            "title": "Old table",
+            "kind": "table-old",
+            "target": [
+              "p9"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "bareSelector",
+                "level": "info",
+                "at": "/panels/8"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

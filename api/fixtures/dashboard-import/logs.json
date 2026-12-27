@@ -1,0 +1,608 @@
+{
+  "about": "Log queries: lines with their display, a metric query over logs, and more of them than a panel holds in a stack.",
+  "source": {
+    "uid": "fix-logs",
+    "title": "Logs",
+    "schemaVersion": 39,
+    "time": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Lines",
+        "type": "logs",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 24,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "logs"
+        },
+        "options": {
+          "wrapLogMessage": true,
+          "sortOrder": "Ascending",
+          "dedupStrategy": "exact",
+          "prettifyLogMessage": true,
+          "showTime": true
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "{app=\"$app\"} |= \"$text\" | json | level=\"$level\""
+          },
+          {
+            "refId": "B",
+            "expr": "{app=\"$app\"} |~ `fail.*$text`"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Five of them",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 8,
+          "w": 24,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "logs"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "stacking": {
+                "mode": "normal"
+              }
+            }
+          },
+          "overrides": []
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(count_over_time({app=\"a0\"}[$__auto]))",
+            "legendFormat": "a0"
+          },
+          {
+            "refId": "B",
+            "expr": "sum(count_over_time({app=\"a1\"}[$__auto]))",
+            "legendFormat": "a1"
+          },
+          {
+            "refId": "C",
+            "expr": "sum(count_over_time({app=\"a2\"}[$__auto]))",
+            "legendFormat": "a2"
+          },
+          {
+            "refId": "D",
+            "expr": "sum(count_over_time({app=\"a3\"}[$__auto]))",
+            "legendFormat": "a3"
+          },
+          {
+            "refId": "E",
+            "expr": "sum(count_over_time({app=\"a4\"}[$__auto]))",
+            "legendFormat": "a4"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Window",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 16,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "loki",
+          "uid": "logs"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(rate({app=\"$app\"} [$window]))"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Metrics and logs",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 12,
+          "y": 16,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "datasource",
+          "uid": "-- Mixed --"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(up)",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "metrics"
+            }
+          },
+          {
+            "refId": "B",
+            "expr": "sum(rate({app=\"a\"}[5m]))",
+            "datasource": {
+              "type": "loki",
+              "uid": "logs"
+            }
+          }
+        ]
+      }
+    ],
+    "templating": {
+      "list": [
+        {
+          "name": "app",
+          "type": "query",
+          "query": {
+            "label": "app",
+            "stream": "{env=\"live\"}",
+            "type": 1
+          },
+          "current": {
+            "value": [
+              "$__all"
+            ]
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "logs"
+          },
+          "multi": true,
+          "includeAll": true,
+          "allValue": ".*"
+        },
+        {
+          "name": "level",
+          "type": "custom",
+          "query": "info,error",
+          "current": {
+            "value": [
+              "info",
+              "error"
+            ]
+          },
+          "multi": true
+        },
+        {
+          "name": "text",
+          "type": "textbox",
+          "query": "",
+          "current": {
+            "value": "time\"out"
+          }
+        },
+        {
+          "name": "window",
+          "type": "interval",
+          "query": "5m,1h",
+          "current": {
+            "value": "5m"
+          }
+        }
+      ]
+    }
+  },
+  "answers": {
+    "app": [
+      "a",
+      "b"
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Logs",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        },
+        "variables": [
+          {
+            "name": "app",
+            "label": "app",
+            "kind": "query",
+            "query": {
+              "lang": "logql",
+              "text": "label_values({env=\"live\"}, app)"
+            },
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".*",
+            "default": [
+              "$__all"
+            ],
+            "sort": "none",
+            "refresh": "load"
+          },
+          {
+            "name": "level",
+            "label": "level",
+            "kind": "custom",
+            "values": [
+              "info",
+              "error"
+            ],
+            "multi": true,
+            "includeAll": false,
+            "default": [
+              "info",
+              "error"
+            ],
+            "sort": "none"
+          }
+        ],
+        "panels": [
+          {
+            "title": "Lines (1/2)",
+            "query": {
+              "lang": "logql",
+              "text": "{app=~\"$app\"} |= \"time\\\"out\" | json | level=~\"$level\""
+            },
+            "vis": {
+              "kind": "logs",
+              "options": {
+                "wrap": true,
+                "order": "oldest",
+                "prettify": true,
+                "dedupe": "exact"
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 12,
+              "h": 6
+            }
+          },
+          {
+            "title": "Lines (2/2)",
+            "query": {
+              "lang": "logql",
+              "text": "{app=~\"$app\"} |~ \"fail.*time\\\"out\""
+            },
+            "vis": {
+              "kind": "logs",
+              "options": {
+                "wrap": true,
+                "order": "oldest",
+                "prettify": true,
+                "dedupe": "exact"
+              }
+            },
+            "id": "p1-2",
+            "grid": {
+              "x": 0,
+              "y": 6,
+              "w": 12,
+              "h": 6
+            }
+          },
+          {
+            "title": "Five of them (1/2)",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "logql",
+                "text": "sum(count_over_time({app=\"a0\"}[$__interval]))",
+                "legendFormat": "a0"
+              },
+              {
+                "ref": "B",
+                "lang": "logql",
+                "text": "sum(count_over_time({app=\"a1\"}[$__interval]))",
+                "legendFormat": "a1"
+              },
+              {
+                "ref": "C",
+                "lang": "logql",
+                "text": "sum(count_over_time({app=\"a2\"}[$__interval]))",
+                "legendFormat": "a2"
+              },
+              {
+                "ref": "D",
+                "lang": "logql",
+                "text": "sum(count_over_time({app=\"a3\"}[$__interval]))",
+                "legendFormat": "a3"
+              }
+            ],
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 0,
+              "y": 12,
+              "w": 12,
+              "h": 6
+            }
+          },
+          {
+            "title": "Five of them (2/2)",
+            "query": {
+              "lang": "logql",
+              "text": "sum(count_over_time({app=\"a4\"}[$__interval]))"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "legendFormat": "a4",
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p2-2",
+            "grid": {
+              "x": 0,
+              "y": 18,
+              "w": 12,
+              "h": 6
+            }
+          },
+          {
+            "title": "Window",
+            "query": {
+              "lang": "logql",
+              "text": "sum(rate({app=~\"$app\"} [5m]))"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 0,
+              "y": 24,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Metrics and logs (1/2)",
+            "query": {
+              "lang": "promql",
+              "text": "sum(up)"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p4",
+            "grid": {
+              "x": 6,
+              "y": 24,
+              "w": 6,
+              "h": 6
+            }
+          },
+          {
+            "title": "Metrics and logs (2/2)",
+            "query": {
+              "lang": "logql",
+              "text": "sum(rate({app=\"a\"}[5m]))"
+            },
+            "vis": {
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
+            },
+            "id": "p4-2",
+            "grid": {
+              "x": 6,
+              "y": 30,
+              "w": 6,
+              "h": 6
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 1,
+          "approximated": 3,
+          "missing": 0
+        },
+        "look": 1,
+        "board": [
+          {
+            "code": "stepFollowsWidth",
+            "level": "info",
+            "at": ""
+          }
+        ],
+        "variables": [
+          {
+            "name": "app",
+            "verdict": "exact",
+            "notes": [],
+            "panels": 2
+          },
+          {
+            "name": "level",
+            "verdict": "exact",
+            "notes": [],
+            "panels": 1
+          },
+          {
+            "name": "text",
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "varText",
+                "level": "approximated",
+                "at": "/templating/list/2",
+                "args": {
+                  "value": "time\"out"
+                }
+              }
+            ],
+            "panels": 1
+          },
+          {
+            "name": "window",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varUnused",
+                "level": "info",
+                "at": "/templating/list/3"
+              }
+            ],
+            "panels": 1
+          }
+        ],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Lines",
+            "kind": "logs",
+            "target": [
+              "p1",
+              "p1-2"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/0",
+                "args": {
+                  "name": "text"
+                }
+              }
+            ]
+          },
+          {
+            "source": "2",
+            "title": "Five of them",
+            "kind": "timeseries",
+            "target": [
+              "p2",
+              "p2-2"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "split",
+                "level": "approximated",
+                "at": "/panels/1",
+                "args": {
+                  "count": 5,
+                  "parts": 2
+                }
+              },
+              {
+                "code": "unstacked",
+                "level": "approximated",
+                "at": "/panels/1"
+              },
+              {
+                "code": "macroAuto",
+                "level": "info",
+                "at": "/panels/1"
+              }
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Window",
+            "kind": "timeseries",
+            "target": [
+              "p3"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "valueWritten",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "name": "window",
+                  "value": "5m"
+                }
+              }
+            ],
+            "queries": [
+              "sum(rate({app=\"$app\"} [$window]))"
+            ]
+          },
+          {
+            "source": "4",
+            "title": "Metrics and logs",
+            "kind": "timeseries",
+            "target": [
+              "p4",
+              "p4-2"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "languagesSplit",
+                "level": "look",
+                "at": "/panels/3"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
