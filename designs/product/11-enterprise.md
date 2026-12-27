@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.2-rc · 2026-12-26 |
+| **Version** | 1.3-rc · 2026-12-26 |
 | **Requirement area** | `ENT` |
 | **Source draft** | plans/11-enterprise.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [06](06-ai-copilot.md), [07](07-alerting.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -183,7 +183,8 @@ team; the board's title is not revealed.
 **MUST** · M-UI6 · Admin
 
 Dash MUST support OIDC SSO. MFA MUST be enforced by the IdP; Dash MUST honour the IdP's
-authentication context and not implement its own MFA.
+authentication context and not implement its own MFA. Without an IdP, Dash has local users with passwords
+([ADR-0089](../adr/0089-local-users-beside-oidc.md)); they have no second factor.
 
 *Acceptance:* Given an OIDC IdP requiring MFA, when a user logs in, then the IdP's MFA prompt is the
 only second factor and Dash creates a session on success.
@@ -388,7 +389,7 @@ chart.
 
 *Acceptance:* Given a Kubernetes cluster with Postgres reachable, when the Helm chart is installed
 with default values, then Dash serves the application shell as the fixed local principal, with no
-login page until authentication lands (M-UI6, D12).
+login page while sign-in is not required (#60, D12).
 
 #### ENT-029 — High availability
 **MUST** · M-UI4 · Platform
@@ -451,6 +452,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
 | 1.0-rc2 | 2026-11-19 | Decision D8: ENT-028 is a single Go binary with embedded client assets ([ADR-0015](../adr/0015-go-bff.md)) |
 | 1.1-rc | 2026-11-20 | Decision D12 (owner): authentication deferred. ENT-001, ENT-003 and ENT-011 and their dependents ENT-002, ENT-005, ENT-010, ENT-014 and ENT-015 move to M-UI6 (ENT-020 stays M-UI1); ENT-028's acceptance serves the application shell as the fixed local principal, with no login page until M-UI6; note 5 updated |
 | 1.2-rc | 2026-12-26 | #879: ENT-005 a note on Personal areas, administrators and users who leave |
+| 1.3-rc | 2026-12-26 | #60 part A ([ADR-0089](../adr/0089-local-users-beside-oidc.md)): ENT-011 local users without an IdP; ENT-028 the shell while sign-in is not required |
 
 ## Resolved during formalisation
 

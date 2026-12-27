@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.200-rc · 2026-12-26 |
+| **Version** | 1.202-rc · 2026-12-26 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1131,6 +1131,20 @@ the merge train), nightly (release blocker).
 | `unit:notify-no-board` | #879: `TestNotifyNoBoard`, `TestBodyNoBoard`: no field and no default text of a notification is about a board or panel | PR | yes |
 | `itest:personal-migration` | #879: Schema 46 to 47: every row and `relfilenode` unchanged, every folder shared; the statements of schema 45 and 46 run, and the trigger sets the owner of what they write | PR | yes |
 | `itest:personal-old-binary` | #879: `make itest-old-binary`: on schema 47 the previous release saves and moves boards and folders into Personal, which get the owner; it can't change the area's root | local | yes |
+| `unit:password-hash` | #60: A published argon2id vector; out-of-range parameters refused before memory is taken; a weaker hash is replaced | PR | yes |
+| `unit:password-rules` | #60: Accepted and refused passwords, one rule each | PR | yes |
+| `unit:hash-gate` | #60: 200 at once: never over 2 running, one place for known devices, 28 strangers wait and 4 known devices more | PR | yes |
+| `unit:cross-origin` | #60: Every writing route refuses another site; without `Sec-Fetch-Site`, `Origin` against `Host` refuses only while sign-in is on and is logged with both hosts; the development proxy's shape passes | PR | yes |
+| `itest:sign-in-same-answer` | #60: Unknown, disabled, wrong and expired: one answer after one hash run and one question for the device each | PR | yes |
+| `itest:sign-in-throttle` | #60: Each limit with a set clock over two servers; 50 guesses at once count as 50; a known browser goes on; what is taken back; 300 failures of one client behind a trusted proxy keep out nobody else | PR | yes |
+| `itest:session-lifecycle` | #60: No session under an id the browser brought; both expiries; what ends a session holds on another server within 2 s; 50 rounds of a change between the check and the session | PR | yes |
+| `itest:session-db-away` | #60: Without the database a session is served for 60 s, then 503, never 401, and the switch stays | PR | yes |
+| `itest:sessions-definer` | #60: `pulsus_app` reaches no hash and no session but through the functions, and not those of another organisation | PR | yes |
+| `itest:sign-in-pool-share` | #60: With every sign-in and look-up of a session stuck in the database, other transactions of the same pool go on | PR | yes |
+| `itest:auth-prune` | #60: Over two organisations, none bound, exactly what has run out goes | PR | yes |
+| `itest:users-command` | #60: The first administrator with a random id; no password in output, log or arguments; the last administrator stays | PR | yes |
+| `itest:users-old-binary` | #60: `make itest-old-binary`: 47 to 48 leaves every row, and the schema-47 release serves 48 | local | yes |
+| `itest:bind-org-switch` | #60: `make itest-old-binary`: with sign-in on, a schema-47 process answers 503, writes nothing and loses the alerting lease for good; off, it works | local | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
 | `itest:annotations-scope` | C + c10 + c11: full → 10 rows; P_eu in pages of 3 → `[c11, c6, c2]`, `[c1, c5]`; P_shop → c11, c6, c2 with c11's text and tag unchanged and its entity `service shop / payments`; P_shop with checkout@e1 → `[]`, `"orgWideHidden": null`; c10 and checkout@e2 in no structured field, page, cursor, count, CSV entity cell or Inspector fact; unset → 403; P_shop creates checkout@e1 → 403 `annotations.entity.scope`, no entity → 403 `annotations.scope`, payments@e1 → 201 (T12-018; #181) | PR | yes |
@@ -1963,6 +1977,8 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.202-rc | 2026-12-26 | #60 part A, code review: §7.1 adds `itest:sign-in-pool-share`; `unit:cross-origin`, `unit:hash-gate` and `itest:sign-in-same-answer` as built |
+| 1.201-rc | 2026-12-26 | #60 part A: §7.1 adds the gates of sign-in, `unit:password-hash` to `itest:bind-org-switch` |
 | 1.200-rc | 2026-12-26 | #877 part 1b: §7.1 adds the board tree’s gates, `unit:board-tree-model` to `perf:board-tree`, and `unit:board-tree-focus`, `-slow`, `-reveal`, `-row-listeners` and `-after-board` |
 | 1.199-rc | 2026-12-26 | #565 ([T28](T28-field-configuration-and-import.md) F-1c): §7.1 `e2e:panel-fields-editor` and `golden:panel-fields-editor` name their first part (Overrides) |
 | 1.198-rc | 2026-12-26 | #879 part A, code review: §7.1 `itest:area-move` and `itest:area-move-race` cover the limit and the lock order |

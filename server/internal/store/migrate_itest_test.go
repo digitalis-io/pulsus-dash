@@ -460,7 +460,7 @@ func TestMigration30Additive(t *testing.T) {
 			if this == 0 || prev == 0 {
 				t.Fatalf("migrations: replay %d, previous %d", this, prev)
 			}
-			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, prev), Seed: seed}); err != nil {
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, prev), Seed: seed}.BindDefaultsForTest()); err != nil {
 				t.Fatalf("migrate to %d: %v", prev, err)
 			}
 			storetest.Exec(t, db.SuperURL, `INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard)
@@ -787,7 +787,7 @@ func TestMigration46(t *testing.T) {
 				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
 					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
 			}
-			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 45), Seed: seed}); err != nil {
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 45), Seed: seed}.BindDefaultsForTest()); err != nil {
 				t.Fatalf("migrate to 45: %v", err)
 			}
 			storetest.Exec(t, db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES (gen_random_uuid(), 'other', 'Other')")
@@ -802,7 +802,7 @@ func TestMigration46(t *testing.T) {
 					|| (SELECT string_agg(relname || relfilenode, ',' ORDER BY relname) FROM pg_class WHERE relkind = 'r' AND relname IN ('folders', 'boards', 'alert_rules'))`)
 			}
 			before := state()
-			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 46), Seed: seed}); err != nil {
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 46), Seed: seed}.BindDefaultsForTest()); err != nil {
 				t.Fatalf("migrate to 46: %v", err)
 			}
 			if after := state(); after != before {

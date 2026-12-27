@@ -17,6 +17,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
+	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
@@ -100,10 +101,12 @@ type Deps struct {
 	// (T16-036, #530 §3.5); nil is authz.Local (D12). The push link route (#630) keeps the rule
 	// through authz.ReadFilter of it.
 	Authz core.Authorizer
-	// Identify is the principal and the actor of a request; nil is the local principal (D12).
+	// Auth is sign-in (#60); nil is a server without it, where everyone is the local principal.
+	Auth *auth.Service
+	// Identify is the principal and the actor of a request; nil is the session's, or the local principal.
 	// Only tests set it (authztest.Identify).
 	Identify func(*http.Request) (core.Principal, core.Actor)
-	// Org is the organisation of every request until authentication lands (D12).
+	// Org is the organisation of every request.
 	Org core.OrgID
 	// Scope is the data scope of a principal, built once per request into its RequestCtx; nil is
 	// D12's: the local principal sees the full tenant. The alert rule and history routes carry it
@@ -143,8 +146,8 @@ func New(d Deps) http.Handler {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
 	r := chi.NewRouter()
-	r.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), bodyLimit, boardBody, requestCtx(d))
 	a := assets{set: d.Assets}
+	r.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), crossOrigin(d), session(d, a), bodyLimit, boardBody, requestCtx(d))
 	r.NotFound(a.fallback)
 	r.Handle("/assets/*", http.HandlerFunc(a.serveAsset))
 	if d.Types == nil && d.PulsusDB != nil {
@@ -161,6 +164,7 @@ func New(d Deps) http.Handler {
 	r.Post("/api/dash/v1/query/logql/patterns", q.servePatterns)
 	r.Post("/api/dash/v1/variables/values", q.serveVariableValues)
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
+	(&authRoutes{d: d}).mount(r)
 	(&annotationRoutes{d: d}).mount(r)
 	(&ruleRoutes{d: d}).mount(r)
 	hr := &historyRoutes{d: d}

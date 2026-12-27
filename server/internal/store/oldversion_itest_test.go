@@ -20,10 +20,11 @@ func TestOldVersionsUpgrade(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := storetest.NewDB(t, c)
-			if _, err := Migrate(itestCtx(t), db.OwnerURL, MigrateOptions{Seed: testSeed, FS: storetest.AheadFS(t, 43)}); err != nil {
+			if _, err := Migrate(itestCtx(t), db.OwnerURL, MigrateOptions{Seed: testSeed, FS: storetest.AheadFS(t, 43)}.BindDefaultsForTest()); err != nil {
 				t.Fatal(err)
 			}
 			d := openApp(t, db)
+			d.BindDefaultsForTest() // the schema has no pulsus_bind_org of this release yet
 			org := newOrg(t, db, "org-up")
 			w, x, y := seedContactPoint(t, d, org, "cp-w"), seedContactPoint(t, d, org, "cp-x"), seedContactPoint(t, d, org, "cp-y")
 			s := storetest.OpenSession(t, db.SuperURL)

@@ -190,7 +190,7 @@ func TestConfigCheckCredentialStrength(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	const usage = "pulsus-dash: usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|version> [flags]\n"
+	const usage = "pulsus-dash: usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|sign-in status|version> [flags]\n"
 	for _, args := range [][]string{nil, {"frobnicate"}, {"secrets"}, {"secrets", "show"}} {
 		r := runCLI(t, context.Background(), nil, args...)
 		if r.code != 2 || r.stderr != usage {

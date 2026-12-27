@@ -103,6 +103,9 @@ func Open(ctx context.Context, url string, maxConns int32) (*Db, error) {
 	return &Db{pool: pool, password: cfg.ConnConfig.Password, lease: lease, leasePassword: cfg.ConnConfig.Password}, nil
 }
 
+// MaxConns is the size of the main pool.
+func (d *Db) MaxConns() int32 { return d.pool.Config().MaxConns }
+
 // Close closes every connection of both pools.
 func (d *Db) Close() {
 	d.pool.Close()
@@ -711,4 +714,62 @@ func (l *LiveTx) StillOpen(ctx context.Context, open []OpenTx) ([]OpenTx, error)
 		out = append(out, OpenTx{Role: p.Role, Prepared: p.Gid})
 	}
 	return out, nil
+}
+
+// SignInOn reads the switch: whether sign-in is required. Outside Tx: install_state is no tenant table.
+func (d *Db) SignInOn(ctx context.Context) (bool, error) {
+	since, err := dbgen.New(d.pool).SignInSince(ctx)
+	if err != nil {
+		return false, scrub(authErr("sign-in switch", err), d.password)
+	}
+	return since.Valid, nil
+}
+
+// LiveMembersLacking names the processes with a heartbeat within live that don't declare the capability.
+func (d *Db) LiveMembersLacking(ctx context.Context, capability string, live time.Duration) ([]string, error) {
+	names, err := dbgen.New(d.pool).LiveMembersLacking(ctx, dbgen.LiveMembersLackingParams{LiveMs: live.Milliseconds(), Cap: capability})
+	if err != nil {
+		return nil, scrub(authErr("live members", err), d.password)
+	}
+	return names, nil
+}
+
+// LiveMembersHostMismatch names the processes with a heartbeat within live that a request reached within seen whose
+// Origin wasn't its Host.
+func (d *Db) LiveMembersHostMismatch(ctx context.Context, live, seen time.Duration) ([]string, error) {
+	names, err := dbgen.New(d.pool).LiveMembersHostMismatch(ctx, dbgen.LiveMembersHostMismatchParams{LiveMs: live.Milliseconds(), SeenMs: seen.Milliseconds()})
+	if err != nil {
+		return nil, scrub(authErr("host mismatches", err), d.password)
+	}
+	return names, nil
+}
+
+// LookupSession returns the live session of a hashed id, nil when there is none, it has expired or its user is
+// disabled. It runs before an organisation is known.
+func (d *Db) LookupSession(ctx context.Context, sidHash [32]byte) (*SessionRow, error) {
+	var s SessionRow
+	var org pgtype.UUID
+	err := d.pool.QueryRow(ctx, "SELECT org_id, user_id, display_name, email, role, auth_time, absolute_expires_at, touch FROM public.auth_lookup_session($1)", sidHash[:]).
+		Scan(&org, &s.User, &s.Name, &s.Email, &s.Role, &s.AuthTime, &s.AbsoluteExpiry, &s.TouchDue)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, scrub(authErr("look up session", err), d.password)
+	}
+	s.Org = core.OrgID(org.Bytes)
+	return &s, nil
+}
+
+// TouchSession moves the idle expiry of a live session, at most once in 5 minutes.
+func (d *Db) TouchSession(ctx context.Context, sidHash [32]byte) error {
+	_, err := d.pool.Exec(ctx, "SELECT public.auth_touch_session($1)", sidHash[:])
+	return scrub(authErr("touch session", err), d.password)
+}
+
+// PruneAuth deletes, over all organisations, expired sessions, old counters and devices unused for 180 days.
+func (d *Db) PruneAuth(ctx context.Context) (AuthPruned, error) {
+	var p AuthPruned
+	err := d.pool.QueryRow(ctx, "SELECT sessions, failures, devices FROM public.auth_prune()").Scan(&p.Sessions, &p.Failures, &p.Devices)
+	return p, scrub(authErr("prune sessions", err), d.password)
 }

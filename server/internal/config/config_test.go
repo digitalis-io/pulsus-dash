@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -824,4 +825,38 @@ func TestHeartbeatConfig(t *testing.T) {
 	wantErr(t, err, "config: alerting.heartbeat requires alerting.delivery.enabled")
 	_, err = load(t, "alerting:\n  heartbeat:\n    receiver_url_ref: env:HB_URL\n", "PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false")
 	wantErr(t, err, "config: alerting.heartbeat requires alerting.delivery.enabled")
+}
+
+// server.trusted_proxies (#60): "not set" is told from an empty list, in the file and in the environment.
+func TestTrustedProxies(t *testing.T) {
+	const env = "PULSUS_DASH_SERVER_TRUSTED_PROXIES="
+	for _, c := range []struct {
+		name, yml string
+		env       []string
+		set       bool
+		want      string
+	}{
+		{"absent", "", nil, false, "[]"},
+		{"empty", "server:\n  trusted_proxies: []\n", nil, true, "[]"},
+		{"empty in the environment", "", []string{env}, true, "[]"},
+		{"two", "server:\n  trusted_proxies: [10.1.2.3/8, 'fd00::/8']\n", nil, true, "[10.0.0.0/8 fd00::/8]"},
+		{"the environment", "server:\n  trusted_proxies: []\n", []string{env + "192.0.2.1/32, 10.0.0.0/8"}, true, "[192.0.2.1/32 10.0.0.0/8]"},
+	} {
+		src := Sources{ConfigPath: "c.yaml", Environ: c.env, ReadFile: func(string) ([]byte, error) { return []byte(c.yml), nil }}
+		cfg, err := Load(src)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		got, set, err := cfg.TrustedProxies()
+		if err != nil || set != c.set || fmt.Sprint(got) != c.want {
+			t.Errorf("%s: %v, set %v, %v; want %s, %v", c.name, got, set, err, c.want, c.set)
+		}
+	}
+	for _, bad := range []string{"10.0.0.1", "proxy", "'::ffff:10.0.0.0/104'"} {
+		src := Sources{ConfigPath: "c.yaml", ReadFile: func(string) ([]byte, error) { return []byte("server:\n  trusted_proxies: [" + bad + "]\n"), nil }}
+		if _, err := Load(src); err == nil || !strings.HasPrefix(err.Error(), "config: server.trusted_proxies[0]: ") {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
 }

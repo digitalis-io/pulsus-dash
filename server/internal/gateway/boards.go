@@ -119,15 +119,21 @@ func writeFields(w http.ResponseWriter, msg string, fields []spec.FieldError) {
 }
 
 // requestCtx puts the request's core.RequestCtx in its context: the configured organisation, the
-// principal and actor Deps.Identify names (nil: the fixed local principal, D12) and the request
-// ID.
+// principal and actor the session middleware found (Deps.Identify in tests) and the request ID. Without
+// sign-in, or while it is off, they are the fixed local principal's (D12, #60).
 func requestCtx(d Deps) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, _ := r.Context().Value(requestIDKey{}).(string)
-			// The principal is the local one until authentication (D12); its data scope is built
-			// once here and carried as it is to every service (#576 review r1 #1).
+			// The principal's data scope is built once here and carried as it is to every service
+			// (#576 review r1 #1).
 			principal, actor := core.LocalPrincipal, core.LocalActor()
+			if c, ok := callerFrom(r.Context()); ok && !c.local {
+				principal, actor = core.Principal{}, core.Actor{} // a public path: nobody
+				if c.session != nil {
+					principal, actor = c.session.Principal(), c.session.Actor()
+				}
+			}
 			if d.Identify != nil {
 				principal, actor = d.Identify(r)
 			}

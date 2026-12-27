@@ -7,8 +7,8 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
 
-// localPrincipal is the fixed principal of every request until authentication lands (D12,
-// M-UI6), built from core.LocalPrincipal so the two cannot drift. It cannot sign out.
+// localPrincipal is the fixed principal of every request while sign-in is off (D12, #60), built from
+// core.LocalPrincipal so the two cannot drift. It cannot sign out.
 var localPrincipal = api.Principal{Id: core.LocalPrincipal.ID, Name: core.LocalPrincipal.Name, Email: "",
 	Role: api.PrincipalRole(core.LocalPrincipal.Role)}
 
@@ -51,13 +51,20 @@ func (m *meta) GetBootstrap(ctx context.Context, _ api.GetBootstrapRequestObject
 	if l := m.deps.HTTP2Limits; l != (HTTP2Limits{}) {
 		limits = &api.Http2Limits{InFlight: l.InFlight, LowInFlight: l.LowInFlight}
 	}
+	principal := localPrincipal
+	var signIn *bool
+	if c, ok := callerFrom(ctx); ok && c.session != nil {
+		p, on := c.session.Principal(), true
+		principal, signIn = api.Principal{Id: p.ID, Name: p.Name, Email: p.Email, Role: api.PrincipalRole(p.Role)}, &on
+	}
 	return api.GetBootstrap200JSONResponse{
 		Http2Limits:   limits,
-		Principal:     localPrincipal,
+		Principal:     principal,
+		SignIn:        signIn,
 		Org:           api.OrgInfo{Slug: view.Org.Slug, Name: view.Org.Name},
 		Tenants:       tenants,
 		DefaultTenant: tenants[0].Slug,
 		Server:        api.Version{Version: m.deps.Build.Version, Commit: m.deps.Build.Commit},
-		CanSignOut:    false,
+		CanSignOut:    signIn != nil,
 	}, nil
 }

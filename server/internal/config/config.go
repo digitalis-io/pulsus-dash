@@ -146,6 +146,9 @@ type Server struct {
 	// PublicURL is the externally visible base URL for the start-up self-check (T19-002); ""
 	// disables the check.
 	PublicURL string `yaml:"public_url"`
+	// TrustedProxies are the CIDRs of the reverse proxies whose X-Forwarded-For is believed (#60). Nil is "not
+	// set", and then nobody can sign in; an empty list says that no proxy is in front.
+	TrustedProxies []string `yaml:"trusted_proxies"`
 }
 
 // Postgres holds the database references.
@@ -218,6 +221,8 @@ const (
 	CommandSecretsRecover Command = "secrets recover"
 	// CommandSecretsRetired is secrets check with --retired-kek: it also needs the app URL.
 	CommandSecretsRetired Command = "secrets check --retired-kek"
+	// CommandUsers is every users command and sign-in status (#60).
+	CommandUsers Command = "users and sign-in"
 )
 
 // Error is a configuration error: "config: <Key>: <Msg>", or "config: <Msg>" without a key, with
@@ -260,6 +265,19 @@ func defaults() *Config {
 		Egress: Egress{Mode: egress.ModeOpen},
 		Log:    Log{Level: "info", Format: "json"},
 	}
+}
+
+// TrustedProxies returns server.trusted_proxies, and whether it is set.
+func (c *Config) TrustedProxies() ([]netip.Prefix, bool, error) {
+	var out []netip.Prefix
+	for i, s := range c.Server.TrustedProxies {
+		p, err := netip.ParsePrefix(s)
+		if err != nil || p.Addr().Is4In6() {
+			return nil, false, &Error{Key: fmt.Sprintf("server.trusted_proxies[%d]", i), Msg: errCIDR}
+		}
+		out = append(out, p.Masked())
+	}
+	return out, c.Server.TrustedProxies != nil, nil
 }
 
 // EgressPolicy returns the egress policy the configuration describes (validated by Load).
