@@ -34,8 +34,8 @@ Do it in three steps:
    that one folder.
 3. **Keep the run file.** The last line is the command that takes the import back.
 
-If people sign in on your server, put your session's cookie into `PULSUS_DASH_COOKIE`, as `name=value`. It is never printed. You
-need the role Editor.
+If people sign in on your server, put your session's cookie into `PULSUS_DASH_COOKIE`, as `name=value`. It is never printed; a value with a
+line break in it is refused. You need the role Editor.
 
 | Argument | |
 |---|---|
@@ -49,7 +49,8 @@ need the role Editor.
 | `--json` | print JSON instead of text |
 
 At most 200 files and 64 MiB in a run; a file has at most 8 MiB and 1,000 panels. The exit code is 0, 1 if a board or file failed, or 2
-for wrong arguments. One board's failure doesn't stop the others. Run the same command again to go on after a stop: what is
+for wrong arguments. One board's failure doesn't stop the others.
+The run file is written before the first board and around each one: if it can't be written, the command stops and names what it has made. Run the same command again to go on after a stop: what is
 there is skipped.
 
 ### Importing the same files again
@@ -71,6 +72,8 @@ npm run import-boards -- --undo ~/import/import-1a2b3c4d.json --yes  # does it
 It deletes the boards that the run made, then the folders it made that are empty. It keeps, and names, boards that were edited
 since, boards with an alert rule (or whose rules it can't read), and boards that the run only replaced.
 
+A directory's own output (`*.board.json`, `*.report.json`, run files) isn't read as dashboards.
+
 ## Reading the report
 
 Each panel is one of three:
@@ -81,15 +84,19 @@ Each panel is one of three:
 | **Approximated** | A number, a state's colour or the choice of series may differ. The report says why |
 | **Missing** | It has no equivalent. A text panel stands in its place, with its title and its query |
 
-When the converter isn't certain, a panel is approximated. Nothing is dropped without a word: every setting that isn't carried over is
-named, for each panel, and every query that was changed is kept in the report as it was. The report also stays with the
+When the converter isn't certain, a panel is approximated. Every setting that says something and isn't carried over is named, for each
+panel; one that the converter doesn't know makes the panel approximated. Every query that was changed is kept in the report as it was.
+Users, passwords and tokens in links are taken out. The report also stays with the
 board on the server ([boards API](../server/boards-api.md#imported-boards)).
 
 The most common reasons for "approximated", and what to do:
 
 | It says | Meaning | What you can do |
 |---|---|---|
-| Lists no value now | The variable is empty with the data you have. The source then finds the series without that label; here it shows all of them | Nothing, if you have only one cluster. Otherwise pick one |
+| Lists no value now | The variable is empty with the data you have, but other series have its label. The source then finds the series without it; here it shows all of them | Pick a value once there is one |
+| Not kept, and what is shown may differ | A setting that doesn't exist here, or that the converter doesn't know | Compare the panel with the source |
+| Saved filters are not applied | The filters of the source's filter bar | Add them in the filter bar of the board |
+| Another source of metrics | A board here reads one source | |
 | Its values were not checked | You ran it without `--server`, or the question failed | Run it again with `--server` |
 | All takes every value of the label | "All" in the source is the listed values; here it can be wider | Edit the variable, and give its All a pattern |
 | The minimum step … | The source never asks for a shorter step, and its rates are over a longer window for it | On long ranges there is no difference |

@@ -25,6 +25,8 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 | `promShape.ts` | the labels a PromQL result keeps, whether it is a scalar or one bare selector, by the editor's parser |
 | `legacy.ts` | the oldest panel kinds rewritten as the current ones, with their own defaults |
 | `panels.ts` | one source panel as one or more of ours |
+| `settings.ts` | which settings each kind of panel reads; every other one that is in the file gets a note |
+| `links.ts` | links without users, passwords and tokens |
 | `options.ts`, `fieldConfig.ts`, `thresholds.ts`, `units.ts`, `tables.ts` | the parts of a panel |
 | `layout.ts` | 24 columns and rows of 38 px as 12 columns and rows of 52 px |
 | `convert.ts` | the board; its check and repair; `CONVERTER` |
@@ -42,6 +44,13 @@ several boards, "Title (1)", "Title (2)", …; the key of the second is `<key>#2
 - Members are read with `Object.hasOwn`, and no object is built with keys of the file but by `JSON.parse`.
 - **No regular expression of a file is compiled with `RegExp`.** The portable subset of [fields](fields.md) decides, and
   `vis/regexVm.ts` runs it in linear time; `capture` gives the first group.
+- A query over 16 KiB, or a panel with more than 100 queries, isn't converted: it is a text. Each pattern is compiled once, and
+  what looks around an offset does so in one pass.
+- Links in the report and in text panels lose their user, their password and the values of query members with the name of a
+  credential, with the note `linkCredentials`. A link in the report has no values of its query at all. A secret in a link's path isn't
+  recognised. The text of a query stays as it is.
+- Arguments of notes, and what the command prints, have no control characters. The command takes the cookie out of every message, and
+  refuses one that no header can hold before it sends anything.
 - Text goes through `convertImportedText`, and is drawn by the sanitising renderer like any text panel.
 - `convert.fuzz.test.ts` changes the fixtures at random 5,000 times: each gives a valid board with every panel.
 
@@ -61,6 +70,16 @@ once, at the variable, with the number of panels that use it; each of those pane
 texts of queries that were changed or dropped are in `queries`. Over 480 KiB the longest of them go first, then lesser notes, and `cut` says how many.
 
 Reports are stored for good. So a code keeps its meaning and its rank; for another output raise `CONVERTER`.
+
+## No setting without a word
+
+`settings.ts` has a catalogue for each kind of panel here: the settings that are **read** for that kind, those that only change the
+**look**, and those without any effect in the source. Whatever else a file sets makes the note `settingValues`, which is
+approximated: nobody knows what it does to a number. A value that is the source's default says nothing. The oldest kinds, with their
+settings beside `type`, have catalogues of their own (`OLD`).
+
+`settings.test.ts` holds this up: it changes every listed setting of every kind, and every member of each panel of the fixtures, and the
+board or the report must be another one. So to read a setting in one kind more, add it to the `read` of that kind only.
 
 ## Mapping
 
@@ -100,6 +119,9 @@ where no healthy value would get a state. An old graph's `gt` and `lt` are both 
 | a name that the board doesn't have | plain text, as in the source: `\x24name` |
 | one bare selector | in parentheses, so that a counter isn't shown as a rate. The line break before the last one ends a comment |
 | `topk`, `bottomk` | `rankBy: "step"` |
+| a pattern of a filter or an override | without slashes it is of the whole name, `^…$` as the source has it; with slashes it is found anywhere |
+| a query of no stated language | logs if it has a pipeline or compares a selector with a string. A selector without a metric's name can be either: approximated |
+| a query without a text, such as one with members | kept as JSON in the report, `queryDropped` or `sqlOnly` |
 | more than four queries | on a line whose PromQL queries all have legends: packed into four, as `label_replace((q), "import_name", …) or …`; else split over panels. Parts of a stack aren't stacked |
 | math over refs | an expression, approximated |
 
@@ -112,7 +134,8 @@ panel's only raises the step.
 | Query's minimum under 15 s | `m` written in | stays; the source's window is shorter |
 | Panel's minimum `m` over 15 s | `m` written in | stays; while the step here is under `m`, the source's window is longer |
 
-All of them are approximated. A minimum step without a macro is only noted. In a log query `$__rate_interval` always is approximated:
+All of them are approximated. So are a macro of the step in a panel with its own number of points (`maxDataPoints`), in a log query with a step or
+a resolution, and with a minimum step that follows a variable. A minimum step without a macro is only noted. In a log query `$__rate_interval` always is approximated:
 the source's window there isn't certain.
 
 ### Tables
@@ -120,7 +143,10 @@ the source's window there isn't certain.
 A join by a field becomes `joinBy` with the field and every other label that all queries keep by their outer `by`; those that the source
 hides are hidden. Merge becomes `joinBy` when all queries have the same labels. Hidden columns, their order, sorting, widths,
 alignment and cells are carried. Two things a table has only once: its unit (columns that differ are shown without one)
-and its thresholds (kept only when every value column is coloured by them).
+and its thresholds (kept only when every value column is coloured by them). A column is found by the name that the source shows: that of
+its calculation in an old table ("Current"). Of old styles the first that matches counts, of overrides each. One that matches no column is
+named. A range query without a calculation is a table with a row for each moment and a column for each series; hidden columns and joins
+are approximated there, order, widths, footers and sorting named.
 
 ### Variables
 
@@ -130,8 +156,14 @@ variables before it, until there are none.
 | Answer | Then |
 |---|---|
 | values | the variable with its saved selection, if that is still listed |
-| `[]` | the source has an empty text there and finds the series without the label. Here: All as `.*`, approximated; negative matchers compare with `""` |
+| `[]` | the source has an empty text there and finds the series without the label. Here: All as `.*`; negative matchers compare with `""`. One more question, `label_values(label)` over everything, tells whether any series has the label: if none has, both find the same now (`varNoLabel`, info), else approximated |
 | `null`: not asked, or the question failed | the variable as it is, approximated: a panel stays empty if it lists nothing |
+
+The selection is the saved one while it is listed. Else it is All if the variable has it, as in the source, or the first value.
+A variable that the source never refreshes keeps its saved list.
+
+Saved ad hoc filters aren't applied, so every panel that reads their source is approximated. So is a panel that reads another source of
+metrics or logs than most of the file's.
 
 A filter of the values becomes a matcher in the variable's query. One that keeps a part of each value gives a fixed list. All is
 the custom value, the listed values or the filter; else `.+`, approximated unless the variable lists every value of its label.
