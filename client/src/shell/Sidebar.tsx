@@ -30,6 +30,8 @@ import { cx } from '../kit/cx';
 
 interface NavItem {
   label: MessageId;
+  /** A quiet word after the label: what a query language is for. */
+  note?: MessageId;
   icon: IconName;
   path: string;
   module: RouteModuleId;
@@ -46,6 +48,7 @@ const BOARDS: NavItem = {
 };
 const METRICS: NavItem = {
   label: 'nav.metrics',
+  note: 'nav.metricsNote',
   icon: 'chart-line',
   path: 'explore/metrics',
   module: 'metrics',
@@ -53,6 +56,7 @@ const METRICS: NavItem = {
 };
 const LOGS: NavItem = {
   label: 'nav.logs',
+  note: 'nav.logsNote',
   icon: 'scroll-text',
   path: 'explore/logs',
   module: 'logs',
@@ -108,6 +112,8 @@ function NavAnchor({ item, collapsed, showLabel, within = false }: NavLinkProps)
   const { search } = useTimeContext();
   const current = !within && routeId !== undefined && item.ids.includes(routeId);
   const label = t(item.label);
+  const note = item.note === undefined ? null : t(item.note);
+  const whole = note === null ? label : `${label} ${note}`;
   const preload = (): void => {
     preloadRoute(item.module);
   };
@@ -116,16 +122,21 @@ function NavAnchor({ item, collapsed, showLabel, within = false }: NavLinkProps)
       to={{ pathname: `/t/${tenant}/${item.path}`, search: contextSearchString(search) }}
       className={cx(styles['link'])}
       aria-current={current ? 'page' : undefined}
-      aria-label={collapsed ? label : undefined}
+      aria-label={collapsed ? whole : undefined}
       onPointerEnter={preload}
       onFocus={preload}
     >
       <Icon name={item.icon} />
-      {showLabel && <span className={cx(styles['label'])}>{label}</span>}
+      {showLabel && (
+        <span className={cx(styles['label'])}>
+          {label}
+          {note !== null && <span className={cx(styles['note'])}> {note}</span>}
+        </span>
+      )}
     </Link>
   );
   return (
-    <Tooltip label={label} isEnabled={collapsed}>
+    <Tooltip label={whole} isEnabled={collapsed}>
       <Focusable>{link}</Focusable>
     </Tooltip>
   );
