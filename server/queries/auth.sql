@@ -35,7 +35,11 @@ SELECT id FROM users WHERE org_id = $1 AND role = 'admin' AND active ORDER BY id
 SELECT EXISTS (SELECT 1 FROM users WHERE org_id = $1 AND role = 'admin' AND active)::boolean AS found;
 
 -- name: UpdateUser :execrows
-UPDATE users SET role = $3, active = $4, etag = etag + 1 WHERE org_id = $1 AND id = $2;
+UPDATE users SET display_name = $3, role = $4, active = $5, etag = etag + 1 WHERE org_id = $1 AND id = $2;
+
+-- TouchUser marks a user as changed whose password was replaced, so that who read them before finds out.
+-- name: TouchUser :exec
+UPDATE users SET etag = etag + 1 WHERE org_id = $1 AND id = $2;
 
 -- InsertSignInFailures makes missing counters at zero; account is null for an address's.
 -- name: InsertSignInFailures :exec

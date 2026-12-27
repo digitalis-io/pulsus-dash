@@ -90,6 +90,67 @@ paths:
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '429': { description: 'hint.reason sign_in.throttled', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'As /auth/password', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  # The users (#60). While sign-in is off each of them answers 409 sign_in.off: everyone is the local administrator then.
+  /api/dash/v1/users:
+    get:
+      operationId: listUsers
+      x-permission: user.manage
+      tags: [users]
+      description: Every user by e-mail, disabled ones too. Hand-written handler; excluded from server generation.
+      responses:
+        '200': { description: The users, content: { application/json: { schema: { $ref: '#/components/schemas/UserList' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: hint.reason sign_in.off, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    post:
+      operationId: addUser
+      x-permission: user.manage
+      tags: [users]
+      description: Adds an active user with a temporary password, valid 72 h, which is in this one answer only. Hand-written handler; excluded from server generation.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UserNew' } } } }
+      responses:
+        '201': { description: Added, headers: { ETag: { description: Strong entity tag, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/TemporaryPassword' } } } }
+        '400': { description: 'Malformed (auth.schema.invalid), or users.email, users.name or users.role at its field', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason users.exists or sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/users/{id}:
+    patch:
+      operationId: editUser
+      x-permission: user.manage
+      tags: [users]
+      description: Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UserEdit' } } } }
+      responses:
+        '200': { description: The user after it, headers: { ETag: { description: Strong entity tag, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '400': { description: 'Malformed, a malformed If-Match, or users.name or users.role at its field', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: No such user, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'Changed since it was read (UserConflict, hint.reason users.changed), or hint.reason users.last_admin, users.self or sign_in.off', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/UserConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/users/{id}/password:
+    post:
+      operationId: resetUserPassword
+      x-permission: user.manage
+      tags: [users]
+      description: Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions and forgets their failed sign-ins. No body. Hand-written handler; excluded from server generation.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: The user and the password, headers: { ETag: { description: Strong entity tag, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/TemporaryPassword' } } } }
+        '400': { description: A malformed If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: No such user, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'As editUser', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/UserConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/csp-report:
     post:
       operationId: postCspReport
@@ -1716,6 +1777,43 @@ components:
       additionalProperties: false
       required: [current, new]
       properties: { current: { type: string, format: password }, new: { type: string, format: password } }
+    UserRole: { type: string, enum: [viewer, responder, editor, admin] }
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, email, name, role, active, password, createdAt, etag]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        role: { $ref: '#/components/schemas/UserRole' }
+        active: { type: boolean }
+        password: { type: string, enum: [own, temporary, expired], description: 'own: chosen by the user. temporary: made by the server, until temporaryUntil. expired: it opens nothing any more' }
+        temporaryUntil: { type: string, format: date-time, description: Absent with an own password }
+        kept: { type: string, enum: [last_admin, self], description: 'Why the caller cannot change the role, disable the user or give a temporary password; absent when they can' }
+        createdAt: { type: string, format: date-time }
+        lastSignInAt: { type: string, format: date-time, description: Absent before the first sign-in }
+        etag: { type: string, description: The value of If-Match without its quotes }
+    UserList: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/User' } } } }
+    UserNew:
+      type: object
+      additionalProperties: false
+      required: [email, name, role]
+      properties: { email: { type: string }, name: { type: string }, role: { $ref: '#/components/schemas/UserRole' } }
+    UserEdit:
+      type: object
+      additionalProperties: false
+      properties: { name: { type: string }, role: { $ref: '#/components/schemas/UserRole' }, active: { type: boolean } }
+    TemporaryPassword:
+      type: object
+      additionalProperties: false
+      required: [user, temporaryPassword]
+      properties: { user: { $ref: '#/components/schemas/User' }, temporaryPassword: { type: string } }
+    UserConflict:
+      type: object
+      additionalProperties: false
+      required: [error, current]
+      properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/User' } }
     OrgInfo: { type: object, additionalProperties: false, required: [slug, name], properties: { slug: { type: string }, name: { type: string } } }
     PromRangeRequest:
       type: object

@@ -127,13 +127,18 @@ func (t *OrgTx) InsertUser(ctx context.Context, u core.User) error {
 	return authErr("insert user", err)
 }
 
-// UpdateUser writes a user's role and whether they are active.
-func (t *OrgTx) UpdateUser(ctx context.Context, id uuid.UUID, role string, active bool) error {
-	n, err := t.q.UpdateUser(ctx, dbgen.UpdateUserParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Role: role, Active: active})
+// UpdateUser writes the name, the role and whether the user is active, and moves the etag.
+func (t *OrgTx) UpdateUser(ctx context.Context, u core.User) error {
+	n, err := t.q.UpdateUser(ctx, dbgen.UpdateUserParams{OrgID: pgUUID(t.org), ID: pgUUID(u.ID), DisplayName: u.Name, Role: u.Role, Active: u.Active})
 	if err == nil && n == 0 {
 		return core.ErrUserNotFound
 	}
 	return authErr("update user", err)
+}
+
+// TouchUser moves the etag of a user whose password was replaced.
+func (t *OrgTx) TouchUser(ctx context.Context, id uuid.UUID) error {
+	return authErr("touch user", t.q.TouchUser(ctx, dbgen.TouchUserParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}))
 }
 
 // LockActiveAdmins returns the ids of the active administrators and holds their rows until COMMIT.
@@ -163,6 +168,20 @@ func (t *OrgTx) OwnPasswords(ctx context.Context) ([]uuid.UUID, error) {
 	}
 	out, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	return out, authErr("own passwords", err)
+}
+
+// TemporaryPasswords returns until when each temporary password is valid. The hashes stay in the database.
+func (t *OrgTx) TemporaryPasswords(ctx context.Context) (map[uuid.UUID]time.Time, error) {
+	rows, err := t.tx.Query(ctx, `SELECT u.id, p.temporary_until FROM public.users u CROSS JOIN LATERAL public.auth_password(u.email) p
+		WHERE u.org_id = $1 AND u.id NOT IN (SELECT public.auth_own_passwords()) AND p.temporary_until IS NOT NULL`, pgUUID(t.org))
+	if err != nil {
+		return nil, authErr("temporary passwords", err)
+	}
+	out := map[uuid.UUID]time.Time{}
+	var id uuid.UUID
+	var until time.Time
+	_, err = pgx.ForEachRow(rows, []any{&id, &until}, func() error { out[id] = until; return nil })
+	return out, authErr("temporary passwords", err)
 }
 
 // Password reads the password of one e-mail; false when nobody has it.

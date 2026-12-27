@@ -473,6 +473,10 @@ func (s *Service) signIn(ctx context.Context, a *attempt, in SignIn) (SignedIn, 
 				return errChanged
 			}
 			version = v
+			// An administrator who still sees the temporary password must look again before giving another.
+			if err := tx.TouchUser(ctx, a.pw.User); err != nil {
+				return err
+			}
 			if _, err := tx.CloseUserSessions(ctx, a.pw.User); err != nil {
 				return err
 			}

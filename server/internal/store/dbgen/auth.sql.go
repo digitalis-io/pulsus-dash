@@ -384,21 +384,38 @@ func (q *Queries) SignInSince(ctx context.Context) (pgtype.Timestamptz, error) {
 	return sign_in_since, err
 }
 
+const touchUser = `-- name: TouchUser :exec
+UPDATE users SET etag = etag + 1 WHERE org_id = $1 AND id = $2
+`
+
+type TouchUserParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// TouchUser marks a user as changed whose password was replaced, so that who read them before finds out.
+func (q *Queries) TouchUser(ctx context.Context, arg TouchUserParams) error {
+	_, err := q.db.Exec(ctx, touchUser, arg.OrgID, arg.ID)
+	return err
+}
+
 const updateUser = `-- name: UpdateUser :execrows
-UPDATE users SET role = $3, active = $4, etag = etag + 1 WHERE org_id = $1 AND id = $2
+UPDATE users SET display_name = $3, role = $4, active = $5, etag = etag + 1 WHERE org_id = $1 AND id = $2
 `
 
 type UpdateUserParams struct {
-	OrgID  pgtype.UUID
-	ID     pgtype.UUID
-	Role   string
-	Active bool
+	OrgID       pgtype.UUID
+	ID          pgtype.UUID
+	DisplayName string
+	Role        string
+	Active      bool
 }
 
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateUser,
 		arg.OrgID,
 		arg.ID,
+		arg.DisplayName,
 		arg.Role,
 		arg.Active,
 	)

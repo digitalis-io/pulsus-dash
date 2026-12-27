@@ -5,11 +5,14 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 // NormalEmail is the one form in which an e-mail is stored, looked up and counted: trimmed, NFC, lower case.
@@ -19,9 +22,10 @@ func NormalEmail(s string) string {
 	return norm.NFC.String(strings.ToLower(norm.NFC.String(strings.TrimSpace(s))))
 }
 
-// ErrEmail and ErrName refuse a new user's e-mail or name.
+// ErrEmail, ErrRole and ErrName refuse a new user's e-mail or name.
 var (
 	ErrEmail = errors.New("the e-mail must have the form name@domain, at most 254 characters, without spaces")
+	ErrRole  = fmt.Errorf("unknown role; the roles are %v", core.Roles)
 	ErrName  = errors.New("the name must have 1 to 100 characters, none of them a control character")
 )
 
