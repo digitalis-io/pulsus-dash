@@ -134,9 +134,10 @@ function drawnScaleOf(spec: VisSpec): DrawnScale {
 /**
  * `children` from the animation frame after this mounts: the Unit field appears a frame after a
  * kind change from Logs, so the preview's cached chart still paints in the first frame (#90 E13).
+ * With `frames`, from the frame of that number.
  */
-function AfterFirstFrame({ children }: { children: ReactNode }) {
-  return useAfterFirstFrame() ? children : null;
+function AfterFirstFrame({ frames, children }: { frames?: number; children: ReactNode }) {
+  return useAfterFirstFrame(frames) ? children : null;
 }
 
 /** `value` by its JSON: the same object while the JSON is unchanged, so memoised children skip. */
@@ -403,7 +404,7 @@ const VisExtras = memo(function VisExtras({
   const fieldsErrorAt = useCallback((suffix: string) => errorAt(`/vis/fields${suffix}`), [errorAt]);
   // After Style on a line, after Thresholds on a stat (T28 §4.2).
   const overrides = FIELD_KINDS.includes(vis.kind) && (
-    <AfterFirstFrame>
+    <AfterFirstFrame frames={2}>
       <div className={cx(styles['editorWide'])}>
         <FieldsSection
           vis={vis}

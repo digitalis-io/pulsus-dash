@@ -71,7 +71,7 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
   const [open, setOpen] = useState(true);
   // The Axes and Tooltip groups mount in a frame of their own, after the Overrides, so opening the
   // editor is not one long task.
-  const rest = useAfterFirstFrame(2);
+  const rest = useAfterFirstFrame(3);
   const [chip, setChip] = useState<PresetId | null>(() => presetOf(o));
   // The Axes' resets: its controls remount, so their text shows the reset draft (#411 r1).
   const [axesResets, setAxesResets] = useState(0);
