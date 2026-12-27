@@ -1889,6 +1889,40 @@ describe('a board of a newer version', () => {
     }
   });
 
+  it('a save that meets one: no overwrite, and the reason; Keep editing keeps the draft', async () => {
+    const t = openBoard([panel('p-1', 'Mem', 'node_memory_free_bytes', 'line')]);
+    await ready('Mem');
+    await editMode(t.user);
+    await addPanel(t.user);
+    const head = await t.api.getBoard('demo', 'b-1');
+    const theirs: Board = {
+      ...head,
+      version: 7,
+      etag: '7',
+      spec: { ...head.spec, panels: [future()] },
+    };
+    const save = vi.spyOn(t.api, 'saveBoard').mockRejectedValue(new BoardConflictError(theirs));
+    await t.user.click(screen.getByRole('button', { name: 'Save' }));
+    const d = await screen.findByRole('dialog', { name: 'This board was changed' });
+    expect(d).toHaveTextContent(
+      'It uses settings of a newer version, which yours would remove. Reload the page to save changes.',
+    );
+    expect(within(d).queryByRole('button', { name: 'Save mine as a new version' })).toBeNull();
+    await t.user.click(within(d).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(panelTitles()).toHaveLength(2);
+    expect(save).toHaveBeenCalledTimes(1);
+    // Their version, then: shown, and not written.
+    await t.user.click(screen.getByRole('button', { name: 'Save' }));
+    const again = await screen.findByRole('dialog', { name: 'This board was changed' });
+    await t.user.click(within(again).getByRole('button', { name: 'Discard mine and load theirs' }));
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
   it('a link into Edit mode shows it in View mode; a board this version knows has no bar', async () => {
     const t = openBoard([future()], { url: '/t/demo' });
     await act(() =>

@@ -1120,6 +1120,14 @@ describe('no log lines, no log metric (#888)', () => {
   it.each([
     ['no lines', () => lines(0), 'No dataNo log lines in this time range'],
     ['a metric without series', () => metric([]), 'No dataNothing in this time range'],
+    [
+      'a metric without a number',
+      () => {
+        const m = metric(['a']);
+        return { ...m, series: m.series.map((s) => ({ ...s, values: s.values.map(() => NaN) })) };
+      },
+      'No dataThe series have no values in this time range',
+    ],
   ] as const)(
     '%s: no data, kept by a refresh, and Loading for another range',
     async (_n, r, text) => {

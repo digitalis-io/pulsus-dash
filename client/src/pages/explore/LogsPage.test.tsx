@@ -674,6 +674,24 @@ describe('no data in Explore › Logs (#888)', () => {
     expect(said()).toEqual(both);
   });
 
+  it('a metric without a number: a refresh keeps what it says', async () => {
+    const s = await opened('sum(count_over_time({app="a"}[1m]))');
+    const a = seriesAnswer();
+    const nan = {
+      ...a,
+      series: a.series.map((x) => ({ ...x, values: x.values.map(() => NaN) })),
+    };
+    await s.logs[0]?.resolve(nan);
+    const text = ['No dataThe series have no values in this time range'];
+    expect(said()).toEqual(text);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(2);
+    });
+    await flush();
+    expect(said()).toEqual(text);
+  });
+
   it('a metric without series, then another query', async () => {
     const s = await opened('sum(count_over_time({app="a"}[1m]))');
     await s.logs[0]?.resolve({ ...seriesAnswer(), series: [] });

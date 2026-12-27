@@ -354,6 +354,45 @@ describe('panel runs', () => {
     expect(within(panelOf('Mem')).queryByText('No data')).toBeNull();
   });
 
+  it.each(['line', 'stateTimeline', 'bars'] as const)(
+    'data back in an empty %s: its legend and lines move the chart, and "Loading" never shows',
+    async (kind) => {
+      let now = T;
+      const t = openBoard([panel('p-1', 'Mem', 'node_memory_free_bytes', kind)], {
+        search: REL,
+        now: () => now,
+      });
+      t.range.mockResolvedValueOnce({ ...R_A, series: [] }).mockResolvedValue(R_A);
+      await ready('Mem');
+      show('Mem');
+      await waitFor(() => {
+        expect(panelState('Mem')).toBe('noData');
+      });
+      now += 10_000;
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+      await settled(t, 'Mem');
+      const host = panelOf('Mem').querySelector('[data-chart-frame]');
+      if (host === null) throw new Error('no chart');
+      const cover = () => panelOf('Mem').querySelector('[data-chart-pending]')?.textContent;
+      // What the first draw tells makes a pager or a meter line, which takes height from the chart.
+      act(() => {
+        resizeOf(host, 400, 170);
+      });
+      expect(cover() ?? '').toBe('');
+      act(() => {
+        frameOf(t, 'Mem')?.draw();
+      });
+      // Later on a cover is the chart's own again.
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 1_100));
+      });
+      act(() => {
+        resizeOf(host, 300, 150);
+      });
+      expect(cover()).toBe('Loading');
+    },
+  );
+
   it('a pie panel runs its query: no kind is pending since #175', async () => {
     const t = openBoard([panel('p-2', 'Share', 'sum by (version) (up)', 'pie')]);
     await ready('Share');

@@ -519,6 +519,22 @@ describe('an empty answer of several queries (#888)', () => {
   const A = outcome('a', []);
   const B = outcome('b', []);
 
+  it('single values are answers, though the overlay leaves them out: not "No data"', () => {
+    const single = (tag: string): PanelOutcome => ({
+      ...outcome(tag, []),
+      result: {
+        kind: 'scalar',
+        scalar: { value: 3, timestampMs: 1 },
+        completeness: EMPTY_COMPLETENESS,
+      },
+    });
+    const both = [part('A', single('a')), part('B', single('b'))];
+    expect(view(...both)).toMatchObject({ kind: 'message', state: 'notSeries' });
+    expect(view(part('A', A), part('B', single('b')))).toMatchObject({ state: 'notSeries' });
+    // A table joins the queries' own answers, single values too.
+    expect(panelView(mergeRuns(both, null), { kind: 'table' }, 'T')).toEqual({ kind: 'table' });
+  });
+
   it('no data once every query has a whole answer; Loading before', () => {
     expect(view(part('A', A), part('B', B))).toMatchObject({ state: 'noData' });
     expect(view(part('A', A), part('B', null))).toEqual({ kind: 'loading' });

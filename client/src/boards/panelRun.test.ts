@@ -1168,6 +1168,33 @@ describe('no data (#888)', () => {
     expect(show(none, { kind: 'line', fields })).toEqual(VALUES);
   });
 
+  it('a histogram without a number bins nothing: as a line, and Loading over another question', () => {
+    const none = nan(NaN, NaN, NaN);
+    expect(show(none, { kind: 'histogram' })).toEqual(VALUES);
+    expect(show(none, { kind: 'histogram' }, { moved: true })).toEqual({ kind: 'loading' });
+    // It counts what it can't place: that is not nothing.
+    expect(show(nan(NaN, Infinity, NaN), { kind: 'histogram' })).toMatchObject({
+      kind: 'histogram',
+    });
+  });
+
+  it('a string is an answer: a table shows it as the other kinds do', () => {
+    const text = fromInstant({
+      planned,
+      kind: 'string',
+      value: 'hello',
+      atMs: 1,
+      completeness: EC,
+    });
+    for (const kind of ['table', 'line', 'stat'] as const) {
+      expect(show(text, { kind }), kind).toEqual({
+        kind: 'message',
+        state: 'string',
+        text: 'String result: hello',
+      });
+    }
+  });
+
   it('a partial answer, or one to another question, is Loading; an error stays an error', () => {
     for (const kind of KINDS) {
       expect(show(EMPTY_RANGE, { kind }, {}, { partial: true }), kind).toEqual({ kind: 'loading' });
