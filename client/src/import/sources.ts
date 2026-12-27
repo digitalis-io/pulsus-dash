@@ -1,4 +1,43 @@
-/* To be written (#888). */
-export const langOfType = (..._args: readonly unknown[]): unknown => ({});
-export const sourceVariable = (..._args: readonly unknown[]): unknown => ({});
-export const langOfSource = (..._args: readonly unknown[]): unknown => ({});
+/** What a source's data source speaks (#888): its type, or what its name or the query itself tells. */
+import { text } from './json';
+
+export type SourceLang =
+  'promql' | 'logql' | 'sql' | 'traces' | 'profiles' | 'expression' | 'other';
+
+const TYPES: readonly (readonly [RegExp, SourceLang])[] = [
+  [/prometheus|mimir|cortex|thanos|victoriametrics/i, 'promql'],
+  [/loki|victorialogs/i, 'logql'],
+  [/tempo|jaeger|zipkin|tracing/i, 'traces'],
+  [/pyroscope|phlare|parca/i, 'profiles'],
+  [/clickhouse|postgres|mysql|mssql|sqlite|bigquery|snowflake|oracle|sql/i, 'sql'],
+  [/^__expr__$/, 'expression'],
+  [
+    /influx|graphite|elasticsearch|opensearch|cloudwatch|stackdriver|azure|testdata|infinity|json/i,
+    'other',
+  ],
+];
+
+export function langOfType(type: string): SourceLang | null {
+  return TYPES.find(([re]) => re.test(type))?.[1] ?? null;
+}
+
+/** The name of the variable a data source is chosen by, `$name` or `${name}`; '' for none. */
+export function sourceVariable(ds: unknown): string {
+  const s = typeof ds === 'string' ? ds : text(ds, 'uid');
+  const m = /^\$(?:\{([A-Za-z_]\w*)(?::\w+)?\}|([A-Za-z_]\w*))$/.exec(s);
+  return m?.[1] ?? m?.[2] ?? '';
+}
+
+/** The language of a data source; `chosen` has that of each data source variable. */
+export function langOfSource(
+  ds: unknown,
+  chosen: ReadonlyMap<string, SourceLang>,
+): SourceLang | null {
+  const type = text(ds, 'type');
+  const byType = type === 'datasource' || type === 'mixed' ? null : langOfType(type);
+  if (byType !== null) return byType;
+  const v = sourceVariable(ds);
+  if (v !== '') return chosen.get(v) ?? null;
+  const name = typeof ds === 'string' ? ds : text(ds, 'uid');
+  return name.startsWith('--') ? null : langOfType(name);
+}

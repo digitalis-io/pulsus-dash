@@ -1,2 +1,768 @@
-/* To be written (#888). */
-export const convertPanel = (..._args: readonly unknown[]): unknown => ({});
+/**
+ * One source panel as one or more of ours (#888 M2, M5; VIZ-056, VIZ-060, VIZ-062). Nothing is lost silently: what
+ * has no place is in a note, and a panel without an equivalent is a text panel with its query, in its place.
+ */
+import type {
+  DataPanelSpec,
+  DataVisKind,
+  FieldMatcher,
+  PanelQueryRef,
+  PanelSpec,
+  PanelVis,
+  QueryLang,
+  VisOptions,
+} from '../api/types';
+import { MAX_QUERY_BYTES } from '../boards/spec';
+import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../boards/panelQueries';
+import { convertImportedText } from '../security/sanitise/importText';
+import { portableRegexIssue } from '../vis/fields';
+import { isLegendFormat } from '../vis/legendFormat';
+import { importBoardList } from './boardList';
+import { importFieldConfig, type RefPlace } from './fieldConfig';
+import { clean, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
+import { modernise, type Modern } from './legacy';
+import {
+  barChartOptions,
+  barGaugeOptions,
+  gaugeOptions,
+  histogramOptions,
+  legendOf,
+  lineOptions,
+  logOptions,
+  Notes,
+  pieOptions,
+  stateOptions,
+  statOptions,
+  type Options,
+} from './options';
+import { promShape } from './promShape';
+import {
+  convertText,
+  durationMs,
+  fillIn,
+  legendParts,
+  looksLikeLogs,
+  MAX_LEGEND_PARTS,
+  PACK_LEGEND,
+  packed,
+  rankOf,
+  type MinStep,
+  type VarPlans,
+} from './queries';
+import type { SourcePanel } from './read';
+import { quoteRegex } from './regex';
+import { ordered, type Note } from './report';
+import { blanked, scan } from './refs';
+import { langOfSource, type SourceLang } from './sources';
+import { tablePlan } from './tables';
+import { fieldThresholds, type ThresholdResult } from './thresholds';
+
+export interface PanelContext {
+  readonly plans: VarPlans;
+  readonly sources: ReadonlyMap<string, SourceLang>;
+  /** The variable that the panel's row is repeated for, else ''. */
+  readonly rowRepeat: string;
+}
+
+/** A panel without its id and place. */
+export type Draft =
+  Omit<DataPanelSpec, 'id' | 'grid'> | (Omit<PanelSpec, 'id' | 'grid'> & { query?: never });
+
+export interface ConvertedPanel {
+  /** The kind in the source. */
+  readonly kind: string;
+  readonly title: string;
+  readonly drafts: readonly Draft[];
+  /** The fewest rows its kind can be read in. */
+  readonly min: number;
+  readonly notes: readonly Note[];
+  /** The original texts of queries that were changed or have no place. */
+  readonly queries: readonly string[];
+  /** The source variables it uses. */
+  readonly uses: readonly string[];
+}
+
+const KINDS: Readonly<Record<string, DataVisKind>> = {
+  timeseries: 'line',
+  stat: 'stat',
+  gauge: 'gauge',
+  bargauge: 'bargauge',
+  barchart: 'barchart',
+  histogram: 'histogram',
+  piechart: 'pie',
+  table: 'table',
+  'table-old': 'table',
+  logs: 'logs',
+  heatmap: 'heatmap',
+  'state-timeline': 'stateTimeline',
+  'status-history': 'stateTimeline',
+};
+/** Kinds that show the points over time, so that an instant query is not theirs. */
+const OVER_TIME: readonly DataVisKind[] = ['line', 'heatmap', 'stateTimeline'];
+
+interface Query {
+  readonly ref: string;
+  readonly lang: SourceLang | null;
+  readonly text: string;
+  readonly hidden: boolean;
+  readonly legend: string;
+  readonly instant: boolean;
+  readonly min: MinStep;
+  readonly raw: Rec;
+}
+
+/** The text of a query of any language: what a person would look for in the panel. */
+function textOf(t: Rec): string {
+  for (const k of ['expr', 'rawSql', 'rawSQL', 'query', 'expression', 'target', 'queryText']) {
+    const s = text(t, k);
+    if (s.trim() !== '') return s;
+  }
+  const profile = [text(t, 'profileTypeId'), text(t, 'labelSelector')].filter((s) => s !== '');
+  return profile.join(' ');
+}
+
+function queriesOf(raw: Rec, kind: string, c: PanelContext): Query[] {
+  const value = (s: string): string => fillIn(s, c.plans).text;
+  const step = (s: string): number | null => (s.trim() === '' ? null : durationMs(value(s)));
+  const panelLang = langOfSource(own(raw, 'datasource'), c.sources);
+  return list(raw, 'targets')
+    .filter(isRec)
+    .map((t, i) => {
+      const s = clean(textOf(t));
+      const own1 = own(t, 'datasource');
+      const lang =
+        (own1 == null ? null : langOfSource(own1, c.sources)) ?? panelLang ?? guess(t, s, kind);
+      const both = own(t, 'instant') === true && own(t, 'range') !== true;
+      return {
+        ref: text(t, 'refId') || String.fromCharCode(65 + (i % 26)),
+        lang,
+        text: s,
+        hidden: flag(t, 'hide'),
+        legend: text(t, 'legendFormat') === '__auto' ? '' : text(t, 'legendFormat'),
+        instant: both || text(t, 'queryType') === 'instant',
+        min: {
+          query: step(text(t, 'interval')),
+          panel: step(text(raw, 'interval')),
+          factor: number(t, 'intervalFactor') ?? 1,
+        },
+        raw: t,
+      };
+    });
+}
+
+function guess(t: Rec, s: string, kind: string): SourceLang | null {
+  if (text(t, 'rawSql') !== '' || text(t, 'rawSQL') !== '') return 'sql';
+  if (text(t, 'profileTypeId') !== '') return 'profiles';
+  if (text(t, 'expr') === '') return null;
+  return kind === 'logs' || looksLikeLogs(s) ? 'logql' : 'promql';
+}
+
+/** A math expression over refs as ours, or null: only refs, numbers and `+ - * /`. */
+function mathOf(expression: string, refs: ReadonlyMap<string, QueryRef>): string | null {
+  const unknown: string[] = [];
+  const out = expression.replace(
+    /\$\{([A-Za-z0-9_ -]+)\}|\$([A-Za-z0-9_]+)/g,
+    (_w, a?: string, b?: string) => {
+      const r = refs.get(a ?? b ?? '');
+      if (r === undefined) unknown.push(a ?? b ?? '');
+      return r ?? '';
+    },
+  );
+  return unknown.length === 0 && /^[\sA-D0-9.()+\-*/]+$/.test(out) && /[A-D]/.test(out)
+    ? out.trim()
+    : null;
+}
+const refsIn = (expression: string): string[] =>
+  [...expression.matchAll(/\$\{([A-Za-z0-9_ -]+)\}|\$([A-Za-z0-9_]+)/g)].map(
+    (m) => m[1] ?? m[2] ?? '',
+  );
+
+/** A query ready for a panel. */
+interface Ready {
+  readonly source: Query;
+  readonly text: string;
+  readonly legend: string;
+}
+
+/** A panel's worth of queries: at most four, with where each of the source's went. */
+interface Part {
+  readonly refs: readonly PanelQueryRef[];
+  readonly where: RefPlace;
+  /** The source's refs in it, by ours. */
+  readonly sources: ReadonlyMap<string, QueryRef>;
+}
+
+const size = (s: string): number => new TextEncoder().encode(s).length;
+const letter = (i: number): QueryRef => QUERY_REFS.find((_r, k) => k === i) ?? 'A';
+
+function entry(q: Ready, ref: QueryRef, lang: QueryLang): PanelQueryRef {
+  return {
+    ref,
+    lang,
+    text: q.text,
+    ...(q.legend === '' ? {} : { legendFormat: q.legend }),
+    ...rankOf(q.text, lang),
+  };
+}
+
+function direct(qs: readonly Ready[], lang: QueryLang): Part {
+  // A panel keeps the source's letters when they are ours.
+  const own1 = qs.map((q) => QUERY_REFS.find((r) => r === q.source.ref));
+  const keep = qs.length > 1 && own1.every((r, i) => r !== undefined && own1.indexOf(r) === i);
+  const sources = new Map(qs.map((q, i) => [q.source.ref, keep ? (own1[i] ?? 'A') : letter(i)]));
+  return {
+    refs: qs.map((q) => entry(q, sources.get(q.source.ref) ?? 'A', lang)),
+    sources,
+    where: (r) => {
+      const ref = sources.get(r);
+      return ref === undefined ? null : { by: 'query', ref };
+    },
+  };
+}
+
+/** Where a packed query's series are: under their name, or a pattern of its template. */
+function packedPlace(legend: string): FieldMatcher | null {
+  const parts = legendParts(legend);
+  if (parts.every((p) => 'text' in p)) return { by: 'name', name: legend };
+  const pattern = parts.map((p) => ('text' in p ? quoteRegex(p.text) : '.*')).join('');
+  return portableRegexIssue(pattern) ? null : { by: 'regex', pattern };
+}
+
+/** More than four queries in four refs, or null when they can't be: each has a legend, which becomes a label. */
+function pack(qs: readonly Ready[]): Part | null {
+  if (qs.some((q) => q.legend === '' || legendParts(q.legend).length > MAX_LEGEND_PARTS))
+    return null;
+  const per = Math.ceil(qs.length / MAX_PANEL_QUERIES);
+  const refs: PanelQueryRef[] = [];
+  const sources = new Map<string, QueryRef>();
+  for (let i = 0; i * per < qs.length; i++) {
+    const own1 = qs.slice(i * per, (i + 1) * per);
+    const joined = own1
+      .map((q, k) =>
+        packed(
+          q.text,
+          q.legend,
+          `${q.source.ref}${sources.has(q.source.ref) ? `-${String(k)}` : ''}`,
+        ),
+      )
+      .join('\nor\n');
+    if (size(joined) > MAX_QUERY_BYTES) return null;
+    for (const q of own1) sources.set(q.source.ref, letter(i));
+    refs.push({
+      ref: letter(i),
+      lang: 'promql',
+      text: joined,
+      legendFormat: PACK_LEGEND,
+      ...rankOf(joined, 'promql'),
+    });
+  }
+  return {
+    refs,
+    sources,
+    where: (r) => {
+      const q = qs.find((x) => x.source.ref === r);
+      return q === undefined ? null : packedPlace(q.legend);
+    },
+  };
+}
+
+/** The queries of a part as the panel's members. */
+function queryMembers(part: Part): Pick<DataPanelSpec, 'query' | 'queries'> {
+  const only = part.refs[0];
+  if (part.refs.length !== 1 || only === undefined) return { queries: [...part.refs] };
+  const { text: s, lang, rankBy } = only;
+  return {
+    query: {
+      lang: lang === 'logql' ? 'logql' : 'promql',
+      text: s,
+      ...(rankBy === undefined ? {} : { rankBy }),
+    },
+  };
+}
+
+/** What a panel that can't be converted was, and its queries, as a text panel. */
+function asText(title: string, was: string, queries: readonly string[], sql: boolean): Draft {
+  const mark = sql ? '--' : '#';
+  const content = [`${mark} ${was}`, ...queries].join('\n\n');
+  const cut = size(content) <= 60_000 ? content : content.slice(0, 15_000);
+  return {
+    title,
+    vis: {
+      kind: 'text',
+      options: { mode: 'code', content: cut, language: sql ? 'sql' : 'plaintext' },
+    },
+  };
+}
+
+const ORIGIN = 'http://localhost';
+
+function textPanel(raw: Rec, title: string, n: Notes, plans: VarPlans): Draft {
+  const o = Object.keys(rec(raw, 'options')).length > 0 ? rec(raw, 'options') : raw;
+  const code = text(o, 'mode') === 'code';
+  const got = fillIn(clean(text(o, 'content')), plans);
+  if (got.filled.length > 0) n.say('textVariable', { names: [...new Set(got.filled)].join(', ') });
+  const as = convertImportedText(got.text, code ? 'code' : 'markdown', ORIGIN);
+  let content = got.text;
+  if (as.ok) {
+    content = as.content;
+    if (as.notes.some((x) => x.kind === 'htmlNotRendered')) n.say('textHtml');
+    if (as.notes.some((x) => x.kind !== 'htmlNotRendered')) n.say('textFrames');
+  }
+  if (size(content) > 65_536) {
+    n.say('textCut');
+    content = content.slice(0, 16_000);
+  }
+  return { title, vis: { kind: 'text', options: { mode: code ? 'code' : 'markdown', content } } };
+}
+
+/** Notes of a panel's own members that have no place here, whatever its kind. */
+function general(raw: Rec, n: Notes): void {
+  const from = text(raw, 'timeFrom');
+  const shift = text(raw, 'timeShift');
+  if (from !== '' || shift !== '')
+    n.say('panelTime', { time: [from, shift].filter((x) => x !== '').join(', ') });
+  const about = line(text(raw, 'description'), 300);
+  if (about !== '') n.say('panelDescription', { text: about });
+  const links = list(raw, 'links').filter(isRec);
+  if (links.length > 0)
+    n.say('panelLinks', {
+      titles: links.map((l) => `${text(l, 'title')} ${text(l, 'url')}`.trim()).join(', '),
+    });
+  if (isRec(own(raw, 'alert'))) n.say('panelAlert', { name: text(raw, 'alert', 'name') });
+}
+
+/** The metrics that the server keeps for its own series and refuses to query (T07 §0). */
+const RESERVED = /(?:^|[^\w:])(ALERTS_FOR_STATE|ALERTS|pulsus_anomaly_score)(?![\w:])/;
+
+/** The reserved metric that a query reads, by its name or by `__name__`. */
+function reservedIn(s: string): string | null {
+  const x = scan(s, 'promql');
+  const name = RESERVED.exec(blanked(s, x))?.[1];
+  if (name !== undefined) return name;
+  const named = x.strings.find(
+    (q) => q.label === '__name__' && RESERVED.test(s.slice(q.from, q.to)),
+  );
+  return named === undefined ? null : (RESERVED.exec(s.slice(named.from, named.to))?.[1] ?? null);
+}
+
+/** Whether a query's result has lost the label that the repeated variable picks. */
+function isTotal(q: Query, name: string, kept: string): boolean {
+  if (q.lang !== 'promql') return false;
+  const by = scan(
+    q.text.replace(/\[\[(\w+)\]\]/g, '$$$1').replace(/\$\{(\w+):\w+\}/g, '$${$1}'),
+    'promql',
+  )
+    .strings.filter((s) => s.refs.some((r) => r.name === name))
+    .map((s) => s.label);
+  const labels = promShape(kept).labels;
+  return by.length > 0 && labels !== null && !by.some((l) => labels.includes(l));
+}
+
+const minRows = (kind: string): number => (['stat', 'text', 'gauge'].includes(kind) ? 2 : 3);
+
+export function convertPanel(p: SourcePanel, c: PanelContext): ConvertedPanel {
+  const n = new Notes(p.at);
+  const m: Modern = modernise(p.raw);
+  const { raw } = m;
+  const kind = text(p.raw, 'type');
+  const uses = new Set<string>();
+  const queries = new Set<string>();
+  const named = fillIn(clean(text(raw, 'title')), c.plans, (v) => v.fixed);
+  const title = line(named.text, 200);
+  if (named.left.length > 0) n.say('titleVariable', { names: [...new Set(named.left)].join(', ') });
+  general(raw, n);
+  const done = (drafts: readonly Draft[], shown: string): ConvertedPanel => ({
+    kind: kind === '' ? 'unknown' : kind,
+    title,
+    drafts,
+    min: minRows(shown),
+    notes: ordered(n.all),
+    queries: [...queries],
+    uses: [...uses],
+  });
+  const library = rec(raw, 'libraryPanel');
+  if (
+    Object.keys(library).length > 0 &&
+    list(raw, 'targets').length === 0 &&
+    (kind === '' || kind === 'library-panel-ref')
+  ) {
+    const name = text(library, 'name');
+    n.say('libraryPanel', { name });
+    return done(
+      [
+        asText(
+          title || line(name, 200),
+          `This panel was the shared panel "${line(name, 200)}" of the source.`,
+          [],
+          false,
+        ),
+      ],
+      'text',
+    );
+  }
+  if (kind === 'text') return done([textPanel(raw, title, n, c.plans)], 'text');
+  if (kind === 'dashlist') {
+    const got = importBoardList(rec(raw, 'options'));
+    if (got.notes.length > 0) n.say('boardList', { notes: got.notes.join('. ') });
+    const { mode, query, tag, limit } = got.options;
+    const options: VisOptions = {
+      mode,
+      limit,
+      ...(mode === 'search' ? { query } : {}),
+      ...(mode === 'tag' && tag !== null ? { tag } : {}),
+    };
+    return done([{ title, vis: { kind: 'boardList', options } }], 'boardList');
+  }
+
+  const all = queriesOf(raw, kind, c).filter((q) => q.text.trim() !== '');
+  const visible = all.filter((q) => !q.hidden);
+  const math = visible.filter((q) => q.lang === 'expression');
+  const needed = new Set(math.flatMap((q) => refsIn(q.text)));
+  const used = all.filter(
+    (q) => (q.lang === 'promql' || q.lang === 'logql') && (!q.hidden || needed.has(q.ref)),
+  );
+  for (const q of all) {
+    if (q.hidden && !needed.has(q.ref)) {
+      n.say('hiddenQuery', { ref: q.ref });
+      queries.add(q.text);
+    } else if (q.hidden) n.say('hiddenShown', { ref: q.ref });
+  }
+  const shown = m.type === '' ? 'unknown' : kind;
+  if (used.length === 0) {
+    const texts = visible.map((q) => q.text);
+    for (const q of texts) queries.add(q);
+    if (visible.length === 0) {
+      n.say(Object.hasOwn(KINDS, m.type) ? 'empty' : 'noPanel', { kind: shown });
+      return done(
+        [asText(title, `This panel was a "${shown}" of the source. It has no query.`, [], false)],
+        'text',
+      );
+    }
+    const sql = visible.every((q) => q.lang === 'sql');
+    const what = [...new Set(visible.map((q) => q.lang ?? 'other'))].join(', ');
+    n.say('sqlOnly', { kind: shown, what });
+    return done(
+      [
+        asText(
+          title,
+          `This panel was a "${shown}" of the source. Its queries (${what}) can't be shown here.`,
+          texts,
+          sql,
+        ),
+      ],
+      'text',
+    );
+  }
+  for (const q of visible) {
+    if (q.lang === 'promql' || q.lang === 'logql' || q.lang === 'expression') continue;
+    n.say('queryDropped', { ref: q.ref, lang: q.lang ?? 'other' });
+    queries.add(q.text);
+  }
+
+  const kept =
+    used.map((q) => (q.lang === 'promql' ? reservedIn(q.text) : null)).find((x) => x !== null) ??
+    null;
+  if (kept !== null) {
+    n.say('reservedMetric', { name: kept });
+    for (const x of used) queries.add(x.text);
+    const was = `This panel was a "${shown}" of the source. It reads ${kept}, a name that is reserved here.`;
+    return done(
+      [
+        asText(
+          title,
+          was,
+          used.map((x) => x.text),
+          false,
+        ),
+      ],
+      'text',
+    );
+  }
+
+  // The texts, with the variables of the board.
+  const ready: Ready[] = [];
+  for (const q of used) {
+    const lang: QueryLang = q.lang === 'logql' ? 'logql' : 'promql';
+    const got = convertText(q.text, lang, c.plans, q.min, p.at);
+    n.all.push(...got.notes);
+    for (const u of got.uses) uses.add(u);
+    if (got.missing !== null) {
+      n.say('variableMissing', { name: got.missing });
+      for (const x of used) queries.add(x.text);
+      return done(
+        [
+          asText(
+            title,
+            `This panel was a "${shown}" of the source. Its variable ${got.missing} has no value.`,
+            used.map((x) => x.text),
+            false,
+          ),
+        ],
+        'text',
+      );
+    }
+    if (got.text !== q.text && got.notes.some((x) => x.level === 'approximated'))
+      queries.add(q.text);
+    const l = fillIn(clean(q.legend).replace(/[\t\r\n]+/g, ' '), c.plans);
+    if (l.filled.length + l.left.length > 0) n.say('legendVariable', { legend: q.legend });
+    let legend = Array.from(l.text).slice(0, 256).join('');
+    if (!isLegendFormat(legend)) legend = '';
+    ready.push({ source: q, text: got.text, legend });
+  }
+
+  const known = Object.hasOwn(KINDS, m.type);
+  const as: DataVisKind = KINDS[m.type] ?? 'table';
+  if (!known) n.say('otherKind', { kind: shown });
+  if (m.lost.length > 0) {
+    // Small slices joined into one are another set of slices.
+    const values = m.lost.filter((x) => x === 'combine');
+    const look = m.lost.filter((x) => x !== 'combine');
+    if (look.length > 0) n.say('lineOption', { what: look.join(', ') });
+    if (values.length > 0)
+      n.say('overrideValues', { count: values.length, what: values.join(', ') });
+  }
+
+  if (as !== 'table') {
+    for (const t of list(raw, 'transformations')) {
+      if (!flag(t, 'disabled')) n.say('transformation', { id: text(t, 'id') });
+    }
+  }
+  if (flag(raw, 'fieldConfig', 'defaults', 'custom', 'hideFrom', 'viz')) {
+    n.say('overrideValues', { count: 1, what: 'custom.hideFrom' });
+  }
+
+  // Repeats: once, with everything the variable has picked.
+  for (const name of new Set([p.repeat, c.rowRepeat])) {
+    const v = c.plans.get(name);
+    if (name === '' || v === undefined) continue;
+    uses.add(name);
+    if (!v.several) continue;
+    const mine = ready.filter(
+      (q) =>
+        scan(q.source.text, 'promql').refs.some((r) => r.name === name) ||
+        q.source.text.includes(`[[${name}`) ||
+        q.source.text.includes(`\${${name}:`),
+    );
+    if (mine.length === 0) continue;
+    n.say('repeat', { name });
+    if (mine.some((q) => isTotal(q.source, name, q.text))) n.say('repeatTotal', { name });
+  }
+
+  const langs = [...new Set(ready.map((q) => q.source.lang))];
+  if (langs.length > 1) n.say('languagesSplit');
+  const drafts = langs.flatMap((l) =>
+    build(
+      ready.filter((q) => q.source.lang === l),
+      l === 'logql' ? 'logql' : 'promql',
+      langs.length > 1 ? [] : math,
+    ),
+  );
+  const count = drafts.length;
+  return done(
+    count === 1
+      ? drafts
+      : drafts.map((d, i) => ({
+          ...d,
+          title: line(
+            `${Array.from(title).slice(0, 190).join('')} (${String(i + 1)}/${String(count)})`,
+            200,
+          ),
+        })),
+    as,
+  );
+
+  /** The panels of the queries of one language. */
+  function build(qs: readonly Ready[], lang: QueryLang, maths: readonly Query[]): Draft[] {
+    const instant = lang === 'promql' && qs.every((q) => q.source.instant);
+    const line1 = as === 'line';
+    if (OVER_TIME.includes(as) && qs.some((q) => q.source.instant)) n.say('instantOnLine');
+    let parts: Part[];
+    if (as === 'logs') parts = qs.map((q) => direct([q], lang));
+    else if (qs.length <= MAX_PANEL_QUERIES) parts = [withMath(direct(qs, lang), maths)];
+    else {
+      if (maths.length > 0) dropMath(maths);
+      const one = line1 && lang === 'promql' ? pack(qs) : null;
+      if (one !== null) {
+        n.say('packed', { count: qs.length });
+        for (const q of qs) queries.add(q.source.text);
+        parts = [one];
+      } else {
+        parts = [];
+        for (let i = 0; i < qs.length; i += MAX_PANEL_QUERIES)
+          parts.push(direct(qs.slice(i, i + MAX_PANEL_QUERIES), lang));
+        n.say('split', { count: qs.length, parts: parts.length });
+      }
+    }
+    if (as === 'table') return tableDrafts(qs, lang, parts);
+    return parts.map((part, i) => {
+      const vis = visOf(part, instant, parts.length > 1, i === 0 ? n : new Notes(p.at));
+      return { title, ...queryMembers(part), vis };
+    });
+  }
+
+  function dropMath(maths: readonly Query[]): void {
+    for (const q of maths) {
+      n.say('expressionDropped', { ref: q.ref, text: q.text });
+      queries.add(q.text);
+    }
+  }
+
+  function withMath(part: Part, maths: readonly Query[]): Part {
+    let refs = [...part.refs];
+    const sources = new Map(part.sources);
+    for (const q of maths) {
+      const type = text(q.raw, 'type');
+      const expr = type === '' || type === 'math' ? mathOf(q.text, sources) : null;
+      const free = QUERY_REFS.find((r) => !refs.some((x) => x.ref === r));
+      if (expr === null || free === undefined || as === 'logs') {
+        dropMath([q]);
+        continue;
+      }
+      n.say('expression', { text: q.text });
+      queries.add(q.text);
+      refs = [
+        ...refs,
+        {
+          ref: free,
+          lang: 'expression',
+          text: expr,
+          ...(isLegendFormat(q.legend) ? { legendFormat: q.legend } : {}),
+        },
+      ];
+      sources.set(q.ref, free);
+    }
+    return {
+      refs,
+      sources,
+      where: (r) => {
+        const ref = sources.get(r);
+        return ref === undefined ? null : { by: 'query', ref };
+      },
+    };
+  }
+
+  function tableDrafts(qs: readonly Ready[], lang: QueryLang, parts: readonly Part[]): Draft[] {
+    const plan = tablePlan(
+      raw,
+      qs.map((q) => ({
+        source: q.source.ref,
+        labels: lang === 'promql' ? promShape(q.text).labels : null,
+        instant: q.source.instant && lang === 'promql',
+      })),
+      known,
+      p.at,
+    );
+    n.all.push(...plan.notes);
+    const f = importFieldConfig(rec(raw, 'fieldConfig'), 'table', () => null, p.at);
+    // The unit is the plan's to say: a table has several values.
+    n.all.push(...f.notes.filter((x) => x.code !== 'unit' && x.code !== 'unitTime'));
+    return parts.map((part) => {
+      const options = plan.part(part.sources);
+      const legend = part.refs.length === 1 ? part.refs[0]?.legendFormat : undefined;
+      const vis: DataPanelSpec['vis'] = {
+        kind: 'table',
+        ...(plan.thresholds === undefined ? {} : { thresholds: plan.thresholds }),
+        ...(plan.unit === undefined ? {} : { unit: plan.unit }),
+        ...(legend === undefined ? {} : { legendFormat: legend }),
+        ...(Object.keys(options).length === 0 ? {} : { options }),
+      };
+      return { title, ...queryMembers(part), vis };
+    });
+  }
+
+  function visOf(part: Part, instant: boolean, split: boolean, to: Notes): DataPanelSpec['vis'] {
+    const field = importFieldConfig(rec(raw, 'fieldConfig'), as, part.where, p.at);
+    to.all.push(...field.notes);
+    const defaults = rec(raw, 'fieldConfig', 'defaults');
+    const single =
+      part.refs.length === 1 &&
+      (flag(raw, 'options', 'single') || promShape(part.refs[0]?.text ?? '').labels?.length === 0);
+    let options: Options = {};
+    let legend: PanelVis['legend'];
+    let steps: ThresholdResult = { codes: [] };
+    const coloured = ['stat', 'gauge', 'bargauge'].includes(as);
+    const mode = text(defaults, 'color', 'mode');
+    const own1 = m.thresholds ?? null;
+    switch (as) {
+      case 'line': {
+        options = lineOptions(raw, to);
+        if (split && options.stack !== undefined) {
+          delete options.stack;
+          delete options.stackGroup;
+          to.say('unstacked');
+        }
+        legend = legendOf(rec(raw, 'options'), to);
+        const style = text(defaults, 'custom', 'thresholdsStyle', 'mode');
+        if (own1 !== null) steps = own1;
+        else if (style !== '' && style !== 'off') steps = fieldThresholds(defaults, true);
+        else if (mode === 'thresholds' && fieldThresholds(defaults, true).thresholds !== undefined)
+          to.say('thresholdColours');
+        break;
+      }
+      case 'stat':
+        options = statOptions(raw, single, instant, to);
+        break;
+      case 'gauge':
+        options = gaugeOptions(raw, instant, to);
+        break;
+      case 'bargauge':
+        options = barGaugeOptions(raw, instant, to);
+        break;
+      case 'barchart':
+        options = barChartOptions(raw, instant, to);
+        legend = legendOf(rec(raw, 'options'), to);
+        break;
+      case 'pie':
+        options = pieOptions(raw, instant, to);
+        legend = legendOf(rec(raw, 'options'), to);
+        break;
+      case 'histogram':
+        options = histogramOptions(raw, to);
+        legend = legendOf(rec(raw, 'options'), to);
+        break;
+      case 'logs':
+        options = logOptions(raw, to);
+        break;
+      case 'stateTimeline':
+        options = stateOptions(raw, to);
+        if (m.type === 'status-history') to.say('statusHistory');
+        break;
+      case 'heatmap': {
+        const buckets = part.refs.every((r) => promShape(r.text).labels?.includes('le') === true);
+        if (
+          !buckets ||
+          flag(raw, 'options', 'calculate') ||
+          text(raw, 'dataFormat') === 'timeseries'
+        )
+          to.say('heatmapRaw');
+        break;
+      }
+    }
+    const paints = as !== 'stat' || options.colourMode !== 'none';
+    if (coloured && paints && (mode === '' || mode === 'thresholds'))
+      steps = own1 ?? fieldThresholds(defaults, false);
+    else if (coloured && own1 !== null) steps = own1;
+    if (as !== 'line') for (const code of steps.codes) to.say(code);
+    else if (steps.thresholds !== undefined || steps.codes.length > 0)
+      for (const code of steps.codes) if (code !== 'thresholdDefault') to.say(code);
+    const instantKind = ['stat', 'gauge', 'barchart', 'pie', 'bargauge', 'histogram'].includes(as);
+    if (instantKind && instant) options.queryType = 'instant';
+    else if (
+      instantKind &&
+      part.refs.some((r) =>
+        ready.some((q) => q.source.instant && part.sources.get(q.source.ref) === r.ref),
+      )
+    )
+      to.say('instantMixed');
+    const only = part.refs.length === 1 ? part.refs[0]?.legendFormat : undefined;
+    const name = only ?? undefined;
+    return {
+      kind: as,
+      ...field.vis,
+      ...(steps.thresholds === undefined ? {} : { thresholds: steps.thresholds }),
+      ...(legend === undefined ? {} : { legend }),
+      ...(name === undefined ? {} : { legendFormat: name }),
+      ...(Object.keys(options).length === 0 ? {} : { options }),
+    };
+  }
+}

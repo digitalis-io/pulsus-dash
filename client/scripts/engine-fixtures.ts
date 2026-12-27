@@ -231,6 +231,11 @@ export function registerClientHooks(): void {
       return next(url, context);
     },
     resolve(specifier, context, next) {
+      // The alias of vite.config.ts: the part of the package that has no export of its own.
+      if (specifier === 'parse5-sax-parser/feedback') {
+        const file = 'node_modules/parse5-sax-parser/dist/parser-feedback-simulator.js';
+        return next(pathToFileURL(join(CLIENT_ROOT, file)).href, context);
+      }
       if (/^\.\.?\//.test(specifier) && !/\.[cm]?[jt]sx?$/.test(specifier)) {
         try {
           return next(`${specifier}.ts`, context);

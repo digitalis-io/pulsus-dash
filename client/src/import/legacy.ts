@@ -1,2 +1,267 @@
-/* To be written (#888). */
-export const modernise = (..._args: readonly unknown[]): unknown => ({});
+/**
+ * The oldest panel kinds rewritten as the current ones (#888 M2): the old graph, the single stat, the pie plugin
+ * and the first gauges. Each has defaults of its own for what its file leaves out.
+ */
+import { flag, isRec, list, number, own, rec, text, type Rec } from './json';
+import { graphThresholds, listThresholds, type ThresholdResult } from './thresholds';
+
+export interface Modern {
+  readonly type: string;
+  readonly raw: Rec;
+  /** The thresholds of a kind that has them outside its field configuration. */
+  readonly thresholds?: ThresholdResult;
+  /** Members that have no place, by name. */
+  readonly lost: readonly string[];
+}
+
+const REDUCERS: Readonly<Record<string, string>> = {
+  current: 'lastNotNull',
+  avg: 'mean',
+  total: 'sum',
+  min: 'min',
+  max: 'max',
+  first: 'firstNotNull',
+  name: 'last',
+};
+const reducerOf = (s: string): string => REDUCERS[s] ?? s;
+
+/** Legend values in the old form, `{ values: true, current: true }`. */
+function legendOf(l: Rec): Rec {
+  const calcs = ['min', 'max', 'avg', 'current', 'total'].filter((k) => flag(l, k)).map(reducerOf);
+  return {
+    showLegend: own(l, 'show') !== false,
+    displayMode: flag(l, 'alignAsTable') ? 'table' : 'list',
+    placement: flag(l, 'rightSide') ? 'right' : 'bottom',
+    calcs: flag(l, 'values') ? calcs : [],
+  };
+}
+
+const limit = (y: unknown): Record<string, number> => ({
+  ...(number(y, 'min') === null ? {} : { min: number(y, 'min') ?? 0 }),
+  ...(number(y, 'max') === null ? {} : { max: number(y, 'max') ?? 0 }),
+});
+
+const NULLS: Readonly<Record<string, unknown>> = { connected: true, 'null as zero': 'zero' };
+
+/** A series override of the old graph: its matcher, and its members as properties. */
+function graphOverride(o: unknown, right: Rec): Rec {
+  const alias = text(o, 'alias');
+  const properties: { id: string; value: unknown }[] = [];
+  for (const [k, v] of Object.entries(isRec(o) ? o : {})) {
+    if (k === 'alias' || k === '$$hashKey') continue;
+    if (k === 'yaxis') {
+      if (v !== 2) continue;
+      properties.push({ id: 'custom.axisPlacement', value: 'right' });
+      if (text(right, 'format') !== '')
+        properties.push({ id: 'unit', value: text(right, 'format') });
+      for (const m of ['min', 'max'] as const) {
+        if (number(right, m) !== null) properties.push({ id: m, value: number(right, m) });
+      }
+    } else if (k === 'stack') properties.push({ id: 'custom.stacking', value: v });
+    else if (k === 'transform') properties.push({ id: 'custom.transform', value: v });
+    else if (k === 'color') properties.push({ id: 'color', value: v });
+    else properties.push({ id: `custom.${k}`, value: v });
+  }
+  const re = alias.startsWith('/') && alias.lastIndexOf('/') > 0;
+  return { matcher: { id: re ? 'byRegexp' : 'byName', options: alias }, properties };
+}
+
+function graph(raw: Rec): Modern {
+  const lost: string[] = [];
+  const [left, right] = [
+    rec({ y: list(raw, 'yaxes')[0] }, 'y'),
+    rec({ y: list(raw, 'yaxes')[1] }, 'y'),
+  ];
+  // The first releases had one member for both axes.
+  const units = list(raw, 'y_formats');
+  const unit = text(left, 'format') || (typeof units[0] === 'string' ? units[0] : '');
+  const mode = text(raw, 'xaxis', 'mode');
+  const reducer = list(raw, 'xaxis', 'values')[0];
+  const lines = own(raw, 'lines') !== false;
+  const bars = flag(raw, 'bars');
+  const points = flag(raw, 'points');
+  const log = number(left, 'logBase') ?? 1;
+  if (Object.keys(rec(raw, 'aliasColors')).length > 0) lost.push('aliasColors');
+  if (list(raw, 'timeRegions').length > 0) lost.push('timeRegions');
+  if (bars && lines) lost.push('lines');
+  if (flag(raw, 'dashes')) lost.push('dashes');
+  const fill = number(raw, 'fill') ?? 1;
+  const nulls = NULLS[text(raw, 'nullPointMode')];
+  const calcs = legendOf(rec(raw, 'legend'));
+  const defaults: Rec = {
+    unit,
+    ...limit(left),
+    ...(number(raw, 'decimals') === null ? {} : { decimals: number(raw, 'decimals') }),
+    links: [...list(raw, 'fieldConfig', 'defaults', 'links'), ...list(raw, 'options', 'dataLinks')],
+    color: { mode: 'palette-classic' },
+    custom: {
+      drawStyle: bars ? 'bars' : lines ? 'line' : 'points',
+      lineWidth: lines || bars ? (number(raw, 'linewidth') ?? 1) : 0,
+      fillOpacity: bars ? 80 : fill * 10,
+      gradientMode: (number(raw, 'fillGradient') ?? 0) > 0 ? 'opacity' : 'none',
+      lineInterpolation: flag(raw, 'steppedLine') ? 'stepAfter' : 'linear',
+      showPoints: points ? 'always' : 'never',
+      pointSize: (number(raw, 'pointradius') ?? 2) * 2,
+      spanNulls: nulls === true,
+      zeroNulls: nulls === 'zero',
+      stacking: {
+        mode: flag(raw, 'stack') ? (flag(raw, 'percentage') ? 'percent' : 'normal') : 'none',
+        group: 'A',
+      },
+      axisLabel: text(left, 'label'),
+      axisPlacement: own(left, 'show') === false ? 'hidden' : 'auto',
+      ...(log === 1 ? {} : { scaleDistribution: { type: 'log', log } }),
+    },
+  };
+  const tip = rec(raw, 'tooltip');
+  const type = mode === 'series' ? 'barchart' : mode === 'histogram' ? 'histogram' : 'timeseries';
+  return {
+    type,
+    lost,
+    thresholds: graphThresholds(list(raw, 'thresholds')),
+    raw: {
+      ...raw,
+      type,
+      fieldConfig: {
+        defaults,
+        overrides: [
+          ...list(raw, 'seriesOverrides').map((o) => graphOverride(o, right)),
+          ...list(raw, 'fieldConfig', 'overrides'),
+        ],
+      },
+      options: {
+        legend: calcs,
+        tooltip: {
+          mode: own(tip, 'shared') === false ? 'single' : 'multi',
+          sort: ['none', 'asc', 'desc'][number(tip, 'sort') ?? 0] ?? 'none',
+        },
+        ...(mode === 'series'
+          ? {
+              bySeries: true,
+              reduceOptions: {
+                calcs: [reducerOf(typeof reducer === 'string' ? reducer : 'total')],
+              },
+            }
+          : {}),
+        ...(mode === 'histogram' ? { bucketCount: number(raw, 'xaxis', 'buckets') } : {}),
+      },
+    },
+  };
+}
+
+/** Old value and range texts; the one that every file has, for no data, becomes a no-value text. */
+function oldMappings(raw: Rec): unknown[] {
+  const ranges = number(raw, 'mappingType') === 2;
+  const named = (x: unknown): boolean => text(x, 'text') !== '';
+  if (!ranges) return list(raw, 'valueMaps').filter((m) => named(m) && text(m, 'value') !== '');
+  return list(raw, 'rangeMaps')
+    .filter(named)
+    .map((m) => (own(m, 'from') === 'null' ? { value: 'null', text: text(m, 'text') } : m));
+}
+
+function singleStat(raw: Rec): Modern {
+  const gauge = flag(raw, 'gauge', 'show');
+  const coloured = flag(raw, 'colorBackground') || flag(raw, 'colorValue') || gauge;
+  const [prefix, postfix] = [text(raw, 'prefix').trim(), text(raw, 'postfix').trim()];
+  const lost: string[] = [];
+  let unit = text(raw, 'format') || 'none';
+  if (postfix !== '' && (unit === 'none' || unit === 'short')) unit = `suffix:${postfix}`;
+  else if (postfix !== '') lost.push('postfix');
+  if (prefix !== '') lost.push('prefix');
+  const named = text(raw, 'valueName') || 'avg';
+  const min = number(raw, 'gauge', 'minValue') ?? 0;
+  const max = number(raw, 'gauge', 'maxValue') ?? 100;
+  const type = gauge ? 'gauge' : 'stat';
+  return {
+    type,
+    lost,
+    thresholds: coloured
+      ? listThresholds(text(raw, 'thresholds'), list(raw, 'colors'))
+      : { codes: [] },
+    raw: {
+      ...raw,
+      type,
+      fieldConfig: {
+        defaults: {
+          unit,
+          ...(number(raw, 'decimals') === null ? {} : { decimals: number(raw, 'decimals') }),
+          ...(text(raw, 'nullText') === '' ? {} : { noValue: text(raw, 'nullText') }),
+          ...(gauge ? { min, max } : {}),
+          mappings: oldMappings(raw),
+        },
+        overrides: list(raw, 'fieldConfig', 'overrides'),
+      },
+      options: {
+        colorMode: flag(raw, 'colorBackground')
+          ? 'background'
+          : flag(raw, 'colorValue')
+            ? 'value'
+            : 'none',
+        graphMode: flag(raw, 'sparkline', 'show') ? 'area' : 'none',
+        textMode: named === 'name' ? 'name' : 'value',
+        orientation: 'auto',
+        reduceOptions: { calcs: [reducerOf(named)], values: false, fields: '' },
+        showThresholdMarkers: own(rec(raw, 'gauge'), 'thresholdMarkers') !== false,
+        single: true,
+      },
+    },
+  };
+}
+
+function pie(raw: Rec): Modern {
+  const share = number(raw, 'combine', 'threshold') ?? 0;
+  const legend = rec(raw, 'legend');
+  return {
+    type: 'piechart',
+    lost: share > 0 ? ['combine'] : [],
+    raw: {
+      ...raw,
+      type: 'piechart',
+      fieldConfig: { defaults: { unit: text(raw, 'format') || 'short' }, overrides: [] },
+      options: {
+        pieType: text(raw, 'pieType') === 'donut' ? 'donut' : 'pie',
+        displayLabels: text(raw, 'legendType') === 'On graph' ? ['name'] : [],
+        legend: {
+          showLegend: own(legend, 'show') !== false,
+          displayMode: 'table',
+          placement: 'right',
+          calcs: [],
+        },
+        reduceOptions: { calcs: [reducerOf(text(raw, 'valueName') || 'current')], values: false },
+      },
+    },
+  };
+}
+
+/** The first gauges and stats kept their field configuration in the options. */
+function oldOptions(raw: Rec): Rec {
+  const f = rec(raw, 'options', 'fieldOptions');
+  if (Object.keys(f).length === 0) return raw;
+  const now = rec(raw, 'fieldConfig', 'defaults');
+  const defaults: Record<string, unknown> = { ...rec(f, 'defaults'), ...now };
+  const old = own(defaults, 'thresholds') ?? own(f, 'thresholds');
+  if (Array.isArray(old)) defaults['thresholds'] = { mode: 'absolute', steps: old as unknown[] };
+  const xs = list(raw, 'fieldConfig', 'overrides');
+  return {
+    ...raw,
+    fieldConfig: { defaults, overrides: xs.length > 0 ? xs : list(f, 'overrides') },
+    options: {
+      ...rec(raw, 'options'),
+      reduceOptions: {
+        calcs: list(f, 'calcs'),
+        values: own(f, 'values') === true,
+        fields: '',
+        ...rec(raw, 'options', 'reduceOptions'),
+      },
+    },
+  };
+}
+
+/** `raw` as a panel of the current kinds; one that is current already is as it was. */
+export function modernise(raw: Rec): Modern {
+  const type = text(raw, 'type');
+  if (type === 'graph' || type === 'graph-old') return graph(raw);
+  if (type === 'singlestat') return singleStat(raw);
+  if (type.endsWith('piechart-panel')) return pie(raw);
+  return { type, raw: oldOptions(raw), lost: [] };
+}
