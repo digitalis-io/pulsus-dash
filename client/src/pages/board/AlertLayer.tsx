@@ -426,29 +426,33 @@ const chipWidth = (text: string): number => 6.5 * text.length + space['4'];
 /**
  * Where a stack of chips of this size hides no bar and no value of a bar chart: its right edge and its top.
  * Bars that stand are looked through from the right for some that end under the stack at the plot's top;
- * those that lie from the lower end, over the lines' end marks, for some that end left of it. Null: nowhere.
+ * those that lie from the lower end, over the lines' end marks, for some that end left of it. Either way the
+ * room between two bars will do (#883). Null: nowhere.
  */
 export function chipRoom(
   { plot, bars }: Pick<FrameSummary, 'plot' | 'bars'>,
   width: number,
   height: number,
 ): { readonly right: number; readonly y: number } | null {
-  const { along = false, ends = [] } = bars ?? {};
+  const { along = false, ends = [], across = [] } = bars ?? {};
   const edge = plot.x + plot.width - space['4'];
   const [from, to, need] = along
     ? [plot.y, plot.y + plot.height - space['2'], height]
     : [plot.x, edge, width];
   const step = (along ? plot.height : plot.width) / Math.max(1, ends.length);
-  // The stack's far edge: at the end, else before each bar in turn.
-  for (let k = ends.length; k >= 0; k -= 1) {
-    const b = Math.min(to, from + k * step);
+  // The bars and values in the way, each with a hairline around it.
+  const taken = ends.flatMap((end, i) => {
+    if (along ? end < edge - width : end > plot.y + height) return [];
+    const mid = from + (i + 0.5) * step;
+    const half = Math.min(step, (across[i] ?? step) + space['0-5']) / 2;
+    return [{ lo: mid - half, hi: mid + half }];
+  });
+  // The stack's far edge: at the end, else before each of them in turn.
+  for (const b of [to, ...taken.map((t) => Math.min(to, t.lo)).reverse()]) {
     if (b - need < from) return null;
-    const free = ends.every((end, i) => {
-      const lo = from + i * step;
-      if (lo >= b || lo + step <= b - need) return true;
-      return along ? end < edge - width : end > plot.y + height;
-    });
-    if (free) return along ? { right: edge, y: b - height } : { right: b, y: plot.y };
+    if (taken.every((t) => t.lo >= b || t.hi <= b - need)) {
+      return along ? { right: edge, y: b - height } : { right: b, y: plot.y };
+    }
   }
   return null;
 }

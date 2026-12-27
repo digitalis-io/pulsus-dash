@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-25 |
+| **Version** | 1.18-rc · 2026-12-27 |
 | **Milestone** | M-UI2 (host, selection, Esc ladder, pivots on boards and Explore) → M-UI4 (Pin, Create alert, Ask AI) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0017](../adr/0017-react-router.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md) |
 | **Source draft** | plans/164, plans/184 (not tracked) |
@@ -80,7 +80,8 @@ time is the exact ns as a decimal string. NaN reads "no value".
 
 #### T25-005 — Gestures
 **MUST** — §4.2. A click is a left press with no modifier that moved < `chart-brush-min` px and committed
-no camera move.
+no camera move. A finger's tap is a click too: what the browser takes for one, so a finger that scrolls
+the page opens nothing (#871).
 
 #### T25-006 — Shared selection
 **MUST** — One page `Selection`, in memory only (T21-009).
@@ -477,6 +478,7 @@ Fixture P: a board origin {p1, "p99 latency", promql `histogram_quantile(0.99, x
 | unit:inspector-accent, unit:inspector-highlight, unit:inspector-colour (2026-12-01) | inspector/accent.test.ts, inspector/highlight.test.ts, inspector/Inspector.test.tsx | a log line, P, a bucket; LogQL and PromQL queries; a marked line | the level, series (`seriesColourIndex`), state or no accent; label kinds and hues; tokens that join back to the query, labels, regexes, functions, numbers; `\|=` literals and level words marked, at most 64; the chip's glyph and name; a reason is the tooltip that describes its control | no accent | T25-009, §4.4 |
 | unit:clipboard-denied | inspector/Inspector.test.tsx | `writeText` rejects; Copy value; fake timers | "Couldn't copy" shown, then gone at 4 000 ms | new | T25-015 |
 | e2e:inspector-open | e2e/inspector.spec.ts | stub board with line, bars, heatmap, stat and logs; Explore › Metrics and › Logs | per kind, a click opens the "Inspector" aside within 250 ms + 1 frame, with heading and value; Enter does the same and focuses the heading; the board origin is outlined; Explore has no Explore chip | new | VIZ-003, T25-001/014 |
+| e2e:chart-tap | e2e/chart-tap.spec.ts | a board of a line, time bars, a heatmap and a state timeline, and Explore; a touch screen | a tap opens the Inspector on each; a finger that scrolls the page over a chart opens nothing |
 | e2e:inspector-sections, e2e:inspector-pivot-nav | same | P's stub series, clicked at 13:41:30 (the e2e transcript sits on the 15 s PromQL grid, #303; Logs ±1 min is 13:40:30–13:42:30) | sections in order; 2 chips enabled and 4 disabled with visible reasons; 3 actions disabled. Logs opens Explore › Logs at ±1 min with q `{service_name="checkout"}`; a plain click and Shift-click navigate and Back restores the board; Ctrl-click opens a new page with the same href | new | INT-034, INT-035, INT-036 |
 | e2e:inspector-escape | same | keyboard crosshair on p1, then Enter | Esc 1 on the slider clears the crosshair; Tab into the Inspector; Esc 2 clears the selection; Esc 3 closes it and focus returns to the slider; with the panel editor open, Esc closes only the editor | new | INT-016 |
 | e2e:selection-sources | same | Panels A and B (line) on one query (k1, k2); press "Select k1" in A's legend table; then again | B (and A) on the next frame: k1 drawn last over the focus underlay and k2 at 0.35 alpha (screenshot `selection-b` of B matches, and differs from `selection-none`); no Inspector; pressing again → `selection-none` | no highlight | T02-025, T25-006/016 |
@@ -550,3 +552,4 @@ None blocking. The translucent material is new; switching to opaque `surface-1` 
 | 1.15-rc | 2026-12-01 | Owner decision: §4.4 colour and depth: the context accent (`InspectorModel.accent`: level, state, series), its header band, tint, glow and chip; section icons and rhythm; label key icons and hues; tonal pivots; Label filter chips in their key's hue; unavailable items as quiet ghosts with a lock and their reasons as tooltips (T25-009 amended); the log line card and its marks; the highlighted query; `elevation.3` and the sheen |
 | 1.16-rc | 2026-12-25 | #847: §4.4 the sheet takes no pointer for 500 ms after a click opens or expands it, or until the pointer moves away, so the second click of a double-click reaches the chart |
 | 1.17-rc | 2026-12-25 | #849: §4.3 a bar over time pivots to the step it covers, ± 1 min |
+| 1.18-rc | 2026-12-27 | #871: T25-005 a finger's tap is a click |

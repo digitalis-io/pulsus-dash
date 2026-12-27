@@ -368,6 +368,34 @@ describe('camera', () => {
     expect(h.brush).toEqual([]);
   });
 
+  // #871: the browser tells a tap from a scroll: only a tap ends in a click.
+  it('a finger’s tap selects what is under it, once; a scroll or a mouse’s click event nothing', () => {
+    const h = setup();
+    const p = at(last(h), 0.5);
+    const click = (pointerType: string, x = p.x, y = p.y) =>
+      pointer(h.canvas, 'click', x, y, { pointerType });
+    const T = { pointerType: 'touch' };
+    pointer(h.canvas, 'pointerdown', p.x, p.y, T);
+    pointer(h.canvas, 'pointerup', p.x + 6, p.y, T);
+    expect(h.select).toEqual([]);
+    click('touch', p.x + 6);
+    expect(h.select).toHaveLength(1);
+    expect(h.select[0]?.source).toBe('pointer');
+    // A scroll: the browser takes the finger, and no click follows.
+    pointer(h.canvas, 'pointerdown', p.x, p.y, T);
+    pointer(h.canvas, 'pointercancel', p.x, p.y + 30, T);
+    expect(h.select).toHaveLength(1);
+    // A mouse's press has selected at its release.
+    pointer(h.canvas, 'pointerdown', p.x, p.y, { pointerType: 'mouse', buttons: 1 });
+    pointer(h.canvas, 'pointerup', p.x, p.y, { pointerType: 'mouse' });
+    click('mouse');
+    expect(h.select).toHaveLength(2);
+    // Under the plot there is no mark.
+    pointer(h.canvas, 'pointerdown', p.x, p.y, T);
+    click('touch', p.x, last(h).plot.y + last(h).plot.height + 8);
+    expect(h.select).toHaveLength(2);
+  });
+
   // Code review r1 #2: a page scroll that passes over a plot keeps scrolling there, even while
   // the chart's own wheel gesture has not yet committed (Appendix A §A.10).
   it('scroll latch during a pending wheel gesture', () => {
@@ -645,8 +673,8 @@ describe('camera', () => {
     h.frame.dispose();
     h.advance(400);
     expect(h.commit).toEqual([]);
-    // The controller's 12 and the frame's `contextrestored` (#296).
-    expect(off).toHaveBeenCalledTimes(13);
+    // The controller's 13 and the frame's `contextrestored` (#296).
+    expect(off).toHaveBeenCalledTimes(14);
   });
 
   it('sub-minimum preview survives a wider external window', () => {

@@ -630,6 +630,12 @@ describe('how far the bars reach', () => {
     expect(a.bars?.ends).toHaveLength(5);
     expect(a.bars?.ends[0]).toBeCloseTo(x(120) + 4 + 21);
     expect(a.bars?.ends[4]).toBeCloseTo(x(3) + 4 + 7);
+    // Bars thicker than their values are high.
+    const across = a.bars?.across ?? [];
+    expect(across).toHaveLength(5);
+    expect(new Set(across).size).toBe(1);
+    expect(across[0]).toBeGreaterThan(14);
+    expect(across[0]).toBeLessThan(a.plot.height / 5);
   });
 
   it('upright: its top and the value over it; without values the bar alone', () => {
@@ -637,6 +643,9 @@ describe('how far the bars reach', () => {
     const tall = show(h, spec({ orientation: 'vertical' }), cats(versions()));
     const bare = show(h, spec({ orientation: 'vertical', valueLabels: false }), cats(versions()));
     expect(tall.bars?.along).toBe(false);
+    // A value wider than its bar: 21 px over a thin one.
+    const thin = show(h, spec({ orientation: 'vertical' }), cats(versions()), 140, 300);
+    expect(thin.bars?.across[0]).toBe(21);
     const ends = bare.bars?.ends ?? [];
     expect([...ends].sort((p, q) => p - q)).toEqual(ends);
     expect(ends[0]).toBeGreaterThanOrEqual(bare.plot.y);
