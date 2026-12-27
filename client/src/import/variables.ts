@@ -630,7 +630,9 @@ class Planner {
         notes.push(note('varQuery', at, { query: source }));
       }
     }
-    if (q === null) return none;
+    // The store of logs lists the values of streams only: a metric's name there is an error in the source too.
+    if (q === null || (lang === 'logql' && q.selector !== '' && !q.selector.startsWith('{')))
+      return none;
     if (filter !== null && filter.part === null && filter.pattern === null) {
       notes.push(note('varFilterDropped', at, { regex: text(raw, 'regex') }));
     }
@@ -746,6 +748,7 @@ class Planner {
       bare: values !== null && values.length > 0 && values.every((v) => BARE.test(v)),
       empty: false,
       fixed: false,
+      ...(chosenAll && /^(\.\*|[()])*$/.test(allValue ?? '') ? { wide: true } : {}),
     });
     to.done(def, uses);
   }

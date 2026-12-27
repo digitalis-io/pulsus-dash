@@ -35,6 +35,8 @@ export interface VarPlan {
   readonly bare: boolean;
   /** It lists nothing: a negative matcher compares with the empty text. */
   readonly empty: boolean;
+  /** It opens on All, and its All takes the empty text too. */
+  readonly wide?: boolean;
   /** The label whose values it lists; elsewhere nobody has asked for what an empty one finds. */
   readonly label?: string;
   /** Writing the value in loses nothing: a constant. */

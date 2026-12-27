@@ -607,6 +607,34 @@ it('a value that is written into the query stands in the title and the name too'
   );
 });
 
+it('a log query without a matcher that chooses is refused, so it is no panel', async () => {
+  const logs = (expr: string) => ({
+    ...panel('logs', [target('A', expr)]),
+    datasource: { type: 'loki' },
+  });
+  // The store of logs knows no metric's name: this variable never lists anything.
+  const v = {
+    name: 'v',
+    type: 'query',
+    datasource: { type: 'loki' },
+    query: 'label_values(kube_pod_info, ns)',
+  };
+  const gone = await convert(logs('{ns="$v"} |= "x"'), vars(v));
+  expect(variableQuestions(gone.source, new Map())).toEqual([]);
+  expect([gone.verdict, gone.codes]).toEqual(['missing', expect.arrayContaining(['logSelector'])]);
+  const list = { ...v, query: 'label_values(ns)' };
+  expect((await convert(logs('{ns="$v"}'), vars(list), { v: [], 'v (label)': [] })).verdict).toBe(
+    'missing',
+  );
+  expect((await convert(logs('{ns="$v"}'), vars(list), { v: ['a'] })).verdict).toBe('exact');
+  expect((await convert(logs('{ns="$v", app="shop"}'), vars(v))).verdict).toBe('approximated');
+  expect((await convert(logs('sum(rate({ns=~".*"} | a="b" [5m]))'))).verdict).toBe('missing');
+  expect((await convert(logs('{a!=""}'))).verdict).toBe('exact');
+  const all = { ...list, includeAll: true, allValue: '.*' };
+  expect((await convert(logs('{ns=~"$v"}'), vars(all), { v: ['a'] })).verdict).toBe('missing');
+  expect((await convert(logs('{ns=~"$v-x"}'), vars(all), { v: ['a'] })).verdict).toBe('exact');
+});
+
 it('9: few points and a macro of the step', async () => {
   const few = (expr: string, more: Json = { maxDataPoints: 1 }) =>
     convert(panel('timeseries', [target('A', expr)], more));

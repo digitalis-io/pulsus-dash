@@ -34,6 +34,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   variableMissing: 'The variable ${name} has no value to write into the query',
   refused: 'The converted panel was refused ({error}); its queries are kept as text',
   empty: 'The panel has no query',
+  logSelector: 'The log query {ref} selects every stream now, which the store of logs refuses',
   languagesSplit: 'Metric and log queries of one panel became panels of their own',
   panelTime: 'The panel’s own time ({time}) is not kept: it shows the time of the board',
   panelDescription: 'The description is not shown: {text}',

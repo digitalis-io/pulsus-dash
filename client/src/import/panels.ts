@@ -471,6 +471,36 @@ function isTotal(q: Query, name: string, kept: string): boolean {
   return by.length > 0 && labels !== null && !by.some((l) => labels.includes(l));
 }
 
+/**
+ * Whether each selector of a log query has a matcher that an empty value fails: the store refuses one without. A
+ * variable that lists nothing matches everything.
+ */
+function chooses(s: string, plans: VarPlans): boolean {
+  const x = scan(s, 'logql');
+  const plain = blanked(s, x);
+  const empty = new Set(
+    [...plans.values()].filter((v) => v.empty || v.wide === true).map((v) => v.name),
+  );
+  let from = plain.indexOf('{');
+  for (; from >= 0; from = plain.indexOf('{', from + 1)) {
+    const to = plain.indexOf('}', from);
+    const mine = x.strings.filter((q) => q.from > from && (to < 0 || q.to <= to) && q.op !== null);
+    const some = mine.some((q) => {
+      // The text with everything in it that can be empty taken out.
+      const body = q.refs
+        .filter((r) => empty.has(r.name))
+        .reduceRight((t, r) => t.slice(0, r.from) + t.slice(r.to), s.slice(0, q.to - 1))
+        .slice(q.from + 1);
+      if (q.op?.text === '!=') return body === '';
+      if (q.op?.text === '!~') return false;
+      return q.op?.text === '=' ? body !== '' : !/^(\.\*|[()])*$/.test(body);
+    });
+    // A variable outside strings, `${name}`, is no selector.
+    if (!some && plain[from - 1] !== '$') return false;
+  }
+  return true;
+}
+
 /** Whether a query answers with log lines: a selector and its pipeline, without a function around them. */
 const logLines = (q: Ready): boolean => q.source.lang === 'logql' && /^[\s(]*\{/.test(q.text);
 
@@ -702,6 +732,23 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     ready.push({ source: q, text: number1 ? `vector(${got.text}\n)` : got.text, legend });
   }
 
+  const wide = ready.find((q) => q.source.lang === 'logql' && !chooses(q.text, c.plans));
+  if (wide !== undefined) {
+    n.say('logSelector', { ref: wide.source.ref });
+    for (const x of used) queries.add(x.text);
+    const was = `This panel was a "${shown}" of the source. A query of it selects every log stream now, which is refused.`;
+    return done(
+      [
+        asText(
+          title,
+          was,
+          used.map((x) => x.text),
+          false,
+        ),
+      ],
+      'text',
+    );
+  }
   retitle();
 
   const known = Object.hasOwn(KINDS, m.type);

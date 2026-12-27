@@ -45,6 +45,7 @@ export const NOTES = {
   variableMissing: 'missing',
   refused: 'missing',
   empty: 'missing',
+  logSelector: 'missing',
   languagesSplit: 'look',
   panelTime: 'approximated',
   panelDescription: 'look',
