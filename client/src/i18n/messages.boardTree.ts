@@ -1,6 +1,11 @@
 /** The board tree's strings (#877), a catalogue of its own that loads with it (`tt`). */
 export const boardTreeMessages = {
   tree: 'Boards',
+  shared: 'Shared',
+  personal: 'Personal',
+  aboutPersonal: 'About Personal',
+  notPrivate:
+    'Not private yet. Until sign-in is set up, everyone who can open this site sees these boards.',
   add: 'New board or folder',
   newBoard: 'New board',
   newFolder: 'New folder',
@@ -19,22 +24,44 @@ export const boardTreeMessages = {
 
   // What takes the place of rows.
   none: 'No boards yet',
+  noPersonal: 'No personal boards',
   empty: 'Empty',
   cut: 'Not all boards are shown',
 
   // The dialogs.
   name: 'Name',
-  in: 'In',
-  top: 'Boards',
+  folder: 'Folder',
   cancel: 'Cancel',
   create: 'Create',
   save: 'Save',
   'folder.new': 'New folder',
   'folder.rename': 'Rename folder',
   'folder.delete': 'Delete folder',
+  'folder.left': '“{title}” is no longer in {area}',
   'move.title': 'Move “{title}”',
   'move.to': 'Move to',
   'move.go': 'Move',
+  'move.ask': 'Move “{title}” to {to}?',
+  'move.confirm': 'Move to Personal',
+  'leave.it': 'It leaves Shared.',
+  'leave.one': 'Its board leaves Shared.',
+  'leave.many': 'Its {n} boards leave Shared.',
+  'lose.it': 'Other people can no longer open it.',
+  'lose.one': 'Other people can no longer open its board.',
+  'lose.many': 'Other people can no longer open its {n} boards.',
+  'lose.links.one': '1 alert rule loses its link and goes on firing.',
+  'lose.links.many': '{n} alert rules lose their link and go on firing.',
+  'lose.links.oneMore': '1 alert rule, and others you can’t see, lose their link and go on firing.',
+  'lose.links.manyMore':
+    '{n} alert rules, and others you can’t see, lose their link and go on firing.',
+  'lose.links.hidden': 'Alert rules you can’t see lose their link and go on firing.',
+  'lose.filed.one': '1 alert rule filed in it moves to the top level of Shared.',
+  'lose.filed.many': '{n} alert rules filed in it move to the top level of Shared.',
+  'lose.filed.oneMore':
+    '1 alert rule filed in it, and others you can’t see, move to the top level of Shared.',
+  'lose.filed.manyMore':
+    '{n} alert rules filed in it, and others you can’t see, move to the top level of Shared.',
+  'lose.filed.hidden': 'Alert rules you can’t see, filed in it, move to the top level of Shared.',
   'block.here': 'It is here',
   'block.itself': 'Itself',
   'block.inside': 'Inside it',
@@ -59,6 +86,13 @@ export const boardTreeMessages = {
   'did.create': 'Created “{title}”',
   'did.rename': 'Renamed to “{title}”',
   'did.move': 'Moved “{title}” to {to}',
+  'did.share': 'Shared “{title}”: everyone in the organisation sees it now',
+  'did.undo': 'Moved “{title}” back to {to}',
+  'did.undoRules': 'Its alert rules stay at the top level of Shared',
+  'did.movedOn': '“{title}” has been moved to {to} since, and stays there',
+  'did.undoLater': '“{title}” was not moved back yet',
+  'did.undoGone': 'Its old folder is gone. “{title}” stays where it is',
+  undo: 'Undo',
   'did.delete': 'Deleted “{title}”. {what} moved to {to}',
   'did.deleteEmpty': 'Deleted “{title}”',
   'did.starFailed': 'The star could not be saved',
@@ -73,7 +107,9 @@ export const boardTreeMessages = {
   'folders.parent.unknown': 'That folder was deleted meanwhile',
   'folders.parent.ownSubtree': 'A folder can’t move into itself',
   'folders.parent.tooDeep': 'Folders go five levels deep',
-  'folders.tooMany': 'There are 500 folders, the most there can be',
+  'folders.tooMany': 'This area has 500 folders, the most it can have',
+  'folders.move.tooLarge':
+    'This folder has over 10,000 boards, too many to move between Shared and Personal at once',
   'folders.delete.nameTaken':
     '“{to}” already has a folder “{title}”. Rename or move one of the two first.',
   'boards.folder.unknown': 'That folder was deleted meanwhile',
