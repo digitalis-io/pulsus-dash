@@ -411,18 +411,19 @@ starts at, so the previous release keeps it right too. Depth, the 500 folders an
   `COLLATE "C"` here and in the dispatcher's lock of its rules, whatever the database's order. A folder of over 10 000 boards is refused. A board write looks at the owner again once it holds the board's row.
 - *Audit.* Events in a Personal area have no diff; a move between the areas has the areas and the uids it is about.
 
-**Imports (#888, migration 49, SRF-025, [ADR-0090](../adr/0090-one-dashboard-converter-in-the-client.md)).**
+**Imports (#888, migration 49, SRF-025, [ADR-0091](../adr/0091-one-dashboard-converter-in-the-client.md)).**
 `board_imports (org_id, board_id, version, source_key, source_hash, source_name, converter, report, created_at)` has one
 immutable row for each version that an import wrote, inserted in that version's transaction; the version's `source` is
-`import`. `report` is an object of at most 512 KiB that the server never reads.
+`import`. `report` is an object of at most 512 KiB that the server never reads, as `json`: its text comes
+back as it was sent, while `jsonb` would write a number like 1e-16383 out in full.
 - *The newest record* of a board is the newest that counts for the viewer: one whose version is **above**
   `shared_version`, or whose version the viewer wrote. `shared_version` is the head at the move, so an import made in
   Personal has that very version and stays private after the move (IA-029).
 - *Recognition.* A create with a key first takes a transaction-scoped advisory lock on (organisation, key), before any
   row. It is refused while a live board that the viewer may see, in the same area, has the key in its newest record, by the
   same statement as the lookup's: what the lookup hides isn't told by a refusal either.
-- *Replace.* A save with a record is refused unless the head is the newest record's version, checked under the board's
-  row lock and after the ETag. An unchanged spec writes neither version nor record.
+- *Replace.* A save with a record is refused unless it has the newest record's key and the head is that record's
+  version, checked under the board's row lock and after the ETag. An unchanged spec writes neither version nor record.
 - *The previous release* knows no record: a board it saves has a head past its newest record, thus an edited one.
 
 (`array_to_string` on a nullable `tags` is wrapped with `coalesce` in the real migration.)
@@ -1699,7 +1700,7 @@ dry run and its digest, recomputed under lock at commit (another digest: nothing
 line; no `import_jobs` row.
 
 **Existing dashboard JSON → Board** ([05](../product/05-visualisation-catalogue.md) §11). The converter is the client's
-([ADR-0090](../adr/0090-one-dashboard-converter-in-the-client.md),
+([ADR-0091](../adr/0091-one-dashboard-converter-in-the-client.md),
 [T28](T28-field-configuration-and-import.md) T28-009); the server keeps the record of §4.3 and gives the board a uid of its
 own:
 
@@ -2546,7 +2547,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
-| 1.64-rc | 2026-12-27 | #888 part A1 (migration 49, [ADR-0090](../adr/0090-one-dashboard-converter-in-the-client.md)): §4.3 `board_imports`, recognition and replace; §4.10 the dashboard converter is the client's; §3 SRF-025 |
+| 1.64-rc | 2026-12-27 | #888 part A1 (migration 49, [ADR-0091](../adr/0091-one-dashboard-converter-in-the-client.md)): §4.3 `board_imports`, recognition and replace; §4.10 the dashboard converter is the client's; §3 SRF-025 |
 | 1.63-rc | 2026-12-26 | #60 part A (migration 48, [ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.2 `users`, `user_passwords`, `sessions`, `known_devices`, `sign_in_failures` and the switch as built, the two forms of `pulsus_bind_org`, `job_leases_sign_in_bar`; T11-027 the password hashes |
 | 1.62-rc | 2026-12-26 | #879 part A, code review: §4.3 one lock order for rules in any locale, at most 10 000 boards in a move between areas |
 | 1.61-rc | 2026-12-26 | #879 part A (migration 47): §4.3 the areas Shared and Personal: `folders.owner_id` with its trigger and root index, `boards.shared_version`, the audience of each statement, the locks of a move between areas; §3 IA-029 |

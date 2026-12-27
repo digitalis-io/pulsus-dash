@@ -1396,7 +1396,7 @@ To alerting a personal board is a missing board, for its owner too ([alert rules
 ### Imported boards
 
 The server doesn't convert dashboards of other tools; the client does
-([ADR-0090](../../designs/adr/0090-one-dashboard-converter-in-the-client.md)). It stores such a board like any other and
+([ADR-0091](../../designs/adr/0091-one-dashboard-converter-in-the-client.md)). It stores such a board like any other and
 beside it a record: where the board came from, and the report of the conversion (#888, SRF-025). The code is in
 `boards/imports.go`, `store/board_imports.go` and `gateway/imports.go`.
 
@@ -1408,7 +1408,7 @@ beside it a record: where the board came from, and the report of the conversion 
 | `hash` | the SHA-256 of the board at its source, 64 lower-case hex digits |
 | `name` | the file's name, at most 200 characters |
 | `converter` | the version of the converter, from 1 |
-| `report` | a JSON object of at most 512 KiB, not deeper than 32. It is stored and answered as data, never read. With the spec it must fit the 2 MiB of a body |
+| `report` | a JSON object of at most 512 KiB, not deeper than 32. It is stored and answered as data, as it was sent, never read. With the spec it must fit the 2 MiB of a body |
 | `again` | creates only: `true` makes another board of a key that has one |
 
 Board, version (`source` is `import`) and record are written in one transaction, or none of them. A bad member is
@@ -1419,6 +1419,7 @@ Board, version (`source` is `import`) and record are written in one transaction,
 - **Replace.** A `PUT` with `import` is a new version with its own record. 409 with `hint.reason` `edited` when somebody has
   saved the board since its last import, or it was never imported; a stale `If-Match` is the usual
   409. An unchanged spec writes nothing: `changed` is false, and the record stays as it was, report included.
+  A `key` that isn't the one of the board's record is 400 at `/import/key` (`imports.key.other`).
 - **Lookup.** `POST /board-imports/lookup` answers which of the keys have live boards that the caller may see, at most
   1,000, in both areas: `{"key","hash","converter","uid","title","folder","etag","edited"}`. A key can have several.
 - **Report.** `GET /boards/{uid}/import` is the newest record. A board without one is 404 like an unknown board.

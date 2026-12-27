@@ -39,7 +39,7 @@ type ImportedBoard struct {
 // ImportRecord is a board's newest record.
 type ImportRecord struct {
 	Version   int64
-	Name      string
+	Key, Name string
 	Converter int64
 	CreatedAt time.Time
 	Report    []byte
@@ -59,15 +59,15 @@ func (e *ImportEditedError) Error() string { return "board edited since its impo
 // ImportKeyError refuses a replace: the board's record is of another source board.
 type ImportKeyError struct{}
 
-func (e *ImportKeyError) Error() string { return "this board was imported from another board" }
+func (e *ImportKeyError) Error() string { return "this board was imported from another source board" }
 
 // BoardImports is the import half of the boards service. A record of a board moved to Shared from before that
 // move is there for its author alone (IA-029).
 type BoardImports interface {
 	// ImportBoard is CreateBoardIn with a record, both or neither; or a *ImportedError.
 	ImportBoard(ctx context.Context, rc *RequestCtx, spec []byte, folder string, i BoardImport) (Board, error)
-	// ReplaceImport is SaveBoard with a record, for a board nobody edited since its import; or a
-	// *ImportEditedError. An unchanged spec writes neither version nor record.
+	// ReplaceImport is SaveBoard with a record of the same key, for a board nobody edited since its import; or
+	// a *ImportKeyError or a *ImportEditedError. An unchanged spec writes neither version nor record.
 	ReplaceImport(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, spec []byte, message string, i BoardImport) (SaveResult, error)
 	// LookupImports is at most ImportBoardsMax boards of the keys, by key, then uid.
 	LookupImports(ctx context.Context, rc *RequestCtx, keys []string) ([]ImportedBoard, error)

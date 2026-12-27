@@ -157,7 +157,7 @@ func TestImportBounds(t *testing.T) {
 			}
 		})
 	}
-	// What a report may hold: a key and a report at their limits, and half a surrogate pair, which jsonb refuses.
+	// What a report may hold: a key and a report at their limits, and half a surrogate pair.
 	f := &fakeImports{board: sampleBoard(1, 1)}
 	body := importBody(map[string]any{"key": strings.Repeat("é", 200), "report": json.RawMessage(`{"a":"\ud800"}`)})
 	if r := call(t, importServer(f), "POST", boardsPath, body); r.code != 201 || string(f.got.Report) != "{\"a\":\"\ufffd\"}" {

@@ -304,11 +304,14 @@ func (b *boards) fail(ctx context.Context, op string, err error, submitted json.
 	var me *core.MoveConfirmError
 	var ie *core.ImportedError
 	var ee *core.ImportEditedError
+	var ke *core.ImportKeyError
 	switch {
 	case errors.As(err, &ie):
 		return errResponse{status: http.StatusConflict, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Conflict, Message: ie.Error(), Hint: hint("reason", "imported", "uid", ie.UID)}}}
 	case errors.As(err, &ee):
 		return errResponse{status: http.StatusConflict, body: api.BoardConflict{Error: api.ErrorBody{Code: api.Conflict, Message: ee.Error(), Hint: hint("reason", "edited")}, Current: toAPIBoard(ee.Current)}}
+	case errors.As(err, &ke):
+		return *invalidFields([]spec.FieldError{{Pointer: "/import/key", MessageKey: importKeyOther}})
 	case errors.As(err, &me):
 		return moveConflict(me)
 	case errors.As(err, &fe):
