@@ -1006,7 +1006,7 @@ class Canvas2DFrame implements ChartFrame {
     }
     // The range morph: the camera's tweens and the reveal redraw the layer every frame.
     const ticking = this.ctl.animating;
-    if (ticking) this.ctl.tick(this.r.now());
+    const landed = ticking && !this.ctl.tick(this.r.now());
     // Off screen, a follow's motion frames are not drawn: the landed frame is (ADR-0054).
     const st = this.statTween;
     const countsOn = st !== null && st.started && !st.at(this.r.now()).done;
@@ -1020,7 +1020,7 @@ class Canvas2DFrame implements ChartFrame {
     // A pointer on a moving plot: the crosshair reads the time under it each frame.
     if (ticking && this.ctl.pointer !== null) this.hoverDirty = true;
     // A state timeline's focused mark is read again where the glide lands (#873).
-    if (ticking && !this.ctl.animating && this.stateKeys.active) this.hoverDirty = true;
+    if (landed && this.stateKeys.active) this.hoverDirty = true;
     // A bar chart in motion redraws its layer each frame, and once more where the motion lands.
     const barAnim = isCategorical(this.spec) && this.barMotion.animating(this.r.now());
     if (barAnim || this.barWasAnimating) this.layerDirty = true;
