@@ -3,6 +3,7 @@
  * files, the network and the terminal are its caller's (`scripts/import-boards.ts`).
  */
 import { noteText, readMessages } from '../i18n/messages.import';
+import { flag, own, text } from './json';
 import { readSource } from './read';
 import type { Note } from './report';
 import {
@@ -109,6 +110,8 @@ export interface World {
   readonly tracked: (name: string) => boolean;
 }
 
+/** The most values that the server lists for a question. */
+const MAX_LISTED = 10_000;
 const MAX_FILES = 200;
 const MAX_TOTAL = 64 * 1024 * 1024;
 const TIMEOUT_MS = 60_000;
@@ -216,7 +219,7 @@ interface Read1 {
   readonly file: SourceFile;
 }
 
-function readAll(a: Args, w: World): { path: string; text: string }[] | string {
+function readAll(a: Args, w: World): { path: string; source: string }[] | string {
   let files: { readonly path: string; readonly size: number }[];
   try {
     files = w.files(a.paths);
@@ -228,7 +231,7 @@ function readAll(a: Args, w: World): { path: string; text: string }[] | string {
     return `${String(files.length)} files; at most ${String(MAX_FILES)} in one run`;
   }
   if (files.reduce((n, f) => n + f.size, 0) > MAX_TOTAL) return 'more than 64 MiB in one run';
-  return files.map(({ path }) => ({ path, text: w.read(path) }));
+  return files.map(({ path }) => ({ path, source: w.read(path) }));
 }
 
 async function importFiles(a: Args, w: World): Promise<number> {
@@ -256,8 +259,8 @@ async function importFiles(a: Args, w: World): Promise<number> {
   };
 
   const files: Read1[] = [];
-  for (const { path, text } of texts) {
-    const r = await readSource(text);
+  for (const { path, source } of texts) {
+    const r = await readSource(source);
     if (r.ok) files.push({ path, file: r });
     else {
       failures++;
@@ -271,8 +274,7 @@ async function importFiles(a: Args, w: World): Promise<number> {
     try {
       const b = await send('GET', '/bootstrap');
       if (b.status !== 200) throw new Error(refusal(b));
-      const v = (b.body as { default_tenant?: unknown } | null)?.default_tenant;
-      tenant = typeof v === 'string' ? v : '';
+      tenant = text(b.body, 'default_tenant');
     } catch (e) {
       w.print(`the server does not answer: ${e instanceof Error ? e.message : String(e)}`);
       return 1;
@@ -290,11 +292,12 @@ async function importFiles(a: Args, w: World): Promise<number> {
           from: Math.floor(atMs(from, now)),
           to: Math.floor(atMs(to, now)),
           vars: q.vars,
+          limit: MAX_LISTED,
         });
-        const values = (r.body as { values?: unknown } | null)?.values;
-        return r.status === 200 && Array.isArray(values)
-          ? values.filter((v) => typeof v === 'string')
-          : null;
+        // A list that was cut says nothing of a saved value that isn't on it.
+        if (r.status !== 200 || flag(r.body, 'completeness', 'truncated')) return null;
+        const values = own(r.body, 'values');
+        return Array.isArray(values) ? values.filter((v) => typeof v === 'string') : null;
       } catch {
         return null;
       }

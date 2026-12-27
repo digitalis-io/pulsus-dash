@@ -105,7 +105,9 @@ class FakeServer {
     if (path.startsWith('/variables/values')) {
       const label = /(\w+)\)$/.exec(body['query'] as string)?.[1] ?? '';
       const values = this.values[label];
-      return values == null ? [502, { error: { code: 'x', message: 'no' } }] : [200, { values }];
+      return values == null
+        ? [502, { error: { code: 'x', message: 'no' } }]
+        : [200, { values, completeness: { truncated: values.length > 2 } }];
     }
     if (path.startsWith('/alerting/rules')) {
       const [by, uid] = [
@@ -299,6 +301,11 @@ describe('a dry run', () => {
     server.calls = [];
     await importAll();
     expect(server.calls.filter((c) => c.includes('variables'))).toHaveLength(3);
+    // A list that was cut is no answer: a saved value may be past the cut.
+    server.values = { a: ['x', 'y', 'z'], b: ['x'] };
+    said = [];
+    await run(join(dir, 'files'), '--server', URL_);
+    expect(said[0]).toContain('not answered: a');
   });
 
   it('refuses bad arguments, and goes on after a bad file', async () => {

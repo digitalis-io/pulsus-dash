@@ -203,16 +203,6 @@ export class Tree {
   added(folder: string, title: string): void {
     this.boards.push({ title, folder });
   }
-
-  /** Whether nothing is in a folder, as far as the server tells. */
-  async empty(uid: string): Promise<boolean> {
-    const body = expect(await this.send('GET', '/board-tree'), 200);
-    if (own(body, 'truncated') !== false) return false;
-    return (
-      !list(body, 'boards').some((b) => text(b, 'folder') === uid) &&
-      !list(body, 'folders').some((f) => text(f, 'parent') === uid)
-    );
-  }
 }
 
 export type Mode = 'new' | 'replace' | 'again';
