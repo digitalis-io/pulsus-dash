@@ -91,6 +91,8 @@ export interface ConvertedPanel {
   readonly queries: readonly string[];
   /** The source variables it uses. */
   readonly uses: readonly string[];
+  /** Those whose All must need its label, or the store refuses the log query. */
+  readonly narrow: readonly string[];
 }
 
 const KINDS: Readonly<Record<string, DataVisKind>> = {
@@ -551,6 +553,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
   const kind = text(p.raw, 'type');
   const uses = new Set<string>();
   const queries = new Set<string>();
+  let narrow: readonly string[] = [];
   const named = fillIn(clean(text(raw, 'title')), c.plans, (v) => v.fixed);
   let title = line(named.text, 200);
   if (named.left.length > 0) n.say('titleVariable', { names: [...new Set(named.left)].join(', ') });
@@ -563,6 +566,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     notes: ordered(n.all),
     queries: [...queries],
     uses: [...uses],
+    narrow,
   });
   const library = rec(raw, 'libraryPanel');
   if (
@@ -734,6 +738,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
 
   const wide = ready.find((q) => q.source.lang === 'logql' && !chooses(q.text, c.plans));
   if (wide !== undefined) {
+    narrow = [...uses].filter((name) => c.plans.get(name)?.wide === true);
     n.say('logSelector', { ref: wide.source.ref });
     for (const x of used) queries.add(x.text);
     const was = `This panel was a "${shown}" of the source. A query of it selects every log stream now, which is refused.`;

@@ -227,7 +227,7 @@
             },
             "multi": true,
             "includeAll": true,
-            "allValue": ".*",
+            "allValue": ".+",
             "default": [
               "$__all"
             ],
@@ -471,8 +471,14 @@
         "variables": [
           {
             "name": "app",
-            "verdict": "exact",
-            "notes": [],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "varAllWide",
+                "level": "approximated",
+                "at": "/templating/list/0"
+              }
+            ],
             "panels": 2
           },
           {
@@ -520,6 +526,14 @@
             ],
             "verdict": "approximated",
             "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/0",
+                "args": {
+                  "name": "app"
+                }
+              },
               {
                 "code": "variable",
                 "level": "approximated",
@@ -577,6 +591,14 @@
                 "args": {
                   "name": "window",
                   "value": "5m"
+                }
+              },
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "name": "app"
                 }
               }
             ],

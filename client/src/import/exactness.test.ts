@@ -631,8 +631,11 @@ it('a log query without a matcher that chooses is refused, so it is no panel', a
   expect((await convert(logs('sum(rate({ns=~".*"} | a="b" [5m]))'))).verdict).toBe('missing');
   expect((await convert(logs('{a!=""}'))).verdict).toBe('exact');
   const all = { ...list, includeAll: true, allValue: '.*' };
-  expect((await convert(logs('{ns=~"$v"}'), vars(all), { v: ['a'] })).verdict).toBe('missing');
-  expect((await convert(logs('{ns=~"$v-x"}'), vars(all), { v: ['a'] })).verdict).toBe('exact');
+  const some = await convert(logs('{ns=~"$v"}'), vars(all), { v: ['a'] });
+  expect([some.verdict, some.spec.variables?.[0]?.allValue]).toEqual(['approximated', '.+']);
+  // Where another matcher chooses, All stays what it is.
+  for (const more of ['{ns=~"$v-x"}', '{ns=~"$v", app="shop"}'])
+    expect((await convert(logs(more), vars(all), { v: ['a'] })).verdict).toBe('exact');
 });
 
 it('9: few points and a macro of the step', async () => {

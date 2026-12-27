@@ -422,7 +422,7 @@ interface Attempt {
 function attempt(
   s: SourceBoard,
   answers: Answers,
-  forced: Map<string, 'text' | 'open'>,
+  forced: Map<string, 'text' | 'open' | 'label'>,
 ): Attempt | null {
   const plan = settled(s, answers, forced);
   const notes: Note[] = [...s.notes];
@@ -446,6 +446,11 @@ function attempt(
       })),
     }));
   const items = groups.flatMap((g) => g.items);
+  const narrow = items.flatMap((i) => i.panel.narrow).filter((name) => !forced.has(name));
+  if (narrow.length > 0) {
+    for (const name of narrow) forced.set(name, 'label');
+    return null;
+  }
   const used = usedVariables(plan, items);
   const kept = plan.variables.filter((v) => used.has(v.source));
   if (kept.length > MAX_VARIABLES) {
@@ -505,7 +510,7 @@ function repair(
   at: ReadonlyMap<string, Item>,
   defs: readonly BoardVariable[],
   kept: readonly PlannedVariable[],
-  forced: Map<string, 'text' | 'open'>,
+  forced: Map<string, 'text' | 'open' | 'label'>,
   top: Record<string, unknown>,
   notes: Note[],
   texts: Set<string>,
@@ -541,7 +546,7 @@ const NOISE = new Set(['minStepDropped']);
 
 /** The board, or the boards when it has more panels than one holds, each with its report. */
 export function convertBoard(s: SourceBoard, answers: Answers): readonly ConvertedBoard[] {
-  const forced = new Map<string, 'text' | 'open'>();
+  const forced = new Map<string, 'text' | 'open' | 'label'>();
   let got = attempt(s, answers, forced);
   for (let k = 0; got === null && k <= s.variables.length + 1; k++)
     got = attempt(s, answers, forced);

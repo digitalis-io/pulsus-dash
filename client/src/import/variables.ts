@@ -45,11 +45,16 @@ export interface VariablePlan {
   readonly sources: SourceTypes;
 }
 
-/** What the final check decided for a variable: written in as its value, or given up. */
-export type Forced = ReadonlyMap<string, 'text' | 'open'>;
+/**
+ * What the board's conversion decided for a variable: written in as its value, given up, or, for a log query that
+ * nothing else narrows, an All that needs the label.
+ */
+export type Forced = ReadonlyMap<string, 'text' | 'open' | 'label'>;
 
 const ALL = '$__all';
 const MAX_VALUES = 200;
+/** A pattern that takes any text, the empty one too. */
+const EMPTY_TOO = /^(\.\*|[()])*$/;
 const MAX_RUNES = 200;
 const MAX_ALL_BYTES = 4096;
 /** Numbers and durations: what the server writes outside strings. */
@@ -721,6 +726,10 @@ class Planner {
         to.say('varAllWide');
       }
     }
+    if (this.forced.get(name) === 'label' && EMPTY_TOO.test(allValue ?? '-')) {
+      allValue = '.+';
+      to.say('varAllWide');
+    }
     const picked = cur.values.filter((v) => usable(v) && (values === null || values.includes(v)));
     // With All the source opens on it unless a listed value was saved.
     const chosenAll = all && (cur.all || picked.length === 0);
@@ -748,7 +757,7 @@ class Planner {
       bare: values !== null && values.length > 0 && values.every((v) => BARE.test(v)),
       empty: false,
       fixed: false,
-      ...(chosenAll && /^(\.\*|[()])*$/.test(allValue ?? '') ? { wide: true } : {}),
+      ...(chosenAll && EMPTY_TOO.test(allValue ?? '-') ? { wide: true } : {}),
     });
     to.done(def, uses);
   }
