@@ -1204,11 +1204,13 @@ match `^[a-z0-9-]{1,40}$`, an unknown or deleted board, or a board of another or
 | Route | Request | Success | Errors |
 |---|---|---|---|
 | `GET /api/dash/v1/boards?q=…&tag=…` | `q`, `tag` optional ([listing and search](#listing-and-search)) | 200 `BoardList` `{"items":[BoardSummary…],"truncated":false,"applied":{},"tagsStale":0}`, most recently updated first, at most 1000 (`truncated` is true when more matched) | 400, 503 |
-| `POST /api/dash/v1/boards` | `{"spec":{…},"folder":"…"}` (`folder` optional: a folder's uid, `root` or `personal`) | 201 `Board`, headers `ETag` and `Location: /api/dash/v1/boards/<uid>` | 400, 413, 503 |
+| `POST /api/dash/v1/boards` | `{"spec":{…},"folder":"…","import":{…}}` (`folder` optional: a folder's uid, `root` or `personal`; `import` only for an [imported board](#imported-boards)) | 201 `Board`, headers `ETag` and `Location: /api/dash/v1/boards/<uid>` | 400, 409 (imports), 413, 503 |
 | `GET /api/dash/v1/boards/{uid}` | — | 200 `Board`, header `ETag` | 404, 503 |
-| `PUT /api/dash/v1/boards/{uid}` | `If-Match`; `{"spec":{…},"message":"…"}` (`message` optional, at most 500 characters) | 200 `{"board":Board,"changed":true}`, header `ETag` | 400, 404, 409, 413, 428, 503 |
+| `PUT /api/dash/v1/boards/{uid}` | `If-Match`; `{"spec":{…},"message":"…","import":{…}}` (`message` optional, at most 500 characters; `import` for the replace of an [imported board](#imported-boards)) | 200 `{"board":Board,"changed":true}`, header `ETag` | 400, 404, 409, 413, 428, 503 |
 | `DELETE /api/dash/v1/boards/{uid}` | `If-Match` | 204 | 400, 404, 409, 428, 503 |
 | `PUT /api/dash/v1/boards/{uid}/folder` | `{"folder":"…","confirm":true}` (`confirm` optional) | 204; the board's version and ETag stay | 400, 404, 409, 503 |
+| `GET /api/dash/v1/boards/{uid}/import` | — | 200 `{"version","name","converter","created_at","report"}` ([imported boards](#imported-boards)) | 404, 503 |
+| `POST /api/dash/v1/board-imports/lookup` | `{"keys":["…"]}`, 1 to 200 | 200 `{"items":[…]}` | 400, 413, 503 |
 | `GET /api/dash/v1/board-tree` | — | 200 `{"folders":[{"uid","title","parent"}…],"boards":[{"uid","title","folder"}…],"truncated":false,"private":false}` ([folders](#folders)) | 503 |
 | `POST /api/dash/v1/folders` | `{"title":"…","parent":"…"}` | 201 `Folder` `{"uid","title","parent"}` | 400, 503 |
 | `PATCH /api/dash/v1/folders/{uid}` | `{"title":"…","parent":"…","confirm":true}`, at least one of the first two | 200 `Folder` | 400, 404, 409, 503 |
@@ -1390,6 +1392,42 @@ folder. `count` is those the caller may read, `hidden` whether there are others.
 the move. A move to Shared never asks.
 
 To alerting a personal board is a missing board, for its owner too ([alert rules](alert-rules-api.md#personal-boards)).
+
+### Imported boards
+
+The server doesn't convert dashboards of other tools; the client does
+([ADR-0091](../../designs/adr/0091-one-dashboard-converter-in-the-client.md)). It stores such a board like any other and
+beside it a record: where the board came from, and the report of the conversion (#888, SRF-025). The code is in
+`boards/imports.go`, `store/board_imports.go` and `gateway/imports.go`.
+
+`import` in a create or a save:
+
+| Member | |
+|---|---|
+| `key` | names the board at its source, 1 to 200 characters |
+| `hash` | the SHA-256 of the board at its source, 64 lower-case hex digits |
+| `name` | the file's name, at most 200 characters |
+| `converter` | the version of the converter, from 1 |
+| `report` | a JSON object of at most 512 KiB, not deeper than 32. It is stored and answered as data, its values as they were sent, never read. With the spec it must fit the 2 MiB of a body |
+| `again` | creates only: `true` makes another board of a key that has one |
+
+Board, version (`source` is `import`) and record are written in one transaction, or none of them. A bad member is
+400 at `/import/<member>` (`imports.<member>.invalid`, `imports.report.tooLarge`).
+
+- **Create.** 409 `conflict` with `hint.reason` `imported` and `hint.uid` when a live board that the caller may see, in the same
+  [area](#shared-and-personal), has the key, unless `again` is true. Two imports of one key at once make one board.
+- **Replace.** A `PUT` with `import` is a new version with its own record. 409 with `hint.reason` `edited` when somebody has
+  saved the board since its last import, or it was never imported; a stale `If-Match` is the usual
+  409. An unchanged spec writes nothing: `changed` is false, and the record stays as it was, report included.
+  A `key` that isn't the one of the board's record is 400 at `/import/key` (`imports.key.other`).
+- **Lookup.** `POST /board-imports/lookup` answers which of the keys have live boards that the caller may see, at most
+  1,000, in both areas: `{"key","hash","converter","uid","title","folder","etag","edited"}`. A key can have several.
+- **Report.** `GET /boards/{uid}/import` is the newest record. A board without one is 404 like an unknown board.
+
+**After a move to Shared** the records written before it are their author's alone: for everyone else the board has none, in the
+report, the lookup and the refusals. They were written in private (IA-029). So it is with every import of a board that somebody moves to Personal and
+back: it becomes private to its author with the second move, and for others the board counts as edited though nobody has saved it. A replace after the move writes one that
+all can read. A release before migration 49 refuses `import` with `board.json.unknownKey` and writes nothing.
 
 ### Delete
 

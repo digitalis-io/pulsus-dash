@@ -316,6 +316,9 @@ this release, also while sign-in is off:
   concerns every browser, and without board queries no board shows data
   ([what the proxy must do](sign-in.md#what-the-proxy-must-do)).
 
+Migration 49 (#888) adds one empty table for imported boards. Replicas of both releases serve side by side; import
+dashboards once all of them run this release, since the older one refuses it.
+
 Upgrade one release at a time. A binary refuses a schema more than one version ahead
 (`database schema version N is newer than this binary supports`), and `migrate` refuses to touch
 one (`refusing to migrate outside the N+1 window`). Concurrent `migrate` runs are safe: they wait

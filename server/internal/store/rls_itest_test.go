@@ -50,6 +50,7 @@ var fixtures = map[string]rlsFixture{
 	"folders":           {"org_id", "INSERT INTO folders (org_id, id, uid, title, path) VALUES ($1, $2, $3, $3, '/')"},
 	"boards":            {"org_id", "INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag) SELECT $1, $2, $3, f.id, $3, 1, 1 FROM folders f WHERE f.org_id = $1"},
 	"board_versions":    {"org_id", "INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, source) SELECT $1, b.id, 1, '{}', 1, sha256($3::text::bytea), 'local', 'ui' FROM boards b WHERE b.org_id = $1 AND $2::uuid IS NOT NULL"},
+	"board_imports":     {"org_id", "INSERT INTO board_imports (org_id, board_id, version, source_key, source_hash, source_name, converter, report) SELECT $1, v.board_id, v.version, $3, sha256($3::text::bytea), $3, 1, '{}' FROM board_versions v WHERE v.org_id = $1 AND $2::uuid IS NOT NULL"},
 	"audit_events":      {"org_id", "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) VALUES ($1, 13, now(), $2, 'local', $3, sha256($3::text::bytea))"},
 	"stars":             {"org_id", "INSERT INTO stars (org_id, user_id, kind, object_id) SELECT $1, $2, 'board', $2 WHERE $3::text IS NOT NULL"},
 	"recent_views":      {"org_id", "INSERT INTO recent_views (org_id, user_id, kind, id, viewed_at) SELECT $1, $2, 'board', $2, now() WHERE $3::text IS NOT NULL"},
@@ -157,7 +158,7 @@ var fixtures = map[string]rlsFixture{
 }
 
 // insertOrder respects foreign keys.
-var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
+var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "board_imports", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
 	"alert_rule_idempotency", "alert_rule_batch_idempotency", "alert_instances", "alert_transitions", "alert_transition_carries", "alert_replay_coverage",
 	"alert_replay_hours", "alert_rule_deletions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
 	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans",
