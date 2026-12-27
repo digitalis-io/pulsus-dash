@@ -218,6 +218,8 @@ export interface PressClaim {
 }
 /** A press that travels as far is a drag (the engines' own bound). */
 const PRESS_PX = 4;
+/** A finger's: as far as a browser still sees a tap, which the chart takes (#871). */
+const TAP_PX = 16;
 
 export interface ChartFrameProps {
   readonly spec: VisSpec;
@@ -1721,11 +1723,11 @@ function ChartFrameBody({
         const p = press.current;
         press.current = null;
         if (p?.id !== e.pointerId) return;
-        if (Math.max(p.far, Math.hypot(e.clientX - p.x, e.clientY - p.y)) >= PRESS_PX) return;
+        const touch = e.pointerType === 'touch';
+        const far = Math.max(p.far, Math.hypot(e.clientX - p.x, e.clientY - p.y));
+        if (far >= (touch ? TAP_PX : PRESS_PX)) return;
         const r = e.currentTarget.getBoundingClientRect();
-        claimed.current =
-          claim.current?.(e.clientX - r.left, e.clientY - r.top, e.pointerType === 'touch') ===
-          true;
+        claimed.current = claim.current?.(e.clientX - r.left, e.clientY - r.top, touch) === true;
       }}
       className={cx(
         styles['frame'],

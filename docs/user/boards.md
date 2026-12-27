@@ -116,7 +116,7 @@ crosshair.
 
 ### Inspect and select
 
-**Click** a point on a line, a bar segment, a heatmap cell or a log line, or **Inspect `<panel>`**
+**Click** (or tap) a point on a line, a bar segment, a heatmap cell or a log line, or **Inspect `<panel>`**
 on a stat tile, and the **Inspector** opens over the right of the board: a floating sheet that
 never moves the panels. It shows, in order:
 

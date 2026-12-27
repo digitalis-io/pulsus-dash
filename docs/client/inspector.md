@@ -175,7 +175,8 @@ use the per-panel resolver stack.
 | logs | a row click (not while a text selection is anchored in the row) | Enter on the list focuses its first visible row; ↑ and ↓ move by one row; Enter or Space inspects |
 
 A click is a left press with no modifier that travelled less than `chart-brush-min` (4 px,
-Euclidean) and committed no camera move; anything more is the camera's. Series-table rows (Explore
+Euclidean) and committed no camera move; anything more is the camera's. A finger's tap is a click too;
+a finger that scrolls the page is not. Series-table rows (Explore
 and the board legend) have a leading **Select** toggle (T25-016): it writes the selection, and
 pressing it again clears it. The series name still isolates.
 

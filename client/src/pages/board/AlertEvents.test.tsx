@@ -404,6 +404,12 @@ describe('from a mark to its alert', () => {
     await goes(t, ONE);
   });
 
+  it('a tap whose finger slips a little is still the alert’s, as it is a tap to the browser (#871)', async () => {
+    const t = await open([ONE]);
+    press(t, xOf(at(12, 20)), 206, { x: xOf(at(12, 20)) + 10, y: 206 }, 'touch');
+    await goes(t, ONE);
+  });
+
   it.each([
     ['over', at(12, 20), {}, 'checkout p99 · Firing 12:20–12:30'],
     ['firing now', at(12, 48), {}, 'checkout p99 · Firing since 12:48'],
