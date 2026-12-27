@@ -441,6 +441,10 @@ could not be mapped 1:1.
 *Acceptance:* Given an existing dashboard of 40 panels with one unknown plugin, when imported, then 39
 panels map to equivalents, the unknown one becomes a Table, and the report lists it.
 
+*As built (#888, [ADR-0090](../adr/0090-one-dashboard-converter-in-the-client.md)):* a panel is exact, approximated or missing, and one
+whose number, state or selection may differ is never exact. The report stays with the board. A second import of the same source is
+recognised; a replace never touches a board that somebody has edited since. The command line comes first, the upload screen after it.
+
 #### SRF-026 — Board library
 **MUST** · M-UI5 · Engineer, SRE, NOC
 

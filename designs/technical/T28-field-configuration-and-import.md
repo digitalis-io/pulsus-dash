@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.2-rc · 2026-12-26 |
+| **Version** | 1.3-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -137,11 +137,15 @@ per spec; an unknown property is `board.json.unknownKey`; every value obeys the 
 `api/fixtures/board-spec/vN-fields.json` and `invalid.json`.
 
 #### T28-009 — Import is field-exact or disclosed
-**MUST** — `importFieldConfig(source, kind)` (`client/src/import/fieldConfig.ts`, pure) converts a
+**MUST** — `importFieldConfig(source, kind, refOf, at)` (`client/src/import/fieldConfig.ts`, pure) converts a
 standard panel's field configuration (§4.3) into `vis.unit`, `vis.thresholds`, `vis.axes`, the kind's
 options and `vis.fields`, every output valid at the field-config version, with one ordered report note
 per property that is dropped, approximated or clamped: its JSON pointer, what was done and why.
 Nothing is dropped silently.
+
+Each note has a rank (#888): **missing**; **approximated**, when a number, a state's colour or a selection may differ from the
+source; **look**, when something isn't drawn and the numbers are the source's; **info**. A panel with a note of the first two is
+never reported as exact, and a rule that isn't certain MUST add one.
 
 ### 4.2 Panel editor: the Fields section
 
@@ -172,13 +176,21 @@ matcher and the properties take one column.
 | decimals, min, max, noValue, displayName | same keys (displayName's field variables → `{{label}}`) | unsupported variables |
 | colour fixed / named / hex | nearest token (OKLab) | "colour #hex shown as series-3" |
 | colour palette-classic, thresholds, scheme gradients | `palette`, `thresholds`, nearest `scheme` | the scheme used |
-| thresholds absolute / percentage | `vis.thresholds` `mode` absolute / percent; base step dropped; colours → nearest state | "step colour shown as watch" |
+| thresholds absolute / percentage | `vis.thresholds`, by the rules below; percentage → values when min and max are known or the unit is a percent, until `mode` percent (F-2) | a colour without a state; an edge of 0; steps left out |
 | mappings value / range / regex / special | T28-005 kinds | icons without a glyph |
 | links | `links` (unsafe scheme dropped) | "link removed: scheme" |
 | custom.* (time series style) | T27 keys (T27 §4.5) | — |
 | overrides byName, byRegexp, byType, byFrameRefID, byValue | `name`, `regex`, `type`, `query`, `value` | other matchers dropped |
 
-Units: `none`/`short` → `none`; `bytes` → `bytes`; `decbytes` → `bytesSI`; `bits` → `bits`; `decbits` →
+**Thresholds (#888).** The source has the state of a step from `v ≥ step` on; ours are crossed at `v ≥ value` (above) or `v ≤ value`
+(below). **No value that the source shows as healthy may get a state.**
+- Colours by their hue, in every shade: green ok, yellow watch, orange degraded, red failing. Blue, purple, grey and the rest count as ok, noted.
+- States that only get worse with the value: `above`, the same steps. States that only get better: `below`, each at the largest
+  double under its upper edge, labelled `< edge`; for an edge of 0, −1e-9, noted.
+- Neither: the steps of one direction if they give no healthy value a state, noted; else none.
+- Of steps with one value the last wins. The strict `gt` and `lt` of old graphs are the next double up and down.
+
+Units: `none` → `none`; `short` → `count` (both abbreviate); `bytes` → `bytes`; `decbytes` → `bytesSI`; `bits` → `bitsIEC`; `decbits` →
 `bits`; `s`, `ms`, `µs`, `ns` → the time ids; `percent`, `percentunit`; `reqps` → `reqPerSecond`; `ops`,
 `rps` → `perSecond`; `Bps` → `bytesSIPerSecond`, `binBps` → `bytesPerSecond`, `bps` → `bitsPerSecond`,
 `binbps` → `bitsIECPerSecond`.
@@ -332,4 +344,5 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 |---|---|---|
 | 1.0-rc | 2026-11-29 | #158: first version |
 | 1.1-rc | 2026-12-02 | #421 (F-1): T28-002 normalised names, label text, the portable regex subset R1 to R7 and linear matching; T28-003 rating per producing ref, `1.20k`, the zero time `0.00 s`; §5 types per part; §6 field-config versions (v31) and the F-1 rows; §11 F-1b; ADR-0071 |
+| 1.3-rc | 2026-12-27 | #888: T28-009 the ranks of the notes; §4.3 thresholds (colours to states, the edge of a falling state), `short` → `count`, `bits` → `bitsIEC` |
 | 1.2-rc | 2026-12-26 | #565: §4.2 the first part of the editor (Overrides: drafts, undo, focus, narrow column); §11 F-1c, and F-6 completes it |
