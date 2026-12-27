@@ -252,6 +252,34 @@ describe('a mark the keyboard has focused keeps through a refresh (#869)', () =>
     c.target.remove();
   });
 
+  it.each(['Home', 'ArrowRight'])(
+    '%s during the glide goes to a value, and it is read again at the end (#873)',
+    (k) => {
+      const c = focusEnd();
+      // The samples start after the window glided from does, so its left edge is a gap until they do.
+      c.refresh(
+        at(60).map((x) => x + 40 * S),
+        40 * S,
+      );
+      c.key('Escape');
+      c.h.advance(FOLLOW_MS / 3);
+      c.h.flush();
+      expect(c.from()).toBeLessThan(40 * S);
+      const heard = c.h.hover.length;
+      c.key(k);
+      expect(c.said()).toEqual(['ok', 40 * S]);
+      const during = c.h.hover.at(-1);
+      c.glide();
+      expect(c.from()).toBe(40 * S);
+      expect(c.said()).toEqual(['ok', 40 * S]);
+      // At the end's place, not where the mark was on its way.
+      expect(c.h.hover.at(-1)?.xCss).toBeLessThan(during?.xCss ?? 0);
+      const said = c.h.hover.slice(heard) as (StateHoverEvent | null)[];
+      expect(said.map((e) => e?.item.displayed.text)).not.toContain('no data');
+      c.target.remove();
+    },
+  );
+
   it('new marks before or after it don’t move the focus', () => {
     const c = focusEnd();
     // The same window: the first ok run is now missing its start, so a mark is added before it.

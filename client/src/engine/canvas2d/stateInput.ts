@@ -7,7 +7,7 @@
  *
  * While a mark is focused a refresh waits, as under the pointer (`Stage.focused`). The focus is kept by its row's key and its
  * span of time, not by number, so new data or another window leaves it on the same state (#869). It ends once its row is gone or its time is out of view, or out of
- * the window a held refresh waits to go to (`ahead`): the held view has a gap there that the data doesn't.
+ * the window the view is on its way to (`ahead`: a refresh waits, or the view glides, #873): the view has a gap there that the data doesn't.
  */
 import type { SelectEvent, StateHoverEvent, TimeWindow } from '../api';
 import { markAt, markFrom, markTo, type Mark } from '../../vis/transforms/stateRuns';
@@ -62,7 +62,7 @@ export class StateKeys {
 
   /**
    * Handles `e` on `pick`: true when it was a state timeline key (`hover` then follows), with the
-   * `select` to emit, if any. `ahead`: the window a held refresh waits to go to.
+   * `select` to emit, if any. `ahead`: the window a refresh waits to go to or the view glides to.
    */
   key(
     e: KeyboardEvent,
