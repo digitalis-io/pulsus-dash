@@ -158,14 +158,15 @@ func TestAdminsKeepAccess(t *testing.T) {
 		if v := viewOf(t, s, ada, ada.ID); v.Kept != core.KeptLastAdmin {
 			t.Errorf("the last administrator: %q", v.Kept)
 		}
-		// An administrator who has only a temporary password doesn't count, but may not be used to get round it.
+		// An administrator who has only a temporary password doesn't count, and can do nothing: no session is open with one.
 		dora, _, err := s.InviteUser(itestCtx(t), as(ada), NewUser{Email: "dora@example.org", Name: "Dora Lind", Role: core.RoleAdmin}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantErr(t, "the last administrator demoted", try(dora.User, ada.ID, UserEdit{Role: ptr(core.RoleViewer)}), core.ErrLastAdmin)
-		wantErr(t, "the last administrator disabled", try(dora.User, ada.ID, UserEdit{Active: ptr(false)}), core.ErrLastAdmin)
-		wantErr(t, "the last administrator reset", reset(dora.User, ada.ID), core.ErrLastAdmin)
+		wantErr(t, "the last administrator demoted", try(ada, ada.ID, UserEdit{Role: ptr(core.RoleViewer)}), core.ErrLastAdmin)
+		wantErr(t, "the last administrator disabled", try(ada, ada.ID, UserEdit{Active: ptr(false)}), core.ErrLastAdmin)
+		wantErr(t, "the last administrator reset", reset(ada, ada.ID), core.ErrLastAdmin)
+		wantErr(t, "somebody new by an administrator with a temporary password", try(dora.User, ben.ID, UserEdit{Role: ptr(core.RoleAdmin)}), core.ErrNotAdmin)
 	})
 }
 

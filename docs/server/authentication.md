@@ -110,7 +110,7 @@ A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporar
 - **Two administrators.** Each change locks the rows of all active administrators, then the user's. So two who take each
   other out at once can't both succeed (`TestAdminsAgainstEachOther`), and of two changes to one user the second gets `users.changed`
   (`TestEditUserStale`). The `etag` moves with a new temporary password too, and when its owner replaces it by their own.
-- **The caller must be an active administrator in that same transaction.** A session is answered from memory for 2 s, and for 60
+- **The caller must be an active administrator with a password of their own in that same transaction.** A session is answered from memory for 2 s, and for 60
   while the database is away; somebody whose access was just taken away could otherwise use that time to make another account.
 - **Open sessions:** another role holds in them at once here and within 2 s on the other nodes; disabling and a new
   password end them (`TestEditUserOpenSessions`). Disabling also forgets the known browsers, and a new password the failed attempts.

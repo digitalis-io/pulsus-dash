@@ -253,20 +253,22 @@ func (s *Service) UserByEmail(ctx context.Context, email string) (core.User, err
 // admins returns the active administrators who have a password of their own, and holds the rows of all active
 // administrators until COMMIT: two of them can't take each other out. A user as by must be one of them, here and now:
 // a session is answered from memory for 2 s, and for 60 while the database is away, and somebody whose access was just
-// taken away mustn't use that time to give themselves another account. Else it is core.ErrNotAdmin.
+// taken away, by a new temporary password too, mustn't use that time to give themselves another account. Else it is
+// core.ErrNotAdmin.
 func admins(ctx context.Context, tx *store.OrgTx, by core.Actor) ([]uuid.UUID, error) {
 	active, err := tx.LockActiveAdmins(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if by.Kind == core.ActorUser && !slices.Contains(active, by.ID) {
-		return nil, core.ErrNotAdmin
-	}
 	own, err := tx.OwnPasswords(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(active, func(id uuid.UUID) bool { return !slices.Contains(own, id) }), nil
+	able := slices.DeleteFunc(active, func(id uuid.UUID) bool { return !slices.Contains(own, id) })
+	if by.Kind == core.ActorUser && !slices.Contains(able, by.ID) {
+		return nil, core.ErrNotAdmin
+	}
+	return able, nil
 }
 
 // UserEdit is a change to a user; what is nil stays.

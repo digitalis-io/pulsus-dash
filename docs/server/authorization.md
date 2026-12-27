@@ -23,7 +23,7 @@ organisation. A role the release doesn't know, or none, holds nothing.
 - **No role opens somebody else's Personal area**, Admin included. That isn't asked here, but filtered in the SQL
   ([below](#boards-and-folders-who-a-statement-is-for)): such a board looks as if it didn't exist.
 - `user.manage` covers [the users](authentication.md#the-users). Those routes also look the caller up in the transaction
-  that writes: somebody who is no active administrator any more is refused at once, whatever the session's memory says.
+  that writes: somebody who was demoted, disabled or given a temporary password is refused at once, whatever the session's memory says.
 
 What each role is for, in an operator's words: [sign-in for operators](../operations/sign-in.md#roles).
 
