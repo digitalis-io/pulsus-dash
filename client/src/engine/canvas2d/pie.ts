@@ -3,7 +3,7 @@
  * interim engine's wedges until #69 gives the GPU engine M5 wedges and M8 text. One filled path per
  * wedge in draw order from 12 o'clock, in its state colour with thresholds, else its series colour
  * (`series-{1 + seriesColourIndex}`), the `other (n)` aggregate in `category-other`, as a
- * lit, rounded surface with a gloss and a soft shadow (T22-001; plain under forced colours); under the patterns preference its pattern
+ * cut, polished facet with sharp bevels (T22-001; plain under forced colours); under the patterns preference its pattern
  * (`CATEGORY_PATTERNS[i]`, the aggregate's `grid`) over it in `pattern-ink` (VIZ-067); a seam of
  * the panel's ground between wedges. A wedge with room carries its label (`percent`, `value` or
  * `name`; a donut's always the percent) on its fill in `text-on-tint` (on a chip under patterns or
@@ -93,93 +93,47 @@ function wedgeText(i: LayerInput, text: string, x: number, y: number, chip: bool
   ctx.fillText(text, x, y);
 }
 
-/** The light's direction, unit: from the upper left, as every card's light (VL-023). */
-const LIGHT = { x: -0.6, y: -0.8 } as const;
+/** The bevels' width: a share of the radius, 3 to 7 CSS px. */
+const bevelOf = (r: number): number => Math.min(7, Math.max(3, r * 0.045));
 
-/** The whole ring (or disc) as one path, the hole wound the other way. */
-function ringPath(ctx: Ctx2D, l: PieLayout, r = l.r): void {
+/** A band of wedge `w` between the radii `from` and `to`, as the current path. */
+function bandPath(ctx: Ctx2D, l: PieLayout, w: Wedge, from: number, to: number): void {
   ctx.beginPath();
-  ctx.arc(l.cx, l.cy, r, 0, 2 * Math.PI);
-  if (l.inner > 0) ctx.arc(l.cx, l.cy, l.inner, 2 * Math.PI, 0, true);
+  ctx.arc(l.cx, l.cy, to, w.a0, w.a1);
+  ctx.arc(l.cx, l.cy, from, w.a1, w.a0, true);
   ctx.closePath();
 }
 
-/** The soft shadow the ring casts on its panel: down and out, within the pie's `space-2` margin. */
-function castShadow(ctx: Ctx2D, l: PieLayout, ground: string): void {
-  const black = darken(ground, 1);
-  const drop = Math.min(space['1'], l.r * 0.05);
-  const out = l.r + space['2'] - drop;
-  const y = l.cy + drop;
-  const g = ctx.createRadialGradient(l.cx, y, l.r * 0.86, l.cx, y, out);
-  g.addColorStop(0, withAlpha(black, 0.5));
-  g.addColorStop(0.5, withAlpha(black, 0.26));
-  g.addColorStop(1, withAlpha(black, 0));
+/**
+ * A wedge as a cut, polished facet in its own colour (owner decision 2026-12-25): the light sweeps round
+ * it, bright at its first edge and deep at its last, so each facet stands off the next; a hard bevel
+ * catches the light along the outer edge, and on a ring a dark one falls away along the inner. Every
+ * edge is sharp: no round tube, no gloss spot, no soft shadow. The hue never changes, so the wedge still
+ * matches its legend.
+ */
+function facet(ctx: Ctx2D, l: PieLayout, w: Wedge, colour: string): void {
+  const turn = (w.a1 - w.a0) / (2 * Math.PI);
+  const g = ctx.createConicGradient(w.a0, l.cx, l.cy);
+  g.addColorStop(0, lighten(colour, 0.28));
+  g.addColorStop(turn * 0.45, colour);
+  g.addColorStop(turn, darken(colour, 0.36));
   ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(l.cx, y, out, 0, 2 * Math.PI);
-  if (l.inner > 0) ctx.arc(l.cx, l.cy, l.inner, 2 * Math.PI, 0, true);
-  ctx.closePath();
   ctx.fill();
-}
-
-/**
- * A wedge's body in its own colour, lit across the whole pie from the upper left: brighter towards
- * the light, deeper away from it. The hue never changes, so the wedge still matches its legend.
- */
-function litFill(ctx: Ctx2D, l: PieLayout, colour: string): CanvasGradient {
-  const g = ctx.createLinearGradient(
-    l.cx + LIGHT.x * l.r,
-    l.cy + LIGHT.y * l.r,
-    l.cx - LIGHT.x * l.r,
-    l.cy - LIGHT.y * l.r,
-  );
-  g.addColorStop(0, lighten(colour, 0.1));
-  g.addColorStop(0.45, colour);
-  g.addColorStop(1, darken(colour, 0.26));
-  return g;
-}
-
-/**
- * The wedge's round surface (T22-001, owner decision 2026-12-21): a donut's ring is a tube, its
- * crown lit and both edges turning away; a pie is a lens with a bevelled rim.
- */
-function dome(ctx: Ctx2D, l: PieLayout, colour: string): void {
-  const g = ctx.createRadialGradient(l.cx, l.cy, l.inner, l.cx, l.cy, l.r);
-  const deep = darken(colour, 0.7);
-  const crown = lighten(colour, 0.6);
+  const b = bevelOf(l.r);
+  bandPath(ctx, l, w, l.r - b, l.r);
+  ctx.fillStyle = withAlpha(lighten(colour, 1), 0.26);
+  ctx.fill();
   if (l.inner > 0) {
-    g.addColorStop(0, withAlpha(deep, 0.62));
-    g.addColorStop(0.22, withAlpha(deep, 0.14));
-    g.addColorStop(0.36, withAlpha(crown, 0.1));
-    g.addColorStop(0.56, withAlpha(crown, 0.2));
-    g.addColorStop(0.74, withAlpha(crown, 0.06));
-    g.addColorStop(0.86, withAlpha(deep, 0.12));
-    g.addColorStop(1, withAlpha(deep, 0.6));
-  } else {
-    g.addColorStop(0, withAlpha(crown, 0.22));
-    g.addColorStop(0.6, withAlpha(crown, 0.04));
-    g.addColorStop(0.86, withAlpha(deep, 0.08));
-    g.addColorStop(0.925, withAlpha(crown, 0.34));
-    g.addColorStop(0.95, withAlpha(deep, 0.1));
-    g.addColorStop(1, withAlpha(deep, 0.6));
+    bandPath(ctx, l, w, l.inner, l.inner + b);
+    ctx.fillStyle = withAlpha(darken(colour, 1), 0.3);
+    ctx.fill();
   }
-  ctx.fillStyle = g;
-  ctx.fill();
-}
-
-/** The gloss over the finished ring: one soft highlight where the light meets the surface. */
-function gloss(ctx: Ctx2D, l: PieLayout, ground: string): void {
-  const white = lighten(ground, 1);
-  const at = l.inner > 0 ? (l.r + l.inner) / 2 : l.r * 0.55;
-  const x = l.cx + LIGHT.x * at;
-  const y = l.cy + LIGHT.y * at;
-  const g = ctx.createRadialGradient(x, y, 0, x, y, l.r * 0.75);
-  g.addColorStop(0, withAlpha(white, 0.24));
-  g.addColorStop(0.3, withAlpha(white, 0.06));
-  g.addColorStop(1, withAlpha(white, 0));
-  ctx.fillStyle = g;
-  ringPath(ctx, l);
-  ctx.fill();
+  // The bevel's cut: a hairline of light where the face meets it.
+  ctx.beginPath();
+  ctx.arc(l.cx, l.cy, l.r - b, w.a0, w.a1);
+  ctx.strokeStyle = withAlpha(lighten(colour, 1), 0.5);
+  ctx.lineWidth = 1;
+  ctx.stroke();
 }
 
 export function drawPie(
@@ -215,7 +169,6 @@ export function drawPie(
     x.members === null ? [x.key] : x.members.map((m) => m.key);
   const matched = matchedKeys(i.selection, rows.flatMap(keysOf));
   const solid = i.plain !== true;
-  if (solid) castShadow(ctx, l, colours.background);
   rows.forEach((x, k) => {
     const w = l.wedges[k];
     if (w === undefined || w.a1 <= w.a0) return;
@@ -230,23 +183,26 @@ export function drawPie(
           ? colours.state[x.state]
           : (colours.series[seriesColourIndex(x)] ?? colours.categoryOther);
     if (!hit) {
-      // A dimmed wedge lies on the panel's ground, not on the shadow.
+      // A dimmed wedge lies on the panel's ground.
       ctx.globalAlpha = 1;
       ctx.fillStyle = colours.background;
       ctx.fill();
       ctx.globalAlpha = colours.dimmed;
     }
-    ctx.fillStyle = solid ? litFill(ctx, l, fill) : fill;
-    ctx.fill();
-    if (solid) dome(ctx, l, fill);
     const pattern = i.pattern?.(w.pattern) ?? null;
+    if (solid) {
+      facet(ctx, l, w, fill);
+      if (pattern !== null) wedgePath(ctx, l, w);
+    } else {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
     if (pattern !== null) {
       ctx.fillStyle = pattern;
       ctx.fill();
     }
     ctx.restore();
   });
-  if (solid) gloss(ctx, l, colours.background);
   // The seams: a clear gap of the panel's ground between wedges, drawn over them all.
   if (rows.length > 1) {
     ctx.save();

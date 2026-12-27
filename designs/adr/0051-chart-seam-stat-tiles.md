@@ -28,7 +28,7 @@ the same places as the Canvas 2D fallback.
    of ADR-0022 and ADR-0037:
 
    ```ts
-   colourMode?: 'value' | 'background' | 'none';         // absent = value
+   colourMode?: 'value' | 'background' | 'none';         // absent = background (value before 2026-12-25)
    textMode?: 'auto' | 'value' | 'valueAndName' | 'name'; // absent = auto
    orientation?: 'auto' | 'horizontal' | 'vertical';      // the grid; absent = auto
    valueRange?: ValueRange;                               // every sparkline's axis; absent = each its own

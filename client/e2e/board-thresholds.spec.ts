@@ -339,7 +339,8 @@ test.describe('e2e:board-thresholds (fake)', () => {
         title: 'Now',
         text: GAUGE,
         grid: [0, 0, 4, 5],
-        vis: { kind: 'stat', options: { queryType: 'instant' } },
+        // Plain tiles: the edge of a filled one would count as a sparkline's ink.
+        vis: { kind: 'stat', options: { queryType: 'instant', colourMode: 'value' } },
       },
     ]);
     const sent = { instant: 0, range: 0 };

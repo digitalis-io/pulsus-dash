@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.34-rc · 2026-12-26 |
+| **Version** | 1.35-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -94,17 +94,24 @@ All three accept PromQL instant/range and LogQL metric results; stat also takes 
 - **Stat tile** (owner decision 2026-12-22): everything is centred. The value is 36 % of the tile's height, 32 to
   80 px, and never wider than the tile, its unit at 55 % of that size; it sits over the sparkline, or with
   no trend at 44 % of the height; the delta and the name share a line at the foot, or sit beside the value
-  in a short tile. The sparkline brightens towards now and ends in a lit dot. A plain tile has a 16 % wash
-  of its own series colour, almost clear at the head and strongest at the foot; a tile on its own, or one
-  whose series has no labels, takes a calm series colour (never amber, coral or olive, which would read as
-  a warning) from its panel's title, the same on every load.
-- **Stat `background`:** the wash is the state's colour, growing with severity (T22-023): at the foot
-  32 % OK, 36 % watch, 46 % degraded and 62 % failing on a dark ground, 40 % OK and 62 % for a problem on
-  a light one. The glyph always shows, and the trend takes the state's text colour. The value, the
-  threshold line and the small text are in `text`, at least 4.5:1 on the wash (VL-009), and the glyph in
-  its state's text colour moved 35 % away from the ground: as it is, that colour would sink in it.
-- **Pie and donut finish** (amended 2026-12-03): wedges are parted by a seam of the panel's ground
-  (1.5 px, 1 px below a 48 px radius). A wedge label sits straight on its fill in `text-on-tint`, and
+  in a short tile. The sparkline brightens towards now over a rich area (75 % at its top) and ends
+  in a lit dot. **Colour** (owner decision 2026-12-25, `statGround.ts`): a tile is a plain card, and its
+  figures, glyph and trend shine in one hue, its state's with thresholds, else its own: bright on a dark
+  card, deep on a light one, at least 4.5:1 (VL-009). A tile on its own, or one whose series has no labels,
+  takes a calm series colour (never amber, coral or olive, which would read as a warning) from its panel's
+  title, the same on every load. `none` leaves the figures in `text`.
+- **Stat `background`:** the whole tile is filled with its state's colour, or its own without thresholds,
+  on a board the panel's header too: solid at the head, a neighbouring hue at the foot and a soft light
+  in the far corner. A ground is just deep enough for white text (the light theme's `text-on-tint`, in both
+  themes); watch and degraded stay bright under dark text (the dark theme's), because yellow and orange go
+  brown under white. They are the only bright grounds and failing the only red one, so problems stand out
+  (T22-023). The value, the glyph, the small text, the trend and the header's title and tag are all in that
+  text colour, at least 4.5:1 on the ground's head and foot. A series without a name writes none (no `{}`).
+- **Pie and donut finish** (amended 2026-12-25, owner decision): a wedge is a cut, polished facet in its own
+  colour: the light sweeps round it, 28 % lighter at its first edge and 36 % deeper at its last, a hard bevel
+  (4.5 % of the radius, 3 to 7 px) catches the light along the outer edge, and on a donut a dark one falls
+  away along the inner. No round tube, gloss spot or soft shadow. Wedges are parted by a seam of the panel's
+  ground (1.5 px, 1 px below a 48 px radius). A wedge label sits straight on its fill in `text-on-tint`, and
   on a chip only under the "Patterns on charts" preference or forced colours; a label needs the
   ring's thickness and the arc's length, and a wedge too thin for it has none. A donut's labels are
   the percent whatever `labels` names (but `none`): its hole holds the total and its legend the
@@ -963,10 +970,10 @@ export interface InspectTarget { panelId: string | null; kind: 'barchart' | 'sta
 | Kind | Accepts |
 |---|---|
 | barchart | `categories`, at most 200 |
-| pie | `categories`, at most 6, each ≥ 0 (amended by #175, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): the `other (n)` aggregate keeps the key `other:pie`; a pie part that is negative or not finite is the issue `parts`; every engine lays out with `pieLayout`, wedges clockwise from 12 o'clock, a donut's hole 60 % of the radius; a non-OK part never merges into `other (n)`, T22-023) |
+| pie | `categories`, at most 6, each ≥ 0 (amended by #175, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): the `other (n)` aggregate keeps the key `other:pie`; a pie part that is negative or not finite is the issue `parts`; every engine lays out with `pieLayout`, wedges clockwise from 12 o'clock, a donut's hole 70 % of the radius; a non-OK part never merges into `other (n)`, T22-023) |
 | stat | `scalar` or `series` (as today), or `stats` with 1–64 tiles |
 
-Tiles are laid out in ⌈√n⌉ columns. `horizontal` puts them all in one row and `vertical` all in one column (amended by #174, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): `statGrid`, whole-pixel edges and a `space-1` gap, shared by every engine and the tiles' DOM buttons; with `colourMode: 'value'` an OK value keeps the text colour and only non-OK values take their state's text colour, T22-023).
+Tiles are laid out in ⌈√n⌉ columns. `horizontal` puts them all in one row and `vertical` all in one column (amended by #174, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md): `statGrid`, whole-pixel edges and a `space-1` gap, shared by every engine and the tiles' DOM buttons; with `colourMode: 'value'` every value shines in its state's hue, and `background` fills the tile with it, §4.2).
 
 ### 5.2 TS transforms (`client/src/vis/reduce.ts`)
 ```ts
@@ -1031,7 +1038,7 @@ A later key addition bumps `schema_version`, with an identity upcaster (T11-016)
 | donut, labels | bool; `percent`\|`value`\|`name`\|`none` | true; `percent` | pie |
 | parts | bool (values are parts of a whole) | false; true on an imported pie | auto, pie |
 | layout | `single`\|`grid` (`single` with more than one series after reduction is planned as `grid`, with notice `N series: shown as a grid`; if `textMode` is `value`, it is promoted to `valueAndName` and the notice reads `N series: shown as a grid with names`) | `single` | stat |
-| colourMode | `value`\|`background`\|`none` | `value` | stat |
+| colourMode | `value`\|`background`\|`none` | `background` (`value` before 1.35-rc) | stat |
 | textMode | `auto`\|`value`\|`valueAndName`\|`name` (`auto`: `value` for one tile, `valueAndName` in a grid; `value` with `layout: 'grid'` is invalid) | `auto` | stat |
 | graphMode | `sparkline`\|`none` | `sparkline` | stat |
 
@@ -1174,7 +1181,7 @@ Validated options, plain-text labels (T02-019), `f=` filters, no storage.
 
 | Test | Expected |
 |---|---|
-| `unit:stat-defaults` | a stat panel without `options` → spec `colourMode: 'value'`, `textMode: 'auto'`, `graphMode: 'sparkline'`, `orientation: 'auto'`; its frame equals today's `stat-sparkline` golden; in a grid the text is value and name |
+| `unit:stat-defaults` | a stat panel without `options` → spec `colourMode: 'background'`, `textMode: 'auto'`, `graphMode: 'sparkline'`, `orientation: 'auto'`; its frame equals today's `stat-sparkline` golden; in a grid the text is value and name |
 | `unit:stat-grid-text` | `unit:board-spec`: `layout: 'grid'` with `textMode: 'value'` → `board.options.textMode.invalid`; `layout: 'single'` with `textMode: 'value'` is valid. Import of a multi-value stat with value-only text → `valueAndName`, plus an import note |
 | `unit:stat-tiles` | `stat3`, grid → keys s1, s2, s3; values 9, 5, 1; states failing, watch, ok; labels kept. 70 series with values 70…1 where only value 3 is failing → 64 tiles, including the value-3, value-1 (min) and value-70 (max) keys |
 | `unit:stat-single-multi` | `layout: 'single'` on `stat3` (3 series), with a baseline run of the same 3 series at 6, 5, 2 → planned as a grid of 3 tiles in sort order s1, s2, s3, with notice `3 series: shown as a grid`. Each tile's baseline is matched by key (s1 9 vs 6 → `▲ 50 %`; s2 5 vs 5 → `= 0 %`; s3 1 vs 2 → `▼ 50 %`). `summaryFacts` focuses on s1 (failing). A single series stays `single`, with no notice |
@@ -1272,3 +1279,4 @@ None.
 | 1.32-rc | 2026-12-22 | Owner decision 2026-12-22 ([VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)): T22-001 lit marks and grooves in 2D; §4.2 the stat tile centred, its size, wash and colour; T22-006 a chart panel's meter is hidden when nothing is missing; T22-026 columns share the panel's width; T22-029 the bar gauge's pitch (24 to 44 px), track and 2 px ticks; T22-032 the dial's 10 % stroke (6 to 30 px), groove, face, bead and calm halo; T22-033 the bullet's groove and band edges |
 | 1.33-rc | 2026-12-23 | #828: T22-012 the value shows before its baseline, and a refused baseline is asked for again |
 | 1.34-rc | 2026-12-26 | #865: T22-003 a panel says how old its newest value is when it is clearly out of date |
+| 1.35-rc | 2026-12-27 | Owner decision 2026-12-25: §4.2 a stat's figures and trend shine in the tile's hue on a plain card; under `background`, now the default, that colour fills the tile and its header; a pie's wedges are cut facets, a donut's hole 70 % |

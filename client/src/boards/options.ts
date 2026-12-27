@@ -810,7 +810,7 @@ export function statOptions(o: VisOptions | undefined): StatOptions {
     min: o?.min,
     max: o?.max,
     layout: o?.layout ?? 'single',
-    colourMode: o?.colourMode ?? 'value',
+    colourMode: o?.colourMode ?? 'background',
     textMode: o?.textMode ?? 'auto',
     graphMode: o?.graphMode ?? 'sparkline',
     queryType: o?.queryType ?? 'range',
