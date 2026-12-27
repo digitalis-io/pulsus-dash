@@ -48,20 +48,30 @@ type boards struct{ deps Deps }
 
 type requestCtxKey struct{}
 
-// boardRequest returns the envelope a request's body must have: POST /api/dash/v1/boards is a
-// BoardCreate and PUT /api/dash/v1/boards/{uid} a BoardUpdate.
+// boardRequest returns the envelope a request's body must have: a BoardCreate, a BoardUpdate, and of
+// the folder routes (#877) a FolderCreate, a FolderUpdate or a BoardMove.
 func boardRequest(r *http.Request) (spec.Envelope, bool) {
-	const prefix = "/api/dash/v1/boards"
+	rest, ok := strings.CutPrefix(r.URL.Path, "/api/dash/v1/")
+	if !ok {
+		return 0, false
+	}
+	parts := strings.Split(rest, "/")
 	switch {
-	case r.Method == http.MethodPost && r.URL.Path == prefix:
+	case r.Method == http.MethodPost && rest == "boards":
 		return spec.CreateEnvelope, true
-	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, prefix+"/") && !strings.Contains(r.URL.Path[len(prefix)+1:], "/"):
+	case r.Method == http.MethodPut && parts[0] == "boards" && len(parts) == 2:
 		return spec.UpdateEnvelope, true
+	case r.Method == http.MethodPut && parts[0] == "boards" && len(parts) == 3 && parts[2] == "folder":
+		return spec.BoardMoveEnvelope, true
+	case r.Method == http.MethodPost && rest == "folders":
+		return spec.FolderCreateEnvelope, true
+	case r.Method == http.MethodPatch && parts[0] == "folders" && len(parts) == 2:
+		return spec.FolderUpdateEnvelope, true
 	}
 	return 0, false
 }
 
-// boardBody validates the whole body of a board create or update before the generated decoder
+// boardBody validates the whole body of a board or folder write before the generated decoder
 // sees it (plan #61 review r1 #1). The generated decoder reads one JSON value into a struct, so it
 // would accept unknown, wrongly cased or repeated envelope keys and trailing data, and could stop
 // before the 2 MiB limit. boardBody reads the body to its end through bodyLimit's MaxBytesReader
@@ -109,15 +119,21 @@ func writeFields(w http.ResponseWriter, msg string, fields []spec.FieldError) {
 }
 
 // requestCtx puts the request's core.RequestCtx in its context: the configured organisation, the
-// principal and actor Deps.Identify names (nil: the fixed local principal, D12) and the request
-// ID.
+// principal and actor the session middleware found (Deps.Identify in tests) and the request ID. Without
+// sign-in, or while it is off, they are the fixed local principal's (D12, #60).
 func requestCtx(d Deps) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, _ := r.Context().Value(requestIDKey{}).(string)
-			// The principal is the local one until authentication (D12); its data scope is built
-			// once here and carried as it is to every service (#576 review r1 #1).
+			// The principal's data scope is built once here and carried as it is to every service
+			// (#576 review r1 #1).
 			principal, actor := core.LocalPrincipal, core.LocalActor()
+			if c, ok := callerFrom(r.Context()); ok && !c.local {
+				principal, actor = core.Principal{}, core.Actor{} // a public path: nobody
+				if c.session != nil {
+					principal, actor = c.session.Principal(), c.session.Actor()
+				}
+			}
 			if d.Identify != nil {
 				principal, actor = d.Identify(r)
 			}
@@ -214,7 +230,7 @@ func toAPIBoard(b core.Board) api.Board {
 func toAPIRefs(refs []core.BoardRef, truncated bool) api.BoardRefList {
 	items := make([]api.BoardRef, 0, len(refs))
 	for _, r := range refs {
-		items = append(items, api.BoardRef{Uid: r.UID, Title: r.Title})
+		items = append(items, api.BoardRef{Uid: r.UID, Title: r.Title, Personal: personalMark(r.Personal)})
 	}
 	return api.BoardRefList{Items: items, Applied: api.BoardRefApplied{}, Truncated: truncated}
 }
@@ -260,6 +276,14 @@ func boardFilter(p api.ListBoardsParams) (core.BoardFilter, api.BoardListApplied
 	return f, applied, nil
 }
 
+// personalMark is the optional member personal: true, absent for a shared board.
+func personalMark(personal bool) *bool {
+	if !personal {
+		return nil
+	}
+	return &personal
+}
+
 // summaryTags is a list row's tags: the tags when known ([] when there are none), else null.
 func summaryTags(s core.BoardSummary) *[]api.AnnotationTag {
 	if !s.TagsFresh {
@@ -275,7 +299,17 @@ func summaryTags(s core.BoardSummary) *[]api.AnnotationTag {
 func (b *boards) fail(ctx context.Context, op string, err error, submitted json.RawMessage) errResponse {
 	var ve *spec.ValidationError
 	var ce *core.ConflictError
+	var fe *core.FolderError
+	var me *core.MoveConfirmError
 	switch {
+	case errors.As(err, &me):
+		return moveConflict(me)
+	case errors.As(err, &fe):
+		return folderRefusal(fe)
+	case errors.Is(err, core.ErrFolderManaged):
+		return errResponse{status: http.StatusConflict, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Conflict, Message: err.Error(), Hint: hint("reason", "managed")}}}
+	case errors.Is(err, core.ErrFolderNotFound):
+		return envelope(http.StatusNotFound, api.NotFound, err.Error())
 	case errors.As(err, &ve):
 		return errResponse{status: http.StatusBadRequest, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Invalid, Message: msgInvalidBoard, Fields: apiFields(ve.Fields)}}}
 	case errors.Is(err, core.ErrNotFound):
@@ -313,7 +347,7 @@ func (b *boards) ListBoards(ctx context.Context, req api.ListBoardsRequestObject
 	out := make([]api.BoardSummary, 0, len(page.Items))
 	for _, s := range page.Items {
 		out = append(out, api.BoardSummary{Uid: s.UID, Title: s.Title, Version: s.Version, UpdatedAt: s.UpdatedAt, UpdatedBy: author(s.UpdatedBy),
-			Tags: summaryTags(s)})
+			Tags: summaryTags(s), Personal: personalMark(s.Personal)})
 	}
 	return api.ListBoards200JSONResponse{Items: out, Truncated: page.Truncated, Applied: applied, TagsStale: page.TagsStale}, nil
 }
@@ -322,7 +356,7 @@ func (b *boards) CreateBoard(ctx context.Context, req api.CreateBoardRequestObje
 	if !b.available() {
 		return errUnavailable, nil
 	}
-	board, err := b.deps.Boards.CreateBoard(ctx, rcFrom(ctx), req.Body.Spec)
+	board, err := b.createIn(ctx, req.Body)
 	if err != nil {
 		return b.fail(ctx, "create", err, nil), nil
 	}

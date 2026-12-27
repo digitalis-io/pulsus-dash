@@ -36,6 +36,7 @@ export const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
   'menuitemcheckbox',
   'option',
   'grid',
+  'tree',
 ]);
 
 /** Keys that operate the focused control. Tab, Shift+Tab, F6 and modifiers only move focus. */
@@ -50,6 +51,9 @@ export interface SnapshotEntry {
   name: string;
 }
 
+/** Everything but the rows of a tree, which `parseSnapshot` leaves out. */
+export const OUTSIDE_TREE = ':not([role="tree"] *)';
+
 /** The control that duplicates a board panel (plan #64 §3.6). */
 const DUPLICATE = /^(?:menuitem|button) "Duplicate\b/;
 
@@ -58,7 +62,8 @@ function baseKey(k: string): string {
   return k.replace(/ #\d+$/, '');
 }
 
-/** `role "name"` keys of an ARIA snapshot; duplicates get `#2`, `#3`; grid cells count as the grid. */
+/** `role "name"` keys of an ARIA snapshot; duplicates get `#2`, `#3`; grid cells count as the grid,
+ *  the rows of a tree as the tree (one tab stop with its own keys). */
 export function parseSnapshot(yaml: string): string[] {
   const keys: string[] = [];
   const seen = new Map<string, number>();
@@ -80,8 +85,8 @@ export function parseSnapshot(yaml: string): string[] {
     if (!INTERACTIVE_ROLES.has(role)) continue;
     if (/\[disabled\]/.test(e[3] ?? '')) continue;
     let name = e[2] === undefined ? '' : (JSON.parse(`"${e[2]}"`) as string);
+    if (role === 'grid' || role === 'tree') gridIndent = indent;
     if (role === 'grid') {
-      gridIndent = indent;
       // The calendar grid's name carries the month; the grid is one control whatever the month.
       name = name.split(', ')[0] ?? name;
     }
@@ -188,6 +193,8 @@ async function screenReaderOnly(root: Locator): Promise<string[]> {
     const counts = new Map<string, number>();
     const out: string[] = [];
     for (const el of r.querySelectorAll('button[aria-label]')) {
+      // A tree is one control: its rows' buttons are not counted.
+      if (el.closest('[role="tree"]') !== null) continue;
       const base = `button "${el.getAttribute('aria-label') ?? ''}"`;
       const n = (counts.get(base) ?? 0) + 1;
       counts.set(base, n);
@@ -362,7 +369,7 @@ export function keyboardHarness(
       // React Aria's combobox keeps focus on the input and marks the option it points at.
       const id = el.getAttribute('aria-activedescendant');
       if (id) el = document.getElementById(id) ?? el;
-      el = el.closest('[role="grid"]') ?? el;
+      el = el.closest('[role="grid"], [role="tree"]') ?? el;
       const parts: string[] = [];
       for (
         let e: Element | null = el;
@@ -387,10 +394,9 @@ export function keyboardHarness(
     const yaml = await root.ariaSnapshot();
     const keys = parseSnapshot(yaml).filter((k) => k === first || k.startsWith(`${first} #`));
     if (keys.length <= 1) return first;
-    const same = root.getByRole(role as Parameters<Page['getByRole']>[0], {
-      name: m[2] ?? '',
-      exact: true,
-    });
+    const same = root
+      .getByRole(role as Parameters<Page['getByRole']>[0], { name: m[2] ?? '', exact: true })
+      .and(page.locator(OUTSIDE_TREE));
     const n = await same.count();
     for (let i = 0; i < n; i++) {
       if (

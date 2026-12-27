@@ -17,7 +17,8 @@
  *   lane, marks and tint stay, and its spans (a fold's pieces too) carry the note.
  */
 import type { AlertOverlaySpan, AlertRuleOverlay } from '../api/types';
-import type { AlertPaint, ThresholdState } from '../engine/api';
+import type { FrameData } from '../data/frames';
+import type { AlertPaint, ThresholdState, VisSpec } from '../engine/api';
 import type { PanelRule } from './boardAlerts';
 import { overlayCondition, ruleChip } from './ruleChip';
 import { orderRules, severityHealth } from './states';
@@ -344,6 +345,32 @@ function areasOf(lines: readonly AlertLineModel[]): AlertPaint['areas'] {
     }
     return [];
   });
+}
+
+/** The value axis has sums, which no condition compares: stacked bars, or counts of log lines. */
+export function sumsOf(spec: VisSpec, data: FrameData | null): boolean {
+  if (spec.kind !== 'bars') return false;
+  return spec.counts === true || (data?.kind === 'series' && data.series.length > 1);
+}
+
+/**
+ * The spec with what its kind draws of the alerts (#856); the same object for a kind without a time axis and
+ * without `paint`. A state timeline has no tint: its rows are in the same colours.
+ */
+export function alertedSpec(spec: VisSpec, paint: AlertPaint | undefined, sums: boolean): VisSpec {
+  if (paint === undefined) return spec;
+  switch (spec.kind) {
+    case 'line':
+      return { ...spec, alerts: paint };
+    case 'bars':
+      return { ...spec, alerts: { ...paint, problem: [], ...(sums ? { areas: [] } : {}) } };
+    case 'heatmap':
+      return { ...spec, alerts: { ...paint, problem: [], areas: [] } };
+    case 'stateTimeline':
+      return { ...spec, alerts: { ...paint, problem: [], areas: [], tint: [] } };
+    default:
+      return spec;
+  }
 }
 
 /** The displayed series keys of a `problem: 'exact'` rule's problem series. */

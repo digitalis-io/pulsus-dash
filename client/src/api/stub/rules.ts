@@ -272,6 +272,8 @@ export class StubRules {
     private readonly tenants: () => readonly string[],
     /** A board's head: live (with its spec), deleted (its last version) or missing. */
     private readonly boardHead: (uid: string) => BoardHead,
+    /** The title of the folder a board is in (#877). */
+    private readonly folderTitle: (board: string) => string = () => ROOT_FOLDER.title,
   ) {}
 
   /** A live board's title. */
@@ -908,7 +910,7 @@ export class StubRules {
           byValue.set(l.board, {
             value: l.board,
             label: title,
-            detail: `${ROOT_FOLDER.title} · ${l.board}`,
+            detail: `${this.folderTitle(l.board)} · ${l.board}`,
           });
         }
       }

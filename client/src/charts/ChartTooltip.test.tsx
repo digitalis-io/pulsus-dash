@@ -53,6 +53,32 @@ describe('unit:tooltip-options ChartTooltip', () => {
     ]);
   });
 
+  it('a bar over the hour when the clock goes back names both zones (#854)', () => {
+    const back = Date.UTC(2026, 9, 25, 1);
+    const time = (fromMs: number, toMs: number) =>
+      card({ hover: pointer(), span: { fromMs, toMs } }).querySelector('[data-time]')?.textContent;
+    expect(time(back - 3_600_000, back)).toBe('25 Oct 2026, 01:00:00 BST – 01:00:00 GMT');
+    expect(time(back, back + 3_600_000)).toBe('25 Oct 2026, 01:00:00 – 02:00:00 GMT');
+  });
+
+  it('the stacked total is each axis’s own, in its unit (#565)', () => {
+    const totals = (el: HTMLElement) =>
+      [...el.querySelectorAll('[data-stacked-total]')].map((e) => e.textContent);
+    const units = { left: { kind: 'none' }, right: { kind: 'suffix', suffix: 'b' } } as const;
+    const both = card({
+      hover: pointer(),
+      stacked: true,
+      sides: { right: new Set(['b', 'd']), units },
+    });
+    expect(totals(both)).toEqual(['Stacked total, left axis30', 'Stacked total, right axis30 b']);
+    const one = card({
+      hover: pointer(),
+      stacked: true,
+      sides: { right: new Set(['a', 'b', 'c', 'd']), units },
+    });
+    expect(totals(one)).toEqual(['Stacked total60 b']);
+  });
+
   it("single shows the hovered line's row only", () => {
     const el = card({ hover: pointer({ lane: 'c' }), mode: 'single', stacked: true });
     expect(names(el)).toEqual(['c']);

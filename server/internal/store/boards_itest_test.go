@@ -59,7 +59,7 @@ func TestListBoardsOneStatement(t *testing.T) {
 			err = d.Tx(itestCtx(t), st.BootstrapOrg, func(ctx context.Context, tx *OrgTx) error {
 				counter := &countingDBTX{db: tx.tx}
 				counted := &OrgTx{tx: tx.tx, q: dbgen.New(counter), org: tx.org}
-				items, truncated, stale, err := counted.ListBoards(ctx, core.BoardFilter{Q: "x"})
+				items, truncated, stale, err := counted.ListBoards(ctx, core.LocalPrincipalID, core.BoardFilter{Q: "x"})
 				if err != nil {
 					return err
 				}

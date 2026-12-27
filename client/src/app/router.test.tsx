@@ -103,18 +103,15 @@ describe('unknown tenant / path', () => {
 });
 
 describe('current nav item', () => {
-  it('marks Boards current on a board page, and nothing else', async () => {
+  it('marks the board’s row in the tree on a board page, and nothing else', async () => {
     // Board panels measure their bodies (plan #64 §3.4).
     installResizeObserver();
     renderApp('/t/demo/board/b-1');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     await screen.findByRole('heading', { level: 1, name: 'Service overview' });
-    const current = nav.querySelectorAll('[aria-current]');
-    expect([...current].map((e) => e.textContent)).toEqual(['Boards']);
-    expect(within(nav).getByRole('link', { name: 'Boards' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    const row = await within(nav).findByRole('treeitem', { name: 'Service overview' });
+    expect([...nav.querySelectorAll('[aria-current]')]).toEqual([row]);
+    expect(row).toHaveAttribute('aria-current', 'page');
   });
 });
 

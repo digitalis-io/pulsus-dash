@@ -1,0 +1,204 @@
+//go:build itest
+
+package auth
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// setClock is a clock that tests move.
+type setClock struct{ at atomic.Int64 }
+
+func newClock() *setClock {
+	c := &setClock{}
+	c.at.Store(time.Now().UnixNano())
+	return c
+}
+func (c *setClock) now() time.Time      { return time.Unix(0, c.at.Load()) }
+func (c *setClock) add(d time.Duration) { c.at.Add(int64(d)) }
+
+// addr is the ith of many addresses.
+func addr(i int) netip.Addr { return netip.MustParseAddr(fmt.Sprintf("198.51.%d.%d", i/250, i%250)) }
+
+// itest:sign-in-throttle (#60 §3, row 1 of the second plan review), over two servers that share the counters.
+func TestSignInThrottle(t *testing.T) {
+	sub := func(name string, f func(t *testing.T, tdb *storetest.TestDB, a, b *Service, clock *setClock)) {
+		t.Run(name, func(t *testing.T) {
+			each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+				clock := newClock()
+				f(t, tdb, node(t, tdb.AppURL, Options{Now: clock.now}), node(t, tdb.AppURL, Options{Now: clock.now}), clock)
+			})
+		})
+	}
+	fail := func(t *testing.T, s *Service, what, email string, from netip.Addr, device string) {
+		t.Helper()
+		_, err := signIn(t, s, email, wrong, from, device)
+		wantErr(t, what, err, ErrSignIn)
+	}
+
+	sub("account and address", func(t *testing.T, _ *storetest.TestDB, a, b *Service, clock *setClock) {
+		for i := range 5 {
+			fail(t, []*Service{a, b}[i%2], fmt.Sprintf("free failure %d", i+1), adaMail, home, "")
+		}
+		_, err := signIn(t, b, adaMail, adaPass, home, "")
+		wantWait(t, "the right password after five failures", err, time.Second)
+		_, err = signIn(t, a, " ADA@Example.org", adaPass, home, "")
+		wantWait(t, "the e-mail in another spelling", err, time.Second)
+		for i := range 11 {
+			wait := min(time.Second<<i, 5*time.Minute)
+			clock.add(wait - time.Millisecond)
+			_, err = signIn(t, b, adaMail, adaPass, home, "")
+			wantWait(t, "1 ms early", err, time.Millisecond)
+			clock.add(time.Millisecond)
+			fail(t, a, fmt.Sprintf("after a wait of %v", wait), adaMail, home, "")
+		}
+		// Another address and another account go on.
+		mustSignIn(t, b, benMail, benPass)
+		if _, err := signIn(t, b, adaMail, adaPass, addr(1), ""); err != nil {
+			t.Errorf("the account from another address: %v", err)
+		}
+		clock.add(15*time.Minute - time.Second)
+		fail(t, b, "just before it is forgotten", adaMail, home, "")
+		_, err = signIn(t, a, adaMail, adaPass, home, "")
+		wantWait(t, "then", err, 5*time.Minute)
+		clock.add(15 * time.Minute)
+		for range 5 {
+			fail(t, a, "forgotten 15 min after the last failure", adaMail, home, "")
+		}
+	})
+
+	sub("address", func(t *testing.T, _ *storetest.TestDB, a, b *Service, clock *setClock) {
+		six := func(i int) netip.Addr { return netip.MustParseAddr(fmt.Sprintf("2001:db8:0:1::%x", i)) }
+		for i := range 30 {
+			fail(t, []*Service{a, b}[i%2], "free failure", fmt.Sprintf("u%d@example.org", i), six(i), "")
+		}
+		clock.add(time.Minute)
+		_, err := signIn(t, a, adaMail, adaPass, six(99), "")
+		wantWait(t, "another account from the same /64", err, 14*time.Minute)
+		if _, err := signIn(t, a, adaMail, adaPass, netip.MustParseAddr("2001:db8:0:2::1"), ""); err != nil {
+			t.Errorf("from the next /64: %v", err)
+		}
+		clock.add(14 * time.Minute)
+		if _, err := signIn(t, a, adaMail, adaPass, six(99), ""); err != nil {
+			t.Errorf("15 min after the first failure: %v", err)
+		}
+	})
+
+	sub("account", func(t *testing.T, _ *storetest.TestDB, a, b *Service, clock *setClock) {
+		device := mustSignIn(t, a, adaMail, adaPass).Device
+		foreign := mustSignIn(t, a, benMail, benPass).Device
+		for i := range 100 {
+			fail(t, []*Service{a, b}[i%2], "free failure", adaMail, addr(i), "")
+		}
+		for what, d := range map[string]string{"no device": "", "a device of Ben's": foreign, "a made-up device": benMail} {
+			_, err := signIn(t, b, adaMail, adaPass, addr(1000), d)
+			wantWait(t, "from an unused address, "+what, err, time.Hour)
+		}
+		// Ada's own browser is held to none of the three, whatever the address.
+		for i := range 10 {
+			fail(t, a, fmt.Sprintf("free failure %d on the known device", i+1), adaMail, home, device)
+		}
+		_, err := signIn(t, b, adaMail, adaPass, addr(1000), device)
+		wantWait(t, "after ten failures on the known device", err, time.Second)
+		clock.add(time.Second)
+		if _, err := signIn(t, b, adaMail, adaPass, addr(1000), device); err != nil {
+			t.Errorf("the known device: %v", err)
+		}
+		for range 10 {
+			fail(t, a, "free failure after a success on the known device", adaMail, home, device)
+		}
+		_, err = signIn(t, b, adaMail, adaPass, addr(1000), "")
+		wantWait(t, "a stranger, still", err, time.Hour-time.Second)
+	})
+
+	sub("at the same time", func(t *testing.T, tdb *storetest.TestDB, a, b *Service, _ *setClock) {
+		attempts := func(email string, from func(i int) netip.Addr) (counted, refused int64) {
+			var wg sync.WaitGroup
+			var c, r atomic.Int64
+			for i := range 50 {
+				wg.Go(func() {
+					var th *ThrottledError
+					switch _, err := []*Service{a, b}[i%2].begin(itestCtx(t), email, from(i), Token{}); {
+					case err == nil:
+						c.Add(1)
+					case errors.As(err, &th):
+						r.Add(1)
+					default:
+						t.Errorf("begin: %v", err)
+					}
+				})
+			}
+			wg.Wait()
+			return c.Load(), r.Load()
+		}
+		if c, r := attempts(adaMail, func(int) netip.Addr { return home }); c != 5 || r != 45 {
+			t.Errorf("50 guesses at once from one address: %d pass, %d are refused; want 5 and 45", c, r)
+		}
+		if c, _ := attempts(benMail, addr); c != 50 {
+			t.Errorf("50 guesses from 50 addresses: %d pass", c)
+		}
+		if n := storetest.QueryInt(t, tdb.SuperURL, "SELECT max(failures) FROM sign_in_failures"); n != 50 {
+			t.Errorf("they count as %d, want 50", n)
+		}
+	})
+
+	sub("taken back", func(t *testing.T, tdb *storetest.TestDB, a, _ *Service, _ *setClock) {
+		counters := func() string {
+			return storetest.QueryString(t, tdb.SuperURL, "SELECT coalesce(string_agg(failures::text, ',' ORDER BY failures), 'none') FROM sign_in_failures")
+		}
+		for range 3 {
+			fail(t, a, "failure", adaMail, home, "")
+		}
+		if got := counters(); got != "3,3,3" {
+			t.Errorf("after three failures: %s", got)
+		}
+		// Both slots taken and the wait over: no password was looked at.
+		a.gate.wait = time.Millisecond
+		a.gate.open <- struct{}{}
+		_, err := signIn(t, a, adaMail, adaPass, home, "")
+		wantErr(t, "a full gate", err, ErrBusy)
+		<-a.gate.open
+		if got := counters(); got != "3,3,3" {
+			t.Errorf("after a refusal for want of a slot: %s, want 3,3,3", got)
+		}
+		// A success clears its account and address, and takes back only itself from the totals.
+		mustSignIn(t, a, adaMail, adaPass)
+		if got := counters(); got != "3,3" {
+			t.Errorf("after a success: %s, want 3,3", got)
+		}
+	})
+
+	sub("a new password", func(t *testing.T, tdb *storetest.TestDB, a, b *Service, _ *setClock) {
+		for i := range 100 {
+			fail(t, a, "failure", adaMail, addr(i), "")
+		}
+		for range 5 {
+			fail(t, a, "failure", benMail, home, "")
+		}
+		ada, err := b.UserByEmail(itestCtx(t), adaMail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.SetPassword(itestCtx(t), system, ada, nextPass, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := signIn(t, a, adaMail, nextPass, addr(1), ""); err != nil {
+			t.Errorf("after set-password: %v", err)
+		}
+		_, err = signIn(t, a, benMail, benPass, home, "")
+		wantWait(t, "somebody else", err, time.Second)
+		// The counters hold no e-mail and nothing that was typed.
+		if n := storetest.QueryInt(t, tdb.SuperURL, "SELECT count(*) FROM sign_in_failures WHERE octet_length(key) <> 32 OR octet_length(account) <> 32"); n != 0 {
+			t.Errorf("%d counters whose key isn't a hash", n)
+		}
+	})
+}

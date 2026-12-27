@@ -81,7 +81,7 @@ export function categoryExtent(spec: BarchartSpec, cssW: number, cssH: number): 
 
 /**
  * Stat fills the frame; the other kinds leave room for the value labels, the time axis and, when
- * the frame has events, the event label band above the plot (`eventBand`, ADR-0023); a line's
+ * the frame has events, the event label band above the plot (`eventBand`, ADR-0023); the
  * alert lanes take `laneBand` under it (#526 part B: the plot is that much shorter).
  */
 export function layoutPlot(
@@ -109,13 +109,31 @@ export function layoutPlot(
 export const MAX_ALERT_LANES = 4;
 
 /**
- * The band a line's or time bars' alert lanes reserve between its plot and its time axis (#526 part B §3.2,
- * T27-013 (b); the engine's `lane_band`): `rows × (size.alert-lane + 1) + 1` CSS px for 1–4 lanes,
- * 0 for none and for the other kinds. Canvas 2D draws no 3D (the engine reserves none there).
+ * The height of the marks' row under the plot of a kind whose whole plot is cells, CSS px; 0 for the others:
+ * their marks stand in the plot (#856).
  */
-export function laneBandOf(spec: VisSpec): number {
-  if (spec.kind !== 'line' && spec.kind !== 'bars') return 0;
-  const r = spec.alerts?.laneRows ?? 0;
+export const markRowOf = (kind: string): number =>
+  kind === 'heatmap' || kind === 'stateTimeline' ? space['3'] : 0;
+
+/** The kinds with a time axis, on which alerts are marked (#856). */
+export const marksTime = (kind: string): boolean =>
+  kind === 'line' || kind === 'bars' || markRowOf(kind) > 0;
+
+/** Cells keep at least this height, CSS px: with less there is no band. */
+export const CELLS_MIN = 48;
+
+/**
+ * The band that alert lanes reserve between the plot and the time axis (#526 part B §3.2, T27-013 (b); the
+ * engine's `lane_band`): `rows × (size.alert-lane + 1) + 1` CSS px for 1–4 lanes, and the marks' row over them
+ * where the plot is cells; 0 for none and for the kinds without a time axis. `room` is the plot's height
+ * without the band and `least` what the cells need of it; only cells ask. Canvas 2D draws no 3D (the engine
+ * reserves none there).
+ */
+export function laneBandOf(spec: VisSpec, room = Infinity, least = CELLS_MIN): number {
+  const r = 'alerts' in spec ? spec.alerts.laneRows : 0;
   const n = r >= MAX_ALERT_LANES ? MAX_ALERT_LANES : r > 0 ? Math.floor(r) : 0;
-  return n === 0 ? 0 : n * (size['alert-lane'] + 1) + 1;
+  if (n === 0) return 0;
+  const row = markRowOf(spec.kind);
+  const band = row + n * (size['alert-lane'] + 1) + 1;
+  return row > 0 && room - band < least ? 0 : band;
 }

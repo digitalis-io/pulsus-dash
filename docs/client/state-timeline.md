@@ -17,7 +17,7 @@ with board spec v18; Explore offers it too, and its auto-vis picks it for state-
 | `src/vis/transforms/stateTable.ts` | The table and CSV rows (one per part) and the legend entries. |
 | `src/boards/vanished.ts` | The key memory of T21-008 (b): series a complete refresh no longer returned. |
 | `src/engine/canvas2d/stateTimeline.ts` | The Canvas 2D layout, marks, labels, summary and pick. |
-| `src/engine/canvas2d/stateInput.ts` | The keyboard: mark by mark, row by row, Enter and Escape. |
+| `src/engine/canvas2d/stateInput.ts` | The keyboard: mark by mark, row by row, Enter and Escape. The focus holds a refresh and is kept by row and time, so it stays on the same mark in new data; it ends once its time is out of the window the refresh goes to, and never goes to the gap that the held view has before its data. |
 | `src/engine/canvas2d/patternTiles.ts` | The 6 × 6 px pattern tiles, shared with the geomap. |
 | `src/charts/StateTimelineChart.tsx` | The chart in its cell: the frame, the legend, the info button, the pager, the meter and the table (Shift+T). |
 | `src/charts/StateLegend.tsx`, `StateTooltip.tsx`, `stateText.ts`, `stateTarget.ts`, `useStateMembers.ts` | The legend, the readout, the slider's text, the Inspector target and the panel's member lists. |
@@ -27,7 +27,7 @@ with board spec v18; Explore offers it too, and its auto-vis picks it for state-
 
 ## Spec and data
 
-`StateTimelineSpec` is `{kind, title, unit, mappings, showValues, rowHeight, perPage, page?}`.
+`StateTimelineSpec` is `{kind, title, unit, mappings, showValues, rowHeight, perPage, page?, alerts?}`.
 `page` is the pager's, not a board key. The data is a `series` frame; its optional `stepMs` is
 the query step and the gap threshold (T21-004). Without it the frame uses the smallest step
 between samples. `validateFrameData` accepts series and refuses a non-positive step.
@@ -62,17 +62,26 @@ first `nan` mapping or "no data", drawn with the subtle hatch (always, whatever 
 step after a sample is not yet due and stays blank; a series with no samples is Unknown over the
 whole window. A vanished series reads "no longer returned", whatever the `nan` mapping says.
 
+A sample goes forward from its time, as a value read at that moment does. When the query's windows cover the step (`PanelRun.perStep`,
+`perStep` in Explore) or the server applied a rate, `framePlan` moves the times back by the step instead (T21-004, #857). Else the last point, when it lies past the end of a window up to now, gets the time of that end
+(`readBy`). `asOf` decides that from the page's range (`to` is `now`), and `ExploreResult.asOfMs`, then `FrameData.asOfMs`, keeps it for every plan of the answer. `newestAt` says whether that newest sample holds at the drawn window's end:
+while the window the frame is set to (`FrameController.setToMs`) reaches `asOfMs`, so all through a refresh's glide and while the pointer holds it, and not after a pan or zoom away. The sample keeps its own time. It is a part of no length when its state differs from the one before. `reduceRow` makes the last run its own mark. The page marker (`pageWorst`)
+counts what the rows draw (`worstIn`, one pass per series that stops at the window's end).
+
 Adjacent parts with the same drawn text, colour and pattern merge into a run, whatever their raw
 values: the run keeps its parts, `mixed`, `distinct` and `samples`. A run narrower than 6 CSS px
 is short; consecutive short runs become one **reduction mark**, "n states", drawn as a neutral
-half-height bar in the `reduced` token. It never takes a member's colour. Watch, degraded and
-failing members in a cluster (centres within 8 px) keep a 1 device px tick each above the bar; a
+half-height bar in the `reduced` token. The bar never takes a member's colour; watch, degraded and
+failing members are drawn in theirs, each in its place. `overlays` places these and a newest run under 6 px (the widths are T21-003's); they are drawn after all of
+the row's marks, and the pointer and a click ask them first. When one is wider than it lasted, `StateSummary.widened` puts "Short problems are drawn wider than they lasted" first on the meter line, which takes up to three lines and has all of it in its title, and in the ⓘ button's tooltip. The line takes its height from the rows, so it could push the row it is about to the next page and go with it. So once shown its room stays (the most it needed, for this size and query) until a page has every row and none needs it (#856). A
 glyph is drawn only by the fit rule below. The meter line reads "k reduced
 marks (n parts): hover or zoom to identify" while any is drawn.
 
 ## Drawing
 
-Rows are 16 to 28 CSS px; a page holds at most `perPage` rows that fit. Past 500 series the
+Rows are 16 to 28 CSS px; a page holds at most `perPage` rows that fit. With linked alert rules (#856) the marks and lanes
+have a band under the last row (`laneBandOf`, 18 to 33 px): the rows shrink first, and only at 16 px do up to three move to the next page. Where
+`min(48, 16 × rows)` px wouldn't be left for them there is no band. Past 500 series the
 frame draws the first 500, and the frame's notice reads "Showing 500 of N series". The label
 column (at most 168 px, or 30 % of the frame) names each row, with the glyph of its worst alert
 state; healthy rows are muted. A row's name is the one the line legend gives its series (T22-018):
@@ -101,10 +110,10 @@ Owner decision 2026-11-30 (T21-003 as amended), in `src/engine/canvas2d/stateGly
 | A narrower run | no glyph of its own: never squashed, clipped, overlapped or partial |
 | Adjacent narrow run marks of one state whose visible span fits | one glyph, centred on the span, knocked out of the shared fill |
 | A reduction mark | no glyph (it claims no state); it ends a span |
-| Patterns preference on, or forced colours, and a narrow watch, degraded or failing run left without a glyph | a top-edge tick in its state, 1 device px wide, one per device px (the worst state there) |
+| Patterns preference on, or forced colours, and a narrow watch, degraded or failing run left without a glyph | a top-edge tick, knocked out of its fill, 1 device px wide, one per device px (the worst state there) |
 
 No two glyphs touch: a wide run's glyph keeps 4 px inside its run and a centred glyph its span's
-padding. The reduction's cluster ticks stay. On a wide range the rows are clean colour bars; glyphs appear as the view zooms in. The
+padding. On a wide range the rows are clean colour bars; glyphs appear as the view zooms in. The
 glyph stays in the legend, the tooltip and the Inspector. The gallery entries `state-timeline-wide`
 and `state-timeline-zoomed` (`/dev/states`) show both ends, in the goldens.
 
@@ -145,7 +154,7 @@ these marks, and runs the same transforms and fixtures:
 
 - instanced rectangles with a pattern id per instance (solid, the seven category patterns, grid
   and hatch) and per-instance alpha (M3);
-- the neutral half-height reduction bar and 1 device px ticks (M3);
+- the neutral half-height reduction bar and the alert runs over it (M3);
 - the state glyph atlas with a halo disc (M9);
 - the axis, row label and value texts (M8);
 - the selection band and the focus ring (M3, M1).

@@ -9,14 +9,22 @@
 import { useId, type Ref } from 'react';
 import type {
   FieldFormats,
+  HoverRow,
   HoverEvent,
   PlotRect,
   TooltipMode,
   TooltipSort,
   Unit,
   TimeWindow,
+  VisSpec,
 } from '../engine/api';
-import { formatDate, formatRange, formatTime, formatValue, formatZoneShort } from '../i18n/format';
+import {
+  formatClockSpan,
+  formatDate,
+  formatTime,
+  formatValue,
+  formatZoneShort,
+} from '../i18n/format';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import styles from './ChartFrame.module.css';
@@ -52,10 +60,12 @@ export interface ChartTooltipProps {
   /** Each row's field format by key (#421, ADR-0071); absent or null = `unit` for every row. */
   readonly formats?: FieldFormats | null;
   readonly timeZone: string;
-  /** The span that a time stands for: a bar's step (#849); absent or null = an instant. */
-  readonly spanOf?: (tMs: number) => TimeWindow | null;
+  /** The span that the hover's time stands for: a bar's step (#849), a heatmap's column (#857); absent or null = an instant. */
+  readonly span?: TimeWindow | null;
   /** The rows are a stack's (T27-004): a "Stacked total" row follows them. */
   readonly stacked?: boolean;
+  /** The stack's sides on two axes (`stackSides`): a total for each; absent or null = one axis. */
+  readonly sides?: StackSides | null;
   /**
    * The frame's colour scale (T30-007): each swatch takes the colour at its row's value, and with
    * thresholds the row names its band; null or absent = the series colours.
@@ -79,6 +89,49 @@ export interface ChartTooltipProps {
   readonly ref?: Ref<HTMLDivElement>;
 }
 
+/** The sides of a line on two axes: the right one's series, and each axis's unit. */
+export interface StackSides {
+  readonly right: ReadonlySet<string>;
+  readonly units: { readonly left: Unit; readonly right: Unit };
+}
+
+/** The sides of `spec`'s series; null for a line on the one axis, or another kind. */
+export function stackSides(spec: VisSpec): StackSides | null {
+  if (spec.kind !== 'line') return null;
+  const axis = (side: 'left' | 'right') => spec.axes?.find((a) => a.side === side);
+  if (axis('right') === undefined) return null;
+  const right = Object.entries(spec.seriesStyle ?? {}).filter(([, s]) => s.axis === 'right');
+  if (right.length === 0) return null;
+  return {
+    right: new Set(right.map(([key]) => key)),
+    units: { left: axis('left')?.unit ?? spec.unit, right: axis('right')?.unit ?? spec.unit },
+  };
+}
+
+/**
+ * The "Stacked total" rows of a stack: one, or each axis's own in its unit when both have rows (a
+ * stack never crosses the axes, T27-004).
+ */
+function stackedTotals(
+  rows: readonly HoverRow[],
+  unit: Unit,
+  sides: StackSides | null,
+): readonly { readonly name: string; readonly value: number; readonly unit: Unit }[] {
+  const plain = t('chart.tooltip.stackedTotal');
+  if (sides === null) return [{ name: plain, value: stackedTotal(rows), unit }];
+  const parts = (['left', 'right'] as const)
+    .map((side) => ({
+      side,
+      rows: rows.filter((r) => sides.right.has(r.key) === (side === 'right')),
+    }))
+    .filter((x) => x.rows.length > 0);
+  return parts.map((x) => ({
+    name: parts.length === 1 ? plain : t(`chart.tooltip.stackedTotal.${x.side}`),
+    value: stackedTotal(x.rows),
+    unit: sides.units[x.side],
+  }));
+}
+
 /** The stacked total of a hover's rows (T27-004): the sum of their own values (a missing one adds 0). */
 export function stackedTotal(rows: readonly { readonly value: number }[]): number {
   return rows.reduce((s, r) => (Number.isNaN(r.value) ? s : s + r.value), 0);
@@ -93,8 +146,9 @@ export function ChartTooltip({
   unit,
   formats = null,
   timeZone,
-  spanOf,
+  span = null,
   stacked = false,
+  sides = null,
   scale = null,
   lanes3d = false,
   emphasis = null,
@@ -125,12 +179,18 @@ export function ChartTooltip({
   const rows = one === null ? ordered : [one];
   const n = rows.length;
   const timeText = (tMs: number): string => {
-    const span = spanOf?.(tMs) ?? { fromMs: tMs, toMs: tMs };
     const zone = formatZoneShort(timeZone, tMs);
-    return span.fromMs < span.toMs
-      ? `${formatRange(span.fromMs, span.toMs, timeZone)} ${zone}`
-      : `${formatDate(tMs, timeZone)}, ${formatTime(tMs, timeZone)} ${zone}`;
+    const day = formatDate(tMs, timeZone);
+    if (span === null) return `${day}, ${formatTime(tMs, timeZone)} ${zone}`;
+    const text = formatClockSpan(span.fromMs, span.toMs, timeZone);
+    // It has the days and the zones itself when its ends differ in them.
+    const whole = formatDate(span.fromMs, timeZone) !== formatDate(span.toMs, timeZone);
+    const zones = formatZoneShort(timeZone, span.fromMs) !== formatZoneShort(timeZone, span.toMs);
+    return `${whole ? '' : `${formatDate(span.fromMs, timeZone)}, `}${text}${zones ? '' : ` ${zone}`}`;
   };
+  // A heatmap's column of several steps (#857).
+  const steps = shown !== null && 'steps' in shown ? shown.steps : undefined;
+  const totals = stacked && one === null && n > 0 ? stackedTotals(rows, unit, sides) : [];
   const id = useId();
   useValueGrab(
     shown === null
@@ -146,15 +206,7 @@ export function ChartTooltip({
               value: r.value,
               shown: rowValueText(r.value, unit, formats?.[r.key]),
             })),
-            ...(stacked && one === null && n > 0
-              ? [
-                  {
-                    name: t('chart.tooltip.stackedTotal'),
-                    value: stackedTotal(rows),
-                    shown: formatValue(stackedTotal(rows), unit),
-                  },
-                ]
-              : []),
+            ...totals.map((x) => ({ ...x, shown: formatValue(x.value, x.unit) })),
           ],
           // A state timeline's card has lines and no rows: its text as it stands.
           lines:
@@ -249,6 +301,11 @@ export function ChartTooltip({
           <div className={cx(styles['time'])} data-time="">
             {shown.tMs === null ? '' : timeText(shown.tMs)}
           </div>
+          {steps !== undefined && (
+            <div className={cx(styles['range'])} data-steps="">
+              {t('chart.highestOf', { n: steps })}
+            </div>
+          )}
           {rows.slice(start, end).map((r, k) => {
             const paint = swatchPaint(scale, r.value);
             return (
@@ -296,13 +353,13 @@ export function ChartTooltip({
               </div>
             );
           })}
-          {stacked && one === null && n > 0 && (
-            <div className={cx(styles['row'])} data-stacked-total="">
+          {totals.map((x) => (
+            <div key={x.name} className={cx(styles['row'])} data-stacked-total="">
               <span className={cx(styles['swatch'])} />
-              <span className={cx(styles['name'])}>{t('chart.tooltip.stackedTotal')}</span>
-              <span className={cx(styles['value'])}>{formatValue(stackedTotal(rows), unit)}</span>
+              <span className={cx(styles['name'])}>{x.name}</span>
+              <span className={cx(styles['value'])}>{formatValue(x.value, x.unit)}</span>
             </div>
-          )}
+          ))}
           {one === null && n > TOOLTIP_ROWS && (
             <div className={cx(styles['range'])} data-range="">
               {t('chart.tooltip.range', { from: start + 1, to: end, total: n })}

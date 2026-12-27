@@ -31,6 +31,7 @@ export function PanelFullScreen({
   origin,
   alerts,
   over = null,
+  note = null,
 }: {
   isOpen: boolean;
   title: string;
@@ -49,6 +50,8 @@ export function PanelFullScreen({
   alerts?: PanelChartAlerts | undefined;
   /** Shown over the dialog (#526 part B: the panel's Alerts list opened from its chart). */
   over?: ReactNode;
+  /** Beside Close: the age of the newest value (#865). */
+  note?: ReactNode;
 }) {
   // Its own size memo, kept across close and reopen (#90).
   const frameSize = useRef<FrameSize | null>(null);
@@ -82,7 +85,10 @@ export function PanelFullScreen({
       </div>
       {over}
       <div className={cx(styles['dialogActions'])}>
-        <BarsNote store={barsNote} className={cx(styles['fullNote'])} />
+        <div className={cx(styles['fullNote'])}>
+          <BarsNote store={barsNote} />
+          {note}
+        </div>
         <Button variant="primary" slot="close">
           {t('panel.close')}
         </Button>

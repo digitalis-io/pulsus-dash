@@ -31,7 +31,7 @@ tokenizer, to find iframe destinations in raw HTML, without a Trusted Types sink
    "9.0.0" } }`. `minimist` is CLI-only and is never imported.
    - *Reason.* `entities` 3.0.1 carried its own HTML decode table, about 80 KB of minified source
      (17.6 KB brotli) beside 9.0.0's 26 KB; with the stub API's removal it made the 40 KB of
-     headroom #752 needed under the ADR-0014 §8 total, which stays at 1 200 000 B.
+     headroom #752 needed under the ADR-0014 §8 total, which stayed at 1 200 000 B then.
    - *Equivalence.* `commonmark` imports only `decodeHTMLStrict` (`lib/common.js`,
      `lib/inlines.js`), once per matched entity reference. Both versions export it with the same
      meaning: a named or numeric reference is decoded only when it ends in a semicolon, from the

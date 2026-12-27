@@ -1,5 +1,6 @@
 /**
  * The left sidebar (D9, IA-021, VL-017): product mark and tenant switcher, main navigation with the
+ * tree of boards (`BoardsNav`, #877), the
  * Starred and Recent board groups, and a footer with Admin (administrators only), the data-source
  * status line (expanded only) and the collapse control. Collapsed, it is a 56 px icon rail with
  * tooltips.
@@ -17,6 +18,7 @@ import { contextSearchString } from '../state/contextSearch';
 import { useTimeContext } from '../state/useTimeContext';
 import { motion } from '../styles/tokens';
 import type { SidebarState } from './sidebarState';
+import { BoardsNav } from './BoardsNav';
 import { DataSourceStatus } from './DataSourceStatus';
 import { SidebarBoards } from './SidebarBoards';
 import { TenantSwitcher } from './TenantSwitcher';
@@ -90,19 +92,19 @@ const ADMIN: NavItem = {
   ids: ['admin'],
 };
 
-function NavLink({
-  item,
-  collapsed,
-  showLabel,
-}: {
+interface NavLinkProps {
   item: NavItem;
   collapsed: boolean;
   /** The visible label: kept while the labels fade out on collapse. */
   showLabel: boolean;
-}) {
+  /** The current page is another row, inside this one (a board of the tree). */
+  within?: boolean;
+}
+
+function NavAnchor({ item, collapsed, showLabel, within = false }: NavLinkProps) {
   const { routeId, tenant } = useShellRoute();
   const { search } = useTimeContext();
-  const current = routeId !== undefined && item.ids.includes(routeId);
+  const current = !within && routeId !== undefined && item.ids.includes(routeId);
   const label = t(item.label);
   const preload = (): void => {
     preloadRoute(item.module);
@@ -121,10 +123,16 @@ function NavLink({
     </Link>
   );
   return (
+    <Tooltip label={label} isEnabled={collapsed}>
+      <Focusable>{link}</Focusable>
+    </Tooltip>
+  );
+}
+
+function NavLink(p: NavLinkProps) {
+  return (
     <li>
-      <Tooltip label={label} isEnabled={collapsed}>
-        <Focusable>{link}</Focusable>
-      </Tooltip>
+      <NavAnchor {...p} />
     </li>
   );
 }
@@ -154,8 +162,9 @@ function useShownState(state: SidebarState): SidebarState {
 
 /**
  * The one current-row indicator: it slides (transform only, through `--indicator-y` in px) to the
- * `aria-current` row of the nav. Until it is placed (and in tests, where nothing has a layout), the
- * row draws its own fill.
+ * `aria-current` link of the nav, and follows at once when the rows above that link change height.
+ * Until it is placed (and in tests, where nothing has a layout), the row draws its own fill. A
+ * board's row in the tree always does, and the indicator is hidden (#877).
  */
 function useSelectionIndicator(key: string) {
   const nav = useRef<HTMLElement>(null);
@@ -166,6 +175,14 @@ function useSelectionIndicator(key: string) {
     if (root === null || mark === null) return undefined;
     const scroller = root.querySelector<HTMLElement>('[data-sidebar-groups]');
     let frame = 0;
+    let placed: { readonly row: HTMLElement; readonly top: number } | null = null;
+    const live = (): void => {
+      cancelAnimationFrame(frame);
+      root.dataset['indicator'] = 'placed';
+      frame = requestAnimationFrame(() => {
+        root.dataset['indicator'] = 'live';
+      });
+    };
     const place = (): void => {
       const row = root.querySelector<HTMLElement>('a[aria-current="page"]');
       if (row === null || row.offsetHeight === 0) {
@@ -173,20 +190,18 @@ function useSelectionIndicator(key: string) {
         return;
       }
       const top = row.getBoundingClientRect().top - root.getBoundingClientRect().top;
+      const moved = placed?.row === row && placed.top !== top;
+      // The first placement does not slide in from the top, nor does a row that moved.
+      if (root.dataset['indicator'] === undefined || moved) live();
+      placed = { row, top };
       mark.style.setProperty('--indicator-y', String(top));
-      if (root.dataset['indicator'] === undefined) {
-        // The first placement does not slide in from the top.
-        root.dataset['indicator'] = 'placed';
-        frame = requestAnimationFrame(() => {
-          root.dataset['indicator'] = 'live';
-        });
-      }
     };
     place();
     scroller?.addEventListener('scroll', place, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
     observer?.observe(root);
-    if (scroller !== null) observer?.observe(scroller);
+    for (const el of scroller === null ? [] : [scroller, ...scroller.children])
+      observer?.observe(el);
     return () => {
       cancelAnimationFrame(frame);
       scroller?.removeEventListener('scroll', place);
@@ -209,8 +224,10 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
   const shown = useShownState(state);
   const showLabel = shown === 'expanded';
   const isAdmin = session.user.role === 'admin';
+  /** The current page is a board's row in the tree. */
+  const [inTree, setInTree] = useState(false);
   const { nav: navRef, indicator: indicatorRef } = useSelectionIndicator(
-    `${routeId ?? ''}|${tenant}|${shown}`,
+    `${routeId ?? ''}|${tenant}|${shown}|${String(inTree)}`,
   );
 
   return (
@@ -241,7 +258,14 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
         <span ref={indicatorRef} className={cx(styles['indicator'])} aria-hidden="true" />
         <div className={cx(styles['groups'])} data-sidebar-groups="">
           <ul className={cx(styles['list'])}>
-            <NavLink item={BOARDS} collapsed={collapsed} showLabel={showLabel} />
+            <BoardsNav rail={!showLabel} onMarked={setInTree}>
+              <NavAnchor
+                item={BOARDS}
+                collapsed={collapsed}
+                showLabel={showLabel}
+                within={inTree}
+              />
+            </BoardsNav>
           </ul>
           {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.explore')}</h2>}
           <ul className={cx(styles['list'])}>

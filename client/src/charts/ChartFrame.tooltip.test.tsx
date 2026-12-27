@@ -142,3 +142,53 @@ describe('unit:tooltip-options ChartFrame', () => {
     expect([...rows].map((e) => e.textContent)).toEqual(['c']);
   });
 });
+
+// #856: the marks and lanes under a plot of cells lie between it and the hovered time.
+describe('ChartFrame over cells with alerts', () => {
+  it.each([
+    [18, 18],
+    [0, 0],
+    // Not yet drawn with its alerts.
+    [undefined, 0],
+  ])('a band of %s: the hovered time stands %s px lower', async (alertBand, lower) => {
+    const none = { kind: 'none' } as const;
+    const engine = fakeEngine();
+    renderChart(
+      engine,
+      <ChartFrame
+        spec={{
+          kind: 'heatmap',
+          title: 'T',
+          unit: none,
+          countUnit: none,
+          alerts: { tint: [], areas: [], laneRows: 1, problem: [] },
+        }}
+        data={{
+          kind: 'heatmap',
+          heatmap: {
+            timestamps: new Float64Array([FROM]),
+            bounds: new Float64Array([1]),
+            counts: new Float64Array([1]),
+          },
+        }}
+      />,
+    );
+    await waitFor(() => {
+      expect(engine.frames).toHaveLength(1);
+    });
+    const f = lastFrame(engine);
+    act(() => {
+      f.emit('a11y', {
+        ...SUMMARY,
+        kind: 'heatmap',
+        valueAxis: null,
+        ...(alertBand === undefined ? {} : { alertBand }),
+      });
+    });
+    act(() => {
+      f.emit('hover', hoverOf('pointer'));
+    });
+    const pill = document.querySelector<HTMLElement>('[data-hover-time]');
+    expect(pill?.style.translate).toContain(`${String(PLOT.y + PLOT.height + lower + 2)}px`);
+  });
+});

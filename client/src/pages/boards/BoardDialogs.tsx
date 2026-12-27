@@ -1,17 +1,19 @@
 /**
  * The board list dialogs (plan #61 Part B §4.5): New board, Rename and Delete. Each keeps its input
  * and stays open on a failure, and disables its primary button while its request runs. Rename and
- * Delete read the board first, so they always send the current etag.
+ * Delete read the board first, so they always send the current etag. Loaded on demand, by the Boards
+ * page and by the menu's tree (#877); New board asks for a folder once there is one.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useApi } from '../../app/providers';
 import {
   BoardConflictError,
+  ROOT_FOLDER,
   isApiError,
   type Board,
   type BoardSpec,
-  type BoardSummary,
+  type BoardRef,
   type FieldError,
 } from '../../api/types';
 import { fieldMessage } from '../../boards/fieldMessages';
@@ -19,14 +21,29 @@ import { checkBoardSpec } from '../../boards/spec';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { ModalDialog } from '../../kit/Dialog';
+import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import { cx } from '../../kit/cx';
 import styles from './BoardsPage.module.css';
-import { invalidateBoardLists } from '../../boards/queries';
+import { invalidateBoardFolders, invalidateBoardLists } from '../../boards/queries';
+import { useBoardTree } from '../../shell/SidebarBoards';
+import { allFolders, buildModel, pathText } from '../../shell/tree/model';
 
-/** The message of the `/title` field error, if any. */
-function titleError(fields: readonly FieldError[]): string | null {
-  const f = fields.find((x) => x.pointer === '/title');
+/** False once the dialog is gone: an answer that comes later must not close the next one. */
+function useLive(): RefObject<boolean> {
+  const live = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  return live;
+}
+
+/** The message of the field error at `pointer`, if any. */
+function errorAt(fields: readonly FieldError[], pointer: string): string | null {
+  const f = fields.find((x) => x.pointer === pointer);
   return f === undefined ? null : fieldMessage(f.messageKey);
 }
 
@@ -59,38 +76,71 @@ function Failure({ text }: { text: string | null }) {
   );
 }
 
-export function NewBoardDialog({
+/** The folders to choose from, by their paths, after the top level; none: there is no choice. */
+function useFolderOptions(tenant: string): readonly { id: string; label: string }[] {
+  const tree = useBoardTree(tenant).data;
+  return useMemo(
+    () =>
+      tree === undefined || tree.folders.length === 0
+        ? []
+        : buildModel(tree).areas.flatMap((a) => [
+            { id: a.uid, label: a.title },
+            ...allFolders(a.items).map((f) => ({ id: f.uid, label: pathText(f) })),
+          ]),
+    [tree],
+  );
+}
+
+function NewBoardDialog({
   tenant,
+  from,
   onClose,
   onCreated,
 }: {
   tenant: string;
+  /** The folder it was opened from. */
+  from: string;
   onClose: () => void;
   onCreated: (board: Board) => void;
 }) {
   const api = useApi();
+  const queryClient = useQueryClient();
+  const live = useLive();
+  const folders = useFolderOptions(tenant);
+  const [folder, setFolder] = useState(from);
+  const [folderError, setFolderError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const create = (): void => {
+    if (busy) return;
     const spec: BoardSpec = { title: name, panels: [], sections: [] };
     const fields = checkBoardSpec(spec);
-    setError(titleError(fields));
+    setError(errorAt(fields, '/title'));
+    setFolderError(null);
     setFailure(null);
     if (fields.length > 0) return;
     setBusy(true);
-    api.createBoard(tenant, spec).then(
+    api.createBoard(tenant, spec, folder).then(
       (board) => {
         setBusy(false);
-        onCreated(board);
+        if (live.current) onCreated(board);
+        else void invalidateBoardLists(queryClient);
       },
       (e: unknown) => {
         setBusy(false);
-        if (isApiError(e, 'invalid') && titleError(e.fields) !== null) {
-          setError(titleError(e.fields));
-        } else setFailure(t('boards.failed'));
+        const at = (pointer: string) =>
+          isApiError(e, 'invalid') ? errorAt(e.fields, pointer) : null;
+        setError(at('/title'));
+        setFolderError(at('/folder'));
+        if (at('/folder') !== null) {
+          // It is gone: the folders are read again, and the next try goes to the top level.
+          setFolder(ROOT_FOLDER);
+          void invalidateBoardFolders(queryClient);
+        }
+        if (at('/title') === null && at('/folder') === null) setFailure(t('boards.failed'));
       },
     );
   };
@@ -119,32 +169,44 @@ export function NewBoardDialog({
           autoFocus
           autoComplete="off"
         />
-        <Failure text={failure} />
+        {folders.length > 0 && (
+          <Select
+            label={t('boards.folder')}
+            value={folder}
+            options={folders}
+            onChange={setFolder}
+            error={folderError}
+          />
+        )}
+        {/* Without a field for the folder, its error is here. */}
+        <Failure text={failure ?? (folders.length === 0 ? folderError : null)} />
         <Actions onCancel={onClose} primary={t('boards.create')} onPrimary={create} busy={busy} />
       </form>
     </ModalDialog>
   );
 }
 
-export function RenameBoardDialog({
+function RenameBoardDialog({
   tenant,
   board,
   onClose,
   onGone,
 }: {
   tenant: string;
-  board: BoardSummary;
+  board: BoardRef;
   onClose: () => void;
   onGone: () => void;
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const live = useLive();
   const [name, setName] = useState(board.title);
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const save = (): void => {
+    if (busy) return;
     setError(null);
     setFailure(null);
     setBusy(true);
@@ -155,22 +217,24 @@ export function RenameBoardDialog({
         const fields = checkBoardSpec(spec);
         if (fields.length > 0) {
           setBusy(false);
-          setError(titleError(fields) ?? fieldMessage(fields[0]?.messageKey ?? ''));
+          setError(errorAt(fields, '/title') ?? fieldMessage(fields[0]?.messageKey ?? ''));
           return;
         }
         return api.saveBoard(tenant, board.uid, head.etag, spec).then((r) => {
           queryClient.setQueryData(['board', tenant, board.uid], r.board);
           void invalidateBoardLists(queryClient);
           setBusy(false);
-          onClose();
+          if (live.current) onClose();
         });
       })
       .catch((e: unknown) => {
         setBusy(false);
         if (e instanceof BoardConflictError) setFailure(t('boards.renameConflict'));
-        else if (isApiError(e, 'notFound')) onGone();
-        else if (isApiError(e, 'invalid') && titleError(e.fields) !== null) {
-          setError(titleError(e.fields));
+        else if (isApiError(e, 'notFound')) {
+          if (live.current) onGone();
+          else void invalidateBoardLists(queryClient);
+        } else if (isApiError(e, 'invalid') && errorAt(e.fields, '/title') !== null) {
+          setError(errorAt(e.fields, '/title'));
         } else setFailure(t('boards.failed'));
       });
   };
@@ -206,27 +270,32 @@ export function RenameBoardDialog({
   );
 }
 
-export function DeleteBoardDialog({
+function DeleteBoardDialog({
   tenant,
   board,
   onClose,
+  onDeleted,
 }: {
   tenant: string;
-  board: BoardSummary;
+  board: BoardRef;
   onClose: () => void;
+  onDeleted: () => void;
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const live = useLive();
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const done = (): void => {
+    onDeleted();
     queryClient.removeQueries({ queryKey: ['board', tenant, board.uid] });
     void invalidateBoardLists(queryClient);
-    onClose();
+    if (live.current) onClose();
   };
 
   const remove = (): void => {
+    if (busy) return;
     setFailure(null);
     setBusy(true);
     api
@@ -263,5 +332,50 @@ export function DeleteBoardDialog({
         busy={busy}
       />
     </ModalDialog>
+  );
+}
+
+export type BoardDialog =
+  | { readonly kind: 'new'; readonly folder: string }
+  | { readonly kind: 'rename' | 'delete'; readonly board: BoardRef };
+
+export interface BoardDialogsProps {
+  readonly open: BoardDialog;
+  readonly tenant: string;
+  readonly onClose: () => void;
+  readonly onCreated?: (board: Board) => void;
+  /** Rename found the board deleted. */
+  readonly onGone?: () => void;
+  readonly onDeleted?: () => void;
+}
+
+const nothing = (): void => undefined;
+
+export function BoardDialogs(p: BoardDialogsProps) {
+  const { open, tenant, onClose } = p;
+  if (open.kind === 'new')
+    return (
+      <NewBoardDialog
+        tenant={tenant}
+        from={open.folder}
+        onClose={onClose}
+        onCreated={p.onCreated ?? nothing}
+      />
+    );
+  const { board } = open;
+  return open.kind === 'rename' ? (
+    <RenameBoardDialog
+      tenant={tenant}
+      board={board}
+      onClose={onClose}
+      onGone={p.onGone ?? nothing}
+    />
+  ) : (
+    <DeleteBoardDialog
+      tenant={tenant}
+      board={board}
+      onClose={onClose}
+      onDeleted={p.onDeleted ?? nothing}
+    />
   );
 }

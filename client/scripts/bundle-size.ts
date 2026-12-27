@@ -20,8 +20,8 @@
  * The total of a production build (no `src/dev/` module in its manifest: the `http` build) is
  * `totalExceptEngine` (row `total`). A build that carries the dev-only galleries and harnesses
  * (the stub build) is `totalExceptEngineStub` (row `total (stub)`), a looser cap that still catches
- * runaway growth: the owner decided on 2026-12-13 that the 1.2 MB budget applies to the production
- * artefact (ADR-0014 §8).
+ * runaway growth: the owner decided on 2026-12-13 that the total budget (2 MB since 2026-12-26) applies to
+ * the production artefact (ADR-0014 §8).
  *
  * Build-output boundaries (plan #263): no `required.lazyModules` entry is in the initial JS
  * (`lazy-in-initial`), and the `geo-assets` entry stays its own lazy entry (`geo-entry-merged`).

@@ -77,7 +77,7 @@ leads with `org_id`, and every integer column is `bigint`.
 
 | Table | Key | Contents |
 |---|---|---|
-| `folders` | `(org_id, id)`; `(org_id, uid)` unique | `uid`, `title`, `path`, `owner_team_id`, `managed_by`. Every organisation has a root folder (`uid` `root`, path `/`), written by the seed and ensured by the first board |
+| `folders` | `(org_id, id)`; `(org_id, uid)` unique | `uid`, `title`, `path`, `parent_id`, `deleted_at` ([migration 46](#schema-migration-46)), `owner_id` ([migration 47](#schema-migration-47)), `owner_team_id`, `managed_by`. Every organisation has a root folder (`uid` `root`, path `/`), written by the seed and ensured by the first board |
 | `boards` | `(org_id, id)`; `(org_id, uid)` unique | the head: `uid` (`^[a-z0-9-]{1,40}$`), `folder_id`, `title` (1–200 characters), `head_version`, `etag`, `deleted_at` (soft delete) |
 | `board_versions` | `(org_id, board_id, version)` | immutable versions (T11-006): `spec` (canonical JSON, `jsonb`), `schema_version`, `content_hash` (SHA-256, 32 bytes), `author_kind` (`local`, `user`, `service_account`), `author_id`, `message` (≤ 500), `source` (`ui` for now), `source_ref`, `created_at` |
 | `audit_events` | `(org_id, rclass, at, id)` | partitioned, see [audit partitions](#audit-partitions): `actor_kind`, `actor_id`, `on_behalf_of`, `action`, `resource_kind`, `resource_id`, `reason`, `diff` (an RFC 6902 patch), `ip`, `request_id`, `prev_hash`, `hash`. Indexed on `(org_id, actor_id, at)`, `(org_id, action, at)` and `(org_id, resource_kind, resource_id, at)` |
@@ -1371,6 +1371,72 @@ receiver that makes the id itself.
 
 A new table: metadata only. A schema-44 binary serves schema 45: it never reads the table, and fails a job of the kind that
 uses it. There is no Down section; the reverse drops the table.
+
+## Schema (migration 46)
+
+`server/migrations/00046_board_folders.sql` (#877, T11 §4.3) gives [boards folders of several levels](boards-api.md#folders).
+
+| Object | Detail |
+|---|---|
+| `folders.parent_id` | the folder it is in; null for the root alone. `folders_parent` references `(org_id, id)`, `folders_not_own_parent` refuses a folder in itself; deeper cycles are refused by the service under the tree lock |
+| `folders.path` | the uids from the top, `/<uid>/<uid>/`, rewritten for the whole subtree by a move; a rename leaves it |
+| `folders.deleted_at` | a soft delete |
+| `folders_title_len` | 1 to 100 characters |
+| `folders_sibling_title` | unique `(org_id, parent_id, lower(title))` of the live rows; `lower` follows the database's locale |
+
+The constraints are `NOT VALID`: they hold for every row written from here on, and a later release validates
+them. Metadata only, no backfill, no rewrite (`TestMigration46`); it gives up after 5 s when a table is locked. A
+schema-45 binary serves schema 46: it creates boards in the root, and its save of a board leaves the folder
+(`TestFoldersOldBinary`, in `make itest-old-binary`). There is no Down section; the reverse drops the index, the
+constraints and the two columns.
+
+## Schema (migration 47)
+
+`server/migrations/00047_board_areas.sql` (#879, IA-029, T11 §4.3) gives boards the areas [Shared and Personal](boards-api.md#shared-and-personal).
+
+| Object | Detail |
+|---|---|
+| `folders.owner_id` | the user whose Personal area the folder is in; null in Shared. Every folder of before is shared |
+| `folders_personal_root` | unique `(org_id, owner_id)` of the folders with an owner and no parent: the one root of an area, `managed_by` `system`, with a random uid |
+| `folders_owner`, `pulsus_folder_owner()` | a trigger before every insert and update: a folder with a parent gets the owner of the root its `path` starts at, whatever the statement says |
+| `boards.shared_version` | the head when the board was last moved to Shared; null for one that always was |
+
+Metadata only, no backfill, no rewrite (`TestMigration47`); it gives up after 5 s when a table is locked. The statements of the
+schema-45 and schema-46 releases run on it. A schema-46 binary shows the Personal area as a folder named
+Personal, which it can't change, and can put boards and folders into it; the trigger gives those their owner
+(`TestPersonalOldBinary`, in `make itest-old-binary`). A board it moves to Shared gets no `shared_version`, and the links it recomputes are
+repaired by the [link sweeper](alert-rules-api.md) of this one. There is no Down section; the reverse
+drops the trigger, its function, the index and the two columns.
+
+## Schema (migration 48)
+
+Local users and sessions (#60 part A, [authentication](authentication.md)). Additive: one nullable column, five empty
+tables, functions and a trigger. No row is read or rewritten, and a release at schema 47 serves this schema while sign-in
+is off.
+
+| Object | What it is |
+|---|---|
+| `install_state.sign_in_since` | whether sign-in is required; null is off. `pulsus_app` may only read it |
+| `users` | id (never the local principal's, `users_not_local`), e-mail in one normal form (unique per organisation), name, role, `active`, `etag`, last sign-in. No `DELETE` for `pulsus_app` |
+| `user_passwords` | the argon2id hash, a `version` that each write names, `temporary_until`. **No grant** |
+| `sessions` | the SHA-256 of the id, user, idle and absolute expiry, address. **No grant** |
+| `known_devices` | the browsers a user has signed in on, by the hash of a cookie |
+| `sign_in_failures` | the counters of failed sign-ins, by hashed keys |
+
+- **Policies.** Beside `org_isolation` the five tables have `owner_all`, which lets the owner through: the functions run as
+  the owner, and a session is looked up before an organisation is known. So the queries on these tables name the
+  organisation themselves.
+- **Functions.** `auth_password`, `auth_set_password`, `auth_own_passwords`, `auth_open_session` and
+  `auth_close_user_sessions` work in the bound organisation only. `auth_lookup_session`, `auth_touch_session`,
+  `auth_close_session` and `auth_prune` need none.
+- **Lock order:** counters by key, users by id, the password, sessions, devices, the audit chain.
+- **Binding.** This release binds with `pulsus_bind_org(org, audit_floor, caps, viewer)`; the viewer is null until part E.
+  The form with two arguments, which earlier releases call, works as before while sign-in is off and raises **`PD401`**
+  while it is on.
+- **The alerting lease.** The lease statements bind no organisation, so the trigger `job_leases_sign_in_bar` guards them:
+  while sign-in is on, an update that moves `expires_at` forward for a holder without the capability `sessions_v1` in
+  `members` is skipped. A release or a yield passes. If the leader yields to such a process, the lease goes to
+  another one when it runs out (15 s).
 
 ## Row-level security
 

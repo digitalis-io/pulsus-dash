@@ -33,7 +33,7 @@ import { whenFree } from '../data/whenFree';
 import type { Diagnostic } from '../editor/lang/types';
 import type { TimeWindow } from '../engine/api';
 import { refusalOf, runKind, type Refusal } from '../explore/useExploreRun';
-import { fromInstant, fromRange } from '../vis/autovis';
+import { asOf, fromInstant, fromRange } from '../vis/autovis';
 import { baselineOffset, OFFSET_MS } from './baseline';
 import { BoardRunContext } from './boardRunContext';
 import type { PanelTime } from './heldTime';
@@ -137,6 +137,8 @@ export interface PanelRun {
   readonly diagnostics: readonly Diagnostic[];
   readonly fetching: boolean;
   readonly stepMs: number | null;
+  /** Every window of the panel's queries grows with the step (`perStep`): a state timeline's times (#857). */
+  readonly perStep?: boolean;
   /** `planned.expanded` of the current key's own response only (§3.5); else null. */
   readonly expanded: string | null;
   /** The LogQL stream path's pager and controls (plan #67); else null. */
@@ -254,7 +256,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
                   ? 'langFailed'
                   : null;
 
-  const bars = panel.vis.kind === 'bars' && (a.perStep ?? perStep(text, 'promql'));
+  const covers = a.perStep ?? perStep(text, 'promql');
+  const bars = panel.vis.kind === 'bars' && covers;
   // Nothing is planned before the board's time is set (§4.6).
   const stepMs =
     timeReady && widthPx !== null && widthPx > 0
@@ -368,6 +371,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     readonly rank: 0 | 1;
   } | null>(null);
   // The comparison shown last, and the time range and offset it was asked for with (#828).
+  const toNow = board.search.to === 'now';
   const range = `${board.search.from}|${board.search.to}|${board.timeZone}`;
   const comparedRef = useRef<{
     readonly range: string;
@@ -489,7 +493,11 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           if (r.scope !== undefined && r.scope !== null) {
             store.observeScope(tenant, r.scope, store.now());
           }
-          return { key: queryKey, planned: r.planned, result: fromRange(r) };
+          return {
+            key: queryKey,
+            planned: r.planned,
+            result: asOf(fromRange(r), req.toMs, toNow && shift === 0),
+          };
         }
         // The window's length goes with it: `$__range` is the panel's window (#563).
         const req = {
@@ -748,6 +756,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       stream: null,
       placeholder: false,
       retry: NO_RETRY,
+      perStep: covers,
       store: storeState,
       rank,
       stale,
@@ -766,6 +775,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       diagnostics,
       fetching,
       stepMs,
+      covers,
       expanded,
       storeState,
       rank,

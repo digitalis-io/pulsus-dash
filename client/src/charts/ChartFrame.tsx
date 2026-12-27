@@ -96,7 +96,7 @@ import { BandList, ColourBar } from './ColourBar';
 import { BAR_MIN_PLOT, barModel, colourScaleOf, sameScale, type ColourScale } from './colourScale';
 import stateStyles from '../theme/stateEncoding.module.css';
 import styles from './ChartFrame.module.css';
-import { ChartTooltip } from './ChartTooltip';
+import { ChartTooltip, stackSides } from './ChartTooltip';
 import { BarList } from './BarList';
 import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
@@ -105,7 +105,8 @@ import { useWheelHint } from './WheelHint';
 import { useFixedViewHint } from './FixedViewHint';
 import {
   axisNoteText,
-  barSpanOf,
+  barsDrawn,
+  hoverSpan,
   crosshairText,
   emphasisKey,
   hasCard,
@@ -126,7 +127,7 @@ import { tooltipOf, withoutTooltip } from '../vis/tooltip';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
-import { BOTTOM } from '../engine/canvas2d/layout';
+import { BOTTOM, laneBandOf, marksTime } from '../engine/canvas2d/layout';
 import { glideTo } from './glide';
 import { useReadout } from './readout';
 import {
@@ -834,6 +835,7 @@ function ChartFrameBody({
   const epochRef = useRef(refreshEpoch);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // The latest inputs, for the mount effect and the event callbacks (not effect dependencies).
+  const lastSummary = useRef<FrameSummary | null>(null);
   const latest = useRef({
     spec,
     engineSpec,
@@ -1117,6 +1119,7 @@ function ChartFrameBody({
         host.dataset['view'] = `${String(s.fromMs)}:${String(s.toMs)}`;
         // Written here too: a glide's frames wrote it outside React, which keeps its own last value.
         writeAxis(s.valueAxis);
+        lastSummary.current = s;
         setSummary(s);
         latest.current.onSummary?.(s);
       }),
@@ -1182,7 +1185,12 @@ function ChartFrameBody({
         // A geomap mark returns focus to the map's surface (T24-092).
         const back = e.item.kind === 'geo' ? hostRef.current : sliderRef.current;
         if (e.item.kind === 'segment') members.remember(e.item);
-        l.onInspect?.(targetOf(l.spec, l.frameData, e.item, l.names, panelId), e.source, back);
+        const bars = barsDrawn(l.frameData, lastSummary.current);
+        l.onInspect?.(
+          targetOf(l.spec, l.frameData, e.item, l.names, panelId, bars),
+          e.source,
+          back,
+        );
       }),
       frame.on('drawn', (d) => {
         // A refresh follow's motion frame (ADR-0054): its window and value axis, written outside
@@ -1509,9 +1517,8 @@ function ChartFrameBody({
   const lanes3d = in3d && spec.kind === 'line';
   const card = hasCard(hover, tip.mode, tip.sort, selected, lanes3d);
   // The alert lanes lie between the plot and the time axis: the hovered time and the card go below them.
-  const laneRows =
-    at2d && (spec.kind === 'line' || spec.kind === 'bars') ? (spec.alerts?.laneRows ?? 0) : 0;
-  const lanesH = laneRows === 0 ? 0 : laneRows * (size['alert-lane'] + 1) + 1;
+  // Under cells as many px as were left there; none until they are drawn with the alerts.
+  const lanesH = at2d ? (summary?.alertBand ?? laneBandOf(spec, 0)) : 0;
   const note = said !== null && popup === null && at2d && (said.pointed || !card) ? said : null;
   useReadout(
     tooltipRef,
@@ -1561,6 +1568,20 @@ function ChartFrameBody({
     s.style.height = px(Math.max(0, p.height));
   }, [summary]);
 
+  // The corner's 3D key and notices keep clear of the right axis's labels (#565): over the plot.
+  const sides = useMemo(() => stackSides(spec), [spec]);
+  const rightAxis = sides !== null && at2d;
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    const canvas = canvasRef.current;
+    if (host === null || canvas === null || summary === null || !rightAxis) return undefined;
+    const { x, width } = summary.plot;
+    host.style.setProperty('--right-axis', px(Math.max(0, canvas.offsetWidth - x - width)));
+    return () => {
+      host.style.removeProperty('--right-axis');
+    };
+  }, [summary, rightAxis]);
+
   // The Reset Y axis button over the plot's top-left corner (CSSOM, T08-023).
   useLayoutEffect(() => {
     const b = resetRef.current;
@@ -1584,7 +1605,11 @@ function ChartFrameBody({
       if (hover === null || hover.tMs === null || row === undefined) return;
       e.preventDefault();
       const item = hoverItemOf(spec, frameData, { ...hover, tMs: hover.tMs }, row, toMs);
-      onInspect(targetOf(spec, frameData, item, names), 'keyboard', e.currentTarget);
+      onInspect(
+        targetOf(spec, frameData, item, names, '', barsDrawn(frameData, summary)),
+        'keyboard',
+        e.currentTarget,
+      );
       return;
     }
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
@@ -1655,8 +1680,8 @@ function ChartFrameBody({
         sortedRows(hover.rows, tip.sort)[0]?.value ??
         null)
       : null;
-  const hoverSpan =
-    hover === null || hover.tMs === null ? null : barSpanOf(spec, hover.tMs, summary?.binned);
+  const drawnBars = barsDrawn(frameData, summary);
+  const span = hoverSpan(spec, hover, drawnBars);
   const geoItem =
     isGeo && hover !== null && 'item' in hover && hover.item.kind === 'geo' ? hover.item : null;
   const geoLines =
@@ -1742,7 +1767,7 @@ function ChartFrameBody({
           aria-valuemin={summary?.fromMs ?? fromMs}
           aria-valuemax={summary?.toMs ?? toMs}
           aria-valuenow={hover?.tMs ?? summary?.toMs ?? toMs}
-          aria-valuetext={crosshairText(spec, hover, tz, selected, summary?.binned)}
+          aria-valuetext={crosshairText(spec, hover, tz, selected, drawnBars)}
           onKeyDown={(e) => {
             // The engine's controller may already have prevented the key (End, Escape): the
             // slider's own handling still runs unless the key was the 3D view's.
@@ -1849,7 +1874,7 @@ function ChartFrameBody({
             data-hover-time=""
             aria-hidden="true"
           >
-            {hoverSpan === null ? formatTime(hover.tMs, tz) : spanText(hoverSpan, tz)}
+            {span === null ? formatTime(hover.tMs, tz) : spanText(span, tz)}
           </div>
         )}
       {!noCrosshair && (
@@ -1863,8 +1888,9 @@ function ChartFrameBody({
           unit={valueUnit(spec)}
           formats={spec.kind === 'line' ? (spec.fieldFormat ?? null) : null}
           timeZone={tz}
-          spanOf={(tMs) => barSpanOf(spec, tMs, summary?.binned)}
+          span={span}
           stacked={spec.kind === 'line' && spec.style?.stack != null}
+          sides={sides}
           scale={colourScale}
           lanes3d={lanes3d}
           emphasis={ownEmphasis}
@@ -1908,7 +1934,7 @@ function ChartFrameBody({
       {overlay !== undefined &&
         summary !== null &&
         at2d &&
-        (spec.kind === 'line' || spec.kind === 'bars' || spec.kind === 'barchart') &&
+        (marksTime(spec.kind) || spec.kind === 'barchart') &&
         overlay(summary, claim)}
       {popup}
       {spec.kind === 'line' &&

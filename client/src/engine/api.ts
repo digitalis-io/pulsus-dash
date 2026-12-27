@@ -453,6 +453,8 @@ export interface StateTimelineSpec {
   readonly perPage: number;
   /** The page shown, from 0; absent = 0 (clamped to the last page). */
   readonly page?: number;
+  /** A panel's alerts (#856): the band under the plot alone; no tint, areas or problem. */
+  readonly alerts?: AlertPaint;
 }
 
 /** One part of a state row (T21-004): a sample's cover or uncovered time, its mapping resolved. */
@@ -660,6 +662,8 @@ export type VisSpec =
       readonly title: string;
       readonly unit: Unit;
       readonly countUnit: Unit;
+      /** A panel's alerts (#856): the tint behind the cells and the band under the plot; no areas, no problem. */
+      readonly alerts?: AlertPaint;
     }
   /**
    * With series data, a sparkline of the first series is drawn under the value (ADR-0022); with
@@ -713,6 +717,9 @@ export interface TimeHoverEvent {
   readonly source: 'pointer' | 'keyboard';
   /** The snapped sample or bucket start. */
   readonly tMs: number;
+  /** A heatmap's column: its end, and how many steps its cells are the highest of when more than one (#857). */
+  readonly toMs?: number;
+  readonly steps?: number;
   readonly xCss: number;
   readonly yCss: number;
   /** Every shown series, in draw order; NaN samples omitted. */
@@ -809,6 +816,8 @@ export type HoverItem =
       readonly tMs: number;
       readonly toMs: number;
       readonly count: number;
+      /** The steps it is the highest of; absent: one. */
+      readonly steps?: number;
     }
   /** A geomap mark (ADR-0027): a row key or `cluster:` + seed, and its row keys, sorted. */
   | { readonly kind: 'geo'; readonly id: string; readonly keys: readonly string[] }
@@ -956,6 +965,11 @@ export interface FrameSummary {
   readonly namesHidden?: true;
   /** Barchart: no value labels were drawn (the spec's `valueLabels` is false). */
   readonly valuesHidden?: true;
+  /**
+   * Heatmap and state timeline with `alerts` (#856): the band left under the plot for their marks and lanes,
+   * CSS px; 0: the cells need the room. Absent otherwise.
+   */
+  readonly alertBand?: number;
   /** State timeline: what the frame drew (T21-005, T21-008); absent on the other kinds. */
   readonly states?: StateSummary;
   /** Histogram: what the frame drew (ADR-0045); absent on the other kinds. */
@@ -994,6 +1008,8 @@ export interface StateSummary {
   /** Reduction marks drawn (k) and the parts they hold (n). */
   readonly reduced: number;
   readonly reducedParts: number;
+  /** Some alert run is drawn wider than it lasted (T21-003, #857). */
+  readonly widened?: true;
   /** Series no longer returned (T21-008 (b)). */
   readonly vanished: number;
   /** Per page: the worst watch, degraded or failing state of its rows, else null. */

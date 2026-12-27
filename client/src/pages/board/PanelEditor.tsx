@@ -17,11 +17,13 @@
  * version does not draw (`PENDING_KINDS`) shows as a disabled option. They change the spec, not the
  * query key: the preview reruns nothing, except a bar chart's baseline offset. For LogQL the Query
  * field is the LogQL editor (plan #67 §3.5) with the same run rules; a language change keeps the
- * text, and the Auto option names what the preview's answer draws (Logs for log lines).
+ * text, and the Auto option names what the preview's answer draws (Logs for log lines). A line or
+ * stat has the Overrides section (#565); its draft cards are kept here, and closing with one asks once.
  */
 import {
   memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -32,8 +34,10 @@ import {
 import type { DataPanelSpec, DataVisKind, FieldError, QueryLang } from '../../api/types';
 import type { PanelPatch } from '../../boards/editorState';
 import { implicitNulls as implicitNullsOf, panelView } from '../../boards/panelRun';
+import { FIELD_KINDS } from '../../boards/fields';
 import {
   fieldMessage,
+  fieldsUnsupported,
   INSTANT_V29_KINDS,
   kindFieldMessage,
   legendFormatUnsupported,
@@ -43,7 +47,9 @@ import {
   styleUnsupported,
   unitsUnsupported,
 } from '../../boards/fieldMessages';
+import { isDraft, type FieldCard } from '../../boards/fieldsEditor';
 import { PENDING_KINDS, withKind } from '../../boards/options';
+import { fieldInfosOf } from '../../boards/panelFields';
 import { usePanelWidth } from '../../boards/panelWidths';
 import {
   isMultiQuery,
@@ -52,6 +58,7 @@ import {
   withQueries,
   type RunTexts,
 } from '../../boards/panelQueries';
+import { useFieldCards } from '../../boards/useFieldCards';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import type { Unit, ValueRange, VisKind, VisSpec } from '../../engine/api';
 import { unitLabel } from '../../i18n/format';
@@ -64,6 +71,7 @@ import { panelCard } from './panelCard';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import { autoVis, EDITOR_VIS } from '../../vis/autovis';
+import type { FieldInfo } from '../../vis/fields';
 import { resultLabelNames } from '../../vis/legendFormat';
 import { BarchartOptionsField } from './BarchartOptionsField';
 import { HistogramOptionsField } from './HistogramOptionsField';
@@ -71,9 +79,10 @@ import { PieOptionsField } from './PieOptionsField';
 import { BargaugeOptionsField } from './BargaugeOptionsField';
 import { BulletOptionsField, GaugeOptionsField } from './GaugeOptionsField';
 import styles from './Board.module.css';
+import { FieldsSection } from './FieldsSection';
 import { PanelPreview } from './PanelFrame';
 import { TableOptionsField } from './TableOptionsField';
-import { PanelQueriesField } from './PanelQueriesField';
+import { PanelQueriesField, type PanelQueriesFieldProps } from './PanelQueriesField';
 import { SplitHandle, useEditorSplits } from './EditorSplit';
 import { ThresholdsField } from './ThresholdsField';
 import { LegendField } from './LegendField';
@@ -199,33 +208,22 @@ const PENDING_LABELS: Readonly<Partial<Record<DataVisKind, MessageId>>> = {
   bargauge: 'editor.vis.bargauge',
 };
 
-/**
- * Unit (#290 §4.4, every data kind but logs), Thresholds and Legend (§3.10); for a bar chart,
- * Thresholds and its options field instead of Legend (plan #173 Part 3b §4.5). Memoised, with stable props from the editor, so an edit
- * elsewhere in the dialog (title, language, query) does not render them again
- * (`bench:rooms-long-tasks`).
- */
-const VisExtras = memo(function VisExtras({
-  vis,
-  unit,
-  rateApplied,
-  drawnKind,
-  drawnScale,
-  implicitNulls,
-  drawnLeftScale,
-  labels,
-  refs,
-  fields,
-  pointer,
-  readOnly,
-  lang,
-  onVis,
-}: {
+interface VisExtrasProps {
   vis: DataPanelSpec['vis'];
+  /** Another visualisation was just chosen: the shown fields stay as they are for this render. */
+  hold: boolean;
   /** The query's missing-data default from the preview's answer (#411 §4.2); null before one. */
   implicitNulls: 'gap' | 'zero' | null;
   /** The left axis's scale as the preview draws it: the Style section's Scale placeholder. */
   drawnLeftScale: DrawnScale;
+  /** Whether the preview draws a series on the right axis; null before a result (#565). */
+  rightDrawn: boolean | null;
+  /** The preview's fields as the overrides' matchers read them; null before a result (#565). */
+  infos: readonly FieldInfo[] | null;
+  /** The Overrides section's cards, its drafts included, and whether closing asked about them. */
+  cards: readonly FieldCard[];
+  onCards: (next: readonly FieldCard[], kind: DataVisKind) => void;
+  asked: boolean;
   /** The panel's primary language: the Query type's Instant is PromQL's (#551). */
   lang: QueryLang;
   /** A gauge's or bullet's scale as the preview resolved it: Min's and Max's placeholders. */
@@ -244,13 +242,154 @@ const VisExtras = memo(function VisExtras({
   pointer: string;
   readOnly: boolean;
   onVis: VisEdit;
+}
+
+/** `memo`'s test for a part that can be held: the same props by identity, or it stays as it is. */
+function heldOrSame<P extends { readonly hold: boolean }>(a: P, b: P): boolean {
+  return b.hold || (Object.keys(b) as (keyof P)[]).every((k) => Object.is(a[k], b[k]));
+}
+
+/** The query language and the queries: held like `VisExtras`, and memoised, so a run's progress in
+ * the preview does not draw them again (#864). */
+const QueriesPane = memo(function QueriesPane({
+  panel,
+  tenant,
+  runTexts,
+  runs,
+  fields,
+  pointer,
+  readOnly,
+  onChange,
+  onRun,
+  onDegraded,
+}: {
+  hold: boolean;
+  panel: DataPanelSpec;
+  tenant: string;
+  runTexts: RunTexts;
+  runs: PanelQueriesFieldProps['runs'];
+  fields: readonly FieldError[];
+  pointer: string;
+  readOnly: boolean;
+  onChange: (patch: PanelPatch) => void;
+  onRun: (texts: RunTexts) => void;
+  onDegraded: (degraded: boolean) => void;
 }) {
+  const errorAt = (suffix: string): string | null => {
+    const f = fields.find((x) => x.pointer === `${pointer}${suffix}`);
+    return f === undefined ? null : fieldMessage(f.messageKey);
+  };
+  return (
+    <div className={cx(styles['editorQueries'])} data-editor-queries="">
+      <div className={cx(styles['editorLang'])}>
+        <Select
+          label={t('editor.lang')}
+          value={primaryQuery(panel).lang}
+          options={LANGS.map((l) => ({ id: l.id, label: t(l.label) }))}
+          onChange={(lang) => {
+            // Every data ref has the panel's language (#204).
+            onChange(
+              withQueries(
+                panel,
+                panelQueries(panel).map((q) => {
+                  if (q.lang === 'expression') return q;
+                  // A rankBy is PromQL's (board.query.rankBy.lang, #543).
+                  const { rankBy, ...rest } = q;
+                  return lang === 'promql' && rankBy !== undefined
+                    ? { ...rest, lang, rankBy }
+                    : { ...rest, lang };
+                }),
+              ),
+            );
+          }}
+          error={errorAt('/query/lang') ?? langError(fields, pointer)}
+          isDisabled={readOnly}
+        />
+      </div>
+      <PanelQueriesField
+        panel={panel}
+        tenant={tenant}
+        runTexts={runTexts}
+        runs={runs}
+        errorAt={errorAt}
+        readOnly={readOnly}
+        onChange={onChange}
+        onRun={onRun}
+        onDegraded={onDegraded}
+      />
+    </div>
+  );
+}, heldOrSame);
+
+/** The Visualisation field, memoised (#864). */
+const KindSelect = memo(function KindSelect({
+  kind,
+  autoLabel,
+  oneQuery,
+  error,
+  readOnly,
+  onKind,
+}: {
+  kind: DataVisKind;
+  autoLabel: string;
+  oneQuery: boolean;
+  error: string | null;
+  readOnly: boolean;
+  onKind: (kind: DataVisKind) => void;
+}) {
+  return (
+    <Select
+      label={t('editor.vis')}
+      value={kind}
+      options={[
+        ...KINDS.map((k) => ({
+          id: k.id,
+          label: k.id === 'auto' ? autoLabel : t(k.label),
+          ...(k.id === 'logs' && !oneQuery ? { disabled: true as const } : {}),
+        })),
+        ...pendingKind(kind),
+      ]}
+      onChange={onKind}
+      error={error}
+      isDisabled={readOnly}
+    />
+  );
+});
+
+/**
+ * Unit (#290 §4.4, every data kind but logs), Thresholds and Legend (§3.10); for a bar chart,
+ * Thresholds and its options field instead of Legend (plan #173 Part 3b §4.5). Memoised, with stable props from the editor, so an edit
+ * elsewhere in the dialog (title, language, query) does not render them again
+ * (`bench:rooms-long-tasks`).
+ */
+const VisExtras = memo(function VisExtras({
+  vis,
+  unit,
+  rateApplied,
+  drawnKind,
+  drawnScale,
+  implicitNulls,
+  drawnLeftScale,
+  rightDrawn,
+  labels,
+  refs,
+  fields,
+  infos,
+  cards,
+  onCards,
+  asked,
+  pointer,
+  readOnly,
+  lang,
+  onVis,
+}: VisExtrasProps) {
   const errorAt = (suffix: string): string | null => {
     const f = fields.find((x) => x.pointer === `${pointer}${suffix}`);
     if (f === undefined) return null;
     // An older server's refusal of the unit (#290 §4.4) or of a legend name (#204), as the board
     // shows it.
     if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
+    if (fieldsUnsupported(f)) return t('board.save.fieldsUnsupported');
     if (styleUnsupported(f)) return t('board.save.styleUnsupported');
     if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
     if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
@@ -266,6 +405,24 @@ const VisExtras = memo(function VisExtras({
     }
     return fieldMessage(f.messageKey);
   };
+  // After Style on a line, after Thresholds on a stat (T28 §4.2).
+  const overrides = FIELD_KINDS.includes(vis.kind) && (
+    <AfterFirstFrame>
+      <div className={cx(styles['editorWide'])}>
+        <FieldsSection
+          vis={vis}
+          cards={cards}
+          onCards={onCards}
+          fields={infos}
+          refs={refs}
+          errorAt={(suffix) => errorAt(`/vis/fields${suffix}`)}
+          readOnly={readOnly}
+          asked={asked}
+          onVis={onVis}
+        />
+      </div>
+    </AfterFirstFrame>
+  );
   return (
     <>
       {vis.kind !== 'logs' && (
@@ -289,12 +446,14 @@ const VisExtras = memo(function VisExtras({
             vis={vis}
             implicitNulls={implicitNulls}
             drawnLeftScale={drawnLeftScale}
+            rightDrawn={rightDrawn}
             errorAt={(suffix) => errorAt(`/vis${suffix}`)}
             readOnly={readOnly}
             onVis={onVis}
           />
         </div>
       )}
+      {vis.kind === 'line' && overrides}
       {/* A state timeline's states are its mappings', and a histogram has no thresholds (T21 §5). */}
       {vis.kind === 'stateTimeline' ? (
         <div className={cx(styles['editorWide'])}>
@@ -318,6 +477,7 @@ const VisExtras = memo(function VisExtras({
           />
         </div>
       )}
+      {vis.kind === 'stat' && overrides}
       {vis.kind === 'geomap' || vis.kind === 'stateTimeline' ? null : vis.kind === 'histogram' ? (
         <div className={cx(styles['editorWide'])}>
           <HistogramOptionsField
@@ -442,7 +602,7 @@ const VisExtras = memo(function VisExtras({
       )}
     </>
   );
-});
+}, heldOrSame);
 
 export interface PanelEditorProps {
   /** A data panel: a widget opens no editor here (plan #198 Part 1 §4.2). */
@@ -513,7 +673,7 @@ export function PanelEditor({
   const outcome = run.outcome;
   const visFields = useAfterFirstFrame();
   // The preview frame's unit, for the threshold label placeholders.
-  const { unit, drawnKind, drawnScale, implicitNulls, drawnLeftScale } = useMemo(() => {
+  const { unit, drawnKind, drawnScale, implicitNulls, drawnLeftScale, rightDrawn } = useMemo(() => {
     const v = panelView(run, panel.vis, '', 'preview');
     if (v.kind !== 'frame') {
       return {
@@ -522,6 +682,7 @@ export function PanelEditor({
         drawnScale: null,
         implicitNulls: null,
         drawnLeftScale: 'linear' as const,
+        rightDrawn: null,
       };
     }
     const sc = v.spec.kind === 'gauge' || v.spec.kind === 'bullet' ? v.spec.scale : null;
@@ -533,27 +694,77 @@ export function PanelEditor({
       drawnScale: sc,
       implicitNulls: implicitNullsOf(v.result),
       drawnLeftScale: drawnScaleOf(v.spec),
+      rightDrawn:
+        v.spec.kind === 'line' &&
+        Object.values(v.spec.seriesStyle ?? {}).some((s) => s.axis === 'right'),
     };
   }, [run, panel.vis]);
-  // Every vis edit: the next vis, built from `panel.vis` by spread.
-  const patchVis = (next: DataPanelSpec['vis']): void => {
-    typing.current = false;
-    onChange({ vis: next });
+  // The Overrides section (#565): its cards, and the preview's fields before any display name.
+  const [cards, setCards] = useFieldCards(panel.vis);
+  const { kind: visKind, legendFormat, options } = panel.vis;
+  const infos = useMemo(() => {
+    if (!FIELD_KINDS.includes(visKind)) return null;
+    const bare = {
+      kind: visKind,
+      ...(legendFormat === undefined ? {} : { legendFormat }),
+      ...(options === undefined ? {} : { options }),
+    };
+    return fieldInfosOf(panelView(run, bare, '', 'preview'), run.outcome?.sources);
+  }, [run, visKind, legendFormat, options]);
+  // The cards the last close asked about: a draft is never dropped in silence. Any edit asks anew.
+  const [askedOf, setAskedOf] = useState<readonly FieldCard[] | null>(null);
+  const closeRequest = (): boolean => {
+    const drafts = !readOnly && FIELD_KINDS.includes(visKind) && cards.some(isDraft);
+    if (drafts && askedOf !== cards) {
+      setAskedOf(cards);
+      return false;
+    }
+    return onCloseRequest?.() ?? true;
   };
   // Stable props for `VisExtras`: the latest `onChange`, the unit and the `/vis` errors by value.
   const latestOnChange = useRef(onChange);
+  const latestOnRun = useRef(onRun);
+  const latestVis = useRef(panel.vis);
   useLayoutEffect(() => {
     latestOnChange.current = onChange;
+    latestOnRun.current = onRun;
+    latestVis.current = panel.vis;
   });
   // Whether the last vis edit was a keystroke in a text field: only then does the preview wait
   // (`usePreviewVis`, #411 §4.1); the draft itself is written at once.
   const typing = useRef(false);
   const onVis = useCallback<VisEdit>((next, o) => {
+    // An edit of the fields that are about to be replaced: never brings their kind back.
+    if (next.kind !== latestVis.current.kind) return;
     typing.current = o?.typing === true;
     latestOnChange.current({ vis: next });
   }, []);
+  const onCards = useCallback(
+    (next: readonly FieldCard[], kind: DataVisKind) => {
+      // As `onVis`: a card of the old kind's fields goes with them.
+      if (kind === latestVis.current.kind) setCards(next);
+    },
+    [setCards],
+  );
+  const onKind = useCallback((kind: DataVisKind) => {
+    typing.current = false;
+    latestOnChange.current({ vis: withKind(latestVis.current, kind) });
+  }, []);
+  // The queries' edits: a legend name that moves to the panel goes into the vis of now.
+  const onPanelEdit = useCallback((patch: PanelPatch) => {
+    const name = patch.vis?.legendFormat;
+    latestOnChange.current(
+      name === undefined ? patch : { ...patch, vis: { ...latestVis.current, legendFormat: name } },
+    );
+  }, []);
+  const onRunNow = useCallback((texts: RunTexts) => {
+    latestOnRun.current(texts);
+  }, []);
   const previewVis = usePreviewVis(panel.vis, typing);
   const previewPanel = useMemo(() => ({ ...panel, vis: previewVis }), [panel, previewVis]);
+  // Choosing a visualisation shows it in the next frame; its own fields replace the old ones in a
+  // render after that one, so the two are never one task (#864). Any other edit shows at once.
+  const formKind = useDeferredValue(visKind);
   const stableUnit = useStable(unit);
   const labels = useStable(
     useMemo(() => (outcome === null ? [] : resultLabelNames(outcome.result)), [outcome]),
@@ -609,7 +820,7 @@ export function PanelEditor({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      {...(onCloseRequest === undefined ? {} : { onCloseRequest })}
+      onCloseRequest={closeRequest}
     >
       <div className={cx(styles['editorBody'])}>
         <div ref={workspace} className={cx(styles['editorWorkspace'])} data-editor-workspace="">
@@ -630,44 +841,19 @@ export function PanelEditor({
               container={() => mainColumn.current}
               onChange={setSplit}
             />
-            <div className={cx(styles['editorQueries'])} data-editor-queries="">
-              <div className={cx(styles['editorLang'])}>
-                <Select
-                  label={t('editor.lang')}
-                  value={primaryQuery(panel).lang}
-                  options={LANGS.map((l) => ({ id: l.id, label: t(l.label) }))}
-                  onChange={(lang) => {
-                    // Every data ref has the panel's language (#204).
-                    onChange(
-                      withQueries(
-                        panel,
-                        panelQueries(panel).map((q) => {
-                          if (q.lang === 'expression') return q;
-                          // A rankBy is PromQL's (board.query.rankBy.lang, #543).
-                          const { rankBy, ...rest } = q;
-                          return lang === 'promql' && rankBy !== undefined
-                            ? { ...rest, lang, rankBy }
-                            : { ...rest, lang };
-                        }),
-                      ),
-                    );
-                  }}
-                  error={errorAt('/query/lang') ?? langError(fields, pointer)}
-                  isDisabled={readOnly}
-                />
-              </div>
-              <PanelQueriesField
-                panel={panel}
-                tenant={tenant}
-                runTexts={runTexts}
-                runs={refs}
-                errorAt={errorAt}
-                readOnly={readOnly}
-                onChange={onChange}
-                onRun={onRun}
-                onDegraded={onDegraded}
-              />
-            </div>
+            <QueriesPane
+              hold={formKind !== visKind}
+              panel={panel}
+              tenant={tenant}
+              runTexts={runTexts}
+              runs={refs}
+              fields={fields}
+              pointer={pointer}
+              readOnly={readOnly}
+              onChange={onPanelEdit}
+              onRun={onRunNow}
+              onDegraded={onDegraded}
+            />
           </div>
           <SplitHandle
             which="main"
@@ -687,23 +873,14 @@ export function PanelEditor({
               isReadOnly={readOnly}
               autoComplete="off"
             />
-            <Select
-              label={t('editor.vis')}
-              value={panel.vis.kind}
-              options={[
-                ...KINDS.map((k) => ({
-                  id: k.id,
-                  label: k.id === 'auto' ? autoLabel : t(k.label),
-                  // A logs panel has one query (board.queries.kind, #204).
-                  ...(k.id === 'logs' && isMultiQuery(panel) ? { disabled: true as const } : {}),
-                })),
-                ...pendingKind(panel.vis.kind),
-              ]}
-              onChange={(kind) => {
-                patchVis(withKind(panel.vis, kind));
-              }}
+            <KindSelect
+              kind={visKind}
+              autoLabel={autoLabel}
+              // A logs panel has one query (board.queries.kind, #204).
+              oneQuery={!isMultiQuery(panel)}
               error={errorAt('/vis/kind')}
-              isDisabled={readOnly}
+              readOnly={readOnly}
+              onKind={onKind}
             />
             {autoBullet !== null && (
               <p className={cx(styles['unitHint'])} role="status" data-auto-bullet="">
@@ -712,6 +889,7 @@ export function PanelEditor({
             )}
             {visFields && (
               <VisExtras
+                hold={formKind !== visKind}
                 vis={panel.vis}
                 unit={stableUnit}
                 rateApplied={outcome?.planned.rateApplied === true}
@@ -719,6 +897,11 @@ export function PanelEditor({
                 drawnScale={drawnScale}
                 implicitNulls={implicitNulls}
                 drawnLeftScale={drawnLeftScale}
+                rightDrawn={rightDrawn}
+                infos={infos}
+                cards={cards}
+                onCards={onCards}
+                asked={askedOf === cards}
                 labels={labels}
                 refs={refList}
                 fields={visErrors}

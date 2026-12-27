@@ -570,7 +570,7 @@ test.describe('e2e:inspector (fake)', () => {
             .poll(() => state(id))
             .toEqual(['s1 line at 12:00:40:-', 's2 line at 12:00:20:-', 's1 line at 12:00:10:-']);
         }
-        // (c) H's bucket [12:00:00, 12:00:15) (15 s columns, #303): the 12:00:10 row only.
+        // (c) H's first column: the two 15 s steps in its pixel, [12:00:00, 12:00:30) (#857).
         await clickAt(page, await plotPoint(page, 'h', S_FROM + 7_500, 0.5, S_FROM, S_TO));
         await expect(heading(page)).toHaveText('H');
         for (const id of ['l1', 'l2']) {
@@ -578,7 +578,7 @@ test.describe('e2e:inspector (fake)', () => {
             .poll(() => state(id))
             .toEqual([
               's1 line at 12:00:40:mute',
-              's2 line at 12:00:20:mute',
+              's2 line at 12:00:20:sel',
               's1 line at 12:00:10:sel',
             ]);
         }

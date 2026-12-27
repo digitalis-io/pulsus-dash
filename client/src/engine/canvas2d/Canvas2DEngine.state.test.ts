@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { FrameSummary, StateHoverEvent, StateTimelineSpec } from '../api';
-import { harness, seriesFrame } from '../../test/engineHarness';
+import { FOLLOW_MS } from '../controller/morph';
+import { harness, seriesFrame, shownNow } from '../../test/engineHarness';
 import { Canvas2DEngine } from './Canvas2DEngine';
 
 const K = '00000000000000a1';
@@ -116,5 +117,155 @@ describe('Canvas2D state timeline', () => {
     key('Escape');
     expect(h.hover[h.hover.length - 1]).toBeNull();
     target.remove();
+  });
+});
+
+describe('a mark the keyboard has focused keeps through a refresh (#869)', () => {
+  const S = 1_000;
+  const at = (n: number): number[] => Array.from({ length: n }, (_, i) => i * S);
+  /** ok, then failing from 50 s on; from 63 s ok again. Samples every second. */
+  const state = (ts: readonly number[]) => ts.map((x) => (x < 50 * S ? 0 : x < 63 * S ? 1 : 0));
+  const data = (ts: readonly number[]) => ({
+    kind: 'series' as const,
+    stepMs: S,
+    series: [seriesFrame(K, ts, state(ts), { job: 'api' })],
+  });
+
+  function focusEnd() {
+    const target = document.createElement('div');
+    document.body.append(target);
+    const h = harness(Canvas2DEngine, { keyTarget: target, clockNow: true });
+    h.frame.setSpec(SPEC);
+    h.frame.setData(data(at(60)));
+    h.frame.setTimeWindow({ fromMs: 0, toMs: 60 * S });
+    h.frame.resize(600, 200, 1);
+    h.flush();
+    const key = (k: string) => {
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
+      );
+      h.flush();
+    };
+    const said = () => {
+      const e = h.hover.at(-1) as StateHoverEvent | null | undefined;
+      return e == null ? null : [e.item.displayed.text, e.item.displayed.fromMs];
+    };
+    const refresh = (ts: readonly number[], fromMs: number) => {
+      h.frame.setTimeWindow({ fromMs, toMs: fromMs + 60 * S }, 'follow');
+      h.frame.setData(data(ts));
+      h.flush();
+    };
+    const glide = () => {
+      for (let i = 0; i < 2; i++) {
+        h.advance(FOLLOW_MS);
+        h.flush();
+      }
+    };
+    const from = () => shownNow(h).fromMs;
+    key('End');
+    expect(said()).toEqual(['failing', 50 * S]);
+    return { h, target, key, said, refresh, glide, from };
+  }
+
+  it('the refresh waits, and the announced mark is the same one', () => {
+    const c = focusEnd();
+    c.refresh(at(80), 20 * S);
+    c.glide();
+    expect(c.from()).toBe(0);
+    expect(c.said()).toEqual(['failing', 50 * S]);
+    c.target.remove();
+  });
+
+  it.each([
+    [
+      'Escape',
+      (c: ReturnType<typeof focusEnd>) => {
+        c.key('Escape');
+      },
+    ],
+    [
+      'the focus going elsewhere',
+      (c: ReturnType<typeof focusEnd>) => {
+        c.target.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+        c.h.flush();
+      },
+    ],
+  ])('%s lets it go', (_, leave) => {
+    const c = focusEnd();
+    c.refresh(at(80), 20 * S);
+    leave(c);
+    c.glide();
+    expect(c.said()).toBeNull();
+    expect(c.from()).toBe(20 * S);
+    c.target.remove();
+  });
+
+  it('a refresh without its row ends the focus and goes on', () => {
+    const c = focusEnd();
+    c.h.frame.setTimeWindow({ fromMs: 20 * S, toMs: 80 * S }, 'follow');
+    const gone = data(at(80));
+    c.h.frame.setData({
+      ...gone,
+      series: [seriesFrame('00000000000000b2', at(80), state(at(80)), { job: 'web' })],
+    });
+    c.h.flush();
+    c.glide();
+    expect(c.said()).toBeNull();
+    expect(c.from()).toBe(20 * S);
+    c.target.remove();
+  });
+
+  it('refreshes for longer than the window: the focus ends with its time, never on a gap', () => {
+    const c = focusEnd();
+    const heard = c.h.hover.length;
+    for (let k = 1; k <= 20; k++) {
+      const from = k * 10 * S;
+      c.refresh(
+        at(60).map((x) => x + from),
+        from,
+      );
+      c.glide();
+      // Focused on 50 s to 60 s: held while that is in the window, then the view goes on.
+      expect(c.from(), String(k)).toBe(k < 6 ? 0 : from);
+      if (k < 6) expect(c.said()).toEqual(['failing', 50 * S]);
+    }
+    expect(c.said()).toBeNull();
+    const said = c.h.hover.slice(heard) as (StateHoverEvent | null)[];
+    expect(said.map((e) => e?.item.displayed.text)).not.toContain('no data');
+    c.target.remove();
+  });
+
+  it('a value that is nearly gone, and a key, don’t go to the gap the held view leaves', () => {
+    const c = focusEnd();
+    c.key('ArrowLeft');
+    expect(c.said()).toEqual(['ok', 0]);
+    // The samples start after the window does, so the held view has a gap until 48 s.
+    c.refresh(
+      at(60).map((x) => x + 48 * S),
+      44 * S,
+    );
+    expect(c.said()).toEqual(['ok', 48 * S]);
+    c.key('ArrowLeft');
+    expect(c.said()).toEqual(['ok', 48 * S]);
+    c.key('Home');
+    expect(c.said()).toEqual(['ok', 48 * S]);
+    c.target.remove();
+  });
+
+  it('new marks before or after it don’t move the focus', () => {
+    const c = focusEnd();
+    // The same window: the first ok run is now missing its start, so a mark is added before it.
+    c.h.frame.setData(data(at(60).slice(20)));
+    c.h.flush();
+    c.key('Enter');
+    const sel = c.h.select.at(-1);
+    expect(sel?.item?.kind === 'segment' && sel.item.displayed.text).toBe('failing');
+    c.key('ArrowLeft');
+    expect(c.said()).toEqual(['ok', 20 * S]);
+    // The one it has goes out of view: nothing is announced in its place.
+    c.h.frame.setTimeWindow({ fromMs: 55 * S, toMs: 60 * S });
+    c.h.flush();
+    expect(c.said()).toBeNull();
+    c.target.remove();
   });
 });

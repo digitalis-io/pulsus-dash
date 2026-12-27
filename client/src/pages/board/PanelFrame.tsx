@@ -23,6 +23,7 @@ import {
   memo,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -39,6 +40,7 @@ import { Link, useHref, useNavigate } from 'react-router';
 import type { DataPanelSpec, PanelSpec } from '../../api/types';
 import { BoardEventsContext } from '../../boards/boardEvents';
 import { useAlertsList, usePanelAlerts } from '../../alerts/boardAlerts';
+import { alertedSpec, sumsOf } from '../../alerts/overlays';
 import { ta } from '../../alerts/t';
 import { PanelAlertsList, PanelAlertsTool } from './PanelAlerts';
 import { AlertWindowPanelContext } from '../../alerts/authoring';
@@ -61,6 +63,7 @@ import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import type { RankEntry } from '../../boards/rank';
+import { PanelAgeNote } from './PanelAgeNote';
 import { PanelInstantNote, PanelUnitsNote } from './PanelInstantNote';
 import { BarsNote, BarsNoteContext, useBarsNote } from '../../charts/barsNote';
 import { PanelRankNote } from './PanelRankNote';
@@ -96,6 +99,7 @@ import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import { nextSort, problemRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
+import { marksTime } from '../../engine/canvas2d/layout';
 import { themeColours } from '../../engine/canvas2d/palette';
 import { panelGround } from '../../engine/canvas2d/statGround';
 import { statHasTrend } from '../../engine/canvas2d/statLayout';
@@ -207,6 +211,11 @@ function visOf(v: PanelView): string | undefined {
   }
   return v.kind === 'frame' ? v.vis : v.kind === 'category' ? 'barchart' : undefined;
 }
+
+/** The age of the panel's newest value (#865), in its header and beside Close at full screen. */
+const ageNote = (p: DataPanelSpec, view: PanelView, run: PanelRun): ReactNode => (
+  <PanelAgeNote vis={visOf(view)} options={p.vis.options} result={run.outcome?.result} />
+);
 
 /** What a geomap body needs of its panel (plan #234 Part 3 §4.7). */
 export interface PanelGeo {
@@ -514,21 +523,16 @@ const PanelChart = memo(function PanelChart({
   // linked rules (#526 part B §4.1), none in Edit mode.
   const mode = useContext(BoardModeContext);
   const { kind } = frame.spec;
-  const alerted = mode === 'edit' || (kind !== 'line' && kind !== 'bars') ? undefined : alerts;
+  const alerted = mode === 'edit' || !marksTime(kind) ? undefined : alerts;
   // Bars of several series are stacked: the axis has their sum, which no condition compares. A log volume's
   // are counts of lines, which none does either.
-  const stacked =
-    kind === 'bars' &&
-    (view.volume === true || (frame.data.kind === 'series' && frame.data.series.length > 1));
+  const sums = sumsOf(frame.spec, frame.data);
   const underlay = alerted?.model.underlay;
   // The renderer's part of the alerts (tint, areas, the lanes' band, the problem pass).
-  const spec = useMemo(() => {
-    const own = { ...frame.spec, title };
-    if (underlay === undefined) return own;
-    if (own.kind === 'line') return { ...own, alerts: underlay };
-    if (own.kind !== 'bars') return own;
-    return { ...own, alerts: { ...underlay, problem: [], ...(stacked ? { areas: [] } : {}) } };
-  }, [frame.spec, title, underlay, stacked]);
+  const spec = useMemo(
+    () => alertedSpec({ ...frame.spec, title }, underlay, sums),
+    [frame.spec, title, underlay, sums],
+  );
   // #69 Part 1 §4.5: a single series in 3D runs the panel query at −1d and −7d.
   const [v3, setV3] = useState<View3dState | null>(null);
   // T30-007: the frame's colour scale: the legend's swatches at each series' Last value.
@@ -581,7 +585,9 @@ const PanelChart = memo(function PanelChart({
     spec.kind === 'line' ? (spec.axes?.find((a) => a.side === 'left')?.scale ?? LINEAR) : LINEAR;
   const overlay = useMemo(() => {
     const drag =
-      thresholdPanel !== undefined && (thresholdPanel.vis.thresholds?.steps.length ?? 0) > 0
+      (kind === 'line' || kind === 'bars') &&
+      thresholdPanel !== undefined &&
+      (thresholdPanel.vis.thresholds?.steps.length ?? 0) > 0
         ? thresholdPanel
         : undefined;
     if (drag === undefined && alerted === undefined) return undefined;
@@ -592,7 +598,7 @@ const PanelChart = memo(function PanelChart({
             model={alerted.model}
             summary={s}
             scale={scale}
-            axis={stacked || s.binned?.by === 'sum' ? null : 'y'}
+            axis={sums || s.binned?.by === 'sum' ? null : 'y'}
             panelId={alerted.panelId}
             onOpenRule={alerted.onOpenRule}
             claimRef={claim}
@@ -603,7 +609,7 @@ const PanelChart = memo(function PanelChart({
         )}
       </>
     );
-  }, [thresholdPanel, alerted, scale, mode, stacked]);
+  }, [thresholdPanel, alerted, scale, mode, sums, kind]);
   const chart = (
     <ChartFrame
       fill
@@ -641,6 +647,7 @@ const PanelChart = memo(function PanelChart({
         events={markers}
         fetching={view.fetching === true}
         legendFormat={view.legendFormat}
+        {...(overlay === undefined ? {} : { overlay })}
         {...(selectPanelId === undefined ? {} : { panelId: selectPanelId })}
         {...(inspect?.onInspect === undefined ? {} : { onInspect: inspect.onInspect })}
         {...(inspect?.onEmptyClick === undefined ? {} : { onEmptyClick: inspect.onEmptyClick })}
@@ -1071,7 +1078,7 @@ function styleAttr(view: PanelView): string | undefined {
  * The editor's live preview (#90): the panel's header text and body, from the editor's run.
  * `bodyRef` measures the preview body (the run's width when the panel has none yet).
  */
-export function PanelPreview({
+export const PanelPreview = memo(function PanelPreview({
   panel,
   run,
   refs,
@@ -1150,6 +1157,7 @@ export function PanelPreview({
           <PanelInstantNote shown={instantIgnored(panel.vis, primaryQuery(panel).lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
           <BarsNote store={barsNote} />
+          {ageNote(panel, view, run)}
         </PanelTitles>
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
@@ -1175,7 +1183,7 @@ export function PanelPreview({
       </div>
     </section>
   );
-}
+});
 
 /** The header; the drag handle in Edit mode (the board mode, not a prop: #111). */
 export function PanelHeader({ children }: { children: ReactNode }) {
@@ -1245,14 +1253,23 @@ function assignRef<T>(ref: ForwardedRef<T>, value: T | null): void {
  * mode, opening the panel editor, an edit to another panel) does not render it. The page passes
  * stable callbacks, the draft keeps the objects of the panels an edit does not touch, and the mode
  * reaches only the Edit chrome, through `BoardModeContext`.
+ *
+ * Behind its own open editor (`runTexts`), a panel follows an edit in a render of its own, after the
+ * dialog's, so one edit never draws the form, the preview and the panel in one task (#864). New
+ * run texts bring the latest spec at once: a Run is not late, and a removed query never runs again.
  */
 export const PanelFrame = memo(
   forwardRef<HTMLElement, PanelFrameProps>(function PanelFrame(props, ref) {
-    const panel = props.panel;
+    const settled = useDeferredValue(props);
+    const { runTexts, runSeq } = props;
+    const follows =
+      runTexts !== undefined && settled.runTexts === runTexts && settled.runSeq === runSeq;
+    const shown = follows ? settled : props;
+    const panel = shown.panel;
     return isWidgetPanel(panel) ? (
-      <WidgetFrame {...props} panel={panel} ref={ref} />
+      <WidgetFrame {...shown} panel={panel} ref={ref} />
     ) : (
-      <DataPanelFrame {...props} panel={panel} ref={ref} />
+      <DataPanel {...shown} panel={panel} ref={ref} />
     );
   }),
 );
@@ -1387,8 +1404,7 @@ const DataPanelFrame = forwardRef<
     alertRules,
     view.kind === 'frame' ? view.spec.unit : view.kind === 'category' ? view.model.spec.unit : null,
     run.outcome,
-    view.kind === 'category' ||
-      (view.kind === 'frame' && (view.spec.kind === 'line' || view.spec.kind === 'bars')),
+    view.kind === 'category' || (view.kind === 'frame' && marksTime(view.spec.kind)),
   );
   const chartAlerts = useMemo(
     () => (alertModel === null ? undefined : { model: alertModel, panelId: panel.id, onOpenRule }),
@@ -1552,6 +1568,7 @@ const DataPanelFrame = forwardRef<
           <PanelInstantNote shown={instantIgnored(panel.vis, lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
           <BarsNote store={barsNote} />
+          {ageNote(panel, view, run)}
         </PanelTitles>
         {/* Always shown (#526): the tools appear on hover and focus only. */}
         <PanelAlertsTool
@@ -1759,6 +1776,7 @@ const DataPanelFrame = forwardRef<
             />
           )
         }
+        note={ageNote(panel, view, run)}
         origin={() => panelCard(document, panel.id)}
         onClose={() => {
           setFull(false);
@@ -1785,3 +1803,6 @@ const DataPanelFrame = forwardRef<
     </section>
   );
 });
+
+/** Memoised: the render that only starts to follow an edit leaves it alone (#864). */
+const DataPanel = memo(DataPanelFrame);

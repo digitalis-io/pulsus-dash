@@ -17,10 +17,13 @@ import {
   HOUR,
   lastSpec,
   openExplore,
+  P1,
+  range,
   ready,
   runButton,
   S1,
   S2,
+  ser,
   setDraft,
   spyRange,
   url,
@@ -274,6 +277,81 @@ describe('Explore › Metrics alerts', () => {
     await waitFor(() => {
       expect(badge()).not.toBeNull();
     });
+  });
+
+  // #856: the read and the marks were a line's alone.
+  const draw = (engine: Engine, kind: FrameSummary['kind']): void => {
+    const cells = kind === 'heatmap' || kind === 'stateTimeline';
+    act(() => {
+      engine.frames
+        .at(-1)
+        ?.emit('a11y', { ...SUMMARY, kind, ...(cells ? { valueAxis: null, alertBand: 18 } : {}) });
+    });
+  };
+  const count = (by: string): number => document.querySelectorAll(by).length;
+
+  it.each([
+    ['one series', S1, 1],
+    ['a stack', P1, 0],
+  ] as const)('bars keep the badge and the marks: %s', async (_, result, lines) => {
+    const api = new StubApi();
+    spyRange(api, [result]);
+    overlays(api);
+    const { engine, router } = openExplore(url(T), { api });
+    await ready();
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    draw(engine, 'line');
+    expect(count('[data-alert-line]')).toBe(1);
+    expect(problemRows()).toHaveLength(1);
+    await act(async () => {
+      await router.navigate(url(T, '&vis=bars'));
+    });
+    await waitFor(() => {
+      expect(lastSpec(engine)).toMatchObject({
+        kind: 'bars',
+        alerts: { laneRows: 1, problem: [] },
+      });
+    });
+    draw(engine, 'bars');
+    expect(badge()).toHaveTextContent('● Firing');
+    expect(count('[data-alert-lanes]')).toBe(1);
+    expect(count('[data-alert-line]')).toBe(lines);
+    // ⚠ and order in the table are a line's.
+    expect(problemRows()).toHaveLength(0);
+  });
+
+  it.each([
+    ['heatmap', range([ser(1, { le: '1' }, [1, 2]), ser(2, { le: '+Inf' }, [2, 4])])],
+    ['stateTimeline', S1],
+  ] as const)('%s: the badge and the lanes', async (vis, result) => {
+    const api = new StubApi();
+    spyRange(api, [result]);
+    const spy = overlays(api);
+    const { engine } = openExplore(url(T, `&vis=${vis}`), { api });
+    await ready();
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    draw(engine, vis);
+    expect(lastSpec(engine)).toMatchObject({ kind: vis, alerts: { laneRows: 1, areas: [] } });
+    expect(count('[data-alert-lanes]')).toBe(1);
+    expect(count('[data-alert-line], [data-alert-chip]')).toBe(0);
+  });
+
+  it('a stat reads nothing', async () => {
+    const api = new StubApi();
+    spyRange(api, [S1]);
+    const spy = overlays(api);
+    openExplore(url(T, '&vis=stat'), { api });
+    await ready();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(spy).not.toHaveBeenCalled();
+    expect(badge()).toBeNull();
   });
 
   it('a match on A with the threshold on C: no line; the lane and its note', async () => {

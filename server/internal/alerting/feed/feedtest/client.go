@@ -38,8 +38,8 @@ type Closed struct{ Code int }
 
 func (e *Closed) Error() string { return fmt.Sprintf("feedtest: closed %d", e.Code) }
 
-// Dial upgrades rawURL (ws://host/path) with Origin origin ("" sends none).
-func Dial(rawURL, origin string) (*Conn, error) {
+// Dial upgrades rawURL (ws://host/path) with Origin origin ("" sends none) and the headers kv.
+func Dial(rawURL, origin string, kv ...string) (*Conn, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
@@ -55,6 +55,9 @@ func Dial(rawURL, origin string) (*Conn, error) {
 		"Sec-WebSocket-Key: " + k + "\r\nSec-WebSocket-Version: 13\r\n"
 	if origin != "" {
 		req += "Origin: " + origin + "\r\n"
+	}
+	for i := 0; i+1 < len(kv); i += 2 {
+		req += kv[i] + ": " + kv[i+1] + "\r\n"
 	}
 	if _, err := io.WriteString(c, req+"\r\n"); err != nil {
 		_ = c.Close()

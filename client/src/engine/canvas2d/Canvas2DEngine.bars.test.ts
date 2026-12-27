@@ -11,6 +11,7 @@ import { fromRange } from '../../vis/autovis';
 import { framePlan } from '../../vis/framePlan';
 import { panelUnits } from '../../vis/units';
 import type { VolumeResult } from '../../data/decode';
+import { contextReducer } from '../../state/contextReducer';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { seriesPalette } from '../../styles/tokens';
 
@@ -258,5 +259,107 @@ describe('unit:bars-step-end (#849): a bar stands over the step that ends at its
     const { h, s } = draw(BARS, data, 24 * H, 400);
     expect(Math.max(...heights(h))).toBeCloseTo(10, 6);
     expect(s.valueAxis?.max).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe('a drag over bars selects them whole (#855)', () => {
+  const NOW = Date.UTC(2026, 10, 19, 12, 37, 20);
+  /** Bars of `step` over [from, to], and a drag between two times, `dx` px off each. */
+  function drag(spec: VisSpec, step: number, w: { fromMs: number; toMs: number }, width: number) {
+    const h = harness(Canvas2DEngine);
+    const first = Math.floor(w.fromMs / step) * step;
+    const ts = Array.from(
+      { length: Math.ceil((w.toMs - first) / step) },
+      (_, i) => first + i * step,
+    );
+    h.frame.setSpec(spec.kind === 'bars' ? { ...spec, stepMs: step } : spec);
+    h.frame.setData(
+      seriesData(
+        seriesFrame(
+          A,
+          ts,
+          ts.map(() => 5),
+          { level: 'a' },
+        ),
+      ),
+    );
+    h.frame.setTimeWindow(w);
+    h.frame.resize(width, 200, 1);
+    h.flush();
+    const s = last(h);
+    const y = s.plot.y + s.plot.height / 2;
+    return {
+      ts,
+      plot: s.plot,
+      over: (a: number, b: number, dx = 0) => {
+        const n = h.brush.length;
+        const o = { button: 2, buttons: 2 };
+        const x0 = Math.max(xOf(s, a), s.plot.x) + dx;
+        const x1 = Math.min(xOf(s, b), s.plot.x + s.plot.width) - dx;
+        pointer(h.canvas, 'pointerdown', x0, y, o);
+        pointer(h.canvas, 'pointermove', x1, y, o);
+        pointer(h.canvas, 'pointerup', x1, y, o);
+        h.flush();
+        const e = h.brush.length > n ? h.brush.at(-1) : undefined;
+        return e === undefined ? null : [e.fromMs, e.toMs];
+      },
+    };
+  }
+
+  it.each(
+    [300, 500, 800, 1200].flatMap((w) =>
+      [1, 24, 168].flatMap((hours) =>
+        (['metric', 'log'] as const).map((of) => [of, w, hours] as const),
+      ),
+    ),
+  )('one bar, or three, of a %s on %i px over %i h', (of, width, hours) => {
+    const w = { fromMs: NOW - hours * H, toMs: NOW };
+    const grid = of === 'log' ? logGrid : null;
+    const step =
+      (grid === null
+        ? chartGrid(w.fromMs, w.toMs, width, true)
+        : grid(w.fromMs, w.toMs, barSteps(width))
+      )?.stepMs ?? 0;
+    const d = drag(of === 'log' ? COUNTS : BARS, step, w, width);
+    const px = (step / (w.toMs - w.fromMs)) * d.plot.width;
+    expect(px).toBeGreaterThanOrEqual(4);
+    for (const t of d.ts) {
+      const seen = Math.min(t + step, w.toMs) - Math.max(t, w.fromMs);
+      // A drag is 4 px or more, so a bar the window cuts to less can't be dragged over alone.
+      const wide = (seen / step) * px;
+      const end = Math.min(t + step, w.toMs);
+      if (wide >= 4.01) expect(d.over(t, t + step)).toEqual([t, end]);
+      if (wide >= 8) expect(d.over(t, t + step, 0.2 * wide)).toEqual([t, end]);
+      if (t + 3 * step <= w.toMs) expect(d.over(t, t + 3 * step)).toEqual([t, t + 3 * step]);
+    }
+  });
+
+  it.each([1, 3])('the newest %i of a range up to now: the page shows no older bar', (n) => {
+    const now = Date.UTC(2026, 10, 19, 12, 50);
+    const first = Date.UTC(2026, 10, 19, 12) - (n - 1) * 2 * H;
+    const d = drag(BARS, 2 * H, { fromMs: now - 168 * H, toMs: now }, 500);
+    // The newest bar is under 4 px: the drag starts in the older one, nearer to its end.
+    const span = d.over(first - (50 / 60) * H, now);
+    expect(span).toEqual([first, now]);
+    const next = contextReducer(
+      { from: 'now-7d', to: 'now', refresh: 'off' },
+      { type: 'chartWindow', fromMs: span?.[0] ?? 0, toMs: span?.[1] ?? 0 },
+      { nowMs: now, timeZone: 'UTC' },
+    );
+    expect([next.from, next.to].map((x) => Date.parse(x))).toEqual([first, now]);
+  });
+
+  it('a drag inside a wide bar selects that bar, not nothing', () => {
+    const d = drag(BARS, H, { fromMs: 0, toMs: 6 * H }, 800);
+    expect(d.over(2.1 * H, 2.4 * H)).toEqual([2 * H, 3 * H]);
+    expect(d.over(2.6 * H, 3.9 * H)).toEqual([3 * H, 4 * H]);
+  });
+
+  it('merged bars, bars of an unknown step and lines snap to the unit of time', () => {
+    const week = { fromMs: 0, toMs: 168 * H };
+    // 2 h steps are 6 px and the unit is 3 h; steps of 10 min are merged.
+    expect(drag(BARS, H / 6, week, 500).over(10 * H, 16 * H)).toEqual([9 * H, 15 * H]);
+    const line: VisSpec = { kind: 'line', title: 'T', unit: { kind: 'none' } };
+    expect(drag(line, 2 * H, week, 500).over(10 * H, 16 * H)).toEqual([9 * H, 15 * H]);
   });
 });

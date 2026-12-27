@@ -66,12 +66,13 @@ the file as the `third-party-notices` artifact.
 | `secrets rewrap` | `--config PATH` | every data key is wrapped by `kek.key_ref`: `rewrapped N data keys; 0 remain` | data keys remain or do not open, an organisation failed, or a runtime failure | configuration error, no KEK, a DSN of the wrong role, a standby, or two databases |
 | `secrets check` | `--config PATH`, `--retired-kek ID`, `--grace DURATION` (default `5m`, 1 s to 1 h) | prints the data keys per KEK id; with `--retired-kek` (needs the KEK in `kek.extra_key_refs`), two counts of the keys it opens, `--grace` apart, were 0 | a count above 0, a transaction open at the first count that has not ended, or a runtime failure | configuration error, the id is malformed, unknown or the primary's, a DSN of the wrong role, a standby, or two databases |
 | `secrets recover` | `--config PATH`, `--lost-kek ID` or `--data-key ID`, `--replace-server-keys` | `retired N data keys` | an organisation failed, a data key opens with a configured KEK, or a runtime failure | configuration error, the id is malformed, unknown or still usable, a DSN of the wrong role, a standby, or two databases |
+| `users add`, `users set-password`, `users set-role`, `users list`, `sign-in status` | `--config PATH` and each command's own ([sign-in](../operations/sign-in.md#the-commands)) | done | refused (weak password, the last administrator, no such user) or a runtime failure | configuration error, a missing or malformed flag, no terminal and no `--password-stdin` |
 | `version` | `--json` | prints the version | — | bad flag |
 
 The `secrets` commands belong to the [KEK runbook](../operations/secrets-kek.md#rotating-the-kek).
 
 Errors go to stderr, prefixed `pulsus-dash: `. With no command or an unknown one, the binary
-prints `usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|version> [flags]` and exits 2.
+prints `usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|sign-in status|version> [flags]` and exits 2.
 
 **`version`** prints `pulsus-dash 0.1.0-dev (commit <sha>, go1.27.4, schema 2)`. With `--json` it
 prints `{"version":…,"commit":…,"go":…,"schema":2}`, where `schema` is the latest migration
@@ -175,9 +176,10 @@ its default.
 | `server.listen` | `0.0.0.0:8080` | `host:port` | — |
 | `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` (no admin listener). Error: `must be host:port` | the [admin listener](alerting-status.md#the-admin-listener) (`GET` and `HEAD /metrics`, T19-018) |
 | `server.shutdown_grace` | `15s` | 1 s to 30 s | — |
+| `server.trusted_proxies` | not set | CIDRs of the reverse proxies whose `X-Forwarded-For` is believed; `[]` or an empty variable: none is in front. Error: `must be a CIDR (for example 10.96.0.0/12)` | signing in ([sign-in](../operations/sign-in.md#servertrusted_proxies)); without the key nobody can on that node |
 | `server.public_url` | `""` | optional: an absolute `http` or `https` URL with a host and no credentials, path, query or fragment (#797); a trailing `/` is removed; then at most 40 characters (the base of push links, #630). Errors: `must be an absolute http or https URL`, `must not contain credentials, a query or a fragment: links are made by adding a path to it`, `must not contain a path: the app is served only at the root of its address, so the links in messages would not open`, `too long for push links (at most 40 characters); use a shorter URL that reaches this server` | the [self-check](#public-url-self-check), notification links and [push links](alert-links.md) |
 | `postgres.app_url_ref` | — | secret reference | `serve` |
-| `postgres.owner_url_ref` | — | secret reference | `migrate` |
+| `postgres.owner_url_ref` | — | secret reference | `migrate`, the `users` commands, `sign-in status` |
 | `postgres.maint_url_ref` | — | secret reference to a `pulsus_maint` URL; read only by the [`secrets` commands](../operations/secrets-kek.md#rotating-the-kek), never by `serve` | `secrets rewrap`, `secrets check`, `secrets recover` |
 | `postgres.pool_max` | `32` | 1 to 512 | — |
 | `datasource.url` | — | seed only: `http`/`https`, a host, no credentials, no query or fragment | `migrate` on an empty database |
@@ -281,7 +283,8 @@ Requests are matched in this order:
 | `POST /api/dash/v1/query/promql/{range,instant}`, `GET /api/dash/v1/prom/{labels,label/{name}/values,series,metadata}`, `POST /api/dash/v1/query/logql/{range,volume}`, `GET /api/dash/v1/logs/{labels,label/{name}/values,series}`, `GET /api/dash/v1/datasource/check` | [the PulsusDB routes](pulsusdb.md#routes) |
 | `GET`/`HEAD /assets/*` | the file from the verified set with the asset headers; not in the set, or no set → 404 envelope |
 | `/api` or any path under `/api/`, any method | 404 envelope |
-| any path under `/auth/`, any method | 404 envelope (there is no authentication yet, D12) |
+| `GET /auth/options`, `POST /auth/password`, `/auth/logout`, `/auth/password/change` | [sign-in](authentication.md#routes) |
+| any other path under `/auth/`, any method | 404 envelope |
 | `GET`/`HEAD /asset-manifest.json`, `/asset-manifest.sig` | the exact bytes that were verified, `Cache-Control: no-cache`, `application/json` / `application/octet-stream` |
 | `GET`/`HEAD` of another root file of the set (not `index.html`) | that file with the asset headers and `Cache-Control: no-cache` |
 | `GET`/`HEAD` whose `Accept` contains `text/html` | `index.html` with the document headers: client-side routes such as `/t/demo/boards` deep-link (ADR-0014 §6) |
@@ -336,9 +339,9 @@ Every API response carries `Content-Type: application/json`, `Cache-Control: no-
  "http2_limits": {"in_flight": 16, "low_in_flight": 10}}
 ```
 
-- **Principal.** There is no authentication yet (decision D12). Every request is the fixed local
-  principal `local`, an administrator, which cannot sign out (`can_sign_out: false`). This lasts
-  until authentication lands (M-UI6).
+- **Principal.** While sign-in is off, which it is in this release, every request is the fixed local
+  principal `local`, an administrator, which cannot sign out (`can_sign_out: false`). On, it is the
+  signed-in user, with `sign_in: true` ([authentication](authentication.md)).
 - **Organisation and tenants.** The bootstrap organisation (`install_state`) and its tenant
   bindings, ordered by slug, read in one organisation-bound transaction under row-level security.
   `default_tenant` is the first binding.
@@ -527,6 +530,7 @@ Every record passes a scrub handler first (T18-030): URL credentials, bearer tok
 | `internal/alerting/rules` | the alert rule store: versions, ETags, link rows, audit events, the `dash_alerting_rules` notification and the save-time data scope gate ([alert rules API](alert-rules-api.md)) |
 | `internal/alertcore` | the alert instance state machine: `Step`, `FromSpec`, the health map; pure, run against the shared corpus ([alert evaluator core](alert-core.md)) |
 | `internal/alertlinks` | the query hash of a rule's links to board panels (T16-032) |
+| `internal/auth` | local users, passwords, sessions and the switch ([authentication](authentication.md)) |
 | `internal/authz` | the authoriser of the alert rule, history and overlay routes: `Local` (D12) and `ReadFilter`; `authz/authztest` is the tests' fixture, never linked into the binary ([authorization](authorization.md)) |
 | `internal/annotations` | the annotations service: list by window, create and delete with an audit event each ([annotations API](annotations-api.md)) |
 | `internal/gateway` | router, error envelope, headers, access log, panic recovery, body limit, health, version and bootstrap routes, board routes, the annotations routes, the alert rule routes, the redaction policy routes, the PulsusDB routes and JSON frames, CSP reports, asset and document serving, the public-URL self-check; `api/` is generated |

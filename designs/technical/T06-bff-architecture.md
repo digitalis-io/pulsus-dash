@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.30-rc · 2026-12-23 |
+| **Version** | 1.34-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -754,12 +754,17 @@ T10 (draft) owns identity end to end (SAML, SCIM, API tokens, service accounts, 
 semantics). It is not yet promoted, so this section fixes the subset that ships with authentication
 at M-UI6 and the seams T10 plugs into.
 
-**Until authentication lands (D12).** Sign-in, sessions, users and roles are deferred to M-UI6
-([designs README](../README.md) D12). Until then there is no login route and no session. Every
+**Local users (#60, [ADR-0089](../adr/0089-local-users-beside-oidc.md)).** The server has its own
+users with passwords, beside OIDC, which comes later: `GET /auth/options`, `POST /auth/password`, `/auth/logout` and
+`/auth/password/change`. As built, sessions end after 3 days without use and 14 at most, a session's state is looked up
+at most every 2 s, sign-ins and these look-ups hold a quarter of the connection pool each at most, and guesses are counted in Postgres before a password is checked. A switch in the database,
+`install_state.sign_in_since`, says whether sign-in is required; it is off until every part of #60 is there.
+
+**While sign-in is off (D12).** Every
 request runs as a fixed local principal: "Local user", role admin, in the bootstrap organisation
 that `migrate` seeds (`install_state`), with that organisation's tenant binding. The BFF reports it
-to the client through its bootstrap route (#59 Part B). The rest of this section applies from
-M-UI6.
+to the client through its bootstrap route (#59 Part B). The rest of this section is the plan for
+M-UI6; where it differs from the paragraph above, that one is as built.
 
 - **OIDC login.** `dash-auth` implements the authorization-code flow with PKCE (`openidconnect`
   crate) against one or more configured IdPs per org. Routes: `GET /auth/login?idp=`,
@@ -781,15 +786,17 @@ M-UI6.
   the org defines scopes; the plumbing (non-optional `RequestCtx.scope`, `ScopeProof`) is present from
   M-UI1 so enforcement is not retrofitted.
 
-#### T06-022 — OIDC only, MFA at the IdP
-**MUST** — Interactive login MUST be delegated to an OIDC IdP (SAML from M-UI6 via T10). Dash MUST
-NOT store user passwords or implement its own second factor, and MUST refuse a login whose `acr` or
+#### T06-022 — OIDC or local users, MFA at the IdP
+**MUST** — Interactive login MUST be through an OIDC IdP (SAML from M-UI6 via T10) or a local user's password
+([ADR-0089](../adr/0089-local-users-beside-oidc.md)). A password MUST be stored only as an argon2id hash and
+MUST NOT appear in a log, an error, an audit event or an argument; there MUST be no default one. Dash MUST
+NOT implement its own second factor, and MUST refuse a login through an IdP whose `acr` or
 `amr` does not meet the org's configured minimum.
 
 #### T06-023 — Authorization at the gateway
 **MUST** — Every route MUST declare the permission it requires (`#[require(Permission::BoardWrite)]`
 on the axum handler), and the gateway MUST check it against the principal's role set before the
-handler runs. List endpoints MUST filter by permission in the query rather than return items for the
+handler runs. Until it does (#60 part B), a server that requires sign-in MUST admit administrators only. List endpoints MUST filter by permission in the query rather than return items for the
 UI to hide. A refused action returns `forbidden` with a `request_access` hint (§5.2), never a bare
 `403` page. *(Go form, 2026-11-20, #62: the declaration is `x-permission: <permission>` on the
 operation in `api/openapi.yaml`, for example `query.read` on the query routes; the gateway checks it
@@ -838,7 +845,8 @@ token's data scope applies.
 
 | Path | Protocol | Purpose | Owner of body schema |
 |---|---|---|---|
-| `GET/POST/PUT/PATCH/DELETE /api/dash/v1/{boards,folders,lens-templates,perspectives,waypoints,journeys,alert-rules,contact-points,routing,silences,investigations,datasources,…}` | REST/JSON, `ETag`/`If-Match` optimistic concurrency, cursor pagination | Config CRUD | T11 (schemas), T16 (alerting objects), T17 (draft) (investigations) |
+| `GET /api/dash/v1/board-tree`; `POST /api/dash/v1/folders`; `PATCH/DELETE /api/dash/v1/folders/{uid}`; `PUT /api/dash/v1/boards/{uid}/folder` (#877) | REST/JSON, no ETag: checked under the tree lock, the later write wins; a move to Personal may need `confirm` (409 with the counts, #879) | The boards' folders and areas; `root` and `personal` name the top levels | T11 §4.3 |
+| `GET/POST/PUT/PATCH/DELETE /api/dash/v1/{boards,lens-templates,perspectives,waypoints,journeys,alert-rules,contact-points,routing,silences,investigations,datasources,…}` | REST/JSON, `ETag`/`If-Match` optimistic concurrency, cursor pagination | Config CRUD | T11 (schemas), T16 (alerting objects), T17 (draft) (investigations) |
 | `GET/PUT /api/dash/v1/prefs` | JSON, `ETag` | User preferences, keymap, dock layout ([T08](T08-dom-component-kit.md)) | T08 (`Prefs` schema) |
 | `GET /api/dash/v1/search?q=&kinds=` | JSON | ⌘K remote providers (entities, boards, alerts, investigations, waypoints) | T08 |
 | `POST /api/dash/v1/suggest` | JSON | Editor completion and metadata: metric names, labels, values, detected fields, trace tags, cardinality ([T09](T09-query-editors.md)); scope-rewritten | T09 |
@@ -1072,3 +1080,7 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.28-rc | 2026-12-22 | #811: §4.9 `rollup_ranges_s`: PulsusDB's documented default switch points (1 h, 24 h, 7 d, 90 d) |
 | 1.29-rc | 2026-12-23 | #813: §5 retries: the client's bounded retry of a refused query (429) covers the queries of the panels on screen and of Explore |
 | 1.30-rc | 2026-12-23 | #826: §5 retries: the client's bounded retry of a refused query (429) covers a board variable's values |
+| 1.31-rc | 2026-12-26 | #877: §5.1 the routes of the boards' folders and of the tree |
+| 1.32-rc | 2026-12-26 | #879: §5.1 the areas Shared and Personal in the folder routes, `confirm` |
+| 1.33-rc | 2026-12-26 | #60 part A ([ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.11 local users, sessions and the switch as built; T06-022 allows local passwords; T06-023 administrators only until the routes check roles |
+| 1.34-rc | 2026-12-26 | #60 part A, code review: §4.11 the share of the connection pool that sign-ins and look-ups of sessions may hold |

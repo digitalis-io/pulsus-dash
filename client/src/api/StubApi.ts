@@ -37,6 +37,8 @@
  * array of `{ uid, title, updatedAt, spec }`, adds those boards to the seed when the stub is made
  * (plan #198 Part 3b: `bench:text-widget-render`'s board); an entry whose spec fails the save's
  * rules, or whose uid is taken, is skipped, and anything but an array adds none.
+ * `pulsus-dash.stub.folders`, `{ folders: [{ uid, title, parent }], boards: { uid: folder } }`, puts
+ * those board folders in the seed (#877); `pulsus-dash.stub.failTree`, a count, fails `getBoardTree`.
  * `pulsus-dash.stub.rules`, a JSON array of alert rule specs, creates those rules when the rule
  * store first loads (#529: `bench:inp-rooms`'s Rules room); a spec a save refuses is skipped, and
  * anything but an array adds none. HTTP builds compile these hooks out.
@@ -48,6 +50,7 @@ import type { StubRouting } from './stub/routing';
 import type { StubRuleState, StubRules } from './stub/rules';
 import type { StubLinkedRule } from './stub/overlays';
 import type { BoardHead } from '../alerts/links/state';
+import { readStubFolders, StubFolders } from './stub/folders';
 import { stubBacktestChunk, stubBacktestContext } from './stub/backtest';
 import type { Api } from './Api';
 import { RECENT_LIMIT } from '../boards/queries';
@@ -91,7 +94,12 @@ import {
   type BoardRef,
   type RefPage,
   type BoardSpec,
+  type BoardTree,
   type DataSourceStatus,
+  type Folder,
+  type FolderChange,
+  type FolderDeleted,
+  ROOT_FOLDER,
   type InstantRequest,
   type LabelFilter,
   type LogMatchRequest,
@@ -200,6 +208,8 @@ export const STUB_FAIL_STAR_KEY = 'pulsus-dash.stub.failStar';
 export const STUB_QUERY_DELAY_KEY = 'pulsus-dash.stub.queryDelayMs';
 export const STUB_FAIL_QUERY_KEY = 'pulsus-dash.stub.failQuery';
 export const STUB_BOARDS_KEY = 'pulsus-dash.stub.boards';
+export const STUB_FOLDERS_KEY = 'pulsus-dash.stub.folders';
+export const STUB_FAIL_TREE_KEY = 'pulsus-dash.stub.failTree';
 export const STUB_RULES_KEY = 'pulsus-dash.stub.rules';
 export const STUB_VALUE_SCALE_KEY = 'pulsus-dash.stub.valueScale';
 
@@ -512,6 +522,7 @@ function settle<T>(value: () => T, signal?: AbortSignal): Promise<T> {
 export class StubApi implements Api {
   private readonly seed: StubSeed;
   private readonly boards: Board[];
+  private readonly folders: StubFolders;
   private readonly now: () => number;
   private rulesStore: Promise<StubRules> | null = null;
   private contactsStore: Promise<StubContacts> | null = null;
@@ -525,6 +536,7 @@ export class StubApi implements Api {
     this.seed = structuredClone(seed);
     this.seed.boards.push(...extraBoards(this.seed.boards));
     this.now = now;
+    this.folders = new StubFolders(readStubFolders(parseJson(read(STUB_FOLDERS_KEY))));
     this.boards = this.seed.boards.map((b) => ({
       uid: b.uid,
       title: b.title,
@@ -596,10 +608,11 @@ export class StubApi implements Api {
     return settle(() => structuredClone(this.find(tenant, uid)), signal);
   }
 
-  createBoard(tenant: string, spec: BoardSpec): Promise<Board> {
+  createBoard(tenant: string, spec: BoardSpec, folder = ROOT_FOLDER): Promise<Board> {
     return settle(() => {
       this.checkTenant(tenant);
       this.check(spec);
+      this.folders.checkBoardFolder(folder);
       const n = Math.max(
         0,
         ...this.boards
@@ -616,7 +629,45 @@ export class StubApi implements Api {
         spec: structuredClone(spec),
       };
       this.boards.push(board);
+      this.folders.place(board.uid, folder);
       return structuredClone(board);
+    });
+  }
+
+  getBoardTree(tenant: string, signal?: AbortSignal): Promise<BoardTree> {
+    return settle(() => {
+      this.checkTenant(tenant);
+      if (failOnce(STUB_FAIL_TREE_KEY)) throw new ApiError('network', 'stub: board tree failed');
+      return this.folders.tree(this.boards);
+    }, signal);
+  }
+
+  createFolder(tenant: string, title: string, parent: string): Promise<Folder> {
+    return settle(() => {
+      this.checkTenant(tenant);
+      return this.folders.create(title, parent);
+    });
+  }
+
+  updateFolder(tenant: string, uid: string, change: FolderChange): Promise<Folder> {
+    return settle(() => {
+      this.checkTenant(tenant);
+      return this.folders.update(uid, change);
+    });
+  }
+
+  deleteFolder(tenant: string, uid: string): Promise<FolderDeleted> {
+    return settle(() => {
+      this.checkTenant(tenant);
+      return this.folders.remove(uid);
+    });
+  }
+
+  moveBoard(tenant: string, uid: string, folder: string): Promise<void> {
+    return settle(() => {
+      this.find(tenant, uid);
+      this.folders.checkBoardFolder(folder);
+      this.folders.place(uid, folder);
     });
   }
 
@@ -643,6 +694,7 @@ export class StubApi implements Api {
       const b = this.find(tenant, uid);
       if (etag !== b.etag) throw new BoardConflictError(structuredClone(b));
       this.boards.splice(this.boards.indexOf(b), 1);
+      this.folders.place(uid, ROOT_FOLDER);
       this.deletedBoards.set(uid, b.version);
     });
   }
@@ -1174,6 +1226,7 @@ export class StubApi implements Api {
           const v = this.deletedBoards.get(uid);
           return v === undefined ? { status: 'missing' } : { status: 'deleted', version: v };
         },
+        (uid) => this.folders.titleOf(uid),
       );
       // The rules hook (#529), compiled out of HTTP builds like the boards hook.
       if (import.meta.env.VITE_API_MODE !== 'http') {

@@ -26,7 +26,7 @@
  * `draw.ts`'s value axis unchanged (`lineAxes` returns null).
  */
 import { space, size } from '../../styles/tokens';
-import { formatTick, tickBase } from '../../i18n/format';
+import { tickBase, tickTexts } from '../../i18n/format';
 import {
   axisExclusions,
   resolveAxis,
@@ -298,7 +298,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
   let held = false;
   let rightTake = 0;
   if (shown && primaryRight) {
-    texts = ticks.map((t) => ({ text: formatTick(t, unit, decimals), chip: false }));
+    texts = tickTexts(ticks, unit, decimals).map((text) => ({ text, chip: false }));
     labelW = a.measure(texts.map((t) => t.text));
     rightTake = labelW + size['chart-tick'] + space['1'];
   } else if (shown) {
@@ -347,7 +347,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
     }
     if (visible(secondSpec)) {
       const sd = secondSpec?.decimals ?? null;
-      const sTexts = sTicks.map((t) => formatTick(t, a.rightUnit, sd));
+      const sTexts = tickTexts(sTicks, a.rightUnit, sd);
       const band = a.measure(sTexts);
       plot = {
         ...plot,

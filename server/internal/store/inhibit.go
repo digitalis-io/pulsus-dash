@@ -138,7 +138,7 @@ func (t *OrgTx) SourcesAt(ctx context.Context, w time.Time) ([]SourceVersion, er
 	return out, nil
 }
 
-// LockRulesShare holds the rules' rows FOR SHARE until COMMIT, in uid order.
+// LockRulesShare holds the rules' rows FOR SHARE until COMMIT, in byte order of the uids.
 func (t *OrgTx) LockRulesShare(ctx context.Context, rules []uuid.UUID) error {
 	if len(rules) == 0 {
 		return nil

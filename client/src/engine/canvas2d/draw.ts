@@ -30,7 +30,7 @@ import {
 import {
   compactSamples,
   formatCompact,
-  formatTick,
+  tickTexts,
   formatValue,
   tickBase,
   type Unit,
@@ -69,11 +69,12 @@ import { drawStyledSeries, type StyledParts } from './drawStyle';
 import {
   drawAxisExtras,
   lineAxes,
-  linesInScale,
-  scaledFrame,
-  usesAxes,
   type LineAxes,
   type LineAxesInput,
+  linesInScale,
+  scaledFrame,
+  seriesSide,
+  usesAxes,
 } from './axesLayout';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
@@ -143,6 +144,8 @@ export interface LayerInput {
   readonly spec: VisSpec;
   readonly data: FrameData;
   readonly window: TimeWindow;
+  /** The end of the window the frame is set to (`FrameController.setToMs`); absent = `window`'s. */
+  readonly setToMs?: number;
   readonly cssW: number;
   readonly cssH: number;
   readonly timeZone: string;
@@ -368,7 +371,12 @@ export type PickModel =
     }
   | {
       readonly kind: 'heatmap';
+      /** The columns' starts, as drawn (`mergeBuckets`). */
       readonly ref: Float64Array;
+      /** The last column's end. */
+      readonly toMs: number;
+      /** The steps of each column when some share a pixel. */
+      readonly steps: Uint32Array | undefined;
       readonly heatmap: HeatmapFrame;
       readonly scale: BucketScale;
       readonly unit: Unit;
@@ -506,14 +514,15 @@ function axisTexts(
 }
 
 /**
- * Value labels (and grid lines when `grid`), then the time axis along the plot bottom (under a
- * line's alert lanes' band, #526 part B).
+ * Value labels (and grid lines when `grid`), then the time axis along the plot bottom, under the alert
+ * lanes' `band` (#526 part B).
  */
 export function drawAxes(
   i: LayerInput,
   plot: PlotRect,
   values: readonly AxisLabel[],
   grid: boolean,
+  band = laneBandOf(i.spec),
 ): void {
   const { ctx, colours } = i;
   ctx.font = AXIS_FONT;
@@ -534,8 +543,7 @@ export function drawAxes(
     measure: (s) => ctx.measureText(s).width,
     minGapPx: space['2'],
   });
-  // A line's alert lanes take their band between the plot and the ticks (#526 part B).
-  const bottom = plot.y + plot.height + laneBandOf(i.spec);
+  const bottom = plot.y + plot.height + band;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   for (const t of ticks) {
@@ -733,11 +741,15 @@ const axisSummary = (i: LayerInput, a: ValueAxis): FrameSummary['valueAxis'] => 
 
 /**
  * The first `MAX_SERIES` series as drawn under the spec's style (T27-004): cached per series list
- * (`stackedOf`), so a list within the cap keeps its identity and its stack across frames.
+ * (`stackedOf`), so a list within the cap keeps its identity and its stack across frames. Each
+ * axis's series stack on their own, as in the engine.
  */
 function drawnSeries(series: readonly SeriesFrame[], spec: VisSpec): StackedFrame {
   const shown = series.length > MAX_SERIES ? series.slice(0, MAX_SERIES) : series;
-  return stackedOf(shown, styleOf(spec));
+  // Off the per-frame path of a line with one axis.
+  return usesAxes(spec)
+    ? stackedOf(shown, styleOf(spec), (key) => seriesSide(spec, key) === 'right')
+    : stackedOf(shown, styleOf(spec));
 }
 
 /** `st` as drawn on the axes `ax` (T27-006, `scaledFrame`); `st` itself without axes. */
@@ -780,7 +792,7 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
     leftTexts: (ticks, decimals) => {
       // A held band's texts are today's compact ones (the engine's `held_labels`).
       if (decimals === null || i.band !== null) return axisTexts(i, ticks, unit);
-      const plain = ticks.map((t) => formatTick(t, unit, decimals));
+      const plain = tickTexts(ticks, unit, decimals);
       const width = Math.max(labelWidth(i.ctx, plain), i.minBand);
       return { texts: plain.map((text) => ({ text, chip: false })), width, held: false };
     },
@@ -1221,7 +1233,7 @@ export function bucketSpan(
 }
 
 /**
- * `bucketSpan` of a time bar: the newest has at least 1 px, in the gap after the bar before it, so what
+ * `bucketSpan` of a time bar or a heatmap's column: the newest has at least 1 px, in the gap after the bar before it, so what
  * goes on now is seen however short its part of a long window is (#849).
  */
 export function barSpan(
@@ -1423,14 +1435,15 @@ function drawBars(
   return model({ ...base, thresholdLabels, eventLabels });
 }
 
-/** The heatmap's bucket-axis labels and the band they need (`+Inf` last when there is one). */
+/** The heatmap's alert band, bucket-axis labels and the width they need (`+Inf` last when there is one). */
 function heatmapAxis(i: LayerInput, h: HeatmapFrame, unit: Unit) {
   const empty = h.bounds.length === 0 || h.timestamps.length === 0;
-  const plot0 = layoutPlot('heatmap', i.cssW, i.cssH, 0, bandOf(i));
+  const band = laneBandOf(i.spec, layoutPlot('heatmap', i.cssW, i.cssH, 0, bandOf(i)).height);
+  const plot0 = layoutPlot('heatmap', i.cssW, i.cssH, 0, bandOf(i), band);
   const scale0 = empty ? null : bucketScale(h.bounds, plot0, LABEL_HEIGHT);
   const inf = scale0 !== null && scale0.infBand !== null ? ['+Inf'] : [];
   const { width, held } = axisTexts(i, scale0?.ticks ?? [], unit, inf);
-  return { empty, width, held };
+  return { empty, width, held, band };
 }
 
 function emptyHeatmap(): HeatmapFrame {
@@ -1448,11 +1461,18 @@ function drawHeatmap(
 ): LayerModel {
   const nb = h.bounds.length;
   const stats = heatmapStats(h);
-  const { empty, width, held } = heatmapAxis(i, h, spec.unit);
-  const plot = layoutPlot('heatmap', i.cssW, i.cssH, width, bandOf(i));
-  const summary = frameSummary('heatmap', i.window, plot, nb, nb, stats, null);
+  const { empty, width, held, band } = heatmapAxis(i, h, spec.unit);
+  const plot = layoutPlot('heatmap', i.cssW, i.cssH, width, bandOf(i), band);
+  const summary: FrameSummary = {
+    ...frameSummary('heatmap', i.window, plot, nb, nb, stats, null),
+    ...(spec.alerts === undefined ? {} : { alertBand: band }),
+  };
   const base = { summary, labelW: width, valueDomain: null, bandHeld: held };
   if (isPlotEmpty(plot)) return { ...base, pick: null };
+  // Behind the cells, as their colour is their value (#856). No area: a value has no one place on this axis.
+  if (spec.alerts !== undefined) {
+    drawAlertUnder(i.ctx, i.colours.state, plot, i.window, () => 0, spec.alerts);
+  }
   if (empty) {
     // No cells to draw, but every in-view event is still a line, a label and a hit (§4.2).
     const events = layoutEventLabels(i.ctx, plot, i.window, i.events ?? []);
@@ -1469,16 +1489,23 @@ function drawHeatmap(
   }));
   if (scale.infBand !== null)
     labels.push({ y: (scale.infBand.y0 + scale.infBand.y1) / 2, label: '+Inf', chip: false });
-  drawAxes(i, plot, labels, false);
+  drawAxes(i, plot, labels, false, band);
   let ts = h.timestamps;
   let counts = h.counts;
   let lastEnd: number | undefined;
-  if (ts.length > columnCount(plot))
-    ({ ts, counts, endMs: lastEnd } = mergeBuckets(ts, counts, nb, i.window, plot));
+  // The pointer and the keyboard read the columns drawn (#857).
+  let seen = h;
+  let steps: Uint32Array | undefined;
+  let toMs = bucketEnd(ts, ts.length - 1, i.window.toMs);
+  if (ts.length > columnCount(plot)) {
+    const m = mergeBuckets(ts, counts, nb, i.window, plot);
+    ({ ts, counts, steps, endMs: lastEnd, toMs } = m);
+    seen = { timestamps: m.at, bounds: h.bounds, counts };
+  }
   let maxCount = 0;
   for (const c of counts) if (c > maxCount) maxCount = c;
   for (let t = 0; t < ts.length; t++) {
-    const span = bucketSpan(plot, i.window, ts, t, lastEnd);
+    const span = barSpan(plot, i.window, ts, t, lastEnd);
     if (span === null) continue;
     for (let b = 0; b < nb; b++) {
       const r = rampIndex(counts[t * nb + b] ?? 0, maxCount);
@@ -1498,7 +1525,15 @@ function drawHeatmap(
   return {
     ...base,
     summary: { ...summary, eventLabels },
-    pick: { kind: 'heatmap', ref: h.timestamps, heatmap: h, scale, unit: spec.unit },
+    pick: {
+      kind: 'heatmap',
+      ref: seen.timestamps,
+      heatmap: seen,
+      toMs,
+      steps,
+      scale,
+      unit: spec.unit,
+    },
   };
 }
 

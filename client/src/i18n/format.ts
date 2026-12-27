@@ -81,6 +81,18 @@ export function formatRange(fromMs: number, toMs: number, tz: string): string {
   return `${fromDate}, ${formatTime(fromMs, tz)} – ${toDate}, ${formatTime(toMs, tz)}`;
 }
 
+/**
+ * `12:00:00 – 14:00:00`: with both days when they differ, and both zones when those do (`01:00:00 BST –
+ * 01:00:00 GMT`, the hour when the clock goes back).
+ */
+export function formatClockSpan(fromMs: number, toMs: number, tz: string): string {
+  const days = formatDate(fromMs, tz) !== formatDate(toMs, tz);
+  const zones = formatZoneShort(tz, fromMs) !== formatZoneShort(tz, toMs);
+  const end = (ms: number): string =>
+    `${days ? `${formatDate(ms, tz)}, ` : ''}${formatTime(ms, tz)}${zones ? ` ${formatZoneShort(tz, ms)}` : ''}`;
+  return `${end(fromMs)} – ${end(toMs)}`;
+}
+
 export function formatRangeShort(fromMs: number, toMs: number, tz: string): string {
   const zone = zonePart('zoneShort', tz, toMs);
   const hm = (ms: number): string => formatter('hourMinute', tz).format(ms);
@@ -308,6 +320,27 @@ function baseValue(v: number, unit: Unit): number {
  */
 export function formatTick(v: number, unit: Unit, decimals: number | null): string {
   return decimals === null ? formatValue(v, unit) : formatValue(v, unit, { fixed: decimals });
+}
+
+/**
+ * The labels of one axis's ticks (T27-006): `formatTick` with the axis's `decimals`, or with as few
+ * more (up to 10) as tell every tick apart (#866: `0.05` between `0.0` and `0.1`; `-0.0` reads as
+ * `0.0`), else in the unit's own digits when those do (`1e-11 cores`). The engine's `dash_units::tick_texts` is the same.
+ */
+export function tickTexts(
+  ticks: readonly number[],
+  unit: Unit,
+  decimals: number | null,
+): readonly string[] {
+  const texts = (d: number | null): string[] => ticks.map((t) => formatTick(t, unit, d));
+  if (decimals === null) return texts(null);
+  for (let d = decimals; d <= 10; d++) {
+    const out = texts(d);
+    const zero = formatTick(0, unit, d);
+    if (new Set(out.map((x) => (x === `-${zero}` ? zero : x))).size === out.length) return out;
+  }
+  const own = texts(null);
+  return new Set(own).size === own.length ? own : texts(decimals);
 }
 
 /**

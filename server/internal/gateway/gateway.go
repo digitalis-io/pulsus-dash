@@ -17,6 +17,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
+	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
@@ -52,6 +53,9 @@ type Deps struct {
 	Types promplan.TypesSource
 	// Boards is the boards service; nil (or a zero Org) answers every board route with 503.
 	Boards core.Boards
+	// Folders is the folder half of the boards service (#877); nil (or a zero Org) answers every
+	// folder route, and a board create into a folder, with 503.
+	Folders core.Folders
 	// Annotations is the annotations service; nil (or a zero Org) answers every annotation route
 	// with 503.
 	Annotations core.Annotations
@@ -97,10 +101,12 @@ type Deps struct {
 	// (T16-036, #530 §3.5); nil is authz.Local (D12). The push link route (#630) keeps the rule
 	// through authz.ReadFilter of it.
 	Authz core.Authorizer
-	// Identify is the principal and the actor of a request; nil is the local principal (D12).
+	// Auth is sign-in (#60); nil is a server without it, where everyone is the local principal.
+	Auth *auth.Service
+	// Identify is the principal and the actor of a request; nil is the session's, or the local principal.
 	// Only tests set it (authztest.Identify).
 	Identify func(*http.Request) (core.Principal, core.Actor)
-	// Org is the organisation of every request until authentication lands (D12).
+	// Org is the organisation of every request.
 	Org core.OrgID
 	// Scope is the data scope of a principal, built once per request into its RequestCtx; nil is
 	// D12's: the local principal sees the full tenant. The alert rule and history routes carry it
@@ -140,8 +146,8 @@ func New(d Deps) http.Handler {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
 	r := chi.NewRouter()
-	r.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), bodyLimit, boardBody, requestCtx(d))
 	a := assets{set: d.Assets}
+	r.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), crossOrigin(d), session(d, a), bodyLimit, boardBody, requestCtx(d))
 	r.NotFound(a.fallback)
 	r.Handle("/assets/*", http.HandlerFunc(a.serveAsset))
 	if d.Types == nil && d.PulsusDB != nil {
@@ -158,6 +164,7 @@ func New(d Deps) http.Handler {
 	r.Post("/api/dash/v1/query/logql/patterns", q.servePatterns)
 	r.Post("/api/dash/v1/variables/values", q.serveVariableValues)
 	r.Method(http.MethodPost, cspReportPath, newCSPReport(d))
+	(&authRoutes{d: d}).mount(r)
 	(&annotationRoutes{d: d}).mount(r)
 	(&ruleRoutes{d: d}).mount(r)
 	hr := &historyRoutes{d: d}
@@ -193,7 +200,7 @@ func New(d Deps) http.Handler {
 		}
 		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
 	}
-	strict := api.NewStrictHandlerWithOptions(&routes{health: health{deps: d}, meta: meta{deps: d}, boards: boards{deps: d}, prom: prom{deps: d}, logs: logs{deps: d}, datasource: datasource{deps: d}}, nil, api.StrictHTTPServerOptions{
+	strict := api.NewStrictHandlerWithOptions(&routes{health: health{deps: d}, meta: meta{deps: d}, boards: boards{deps: d}, folders: folders{boards{deps: d}}, prom: prom{deps: d}, logs: logs{deps: d}, datasource: datasource{deps: d}}, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: badRequest,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			d.Logger.ErrorContext(r.Context(), "response error", "error", err.Error())
@@ -203,12 +210,13 @@ func New(d Deps) http.Handler {
 	return api.HandlerWithOptions(strict, api.ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: badRequest})
 }
 
-// routes implements every generated operation: the probes, the meta routes, the boards, the
+// routes implements every generated operation: the probes, the meta routes, the boards, their folders, the
 // PulsusDB completion routes (PromQL and LogQL) and the data-source check.
 type routes struct {
 	health
 	meta
 	boards
+	folders
 	prom
 	logs
 	datasource
@@ -240,16 +248,16 @@ type requestIDKey struct{}
 // cspReportPath is the hand-written csp-report route.
 const cspReportPath = "/api/dash/v1/csp-report"
 
-// maxRequestBody bounds every POST and PUT body (T06-021); the csp-report route and the rule
+// maxRequestBody bounds every POST, PUT and PATCH body (T06-021); the csp-report route and the rule
 // import have their own limits.
 const maxRequestBody = 2 << 20
 
-// bodyLimit caps POST and PUT bodies at maxRequestBody; reading past it fails with
+// bodyLimit caps POST, PUT and PATCH bodies at maxRequestBody; reading past it fails with
 // *http.MaxBytesError, which the request error handler answers with 413. The csp-report route and
 // the rule import (16 MiB, #682, T06-021) apply their own limits.
 func bodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (r.Method == http.MethodPost || r.Method == http.MethodPut) && r.URL.Path != cspReportPath && r.URL.Path != importRoute {
+		if (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) && r.URL.Path != cspReportPath && r.URL.Path != importRoute {
 			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		}
 		next.ServeHTTP(w, r)

@@ -4,7 +4,7 @@
  * only through the harness's `press` and `type` (ESLint bans other input in the keyboard files).
  */
 import { expect, type Locator, type Page } from '@playwright/test';
-import type { KeyboardHarness } from './keyboardCoverage.ts';
+import { OUTSIDE_TREE, type KeyboardHarness } from './keyboardCoverage.ts';
 
 export type Target = string | RegExp;
 
@@ -208,6 +208,7 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
     const name = m[2] ?? '';
     return scope
       .getByRole(m[1] as Parameters<Page['getByRole']>[0], { name, exact: true })
+      .and(page.locator(OUTSIDE_TREE))
       .nth(Number(m[3] ?? '1') - 1);
   }
 

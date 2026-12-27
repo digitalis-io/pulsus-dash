@@ -33,7 +33,10 @@
 # and this one has it, and
 # TestInhibitSourcesUpgradeOldBinary, TestChunkedSwitchOldLeaderOldBinary and TestSourcesGuardOldLeaderOldBinary whenever it predates migration 39 (routing part B:
 # inhibition sources and the chunked cut, #635) and this one has it, and
-# TestOldVersionsOldBinary whenever it predates migration 44 (the delete that looks only at policy versions that can still send, #771) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# TestOldVersionsOldBinary whenever it predates migration 44 (the delete that looks only at policy versions that can still send, #771) and this one has it, and
+# TestFoldersOldBinary whenever it predates migration 46 (board folders, #877) and this one has it, and
+# TestPersonalOldBinary whenever its schema is 46 and this one has migration 47 (the areas of the boards, #879), and
+# TestUsersOldBinary and TestSignInSwitchOldBinary whenever its schema is 47 and this one has migration 48 (users and sessions, #60). A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -221,4 +224,15 @@ done
 if [ "$OLD_SCHEMA" -lt 44 ] && [ "$CUR_SCHEMA" -ge 44 ] && ! grep -qE -- '^--- PASS: TestOldVersionsOldBinary \(' "$LOG"; then
   fail "TestOldVersionsOldBinary did not pass for schema $OLD_SCHEMA < 44 <= $CUR_SCHEMA"
 fi
+if [ "$OLD_SCHEMA" -lt 46 ] && [ "$CUR_SCHEMA" -ge 46 ] && ! grep -qE -- '^--- PASS: TestFoldersOldBinary \(' "$LOG"; then
+  fail "TestFoldersOldBinary did not pass for schema $OLD_SCHEMA < 46 <= $CUR_SCHEMA"
+fi
+if [ "$OLD_SCHEMA" -eq 46 ] && [ "$CUR_SCHEMA" -ge 47 ] && ! grep -qE -- '^--- PASS: TestPersonalOldBinary \(' "$LOG"; then
+  fail "TestPersonalOldBinary did not pass for schema $OLD_SCHEMA < 47 <= $CUR_SCHEMA"
+fi
+for t in TestUsersOldBinary TestSignInSwitchOldBinary; do
+  if [ "$OLD_SCHEMA" -eq 47 ] && [ "$CUR_SCHEMA" -ge 48 ] && ! grep -qE -- "^--- PASS: $t \\(" "$LOG"; then
+    fail "$t did not pass for schema $OLD_SCHEMA < 48 <= $CUR_SCHEMA"
+  fi
+done
 echo "itest-old-binary: PASS"

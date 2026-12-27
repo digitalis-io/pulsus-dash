@@ -16,6 +16,7 @@ import type { FrameData, SeriesFrame } from '../data/frames';
 import type { EventMarker, FrameSummary, StateTimelineSpec } from '../engine/api';
 import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
+import { size } from '../styles/tokens';
 import { cx } from '../kit/cx';
 import { IconButton } from '../kit/IconButton';
 import { inTextField } from '../kit/inTextField';
@@ -24,16 +25,17 @@ import { useTimeContext } from '../state/useTimeContext';
 import { StateEncoding } from '../theme/stateEncoding';
 import { VanishedKeys } from '../boards/vanished';
 import { namedSeries } from '../vis/legendFormat';
-import { gapStep } from '../vis/transforms/stateRuns';
+import { gapStep, newestAt } from '../vis/transforms/stateRuns';
 import { stateLegend, stateTable } from '../vis/transforms/stateTable';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from './ChartFrame';
 import { PanelTable } from './PanelTable';
 import { StateLegend } from './StateLegend';
+import { px } from './valueY';
 import styles from './StateTimelineChart.module.css';
 
 export interface StateTimelineChartProps extends Pick<
   ChartFrameProps,
-  'onInspect' | 'onEmptyClick' | 'pending' | 'fetching'
+  'onInspect' | 'onEmptyClick' | 'pending' | 'fetching' | 'overlay'
 > {
   readonly spec: StateTimelineSpec;
   readonly data: FrameData;
@@ -88,6 +90,7 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
   const selection = useSelection();
   const selected = useMemo(() => new Set(selection?.keys ?? []), [selection]);
   const step = data.kind === 'series' ? data.stepMs : undefined;
+  const asOfMs = data.kind === 'series' ? data.asOfMs : undefined;
   const rows = useMemo(
     () =>
       table
@@ -98,9 +101,10 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
             gapStep(step, shown),
             win,
             spec.unit,
+            newestAt(asOfMs, win.toMs, win.toMs),
           )
         : null,
-    [table, panelId, shown, spec, step, win],
+    [table, panelId, shown, spec, step, win, asOfMs],
   );
 
   // Shift+T flips the table (a native listener: the root is no control of its own).
@@ -136,11 +140,33 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
 
   const meter: string[] = [];
   if (states !== null) {
+    // First, as a narrow panel cuts the end (#857).
+    if (states.widened === true) meter.push(t('state.widenedMeter'));
     if (states.reduced > 0) {
       meter.push(t('state.reducedMeter', { k: states.reduced, n: states.reducedParts }));
     }
     if (states.vanished > 0) meter.push(t('state.vanishedMeter', { n: states.vanished }));
   }
+  const meterText = meter.join(' · ');
+  // The line takes height from the rows, so it can push the very row it is about to the next page. Once it was there
+  // for this size and query its room stays, until a page has every row and none needs it: else the two layouts
+  // would follow each other without end (CSSOM; no state, so no draw of its own).
+  const lineRef = useRef<HTMLDivElement>(null);
+  const room = useRef({ of: '', px: 0 });
+  useLayoutEffect(() => {
+    const [root, line] = [rootRef.current, lineRef.current];
+    if (root === null || line === null) return;
+    const of = `${String(root.offsetWidth)} ${String(root.offsetHeight)} ${context}`;
+    if (room.current.of !== of || (meterText === '' && pages === 1)) room.current = { of, px: 0 };
+    line.style.minHeight = '';
+    line.style.display = '';
+    if (meterText !== '') {
+      room.current.px = Math.max(room.current.px, line.offsetHeight, size['control']);
+    }
+    const { px: kept } = room.current;
+    if (kept === 0) line.style.display = 'none';
+    else line.style.minHeight = px(kept);
+  });
   const alerts = (states?.pageWorst ?? [])
     .map((s, i) => ({ s, i }))
     .filter((x) => x.s !== null && x.i !== at);
@@ -168,6 +194,7 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
             {...(p.fetching === undefined ? {} : { fetching: p.fetching })}
             {...(p.legendFormat === undefined ? {} : { legendFormat: p.legendFormat })}
             {...(panelId === undefined ? {} : { panelId })}
+            {...(p.overlay === undefined ? {} : { overlay: p.overlay })}
             {...(p.onInspect === undefined ? {} : { onInspect: p.onInspect })}
             {...(p.onEmptyClick === undefined ? {} : { onEmptyClick: p.onEmptyClick })}
             onSummary={setSummary}
@@ -176,7 +203,13 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
       </div>
       <div className={cx(styles['under'])}>
         <StateLegend entries={legend} />
-        <Tooltip label={t('state.info')}>
+        <Tooltip
+          label={
+            states?.widened === true
+              ? `${t('state.info')}. ${t('state.widenedMeter')}`
+              : t('state.info')
+          }
+        >
           <IconButton icon="info" aria-label={t('state.infoLabel')} data-state-info="" />
         </Tooltip>
         {pages > 1 && (
@@ -214,13 +247,17 @@ export function StateTimelineChart(p: StateTimelineChartProps): JSX.Element {
           </span>
         )}
       </div>
-      {meter.length > 0 && (
-        <div className={cx(styles['under'])}>
-          <p className={cx(styles['meter'])} role="status" data-state-meter="">
-            {meter.join(' · ')}
+      <div
+        ref={lineRef}
+        className={cx(styles['under'], styles['meterLine'])}
+        data-state-meter-line=""
+      >
+        {meterText !== '' && (
+          <p className={cx(styles['meter'])} role="status" title={meterText} data-state-meter="">
+            {meterText}
           </p>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

@@ -5,6 +5,47 @@ sees the same boards, whichever tenant they are in. The tenant in the address on
 source the panels query. This page is for people who use and edit boards; the API behind them is
 in [Boards API](../server/boards-api.md).
 
+## Folders in the menu
+
+Under **Boards** in the sidebar are all folders and boards, as a tree. Folders can hold folders, up to five
+levels, and come first; both are in name order. The arrow at the right of **Boards** closes and opens the tree, and
+a click on a folder opens or closes it. What you leave open is open again next time, in this browser. When
+you go to a board, the folders around it open and its row is marked. If you then close one of them, that folder keeps a
+lighter mark.
+
+A folder with nothing in it is drawn as an outline.
+
+**+** beside **Boards** makes a **New board** or a **New folder** at the top level. Everything else is in the menu of
+a row: point at the row and press **…**, right-click it, or hold it on a touch screen.
+
+| Row | Menu |
+|---|---|
+| Folder | **New board here**, **New folder here**, **Rename**, **Move to…**, **Delete…** |
+| Board | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Delete…** |
+
+- **Moving** a board keeps its link, its versions, its stars and its alert rules. **Move to…** shows all folders; one that
+  can't take it says why ("Too deep", "Name in use").
+- **Deleting a folder deletes no board.** What is in it moves to the folder around it, and the dialog says how much
+  that is. If that folder already has a folder with the same name as one inside, rename or move one of the two first.
+- Folder names have at most 100 characters and are unique within their folder, whatever the case. There can be
+  500 folders. An alert rule has a folder name of its own, which these folders don't change.
+
+**With the keyboard** the tree is one Tab stop:
+
+| Key | What it does |
+|---|---|
+| **↑** **↓**, **Home**, **End** | The row above or below, the first, the last |
+| **→** | Opens a folder; on an open one, goes to its first row |
+| **←** | Closes a folder; else goes to the folder around the row |
+| **Enter** | Opens the board, or opens or closes the folder. With Ctrl (⌘), the board opens in a new tab |
+| **Space** | As Enter |
+| A letter, or several | The next row whose name starts so; a space typed right after a letter is part of the name |
+| **\*** | Opens all folders beside this one |
+| **F2**, **Delete** | Rename, delete |
+| **Shift+F10** or the menu key | The row's menu |
+
+In **Move to…**, the arrows choose a folder and **Enter** moves.
+
 ## The board list
 
 **Boards** in the sidebar opens the list of all boards, most recently updated first. The table has
@@ -17,7 +58,7 @@ it, and an **Actions for `<name>`** menu with:
 - **Delete**: **Delete** removes the board and its versions from the list. If the board changed
   since you opened the dialog, the dialog asks you to confirm; **Delete** again removes it.
 
-**New board** (above the table) asks for a **Name** and **Create**s an empty board, which opens in
+**New board** (above the table) asks for a **Name** and, once there are folders, a **Folder**, and **Create**s an empty board, which opens in
 Edit mode. A name is required and can be at most 200 characters.
 
 The list shows at most the 1 000 most recently updated boards; when there are more, a note under the
@@ -25,6 +66,19 @@ table says so. With no boards, the list shows "No boards yet".
 
 Any dialog keeps what you typed when something fails ("The change could not be saved. Try again."),
 and its main button is disabled while the request runs.
+
+## Shared and Personal
+
+Boards and their folders are in one of two areas. **Shared** is for everyone in the organisation. **Personal** is
+your own, for drafts and copies. Today you reach Personal through the [API](../server/boards-api.md#shared-and-personal); the menu
+follows.
+
+**Personal is not private yet.** Until people sign in, everyone who can open this site sees the same Personal area.
+
+- Move a board or a folder between the areas at any time. Its link and its versions stay.
+- Alerts link to shared boards only. When you move a board to Personal, alert rules on it go on firing but lose their
+  link; it returns when you move the board back. Alert rules kept in a folder you move go to the top level of Shared, and stay
+  there. You are asked first.
 
 ## Viewing a board
 
@@ -172,7 +226,7 @@ Point at a chart's plot (the area with the lines or bars) and:
 | **Alt** + wheel, or **⌘** + wheel | Zoom both axes around the pointer |
 | Swipe sideways with two fingers | Move the time range earlier or later |
 | Drag (left or middle button) | Move the time range; the chart follows the pointer |
-| Right drag, or **Alt** + drag | Zoom into the time span you dragged across |
+| Right drag, or **Alt** + drag | Zoom into the time span you dragged across; over bars, into whole bars |
 | Drag on the time axis (below the plot) | Move the time range |
 | Drag on the value axis (left of the plot) | Move the value range |
 | Double-click the plot | Zoom out: twice the time range, around its centre |
@@ -268,6 +322,11 @@ such as UTC or Europe/London."
 In the development build (`npm run dev`) the panels run against the in-app stub, which plans the
 query as the server does and answers with seeded synthetic series.
 
+**Long ranges end a little before now.** The database leaves the newest part out of an answer over a long range: about 5
+minutes at 24 hours, 2 to 3 hours at 30 days. Use 6 hours or less for the current value. A panel that shows only its last
+value says "2 h behind" in its header when that is clearly out of date: 2 hours before the end of the time range. Hover it for the
+exact time.
+
 ### Bars over time
 
 A panel with the visualisation **Bars** shows its query's values as bars over time. A bar stands over the time that its value is about: the
@@ -286,6 +345,12 @@ The legend's numbers come from all steps.
 
 While you zoom out, steps can be too narrow to draw until the new answer is in. Then bars are merged the same way; only the log volume adds
 up, because it counts lines: **Each bar adds up 4 steps**. The note comes only when a merge stays, not while a zoom goes on. The tooltip, a click, the thresholds and an alert line agree with the bars.
+
+### Heatmaps over time
+
+A column stands over the time in which its values were counted, the step that ends at the sample, so the newest column reaches up to now. The tooltip, the
+keyboard's crosshair and the Inspector name that time, and **Logs ±1 min** opens it. Over a long range several steps share a pixel: the cell is
+the **highest** of them, and the column's time covers them all. The tooltip and the Inspector then say **highest of 4 steps**.
 
 ### Top-k over the range
 
@@ -578,6 +643,9 @@ of a no-data mapping). A series the query stopped returning stays as "no longer 
 comes back or the query changes; the line under the chart counts them. The ⓘ button explains that
 values are as evaluated at each step, so a stopped source can persist up to the query's lookback.
 
+A value read at a moment, such as `up`, holds from its time until the next one. A rate or a count over `$__interval` or `$__rate_interval` is
+about the time before it, so it is drawn over that.
+
 **Value mappings** (in the panel editor) name values: a **Value**, a **Range** (from, and below a
 second number) or **No data**, each with a text and a colour. A state colour (OK, Watch, Degraded,
 Failing, Unknown) makes it a health state, drawn in that colour with its glyph; a numbered colour
@@ -592,14 +660,17 @@ than 16 px).
 Failing, degraded and watch stand out: healthy segments are drawn quieter, a row with a problem
 shows its worst state's glyph beside its name, and the pager under the chart shows the glyph of a
 problem on another page. Changes shorter than 6 px merge into one grey "n states" mark; a watch,
-degraded or failing state inside it keeps its glyph or a small tick in its colour, so no problem
-disappears. The line under the chart says how many such marks there are; hover, or zoom in, to
+degraded or failing state inside it is drawn over it in its colour, so no problem
+disappears. On a long range such a problem is drawn wider than it lasted, one or two pixels, or it couldn't be seen: a row with
+many short problems looks worse than it was. The line under the chart says so; hover for the real time, or zoom in.
+A state that has just begun shows at the right edge, however long the range. The line under the chart says how many such marks there are; hover, or zoom in, to
 see them. The legend lists every state, category and the merged mark.
 
 Hover a segment to see its value and what is drawn there. Click it (or focus the chart, move with
 the arrow keys and press Enter) to open the Inspector with the value at that instant, "Shown as"
 for what is drawn (with "(reduced: n parts)" on a merged mark, and its members), and the run's
-time range selected on every chart of the board. **Shift+T** shows every part as a table, with
+time range selected on every chart of the board. While a segment has the keyboard's focus the chart waits with a refresh
+until the segment is older than the time range; Escape lets it go on at once. **Shift+T** shows every part as a table, with
 **Export CSV**. At most 500 series are drawn ("Showing 500 of N series").
 
 ### Table panels
@@ -1155,6 +1226,39 @@ panel menu, **Edit board** and **Shift+E** switch to the full Edit mode. After a
 save with problems, the editor opens on the first panel with one, and each error shows under its
 field.
 
+### Overrides per series
+
+A **Line** or **Stat** panel has an **Overrides** section in the editor. It changes how chosen
+series (or a stat's tiles) read, for example one series in bits on the right axis beside two in
+bytes.
+
+**All series** (**All tiles** on a stat) holds what applies where no override says otherwise:
+**Decimals** and **No value**, the text shown for a missing value, and on a line **Min** and
+**Max**. An empty field is automatic.
+
+**Add override** adds a card. A card says which series it changes, then what it sets:
+
+1. **Series with** (**Tiles with** on a stat) chooses how to select: by **Name** (pick one of the preview's series or type
+   any name), **Regex** (a pattern that fits the whole name), **Type** or **Query** (`A` to `D`).
+   The card then says how many series of the preview it matches, in their chart colours.
+   **matches 0 series** is not an error: the override waits for such a series. Selecting always uses the
+   series' own name, not one an override gives it.
+2. **Add property** adds a control for **Unit**, **Decimals**, **Min**, **Max**, **No value**,
+   **Display name** and, on a line, **Axis** (Left, Right or Hidden). A property changes nothing until you
+   give it a value; the cross beside it removes it.
+
+Where two cards set the same property for a series, the lower card wins. The card's menu has
+**Move up**, **Move down**, **Duplicate** and **Remove**; after Remove an **Undo** takes the card's
+place until your next change to the list. A panel holds up to 32 overrides.
+
+A refused value, such as a **Min** above **Max**, shows why in red under its field and waits: it is
+applied when another edit allows it, for example once you raise **Max**.
+
+A card with a dashed edge is not saved yet: it says what it still needs. If you close the editor
+with such a card, the editor stays open once and points at it; close again to drop the card.
+Changing the visualisation between Line and Stat keeps the overrides (a stat has no axis or
+limits for all tiles); any other visualisation drops them.
+
 ### Styling line panels
 
 A **Line** panel has a **Style** section in the editor, after **Unit**. Its header opens and
@@ -1187,7 +1291,7 @@ The groups:
 | **Stack** | **Stacking** (None, Normal, 100 %); **Stack group** names the stack a panel's series join (A when blank) |
 | **Points** | **Show points** (Auto, Always, Never) and **Point size** (1–40). Not shown for Bars |
 | **Missing data** | **Missing values**: **Gaps** leaves a gap, **Connect** joins across it, **Connect below** joins only gaps shorter than its duration, **Zero** draws 0. **Break above** always breaks the line across a gap longer than its duration (blank: never) |
-| **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10) |
+| **Axes** | **Scale** (Linear, Log 2, Log 10, Symlog with its **Symlog threshold**), **Soft min** and **Soft max** (widen the range only), **Min** and **Max** (fix it), **Placement** (Auto or Hidden), **Axis label** (up to 64 characters) and **Decimals** (0–10; an axis whose steps are finer than that shows as many more as it needs) |
 | **Tooltip** | **Mode**: **All** (the default) lists every series at the crosshair's time; **Single** shows only the series under the pointer, or the one drawn nearest it; **Hidden** shows no card. **Sort**: **Descending** (the default) puts the highest value first, **Ascending** the lowest, **None** keeps the legend's order |
 
 Each group's name shows a dot while it holds a change, and its **Reset** returns it to the
@@ -1207,8 +1311,10 @@ default.
 **Axes** edits the left axis. With nothing stored, **Scale** reads **Auto (Linear)**, or **Auto
 (Log 10)** when the values are all above 0 and span more than 3 decades; choosing **Linear**
 keeps a linear axis even then. **Add right axis** adds a right axis and the **Axis** choice (Left,
-Right) to edit it; **Remove right axis** removes it. Until field overrides arrive, no series can be
-placed on the right axis, and the editor says so.
+Right) to edit it; **Remove right axis** removes it. Place a series on the right axis under
+[**Overrides**](#overrides-per-series); while none is there, the editor says so. An override that
+places one, or gives it another kind of unit, draws the right axis by itself, and the button then
+reads **Edit right axis**: opening it moves no series.
 
 Keys: the shapes and each choice row are one tab stop: the arrow keys move and Space chooses. In a
 number field, the Up and Down arrows step it (from its placeholder when blank). On the opacity

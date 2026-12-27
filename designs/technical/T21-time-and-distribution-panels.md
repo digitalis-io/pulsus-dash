@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-12-22 |
+| **Version** | 1.16-rc · 2026-12-26 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0045](../adr/0045-histogram-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -126,8 +126,8 @@ it and knocked out of the shared fill. A reduction mark claims no state, so it n
 and ends a span. On a wide range the row is clean colour bars, and glyphs
 appear as the view zooms in. The glyph stays in the legend, the tooltip and the Inspector, so health
 states keep a non-colour channel. Under the "Patterns on charts" preference or forced colours the
-same fit rule applies, and a narrow alert run left without a glyph gets a thin top-edge tick in its
-state (1 device px wide). The rule is the same on every renderer (`engine/canvas2d/stateGlyphs.ts`).
+same fit rule applies, and a narrow alert run left without a glyph gets a thin top-edge tick, knocked out of its
+fill (1 device px wide; #857). The rule is the same on every renderer (`engine/canvas2d/stateGlyphs.ts`).
 
 **Identity is the visible name; patterns are opt-in** (owner decision, 2026-11-30, superseding the
 always-on category patterns). Categories are told apart without colour by their visible names: the
@@ -148,7 +148,9 @@ in the `category-other` token (new, T01-010) with `OTHER_PATTERN`. Its legend en
 texts. Hover, the Inspector and the table show the real value and text, plus "(in other)".
 
 **Rows** are at least 16 CSS px tall, so with `rowHeight` ≥ 0.5 a pattern tile (6 × 6 px) always fits
-vertically. Rows that do not fit are paged (`perPage`; page control in the panel footer).
+vertically. Rows that do not fit are paged (`perPage`; page control in the panel footer). A panel's alerts take their band
+under the last row (T27-013, #856): the rows shrink to 16 px first, then move to the next page. The line under
+the chart that counts reduced marks keeps its room once shown, so that rows and line settle.
 
 **Reduction marks** (the owner's "other (n)" principle, applied to width). Reduction applies to the
 **runs** of T21-004, after equal display parts have merged, never to individual samples. A run
@@ -156,19 +158,19 @@ narrower than 6 CSS px is *short*. Consecutive short runs merge into one **reduc
 states", where n counts its member runs. A run of 6 px or more is never part of a reduction and always
 ends one, so every transition between wide runs stays drawn where it happens. It is drawn as a
 half-height bar, vertically centred and at least 1 device px wide, in the reserved neutral `reduced`
-token (new, T01-010). It is never drawn in a member's colour, so it claims no state or category
+token (new, T01-010). The bar is never drawn in a member's colour, so it claims no state or category
 identity.
 
-**Alert cues.** Every member run with healthRank ≥ 2 (watch, degraded or failing), called an *alert
-run*, keeps a location cue at the x of its own centre. No cue is ever dropped.
-- **Isolated alert run.** An alert run whose centre is ≥ 8 px from every other alert run's centre in
-  the same reduction draws no glyph (amended 2026-11-30: the glyphs touched and squashed on wide
-  ranges); under the preference or forced colours it draws its top-edge tick.
-- **Cluster.** Alert runs whose centres chain within 8 px form a cluster. Each one draws a **location
-  tick**: 1 device px wide and 4 px tall, above the row, in its state colour. A tick is a reserved
-  shape that no other mark uses. No glyph is drawn over a cluster (amended 2026-11-30).
-- **Same pixel.** Alert runs whose centres fall in the same device px share that px's single tick and
-  are counted in the coverage meter's reduction line (T21-005).
+**Alert runs in a reduction** (amended by #857: an isolated one had no mark in its place, and one in a cluster a tick of 1 device px).
+Every member run with healthRank ≥ 2 (watch, degraded or failing) is drawn at its own place in its state
+colour, over the row's whole bar height and **after all of the row's marks**, so that no neighbour covers it; the worst is on top, and none covers the start of a worse run
+after it. It is at least 2 CSS px wide, or 1 where another alert run begins within 8 px: at 2 px each, 3 % of bad steps coloured a quarter of a dense row.
+The line under the chart says first that short problems are drawn wider than they lasted, a newest one included; in a narrow panel it takes up to three lines, whole in its title, and the ⓘ button says it too. The hover and a click on it give that run, with its own time. No glyph is drawn there (2026-11-30); under the
+preference or forced colours each has its top-edge tick. The coverage meter's reduction line counts them all (T21-005).
+
+**The newest run** is never part of a reduction when it reaches the window's end (#857): it is its own `run` mark. Narrower than 6 CSS px,
+it is drawn over the row up to the right edge: from its own start or earlier, at least 2 px, and 6 where that hides no more than half of the last alert run, or of the run before it. An
+alert run that would still lie under it stands beside it. The hover and the keyboard's last mark give it, with its own time.
 
 Members are listed in the tooltip and the Inspector ("Shown as: n states"). Both show the first 8,
 then "+k more", which opens the complete list through `resolveMembers`. The table and CSV list every
@@ -191,6 +193,21 @@ that mapping or from T21-003. Each part has its original `text` (from its mappin
 hover, the Inspector, the table and CSV) and a **display** triple (`displayText`, colour, pattern):
 what is drawn. For most parts the display triple is (`text`, its colour, its pattern). For a member of
 "other (n)" (T21-003) it is ("other (n)", `category-other`, `OTHER_PATTERN`).
+
+**Which way a sample goes** (#857). A value read at one moment (`up`, a gauge) holds from its time on: t_i is that time. A
+value whose window covers its step (`perStep`, T07 §4.3, or a rate that the server applied) is of (t − step, t], so
+the plan moves its times back by the step and it covers the step it is about. A panel's queries go one way: back only when all are such.
+
+**The newest sample is always there.** The grid's last point lies at the window's end or up to a step after it. Read at a
+moment, it covers nothing of the window, though it is what holds at its end. When it is finite and in another state than the part before it, it is a part of no length at its own time,
+so the row, its worst state, the summary's current state, the table and the page marker all have it. When the window is one up to now
+(its `to` is `now`, whenever it is asked for), the grid's last point was read then, and has the time of the window's end (`asOfMs` on the answer): this is decided once per answer, so a later plan of
+it (a series isolated, another kind chosen) and a slow answer say the same. No plan reads the clock. A value read exactly at the end of a fixed window holds there too (`asOfMs` is that end); nothing after it counts.
+A window up to now that is asked for again long after it was set (another kind, a retry) still gives that point the window's end as its time, up to a step before the moment it is about.
+
+The newest sample counts at the **drawn** window's right edge, with its own time, while the window that the frame is **set to** reaches `asOfMs` (`newestAt`): on the first load, in every frame of a refresh's glide,
+and as long as the pointer or the keyboard holds that glide. A pan or zoom away from `asOfMs` drops it, under the hand and after, and the way back brings it again. After a refused refresh the window goes on past `asOfMs`, and
+the sample covers one step from there as any other does. A value that covers its step never counts so: it is about the step after the window. The page marker counts what the rows draw: no sample before the window either.
 
 Adjacent parts with an equal display triple merge into one run, whatever their raw values, mapping
 indices or original texts. The run's `text` is the display text. The run keeps its `parts`. `mixed` is
@@ -216,6 +233,10 @@ with `reason` `reduced`; otherwise it is `selectedRun`, with `reason` `covers`. 
 by mark over what is drawn, wide runs and reduction marks alike. atMs is the focused mark's start, and
 the result is computed by the same `hitTest(atMs)`. On a reduction mark this gives the covering part,
 the reduction as `displayed`, and `reason` `reduced`.
+
+While a mark has the keyboard's focus a refresh waits, as it does under the pointer, until Escape, the focus goes elsewhere, or its time is no longer in the window the refresh goes to (#869). The focus
+is kept by its row's key and its span of time: in new data it is on the mark of that row that shares most of that time, and it ends
+when its row or its time is no longer in view. A value's focus never goes to the gap that a held view has before its data.
 
 #### T21-006 — 3D forms
 **MUST** — §4.3 maps 2D kinds to 3D forms. `T` and the 3D control (#94) appear only when the engine is
@@ -1220,3 +1241,6 @@ None.
 | 1.11-rc | 2026-11-30 | Owner decision 2026-11-30: T21-003 identity is the visible name; category patterns are the opt-in "Patterns on charts" preference (off by default, on under forced colours or high contrast); the no-data and stale hatch stays, subtler (half ink, finer strokes); state glyphs only where they fit (19 px wide, 15 px tall), once centred on a merged narrow span of one state, never touching, with a top-edge tick under the preference; the reduction alert cues lose their glyphs |
 | 1.12-rc | 2026-12-02 | #551: §5 option `queryType` on the histogram (board spec v29, T22-020): `instant` is the instant source of T21-012 on a board panel |
 | 1.13-rc | 2026-12-22 | Owner decision 2026-12-22 ([VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)): T21-001 allows lit marks and gives the state timeline's lit runs; T21-014 a stack takes the shared bar fill and the edge labels move in at the frame's edge; the histogram's meter is hidden when nothing is missing |
+| 1.14-rc | 2026-12-26 | #857: T21-004 which way a sample goes and the newest sample; T21-003 alert runs in a reduction in their colour, over the row's marks, and the newest run its own; T21-005 the page marker counts what the rows draw |
+| 1.15-rc | 2026-12-26 | #856: T21-003 rows give way to the band of the panel's alerts |
+| 1.16-rc | 2026-12-26 | #869: T21-004 the last value's time when a window up to now is asked for again; T21-005 a mark focused by the keyboard holds a refresh and stays the same mark |

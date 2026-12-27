@@ -523,3 +523,45 @@ describe('explore: a refused request is asked for again (#813)', () => {
     expect(sent).toHaveBeenCalledTimes(2);
   });
 });
+
+// #857: a window up to now, however long after its end the run is sent (another step, another kind).
+it.each([
+  ['a window up to now, asked 20 min later', true],
+  ['a fixed window that ended just now', false],
+])('%s: the answer knows when its last point was read', async (_n, toNow) => {
+  const end = Date.UTC(2026, 0, 5, 12, 0, 7);
+  let asOfMs: number | undefined;
+  let done = false;
+  function Run() {
+    const r = useExploreRun({
+      tenant: 'demo',
+      q: 'up',
+      inputs: { lang: null, degraded: true, stepMs: 15_000, rate: true },
+      widthPx: 600,
+      window: { fromMs: end - 3_600_000, toMs: end },
+      toNow,
+    }).shown?.result;
+    if (r?.kind === 'series') {
+      done = true;
+      asOfMs = r.asOfMs;
+    }
+    return null;
+  }
+  const late = toNow ? 20 * 60_000 : 1_000;
+  render(
+    <Providers
+      deps={{
+        api: new StubApi(),
+        queryClient: new QueryClient(),
+        clock: createClock(() => end + late),
+        timeZone: 'UTC',
+      }}
+    >
+      <Run />
+    </Providers>,
+  );
+  await waitFor(() => {
+    expect(done).toBe(true);
+  });
+  expect(asOfMs).toBe(toNow ? end : undefined);
+});

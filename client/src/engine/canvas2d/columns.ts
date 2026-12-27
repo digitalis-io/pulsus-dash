@@ -150,13 +150,13 @@ export function lineColumns(
 export { bucketEnd } from '../../data/frames';
 
 /**
- * A heatmap's buckets merged to at most one per CSS px column, `stride` counts per bucket summed; a
- * merged cell is NaN when any of its counts is non-finite (T02 §4.4 gaps rule, plan #63 §4.3.1). A
- * bucket is kept when its interval [start, end) overlaps the window, and is placed
- * at its start clipped to the window, so a bucket that begins before `from` still covers the left
- * edge; buckets wholly outside the window are dropped, never merged into the edge columns. A group
- * starts at its first (clipped) bucket; `endMs` is the clipped end of the last kept bucket. Used
- * when there are more buckets than CSS px.
+ * A heatmap's buckets merged to at most one per CSS px column: each cell, `stride` per bucket, is the
+ * highest of its steps, so a burst stays and the number is one that was counted (T02 §4.4, #857); NaN only when
+ * every step's is. A bucket is kept when its interval [start, end) overlaps the window, and is placed at
+ * its start clipped to the window (`ts`), so one that begins before `from` still covers the left
+ * edge; buckets wholly outside are dropped, never merged into the edge columns. `at` has the columns' own
+ * starts, `steps` how many each has, `toMs` the last one's own end and `endMs` that end clipped. Used when there are more
+ * buckets than CSS px.
  */
 export function mergeBuckets(
   ts: Float64Array,
@@ -164,31 +164,50 @@ export function mergeBuckets(
   stride: number,
   w: TimeWindow,
   plot: PlotRect,
-): { ts: Float64Array; counts: Float64Array; endMs: number } {
+): {
+  ts: Float64Array;
+  at: Float64Array;
+  counts: Float64Array;
+  steps: Uint32Array;
+  endMs: number;
+  toMs: number;
+} {
   const n = columnCount(plot);
   const starts: number[] = [];
-  const sums: number[] = [];
+  const at: number[] = [];
+  const out: number[] = [];
+  const steps: number[] = [];
   let lastX = -1;
-  let endMs = w.toMs;
+  let toMs = w.toMs;
   for (let i = 0; i < ts.length; i++) {
     const start = ts[i] ?? NaN;
     const end = bucketEnd(ts, i, w.toMs);
     if (!(start < w.toMs && end > w.fromMs)) continue;
     const t = Math.max(start, w.fromMs);
-    endMs = Math.min(end, w.toMs);
+    toMs = end;
     const x = n === 0 ? 0 : columnOf(t, w, n);
     if (x !== lastX || starts.length === 0) {
       starts.push(t);
-      for (let b = 0; b < stride; b++) sums.push(0);
+      at.push(start);
+      steps.push(0);
+      for (let b = 0; b < stride; b++) out.push(NaN);
       lastX = x;
     }
+    steps[steps.length - 1] = (steps[steps.length - 1] ?? 0) + 1;
     const base = (starts.length - 1) * stride;
     for (let b = 0; b < stride; b++) {
-      const c = counts[i * stride + b] ?? 0;
-      sums[base + b] = Number.isFinite(c) ? (sums[base + b] ?? 0) + c : NaN;
+      const c = counts[i * stride + b] ?? NaN;
+      if (Number.isFinite(c) && !((out[base + b] ?? NaN) >= c)) out[base + b] = c;
     }
   }
-  return { ts: new Float64Array(starts), counts: new Float64Array(sums), endMs };
+  return {
+    ts: new Float64Array(starts),
+    at: new Float64Array(at),
+    counts: new Float64Array(out),
+    steps: new Uint32Array(steps),
+    endMs: Math.min(toMs, w.toMs),
+    toMs,
+  };
 }
 
 /** Steps narrower than this (CSS px) are merged, into bars of at least `MERGED_BAR_PX` (#849). */
@@ -208,6 +227,16 @@ export interface MergedBars {
   readonly steps: number;
 }
 
+/** The least time between two of `ts`; Infinity with fewer. */
+export function minStep(ts: Float64Array): number {
+  let step = Infinity;
+  for (let i = 1; i < ts.length; i++) {
+    const d = (ts[i] ?? 0) - (ts[i - 1] ?? 0);
+    if (d > 0 && d < step) step = d;
+  }
+  return step;
+}
+
 /**
  * The time bars of the window (T02 §4.4, #849), as `mergeBuckets` keeps and clips them. Steps under
  * 2 CSS px are merged into bars of 4 or more, the same number into every bar (those at the window's edges have the part in view) and
@@ -223,11 +252,7 @@ export function mergeBars(
   plot: PlotRect,
   by: 'sum' | 'highest',
 ): MergedBars {
-  let step = Infinity;
-  for (let i = 1; i < ts.length; i++) {
-    const d = (ts[i] ?? 0) - (ts[i - 1] ?? 0);
-    if (d > 0 && d < step) step = d;
-  }
+  const step = minStep(ts);
   const px = columnCount(plot);
   const stepPx = (px * step) / (w.toMs - w.fromMs);
   const steps = px === 0 || stepPx >= MIN_STEP_PX ? 1 : Math.ceil(MERGED_BAR_PX / stepPx - 1e-9);
@@ -286,4 +311,37 @@ const SNAP_UNITS_MS: readonly number[] = [
 /** The brush snap unit: the smallest of 1 s … 1 d that is at least 4 CSS px of time (§4.3). */
 export function brushSnapUnit(msPerPx: number): number {
   return SNAP_UNITS_MS.find((u) => u >= 4 * msPerPx) ?? 86_400_000;
+}
+
+/**
+ * The span a drag from `a` to `b` (a ≤ b, both in `w`) over a plot `widthPx` wide selects (T02 §4.3): both ends
+ * to the nearest `brushSnapUnit`. Over time bars of a known step (`stepMs`, #855) at least 4 px wide, whole bars:
+ * each end goes to the nearer edge of its bar as drawn (cut by the window's edge or not), and a drag
+ * within one bar selects it. Bars stand on multiples of their step.
+ */
+export function brushSpan(
+  a: number,
+  b: number,
+  w: TimeWindow,
+  widthPx: number,
+  stepMs: number | undefined,
+): TimeWindow {
+  const msPerPx = (w.toMs - w.fromMs) / widthPx;
+  if (stepMs === undefined || stepMs < 4 * msPerPx) {
+    const u = brushSnapUnit(msPerPx);
+    return { fromMs: Math.round(a / u) * u, toMs: Math.round(b / u) * u };
+  }
+  const start = (t: number): number => Math.floor(t / stepMs) * stepMs;
+  const edge = (t: number): number => {
+    const s = start(t);
+    const left = t - Math.max(s, w.fromMs);
+    return t === s || left < Math.min(s + stepMs, w.toMs) - t ? s : s + stepMs;
+  };
+  const fromMs = edge(a);
+  // No later than the window: a range up to now can't show a time after it, and the page would move it back.
+  const end = (t: number): number => Math.min(t, w.toMs);
+  const toMs = end(edge(b));
+  if (toMs > fromMs) return { fromMs, toMs };
+  const only = start((a + b) / 2);
+  return { fromMs: only, toMs: end(only + stepMs) };
 }

@@ -9,12 +9,13 @@ import type { AlertRuleOverlay } from '../api/types';
 import { mergeRuns } from '../boards/mergeRuns';
 import type { PanelOutcome } from '../boards/panelRun';
 import type { PanelRun } from '../boards/usePanelRun';
-import type { SeriesFrame } from '../data/frames';
+import type { FrameData, SeriesFrame } from '../data/frames';
+import type { AlertPaint, VisSpec } from '../engine/api';
 import { formatValue } from '../i18n/format';
 import { EMPTY_COMPLETENESS } from '../test/histogramFixtures';
 import { panelRule } from '../test/overlayFixtures';
 import { fromRange } from '../vis/autovis';
-import { alertModel, foldLane, ruleRef } from './overlays';
+import { alertedSpec, alertModel, foldLane, ruleRef, sumsOf } from './overlays';
 import { outcomeProblems, problemSeriesKeys } from './problemKeys';
 
 const at = (h: number, m: number, s = 0): number => Date.UTC(2026, 10, 19, h, m, s);
@@ -370,5 +371,62 @@ describe('problem keys', () => {
   it('truncated: any rule hit a cap', () => {
     expect(alertModel([panelRule({ truncated: true })], secs, null)?.truncated).toBe(true);
     expect(alertModel([panelRule()], secs, null)?.truncated).toBe(false);
+  });
+});
+
+// #856: one place that says what each kind draws of the alerts.
+describe('alertedSpec', () => {
+  const base = { title: 'T', unit: { kind: 'none' } } as const;
+  const bars: VisSpec = {
+    ...base,
+    kind: 'bars',
+    stacking: 'normal',
+    categoryLabel: '',
+    categoryOrder: [],
+  };
+  const spec = {
+    line: { ...base, kind: 'line' },
+    bars,
+    heatmap: { ...base, kind: 'heatmap', countUnit: base.unit },
+    stateTimeline: {
+      ...base,
+      kind: 'stateTimeline',
+      mappings: [],
+      showValues: 'auto',
+      rowHeight: 0.9,
+      perPage: 20,
+    },
+    stat: { ...base, kind: 'stat' },
+  } as const satisfies Record<string, VisSpec>;
+  const paint: AlertPaint = {
+    tint: [{ fromMs: 1, toMs: 2, state: 'failing' }],
+    areas: [{ lo: 1, hi: 2, state: 'watch' }],
+    laneRows: 2,
+    problem: ['k'],
+  };
+
+  it.each([
+    ['line', false, paint],
+    ['bars', false, { ...paint, problem: [] }],
+    ['bars', true, { ...paint, problem: [], areas: [] }],
+    ['heatmap', false, { ...paint, problem: [], areas: [] }],
+    ['stateTimeline', false, { ...paint, problem: [], areas: [], tint: [] }],
+  ] as const)('%s (sums: %s): what it draws', (kind, sums, alerts) => {
+    expect(alertedSpec(spec[kind], paint, sums)).toEqual({ ...spec[kind], alerts });
+  });
+
+  it('gives the same object to a kind without a time axis, and without alerts', () => {
+    expect(alertedSpec(spec.stat, paint, false)).toBe(spec.stat);
+    for (const s of Object.values(spec)) expect(alertedSpec(s, undefined, false)).toBe(s);
+  });
+
+  it('sums are stacked bars and counts of log lines', () => {
+    const one = { key: 'k', labels: {}, timestamps: new Float64Array(0), values: new Float64Array(0) }; // prettier-ignore
+    const data = (n: number): FrameData => ({ kind: 'series', series: Array(n).fill(one) as SeriesFrame[] }); // prettier-ignore
+    expect(sumsOf(bars, data(1))).toBe(false);
+    expect(sumsOf(bars, null)).toBe(false);
+    expect(sumsOf(bars, data(2))).toBe(true);
+    expect(sumsOf({ ...bars, counts: true }, data(1))).toBe(true);
+    expect(sumsOf(spec.line, data(2))).toBe(false);
   });
 });

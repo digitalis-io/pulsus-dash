@@ -16,8 +16,12 @@ const viWaitFor = vi.waitFor.bind(vi);
 vi.waitFor = (f, o) =>
   viWaitFor(f, typeof o === 'number' ? { timeout: o } : { timeout: WAIT_MS, ...o });
 
+// jsdom has no layout, so nothing to scroll.
+Element.prototype.scrollIntoView = () => undefined;
+
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   document.documentElement.dataset['theme'] = 'dark';
 });
 

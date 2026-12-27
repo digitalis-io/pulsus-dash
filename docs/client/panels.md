@@ -505,6 +505,9 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
   (`unit:panel-title-fit`). The header's tools (View in 3D for a chart with a 3D form, Open in Explore, Full screen, the menu) lie over
   the header's end (`.tools` absolutely placed on `surface-1`), shown on hover and focus, so they
   take no width from the title while hidden.
+- **Age of the newest value** (#865, T22-003). `PanelAgeNote` (`[data-age-note]`) puts "2 h behind" after the unit when
+  `oldNewest` (`boards/newestAge.ts`) finds the newest finite value older than both two steps and 10 minutes
+  before the end of the window its answer was asked for (`asOfMs`), so a refresh on its way changes nothing, on a range that ends now, for a kind that shows a `last` value without its time. The exact time is its name and tooltip.
 - **Body.** A stat's body has no padding (`.panel[data-panel-vis='stat'] > .body`, board and
   preview), so the chart fills it. `StatStack` is one grid row, the chart cell; the threshold text
   (`[data-stat-threshold]`) is absolutely placed over it under the value line, whose height it derives in

@@ -48,6 +48,13 @@ const bucket = (index: number, lower: number | null, upper: number): InspectorTa
 });
 
 describe('unit:inspector-model', () => {
+  it('a heatmap cell of several steps says that it is the highest of them (#857)', () => {
+    const p = pRequest();
+    const target = { type: 'bucket', index: 0, tMs: 0, toMs: 60_000, lower: null, upper: 1, count: 7, countUnit: { kind: 'none' } } as const; // prettier-ignore
+    expect(fact(inspectorModel({ ...p, target: { ...target, steps: 4 } }, pEnv()), 'Shown as')).toBe('highest of 4 steps'); // prettier-ignore
+    expect(fact(inspectorModel({ ...p, target }, pEnv()), 'Shown as')).toBeUndefined();
+  });
+
   it('a bar over time: the step it covers, not an instant (#849)', () => {
     const p = pRequest();
     if (p.target.type !== 'point') throw new Error('not a point');
@@ -56,6 +63,13 @@ describe('unit:inspector-model', () => {
     expect(m.subheading).toBe('13:40:20 – 13:41:20');
     expect(factLines(m).some((l) => l.startsWith('Time '))).toBe(false);
     expect(fact(m, 'From – to')).toBe('2026-11-19 13:40:20.000 UTC – 2026-11-19 13:41:20.000 UTC');
+    // What is said is what the heading shows, not the step's end alone (#854).
+    expect(m.announce).toMatch(/ at 13:40:20 – 13:41:20$/);
+    const back = Date.UTC(2026, 9, 25, 1);
+    const hour = { fromMs: back - 3_600_000, toMs: back };
+    const env = { ...pEnv(), timeZone: 'Europe/London' };
+    const b = inspectorModel({ ...p, target: { ...p.target, vis: 'bars', span: hour } }, env);
+    expect(b.subheading).toBe('01:00:00 BST – 01:00:00 GMT');
   });
 
   it('fixture P: the fixed sections', () => {

@@ -25,7 +25,60 @@ paths:
       tags: [meta]
       responses:
         '200': { description: Principal, organisation, tenants and server, content: { application/json: { schema: { $ref: '#/components/schemas/Bootstrap' } } } }
+        '401': { description: 'Sign-in is required and there is no session (#60)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  # Sign-in (#60, T06-022, docs/server/authentication.md). While it is required, every route but the probes,
+  # csp-report and the first three here answers 401 unauthenticated without a session (hint.reason signed_out), or
+  # when X-Pulsus-User names somebody else (user_changed). A write from another site is 403 (cross_origin).
+  # Hand-written handlers; excluded from server generation.
+  /auth/options:
+    get:
+      operationId: getSignInOptions
+      tags: [auth]
+      responses:
+        '200': { description: Whether and how to sign in, content: { application/json: { schema: { $ref: '#/components/schemas/SignInOptions' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /auth/password:
+    post:
+      operationId: signInWithPassword
+      tags: [auth]
+      description: 'Opens a session under a new id and sets its cookie, and one that marks the browser as known. A temporary password opens none: it needs new_password in the same request, which is read only then.'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordSignIn' } } } }
+      responses:
+        '200': { description: Signed in, headers: { Set-Cookie: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/SignedIn' } } } }
+        '400': { description: 'Malformed (auth.schema.invalid), or hint.reason password.weak: new_password breaks the rule password.weak.<rule>', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '401': { description: 'hint.reason sign_in.failed: wrong password, unknown e-mail or disabled user, without saying which', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'hint.reason password.change_required: the temporary password is right, new_password is missing', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason sign_in.off: sign-in is not required and nobody can sign in', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason sign_in.throttled, the same for an e-mail that nobody has', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason sign_in.busy (with Retry-After) or sign_in.trusted_proxies (the setting is missing), or the configuration store is unavailable', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /auth/logout:
+    post:
+      operationId: signOut
+      tags: [auth]
+      description: Ends the session and clears its cookie. Without a session it does nothing.
+      requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/SignOut' } } } }
+      responses:
+        '204': { description: Signed out }
+        '400': { description: Malformed, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '401': { description: 'hint.reason user_changed: the session is somebody else''s; it stays', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable; the session may still be open, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /auth/password/change:
+    post:
+      operationId: changePassword
+      tags: [auth]
+      description: Sets the signed-in user's password, ends all their sessions and gives this browser a new one. A wrong current password counts as a failed sign-in does.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordChange' } } } }
+      responses:
+        '204': { description: Changed, headers: { Set-Cookie: { schema: { type: string } } } }
+        '400': { description: 'Malformed (auth.schema.invalid), password.wrong at /current, or password.weak.<rule> at /new', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '401': { description: The session has ended, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason sign_in.throttled', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'As /auth/password', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/csp-report:
     post:
       operationId: postCspReport
@@ -106,6 +159,66 @@ paths:
         '404': { description: Board not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: Board changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/BoardConflict' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/boards/{uid}/folder:
+    put:
+      operationId: moveBoard
+      tags: [boards]
+      description: Moves a board into a folder. Its version, ETag and link stay (#877). A move from Shared to Personal by which others lose something needs confirm (#879).
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BoardMove' } } } }
+      responses:
+        '204': { description: Moved, or already there }
+        '400': { description: No such folder (/folder boards.folder.unknown), or a malformed body, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Board not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The move to Personal needs confirm (hint.reason confirm); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/MoveConflict' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/board-tree:
+    get:
+      operationId: getBoardTree
+      tags: [boards]
+      description: 'The folders of Shared and of the caller''s Personal area, and at most 2000 boards of each, each with where it is; both by title, ignoring case, then uid (#877, #879).'
+      responses:
+        '200': { description: The folders and boards the caller may see, content: { application/json: { schema: { $ref: '#/components/schemas/BoardTree' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/folders:
+    post:
+      operationId: createFolder
+      tags: [boards]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FolderCreate' } } } }
+      responses:
+        '201': { description: Folder created, content: { application/json: { schema: { $ref: '#/components/schemas/Folder' } } } }
+        '400': { description: Refused, with the field and its message key, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/folders/{uid}:
+    patch:
+      operationId: updateFolder
+      tags: [boards]
+      description: 'Renames a folder, moves it with all it holds, or both. A move from Shared to Personal by which others lose something needs confirm; alert rules filed in the folder then go to the top level of Shared (#879).'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FolderUpdate' } } } }
+      responses:
+        '200': { description: The folder as it is now, content: { application/json: { schema: { $ref: '#/components/schemas/Folder' } } } }
+        '400': { description: Refused, with the field and its message key, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Folder not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The folder is managed from its source (hint.reason managed), or the move to Personal needs confirm (hint.reason confirm, with the counts); nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/MoveConflict' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    delete:
+      operationId: deleteFolder
+      tags: [boards]
+      description: Deletes a folder and moves its boards and folders to its parent. No board is deleted.
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Where the contents went and how many, content: { application/json: { schema: { $ref: '#/components/schemas/FolderDeleted' } } } }
+        '400': { description: The root, or a child folder whose title exists in the parent (folders.delete.nameTaken with hint.title), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Folder not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: The folder or one in it is managed from its source (hint.reason managed), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/me/starred-boards:
     get:
@@ -964,10 +1077,13 @@ paths:
     get:
       operationId: openAlertFeed
       tags: [alerting]
-      description: 'The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). An incidents.subscribe subscription (#695) gets every visible open incident in frames of at most 500 rows, then deltas and the caller''s unacknowledged-incident counter. Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation.'
+      parameters:
+        - { name: user, in: query, required: false, description: 'The id of the user the page was loaded for (#60), as the X-Pulsus-User header of the other routes', schema: { type: string } }
+      description: 'The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). An incidents.subscribe subscription (#695) gets every visible open incident in frames of at most 500 rows, then deltas and the caller''s unacknowledged-incident counter. Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s), 4401 (the session ended, #60). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation.'
       x-permission: alert.rule.read
       responses:
         '101': { description: Switching protocols; then AlertFeedClient and AlertFeedServer messages }
+        '401': { description: 'Sign-in is required and there is no session, or hint.reason user_changed (#60)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'hint.reason feed.origin (Origin absent or of another host) or scope.restricted', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason feed.full (1 000 sockets), or the feed is not configured', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/{uid}/history:
@@ -1488,7 +1604,7 @@ components:
       headers: { Retry-After: { schema: { type: string } } }
       content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
   schemas:
-    ErrorCode: { type: string, enum: [scope_denied, budget_exhausted, too_broad, unavailable, invalid, forbidden, virtual_unsupported, not_found, conflict, internal] }
+    ErrorCode: { type: string, enum: [scope_denied, budget_exhausted, too_broad, unavailable, invalid, forbidden, virtual_unsupported, not_found, conflict, internal, unauthenticated] }
     FieldError: { type: object, additionalProperties: false, required: [pointer, message_key], properties: { pointer: { type: string }, message_key: { type: string } } }
     ErrorBody:
       type: object
@@ -1528,6 +1644,26 @@ components:
         name: { type: string }
         email: { type: string }
         role: { type: string, enum: [admin, editor, viewer] }
+    SignInOptions:
+      type: object
+      additionalProperties: false
+      required: [sign_in, ready, methods]
+      properties:
+        sign_in: { type: boolean, description: Whether sign-in is required }
+        ready: { type: boolean, description: False while no active administrator exists }
+        methods: { type: array, items: { type: string, enum: [password] } }
+    PasswordSignIn:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties: { email: { type: string }, password: { type: string, format: password }, new_password: { type: string, format: password } }
+    SignedIn: { type: object, additionalProperties: false, required: [user_id], properties: { user_id: { type: string, format: uuid } } }
+    SignOut: { type: object, additionalProperties: false, properties: { everywhere: { type: boolean, default: false } } }
+    PasswordChange:
+      type: object
+      additionalProperties: false
+      required: [current, new]
+      properties: { current: { type: string, format: password }, new: { type: string, format: password } }
     OrgInfo: { type: object, additionalProperties: false, required: [slug, name], properties: { slug: { type: string }, name: { type: string } } }
     PromRangeRequest:
       type: object
@@ -1945,6 +2081,7 @@ components:
         default_tenant: { type: string }
         server: { $ref: '#/components/schemas/Version' }
         can_sign_out: { type: boolean }
+        sign_in: { type: boolean, description: 'Present and true while sign-in is required (#60); principal is then the signed-in user.' }
         http2_limits: { $ref: '#/components/schemas/Http2Limits' }   # #554; absent from an old BFF
     Http2Limits:   # the board range scheduler's caps over HTTP/2 or HTTP/3 (config client.http2_*, #554)
       type: object
@@ -2506,7 +2643,7 @@ components:
       type: object
       additionalProperties: false
       required: [uid, title, version, updated_at, updated_by, tags]
-      properties: { uid: { type: string }, title: { type: string }, version: { type: integer, format: int64 }, updated_at: { type: string, format: date-time }, updated_by: { $ref: '#/components/schemas/Author' }, tags: { type: [array, 'null'], maxItems: 16, items: { $ref: '#/components/schemas/AnnotationTag' }, description: null = not yet known } }
+      properties: { uid: { type: string }, title: { type: string }, version: { type: integer, format: int64 }, updated_at: { type: string, format: date-time }, updated_by: { $ref: '#/components/schemas/Author' }, tags: { type: [array, 'null'], maxItems: 16, items: { $ref: '#/components/schemas/AnnotationTag' }, description: null = not yet known }, personal: { type: boolean, description: 'true for a board in the caller''s own Personal area; absent for a shared one (#879)' } }
     Board:
       type: object
       additionalProperties: false
@@ -2514,11 +2651,23 @@ components:
       properties: { uid: { type: string }, title: { type: string }, version: { type: integer, format: int64 }, updated_at: { type: string, format: date-time }, updated_by: { $ref: '#/components/schemas/Author' }, etag: { type: string }, schema_version: { type: integer, format: int64 }, spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage } }
     BoardList: { type: object, additionalProperties: false, required: [items, truncated, applied, tagsStale], properties: { items: { type: array, items: { $ref: '#/components/schemas/BoardSummary' } }, truncated: { type: boolean }, applied: { $ref: '#/components/schemas/BoardListApplied' }, tagsStale: { type: integer, format: int64, minimum: 0 } } }
     BoardListApplied: { type: object, additionalProperties: false, properties: { q: { type: string, minLength: 1, maxLength: 100 }, tag: { $ref: '#/components/schemas/AnnotationTag' } } }
-    BoardCreate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage } } }
+    BoardCreate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, folder: { type: string, description: 'The uid of the folder the board goes into, root or personal; absent, root (#877)' } } }
     BoardUpdate: { type: object, additionalProperties: false, required: [spec], properties: { spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }, message: { type: string, maxLength: 500 } } }
     BoardSaveResult: { type: object, additionalProperties: false, required: [board, changed], properties: { board: { $ref: '#/components/schemas/Board' }, changed: { type: boolean } } }
     BoardConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/Board' }, submitted: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage } } }
-    BoardRef: { type: object, additionalProperties: false, required: [uid, title], properties: { uid: { type: string }, title: { type: string } } }
+    # Board folders (#877). "root" names the top level of Shared and "personal" that of the caller's own
+    # Personal area (#879); neither is in a list. A board or folder of another person's Personal area is
+    # answered as one that does not exist.
+    BoardMove: { type: object, additionalProperties: false, required: [folder], properties: { folder: { type: string, description: 'A folder uid, root or personal' }, confirm: { type: boolean, description: Move to Personal without asking } } }
+    MoveConflict: { type: object, additionalProperties: false, required: [error], description: 'What a move to Personal takes from others; the counts only with hint.reason confirm', properties: { error: { $ref: '#/components/schemas/ErrorBody' }, boards: { type: integer, format: int64, description: The boards that would move }, links: { $ref: '#/components/schemas/MoveRuleCount' }, filed: { $ref: '#/components/schemas/MoveRuleCount' } } }
+    MoveRuleCount: { type: object, additionalProperties: false, required: [count, hidden], description: Alert rules that lose their link (links) or their folder (filed), properties: { count: { type: integer, format: int64, description: Those the caller may read }, hidden: { type: boolean, description: Whether there are others } } }
+    Folder: { type: object, additionalProperties: false, required: [uid, title, parent], properties: { uid: { type: string }, title: { type: string }, parent: { type: string, description: 'The uid of the folder it is in; root or personal at the top level' } } }
+    FolderCreate: { type: object, additionalProperties: false, required: [title, parent], properties: { title: { type: string, description: 'Trimmed; 1–100 characters, no Cc' }, parent: { type: string, description: 'A folder uid, root or personal' } } }
+    FolderUpdate: { type: object, additionalProperties: false, minProperties: 1, properties: { title: { type: string, description: 'Trimmed; 1–100 characters, no Cc' }, parent: { type: string, description: 'A folder uid, root or personal' }, confirm: { type: boolean, description: Move to Personal without asking } } }
+    FolderDeleted: { type: object, additionalProperties: false, required: [parent, boards, folders], properties: { parent: { type: string, description: Where the contents went }, boards: { type: integer, format: int64 }, folders: { type: integer, format: int64 } } }
+    TreeBoard: { type: object, additionalProperties: false, required: [uid, title, folder], properties: { uid: { type: string }, title: { type: string }, folder: { type: string, description: 'The uid of the folder it is in; root or personal at the top level' } } }
+    BoardTree: { type: object, additionalProperties: false, required: [folders, boards, truncated], properties: { folders: { type: array, items: { $ref: '#/components/schemas/Folder' } }, boards: { type: array, items: { $ref: '#/components/schemas/TreeBoard' } }, truncated: { type: boolean, description: Boards past the first 2000 of an area were left out }, private: { type: boolean, description: Whether personal boards are kept from other people; false until people sign in } } }
+    BoardRef: { type: object, additionalProperties: false, required: [uid, title], properties: { uid: { type: string }, title: { type: string }, personal: { type: boolean, description: 'true for a board in the caller''s own Personal area; absent for a shared one (#879)' } } }
     BoardRefList: { type: object, additionalProperties: false, required: [items, applied, truncated], properties: { items: { type: array, items: { $ref: '#/components/schemas/BoardRef' } }, applied: { $ref: '#/components/schemas/BoardRefApplied' }, truncated: { type: boolean } } }
     BoardRefApplied: { type: object, additionalProperties: false, properties: {} }
     EpochMs: { type: integer, format: int64, minimum: 0, maximum: 253402300799999, description: ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z }

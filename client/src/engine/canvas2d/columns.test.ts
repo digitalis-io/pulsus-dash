@@ -87,7 +87,7 @@ describe('unit:columns', () => {
     }
   });
 
-  it('merges buckets to one per CSS px and keeps the counts', () => {
+  it('merges buckets to one per CSS px and keeps the highest counts', () => {
     const ts = new Float64Array(Array.from({ length: 600 }, (_, i) => i * 1_000));
     const counts = new Float64Array(Array.from({ length: 1_800 }, (_, i) => (i % 7) + 1));
     const m = mergeBuckets(
@@ -105,12 +105,12 @@ describe('unit:columns', () => {
     expect(m.ts.length).toBe(300);
     expect(m.counts.length).toBe(900);
     expect(m.ts[1]).toBe(2_000);
-    const sum = (a: Float64Array): number => a.reduce((x, y) => x + y, 0);
-    expect(sum(m.counts)).toBe(sum(counts));
-    expect(m.counts[0]).toBe((counts[0] ?? 0) + (counts[3] ?? 0));
+    // The highest of the steps in a pixel (#857).
+    expect(m.counts[0]).toBe(Math.max(counts[0] ?? 0, counts[3] ?? 0));
+    expect(Math.max(...m.counts)).toBe(Math.max(...counts));
   });
 
-  it('merge keeps missing: a merged heatmap cell with a missing constituent is missing', () => {
+  it('a merged heatmap cell is the highest of its steps, and missing only when all are (#857)', () => {
     const ts = new Float64Array([0, 1000, 2000, 3000]);
     const counts = new Float64Array([1, 2, NaN, 3, 4, NaN, 6, NaN]);
     const w = { fromMs: 0, toMs: 4000 };
@@ -118,12 +118,15 @@ describe('unit:columns', () => {
     const missing = mergeBuckets(ts, counts, 2, w, plot);
     expect(Array.from(missing.ts)).toEqual([0, 2000]);
     expect(Array.from(missing.counts).map((c) => (Number.isNaN(c) ? 'NaN' : c))).toEqual([
-      'NaN',
-      5,
-      10,
+      1,
+      3,
+      6,
       'NaN',
     ]);
     expect(missing.endMs).toBe(4000);
+    // Its own times, not clipped: what a hover and a click say.
+    const cut = mergeBuckets(ts, counts, 2, { fromMs: 1500, toMs: 3500 }, { ...plot, width: 1 });
+    expect([[...cut.ts], [...cut.at], cut.endMs, cut.toMs]).toEqual([[1500], [1000], 3500, 4000]);
   });
 
   it('drops buckets outside the window instead of merging them into the edge columns', () => {
@@ -143,7 +146,7 @@ describe('unit:columns', () => {
       },
     );
     expect([...m.ts]).toEqual([0, 2_000, 4_000, 6_000, 8_000]);
-    expect([...m.counts]).toEqual([2, 2, 2, 2, 2]);
+    expect([...m.counts]).toEqual([1, 1, 1, 1, 1]);
   });
 
   it('keeps a bucket that overlaps the window edge, clipped to the window', () => {

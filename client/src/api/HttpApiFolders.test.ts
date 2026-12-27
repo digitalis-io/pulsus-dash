@@ -1,0 +1,97 @@
+/** The folder routes of the BFF (#877, `docs/server/boards-api.md`), and what one tab tells another. */
+import { QueryClient } from '@tanstack/react-query';
+import createClient from 'openapi-fetch';
+import { describe, expect, it } from 'vitest';
+import { createBoardPrefs, type PrefsMessage } from '../boards/prefs';
+import { invalidateBoardFolders } from '../boards/queries';
+import { seedWith } from '../test/seeds';
+import type { paths } from './gen/schema';
+import { HttpApi } from './HttpApi';
+import { StubApi } from './StubApi';
+import type { ApiError } from './types';
+
+const json = (status: number, body: unknown): Response =>
+  new Response(status === 204 ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+function client(answer: Response) {
+  const sent: { method: string; path: string; body: unknown }[] = [];
+  const api = new HttpApi(
+    createClient<paths>({
+      baseUrl: 'http://localhost',
+      fetch: async (r: Request) => {
+        const text = await r.text();
+        const body: unknown = text === '' ? null : JSON.parse(text);
+        sent.push({ method: r.method, path: new URL(r.url).pathname, body });
+        return answer;
+      },
+    }),
+  );
+  return { api, sent };
+}
+const BASE = '/api/dash/v1';
+
+describe('HttpApi folders', () => {
+  it('sends each change to its route', async () => {
+    const folder = { uid: 'f', title: 'F', parent: 'root' };
+    const made = client(json(201, folder));
+    expect(await made.api.createFolder('demo', 'F', 'root')).toEqual(folder);
+    const changed = client(json(200, folder));
+    await changed.api.updateFolder('demo', 'f', { parent: 'g' });
+    const gone = client(json(200, { boards: 2, folders: 1 }));
+    expect(await gone.api.deleteFolder('demo', 'f')).toEqual({ boards: 2, folders: 1 });
+    const moved = client(json(204, null));
+    await moved.api.moveBoard('demo', 'b', 'f');
+    expect([made, changed, gone, moved].map((c) => c.sent[0])).toEqual([
+      { method: 'POST', path: `${BASE}/folders`, body: { title: 'F', parent: 'root' } },
+      { method: 'PATCH', path: `${BASE}/folders/f`, body: { parent: 'g' } },
+      { method: 'DELETE', path: `${BASE}/folders/f`, body: null },
+      { method: 'PUT', path: `${BASE}/boards/b/folder`, body: { folder: 'f' } },
+    ]);
+  });
+
+  it('a refusal has its field and the clashing title', async () => {
+    const { api } = client(
+      json(400, {
+        error: {
+          code: 'invalid',
+          message: 'request is not valid',
+          fields: [{ pointer: '', message_key: 'folders.delete.nameTaken', message: 'taken' }],
+          hint: { title: 'Kafka' },
+        },
+      }),
+    );
+    const e = await api.deleteFolder('demo', 'f').then(
+      () => null,
+      (x: unknown) => x as ApiError,
+    );
+    expect(e?.fields[0]?.messageKey).toBe('folders.delete.nameTaken');
+    expect(e?.detail.hint).toEqual({ title: 'Kafka' });
+  });
+});
+
+it('a change of the folders reaches the other tabs, which read the tree again', async () => {
+  const ports: ((m: PrefsMessage) => void)[] = [];
+  const open = (i: number) => () => ({
+    post: (m: PrefsMessage) => {
+      ports.forEach((to, j) => {
+        if (j !== i) to(m);
+      });
+    },
+    onMessage: (f: (m: PrefsMessage) => void) => {
+      ports[i] = f;
+    },
+    close: () => undefined,
+  });
+  const [here, there] = [new QueryClient(), new QueryClient()];
+  const api = new StubApi(seedWith({}));
+  const stop = [here, there].map((qc, i) => createBoardPrefs(api, qc, open(i)).connect());
+  there.setQueryData(['boardTree', 'x'], {});
+  await invalidateBoardFolders(here);
+  expect(there.getQueryState(['boardTree', 'x'])?.isInvalidated).toBe(true);
+  stop.forEach((f) => {
+    f();
+  });
+});

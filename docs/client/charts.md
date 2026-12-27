@@ -450,7 +450,8 @@ also shot in greyscale (`golden:greyscale`).
   grouped by their time, so a pan changes none. A spec with `counts` (the log volume) adds them up; any other draws the step
   that is highest by its positive values, whole. The axis, hover, keyboard and `select` read the drawn bar, at the time of its step. The plans of bars
   (`framePlan`, `volumePlan`) move the times back by the step (`atStepStart`, the spec's `stepMs`), as a point's value is of the step that
-  ends there; the time reported is the step's start for `counts`, else its end, the value's own.
+  ends there; the time reported is the step's start for `counts`, else its end, the value's own. What is shown and said is the span (`barSpanOf`), of a
+  merged sum every step it has: tooltip, crosshair, Inspector and pivots take it from the drawn bars (`barsDrawn`, #854), and `formatClockSpan` names both zones over a clock change.
   `FrameSummary.binned` is `{ steps, by: 'sum' | 'highest' }`, and the note of it (`barsNote.tsx`, `data-bars-note`) stands where the host has a place for it: `BarsNoteContext`, a store that
   the panel header, the editor's preview, full screen (beside Close) and Explore's toolbar show with `BarsNote`, so a change renders the note alone. Without a host it
   stands over the oldest bars. `useReportBars` says a new number when it has stood for 500 ms, or 3 s while fetching. It is short under a 560 px
@@ -458,9 +459,10 @@ also shot in greyscale (`golden:greyscale`).
   interval (its start to the next start; the last one by the previous step) overlaps the window is
   kept and clipped to it, and buckets wholly outside the window are dropped, never merged into the
   edge columns.
-- **Heatmap.** With more buckets than CSS px, cells are added up per pixel column; a
-  merged cell is missing (no fill) when any merged bucket's count is missing (NaN); hover and the
-  a11y summary read the raw buckets. A NaN cell is never filled and has no hover row (#63,
+- **Heatmap.** A column stands over the step that ends at its sample (#857): `framePlan` moves the times back by
+  the step (`atStepStart`), and the newest column has at least 1 px (`barSpan`). With more buckets than CSS px, a cell is the highest of its
+  pixel column's (`mergeBuckets`), missing (no fill) only when all of them are. Hover, keyboard and `select` read the column drawn, with its span
+  (`TimeHoverEvent.toMs`, the `bucket` item's `toMs`) and, of several steps, their number (`steps`): "highest of n steps" in the tooltip and the Inspector; the a11y summary reads the raw buckets. A NaN cell is never filled and has no hover row (#63,
   [T02 §4.4](../../designs/technical/T02-vis-engine.md#44-lod-decimation-and-precision) gaps rule).
 - **Stat** (#282 Part 2a, [Panels › Stat tiles](panels.md#stat-tiles-282-part-2a)). The formatted
   value in bold, centred, at 36 % of the frame's height (32 to 80 px, `statValuePx`; smaller when it
@@ -502,7 +504,7 @@ keys](../server/boards-api.md#line-interpolation-and-missing-data-v23)):
 | `stack`        | `stack: { mode, group }` for `normal` and `percent`; `none` = null   | `none` (line)  |
 | `stackGroup`   | the group, 1–40 of `A–Z a–z 0–9 space _ -`                           | `A`            |
 
-**Stacks** (T27-004, `stackSeries`). Each group (mode and group) stacks in legend order on the
+**Stacks** (T27-004, `stackSeries`). Each group (axis, mode and group) stacks in legend order on the
 union of its members' sample times, in f64: a series without a finite sample at a time adds 0
 there and its own top is NaN there, so its line and band show the gap; `percent` divides each value
 by the group's sum of |v| at that time (×100; a sum of 0 gives every share 0; a pile is held within
@@ -512,7 +514,8 @@ max and last, the auto domain and the range morph's target are read from them. A
 value axis is in `percent` (0–100 %), its minimum band too (`axisUnitOf`); the tooltip keeps the
 panel's unit. The hover rows carry each series' own value (`value`) and, stacked, the top it is
 drawn at (`drawn`: the dots and the click's nearest row use it); the tooltip adds a **Stacked
-total** row, the sum of the rows' own values.
+total** row, the sum of the rows' own values, or one for each axis in its unit when both have rows
+(`stackSides`).
 
 **Fill** (T27-003, `canvas2d/fill.ts`). With a value, every shown series is filled (no 1–4 cap, no
 selection cut-off; under a selection the unmatched fills dim to `opacity.dimmed` with their lines)
@@ -717,7 +720,8 @@ and placement of #408. Every member but `side` is optional, and an absent member
 - `min`, `max`: hard limits; they fix the domain.
 - `label`: drawn level above the axis's tick labels.
 - `decimals`: the tick labels' fraction digits (absent or null: the unit's three significant
-  digits).
+  digits). Ticks closer together than that get as few more as tell them apart (`tickTexts`, up to
+  10; past that the unit's own digits), so ticks have the same label only when they differ by less than either shows.
 - `placement`: `auto` (the default) or `hidden` (the axis scales its series with no tick band).
 
 An axis with the defaults only is **plain**, and draws today's axis.
@@ -797,8 +801,8 @@ The gallery pages are `line-log` (rates five decades apart, two zeros not shown)
 
 **Limits:**
 
-- No legend ownership glyph yet. No board series can bind right before field overrides (T28,
-  #158); the chart colours its right axis.
+- No legend ownership glyph yet; the chart colours its right axis. A board series binds right by a
+  field override's `axisPlacement` ([Field configuration](fields.md)).
 - An axis label is drawn level, not turned along the axis: the engine's text has no rotation.
 - The heatmap and bars kinds store their axes, but draw them once bars are on the engine (#69).
 
@@ -938,7 +942,7 @@ backtest's lanes and a board panel's alert lanes).
 
 ### A board panel's alert layer (#526 part B)
 
-`AlertLayer` (`src/pages/board/AlertLayer.tsx`, `AlertLayer.module.css`) is a board line panel's
+`AlertLayer` (`src/pages/board/AlertLayer.tsx`, `AlertLayer.module.css`) is a board panel's
 linked rules over its 2D plot, in the `overlay` under the display thresholds' handles; the model is
 `alertModel`'s ([alerts](alerts.md#the-chart-layer-526-part-b)). The renderer draws the tint and
 the range areas and reserves the lanes' band ([engine](engine.md#a-board-panels-alerts-526-part-b)).
@@ -955,6 +959,12 @@ the range areas and reserves the lanes' band ([engine](engine.md#a-board-panels-
 | Note | said through `PressClaim.say` in the chart's own card, as its first line (`[data-alert-tip]`), so there is one card and it lies outside the plot and the time axis: on hover (a mark, a cue's box, else the span under the pointer ± 2 px) and on the active option while the timeline has the focus: "title · State · since 12:40 · 3 firing" ("12:22–12:31"; "already firing at 12:00"), "Press for the alert", "History incomplete" after a truncated read; a mark's, over the plot, too. Times on another day than the window's end have their date |
 | Presses | by the frame's `PressClaim`, never a DOM target over the plot ([alerts](alerts.md#the-chart-layer-526-part-b)); `[data-over-alert]` on the frame gives the pointer |
 | Bracket | `[data-alert-focus]`, 2 px in `accent`, round the alert that the board was opened for, from the marks' row to its lane |
+
+**Cells (#856).** On a heatmap and a state timeline the whole plot is cells. What the table measures from the plot's bottom (the marks' row, lanes, cues, fold
+label, bracket, listbox, the picker) is measured from `footOf`, 12 px lower (`markRowOf`); on the other kinds that is the plot's bottom. There are no lines and chips.
+`hit` answers nothing down to the plot's bottom, for a finger too, so the lowest row's hover, press, selection and brush are the chart's; a finger has the marks' row, the
+lanes and 19 px under them. The renderer says how much room it left (`FrameSummary.alertBand`): with 0, or before it has drawn with the alerts, there are no lanes, no marks and no tab stop.
+`ChartFrame` puts the hovered time's pill and the card's foot under that band.
 
 Placement is in layout effects through refs and data attributes (no React state per summary);
 marks and cues are written as DOM nodes; each placement is a `performance.measure('alert-layer')`
@@ -1243,7 +1253,7 @@ which drops a running gesture when the stage is withdrawn and restores the commi
 | Wheel anywhere else                                                          | Not consumed: the page scrolls                                                                                                                     | —                                                                 |
 | Left or middle drag of 4 px or more (plot, x-axis band)                      | Pan time; the content follows the pointer                                                                                                          | `{ window, gesture: 'pan' }` (plot) or `'axis'` (band) on release |
 | Left drag of 4 px or more (y-axis band; line, bars)                          | Pan values, from the auto domain when unpinned                                                                                                     | `{ value, gesture: 'axis' }` on release                           |
-| Right drag, or `Alt`+left drag, of 4 px or more (plot)                       | Box zoom: on release the dragged span, both ends snapped to the brush unit (the smallest of 1 s … 1 d that is at least 4 px of time), at least 1 s | `brush { gesture: 'drag' }`                                       |
+| Right drag, or `Alt`+left drag, of 4 px or more (plot)                       | Box zoom: on release the dragged span, both ends snapped to the brush unit (the smallest of 1 s … 1 d that is at least 4 px of time), at least 1 s; over bars of a known step at least 4 px wide, to the bars' edges, one whole bar at least, and no later than the window's end | `brush { gesture: 'drag' }`                                       |
 | A press that moves less than 4 px                                            | Nothing (a click)                                                                                                                                  | —                                                                 |
 | Double-click (plot)                                                          | Zoom out: twice the window, around its centre                                                                                                      | `brush { gesture: 'zoomOut' }`                                    |
 | Double-click (y-axis band; line, bars)                                       | Value axis back to auto, when pinned                                                                                                               | `{ value: 'auto', gesture: 'fit' }`                               |

@@ -55,7 +55,11 @@ import type {
   Board,
   BoardPage,
   BoardSpec,
+  BoardTree,
   DataSourceStatus,
+  Folder,
+  FolderChange,
+  FolderDeleted,
   InstantRequest,
   LogMatchRequest,
   LogsRequest,
@@ -90,12 +94,24 @@ export interface Api {
   ): Promise<BoardPage>;
   /** Unknown board → `ApiError('notFound')`. */
   getBoard(tenant: string, uid: string, signal?: AbortSignal): Promise<Board>;
-  /** An invalid spec → `ApiError('invalid')` with `fields`. */
-  createBoard(tenant: string, spec: BoardSpec): Promise<Board>;
+  /** An invalid spec → `ApiError('invalid')` with `fields`; an unknown `folder` too, at `/folder`. */
+  createBoard(tenant: string, spec: BoardSpec, folder?: string): Promise<Board>;
   /** `notFound`, `invalid`, or `BoardConflictError` when `etag` is not the head's. */
   saveBoard(tenant: string, uid: string, etag: string, spec: BoardSpec): Promise<SaveResult>;
   /** `notFound`, or `BoardConflictError` when `etag` is not the head's. */
   deleteBoard(tenant: string, uid: string, etag: string): Promise<void>;
+  /**
+   * The folder tree (#877; `docs/server/boards-api.md`): every folder, and each board with its folder.
+   * A refused change is `ApiError('invalid')` with the field error, and the title that clashes as
+   * `detail.hint.title`; an unknown folder or board is `notFound`.
+   */
+  getBoardTree(tenant: string, signal?: AbortSignal): Promise<BoardTree>;
+  createFolder(tenant: string, title: string, parent: string): Promise<Folder>;
+  updateFolder(tenant: string, uid: string, change: FolderChange): Promise<Folder>;
+  /** Its boards and folders move to its parent; no board is deleted. */
+  deleteFolder(tenant: string, uid: string): Promise<FolderDeleted>;
+  /** The board's version, etag and link stay. */
+  moveBoard(tenant: string, uid: string, folder: string): Promise<void>;
   /** Starred boards of the principal, in the server's order (title, then uid). */
   listStarred(tenant: string, signal?: AbortSignal): Promise<RefPage>;
   /** Star: unknown or deleted board → `notFound`. Unstar: idempotent, never `notFound`. */

@@ -75,6 +75,11 @@
   color: var(--text-muted);
 }
 
+/* On a phone only: else an empty item would add a gap of its own. */
+.start {
+  display: none;
+}
+
 .loading {
   width: var(--size-sidebar-expanded);
   height: var(--size-sidebar-expanded);
@@ -105,9 +110,38 @@
     clip-path: inset(50%);
   }
 
+  .start {
+    display: inline;
+  }
+
   .start::before {
     content: attr(data-start);
     font-weight: var(--font-weight-medium);
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Beside a phone's open menu there is room for the clock only; the range stays the button's name. */
+@container header (width < 240px) {
+  .trigger {
+    flex: none;
+    padding: 0 var(--space-1);
+  }
+
+  .clock {
+    display: inline-flex;
+  }
+
+  .start,
+  .length {
+    display: none;
+  }
+
+  .range {
+    position: absolute;
+    width: var(--border-hairline);
+    height: var(--border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

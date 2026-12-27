@@ -58,3 +58,19 @@
 .chevron {
   color: var(--text-muted);
 }
+
+/* Beside a phone's open menu there is no room for the interval's text; the button's name has it. */
+@container header (width < 240px) {
+  .group {
+    flex: none;
+  }
+
+  .label {
+    display: none;
+  }
+
+  .interval {
+    min-width: var(--size-target-min);
+    padding: 0 var(--space-1);
+  }
+}

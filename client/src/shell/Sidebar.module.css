@@ -95,6 +95,8 @@
 
 .groups {
   position: relative;
+  /* The board tree's height goes by the menu's (#877). */
+  container-type: size;
   flex: 1 1 auto;
   min-height: 0;
   padding: var(--space-1) 0 var(--space-3);
@@ -126,6 +128,71 @@
   transition:
     background-color var(--motion-hover) var(--motion-easing-out),
     color var(--motion-slide) var(--motion-easing-out);
+}
+
+/* The Boards row's buttons, "+" and the tree's (#877), over the end of its link. */
+.boards {
+  /* The tree's height (#877): at least four rows, else 45 % of the menu, but never so much that
+     Explore and Alerts (seven rows and two headings with Boards itself) leave the view. */
+  --tree-rest: calc(
+    var(--size-control) * 7 + var(--space-5) * 2 + var(--font-size-xs) * var(--line-height-normal) *
+      2 + var(--space-2)
+  );
+  --tree-height: max(calc(var(--size-control) * 4), min(45cqh, calc(100cqh - var(--tree-rest))));
+
+  position: relative;
+}
+
+.tools {
+  position: absolute;
+  top: 0;
+  right: var(--space-0-5);
+  display: flex;
+}
+
+.tools > .tool {
+  min-width: var(--size-target-min);
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.boards > [aria-current='page'] + .tools > .tool {
+  color: var(--text-on-row-selected);
+}
+
+.boards > [aria-current='page'] + .tools > :is([data-hovered], [data-pressed]) {
+  background: var(--accent-sheen);
+}
+
+.tool > span {
+  transition: transform var(--motion-slide) var(--motion-easing-spring);
+}
+
+.tool[aria-expanded='false'] > span {
+  transform: rotate(-90deg);
+}
+
+.failed {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-control);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* A button that reads as the text beside it. */
+.failed > .retry {
+  min-width: 0;
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-1);
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+}
+
+/* The space of the rows that are still loading. */
+.space {
+  height: min(calc(var(--rows) * var(--size-control)), var(--tree-height));
 }
 
 .link > [aria-hidden='true'],

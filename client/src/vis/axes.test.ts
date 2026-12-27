@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { AxisScale, AxisSpec } from '../engine/api';
-import { formatTick } from '../i18n/format';
+import { formatTick, tickTexts, type Unit } from '../i18n/format';
 import { axisNoteText } from '../charts/chartText';
 import { axisExclusions, powScale, resolveAxis, toScale, type AxisInput } from './axes';
 
@@ -168,5 +168,62 @@ describe('decimals and plain specs', () => {
     const plain = resolveAxis(input({ side: 'left' }, { extent: { min: 0, max: 100 } }));
     const full = resolveAxis(input(AXIS, { extent: { min: 0, max: 100 } }));
     expect(plain).toEqual(full);
+  });
+});
+
+describe('fixed decimals (#866)', () => {
+  const CORES: Unit = { kind: 'suffix', suffix: 'cores' };
+  const UNITS: readonly Unit[] = [CORES, { kind: 'none' }, { kind: 'percentunit' }];
+
+  it('no two ticks of an axis have the same label, at any height, with 0 to 3 decimals', () => {
+    const extents = [
+      { min: 0, max: 0.4 },
+      { min: -0.03, max: 0.02 },
+      { min: 0, max: 1.3 },
+      { min: 0, max: 2400 },
+    ];
+    const repeated: string[] = [];
+    for (const extent of extents) {
+      for (const unit of UNITS) {
+        for (const decimals of [0, 1, 2, 3]) {
+          for (let height = 40; height <= 1000; height += 40) {
+            const m = resolveAxis(input({ ...AXIS, decimals }, { extent, height }));
+            const texts = tickTexts(m.ticks, unit, decimals);
+            // `-0.0` reads as `0.0`.
+            const read = texts.map((x) => (/^-[0.]*(?![0-9.])/.test(x) ? x.slice(1) : x));
+            if (new Set(read).size !== read.length) {
+              repeated.push(`${String(extent.max)} ${String(decimals)} ${String(height)}`);
+            }
+          }
+        }
+      }
+    }
+    expect(repeated).toEqual([]);
+  });
+
+  it('takes as few more decimals as tell the ticks apart, the same on every tick', () => {
+    expect(tickTexts([0, 0.05, 0.1, 0.15, 0.2], CORES, 1)).toEqual([
+      '0.00 cores',
+      '0.05 cores',
+      '0.10 cores',
+      '0.15 cores',
+      '0.20 cores',
+    ]);
+    expect(tickTexts([-0.04, 0], CORES, 1)).toEqual(['-0.04 cores', '0.00 cores']);
+  });
+
+  it('past ten decimals the ticks have the unit’s own digits', () => {
+    expect(tickTexts([1e-12, 1e-11, 1e-10], CORES, 2)).toEqual([
+      '1e-12 cores',
+      '1e-11 cores',
+      '1e-10 cores',
+    ]);
+  });
+
+  it('keeps the chosen decimals when they tell the ticks apart, and with nothing to tell', () => {
+    expect(tickTexts([0, 0.2, 0.4], CORES, 1)).toEqual(['0.0 cores', '0.2 cores', '0.4 cores']);
+    expect(tickTexts([0, 20], CORES, 0)).toEqual(['0 cores', '20 cores']);
+    expect(tickTexts([1, 1], CORES, 1)).toEqual(['1.0 cores', '1.0 cores']);
+    expect(tickTexts([0, 0.05], CORES, null)).toEqual(['0 cores', '0.05 cores']);
   });
 });

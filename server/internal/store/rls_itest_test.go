@@ -146,6 +146,12 @@ var fixtures = map[string]rlsFixture{
 	"cut_plan": {"org_id", `INSERT INTO cut_plan (org_id, target, alert_key, starts_at, group_hash, op)
 		VALUES ($1, 2, sha256($2::uuid::text::bytea)::bytea || '\x0000000000000000'::bytea, now(), sha256($3::text::bytea), 'drop')`},
 	// The stage-1 run records (#706).
+	// Sign-in (#60).
+	"users":            {"org_id", "INSERT INTO users (org_id, id, email, display_name, role) VALUES ($1, $2, $3 || '@example.org', $3, 'viewer')"},
+	"user_passwords":   {"org_id", "INSERT INTO user_passwords (org_id, user_id, hash) SELECT $1, u.id, $3 FROM users u WHERE u.org_id = $1 AND $2::uuid IS NOT NULL"},
+	"sessions":         {"org_id", "INSERT INTO sessions (sid_hash, org_id, user_id, method, auth_time, idle_expires_at, absolute_expires_at) SELECT sha256($2::uuid::text::bytea), $1, u.id, 'password', now(), now() + interval '1 day', now() + interval '1 day' FROM users u WHERE u.org_id = $1 AND $3::text IS NOT NULL"},
+	"known_devices":    {"org_id", "INSERT INTO known_devices (org_id, user_id, device_hash, last_used_at) SELECT $1, u.id, sha256($2::uuid::text::bytea), now() FROM users u WHERE u.org_id = $1 AND $3::text IS NOT NULL"},
+	"sign_in_failures": {"org_id", "INSERT INTO sign_in_failures (org_id, key, failures, first_at, next_at) SELECT $1, sha256($2::uuid::text::bytea), 1, now(), now() WHERE $3::text IS NOT NULL"},
 	"incident_origin_runs": {"org_id", `INSERT INTO incident_origin_runs (org_id, incident_id, inputs_hash, engine_version, degraded, unit, fencing)
 		SELECT $1, i.id, sha256(convert_to($2::uuid::text, 'UTF8')), 's1-v2', true, $3::text, 1 FROM incidents i WHERE i.org_id = $1`},
 }
@@ -163,7 +169,12 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"retention_policies", "retention_progress",
 	"org_sequences", "incidents", "incident_alerts", "incident_grouper_state", "incident_grouper_pending", "push_subscription_state",
 	"notification_templates",
-	"incident_routes", "incident_route_fallbacks", "incident_origin_results", "incident_origin_runs"}
+	"incident_routes", "incident_route_fallbacks", "incident_origin_results", "incident_origin_runs",
+	"users", "user_passwords", "sessions", "known_devices", "sign_in_failures"}
+
+// authTables have the policy owner_all (#60): the auth_* functions run as the owner before an organisation is bound.
+// pulsus_app has no grant at all on those that are true.
+var authTables = map[string]bool{"users": false, "user_passwords": true, "sessions": true, "known_devices": false, "sign_in_failures": false}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).
@@ -201,6 +212,22 @@ func twoOrgs(t *testing.T, db *storetest.TestDB) (core.OrgID, core.OrgID) {
 	return a, b
 }
 
+// authExempt reports a table of sign-in that the role reads whole (the owner) or not at all (pulsus_app, which must
+// then be refused).
+func authExempt(t *testing.T, role, table, url string) bool {
+	t.Helper()
+	hidden, ok := authTables[table]
+	if !ok || role == "pulsus_app" && !hidden {
+		return false
+	}
+	if role == "pulsus_app" {
+		if code := storetest.ExecCode(t, url, "SELECT 1 FROM "+table); code != "42501" {
+			t.Errorf("%s: pulsus_app reads it: SQLSTATE %q, want 42501", table, code)
+		}
+	}
+	return true
+}
+
 func TestRLSCrossOrg(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -216,6 +243,9 @@ func TestRLSCrossOrg(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, table := range tables {
+					if authExempt(t, role, table, url) {
+						continue
+					}
 					fx, ok := fixtures[table]
 					if !ok {
 						t.Errorf("no RLS fixture for table %s", table)
@@ -264,6 +294,9 @@ func TestRLSNoOrg(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, table := range tables {
+					if authExempt(t, role, table, url) {
+						continue
+					}
 					var n int64
 					if err := tx.QueryRow(itestCtx(t), "SELECT count(*) FROM "+table).Scan(&n); err != nil {
 						t.Fatalf("%s: %v", table, err)
@@ -393,6 +426,61 @@ func TestTransitionsUpdateOnlyIncident(t *testing.T) {
 			}
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM alert_transitions WHERE org_id = $1 AND incident_id = $2", uuid.UUID(b), inc); n != 0 {
 				t.Errorf("org B has %d stamped rows, want 0", n)
+			}
+		})
+	}
+}
+
+// TestFolderRLS (itest:folder-rls, T11-001, #877): the statements of the folder routes, run by the app
+// role for one organisation with the ids of another, change nothing there.
+func TestFolderRLS(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			a, b := twoOrgs(t, db)
+			theirs := uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT id::text FROM folders WHERE org_id = $1 ORDER BY id LIMIT 1", uuid.UUID(b)))
+			state := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT (SELECT string_agg(f::text, ',' ORDER BY id) FROM folders f WHERE org_id = $1)
+					|| (SELECT string_agg(b::text, ',' ORDER BY id) FROM boards b WHERE org_id = $1)`, uuid.UUID(b))
+			}
+			before := state()
+			d, err := Open(itestCtx(t), db.AppURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			err = d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
+				for _, sql := range []string{
+					"SELECT 1 FROM folders WHERE id = $1 FOR NO KEY UPDATE",
+					"SELECT 1 FROM folders WHERE id = $1 FOR SHARE",
+					"UPDATE folders SET title = 'x' WHERE id = $1",
+					"UPDATE folders SET deleted_at = now() WHERE id = $1",
+					"UPDATE folders SET parent_id = NULL, path = '/x/' WHERE parent_id = $1 OR id = $1",
+					"UPDATE boards SET folder_id = folder_id WHERE folder_id = $1",
+				} {
+					tag, err := tx.tx.Exec(ctx, sql, theirs)
+					if err != nil {
+						return err
+					}
+					if tag.RowsAffected() != 0 {
+						t.Errorf("%s: %d rows of another organisation", sql, tag.RowsAffected())
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, sql := range []string{
+				"UPDATE folders SET parent_id = $2 WHERE org_id = $1",
+				"UPDATE boards SET folder_id = $2 WHERE org_id = $1",
+			} {
+				if code := storetest.OrgExecCode(t, db.AppURL, uuid.UUID(a), sql, uuid.UUID(a), theirs); code != "23503" {
+					t.Errorf("%s with another organisation's folder: SQLSTATE %q, want 23503", sql, code)
+				}
+			}
+			if after := state(); after != before {
+				t.Errorf("another organisation's rows changed:\n%s\n%s", before, after)
 			}
 		})
 	}

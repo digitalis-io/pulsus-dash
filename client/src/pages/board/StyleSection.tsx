@@ -59,6 +59,8 @@ export interface StyleSectionProps {
   readonly implicitNulls: 'gap' | 'zero' | null;
   /** The left axis's scale as the preview draws it (VIZ-014's auto log, or linear). */
   readonly drawnLeftScale: DrawnScale;
+  /** Whether the preview draws a series on the right axis; null before a result. */
+  readonly rightDrawn: boolean | null;
   /** Save errors under the panel's `/vis` (`/options/<key>`, `/axes/<side>/<member>`), mapped. */
   readonly errorAt: (suffix: string) => string | null;
   readonly readOnly: boolean;
@@ -535,6 +537,7 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
         vis={vis}
         readOnly={readOnly}
         drawnLeftScale={p.drawnLeftScale}
+        rightDrawn={p.rightDrawn}
         errorAt={saveError}
         onEdit={(next, _control, x) => {
           setChip(null);

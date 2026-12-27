@@ -102,11 +102,6 @@ export function glyphPlan(
     }
     group = [];
   };
-  const visitTick = (r: Run): void => {
-    const x0 = Math.max(left, x(r.fromMs));
-    const x1 = Math.min(right, x(r.toMs));
-    if (x1 > x0) tick({ x0, x1, state: glyphState(r) });
-  };
   // `seam`: the 1 px a run mark leaves before the next one (`drawRun`); none after the last.
   const visit = (r: Run, seam: number): void => {
     const x0 = Math.max(left, x(r.fromMs));
@@ -133,9 +128,9 @@ export function glyphPlan(
       visit(m.run, n === marks.length - 1 ? 0 : 1);
       return;
     }
-    // A reduction claims no state: no glyph on it, and it ends a span; its alert members tick.
+    // A reduction claims no state: no glyph on it, and it ends a span. Its alert runs tick where they
+    // are drawn (`stateTimeline.ts`).
     flush();
-    if (ticks) for (const r of m.runs) visitTick(r);
   });
   flush();
   return { centred, ticks: tickOut };
