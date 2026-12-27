@@ -69,7 +69,7 @@ test.describe('e2e:personal-boards-http', () => {
     await moveTo(page, title, 'Personal');
     const ask = page.getByRole('dialog', { name: `Move “${title}” to Personal?` });
     await expect(ask).toContainText('1 alert rule loses its link and goes on firing.');
-    await expect(ask).not.toContainText('Everyone else');
+    await expect(ask).toContainText('It leaves Shared.');
     await ask.getByRole('button', { name: 'Move to Personal' }).click();
     await expect(menu(page).getByRole('status')).toHaveText(`Moved “${title}” to Personal`);
     await expect(item(page, 'Personal').getByRole('treeitem', { name: title })).toBeFocused();

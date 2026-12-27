@@ -61,17 +61,21 @@ describe('unit:area-moves', () => {
   const [kafka, lag] = [model.folders.get('k'), model.boards.get('l')];
   if (kafka === undefined || lag === undefined) throw new Error('no nodes');
 
-  it('the question: people only where Personal is private, rules always, hidden ones too', () => {
+  it('the question: what leaves Shared, or who loses it once Personal is private; rules always', () => {
     const rules = { count: 3, hidden: true };
     const loss = { boards: 12, links: rules, filed: { count: 2, hidden: false } };
     const lines = [
       '3 alert rules, and others you can’t see, lose their link and go on firing.',
       '2 alert rules filed in it move to the top level of Shared.',
     ];
-    expect(lossTexts(loss, kafka, true)).toEqual(['Everyone else loses its 12 boards.', ...lines]);
-    expect(lossTexts(loss, kafka, false)).toEqual(lines);
+    expect(lossTexts(loss, kafka, true)).toEqual([
+      'Other people can no longer open its 12 boards.',
+      ...lines,
+    ]);
+    expect(lossTexts(loss, kafka, false)).toEqual(['Its 12 boards leave Shared.', ...lines]);
     const hidden = { boards: 1, links: { count: 0, hidden: true }, filed: NONE };
     expect(lossTexts(hidden, lag, false)).toEqual([
+      'It leaves Shared.',
       'Alert rules you can’t see lose their link and go on firing.',
     ]);
     const one = {
@@ -80,12 +84,18 @@ describe('unit:area-moves', () => {
       filed: { count: 1, hidden: false },
     };
     expect(lossTexts(one, kafka, false)).toEqual([
+      'Its board leaves Shared.',
       '1 alert rule loses its link and goes on firing.',
       '1 alert rule filed in it moves to the top level of Shared.',
     ]);
+    expect(lossTexts(one, kafka, true)[0]).toBe('Other people can no longer open its board.');
+    expect(lossTexts({ ...one, boards: 0 }, kafka, false)[0]).toBe('It leaves Shared.');
+    expect(lossTexts({ ...one, boards: 0 }, kafka, true)[0]).toBe(
+      'Other people can no longer open it.',
+    );
     // No rule at all: then it can only be about people, whatever the tree said before.
     expect(lossTexts({ boards: 1, links: NONE, filed: NONE }, lag, false)).toEqual([
-      'Everyone else loses it.',
+      'Other people can no longer open it.',
     ]);
   });
 
@@ -104,7 +114,8 @@ describe('unit:area-moves', () => {
     await move(user, 'Overview', 'Personal');
     const d = await dialog('Move “Overview” to Personal?');
     expect(d).toHaveTextContent('3 alert rules lose their link and go on firing.');
-    expect(d).not.toHaveTextContent('Everyone else');
+    expect(d).toHaveTextContent('It leaves Shared.');
+    expect(d).not.toHaveTextContent('Other people');
     await user.keyboard('{Enter}');
     expect(sent).toHaveBeenCalledTimes(1);
     await user.click(within(d).getByRole('button', { name: 'Cancel' }));
@@ -204,7 +215,9 @@ describe('unit:area-moves', () => {
     await a.moveBoard('demo', 'mine', 'shop');
     asks(a, {});
     await user.click(undo());
-    expect(await dialog('Move “Mine” to Personal?')).toHaveTextContent('Everyone else loses it.');
+    expect(await dialog('Move “Mine” to Personal?')).toHaveTextContent(
+      'Other people can no longer open it.',
+    );
     expect(await places(a, 'mine')).toBe('shop');
   });
 

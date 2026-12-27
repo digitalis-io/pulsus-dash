@@ -6,7 +6,7 @@
 import type { Api } from '../../api/Api';
 import { isApiError } from '../../api/types';
 import { areaOf, pathText, type ParentNode, type TreeNode } from './model';
-import { countText, tt } from './text';
+import { tt } from './text';
 
 /** Alert rules a move is about: how many the user can read, and whether there are others. */
 export interface RuleCount {
@@ -75,17 +75,13 @@ function ruleText(what: 'links' | 'filed', c: RuleCount): string {
 }
 
 /**
- * What the question says. That others lose the boards only where they could not see them any more: when
- * Personal is private, which also a question without any rule means.
+ * What the question says. That other people can't open the boards any more only when Personal is private,
+ * which also a question without any rule means; else just that they leave Shared.
  */
 export function lossTexts(loss: Loss, node: TreeNode, isPrivate: boolean): string[] {
-  const out: string[] = [];
-  if (isPrivate || !rulesLose(loss))
-    out.push(
-      node.kind === 'board' || loss.boards === 0
-        ? tt('lose.board')
-        : tt('lose.boards', { what: countText(loss.boards, 0) }),
-    );
+  const what = isPrivate || !rulesLose(loss) ? 'lose' : 'leave';
+  const n = node.kind === 'board' ? 0 : loss.boards;
+  const out = [tt(`${what}.${n === 0 ? 'it' : n === 1 ? 'one' : 'many'}`, { n })];
   if (any(loss.links)) out.push(ruleText('links', loss.links));
   if (any(loss.filed)) out.push(ruleText('filed', loss.filed));
   return out;

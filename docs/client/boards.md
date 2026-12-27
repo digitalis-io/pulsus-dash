@@ -69,7 +69,7 @@ widget never reaches anything on this page.
   have the focus until then.
 - **A move to Personal** may be answered with 409 and `hint.reason: "confirm"`: nothing was written. `lossOf` reads its numbers, the Move
   dialog turns into the question, and only its own button sends `confirm: true`; for 400 ms it takes no press, so that a double click answers nothing.
-  The question names what people lose only if `private` is true or no rule is concerned.
+  The question says that other people can no longer open the boards only if `private` is true or no rule is concerned; else that they leave Shared.
 - **Undo** is the opposite move without `confirm`. If the server asks about boards alone and the board is still where the move left it, it is sent again
   with `confirm`; with alert rules concerned the question shows.
 - **What is personal.** `boards/usePersonal.ts` reads it from the tree, else from Recent and Starred. `useBoardAlerts` asks nothing for a personal
