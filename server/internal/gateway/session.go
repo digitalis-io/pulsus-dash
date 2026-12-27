@@ -130,8 +130,30 @@ func (a assets) public(path string) bool {
 	return ok
 }
 
-// session finds the caller. Sign-in off: everyone is the local principal. On: the user of the cookie, else 401;
-// 503 when the database doesn't answer and hasn't confirmed the session in the last minute.
+// instead answers a browser that opens a page without a session: with the sign-in page, at the address asked for, so
+// that a reload after signing in opens it. When the database is away it is the application, which holds no data and
+// says so itself. A build without that page has the application show the form.
+func (a assets) instead(w http.ResponseWriter, r *http.Request, e *reqError) bool {
+	if p := r.URL.Path; p == "/api" || strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/auth/") {
+		return false
+	}
+	doc, ok := a.document(r)
+	if !ok {
+		return false
+	}
+	if e.status == http.StatusUnauthorized {
+		if f, ok := a.set.Lookup(signInDocument); ok {
+			doc = f
+		}
+	}
+	setDocumentHeaders(w.Header())
+	w.Header().Set("Cache-Control", "no-store")
+	writeRep(w, r, doc)
+	return true
+}
+
+// session finds the caller. Sign-in off: everyone is the local principal. On: the user of the cookie, else 401,
+// or the sign-in page for a navigation; 503 when the database doesn't answer and hasn't confirmed the session in the last minute.
 func session(d Deps, a assets) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		if d.Auth == nil {
@@ -144,11 +166,12 @@ func session(d Deps, a assets) func(http.Handler) http.Handler {
 				return
 			}
 			c, e := identify(r.Context(), d.Auth, cookieToken(r, sessionCookie), r.Header.Get(userHeader))
-			if e != nil {
+			switch {
+			case e == nil:
+				as(c)
+			case !a.instead(w, r, e):
 				writeReqError(w, e)
-				return
 			}
-			as(c)
 		})
 	}
 }

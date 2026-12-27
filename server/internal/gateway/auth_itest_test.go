@@ -5,6 +5,7 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,8 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	boardsvc "github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static/statictest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -44,6 +47,8 @@ type authEnv struct {
 	srv      *httptest.Server
 	log      *bytes.Buffer
 	ada, vic core.User
+	assets   *static.Set
+	closeDB  func() // of the last server started
 }
 
 func authClusters(t *testing.T, f func(e *authEnv)) {
@@ -81,6 +86,7 @@ func (e *authEnv) serve(p auth.Proxies) (*auth.Service, *httptest.Server) {
 		e.t.Fatal(err)
 	}
 	e.t.Cleanup(db.Close)
+	e.closeDB = db.Close
 	install, err := db.InstallState(context.Background())
 	if err != nil {
 		e.t.Fatal(err)
@@ -95,7 +101,7 @@ func (e *authEnv) serve(p auth.Proxies) (*auth.Service, *httptest.Server) {
 	e.t.Cleanup(stop)
 	go svc.Watch(ctx)
 	bs := boardsvc.New(db, nil)
-	srv := httptest.NewServer(New(Deps{Logger: log, Auth: svc, Org: e.org, Bootstrap: db.BootstrapView, Boards: bs, Folders: bs, Now: time.Now,
+	srv := httptest.NewServer(New(Deps{Logger: log, Assets: e.assets, Auth: svc, Org: e.org, Bootstrap: db.BootstrapView, Boards: bs, Folders: bs, Now: time.Now,
 		AlertFeed: feed.New(feed.Options{RuleRead: core.AllRuleIDsReadable})}))
 	e.t.Cleanup(srv.Close)
 	return svc, srv
@@ -428,5 +434,86 @@ func TestFeedSession(t *testing.T) {
 		stays("Ada's feed", mine)
 		e.send(ada, "POST", authLogoutPath, "")
 		closes("Ada's feed after sign-out", mine)
+	})
+}
+
+// itest:document-choice: what a browser gets that opens an address. Signed out it is the sign-in page there, with the
+// headers of a document and never stored; what isn't a navigation, and the API whoever asks, stay 401.
+func TestDocumentChoice(t *testing.T) {
+	const page = "<!doctype html><title>sign in</title>"
+	authClusters(t, func(e *authEnv) {
+		files := statictest.DefaultFiles()
+		files["signin.html"], files["favicon.svg"] = []byte(page), []byte("<svg/>")
+		set, err := static.Verify(statictest.Build(files, statictest.Key()), []ed25519.PublicKey{statictest.Public(statictest.Key())})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.assets = set
+		e.svc, e.srv = e.serve(auth.NewProxies(nil))
+		html := []string{"Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"}
+		app := string(statictest.IndexHTML)
+		open := func(jar map[string]string, path string, status int, body, cache string) {
+			t.Helper()
+			a := e.send(jar, "GET", path, "", html...)
+			if a.status != status || a.raw != body || a.header.Get("Cache-Control") != cache {
+				t.Errorf("%s: %d %s %q, want %d %s %q", path, a.status, a.header.Get("Cache-Control"), a.raw, status, cache, body)
+			}
+			for _, kv := range documentHeaders {
+				if kv[0] != "Cache-Control" && a.header.Get(kv[0]) != kv[1] {
+					t.Errorf("%s: %s is %q", path, kv[0], a.header.Get(kv[0]))
+				}
+			}
+		}
+		pages := []string{"/", "/t/default/board/x?from=now-1h&to=now", "/a/r1/0011223344556677/x", "/index.html", "/signin.html", "/nope"}
+		open(nil, "/t/default/boards", 200, app, "no-cache")
+		open(nil, "/signin.html", 200, app, "no-cache") // off: as any address that names nothing
+
+		e.turn(true)
+		for _, p := range pages {
+			open(nil, p, 200, page, "no-store")
+			open(map[string]string{sessionCookie: strings.Repeat("A", 43)}, p, 200, page, "no-store")
+		}
+		if a := e.send(nil, "HEAD", "/", "", html...); a.status != 200 || a.raw != "" {
+			t.Errorf("HEAD /: %d %q", a.status, a.raw)
+		}
+		for _, p := range pages { // no navigation
+			if a := e.send(nil, "GET", p, ""); a.status != 401 || a.reason() != "signed_out" {
+				t.Errorf("%s without Accept: %d %s", p, a.status, a.raw)
+			}
+		}
+		for _, p := range []string{"/api/dash/v1/bootstrap", "/api/nope", "/%61pi/dash/v1/bootstrap", "/api", "/auth/password/change"} {
+			if a := e.send(nil, "GET", p, "", html...); a.status != 401 || a.reason() != "signed_out" {
+				t.Errorf("%s: %d %s, want 401 for the API", p, a.status, a.raw)
+			}
+		}
+		if a := e.send(nil, "POST", "/t/default/boards", "", html...); a.status != 401 {
+			t.Errorf("a POST: %d", a.status)
+		}
+		for _, p := range []string{"/healthz", "/startupz", "/readyz", "/auth/options", "/assets/app.js", "/asset-manifest.json", "/favicon.svg"} {
+			if a := e.send(nil, "GET", p, "", html...); strings.Contains(a.raw, "<title>") || a.status == 401 {
+				t.Errorf("%s: %d %q, want its own answer", p, a.status, a.raw)
+			}
+		}
+
+		jar := map[string]string{}
+		if a := e.send(jar, "POST", "/auth/password", `{"email":"`+adaMail+`","password":"`+adaPass+`"}`); a.status != 200 {
+			t.Fatalf("sign-in: %d", a.status)
+		}
+		open(jar, "/t/default/boards", 200, app, "no-cache")
+		open(jar, "/signin.html", 200, app, "no-cache")
+
+		e.closeDB() // nobody is told that they are signed out while nobody can know
+		open(map[string]string{sessionCookie: strings.Repeat("A", 43)}, "/t/default/boards", 200, app, "no-store")
+		if a := e.send(nil, "GET", "/api/dash/v1/bootstrap", "", html...); a.status != 503 && a.status != 401 {
+			t.Errorf("the bootstrap: %d", a.status)
+		}
+
+		delete(files, "signin.html")
+		if e.assets, err = static.Verify(statictest.Build(files, statictest.Key()), []ed25519.PublicKey{statictest.Public(statictest.Key())}); err != nil {
+			t.Fatal(err)
+		}
+		e.svc, e.srv = e.serve(auth.NewProxies(nil))
+		e.turn(true)
+		open(nil, "/t/default/boards", 200, app, "no-store")
 	})
 }
