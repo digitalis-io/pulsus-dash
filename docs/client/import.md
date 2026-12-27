@@ -103,6 +103,18 @@ board or the report must be another one. So to read a setting in one kind more, 
 | any other kind with a metric or log query | `table`, approximated (VIZ-062) |
 | only SQL, traces or profiles; a kind we lack without a query; a query of a reserved name such as `ALERTS` | `text` with the queries, missing |
 
+**A kind that draws the answer.** The board decides by the language and the answer what a kind can draw, and shows a message for the rest. The
+converter asks the same rule (`logPanelPath` in `boards/logPath.ts`): a query that answers with log lines becomes a logs panel, whatever the
+kind was (`kindChanged`), and a logs panel over a metric a line. A heatmap whose queries have no buckets is a line, and a number under a
+histogram gets `vector(…)`. Lines and metrics of one panel become panels of their own. `drawn.test.ts` gives every panel of the fixtures, and every
+kind with every kind of answer, to `panelView`: a message instead of data is a fault.
+
+**Places.** The source closes gaps when it opens a board: from the top down each panel moves up until it touches one above it. `layout.ts` does the same in
+each section before it scales the grid.
+
+**Names.** A value that is written into the queries for good stands in the title too, and any variable in a series' name has its value of now. A
+title with a variable that stays one keeps `$name`.
+
 A member that the file leaves out has **the source's** default: `fillOpacity: 0` and `lineWidth: 1` are written, since ours differ.
 Old kinds have their own: a single stat shows the average.
 
