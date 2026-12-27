@@ -5,14 +5,14 @@ import "github.com/google/uuid"
 // ActorKind says what kind of principal performed an action.
 type ActorKind string
 
-// ActorLocal is the fixed local principal until authentication lands (D12, M-UI6).
+// ActorLocal is the fixed local principal, everyone while sign-in is off (D12, #60).
 const ActorLocal ActorKind = "local"
 
 // ActorSystem is the server itself, for writes no principal asked for (the delivery engine's
 // per-organisation group key, #572).
 const ActorSystem ActorKind = "system"
 
-// ActorUser is a signed-in user (#60; until then the fixture principals of the tests, #530).
+// ActorUser is a signed-in user (#60), and the fixture principals of the tests (#530).
 const ActorUser ActorKind = "user"
 
 // LocalPrincipalID is the user id of the fixed local principal in stars, recent_views and audit

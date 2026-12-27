@@ -200,7 +200,7 @@ func TestMigrateRefusesAhead(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := storetest.NewDB(t, c)
-			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, latestSchema(t)+2), Seed: staticSeed}); err != nil {
+			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, latestSchema(t)+2), Seed: staticSeed}.BindDefaultsForTest()); err != nil {
 				t.Fatalf("migrate to two ahead: %v", err)
 			}
 			cfg, env := dbConfig(t, db, seedYAML)
@@ -219,7 +219,7 @@ func TestNPlusOneAccepted(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := storetest.NewDB(t, c)
-			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, latestSchema(t)+1), Seed: staticSeed}); err != nil {
+			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, latestSchema(t)+1), Seed: staticSeed}.BindDefaultsForTest()); err != nil {
 				t.Fatalf("migrate to one ahead: %v", err)
 			}
 			cfg, env := dbConfig(t, db, seedYAML)
@@ -456,7 +456,7 @@ func TestOwnerRoutingStagedUpgrade(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := storetest.NewDB(t, c)
 			for _, v := range []int64{35, 36} {
-				if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, v), Seed: staticSeed}); err != nil {
+				if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, v), Seed: staticSeed}.BindDefaultsForTest()); err != nil {
 					t.Fatalf("migrate to v%d: %v", v, err)
 				}
 				if got := versionOf(t, db); got != v {
@@ -483,7 +483,7 @@ func TestOwnerRoutingStagedUpgrade(t *testing.T) {
 			s.stop(t)
 			// One run from 35.
 			db2 := storetest.NewDB(t, c)
-			if _, err := store.Migrate(itestCtx(t), db2.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 35), Seed: staticSeed}); err != nil {
+			if _, err := store.Migrate(itestCtx(t), db2.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 35), Seed: staticSeed}.BindDefaultsForTest()); err != nil {
 				t.Fatalf("migrate to v35: %v", err)
 			}
 			cfg2, env2 := dbConfig(t, db2, seedYAML)

@@ -2,8 +2,9 @@
 
 Who may read, write, link and detach an alert rule is decided at one seam, `core.Authorizer`
 (#530). Every alert rule, history and board overlay route asks it the questions T16-036 lists
-before it reads or writes anything. Sign-in, roles, grants and teams are not built yet (decision
-D12 in [the designs README](../../designs/README.md); #60, #391, #392, #393), so production answers
+before it reads or writes anything. Who the caller is comes from [authentication](authentication.md), which is off in this
+release; when it is on, the gateway admits administrators only, since the routes check no roles yet. Roles on the
+routes, grants and teams are not built yet (#60 part B, #391, #392, #393), so production answers
 those questions with `authz.Local`: the local principal holds every permission and nothing changes
 for a user. What #530 adds is the enforcement points, the detach route that board editors use
 (`DELETE …/rules/{uid}/links/{board}/{panel}`), the author's name on every rule version, and a

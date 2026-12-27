@@ -351,10 +351,11 @@ func TestHourCountsUpgrade(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := storetest.NewDB(t, c)
-			if _, err := Migrate(itestCtx(t), db.OwnerURL, MigrateOptions{Seed: testSeed, FS: storetest.AheadFS(t, 42)}); err != nil {
+			if _, err := Migrate(itestCtx(t), db.OwnerURL, MigrateOptions{Seed: testSeed, FS: storetest.AheadFS(t, 42)}.BindDefaultsForTest()); err != nil {
 				t.Fatal(err)
 			}
 			d := openApp(t, db)
+			d.BindDefaultsForTest() // the schema has no pulsus_bind_org of this release yet
 			org := newOrg(t, db, "org-up")
 			cp := seedContactPoint(t, d, org, "cp-up")
 			storetest.Exec(t, db.SuperURL, "UPDATE contact_points SET created_at = now() - interval '30 days'")

@@ -1,0 +1,118 @@
+package auth
+
+import (
+	"crypto/sha256"
+	"net/netip"
+	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+// limit is how one counter holds back: with window 0 the wait doubles from 1 s to 5 min after free failures and
+// is forgotten 15 min after the last one; else nothing passes after free failures until the window ends.
+type limit struct {
+	free   int64
+	window time.Duration
+}
+
+var (
+	limitAccountAddress = limit{free: 5}
+	limitDevice         = limit{free: 10}
+	limitAddress        = limit{free: 30, window: 15 * time.Minute}
+	limitAccount        = limit{free: 100, window: time.Hour}
+)
+
+const (
+	maxBackoff    = 5 * time.Minute
+	forgetBackoff = 15 * time.Minute
+)
+
+// after is the wait that follows the nth failure.
+func (l limit) after(n int64) time.Duration {
+	switch {
+	case l.window > 0 || n < l.free:
+		return 0
+	case n-l.free >= 9: // 2^9 s is past maxBackoff
+		return maxBackoff
+	}
+	return min(time.Second<<(n-l.free), maxBackoff)
+}
+
+// current is c without what is forgotten by now.
+func (l limit) current(c store.FailureCounter, now time.Time) store.FailureCounter {
+	forgotten := !now.Before(c.First.Add(l.window))
+	if l.window == 0 {
+		forgotten = !now.Before(c.Next.Add(forgetBackoff - l.after(c.Failures)))
+	}
+	if c.Failures <= 0 || forgotten {
+		c.Failures, c.First, c.Next = 0, now, now
+	}
+	return c
+}
+
+// wait is how long the next attempt has to wait; 0 lets it pass.
+func (l limit) wait(c store.FailureCounter, now time.Time) time.Duration {
+	c = l.current(c, now)
+	if l.window > 0 && c.Failures < l.free {
+		return 0
+	}
+	return max(0, c.Next.Sub(now))
+}
+
+// count adds an attempt.
+func (l limit) count(c store.FailureCounter, now time.Time) store.FailureCounter {
+	c = l.current(c, now)
+	c.Failures++
+	c.Next = now.Add(l.after(c.Failures))
+	if l.window > 0 {
+		c.Next = c.First.Add(l.window)
+	}
+	return c
+}
+
+// takeBack removes one attempt counted at at. The wait it set goes too, unless a later attempt has set its own.
+func (l limit) takeBack(c, counted store.FailureCounter, at time.Time) store.FailureCounter {
+	if c.Failures <= 0 || !c.First.Equal(counted.First) { // forgotten or cleared since
+		return c
+	}
+	c.Failures--
+	if l.window == 0 && c.Next.Equal(counted.Next) {
+		c.Next = at
+	}
+	return c
+}
+
+// sum hashes the parts of a counter's key. The kind keeps the keys of the four counters apart, the 0 the parts.
+func sum(kind string, parts ...string) [32]byte {
+	h := sha256.New()
+	h.Write([]byte(kind))
+	for _, p := range parts {
+		h.Write([]byte{0})
+		h.Write([]byte(p))
+	}
+	return [32]byte(h.Sum(nil))
+}
+
+// accountKey names all counters of one account, whether it exists or not.
+func accountKey(email string) [32]byte { return sum("account", email) }
+
+// counted is one counter of an attempt: its limit, and whether a success clears it whole.
+type counted struct {
+	limit
+	store.FailureCounter
+	clears bool
+}
+
+// countersOf are the counters that an attempt is held to: on a known device only the device's.
+func countersOf(email string, addr netip.Addr, device *[32]byte) []counted {
+	account := accountKey(email)
+	if device != nil {
+		return []counted{{limitDevice, store.FailureCounter{Key: sum("device", email, string(device[:])), Account: account[:]}, true}}
+	}
+	a := addressKey(addr)
+	return []counted{
+		{limitAccountAddress, store.FailureCounter{Key: sum("account-address", email, a), Account: account[:]}, true},
+		{limitAddress, store.FailureCounter{Key: sum("address", a)}, false},
+		{limitAccount, store.FailureCounter{Key: sum("account-total", email), Account: account[:]}, false},
+	}
+}

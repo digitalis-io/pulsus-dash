@@ -68,7 +68,7 @@ database. A superuser runs it once per cluster. It sets no passwords: set them w
 
 | Role | Attributes | Used by | Privileges |
 |---|---|---|---|
-| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `pulsus-dash migrate` | owns the database (so it may create objects in `public`) and every object; the audit partition function runs with its rights |
+| `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `pulsus-dash migrate`, the [`users` commands](sign-in.md#the-commands) | owns the database (so it may create objects in `public`) and every object; the audit partition function runs with its rights |
 | `pulsus_app` | the same | `pulsus-dash serve` | `USAGE` on `public`; DML on the tenant tables, as narrow as each needs (for example `SELECT, INSERT` only on `board_versions` and `audit_events`); `SELECT` on `install_state` and `goose_db_version`; `USAGE` on `tenant_binding_scope_seq`; `EXECUTE` on the three audit partition functions. Nothing else |
 | `pulsus_maint` | the same, but `BYPASSRLS` | the `pulsus-dash secrets` commands ([rotating the KEK](secrets-kek.md#rotating-the-kek)); future maintenance jobs | `USAGE` on `public`; `SELECT` on `install_state` and `goose_db_version`; `SELECT` on `data_keys` without the wrapped keys; `EXECUTE` on `secrets_data_keys` and `secrets_kek_census` |
 
@@ -109,6 +109,7 @@ by `_`. The ones a deployment sets:
 | `server.listen` | `PULSUS_DASH_SERVER_LISTEN` | `serve` | `host:port`, default `0.0.0.0:8080` |
 | `server.admin_listen` | `PULSUS_DASH_SERVER_ADMIN_LISTEN` | optional | the admin listener, `GET` and `HEAD /metrics` only: `host:port`, default `127.0.0.1:9090`; `""` disables it. Never expose it through the proxy or ingress ([scraping](alerting.md#scraping)) |
 | `server.public_url` | `PULSUS_DASH_SERVER_PUBLIC_URL` | optional | the URL users open, for the [proxy self-check](#tls-and-the-reverse-proxy) and as the base of notification and push links; without a [path](#tls-and-the-reverse-proxy), a query or a fragment; at most 40 characters ([push links](alerting.md#serverpublic_url-and-push-links)) |
+| `server.trusted_proxies` | `PULSUS_DASH_SERVER_TRUSTED_PROXIES` | signing in, later | the CIDRs of the proxies in front, or an empty list for none ([sign-in](sign-in.md#servertrusted_proxies)) |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
 | `pulsusdb.alerting_concurrency` | `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY` | optional | alert rule queries in flight per tenant binding, in a lane of their own beside the board queries' `pulsusdb.tenant_concurrency`: 1 to 1024, default `32` ([sizing](../server/alert-query-source.md#the-alerting-lane)) |
@@ -245,7 +246,12 @@ same host).
 - **Path.** Serve the app at the root of its host name. A path prefix is not supported, so `serve`,
   `migrate`, `config check` and the `secrets` commands refuse a `server.public_url` with a path, a query or a fragment
   (`https://example.test/dash`); a trailing `/` alone is fine.
-- There is no sign-in yet: restrict who can reach the URL at the proxy or the network.
+- **`Host`.** The proxy must pass on the `Host` that the browser sent. Otherwise, where people open the app over plain
+  `http`, the log warns with `origin_host_mismatch`, and once sign-in is on every board query and every write is refused
+  ([what the proxy must do](sign-in.md#what-the-proxy-must-do)).
+- **Addresses.** Tell the proxy to add the client's address to `X-Forwarded-For`, and set `server.trusted_proxies` to
+  the proxy's exact addresses, so that sign-in can be turned on later ([sign-in](sign-in.md#servertrusted_proxies)).
+- Sign-in is off in this release: restrict who can reach the URL at the proxy or the network.
 
 ## Health endpoints
 
@@ -298,6 +304,17 @@ may end with a lock timeout (55P03, after 5 s) or a deadlock (40P01) on this one
 `migrate` again, at a quieter moment if it repeats. Every board stays shared. While replicas of both releases run, the older one shows the Personal area to everyone
 as a folder. That is no loss yet: until people sign in everyone is the same user, and the new release shows it to
 everyone too. Sign-in may start only when every replica runs this release or a later one ([details](../server/database.md#schema-migration-47)).
+
+Migration 48 (#60) brings the tables of users and sessions. It is metadata only, and no setting is required: sign-in stays
+off, and replicas of both releases serve side by side ([details](../server/database.md#schema-migration-48)). New in
+this release, also while sign-in is off:
+
+- Requests other than `GET`s from another site's page are refused with 403 `cross_origin`, those of a sibling host
+  included.
+- Look for `origin_host_mismatch` in the log after the first replica, or run `pulsus-dash sign-in status`. If it is
+  there, the proxy doesn't pass on `Host`. Everything still works, but it wouldn't with sign-in: over plain `http` it
+  concerns every browser, and without board queries no board shows data
+  ([what the proxy must do](sign-in.md#what-the-proxy-must-do)).
 
 Upgrade one release at a time. A binary refuses a schema more than one version ahead
 (`database schema version N is newer than this binary supports`), and `migrate` refuses to touch
