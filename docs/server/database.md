@@ -1438,6 +1438,21 @@ is off.
   `members` is skipped. A release or a yield passes. If the leader yields to such a process, the lease goes to
   another one when it runs out (15 s).
 
+## Schema (migration 49)
+
+Where imported boards came from (#888, [imported boards](boards-api.md#imported-boards)). Additive: one empty table. A
+release at schema 48 serves this schema; it never touches the table, and refuses imports.
+
+| Object | What it is |
+|---|---|
+| `board_imports` | one row for each board version that an import wrote: `source_key`, `source_hash` (SHA-256), `source_name`, `converter` and the `report` as `json`, which keeps its text (`jsonb` writes a number like 1e-16383 out in full). `SELECT` and `INSERT` only, as `board_versions` |
+| `board_imports_key` | index `(org_id, source_key)`, for recognising a second import |
+
+- A create with a record holds a transaction-scoped advisory lock on (organisation, key), taken before any row.
+- The statements of `queries/board_imports.sql` count a record for a viewer only if its version is above
+  `boards.shared_version`, or if they wrote that version.
+- There is no Down section; the reverse drops the table.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

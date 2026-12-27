@@ -77,6 +77,55 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('a board without overlays (#879)', () => {
+  const missing = new ApiError('notFound', 'board not found');
+  const treeOf = (folder: string | null) => ({
+    folders: [],
+    boards: folder === null ? [] : [{ uid: 'b-1', title: 'B', folder }],
+    truncated: false,
+  });
+
+  it.each([
+    ['still shared', 'root', true],
+    ['deleted', null, true],
+    ['personal by now', 'personal', false],
+  ] as const)('known as shared, %s when asked again', async (_what, folder, failed) => {
+    const api = new StubApi();
+    vi.spyOn(api, 'getBoardAlertOverlays').mockRejectedValue(missing);
+    const tree = vi.spyOn(api, 'getBoardTree').mockResolvedValue(treeOf(folder));
+    const qc = createQueryClient();
+    qc.setQueryData(['boardTree', 'demo'], treeOf('root'));
+    const v = renderBoardAlerts(api, qc);
+    await waitFor(() => {
+      expect(tree).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(v.current().personal).toBe(!failed);
+      expect(v.current().failed).toBe(failed);
+    });
+    v.unmount();
+  });
+
+  it('a board that someone shares elsewhere gets its alerts again by itself', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const api = new StubApi();
+    const h = hold(api);
+    let folder = 'personal';
+    vi.spyOn(api, 'getBoardTree').mockImplementation(() => Promise.resolve(treeOf(folder)));
+    const qc = createQueryClient();
+    qc.setQueryData(['boardTree', 'demo'], treeOf(folder));
+    const v = renderBoardAlerts(api, qc);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(v.current().personal).toBe(true);
+    expect(h.calls).toHaveLength(0);
+    folder = 'root';
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    expect(v.current().personal).toBe(false);
+    expect(h.calls.length).toBeGreaterThan(0);
+    v.unmount();
+  });
+});
+
 describe('board alerts', () => {
   it('one request per window, a 15 s poll with its ETag, 304 commits nothing', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

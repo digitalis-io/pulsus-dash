@@ -83,6 +83,7 @@
 | [0088](0088-a-tickets-create-is-stamped-before-it-is-sent.md) | A ticket's create is stamped before it is sent: a receiver that makes the id itself (Jira) gets one ticket per alert group; a create without a certain answer holds the group's messages for 5 min, then the ticket is searched for before another is made; "not there" needs proof of the sign-in; amends 0074, 0086 | Proposed |
 | [0089](0089-local-users-beside-oidc.md) | Local users beside OIDC: argon2id passwords, session rows, guesses counted in the database, and a switch in the database that shuts out releases that know no sign-in; amends T06-022 | Proposed |
 | [0090](0090-a-line-style-per-series.md) | A line series may have a style of its own: a whole `LineStyle` per series on the seam, groups by side and style, passes over all groups; amends 0043 and 0071 | Accepted |
+| [0091](0091-one-dashboard-converter-in-the-client.md) | One dashboard converter, in the client's language; the server stores where a board came from and the report; amends T11 §4.10 | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.

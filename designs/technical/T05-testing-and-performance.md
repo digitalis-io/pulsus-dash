@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.204-rc · 2026-12-27 |
+| **Version** | 1.206-rc · 2026-12-27 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1117,6 +1117,13 @@ the merge train), nightly (release blocker).
 | `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out in every frame of an unfold; a board in closed folders comes into view from a link, by Back and as Boards opens; a click on a row in view moves nothing | PR | yes |
 | `e2e:board-tree-layout` | #877: 30 and 300 boards at 1440×900 and 1280×640: Explore and Alerts in view; nothing below moves as the tree arrives (< 1 px) | PR | yes |
 | `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu; the header's time range is not over the refresh control | PR | yes |
+| `unit:tree-areas` | #879: Shared and Personal as the first level: defaults, what is remembered, empty ones, keys, menu, the Folder field, the picker, the notice by `private`, the mark | PR | yes |
+| `unit:area-moves` | #879: The server's question and its sentences, no answer by a second Enter; Undo in both directions with slow reads, with alert rules, moved on by someone else, its old folder gone; how long it stays | PR | yes |
+| `unit:privacy-words` | #879: No text claims privacy while the server doesn't, but for the notice that denies it | PR | yes |
+| `unit:personal-alerts` | #879: A personal board's missing overlays are no failure; an alert without a link, and after moving the board to Shared | PR | yes |
+| `e2e:area-rows` | #879: While the tree scrolls both areas are in sight; a focused or revealed row is never under one that stays; an area closed while its row stays | PR | yes |
+| `e2e:personal-boards-http` | #879: Against the BFF and PostgreSQL: a board with an alert goes to Personal after the question and back by Undo; an alert on a personal board | PR | yes |
+| `golden:board-areas` | #879: Both themes: both areas, the stand-in, Personal at the top, empty with the notice, Undo; the Move dialog and its question | PR | yes |
 | `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none; the Move and Delete dialogs | PR | yes |
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
 | `itest:board-visibility` | #879: A second user against a personal board, deleted and once shared too, a personal folder and the area's root: every board, folder, star and recent route answers byte for byte as for an unused uid, and no list, count or filter changes; every alerting route the same, for the owner too (IA-029, ALR-101) | PR | yes |
@@ -1124,6 +1131,12 @@ the merge train), nightly (release blocker).
 | `itest:personal-tree` | #879: `TestPersonalTree`, `TestPersonalRootRace`: three first writes at once, 50 rounds, make one root and all succeed; depth, names, 500 folders and 2 000 boards count per area; no request can use the root's uid | PR | yes |
 | `itest:area-move` | #879: A folder of three levels to Personal and back: owners and paths follow, deleted folders too; versions, ETags, stars and recents stay, and another user's lists lose and regain them; `TestAreaMoveTooLarge`: over the limit nothing moves | PR | yes |
 | `itest:area-move-race` | #879: A folder goes to Personal beside a board made in it, a save, a board's move, two pins and a rule import, 50 rounds: no deadlock, no link that holds to a personal board, no rule answered from a personal folder; `TestRuleLockOrder`: in a database whose order is not C, a dispatch and a move lock rules in the same order | PR | yes |
+| `itest:board-import-record` | #888: `TestImportRecordedWithBoard`, `TestImportHidden`: a board, its version (source `import`) and its record together or not at all; nothing of another user's personal board or another organisation, for a create, a lookup, a report or a replace | PR | yes |
+| `itest:board-import-as-sent` | #888: `TestImportReportAsSent`: a report of thousands of numbers such as 1e-16383 and 1e308 is answered at the size it was sent with (PostgreSQL 16 and 15) | PR | yes |
+| `itest:board-import-again` | #888: `TestSecondImportRefused`, `TestImportsAtOnce`: a key once in an area unless asked for again, also of six imports at once; free after a delete | PR | yes |
+| `itest:board-import-replace` | #888: a version and a record for an untouched board; nothing for an unchanged spec, an edited board, one never imported or a stale ETag | PR | yes |
+| `itest:board-import-shared` | #888: `TestImportSharedLater`: a record from before the move to Shared is its author's alone, in the report, the lookup and the refusals | PR | yes |
+| `itest:imports-old-binary` | #888: the previous release beside this one refuses an import and writes nothing; a board it saves counts as edited | PR | yes |
 | `itest:area-confirm` | #879: A move to Personal is refused with the counts, and `hidden` for rules the mover can't read; nothing is written; with `confirm` it moves; the other direction never asks | PR | yes |
 | `itest:area-history` | #879: `shared_version` is the head at the move to Shared, for a board and for a folder's boards, also beside a save | PR | yes |
 | `itest:personal-alerts` | #879: Links to personal boards are `boardMissing`, and hold again after the board's return; the rules of a moved folder go to the root with versions unchanged; import, options and export know no personal folder | PR | yes |
@@ -1982,7 +1995,9 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
-| 1.204-rc | 2026-12-27 | #565 part B ([T27](T27-time-series-style-axes-and-overlays.md), [T28](T28-field-configuration-and-import.md)): §7.1 `golden:engine-style` gains `line-mixed`, `golden:3d-style-forms` `style-mixed`, `e2e:panel-field-overrides` a style per series on both renderers, `unit:board-spec-fields` v34, `bench:frame-line-1e8` a mixed case |
+| 1.206-rc | 2026-12-27 | #565 part B ([T27](T27-time-series-style-axes-and-overlays.md), [T28](T28-field-configuration-and-import.md)): §7.1 `golden:engine-style` gains `line-mixed`, `golden:3d-style-forms` `style-mixed`, `e2e:panel-field-overrides` a style per series on both renderers, `unit:board-spec-fields` v34, `bench:frame-line-1e8` a mixed case |
+| 1.205-rc | 2026-12-27 | #888 part A1: §7.1 adds `itest:board-import-record`, `itest:board-import-as-sent`, `itest:board-import-again`, `itest:board-import-replace`, `itest:board-import-shared` and `itest:imports-old-binary` |
+| 1.204-rc | 2026-12-27 | #879 part B: §7.1 adds `unit:tree-areas`, `unit:area-moves`, `unit:privacy-words`, `unit:personal-alerts`, `e2e:area-rows`, `e2e:personal-boards-http` and `golden:board-areas` |
 | 1.203-rc | 2026-12-27 | #60 part B: §7.1 adds `unit:route-access`, `itest:rbac-builtin-roles`, `itest:alerting-without-session`, `itest:actor-names` and `itest:sign-in-places` |
 | 1.202-rc | 2026-12-26 | #60 part A, code review: §7.1 adds `itest:sign-in-pool-share`; `unit:cross-origin`, `unit:hash-gate` and `itest:sign-in-same-answer` as built |
 | 1.201-rc | 2026-12-26 | #60 part A: §7.1 adds the gates of sign-in, `unit:password-hash` to `itest:bind-org-switch` |

@@ -35,7 +35,7 @@ beforeEach(() => {
 
 describe('unit:board-tree-open-state', () => {
   it('a first visit, and broken or blocked storage: open, no folder', () => {
-    const first = { open: true, folders: [], rows: null };
+    const first = { open: true, folders: [], areas: {}, rows: null };
     expect(readTreeMemory(localStorage)).toEqual(first);
     for (const bad of ['{', '3', 'null', '{"open":1,"folders":"x","rows":"y"}']) {
       localStorage.setItem(TREE_KEY, bad);
@@ -49,7 +49,12 @@ describe('unit:board-tree-open-state', () => {
     const v = view();
     v.settle(model, null, true);
     v.setOpen(['a'], true);
-    expect(readTreeMemory(localStorage)).toEqual({ open: false, folders: ['a'], rows: 4 });
+    expect(readTreeMemory(localStorage)).toEqual({
+      open: false,
+      folders: ['a'],
+      areas: {},
+      rows: 6,
+    });
     expect(view().isOpen('a')).toBe(true);
     v.setOpen(['a'], false);
     expect(stored()).toEqual([]);

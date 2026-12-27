@@ -297,10 +297,24 @@ export const BOARD_TIME =
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
+/**
+ * Takes a tree's areas and folders out of axe's label-in-name finding: the items inside one are not its
+ * label (#877), which `scanLabelInName` knows. The item itself only: what is in its row stays.
+ */
+export function dropTreeLabels(
+  violations: { id: string; nodes: { target: readonly unknown[] }[] }[],
+): void {
+  const label = violations.find((v) => v.id === 'label-content-name-mismatch');
+  if (label === undefined) return;
+  label.nodes = label.nodes.filter((n) => !/^#board-tree-[af][^\s>]*$/.test(String(n.target[0])));
+}
+
 /** axe's serious and critical violations, as `e2e:a11y-rooms` scans (plus its label-in-name scan). */
 export async function axeSerious(page: Page): Promise<string[]> {
   const r = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+  dropTreeLabels(r.violations);
   const out = r.violations
+    .filter((v) => v.nodes.length > 0)
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
   out.push(...(await page.evaluate(scanLabelInName, undefined)));

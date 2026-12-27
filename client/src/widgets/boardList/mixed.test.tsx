@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { paths } from '../../api/gen/schema';
 import { HttpApi } from '../../api/HttpApi';
 import {
+  answerApi,
   inPanel,
   listPanel,
   meterText,
@@ -44,6 +45,21 @@ function httpApi(boards: unknown, starred: unknown): HttpApi {
 }
 
 describe('unit:board-list-mixed', () => {
+  it('a board of Personal has its mark in the live list, the others none (#879)', async () => {
+    const [first, second] = B.items;
+    if (first === undefined || second === undefined) throw new Error('no items');
+    const items = [{ ...first, personal: true as const }, second];
+    renderLists({
+      api: answerApi(() => ({ ...B, items })),
+      panels: [listPanel('p-1', 'Starred')],
+    });
+    await tick();
+    await tick();
+    const marks = rowLinks('p-1').map((a) => a.querySelectorAll('[aria-label="Personal"]').length);
+    expect(marks).toEqual([1, 0]);
+    expect(rowNames('p-1')[0]).toMatch(/, Personal$/);
+  });
+
   it('an old server: unknown coverage, client-side titles, the tag notice', async () => {
     const api = httpApi(oldServer(findS({})), oldServer(B));
     renderLists({

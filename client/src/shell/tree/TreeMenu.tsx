@@ -9,12 +9,12 @@ import { noteZoomOrigin } from '../../kit/zoomOrigin';
 import { useStarred } from '../SidebarBoards';
 import type { TreeAsk } from './asks';
 import { FolderGlyph } from './FolderGlyph';
-import { FOLDER_DEPTH_MAX, type TreeNode } from './model';
+import { FOLDER_DEPTH_MAX, type RowNode } from './model';
 import { tt } from './text';
 import styles from './BoardTree.module.css';
 
 export interface MenuFor {
-  readonly node: TreeNode;
+  readonly node: RowNode;
   /** The row's item, and its "…". */
   readonly li: Element;
   readonly more: Element;
@@ -81,7 +81,7 @@ export function TreeMenu({ menu, tenant, href, onAsk, onNote, onClose }: TreeMen
         placement="bottom start"
       >
         <Menu aria-label={label} autoFocus="first" onClose={onClose}>
-          {node.kind === 'folder' ? (
+          {node.kind !== 'board' ? (
             <MenuSection aria-label={tt('add')}>
               <MenuItem
                 icon={icon('layout-dashboard')}
@@ -121,33 +121,37 @@ export function TreeMenu({ menu, tenant, href, onAsk, onNote, onClose }: TreeMen
               </MenuItem>
             </MenuSection>
           )}
-          <MenuSection aria-label={label}>
-            <MenuItem
-              icon={icon('pencil')}
-              onAction={ask(
-                node.kind === 'folder'
-                  ? { kind: 'renameFolder', node }
-                  : { kind: 'renameBoard', node },
-              )}
-            >
-              {tt('rename')}
-            </MenuItem>
-            <MenuItem icon={icon('move')} onAction={ask({ kind: 'move', node })}>
-              {tt('move')}
-            </MenuItem>
-          </MenuSection>
-          <MenuSection aria-label={tt('delete')}>
-            <MenuItem
-              icon={icon('trash-2')}
-              onAction={ask(
-                node.kind === 'folder'
-                  ? { kind: 'deleteFolder', node }
-                  : { kind: 'deleteBoard', node },
-              )}
-            >
-              {tt('delete')}
-            </MenuItem>
-          </MenuSection>
+          {node.kind !== 'area' && (
+            <>
+              <MenuSection aria-label={label}>
+                <MenuItem
+                  icon={icon('pencil')}
+                  onAction={ask(
+                    node.kind === 'folder'
+                      ? { kind: 'renameFolder', node }
+                      : { kind: 'renameBoard', node },
+                  )}
+                >
+                  {tt('rename')}
+                </MenuItem>
+                <MenuItem icon={icon('move')} onAction={ask({ kind: 'move', node })}>
+                  {tt('move')}
+                </MenuItem>
+              </MenuSection>
+              <MenuSection aria-label={tt('delete')}>
+                <MenuItem
+                  icon={icon('trash-2')}
+                  onAction={ask(
+                    node.kind === 'folder'
+                      ? { kind: 'deleteFolder', node }
+                      : { kind: 'deleteBoard', node },
+                  )}
+                >
+                  {tt('delete')}
+                </MenuItem>
+              </MenuSection>
+            </>
+          )}
         </Menu>
       </Popover>
     </>

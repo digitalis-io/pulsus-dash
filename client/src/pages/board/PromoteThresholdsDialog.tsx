@@ -69,6 +69,8 @@ export interface PromoteThresholdsDialogProps {
   readonly tenant: string;
   /** An `auto` panel's resolved kind: the backtest's (#673 §4.2a). */
   readonly resolved?: VisKind | null;
+  /** What to know before saving: the board is in Personal now (#879). */
+  readonly notice?: string | null;
   readonly onClose: () => void;
   readonly clocks?: Clocks;
 }
@@ -226,6 +228,9 @@ export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.El
         if (!open) p.onClose();
       }}
     >
+      <p role="status" className={cx(styles['personal'])}>
+        {p.notice ?? ''}
+      </p>
       <SubmissionNotice
         phase={phase}
         onRetry={() => {

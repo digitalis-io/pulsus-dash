@@ -56,24 +56,24 @@ test.describe('e2e:board-tree-http', () => {
 
     const other = await browser.newPage({ baseURL: HTTP_BFF });
     await other.goto('/t/demo/boards');
-    await expect(item(other, title)).toHaveAttribute('aria-level', '1');
+    await expect(item(other, title)).toHaveAttribute('aria-level', '2');
 
     await rowOf(page, title).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Move to…' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('treeitem', { name: mid }).click();
     await dialog.getByRole('button', { name: 'Move', exact: true }).click();
-    await expect(item(page, title)).toHaveAttribute('aria-level', '3');
+    await expect(item(page, title)).toHaveAttribute('aria-level', '4');
 
     await page.reload();
-    await expect(item(page, title)).toHaveAttribute('aria-level', '3');
+    await expect(item(page, title)).toHaveAttribute('aria-level', '4');
     await rowOf(page, mid).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete…' }).click();
     await expect(dialog).toContainText(`Its 1 board and 1 folder move to “${top}”.`);
     await dialog.getByRole('button', { name: 'Delete folder' }).click();
     await expect(item(page, mid)).toHaveCount(0);
-    await expect(item(page, title)).toHaveAttribute('aria-level', '2');
-    await expect(item(page, low)).toHaveAttribute('aria-level', '2');
+    await expect(item(page, title)).toHaveAttribute('aria-level', '3');
+    await expect(item(page, low)).toHaveAttribute('aria-level', '3');
 
     // The other browser reads again once it has the focus.
     await other.evaluate(() => {
@@ -81,7 +81,7 @@ test.describe('e2e:board-tree-http', () => {
     });
     await expect(item(other, title)).toHaveCount(0, { timeout: 45_000 });
     await rowOf(other, top).click();
-    await expect(item(other, title)).toHaveAttribute('aria-level', '2');
+    await expect(item(other, title)).toHaveAttribute('aria-level', '3');
     await other.close();
 
     await page.goto(`/t/demo/board/${uid}`);

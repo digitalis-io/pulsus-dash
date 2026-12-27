@@ -19,6 +19,8 @@ export interface BoardRow {
   readonly tags: readonly string[] | null;
   /** ISO 8601 UTC; null for Starred and Recent rows. */
   readonly updatedAt: string | null;
+  /** In the viewer's Personal area (#879). */
+  readonly personal: boolean;
   /** The board that holds the widget. */
   readonly current: boolean;
 }
@@ -37,6 +39,7 @@ interface Loaded {
   readonly title: string;
   readonly tags: readonly string[] | null;
   readonly updatedAt: string | null;
+  readonly personal: boolean;
 }
 
 /**
@@ -61,7 +64,13 @@ export function boardSnapshot(
   let loaded: readonly Loaded[];
   let notice: 'tagNeedsServer' | null = null;
   if (!isBoardPage(r)) {
-    loaded = r.items.map((b) => ({ uid: b.uid, title: b.title, tags: [], updatedAt: null }));
+    loaded = r.items.map((b) => ({
+      uid: b.uid,
+      title: b.title,
+      tags: [],
+      updatedAt: null,
+      personal: b.personal === true,
+    }));
   } else if (old && o.mode === 'tag') {
     loaded = [];
     notice = 'tagNeedsServer';
@@ -69,13 +78,20 @@ export function boardSnapshot(
     const q = asciiLower(o.q);
     loaded = r.items
       .filter((b) => asciiLower(b.title).includes(q))
-      .map((b) => ({ uid: b.uid, title: b.title, tags: null, updatedAt: b.updatedAt }));
+      .map((b) => ({
+        uid: b.uid,
+        title: b.title,
+        tags: null,
+        updatedAt: b.updatedAt,
+        personal: b.personal === true,
+      }));
   } else {
     loaded = r.items.map((b) => ({
       uid: b.uid,
       title: b.title,
       tags: b.tags,
       updatedAt: b.updatedAt,
+      personal: b.personal === true,
     }));
   }
   const titles = new Map<string, number>();
@@ -92,9 +108,10 @@ export function boardSnapshot(
   return { snapshot: { key, rows, coverage, fetchedAtMs: o.nowMs }, notice };
 }
 
-/** A row's accessible name: `‹display›[, this board]` (T24-025). */
+/** A row's accessible name: `‹display›[, this board][, Personal]` (T24-025). */
 export function boardRowName(r: BoardRow): string {
-  return r.current ? `${r.display}, ${t('boardList.thisBoard')}` : r.display;
+  const name = r.current ? `${r.display}, ${t('boardList.thisBoard')}` : r.display;
+  return r.personal ? `${name}, ${t('boards.personal')}` : name;
 }
 
 /**

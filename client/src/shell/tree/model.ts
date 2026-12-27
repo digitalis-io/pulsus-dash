@@ -1,11 +1,11 @@
 /**
  * The folder tree as the menu draws it (#877): `GET /board-tree` nested, folders first, by name in
- * natural order ("web-2" before "web-10"), then uid. Pure.
+ * natural order ("web-2" before "web-10"), then uid, in the areas Shared and Personal (#879). Pure.
  */
-import { ROOT_FOLDER, type BoardTree } from '../../api/types';
+import { PERSONAL_FOLDER, ROOT_FOLDER, type BoardTree } from '../../api/types';
 import { boardTreeMessages } from '../../i18n/messages.boardTree';
 
-/** Levels of folders under Boards, as the server. */
+/** Levels of folders in an area, as the server. */
 export const FOLDER_DEPTH_MAX = 5;
 
 interface NodeBase {
@@ -25,9 +25,10 @@ export interface FolderNode extends NodeBase {
   readonly items: readonly TreeNode[];
 }
 export type TreeNode = FolderNode | BoardNode;
-/** A top level: what is directly under Boards. Not a row. */
+/** An area, Shared or Personal (#879): a top level, and a row of its own. */
 export interface AreaNode {
   readonly kind: 'area';
+  readonly personal: boolean;
   readonly key: string;
   readonly uid: string;
   readonly title: string;
@@ -36,10 +37,14 @@ export interface AreaNode {
 }
 /** What holds boards and folders: a parent, and the target of a move. */
 export type ParentNode = FolderNode | AreaNode;
+/** What has a row. */
+export type RowNode = TreeNode | AreaNode;
 
 export interface TreeModel {
-  /** At least one; the first takes what has no parent. */
-  readonly areas: readonly [AreaNode, ...AreaNode[]];
+  /** Shared, which takes what has no parent, and Personal. */
+  readonly areas: readonly [AreaNode, AreaNode];
+  /** Personal boards are kept from other people: only then may a text say so. */
+  readonly private: boolean;
   readonly folders: ReadonlyMap<string, FolderNode>;
   readonly boards: ReadonlyMap<string, BoardNode>;
 }
@@ -63,36 +68,35 @@ function grouped<T>(all: readonly T[], keyOf: (x: T) => string): Map<string, T[]
   return out;
 }
 
-function rootArea(items: readonly TreeNode[]): AreaNode {
-  return {
-    kind: 'area',
-    key: `a:${ROOT_FOLDER}`,
-    uid: ROOT_FOLDER,
-    title: boardTreeMessages.top,
-    level: 0,
-    items,
-  };
+function areaNode(personal: boolean, items: readonly TreeNode[]): AreaNode {
+  const uid = personal ? PERSONAL_FOLDER : ROOT_FOLDER;
+  const title = boardTreeMessages[personal ? 'personal' : 'shared'];
+  return { kind: 'area', personal, key: `a:${uid}`, uid, title, level: 0, items };
 }
 
 export const EMPTY_MODEL: TreeModel = {
-  areas: [rootArea([])],
+  areas: [areaNode(false, []), areaNode(true, [])],
+  private: false,
   folders: new Map(),
   boards: new Map(),
 };
 
 export function buildModel(tree: BoardTree): TreeModel {
   const known = new Map(tree.folders.map((f) => [f.uid, f]));
-  /** The parent, or the top level where it is missing or the folders form a ring. */
+  const isArea = (uid: string): boolean => uid === ROOT_FOLDER || uid === PERSONAL_FOLDER;
+  /** The parent, or Shared's top level where it is missing or the folders form a ring. */
   const parentOf = (uid: string, parent: string): string => {
     const seen = new Set([uid]);
-    for (let at = parent; at !== ROOT_FOLDER; at = known.get(at)?.parent ?? ROOT_FOLDER) {
+    for (let at = parent; !isArea(at); at = known.get(at)?.parent ?? ROOT_FOLDER) {
       if (!known.has(at) || seen.has(at)) return ROOT_FOLDER;
       seen.add(at);
     }
     return parent;
   };
   const folders = grouped(tree.folders, (f) => parentOf(f.uid, f.parent));
-  const boards = grouped(tree.boards, (b) => (known.has(b.folder) ? b.folder : ROOT_FOLDER));
+  const boards = grouped(tree.boards, (b) =>
+    isArea(b.folder) || known.has(b.folder) ? b.folder : ROOT_FOLDER,
+  );
   const folderByUid = new Map<string, FolderNode>();
   const boardByUid = new Map<string, BoardNode>();
   const itemsOf = (uid: string, parent: ParentNode): TreeNode[] => {
@@ -121,23 +125,44 @@ export function buildModel(tree: BoardTree): TreeModel {
       }),
     ];
   };
-  const top: TreeNode[] = [];
-  const area = rootArea(top);
-  top.push(...itemsOf(area.uid, area));
-  return { areas: [area], folders: folderByUid, boards: boardByUid };
+  const areaOfUid = (personal: boolean): AreaNode => {
+    const items: TreeNode[] = [];
+    const area = areaNode(personal, items);
+    items.push(...itemsOf(area.uid, area));
+    return area;
+  };
+  return {
+    areas: [areaOfUid(false), areaOfUid(true)],
+    private: tree.private === true,
+    folders: folderByUid,
+    boards: boardByUid,
+  };
+}
+
+/** The area a row is in; an area is in itself. */
+export function areaOf(node: RowNode): AreaNode {
+  let at = node;
+  while (at.kind !== 'area') at = at.parent;
+  return at;
 }
 
 /** The folders around a node, the top one first. */
-export function ancestors(node: TreeNode | AreaNode): FolderNode[] {
+export function ancestors(node: RowNode): FolderNode[] {
   const out: FolderNode[] = [];
   if (node.kind === 'area') return out;
   for (let f = node.parent; f.kind === 'folder'; f = f.parent) out.unshift(f);
   return out;
 }
 
-/** "Infrastructure / Kafka / Consumer lag". */
-export function pathText(node: TreeNode): string {
-  return [...ancestors(node), node].map((n) => n.title).join(' / ');
+/** What is around a row: its area, then the folders, the top one first. */
+export function around(node: RowNode): ParentNode[] {
+  return node.kind === 'area' ? [] : [areaOf(node), ...ancestors(node)];
+}
+
+/** "Infrastructure / Kafka / Consumer lag"; in Personal, "Personal / Drafts / Lag". */
+export function pathText(node: RowNode): string {
+  const from = around(node).filter((n) => n.kind === 'folder' || n.personal);
+  return [...from, node].map((n) => n.title).join(' / ');
 }
 
 /** The rows a list shows, in order, with the folders in `open` unfolded. */
@@ -147,6 +172,21 @@ export function visibleNodes(
 ): TreeNode[] {
   return items.flatMap((n) =>
     n.kind === 'folder' && isOpen(n.uid) ? [n, ...visibleNodes(n.items, isOpen)] : [n],
+  );
+}
+
+/** The rows of the whole tree: each area's, and its contents while it is open. */
+export function visibleRows(
+  areas: readonly AreaNode[],
+  isOpen: (uid: string) => boolean,
+): RowNode[] {
+  return areas.flatMap((a) => (isOpen(a.uid) ? [a, ...visibleNodes(a.items, isOpen)] : [a]));
+}
+
+/** What a new board or folder can go into, by its path: each area, then its folders. */
+export function folderOptions(areas: readonly AreaNode[]): { id: string; label: string }[] {
+  return areas.flatMap((a) =>
+    [a, ...allFolders(a.items)].map((n) => ({ id: n.uid, label: pathText(n) })),
   );
 }
 
@@ -175,4 +215,25 @@ export function moveBlock(node: TreeNode, target: ParentNode): MoveBlock | null 
   const title = node.title.toLowerCase();
   const taken = target.items.some((n) => n.kind === 'folder' && n.title.toLowerCase() === title);
   return taken ? 'nameTaken' : null;
+}
+
+/** The folder or area `uid`. */
+export const parentAt = (model: TreeModel, uid: string): ParentNode | undefined =>
+  model.areas.find((a) => a.uid === uid) ?? model.folders.get(uid);
+
+/** What was chosen to hold something new, as it was then. */
+export interface Chosen {
+  readonly uid: string;
+  readonly title: string;
+  readonly area: string;
+}
+export const chosen = (n: ParentNode): Chosen => ({
+  uid: n.uid,
+  title: n.title,
+  area: areaOf(n).uid,
+});
+/** The folder is still there, in the area it was chosen in: nothing goes to the other by itself. */
+export function stands(model: TreeModel, { uid, area }: Chosen): boolean {
+  const at = parentAt(model, uid);
+  return at !== undefined && areaOf(at).uid === area;
 }

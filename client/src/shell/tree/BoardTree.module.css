@@ -1,8 +1,11 @@
 /* The board tree in the menu (#877, plan §4.5). Rows are the menu's: 28 px, 6 px corners, 8 px in
    from both edges, whatever the level; only their content steps in, 12 px a level. */
+/* Contained: else the areas' sticky rows make the browser draw the page after the menu on layers of its own,
+   where text loses its subpixel smoothing (`golden:log-stream`). */
 .tree {
   margin: 0;
   padding: 0 var(--space-2);
+  contain: paint;
   list-style: none;
 }
 
@@ -12,6 +15,34 @@
   padding: 0;
   overflow: hidden;
   list-style: none;
+}
+
+/* An area's rows (#879): no guide, and not clipped, so that its own row can stay in view. */
+.areaGroup {
+  min-width: 0;
+  min-height: 0;
+}
+
+.unfold:not([data-phase='still']) > .areaGroup,
+.none {
+  overflow: hidden;
+}
+
+/* Personal's folders are violet; the glyphs in it take the colour from here. */
+.item[data-area='personal'] {
+  --folder-front: var(--section-hue-3);
+  --folder-back:
+    linear-gradient(var(--shadow-ambient), var(--shadow-ambient)), var(--section-hue-3);
+  --guide: var(--section-hue-3);
+
+  /* Some air between the areas; the space the menu keeps while it loads has it too. */
+  margin-top: var(--space-2);
+}
+
+:global(:root[data-theme='light']) .item[data-area='personal'] {
+  --folder-back:
+    linear-gradient(var(--shadow-ambient), var(--shadow-ambient)),
+    linear-gradient(var(--shadow-key), var(--shadow-key)), var(--section-hue-3);
 }
 
 /* A folder's rows out of view cost no layout or paint, and keep their height. */
@@ -76,7 +107,7 @@
 }
 
 .group > .item[data-lit]::after {
-  background: var(--accent);
+  background: var(--guide, var(--accent));
   opacity: var(--opacity-glow-selected);
 }
 
@@ -102,6 +133,145 @@
 .row:hover,
 .item[data-menu] > .row {
   background: var(--row-hover);
+}
+
+/* A row that is scrolled to stays clear of its area's row above it, and of Personal's below. */
+.row {
+  scroll-margin-top: calc(var(--size-control) + var(--space-2));
+}
+
+:global([data-pinned]) .row {
+  scroll-margin-bottom: calc(var(--size-control) + var(--space-2));
+}
+
+/* The area's row: a quiet heading on the menu's own material, which its contents pass under. */
+.areaRow {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  align-items: center;
+  border-radius: 0;
+  background: linear-gradient(180deg, var(--sidebar-top), var(--sidebar-bottom)) fixed;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.areaRow::before {
+  position: absolute;
+  z-index: -1;
+  border-radius: var(--radius);
+  transition: background-color var(--motion-hover) var(--motion-easing-out);
+  content: '';
+  inset: 0;
+}
+
+/* Rows fade as they pass under it. */
+.areaRow::after {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: var(--space-2);
+  background: linear-gradient(180deg, var(--sidebar-top), transparent);
+  opacity: 0;
+  pointer-events: none;
+  content: '';
+}
+
+:global([data-above]) .areaRow::after {
+  opacity: 1;
+}
+
+.item[data-area] > .areaRow:hover,
+.item[data-area][data-menu] > .areaRow {
+  background: linear-gradient(180deg, var(--sidebar-top), var(--sidebar-bottom)) fixed;
+  color: var(--text);
+}
+
+.areaRow:hover::before,
+.item[data-menu] > .areaRow::before {
+  background: var(--row-hover);
+}
+
+/* Its padding stays while the row is pointed at: the ⓘ after the name must not move. */
+.item[data-area] > .areaRow.row > .face {
+  flex: 0 1 auto;
+  padding: 0 0 0 var(--space-3);
+}
+
+.areaChevron {
+  position: absolute;
+  right: calc(var(--space-1) + var(--space-0-5));
+  width: var(--space-4);
+  height: var(--space-4);
+  color: var(--text-muted);
+  transition: transform var(--motion-slide) var(--motion-easing-spring);
+  pointer-events: none;
+}
+
+.item[data-area][aria-expanded='false'] > .row .areaChevron {
+  transform: rotate(-90deg);
+}
+
+.about {
+  display: grid;
+  flex: none;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--section-hue-3);
+  cursor: help;
+  place-items: center;
+}
+
+.about > * {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.areaRow > .more {
+  right: calc(var(--size-target-min) + var(--space-0-5));
+}
+
+/* Personal's row at the lower edge while its own is below: the same row, and the list ends at its line. */
+.standIn {
+  position: absolute;
+  right: var(--space-2);
+  bottom: 0;
+  left: var(--space-2);
+  display: none;
+  align-items: center;
+  height: var(--size-control);
+  padding: 0 0 0 var(--space-3);
+  border: 0;
+  border-top: var(--border-hairline) solid var(--border-control);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.standIn > :first-child {
+  margin-right: var(--space-2);
+}
+
+.standIn:not([data-open]) > .areaChevron {
+  transform: rotate(-90deg);
+}
+
+.standIn:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+:global([data-pinned]) > .standIn {
+  display: flex;
 }
 
 .face {
@@ -241,6 +411,23 @@
   outline-offset: calc(var(--space-1) * -1);
 }
 
+/* Both on the area's own layer, over the material that hides the rows. */
+.item[data-area][data-soft] > .areaRow {
+  background: linear-gradient(180deg, var(--sidebar-top), var(--sidebar-bottom)) fixed;
+}
+
+.item[data-area][data-soft] > .areaRow::before {
+  width: auto;
+  border-radius: var(--radius);
+  background: var(--accent-wash);
+  box-shadow: inset var(--space-0-5) 0 0 var(--accent);
+  inset: 0;
+}
+
+.item[data-area]:focus-visible > .areaRow {
+  border-radius: var(--radius);
+}
+
 /* A folder opens in place: its rows unfold and fade in; closing is the reverse. */
 .unfold {
   display: grid;
@@ -307,37 +494,76 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: var(--size-control);
-  padding: 0 var(--space-4) 0 var(--space-5);
+  min-height: 0;
+  height: var(--size-control);
+  padding: 0 0 0 var(--space-3);
+  white-space: nowrap;
   color: var(--text-muted);
   font-size: var(--font-size-sm);
 }
 
 /* A button that reads as the text beside it. */
 .none > .quiet {
-  min-width: 0;
   min-height: var(--size-target-min);
   padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
   color: var(--accent);
-  font-size: var(--font-size-sm);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-/* What a change did: a small lifted note over the end of the list. */
+.none > .quiet:hover {
+  background: var(--row-hover);
+}
+
+/* What a change did: a small lifted note over the end of the list, or over its start while the row that
+   moved, and has the focus, is at the end. */
 .note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   position: absolute;
   right: 0;
-  bottom: var(--space-1);
+  bottom: 0;
   left: 0;
   margin: 0;
-  z-index: 2;
+  z-index: 4;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius);
   background: linear-gradient(180deg, var(--tooltip-sheen), transparent 70%), var(--tooltip);
   box-shadow: var(--elevation-2);
   color: var(--tooltip-text);
   font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
   overflow-wrap: anywhere;
   animation: appear var(--motion-standard) var(--motion-easing-out);
+}
+
+.note[data-at-start] {
+  top: calc(var(--size-control) + var(--space-0-5));
+  bottom: auto;
+}
+
+.note > p,
+.unseen > p {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.note > .undo {
+  flex: none;
+  min-width: 0;
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  color: var(--tooltip-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: underline;
+  text-underline-offset: var(--space-0-5);
 }
 
 .unseen {
@@ -395,6 +621,12 @@
     background: CanvasText;
   }
 
+  .areaRow,
+  .item[data-area] > .areaRow:hover {
+    background: Canvas;
+  }
+
+  .standIn,
   .note {
     border: var(--border-hairline) solid CanvasText;
   }

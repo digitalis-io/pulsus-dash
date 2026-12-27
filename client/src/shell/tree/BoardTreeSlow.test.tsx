@@ -50,7 +50,7 @@ describe('unit:board-tree-focus', () => {
     expect(focused()).toBe('Infra');
   });
 
-  it('a deleted board: its folder, and Boards at the top level', async () => {
+  it('a deleted board: its folder, and its area at the top level', async () => {
     const { user, api: a } = await show('/t/demo/admin', ['shop']);
     slowTree(a);
     await user.click(press(await pick(user, 'Carts', 'Delete…'), 'Delete'));
@@ -60,16 +60,16 @@ describe('unit:board-tree-focus', () => {
     await user.click(press(await pick(user, 'Payments', 'Delete…'), 'Delete'));
     await noDialog();
     await settle();
-    expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: 'Boards' }));
+    expect(focused()).toBe('Shared');
   });
 
-  it('once the focus went to Boards, a later change leaves it alone', async () => {
+  it('once the focus went to the area, a later change leaves it alone', async () => {
     const { user, api: a, router, queryClient } = await show('/t/demo/admin');
     slowTree(a, 20);
     await user.click(press(await pick(user, 'Payments', 'Delete…'), 'Delete'));
     await noDialog();
     await settle();
-    expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: 'Boards' }));
+    expect(focused()).toBe('Shared');
     act(() => {
       (document.activeElement as HTMLElement).blur();
     });
@@ -83,7 +83,7 @@ describe('unit:board-tree-focus', () => {
     await waitFor(() => {
       expect(current()).toEqual(['row Overview']);
     });
-    expect(document.activeElement).not.toBe(within(nav()).getByRole('link', { name: 'Boards' }));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('a moved row: the row where it is now, else the closed folder it went to', async () => {
@@ -97,7 +97,7 @@ describe('unit:board-tree-focus', () => {
       await settle();
     };
     await move('Payments', 'Infra');
-    expect(row('Payments')).toHaveAttribute('aria-level', '2');
+    expect(row('Payments')).toHaveAttribute('aria-level', '3');
     expect(focused()).toBe('Payments');
     await move('Payments', 'Shop');
     expect(focused()).toBe('Shop');
@@ -252,18 +252,17 @@ describe('unit:board-tree-slow', () => {
     expect(at()).toBe('/t/demo/boards');
   });
 
-  it('a new board whose folder, the only one, was deleted: says so and goes to the top', async () => {
+  it('a new board whose folder was deleted: says so and goes to the top', async () => {
     const a = api();
-    for (const f of ['kafka', 'empty', 'infra']) await a.deleteFolder('demo', f);
     const { user } = await show('/t/demo/admin', [], a);
     const create = vi.spyOn(a, 'createBoard');
     const d = await pick(user, 'Shop', 'New board here');
     await a.deleteFolder('demo', 'shop');
     await user.type(within(d).getByRole('textbox', { name: 'Name' }), 'Baskets{Enter}');
     await waitFor(() => {
-      expect(within(d).queryByRole('button', { name: /Folder/ })).toBeNull();
+      expect(within(d).getByRole('button', { name: /Folder/ })).toHaveTextContent('Shared');
     });
-    expect(within(d).getByRole('alert')).toHaveTextContent('deleted meanwhile');
+    expect(d).toHaveTextContent('deleted meanwhile');
     await user.click(press(d, 'Create'));
     await noDialog();
     expect(create.mock.lastCall?.[2]).toBe('root');
@@ -342,7 +341,7 @@ describe('unit:board-tree-reveal', () => {
     const { router } = await show('/t/demo/admin');
     const area = document.querySelector<HTMLElement>('[data-tree-area]');
     if (area === null) throw new Error('no list');
-    // Room for four rows of 28 px, with more rows above and below.
+    // Room for four rows of 28 px, the first one under the area's row, with more rows above and below.
     vi.spyOn(area, 'clientHeight', 'get').mockReturnValue(112);
     vi.spyOn(area, 'scrollHeight', 'get').mockReturnValue(400);
     area.getBoundingClientRect = () => new DOMRect(0, 100, 200, 112);
@@ -361,7 +360,7 @@ describe('unit:board-tree-reveal', () => {
     // The first row, with nothing above it: no fade there.
     await go('Payments', 'pay', 100, 0);
     expect(to).toEqual([]);
-    // Under the upper fade, under the lower one, and partly below.
+    // Under the area's row and its fade, under the lower one, under the lower one, and partly below.
     await go('Overview', 'over', 100, 56);
     await go('Payments', 'pay', 184, 56);
     await go('Overview', 'over', 200, 0);

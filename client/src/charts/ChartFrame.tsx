@@ -219,6 +219,8 @@ export interface PressClaim {
 }
 /** A press that travels as far is a drag (the engines' own bound). */
 const PRESS_PX = 4;
+/** A finger's: as far as a browser still sees a tap, which the chart takes (#871). */
+const TAP_PX = 16;
 
 export interface ChartFrameProps {
   readonly spec: VisSpec;
@@ -1581,7 +1583,8 @@ function ChartFrameBody({
     s.style.height = px(Math.max(0, p.height));
   }, [summary]);
 
-  // The corner's 3D key and notices keep clear of the right axis's labels (#565): over the plot.
+  // The corner's 3D key and notices keep clear of the right axis's labels (#565): over the plot, and under
+  // the axis's title, which ends there (#883).
   const sides = useMemo(() => stackSides(spec), [spec]);
   const stacked = useMemo(() => stackedRows(spec), [spec]);
   const shapes = useMemo(
@@ -1589,16 +1592,24 @@ function ChartFrameBody({
     [spec, data],
   );
   const rightAxis = sides !== null && at2d;
+  const rightTitle =
+    rightAxis &&
+    spec.kind === 'line' &&
+    (spec.axes ?? []).some(
+      (a) => a.side === 'right' && a.placement !== 'hidden' && (a.label ?? '') !== '',
+    );
   useLayoutEffect(() => {
     const host = hostRef.current;
     const canvas = canvasRef.current;
     if (host === null || canvas === null || summary === null || !rightAxis) return undefined;
-    const { x, width } = summary.plot;
+    const { x, y, width } = summary.plot;
     host.style.setProperty('--right-axis', px(Math.max(0, canvas.offsetWidth - x - width)));
+    if (rightTitle) host.style.setProperty('--right-title', px(y));
     return () => {
       host.style.removeProperty('--right-axis');
+      host.style.removeProperty('--right-title');
     };
-  }, [summary, rightAxis]);
+  }, [summary, rightAxis, rightTitle]);
 
   // The Reset Y axis button over the plot's top-left corner (CSSOM, T08-023).
   useLayoutEffect(() => {
@@ -1609,9 +1620,10 @@ function ChartFrameBody({
 
   const onSliderKey = (e: KeyboardEvent<HTMLDivElement>): void => {
     // Escape clears an active crosshair (the engine does that) and goes no further, so a dialog
-    // around the chart closes only on the next Escape.
+    // around the chart closes only on the next Escape. The engine prevents the key when it had a crosshair,
+    // which it shows a frame later: right after End there is none here yet.
     if (e.key === 'Escape') {
-      if (hover !== null) e.stopPropagation();
+      if (hover !== null || e.defaultPrevented) e.stopPropagation();
       return;
     }
     // The engine moves and selects a state timeline's marks (T21-005, T21-009).
@@ -1739,11 +1751,11 @@ function ChartFrameBody({
         const p = press.current;
         press.current = null;
         if (p?.id !== e.pointerId) return;
-        if (Math.max(p.far, Math.hypot(e.clientX - p.x, e.clientY - p.y)) >= PRESS_PX) return;
+        const touch = e.pointerType === 'touch';
+        const far = Math.max(p.far, Math.hypot(e.clientX - p.x, e.clientY - p.y));
+        if (far >= (touch ? TAP_PX : PRESS_PX)) return;
         const r = e.currentTarget.getBoundingClientRect();
-        claimed.current =
-          claim.current?.(e.clientX - r.left, e.clientY - r.top, e.pointerType === 'touch') ===
-          true;
+        claimed.current = claim.current?.(e.clientX - r.left, e.clientY - r.top, touch) === true;
       }}
       className={cx(
         styles['frame'],
