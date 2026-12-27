@@ -32,6 +32,46 @@ test.describe('e2e:app-layout', () => {
     await expect(page.getByRole('tooltip', { name: 'Metrics' })).toBeVisible();
   });
 
+  test('sidebar width: the edge, whole names, and both after a reload', async ({ page }) => {
+    await open(page, '/t/demo/boards');
+    const edge = page.getByRole('separator', { name: 'Sidebar width' });
+    const whole = page.getByRole('button', { name: 'Show whole names' });
+    const cut = (): Promise<number> =>
+      page
+        .locator('[data-menu-name]')
+        .evaluateAll((names) => names.filter((n) => n.scrollWidth > n.clientWidth).length);
+    await expect(nav(page).getByRole('treeitem').nth(3)).toBeVisible();
+    expect(await cut()).toBeGreaterThan(0);
+    await whole.click();
+    await expect.poll(cut).toBe(0);
+    const wide = await widthOf(page);
+    expect(wide).toBeGreaterThan(212);
+    await page.reload();
+    await expect.poll(() => widthOf(page)).toBe(wide);
+    await noHorizontalOverflow(page, 1440);
+
+    const box = await edge.boundingBox();
+    if (box === null) throw new Error('no edge');
+    await page.mouse.move(box.x + 2, 400);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 2 + 260 - wide, 400, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => widthOf(page)).toBe(260);
+    await expect(whole).toHaveAttribute('aria-pressed', 'false');
+    await edge.dblclick();
+    await expect.poll(() => widthOf(page)).toBe(wide);
+    await edge.dblclick();
+    await expect.poll(() => widthOf(page)).toBe(260);
+
+    await page.mouse.move(258, 400);
+    await page.mouse.down();
+    await page.mouse.move(30, 400, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => widthOf(page)).toBe(56);
+    await page.getByRole('button', { name: 'Expand sidebar' }).click();
+    await expect.poll(() => widthOf(page)).toBe(260);
+  });
+
   for (const url of [...SHELL_PAGES, '/t/demo/board/b-3']) {
     test(`header geometry on ${url}`, async ({ page }) => {
       await open(page, url);

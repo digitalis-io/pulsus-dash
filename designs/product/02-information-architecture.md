@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-26 |
+| **Version** | 1.19-rc · 2026-12-27 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -379,7 +379,8 @@ effort. Its footer holds Admin, for administrators
 only, the collapse control and, once a data-source health call exists, a data-source status line.
 The current page MUST be marked, a board by its row in the tree, and going to a board MUST open the
 folders around it. The groups below the tree MUST stay in reach however many boards it has. The sidebar MUST collapse to an icon rail, and its state MUST
-persist per user. Every sidebar destination MUST also be reachable from the command palette and by
+persist per user. Its width MUST be adjustable at its edge by pointer and keyboard, and one control MUST switch between
+that width and one that shows the names of all listed boards and folders whole, up to 640 px or half of the window. Every sidebar destination MUST also be reachable from the command palette and by
 its `g` chord (`g b` Boards, `g m` Metrics, `g l` Logs; the full set is in
 [03](03-interaction-model.md) §4.2).
 
@@ -642,3 +643,4 @@ tenant table, with the acceptance unchanged.
 | 1.16-rc | 2026-12-26 | #879: IA-029 the areas Shared and Personal; IA-021 names them |
 | 1.17-rc | 2026-12-26 | #877: IA-021 Boards is a tree of folders and boards |
 | 1.18-rc | 2026-12-26 | #879 part B: IA-029 the areas in the sidebar, the mark of a personal board, Undo of a move |
+| 1.19-rc | 2026-12-27 | IA-021 the sidebar's width: the edge, and whole names |

@@ -187,7 +187,7 @@ function BoardRow({ node, id }: { node: BoardNode; id: string }) {
     <div className={cx(styles['row'])} data-tree-row="">
       <a href={href(node.uid)} tabIndex={-1} draggable={false} className={cx(styles['face'])}>
         <Icon name="layout-dashboard" className={cx(styles['board'])} />
-        <span id={`${id}-name`} className={cx(styles['name'])}>
+        <span id={`${id}-name`} className={cx(styles['name'])} data-menu-name="">
           {node.title}
         </span>
       </a>
@@ -207,7 +207,7 @@ function FolderRow({ node, id, open }: { node: FolderNode; id: string; open: boo
         <span className={cx(styles['face'])}>
           <Icon name="chevron-right" className={cx(styles['chevron'])} />
           <FolderGlyph open={open} empty={node.items.length === 0} />
-          <span id={`${id}-name`} className={cx(styles['name'])}>
+          <span id={`${id}-name`} className={cx(styles['name'])} data-menu-name="">
             {node.title}
           </span>
         </span>

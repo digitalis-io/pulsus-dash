@@ -34,6 +34,8 @@ export const messages = {
   'nav.recentFailed': 'Could not load recent boards',
   'nav.collapse': 'Collapse sidebar',
   'nav.expand': 'Expand sidebar',
+  'nav.width': 'Sidebar width',
+  'nav.fitNames': 'Show whole names',
 
   'sidebar.dataSource': 'Data source: {slug}',
   'sidebar.dataSourceNotChecked': 'Not checked',
