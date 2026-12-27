@@ -103,7 +103,9 @@ export interface Api {
   /**
    * The folder tree (#877; `docs/server/boards-api.md`): every folder, and each board with its folder.
    * A refused change is `ApiError('invalid')` with the field error, and the title that clashes as
-   * `detail.hint.title`; an unknown folder or board is `notFound`.
+   * `detail.hint.title`; an unknown folder or board is `notFound`. A move from Shared to Personal by
+   * which others lose something is `conflict` until it is sent with `confirm` (#879), with
+   * `detail.hint.reason` `confirm` and the counts `boards`, `links` and `filed` beside it.
    */
   getBoardTree(tenant: string, signal?: AbortSignal): Promise<BoardTree>;
   createFolder(tenant: string, title: string, parent: string): Promise<Folder>;
@@ -111,7 +113,7 @@ export interface Api {
   /** Its boards and folders move to its parent; no board is deleted. */
   deleteFolder(tenant: string, uid: string): Promise<FolderDeleted>;
   /** The board's version, etag and link stay. */
-  moveBoard(tenant: string, uid: string, folder: string): Promise<void>;
+  moveBoard(tenant: string, uid: string, folder: string, confirm?: boolean): Promise<void>;
   /** Starred boards of the principal, in the server's order (title, then uid). */
   listStarred(tenant: string, signal?: AbortSignal): Promise<RefPage>;
   /** Star: unknown or deleted board → `notFound`. Unstar: idempotent, never `notFound`. */

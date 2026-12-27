@@ -6,9 +6,10 @@ import { scanLabelInName } from '../src/test/labelInName.ts';
 import { createAnnotation, deleteAnnotations } from './annotationApi.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { DEEP, openTree, rowOf, seedTree } from './boardTreeKit.ts';
+import { AREAS, DEEP, openTree, rowOf, seedTree } from './boardTreeKit.ts';
 import {
   ALL_PAGES,
+  dropTreeLabels,
   EXPLORE_RESULT,
   LOGS_RESULT,
   frame,
@@ -72,12 +73,7 @@ async function seriousViolations(
   const include = o.include;
   const builder = new AxeBuilder({ page }).withTags(TAGS).disableRules(skip);
   const r = await (include === undefined ? builder : builder.include(include)).analyze();
-  // The strict scan below knows that the items inside a tree's folder are not its label (#877). The
-  // folder's item itself only: what is in its row stays.
-  const label = r.violations.find((v) => v.id === LABEL_RULE);
-  if (label !== undefined) {
-    label.nodes = label.nodes.filter((n) => !/^#board-tree-f[^\s>]*$/.test(String(n.target[0])));
-  }
+  dropTreeLabels(r.violations);
   const out = r.violations
     .filter((v) => v.nodes.length > 0)
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
@@ -302,6 +298,52 @@ test.describe('e2e:a11y-rooms axe', () => {
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog')).toHaveCount(0);
       }
+    });
+  }
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} Shared and Personal, the question and Undo`, async ({ page }) => {
+      await seedTree(page, { ...AREAS, private: true }, ['drafts'], theme);
+      await openTree(page, '/t/demo/board/n-1');
+      const check = async (what: string): Promise<void> => {
+        expect(await seriousViolations(page), what).toEqual([]);
+        expect(await smallTargets(page), what).toEqual([]);
+      };
+      const move = async (name: string, to: string): Promise<void> => {
+        await rowOf(page, name).click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Move to…' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByRole('treeitem', { name: to, exact: true }).click();
+        await dialog.getByRole('button', { name: 'Move', exact: true }).click();
+      };
+      await check('both areas');
+      await move('Infrastructure', 'Personal');
+      await expect(page.getByRole('button', { name: 'Move to Personal' })).toBeEnabled();
+      await check('the question');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await move('My morning look', 'Shared');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      // Undo stays while it is pointed at.
+      await page.getByRole('button', { name: 'Undo' }).hover();
+      await check('Undo');
+    });
+  }
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} Personal and what says that it is not private`, async ({ page }) => {
+      await seedTree(page, AREAS, [], theme);
+      await openTree(page, '/t/demo/boards');
+      await rowOf(page, 'Personal').locator('[data-tree-about]').click();
+      await page.getByRole('tooltip').waitFor();
+      expect(await seriousViolations(page), 'the notice').toEqual([]);
+      await rowOf(page, 'Personal').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'New folder here' }).click();
+      await expect(page.getByRole('dialog', { name: 'New folder' })).toContainText(
+        'Not private yet.',
+      );
+      expect(await seriousViolations(page), 'New folder').toEqual([]);
+      expect(await smallTargets(page), 'New folder').toEqual([]);
     });
   }
 
@@ -740,7 +782,9 @@ test.describe('e2e:a11y-rooms logs', () => {
  */
 /** Opens the Inspector on the stub board's "Request rate" chart (T25, #192). */
 async function openInspector(page: Page): Promise<void> {
-  const frame = page.locator('[data-panel-id="p-1"] [data-chart-frame][data-frame-ready="true"]');
+  // Drawn, not only laid out (`data-frame-ready`): the GPU engine's first picture comes up to 200 ms later, and
+  // until then there is no mark to click.
+  const frame = page.locator('[data-panel-id="p-1"] [data-chart-frame][data-frame-drawn="true"]');
   await frame.waitFor();
   const box = await frame.boundingBox();
   const [px = 0, py = 0, pw = 0, ph = 0] =
@@ -748,7 +792,15 @@ async function openInspector(page: Page): Promise<void> {
   if (box === null) throw new Error('no chart box');
   for (let f = 0.1; f < 0.95; f += 0.05) {
     await page.mouse.click(box.x + px + pw * 0.7, box.y + py + ph * f);
-    if ((await page.locator('[data-inspector]').count()) > 0) break;
+    // The engine answers a click from its worker, a moment later.
+    const opened = await page
+      .locator('[data-inspector]')
+      .waitFor({ timeout: 1_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (opened) break;
   }
   await expect(page.locator('[data-inspector]')).toHaveCount(1);
 }

@@ -7,6 +7,8 @@ type Board = readonly [uid: string, title: string, folder?: string];
 export interface TreeSeed {
   readonly folders: readonly Folder[];
   readonly boards: readonly Board[];
+  /** The server says that Personal is private (#879). */
+  readonly private?: true;
 }
 
 /** Five levels, long names, and boards at each. */
@@ -35,6 +37,25 @@ export const DEEP: TreeSeed = {
   ],
 };
 
+/** Both areas (#879), a few boards in each. */
+export const AREAS: TreeSeed = {
+  folders: [
+    ['infra', 'Infrastructure'],
+    ['kafka', 'Kafka', 'infra'],
+    ['shop', 'Shop'],
+    ['drafts', 'Drafts', 'personal'],
+    ['tries', 'Load tests', 'drafts'],
+  ],
+  boards: [
+    ['k-3', 'Topics', 'kafka'],
+    ['s-1', 'Basket size', 'shop'],
+    ['t-1', 'Release health'],
+    ['t-2', 'Service health'],
+    ['n-1', 'Disk notes', 'drafts'],
+    ['n-2', 'My morning look', 'personal'],
+  ],
+};
+
 /** `n` boards at the top level, `m-0` first in the list. */
 export const flat = (n: number): TreeSeed => ({
   folders: [],
@@ -51,7 +72,7 @@ export async function seedTree(
   opened: readonly string[] = [],
   theme: 'dark' | 'light' = 'dark',
 ): Promise<void> {
-  const { folders, boards } = seed;
+  const { folders, boards, private: isPrivate } = seed;
   await page.addInitScript(
     ([f, b, state, t]) => {
       localStorage.setItem('pulsus-dash.stub.folders', f);
@@ -67,6 +88,7 @@ export async function seedTree(
         boards: Object.fromEntries(
           boards.flatMap(([uid, , folder]) => (folder === undefined ? [] : [[uid, folder]])),
         ),
+        ...(isPrivate === true ? { private: true } : {}),
       }),
       JSON.stringify(
         boards.map(([uid, title]) => ({

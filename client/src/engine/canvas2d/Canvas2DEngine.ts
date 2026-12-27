@@ -1006,7 +1006,7 @@ class Canvas2DFrame implements ChartFrame {
     }
     // The range morph: the camera's tweens and the reveal redraw the layer every frame.
     const ticking = this.ctl.animating;
-    if (ticking) this.ctl.tick(this.r.now());
+    const landed = ticking && !this.ctl.tick(this.r.now());
     // Off screen, a follow's motion frames are not drawn: the landed frame is (ADR-0054).
     const st = this.statTween;
     const countsOn = st !== null && st.started && !st.at(this.r.now()).done;
@@ -1019,6 +1019,8 @@ class Canvas2DFrame implements ChartFrame {
     if (ticking || counting || this.fade !== null) this.layerDirty = true;
     // A pointer on a moving plot: the crosshair reads the time under it each frame.
     if (ticking && this.ctl.pointer !== null) this.hoverDirty = true;
+    // A state timeline's focused mark is read again where the glide lands (#873).
+    if (landed && this.stateKeys.active) this.hoverDirty = true;
     // A bar chart in motion redraws its layer each frame, and once more where the motion lands.
     const barAnim = isCategorical(this.spec) && this.barMotion.animating(this.r.now());
     if (barAnim || this.barWasAnimating) this.layerDirty = true;
@@ -1289,9 +1291,9 @@ class Canvas2DFrame implements ChartFrame {
     return hoverAt(m, v, this.ctl.keyIndex, this.ctl.pointer);
   }
 
-  /** The window a held refresh waits to go to; null: none waits. */
+  /** The window the view is on its way to: a held refresh waits to go there, or a glide runs; else null. */
   private ahead(): TimeWindow | null {
-    return this.ctl.followHeld ? this.ctl.baseWindow : null;
+    return this.ctl.followHeld || this.ctl.animating ? this.ctl.baseWindow : null;
   }
 
   /** A key on a state timeline (T21-005, T21-009): false for any other kind or key. */

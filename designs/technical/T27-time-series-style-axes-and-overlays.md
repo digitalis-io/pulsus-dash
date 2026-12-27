@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.41-rc · 2026-12-26 |
+| **Version** | 1.42-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -233,7 +233,7 @@ that alert's time in its rule's lane.
 axis has a sum that no condition compares, so no alert line or range area is drawn and the chips stand at the top. The same holds on a log
 volume and when a bar adds up several steps (`FrameSummary.binned.by` is `sum`). A bar that is the highest of several (T02 §4.4) is a value of its series and keeps them. A bar chart by category has no time
 axis: it draws the alert line on its value axis, in either orientation, and its chip, and no lane, mark or tint; unless each bar is a
-value of its series (`last`, `first`, `min`, `max`, or an instant answer), the chip alone. The chip stands where the bars and their values leave room, else there is none. Over bars the alert line has a 1 px edge of `surface-1` on each side. No problem series is drawn on bars.
+value of its series (`last`, `first`, `min`, `max`, or an instant answer), the chip alone. The chip stands where the bars and their values leave room, between two of them too (#883), else there is none. Over bars the alert line has a 1 px edge of `surface-1` on each side. No problem series is drawn on bars.
 *Cells, as built (#856):* on a heatmap and a state timeline the whole plot is cells, so nothing is drawn over it. The marks have a row of `space.3` under the plot and the lanes hang from its foot:
 the band is `space.3 + rows × (size.alert-lane + 1) + 1`, the time axis below it. No line, area, chip or problem series: these axes don't have the compared value. A press down to the
 plot's bottom is the chart's, for a finger too. The tint lies behind a heatmap's cells, whose colours stay exactly their values'; a state timeline has none, as its rows are in the same colours. Where the
@@ -608,3 +608,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.39-rc | 2026-12-26 | #856: T27-013 the alerts of heatmaps and state timelines: marks and lanes under the cells, no line, the tint behind a heatmap's cells only, no band on a low plot; §5 `alerts` on both specs and `alertBand` |
 | 1.40-rc | 2026-12-26 | #866: T27-006 an axis shows more decimals than chosen when its ticks need them to differ |
 | 1.41-rc | 2026-12-26 | #565: T27-006 a stored right axis keeps the automatic sides; T27-004 the tooltip's stacked total is each axis's own |
+| 1.42-rc | 2026-12-27 | #883: §4.1 a rule's chip on a bar chart takes the room between two bars too |

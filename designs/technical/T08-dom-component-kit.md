@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.22-rc · 2026-12-26 |
+| **Version** | 1.23-rc · 2026-12-26 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -286,6 +286,10 @@ pub enum Route {
   Open folders are kept per browser; those opened to show the current board, for the session.
 - The **user menu** holds preferences (theme, density, time zone), the Perspective switcher once
   Perspectives exist, and sign-out.
+- **Shared and Personal** (#879, IA-029) are the tree's first level, at the folders' indent: a 28 px row in 12 px semibold muted text with a glyph of two people or one, its chevron at the
+  right end. Personal's glyph and folders are violet (`--section-hue-3`). The row of the area in view is sticky at the top; Personal's stand-in
+  (`--elevation-1`, pointer only, hidden from assistive technology) is at the lower edge while its row is below. Focused rows scroll clear of both.
+  ⓘ on Personal, and the row's description, say that it is not private, while the server says so.
 - **Space routes** (Atlas, Lens) render the scene in the page content, with the minimap and the
   40 px Time Ribbon translucent over the canvas (IA-028).
 - **Navigation** is client-side; the view left stays cached (TanStack Query cache and, for Space
@@ -993,3 +997,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.20-rc | 2026-12-01 | Owner decision: §4.4 the panel editor is a workspace that fills the viewport: two columns from 1200 px (preview over queries; options), resizable preview and column splits held for the session, a sticky preview in one column below 1200 px, query editors that grow to 40 % of the column and wrap; the widget editor has the same size |
 | 1.21-rc | 2026-12-25 | #769: §9 a lazy chunk that fails to load, and its stylesheets |
 | 1.22-rc | 2026-12-26 | #877 part 1b: §4.3 Boards in the sidebar is a tree of folders and boards; the sidebar is 212 px, as VL-017 |
+| 1.23-rc | 2026-12-26 | #879 part B: §4.3 the areas Shared and Personal in the sidebar's tree |

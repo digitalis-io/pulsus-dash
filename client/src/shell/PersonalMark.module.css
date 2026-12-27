@@ -1,0 +1,20 @@
+.mark {
+  display: inline-block;
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+  background: currentcolor;
+  color: var(--section-hue-3);
+  mask: url('./person.svg') center / contain no-repeat;
+}
+
+:global([aria-current='page']) > .mark {
+  color: inherit;
+}
+
+@media (forced-colors: active) {
+  .mark {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

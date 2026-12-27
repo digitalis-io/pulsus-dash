@@ -894,7 +894,7 @@ ALR-060 to ALR-063):
 `server/internal/alerting/spec/validate_test.go`, TS `client/src/alerts/spec.test.ts`);
 `unit:rule-preview-route` and the preview pre-checks (`server/internal/gateway/rulepreview_test.go`),
 the backtest routes (`server/internal/gateway/backtest_test.go`: `TestBacktestRoute`,
-`TestBacktestOffsetGrid`, `TestBacktestPastMatchesEval`, `TestBacktestZeroTicks`,
+`TestBacktestOffsetGrid`, `TestBacktestDSFOffGrid`, `TestBacktestPastMatchesEval`, `TestBacktestZeroTicks`,
 `TestBacktestPreChecks`, `TestBacktestSeriesCap`, `TestBacktestPriority`, `TestBacktestContext`),
 `TestOffsetGrid` and `TestBacktestNeverAlertingLane` (`server/internal/pulsusdb`), `TestRouteSets`
 (`server/internal/alerting/policy/service_itest_test.go`, PostgreSQL 15 and 16), `unit:rule-preview-plan-parity` and the preview priority (`server/internal/alerting/pdbsource/preview_test.go`), `unit:exact-grid` and `unit:prom-step-seconds` (`server/internal/pulsusdb`), `itest:rule-preview` (`server/internal/gateway/rulepreview_itest_test.go`);

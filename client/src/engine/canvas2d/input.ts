@@ -42,8 +42,9 @@ export type PressKind = 'pan' | 'pan-y' | 'box' | null;
 
 /**
  * The press rows of §4.1: left or middle in the plot or on the x-axis pans time; right, or
- * `Alt`+left, in the plot is the box zoom; left on the y-axis pans values. Touch, and a left press
- * with `Ctrl` but not `⌘` (the macOS secondary click), are not handled.
+ * `Alt`+left, in the plot is the box zoom; left on the y-axis pans values. A left press with
+ * `Ctrl` but not `⌘` (the macOS secondary click) is not handled, nor is a finger's: that is the page's, to
+ * scroll by, and its tap comes as a click (#871).
  */
 export function pressKind(
   e: Pick<PointerEvent, 'button' | 'pointerType' | 'altKey' | 'ctrlKey' | 'metaKey'>,

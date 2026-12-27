@@ -5,6 +5,7 @@
  */
 import {
   ApiError,
+  PERSONAL_FOLDER,
   ROOT_FOLDER,
   type BoardTree,
   type Folder,
@@ -21,6 +22,8 @@ export interface StubFolderSeed {
   readonly folders: readonly Folder[];
   /** Board uid → folder uid. */
   readonly boards: Readonly<Record<string, string>>;
+  /** As once people sign in (#879). */
+  readonly private?: boolean;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -37,7 +40,7 @@ export function readStubFolders(v: unknown): StubFolderSeed {
   const boards = Object.entries(isRecord(v['boards']) ? v['boards'] : {}).filter(
     (e): e is [string, string] => typeof e[1] === 'string',
   );
-  return { folders, boards: Object.fromEntries(boards) };
+  return { folders, boards: Object.fromEntries(boards), private: v['private'] === true };
 }
 
 function refuse(pointer: string, key: string, clash?: string): never {
@@ -67,12 +70,20 @@ function byTitle(
   return a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0;
 }
 
+/** The top level of an area (#879). */
+const isArea = (uid: string): boolean => uid === ROOT_FOLDER || uid === PERSONAL_FOLDER;
+
+/** Asks before boards go from Shared to Personal: throws the server's 409. */
+export type AskMove = (boards: readonly string[]) => void;
+
 export class StubFolders {
   private readonly byUid = new Map<string, Folder>();
   private readonly boards = new Map<string, string>();
   private made = 0;
+  readonly private: boolean;
 
   constructor(seed: StubFolderSeed) {
+    this.private = seed.private === true;
     for (const f of seed.folders) this.byUid.set(f.uid, f);
     for (const [uid, folder] of Object.entries(seed.boards)) this.boards.set(uid, folder);
   }
@@ -103,7 +114,19 @@ export class StubFolders {
   }
 
   private exists(uid: string): boolean {
-    return uid === ROOT_FOLDER || this.byUid.has(uid);
+    return isArea(uid) || this.byUid.has(uid);
+  }
+
+  /** The folder is Personal, or in it. */
+  private inPersonal(uid: string): boolean {
+    let at = uid;
+    for (let f = this.byUid.get(at); f !== undefined; f = this.byUid.get(at)) at = f.parent;
+    return at === PERSONAL_FOLDER;
+  }
+
+  /** The board is in Personal. */
+  isPersonal(board: string): boolean {
+    return this.inPersonal(this.boards.get(board) ?? ROOT_FOLDER);
   }
 
   tree(boards: readonly { readonly uid: string; readonly title: string }[]): BoardTree {
@@ -113,13 +136,23 @@ export class StubFolders {
         return { uid, title, folder: this.exists(folder) ? folder : ROOT_FOLDER };
       })
       .sort(byTitle);
+    // The cut is made in each area.
+    const left = { shared: TREE_BOARDS_MAX, personal: TREE_BOARDS_MAX };
+    const kept = all.filter((b) => left[this.inPersonal(b.folder) ? 'personal' : 'shared']-- > 0);
     return {
       folders: [...this.byUid.values()]
         .map((f) => ({ ...f, parent: this.exists(f.parent) ? f.parent : ROOT_FOLDER }))
         .sort(byTitle),
-      boards: all.slice(0, TREE_BOARDS_MAX),
-      truncated: all.length > TREE_BOARDS_MAX,
+      boards: kept,
+      truncated: all.length > kept.length,
+      private: this.private,
     };
+  }
+
+  /** `more` folders fit into the area. */
+  private checkRoom(personal: boolean, more: number): void {
+    const there = [...this.byUid.keys()].filter((uid) => this.inPersonal(uid) === personal).length;
+    if (there + more > FOLDERS_MAX) refuse('', 'folders.tooMany');
   }
 
   create(rawTitle: string, parent: string): Folder {
@@ -127,7 +160,7 @@ export class StubFolders {
     if (!this.exists(parent)) refuse('/parent', 'folders.parent.unknown');
     if (this.depth(parent) >= DEPTH_MAX) refuse('/parent', 'folders.parent.tooDeep');
     if (this.taken(parent, title)) refuse('/title', 'folders.title.taken');
-    if (this.byUid.size >= FOLDERS_MAX) refuse('', 'folders.tooMany');
+    this.checkRoom(this.inPersonal(parent), 1);
     let uid;
     do uid = `f-${String(++this.made)}`;
     while (this.byUid.has(uid));
@@ -136,8 +169,8 @@ export class StubFolders {
     return f;
   }
 
-  update(uid: string, c: FolderChange): Folder {
-    if (uid === ROOT_FOLDER) refuse('', 'folders.root');
+  update(uid: string, c: FolderChange, ask: AskMove): Folder {
+    if (isArea(uid)) refuse('', 'folders.root');
     if (c.title === undefined && c.parent === undefined) refuse('', 'folders.change.required');
     const asked = c.title === undefined ? undefined : checkTitle(c.title);
     const f = this.byUid.get(uid);
@@ -152,13 +185,18 @@ export class StubFolders {
     }
     if (this.taken(parent, title, uid))
       refuse(asked === undefined ? '/parent' : '/title', 'folders.title.taken');
+    const [from, to] = [this.inPersonal(uid), this.inPersonal(parent)];
+    if (from !== to)
+      this.checkRoom(to, [...this.byUid.keys()].filter((x) => this.holds(uid, x)).length);
+    if (to && !from && c.confirm !== true)
+      ask([...this.boards].filter(([, at]) => this.holds(uid, at)).map(([b]) => b));
     const next = { uid, title, parent };
     this.byUid.set(uid, next);
     return next;
   }
 
   remove(uid: string): FolderDeleted {
-    if (uid === ROOT_FOLDER) refuse('', 'folders.root');
+    if (isArea(uid)) refuse('', 'folders.root');
     const f = this.byUid.get(uid);
     if (f === undefined) throw new ApiError('notFound', `folder ${uid} not found`);
     const { parent } = f;
@@ -179,6 +217,12 @@ export class StubFolders {
 
   checkBoardFolder(folder: string): void {
     if (!this.exists(folder)) refuse('/folder', 'boards.folder.unknown');
+  }
+
+  move(board: string, folder: string, confirm: boolean, ask: AskMove): void {
+    this.checkBoardFolder(folder);
+    if (!confirm && this.inPersonal(folder) && !this.isPersonal(board)) ask([board]);
+    this.place(board, folder);
   }
 
   place(uid: string, folder: string): void {

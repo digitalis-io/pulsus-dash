@@ -288,7 +288,7 @@ func (b *backtestRoutes) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer func() { _ = res.Series.Close() }()
-		b.answerChunk(w, r, rc, head, res.Series, read, body.from-body.pastMs, pointer)
+		b.answerChunk(w, r, rc, head, res.Series, read, pointer)
 		return
 	}
 	rs, err := reader.QueryRange(ctx, rc, pulsusdb.RangeQuery{Query: planned.Query,
@@ -298,7 +298,7 @@ func (b *backtestRoutes) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = rs.Close() }()
-	b.answerChunk(w, r, rc, head, rs, read, body.from-body.pastMs, pointer)
+	b.answerChunk(w, r, rc, head, rs, read, pointer)
 }
 
 // backtestGrid is step 4: the window's bounds, pastMs, and the rule's ticks in [from, to] on
@@ -326,9 +326,10 @@ func backtestGrid(rule rulespec.Rule, body backtestRequest, interval, offset tim
 }
 
 // answerChunk is step 8: the range encoder (DSF when Accept lists it) over the first
-// maxBacktestSeries series.
+// maxBacktestSeries series. The requested start it sends is the grid's own: the body's from may lie
+// before the first tick (OffsetGrid), which DSF refuses, and a backtest asks for nothing before it.
 func (b *backtestRoutes) answerChunk(w http.ResponseWriter, r *http.Request, rc *core.RequestCtx, h streamHead, src frameSource,
-	grid pulsusdb.Grid, from int64, pointer string) {
+	grid pulsusdb.Grid, pointer string) {
 	capped := &capSource{src: src, max: maxBacktestSeries}
 	first, err := nextSeries(capped)
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -336,7 +337,7 @@ func (b *backtestRoutes) answerChunk(w http.ResponseWriter, r *http.Request, rc 
 		return
 	}
 	if wantsArrow(r) {
-		b.q.streamArrow(w, r, rc, h, promplan.Planned{}, capped, grid, from, first)
+		b.q.streamArrow(w, r, rc, h, promplan.Planned{}, capped, grid, grid.Start, first)
 		return
 	}
 	b.q.stream(w, r, rc, h, capped, grid, first, "alert_backtest_stream_aborted")

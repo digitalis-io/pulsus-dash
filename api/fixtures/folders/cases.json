@@ -1,5 +1,5 @@
 {
-  "about": "The rules of the board folders (#877), run by the server's service and by the client's stub. Each case starts with no folder and no board. A step's \"as\" names what it made; \"folder\", \"parent\" and \"board\" take such a name or \"root\", and any other text is sent as it is. \"error\" is the field pointer and the message key, or \"notFound\". \"clash\" is the title a refused delete names. \"tree\" is GET /board-tree afterwards, in its order: [name, title, parent] and [name, title, folder].",
+  "about": "The rules of the board folders (#877), run by the server's service and by the client's stub. Each case starts with no folder and no board. A step's \"as\" names what it made; \"folder\", \"parent\" and \"board\" take such a name, \"root\" or \"personal\" (#879), and any other text is sent as it is. \"error\" is the field pointer and the message key, or \"notFound\". \"clash\" is the title a refused delete names. \"tree\" is GET /board-tree afterwards, in its order: [name, title, parent] and [name, title, folder].",
   "cases": [
     {
       "name": "three levels, and boards in them",
@@ -97,6 +97,29 @@
       "tree": {
         "folders": [["infra", "Infrastructure", "root"], ["inner", "kafka", "infra"], ["prod", "Production", "infra"], ["other", "Staging", "infra"]],
         "boards": [["lag", "Lag", "infra"]]
+      }
+    },
+    {
+      "name": "the areas Shared and Personal",
+      "steps": [
+        { "do": "createFolder", "as": "kafka", "title": "Kafka", "parent": "root" },
+        { "do": "createFolder", "as": "mine", "title": "kafka", "parent": "personal" },
+        { "do": "createFolder", "title": "KAFKA", "parent": "personal", "error": "/title folders.title.taken" },
+        { "do": "createFolder", "as": "inner", "title": "Drafts", "parent": "mine" },
+        { "do": "createBoard", "as": "lag", "title": "Lag", "folder": "personal" },
+        { "do": "createBoard", "as": "topics", "title": "Topics", "folder": "inner" },
+        { "do": "updateFolder", "folder": "personal", "title": "Mine", "error": " folders.root" },
+        { "do": "deleteFolder", "folder": "personal", "error": " folders.root" },
+        { "do": "updateFolder", "folder": "mine", "parent": "root", "error": "/parent folders.title.taken" },
+        { "do": "updateFolder", "folder": "kafka", "parent": "inner" },
+        { "do": "updateFolder", "folder": "inner", "parent": "root" },
+        { "do": "moveBoard", "board": "lag", "folder": "kafka" },
+        { "do": "moveBoard", "board": "topics", "folder": "personal" },
+        { "do": "deleteFolder", "folder": "mine", "result": { "parent": "personal", "boards": 0, "folders": 0 } }
+      ],
+      "tree": {
+        "folders": [["inner", "Drafts", "root"], ["kafka", "Kafka", "inner"]],
+        "boards": [["lag", "Lag", "kafka"], ["topics", "Topics", "personal"]]
       }
     }
   ]

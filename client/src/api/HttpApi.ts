@@ -210,8 +210,11 @@ function toSession(b: Bootstrap): Session {
 }
 
 /** The summary members a board and a list row share. */
+const personalOf = (b: { personal?: boolean }): { personal?: true } =>
+  b.personal === true ? { personal: true } : {};
+
 function toSummary(
-  b: Pick<WireSummary, 'uid' | 'title' | 'version' | 'updated_at' | 'updated_by'>,
+  b: Pick<WireSummary, 'uid' | 'title' | 'version' | 'updated_at' | 'updated_by' | 'personal'>,
 ) {
   return {
     uid: b.uid,
@@ -219,11 +222,12 @@ function toSummary(
     version: b.version,
     updatedAt: b.updated_at,
     updatedBy: b.updated_by.name,
+    ...personalOf(b),
   };
 }
 
 function toRef(r: WireRef): BoardRef {
-  return { uid: r.uid, title: r.title };
+  return { uid: r.uid, title: r.title, ...personalOf(r) };
 }
 
 /**
@@ -443,8 +447,8 @@ interface Result<T> {
 
 /**
  * Runs one boards request: a thrown fetch error is `network` (an abort is re-thrown), 404
- * `notFound`, 400 `invalid` with the envelope's fields, 409 `BoardConflictError`, 503
- * `unavailable` (the configuration store; plan #216 Part 2a); any other status without a body of
+ * `notFound`, 400 `invalid` with the envelope's fields, 409 `BoardConflictError` or a move's
+ * `conflict` (#879), 503 `unavailable` (the configuration store; plan #216 Part 2a); any other status without a body of
  * the success type is `unknown` with the envelope's message.
  */
 async function call<T>(request: () => Promise<Result<T>>, ok: number): Promise<T | undefined> {
@@ -469,6 +473,12 @@ async function call<T>(request: () => Promise<Result<T>>, ok: number): Promise<T
     const current = (r.error as Partial<WireConflict> | undefined)?.current;
     if (current !== undefined)
       throw new BoardConflictError(toBoard(current), messageOf(r.error, status));
+    // A move that asks first (#879): the counts go with its hint.
+    const { error, ...counts } = (r.error ?? {}) as Partial<ErrorEnvelope>;
+    if (error?.hint?.['reason'] === 'confirm')
+      throw new ApiError('conflict', error.message, {
+        detail: { hint: { ...error.hint, ...counts } },
+      });
   }
   if (status === 503) throw new ApiError('unavailable', messageOf(r.error, status));
   throw new ApiError('unknown', messageOf(r.error, status));
@@ -746,9 +756,12 @@ export class HttpApi implements Api {
     return required(await call(() => this.client.DELETE('/api/dash/v1/folders/{uid}', init), 200));
   }
 
-  async moveBoard(tenant: string, uid: string, folder: string): Promise<void> {
+  async moveBoard(tenant: string, uid: string, folder: string, confirm = false): Promise<void> {
     this.checkTenant(tenant);
-    const init = { params: { path: { uid } }, body: { folder } };
+    const init = {
+      params: { path: { uid } },
+      body: confirm ? { folder, confirm } : { folder },
+    };
     await call(() => this.client.PUT('/api/dash/v1/boards/{uid}/folder', init), 204);
   }
 

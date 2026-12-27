@@ -29,6 +29,7 @@ import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { TextField } from '../../kit/TextField';
+import { PersonalMark } from '../../shell/PersonalMark';
 import { BOARD_LINK_STATE } from '../../shell/SidebarBoards';
 import { contextSearchString } from '../../state/contextSearch';
 import { useTimeZone } from '../../state/timeZone';
@@ -211,6 +212,7 @@ function PreviewView({ ref, ...p }: BoardListViewProps): ReactElement {
               {r.current && (
                 <span className={cx(styles['muted'])}>{`, ${t('boardList.thisBoard')}`}</span>
               )}
+              {r.personal && <PersonalMark />}
             </span>
             {meta && <Meta row={r} id={`${metaId}-${String(i)}`} tz={tz} />}
           </li>
@@ -352,6 +354,7 @@ function LiveView({ ref, ...p }: BoardListViewProps): ReactElement {
                   {r.current && (
                     <span className={cx(styles['muted'])}>{`, ${t('boardList.thisBoard')}`}</span>
                   )}
+                  {r.personal && <PersonalMark />}
                 </Link>
                 {meta && <Meta row={r} id={`${metaId}-${String(i)}`} tz={tz} />}
               </li>

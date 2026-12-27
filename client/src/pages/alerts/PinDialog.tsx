@@ -22,6 +22,7 @@ import { useApi } from '../../app/providers';
 import { allPanels } from '../../boards/editorState';
 import { managedLabel } from '../../alerts/managed';
 import { ta } from '../../alerts/t';
+import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
@@ -69,6 +70,7 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
     enabled: truncated && q.trim() !== '',
   });
   const listed = q.trim() !== '' && found.data !== undefined ? found.data : boards.data;
+  const items = listed?.items ?? [];
   const [boardUid, setBoardUid] = useState<string | null>(null);
   // The chosen board stays an option while another search is shown.
   const [chosenTitle, setChosenTitle] = useState<string | null>(null);
@@ -126,12 +128,19 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
           value={boardUid}
           placeholder={ta('alerts.pin.boardHint')}
           options={[
-            ...(boardUid !== null &&
-            chosenTitle !== null &&
-            !(listed?.items ?? []).some((b) => b.uid === boardUid)
+            ...(boardUid !== null && chosenTitle !== null && !items.some((b) => b.uid === boardUid)
               ? [{ id: boardUid, label: chosenTitle }]
               : []),
-            ...(listed?.items ?? []).map((b) => ({ id: b.uid, label: b.title })),
+            // Alert rules link to shared boards only (#879).
+            ...items.filter((b) => !b.personal).map((b) => ({ id: b.uid, label: b.title })),
+            ...items
+              .filter((b) => b.personal)
+              .map((b) => ({
+                id: b.uid,
+                label: b.title,
+                disabled: true,
+                group: t('boards.personal'),
+              })),
           ]}
           onChange={(uid) => {
             setBoardUid(uid);

@@ -101,7 +101,7 @@ schema metadata is:
 |---|---|
 | `dash.schema`, `dash.time_unit` | `metric_matrix.grid/1`, `ms` (every schema carries these two) |
 | `dash.grid.start_ms` | the step-aligned grid start |
-| `dash.grid.requested_start_ms` | the request's own start, with `start_ms ≤ it < start_ms + step_ms`; the retention decision uses it |
+| `dash.grid.requested_start_ms` | the request's own start, with `start_ms ≤ it < start_ms + step_ms`; the retention decision uses it. A [backtest](alert-rules-api.md#backtest) sends its grid's first tick, which may lie after its `from` |
 | `dash.grid.step_ms`, `dash.grid.len` | step (> 0) and the number of points (1 … 4 194 304) |
 | `dash.labels_part` | the part id of its `labels/1` part |
 | `dash.result`, `dash.source` | `metric` … `virtual`; `pulsusdb` or `postgres` |

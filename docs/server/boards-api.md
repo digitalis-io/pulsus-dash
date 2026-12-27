@@ -1408,7 +1408,7 @@ beside it a record: where the board came from, and the report of the conversion 
 | `hash` | the SHA-256 of the board at its source, 64 lower-case hex digits |
 | `name` | the file's name, at most 200 characters |
 | `converter` | the version of the converter, from 1 |
-| `report` | a JSON object of at most 512 KiB, not deeper than 32. It is stored and answered as data, as it was sent, never read. With the spec it must fit the 2 MiB of a body |
+| `report` | a JSON object of at most 512 KiB, not deeper than 32. It is stored and answered as data, its values as they were sent, never read. With the spec it must fit the 2 MiB of a body |
 | `again` | creates only: `true` makes another board of a key that has one |
 
 Board, version (`source` is `import`) and record are written in one transaction, or none of them. A bad member is
@@ -1425,7 +1425,8 @@ Board, version (`source` is `import`) and record are written in one transaction,
 - **Report.** `GET /boards/{uid}/import` is the newest record. A board without one is 404 like an unknown board.
 
 **After a move to Shared** the records written before it are their author's alone: for everyone else the board has none, in the
-report, the lookup and the refusals. They were written in private (IA-029). A replace after the move writes one that
+report, the lookup and the refusals. They were written in private (IA-029). So it is with every import of a board that somebody moves to Personal and
+back: it becomes private to its author with the second move, and for others the board counts as edited though nobody has saved it. A replace after the move writes one that
 all can read. A release before migration 49 refuses `import` with `board.json.unknownKey` and writes nothing.
 
 ### Delete

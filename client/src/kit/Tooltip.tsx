@@ -44,7 +44,7 @@ export function AnchoredTooltip({ label, anchor }: { label: string; anchor: Elem
         triggerRef={ref}
         placement="end"
         offset={space['4']}
-        className={cx(styles['tooltip'])}
+        className={cx(styles['tooltip'], styles['beside'])}
       >
         {label}
       </AriaTooltip>
