@@ -13,7 +13,7 @@ do: [authorization](authorization.md).
 |---|---|
 | `internal/auth` | passwords and their rules, the gate of the hashes, the client's address, the counters, the sessions and the switch, the changes to users |
 | `internal/store/auth.go`, `db.go` | the statements; hashes and sessions only through the `auth_*` functions of [migration 48](database.md#schema-migration-48) |
-| `internal/gateway/session.go`, `auth.go` | who a request comes from; the four routes |
+| `internal/gateway/session.go`, `auth.go`, `users.go` | who a request comes from; the four routes of sign-in; the users for administrators |
 | `cmd/pulsus-dash/userscmd.go` | the commands |
 | `client/src/signin/`, `client/src/app/sessionEnd.ts` | the sign-in page, and open pages whose session ends: [the client's page](../client/sign-in.md) |
 
@@ -78,6 +78,45 @@ While it is off, its bytes are as before.
 A body that isn't exactly the schema is 400 `auth.schema.invalid`, without naming the property: somebody may have typed a
 password in its place.
 
+## The users
+
+`gateway/users.go`, for the permission `user.manage`. For people: [Users](../user/users.md).
+
+| Route | Body | Answers |
+|---|---|---|
+| `GET /api/dash/v1/users` | — | `{"items": […]}`, every user by e-mail, disabled ones too |
+| `POST /api/dash/v1/users` | `{"email", "name", "role"}` | 201 `{"user", "temporaryPassword"}` |
+| `PATCH /api/dash/v1/users/{id}` | `{"name"?, "role"?, "active"?}` | 200, the user after it |
+| `POST /api/dash/v1/users/{id}/password` | none | 200 `{"user", "temporaryPassword"}` |
+
+A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporary` or `expired`), `temporaryUntil`, `createdAt`,
+`lastSignInAt`, `etag`, and `kept`: why the caller can't take this user's access away, `last_admin` or `self`.
+
+| Refusal | Status | `hint.reason` |
+|---|---|---|
+| Sign-in is off | 409 | `sign_in.off` |
+| The user was changed since the `etag` in `If-Match` | 409, with the user as they are now in `current` | `users.changed` |
+| No active administrator with a password of their own would be left | 409 | `users.last_admin` |
+| The caller's own role, state or password | 409 | `users.self` |
+| The e-mail is taken | 409 | `users.exists` |
+| A malformed e-mail or name, or an unknown role | 400 | none; `users.email`, `users.name`, `users.role` at the field |
+| No `If-Match`; a malformed one | 428; 400 | none |
+| The caller is no active administrator any more | 403 | `user.manage` |
+
+- **While sign-in is off none of them answers.** Everybody who reaches the server is an administrator then, and could
+  make an account for the day it is turned on.
+- **A temporary password is in one answer** (`no-store`). The database has its hash; no log, audit event or later answer has it. Lost, it is
+  replaced by another.
+- **Two administrators.** Each change locks the rows of all active administrators, then the user's. So two who take each
+  other out at once can't both succeed (`TestAdminsAgainstEachOther`), and of two changes to one user the second gets `users.changed`
+  (`TestEditUserStale`). The `etag` moves with a new temporary password too, and when its owner replaces it by their own.
+- **The caller must be an active administrator in that same transaction.** A session is answered from memory for 2 s, and for 60
+  while the database is away; somebody whose access was just taken away could otherwise use that time to make another account.
+- **Open sessions:** another role holds in them at once here and within 2 s on the other nodes; disabling and a new
+  password end them (`TestEditUserOpenSessions`). Disabling also forgets the known browsers, and a new password the failed attempts.
+- **Audit:** `user.create`, `user.update`, `user.password_reset`, with the caller, the user's id and the request's. Of a name it
+  only says that it changed, and it never has an e-mail: the log can't be corrected.
+
 ## Passwords
 
 argon2id with 32 MiB, three passes and one lane, stored as a PHC string. A stored hash that costs less is replaced after
@@ -119,7 +158,8 @@ the last four people who signed in on the browser, the last one first. It is sen
 `HMAC(KEK, "pulsus-dash device cookie v1")` (`secrets.Keyring.Derive`), so all servers have the same. New tags are made with the
 primary KEK, and the extra ones still check. An attempt with a true tag passes by the queues above: it has places of its own for all its transactions, a quarter as many as
 the sign-ins' share, and it waits for its turn (`inTurn`): from first to last one at a time for each person on each browser, and two for each person
-(`TestTargetedAttackLeavesOwner`, `TestStolenCookieHasOnePlace`, `TestInsiderLeavesOthers`). Its own counter is
+(`TestTargetedAttackLeavesOwner`, `TestStolenCookieHasOnePlace`, `TestInsiderLeavesOthers`,
+`TestSharedBrowserLeavesTheOther`). Its own counter is
 remembered as the others are. The tag opens nothing: a browser that the database doesn't know is held to the counters of strangers.
 A cookie without a tag, or a server without a KEK, goes the way of made-up ones. What is promised is in
 [the operator's page](../operations/sign-in.md#limits). `TestPoolShare` blocks both in the database and
@@ -153,5 +193,4 @@ declares `sessions_v1` in its `members` row, and `trusted_proxies` when that key
 
 ## Not in this part
 
-The page for users (part D), turning the
-switch, and Personal areas that are private in the database (E). `core.PersonalPrivate` stays false. OIDC comes after.
+Turning the switch, what becomes of a disabled user's boards, and Personal areas that are private in the database (E). `core.PersonalPrivate` stays false. OIDC comes after.

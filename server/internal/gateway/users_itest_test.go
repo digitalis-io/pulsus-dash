@@ -48,7 +48,7 @@ func TestUsersRoutes(t *testing.T) {
 			e.want("from another site, "+x[0], e.send(ada, "POST", usersRoute, newCleo, "Sec-Fetch-Site", "cross-site"), 403, "cross_origin")
 		}
 
-		for body, field := range map[string]string{
+		for body, field := range map[string]string{ // #nosec G101 -- message keys
 			`{"email":"cleo","name":"Cleo","role":"viewer"}`:                            "users.email",
 			`{"email":"cleo@example.org","name":"","role":"viewer"}`:                    "users.name",
 			`{"email":"cleo@example.org","name":"Cleo","role":"owner"}`:                 "users.role",

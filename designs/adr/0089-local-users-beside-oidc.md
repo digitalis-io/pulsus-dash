@@ -62,6 +62,11 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    same person is back. Every call names the person the page was loaded for, and the server refuses it when the session is
    somebody else's. A sign-out always ends in a new document.
 
+11. **Administrators manage users on a page, only while sign-in is on.** While it is off everybody is an administrator, and could
+   prepare an account for the day it is turned on; until then there are the commands. No administrator can take away the access of the last
+   one with a password of their own, nor their own. Each change names the state it was decided on, so that of two administrators the
+   second is told; and its caller must be an active administrator in the same transaction, since a session is answered from memory.
+
 A second factor stays the provider's (ENT-011).
 
 ## Consequences

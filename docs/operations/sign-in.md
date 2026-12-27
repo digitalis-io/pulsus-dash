@@ -55,6 +55,8 @@ pulsus-dash sign-in status --config pulsus.yaml
 - **There is no default password** and no user after an installation.
 - The e-mail is only the name to sign in with. Nothing is sent to it. Upper and lower case are the same.
 - The last active administrator with a password of their own can't be given another role.
+- Once sign-in is on, administrators do the same [on the Users page](../user/users.md), but for the first administrator and the way
+  back in. While it is off, that page only names these commands: anybody could open it.
 - Each change is in the audit log, by the name of the account that ran the command, without the password or the e-mail.
 
 ## Roles

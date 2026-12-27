@@ -174,7 +174,7 @@ describe('unit:users-page', () => {
 
   it('can’t be left while the answer with the password is on its way; a lost one is explained', async () => {
     const store = new StubUsers(() => T, 'u-ada');
-    let fail = (_: Error): void => undefined;
+    let fail: (e: Error) => void = () => undefined;
     vi.spyOn(store, 'reset').mockImplementation(
       () =>
         new Promise((_, reject) => {

@@ -234,10 +234,28 @@
   --role: var(--series-7);
 }
 
-/* The text is the theme's own: the hue alone would not be read on its tint in every case. */
+/* The hue lies under the text at a part of its strength; the text is the theme's own, so it reads on every one. */
+.tile,
+.roleTag,
+.roleField {
+  position: relative;
+  isolation: isolate;
+}
+
+.tile::before,
+.roleTag::before,
+.roleField[data-selected]::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--role);
+  content: '';
+  opacity: var(--opacity-tag);
+  pointer-events: none;
+}
+
 .roleTag {
-  background: color-mix(in srgb, var(--role) 18%, transparent);
-  box-shadow: inset 0 0 0 var(--border-hairline) color-mix(in srgb, var(--role) 40%, transparent);
   color: var(--text);
 }
 
@@ -249,15 +267,15 @@
   width: var(--space-8);
   height: var(--space-8);
   border-radius: var(--radius);
-  background:
-    linear-gradient(165deg, var(--accent-sheen), transparent 60%),
-    color-mix(in srgb, var(--role) 26%, var(--surface-1));
-  box-shadow:
-    inset 0 0 0 var(--border-hairline) color-mix(in srgb, var(--role) 45%, transparent),
-    var(--elevation-1);
+  background: linear-gradient(165deg, var(--accent-sheen), transparent 60%), var(--surface-1);
+  box-shadow: var(--elevation-1);
   color: var(--text);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
+}
+
+.tile::before {
+  opacity: var(--opacity-section-ring);
 }
 
 .table tr[data-disabled] .tile,
@@ -366,8 +384,11 @@
   border-top: var(--border-hairline) solid var(--hairline);
 }
 
+.roleField[data-selected]::before {
+  opacity: var(--opacity-chip);
+}
+
 .roleField[data-selected] {
-  background: color-mix(in srgb, var(--role) 14%, transparent);
   box-shadow: inset var(--space-0-5) 0 0 var(--role);
 }
 
