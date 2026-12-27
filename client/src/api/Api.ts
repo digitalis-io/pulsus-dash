@@ -134,7 +134,8 @@ export interface Api {
     w: { fromMs: number; toMs: number },
     signal?: AbortSignal,
   ): Promise<AnnotationList>;
-  signOut(): Promise<void>;
+  /** Ends the session here, or with `everywhere` on every device. The page is left next. */
+  signOut(everywhere?: boolean): Promise<void>;
   /** A PromQL range query on the BFF's grid (plan #62 §4.5). */
   queryRange(tenant: string, req: RangeRequest, signal?: AbortSignal): Promise<RangeResult>;
   /** A PromQL instant query. */

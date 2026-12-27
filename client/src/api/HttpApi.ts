@@ -121,6 +121,7 @@ import { HttpContacts } from './http/contacts';
 import { eventMessages, eventSeries, getEvent, listEvents, setAck } from './http/events';
 import { HttpRouting } from './http/routing';
 import { messageOf, queryError } from './queryError';
+import { USER_HEADER, type SessionGate } from './sessionGate';
 import {
   DSF_ACCEPT,
   DSF_TYPE,
@@ -205,6 +206,7 @@ function toSession(b: Bootstrap): Session {
     defaultTenant: b.default_tenant,
     server: { version: b.server.version, commit: b.server.commit },
     canSignOut: b.can_sign_out,
+    ...(b.permissions === undefined ? {} : { permissions: b.permissions }),
     ...(http2Limits === undefined ? {} : { http2Limits }),
   };
 }
@@ -656,7 +658,17 @@ export class HttpApi implements Api {
   private readonly contacts: HttpContacts;
   private readonly routing: HttpRouting;
 
-  constructor(private readonly client: Client<paths> = createClient<paths>({ baseUrl: '' })) {
+  private readonly client: Client<paths>;
+
+  /** With `gate` every call goes through it (#60). */
+  constructor(
+    client?: Client<paths>,
+    private readonly gate?: SessionGate,
+  ) {
+    this.client = client ??= createClient<paths>({
+      baseUrl: '',
+      ...(gate === undefined ? {} : { fetch: gate.fetch }),
+    });
     this.contacts = new HttpContacts(client);
     this.routing = new HttpRouting(client);
   }
@@ -677,6 +689,7 @@ export class HttpApi implements Api {
     if (data === undefined) throw new ApiError('unknown', messageOf(error, response.status));
     const session = toSession(data);
     this.tenants = new Set(session.tenants.map((t) => t.slug));
+    this.gate?.become(session.user.id);
     return session;
   }
 
@@ -864,9 +877,19 @@ export class HttpApi implements Api {
     throw new ApiError('unknown', messageOf(r.error, status));
   }
 
-  /** Never offered: `canSignOut` is false under the fixed local principal (D12). */
-  signOut(): Promise<void> {
-    return Promise.resolve();
+  /** Not through the gate: a page whose session is over, or somebody else's by now, is signed out. */
+  async signOut(everywhere = false): Promise<void> {
+    const user = this.gate?.user() ?? null;
+    const { status } = await fetch('/auth/logout', {
+      method: 'POST',
+      headers: {
+        ...(user === null ? {} : { [USER_HEADER]: user }),
+        ...(everywhere ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(everywhere ? { body: '{"everywhere":true}' } : {}),
+    });
+    if (status !== 204 && status !== 401)
+      throw new ApiError('unavailable', `HTTP ${String(status)}`);
   }
 
   /**
