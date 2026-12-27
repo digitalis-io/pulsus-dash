@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_COVERAGE, type CategoryRow, type FrameData } from '../../data/frames';
 import { harness } from '../../test/engineHarness';
+import { CHAR_WIDTH } from '../../test/recordingContext';
 import { CATEGORY_PATTERNS } from '../patterns';
 import type { PieStyle, VisSpec } from '../api';
 import { Canvas2DEngine } from './Canvas2DEngine';
@@ -70,7 +71,7 @@ describe('unit:pie-draw', () => {
     h.frame.setSpec(spec);
     h.frame.setData(data);
     h.frame.setTimeWindow({ fromMs: 0, toMs: 1 });
-    h.frame.resize(136, 136, 1);
+    h.frame.resize(200, 200, 1);
     h.flush();
     expect(h.a11y.at(-1)).toMatchObject({ kind: 'pie', seriesTotal: 6, seriesShown: 6 });
     // Each wedge is one filled path; the percent labels are drawn on the big wedges.
@@ -178,6 +179,26 @@ describe('unit:pie-draw styles (T22 §4.2)', () => {
     const members = [1, 2, 3].map((n) => ({ key: k(n), labels: {}, name: String(n), value: 0 }));
     const t = texts(draw(spec(true), { rows: [row(36, 90), row(37, 10), row(0, 0, members)] }));
     expect(t.some((x) => x.startsWith('other'))).toBe(false);
+  });
+
+  it('a label never leaves its part: a small ring has one only where it fits', () => {
+    for (const style of STYLES) {
+      for (const donut of [true, false]) {
+        for (let size = 40; size <= 200; size += 4) {
+          const l = pieLayout(six, size, size, donut, style);
+          for (const x of draw(spec(donut, style), { size }).calls('fillText')) {
+            const text = String(x.args[0]);
+            if (!text.endsWith('%')) continue;
+            for (const side of [-1, 1]) {
+              const dx = Number(x.args[1]) + (side * CHAR_WIDTH * text.length) / 2 - l.cx;
+              const rad = Math.hypot(dx, (Number(x.args[2]) - l.cy) / l.squash);
+              expect(rad, `${style} ${String(size)} ${text}`).toBeLessThan(l.r);
+              expect(rad, `${style} ${String(size)} ${text}`).toBeGreaterThan(donut ? l.inner : -1);
+            }
+          }
+        }
+      }
+    }
   });
 
   it('a dial writes on its light in the text colour, and has a scale from a radius of 44 px', () => {

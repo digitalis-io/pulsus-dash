@@ -613,7 +613,7 @@ layer lies the same (`PieChart` passes `clean` on).
 Under the [Patterns on charts](charts.md#patterns-on-charts-opt-in) preference the part's pattern goes
 over it in `pattern-ink`, `CATEGORY_PATTERNS[i]` (`backDiagonal`, `horizontal`, `vertical`, `dots`,
 `crossHatch`, `checker`) and `grid` for the aggregate, tiled at 6 × 6 px (on a dial over its light). A
-part whose ring holds a text line and whose arc at the label's radius holds the label carries it (semibold):
+part that holds the whole box of its label carries it (semibold):
 `percent` (default), `value`, `name` or `none`; under the patterns preference or forced colours it
 sits on a `surface-2` chip. A percent on a part is whole, or has one decimal above 90 %; the legend and the
 tooltip have the decimals. A donut's labels are always the percent (`labels: none` still hides
@@ -647,7 +647,8 @@ when the cell is under 360 px wide and not wider than 5 : 4), one grid whose col
 shares (subgrid): a 10 px swatch (its colour; with the patterns preference on, the CSS gradients
 of the same patterns), the name (with the state glyph when non-OK), the value in `text` and the
 percent in `text-muted`, both in tabular figures and right-aligned. Under the pie the legend keeps its rows whole (at most 60 %
-of the cell, then it scrolls) and the pie takes the rest. Beside the pie, under 340 px the value
+of the cell, then it scrolls) and the pie takes the rest. Beside the pie it takes what its names need, at most
+half of the cell, and the pie the rest; under 340 px the value
 column goes and under 260 px the percent too; under it, the value goes below 220 px (both stay on
 the wedges, in the tooltip and in the table view). In a cell at most 200 px tall the rows take the small type but
 keep the 24 px target height (`size-target-min`), so a legend of six fits a 144 px tile and a

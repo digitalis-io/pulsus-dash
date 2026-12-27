@@ -122,8 +122,8 @@ All three accept PromQL instant/range and LogQL metric results; stat also takes 
   A gap or seam is at most a third of a tiny part beside it, and one part alone has none. A shadow is
   never cut by the cell's edge. A label sits straight on its part with at least 4.5 : 1 (where the light
   or the shade would take that away, the part keeps one colour under the label), and on a chip only under
-  the "Patterns on charts" preference or forced colours; it needs the ring's thickness and the arc's
-  length, and a part too thin for it has none. A percent on a part is whole (one decimal above 90 %); the
+  the "Patterns on charts" preference or forced colours; its box lies inside
+  its part, and a part without the room has none. A percent on a part is whole (one decimal above 90 %); the
   legend has the decimals. Forced colours draw every style as flat, level parts with seams.
   A donut's labels are
   the percent whatever `labels` names (but `none`): its hole holds the total and its legend the

@@ -104,17 +104,6 @@ const LABEL_AT: Readonly<Record<PieStyle, readonly [number, number]>> = {
   '3d': [0.77, 0.7],
 };
 
-/** The label of `w`, when its arc and the ring's thickness hold it; else null. */
-function labelOf(ctx: Ctx2D, l: PieLayout, w: Wedge, text: string | null): Label | null {
-  if (text === null) return null;
-  const at = l.r * LABEL_AT[l.style][l.inner > 0 ? 0 : 1];
-  const width = ctx.measureText(text).width;
-  const outer = l.style === 'dial' ? dialRadii(l).ring : l.r;
-  if ((outer - l.inner) * l.squash < BAR_LABEL_HEIGHT + space['1']) return null;
-  if ((w.a1 - w.a0) * at < width + space['2'] + space['0-5']) return null;
-  return { text, ...polar(l, (w.a0 + w.a1) / 2, at), half: width / 2 };
-}
-
 /** The corners of a label, about the pie's centre on its level top. */
 function corners(l: PieLayout, b: Label): (readonly [number, number])[] {
   return [-1, 1].flatMap((sx) =>
@@ -123,6 +112,38 @@ function corners(l: PieLayout, b: Label): (readonly [number, number])[] {
         [b.x + sx * b.half - l.cx, (b.y + (sy * font.size.sm) / 2 - l.cy) / l.squash] as const,
     ),
   );
+}
+
+/** Whether `label` lies inside its part `w`: between the radii `from` and `to`, 2 px off its sides. */
+function fits(l: PieLayout, w: Wedge, label: Label, from: number, to: number): boolean {
+  const mid = (w.a0 + w.a1) / 2;
+  const half = (w.a1 - w.a0) / 2;
+  return corners(l, label).every(([x, y]) => {
+    const rad = Math.hypot(x, y);
+    if (rad < from || rad > to) return false;
+    // How far the corner is from the part's middle, round the circle the shorter way.
+    const off = Math.atan2(y, x) - mid;
+    return half >= Math.PI || Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) + 2 / rad <= half;
+  });
+}
+
+/**
+ * The label of `w` where its style writes it, or as near to that as its box lies inside its part
+ * (in a dial: between the total and the ring); null when it lies in it nowhere.
+ */
+function labelOf(ctx: Ctx2D, l: PieLayout, w: Wedge, text: string | null): Label | null {
+  if (text === null) return null;
+  const half = ctx.measureText(text).width / 2;
+  const at = l.r * LABEL_AT[l.style][l.inner > 0 ? 0 : 1];
+  const to = (l.style === 'dial' ? dialRadii(l).ring : l.r) - 1;
+  const from = l.inner > 0 ? Math.max(l.inner + 1, l.style === 'dial' ? l.r * 0.48 : 0) : 0;
+  for (let d = 0; d < l.r / 3; d += 2) {
+    for (const rad of [at - d, at + d]) {
+      const label = { text, ...polar(l, (w.a0 + w.a1) / 2, rad), half };
+      if (fits(l, w, label, from, to)) return label;
+    }
+  }
+  return null;
 }
 
 /** The part of its style's light a label covers, 0 to 1. */
@@ -260,7 +281,7 @@ export function drawPie(
   for (const { label, ink } of labels) drawLabel(i, label, ink, chip);
   // The donut's hole holds the total (overflow-safe: `≥ ‹the largest part›` when the true sum
   // overflows) in figures sized to the hole, its caption `total` under them when there is room.
-  if (l.room >= 2 * BAR_LABEL_HEIGHT) {
+  if (l.room >= 1.5 * BAR_LABEL_HEIGHT) {
     const text = pieTotalText(rows, spec.unit);
     const room = 2 * l.room * 0.78;
     let px = Math.max(font.size.md, Math.min(TOTAL_MAX_PX, Math.floor(l.room * 0.46)));
