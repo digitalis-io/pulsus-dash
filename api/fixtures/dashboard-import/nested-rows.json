@@ -1,0 +1,578 @@
+{
+  "about": "The newest form with rows: a closed one, a repeated one, and an automatic grid inside a row.",
+  "source": {
+    "apiVersion": "dashboard/v2",
+    "kind": "Dashboard",
+    "metadata": {
+      "name": "nested-nested-rows"
+    },
+    "spec": {
+      "title": "Nested rows",
+      "tags": [
+        "shop"
+      ],
+      "elements": {
+        "p1": {
+          "kind": "Panel",
+          "spec": {
+            "id": 1,
+            "title": "Panel 1",
+            "description": "",
+            "links": [],
+            "data": {
+              "kind": "QueryGroup",
+              "spec": {
+                "queries": [
+                  {
+                    "kind": "PanelQuery",
+                    "spec": {
+                      "refId": "A",
+                      "hidden": false,
+                      "query": {
+                        "kind": "DataQuery",
+                        "group": "prometheus",
+                        "version": "v0",
+                        "datasource": {
+                          "name": "metrics"
+                        },
+                        "spec": {
+                          "expr": "sum(m1)",
+                          "legendFormat": ""
+                        }
+                      }
+                    }
+                  }
+                ],
+                "transformations": [],
+                "queryOptions": {}
+              }
+            },
+            "vizConfig": {
+              "kind": "VizConfig",
+              "group": "stat",
+              "version": "1",
+              "spec": {
+                "options": {
+                  "colorMode": "none"
+                },
+                "fieldConfig": {
+                  "defaults": {},
+                  "overrides": []
+                }
+              }
+            }
+          }
+        },
+        "p2": {
+          "kind": "Panel",
+          "spec": {
+            "id": 2,
+            "title": "Panel 2",
+            "description": "",
+            "links": [],
+            "data": {
+              "kind": "QueryGroup",
+              "spec": {
+                "queries": [
+                  {
+                    "kind": "PanelQuery",
+                    "spec": {
+                      "refId": "A",
+                      "hidden": false,
+                      "query": {
+                        "kind": "DataQuery",
+                        "group": "prometheus",
+                        "version": "v0",
+                        "datasource": {
+                          "name": "metrics"
+                        },
+                        "spec": {
+                          "expr": "sum(m2)",
+                          "legendFormat": ""
+                        }
+                      }
+                    }
+                  }
+                ],
+                "transformations": [],
+                "queryOptions": {}
+              }
+            },
+            "vizConfig": {
+              "kind": "VizConfig",
+              "group": "stat",
+              "version": "1",
+              "spec": {
+                "options": {
+                  "colorMode": "none"
+                },
+                "fieldConfig": {
+                  "defaults": {},
+                  "overrides": []
+                }
+              }
+            }
+          }
+        },
+        "p3": {
+          "kind": "Panel",
+          "spec": {
+            "id": 3,
+            "title": "Panel 3",
+            "description": "",
+            "links": [],
+            "data": {
+              "kind": "QueryGroup",
+              "spec": {
+                "queries": [
+                  {
+                    "kind": "PanelQuery",
+                    "spec": {
+                      "refId": "A",
+                      "hidden": false,
+                      "query": {
+                        "kind": "DataQuery",
+                        "group": "prometheus",
+                        "version": "v0",
+                        "datasource": {
+                          "name": "metrics"
+                        },
+                        "spec": {
+                          "expr": "sum(m3)",
+                          "legendFormat": ""
+                        }
+                      }
+                    }
+                  }
+                ],
+                "transformations": [],
+                "queryOptions": {}
+              }
+            },
+            "vizConfig": {
+              "kind": "VizConfig",
+              "group": "stat",
+              "version": "1",
+              "spec": {
+                "options": {
+                  "colorMode": "none"
+                },
+                "fieldConfig": {
+                  "defaults": {},
+                  "overrides": []
+                }
+              }
+            }
+          }
+        },
+        "p4": {
+          "kind": "Panel",
+          "spec": {
+            "id": 4,
+            "title": "Panel 4",
+            "description": "",
+            "links": [],
+            "data": {
+              "kind": "QueryGroup",
+              "spec": {
+                "queries": [
+                  {
+                    "kind": "PanelQuery",
+                    "spec": {
+                      "refId": "A",
+                      "hidden": false,
+                      "query": {
+                        "kind": "DataQuery",
+                        "group": "prometheus",
+                        "version": "v0",
+                        "datasource": {
+                          "name": "metrics"
+                        },
+                        "spec": {
+                          "expr": "sum(m4)",
+                          "legendFormat": ""
+                        }
+                      }
+                    }
+                  }
+                ],
+                "transformations": [],
+                "queryOptions": {}
+              }
+            },
+            "vizConfig": {
+              "kind": "VizConfig",
+              "group": "stat",
+              "version": "1",
+              "spec": {
+                "options": {
+                  "colorMode": "none"
+                },
+                "fieldConfig": {
+                  "defaults": {},
+                  "overrides": []
+                }
+              }
+            }
+          }
+        }
+      },
+      "layout": {
+        "kind": "RowsLayout",
+        "spec": {
+          "rows": [
+            {
+              "kind": "RowsLayoutRow",
+              "spec": {
+                "title": "First",
+                "collapse": false,
+                "layout": {
+                  "kind": "GridLayout",
+                  "spec": {
+                    "items": [
+                      {
+                        "kind": "GridLayoutItem",
+                        "spec": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 24,
+                          "height": 4,
+                          "element": {
+                            "kind": "ElementReference",
+                            "name": "p1"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "kind": "RowsLayoutRow",
+              "spec": {
+                "title": "For each $pod",
+                "collapse": true,
+                "repeat": {
+                  "mode": "variable",
+                  "value": "pod"
+                },
+                "layout": {
+                  "kind": "AutoGridLayout",
+                  "spec": {
+                    "maxColumnCount": 2,
+                    "items": [
+                      {
+                        "kind": "AutoGridLayoutItem",
+                        "spec": {
+                          "element": {
+                            "kind": "ElementReference",
+                            "name": "p2"
+                          }
+                        }
+                      },
+                      {
+                        "kind": "AutoGridLayoutItem",
+                        "spec": {
+                          "element": {
+                            "kind": "ElementReference",
+                            "name": "p3"
+                          }
+                        }
+                      },
+                      {
+                        "kind": "AutoGridLayoutItem",
+                        "spec": {
+                          "element": {
+                            "kind": "ElementReference",
+                            "name": "p4"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "variables": [
+        {
+          "kind": "QueryVariable",
+          "spec": {
+            "name": "pod",
+            "label": "Pod",
+            "hide": "dontHide",
+            "refresh": "onTimeRangeChanged",
+            "sort": "alphabeticalDesc",
+            "multi": true,
+            "includeAll": true,
+            "current": {
+              "text": "p1",
+              "value": [
+                "p1"
+              ]
+            },
+            "options": [],
+            "query": {
+              "kind": "DataQuery",
+              "group": "prometheus",
+              "version": "v0",
+              "datasource": {
+                "name": "metrics"
+              },
+              "spec": {
+                "__legacyStringValue": "label_values(up, pod)"
+              }
+            }
+          }
+        }
+      ],
+      "annotations": [],
+      "links": [],
+      "timeSettings": {
+        "from": "now-3h",
+        "to": "now",
+        "autoRefresh": "1m",
+        "timezone": "utc"
+      }
+    }
+  },
+  "answers": {
+    "pod": [
+      "p1",
+      "p2"
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Nested rows",
+        "time": {
+          "from": "now-3h",
+          "to": "now"
+        },
+        "refresh": "1m",
+        "timeZone": "UTC",
+        "tags": [
+          "shop"
+        ],
+        "panels": [],
+        "sections": [
+          {
+            "id": "s1",
+            "title": "First",
+            "collapsed": false,
+            "panels": [
+              {
+                "title": "Panel 1",
+                "query": {
+                  "lang": "promql",
+                  "text": "sum(m1)"
+                },
+                "vis": {
+                  "kind": "stat",
+                  "options": {
+                    "reducer": "last",
+                    "sort": "none",
+                    "layout": "single",
+                    "colourMode": "none",
+                    "graphMode": "sparkline"
+                  }
+                },
+                "id": "p1",
+                "grid": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 12,
+                  "h": 3
+                }
+              }
+            ]
+          },
+          {
+            "id": "s2",
+            "title": "For each $pod",
+            "collapsed": true,
+            "panels": [
+              {
+                "title": "Panel 2",
+                "query": {
+                  "lang": "promql",
+                  "text": "sum(m2)"
+                },
+                "vis": {
+                  "kind": "stat",
+                  "options": {
+                    "reducer": "last",
+                    "sort": "none",
+                    "layout": "single",
+                    "colourMode": "none",
+                    "graphMode": "sparkline"
+                  }
+                },
+                "id": "p2",
+                "grid": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 6,
+                  "h": 7
+                }
+              },
+              {
+                "title": "Panel 3",
+                "query": {
+                  "lang": "promql",
+                  "text": "sum(m3)"
+                },
+                "vis": {
+                  "kind": "stat",
+                  "options": {
+                    "reducer": "last",
+                    "sort": "none",
+                    "layout": "single",
+                    "colourMode": "none",
+                    "graphMode": "sparkline"
+                  }
+                },
+                "id": "p3",
+                "grid": {
+                  "x": 6,
+                  "y": 0,
+                  "w": 6,
+                  "h": 7
+                }
+              },
+              {
+                "title": "Panel 4",
+                "query": {
+                  "lang": "promql",
+                  "text": "sum(m4)"
+                },
+                "vis": {
+                  "kind": "stat",
+                  "options": {
+                    "reducer": "last",
+                    "sort": "none",
+                    "layout": "single",
+                    "colourMode": "none",
+                    "graphMode": "sparkline"
+                  }
+                },
+                "id": "p4",
+                "grid": {
+                  "x": 0,
+                  "y": 7,
+                  "w": 6,
+                  "h": 7
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "report": {
+        "verdicts": {
+          "exact": 4,
+          "approximated": 0,
+          "missing": 0
+        },
+        "look": 3,
+        "board": [
+          {
+            "code": "titleVariable",
+            "level": "look",
+            "at": "/spec/layout/spec/rows/1",
+            "args": {
+              "names": "pod"
+            }
+          }
+        ],
+        "variables": [
+          {
+            "name": "pod",
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "varUnused",
+                "level": "info",
+                "at": "/spec/variables/0"
+              }
+            ],
+            "panels": 3
+          }
+        ],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Panel 1",
+            "kind": "stat",
+            "target": [
+              "p1"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "2",
+            "title": "Panel 2",
+            "kind": "stat",
+            "target": [
+              "p2"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "repeatSame",
+                "level": "look",
+                "at": "/spec/elements/p2",
+                "args": {
+                  "name": "pod"
+                }
+              }
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Panel 3",
+            "kind": "stat",
+            "target": [
+              "p3"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "repeatSame",
+                "level": "look",
+                "at": "/spec/elements/p3",
+                "args": {
+                  "name": "pod"
+                }
+              }
+            ]
+          },
+          {
+            "source": "4",
+            "title": "Panel 4",
+            "kind": "stat",
+            "target": [
+              "p4"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "repeatSame",
+                "level": "look",
+                "at": "/spec/elements/p4",
+                "args": {
+                  "name": "pod"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

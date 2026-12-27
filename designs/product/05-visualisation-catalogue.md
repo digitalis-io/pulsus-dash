@@ -1476,7 +1476,8 @@ equivalent and the import report marks them mapped.
 **MUST** · M-UI5 · Admin, Engineer
 
 A panel of a plugin not covered by Tables 5-11 or 5-12 MUST import as a Table of the same query, with
-a "could not map" note in the import report.
+a "could not map" note in the import report. A panel whose queries are only in a language without panels here (SQL, traces, profiles) MUST
+become a text panel that keeps its place, its title and its queries, reported as missing (#888).
 
 *Acceptance:* Given a panel of an unknown plugin type, when imported, then a table viewport runs the
 panel's query and the import report lists the panel under "could not map" with its plugin id.

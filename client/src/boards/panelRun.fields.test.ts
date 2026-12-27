@@ -10,9 +10,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BoardSpec, DataPanelSpec, PanelVis } from '../api/types';
 import type { SeriesFrame } from '../data/frames';
-import type { AxisSpec } from '../engine/api';
+import type { AxisSpec, VisSpec } from '../engine/api';
 import { keyHash } from '../dev/keyHash';
 import { fromRange } from '../vis/autovis';
+import { axisUnitOf, swatchShapes } from '../vis/style';
+import { lineSides } from './panelFields';
 import { C0, R_A, T0 } from '../test/rangeFixtures';
 import {
   legendRows,
@@ -294,4 +296,239 @@ describe('unit:field-config panel plan', () => {
       stored.held?.kind === 'series' ? stored.held.series.map((s) => s.name ?? null) : [];
     expect(heldNames).toContain('rx0 in');
   });
+});
+
+// #565 (T28-001, T27-006): an override's style as the series' own.
+describe('a style per series', () => {
+  const own = (v: FrameView, k: string) => lineSpec(v).seriesStyle?.[K(k)]?.own;
+  const MODES = { drawStyle: 'bars', fillOpacity: 40, lineWidth: 0 } as const;
+
+  it('no style override changes nothing', () => {
+    const over = [{ match: name('rx0'), set: { axisPlacement: 'right' as const, decimals: 2 } }];
+    const v = frame(vis(over, { options: { stack: 'percent' } }), [S('rx0'), S('tx0')]);
+    expect(lineSpec(v).seriesStyle).toEqual({ [K('rx0')]: { axis: 'right' } });
+    expect(axis(v, 'left')?.unit).toBeUndefined();
+    expect(lineSpec(v).style?.stack).toEqual({ mode: 'percent', group: 'A' });
+  });
+
+  it('an own style starts from what the series is drawn with', () => {
+    const series = [S('a'), S('b')];
+    const right = { axisPlacement: 'right' } as const;
+    const at = (set: Override['set'], who = 'b') =>
+      own(frame(vis([{ match: name(who), set }], { options: MODES }), series), who);
+    // On the right beside a left one: the plain line, then the keys set.
+    expect(at({ ...right, style: { lineWidth: 3 } })).toEqual({
+      fill: null,
+      stack: null,
+      points: 'never',
+      width: 3,
+    });
+    expect(at({ ...right, style: { drawStyle: 'bars' } })).toEqual({
+      fill: null,
+      stack: null,
+      points: 'never',
+      draw: 'bars',
+    });
+    // On the left: the panel's bars.
+    const left = {
+      fill: { opacity: 40, gradient: 'none' },
+      stack: null,
+      points: 'auto',
+      draw: 'bars',
+      width: 3,
+    };
+    expect(at({ style: { lineWidth: 3 } }, 'a')).toEqual(left);
+    // Every series on the right: that is the one axis, so the panel's again.
+    const all = frame(
+      vis(
+        [
+          { match: { by: 'type', type: 'number' }, set: right },
+          { match: name('b'), set: { style: { lineWidth: 3 } } },
+        ],
+        { options: MODES },
+      ),
+      series,
+    );
+    expect(own(all, 'b')).toEqual(left);
+    // Opacity 0 removes the fill.
+    expect(at({ style: { fillOpacity: 0 } }, 'a')?.fill).toBeNull();
+  });
+
+  it('a right series keeps its look when it is isolated from the legend', () => {
+    const v = frame(
+      vis([{ match: name('b'), set: { axisPlacement: 'right' } }], { options: MODES }),
+      [S('a'), S('b')],
+    );
+    const iso = panelFrame(v, K('b')).spec;
+    if (iso.kind !== 'line') throw new Error('not a line');
+    // The panel's style is the plain line then: no series gets one of its own.
+    expect(iso.style).toEqual({ fill: null, stack: null, points: 'never' });
+    expect(iso.seriesStyle).toEqual({ [K('b')]: { axis: 'right' } });
+    expect(swatchShapes(iso, [K('a'), K('b')])).toBeNull();
+    const a = panelFrame(v, K('a')).spec;
+    expect(a.kind === 'line' ? a.seriesStyle : null).toEqual(lineSpec(v).seriesStyle);
+  });
+
+  it('a panel in percent without a style per series stays in percent when one is isolated', () => {
+    const v = frame(
+      vis([{ match: name('b'), set: { axisPlacement: 'right' } }], {
+        unit: { id: 'bytes' },
+        options: { stack: 'percent' },
+      }),
+      [S('a'), S('b')],
+    );
+    const units = (spec: VisSpec) => [axisUnitOf(spec, 'left'), axisUnitOf(spec, 'right')];
+    expect(units(v.spec)).toEqual([{ kind: 'percent' }, { kind: 'percent' }]);
+    expect(units(panelFrame(v, K('b')).spec)).toEqual(units(v.spec));
+    expect(units(panelFrame(v, K('a')).spec)).toEqual(units(v.spec));
+  });
+
+  it('beside own styles an isolated right series gets its plain line as its own', () => {
+    const v = frame(
+      vis(
+        [
+          { match: name('b'), set: { axisPlacement: 'right' } },
+          { match: name('a'), set: { style: { lineWidth: 3 } } },
+        ],
+        { options: MODES },
+      ),
+      [S('a'), S('b')],
+    );
+    const iso = panelFrame(v, K('b')).spec;
+    if (iso.kind !== 'line') throw new Error('not a line');
+    expect(iso.style).toEqual(lineSpec(v).style);
+    expect(iso.seriesStyle?.[K('b')]?.own).toEqual({ fill: null, stack: null, points: 'never' });
+  });
+
+  const PERCENT = { kind: 'percent' };
+  const sideOf = (v: FrameView, k: string) => lineSpec(v).seriesStyle?.[K(k)]?.axis ?? 'left';
+
+  it('a style never puts two units into one percent stack (code review B1, 4)', () => {
+    const units: Override[] = ['c', 'd'].map((n) => ({
+      match: name(n),
+      set: { unit: { id: 'seconds' } },
+    }));
+    const at = (more: Override[]) => {
+      const v = frame(
+        vis([...units, ...more], { unit: { id: 'bytes' }, options: { stack: 'percent' } }),
+        ['a', 'b', 'c', 'd'].map((n) => S(n)),
+      );
+      return [['a', 'b', 'c', 'd'].map((n) => sideOf(v, n)), v.unitsNote] as const;
+    };
+    const plain = at([]);
+    expect(plain).toEqual([['left', 'left', 'right', 'right'], undefined]);
+    expect(at([{ match: name('a'), set: { style: { lineWidth: 3 } } }])).toEqual(plain);
+    // Both axes hold shares: a series that leaves its stack stays, and the header says so.
+    expect(at([{ match: name('a'), set: { style: { stack: 'none' } } }])).toEqual([plain[0], true]);
+    const styled = frame(
+      vis([...units, { match: name('a'), set: { style: { stack: 'none' } } }], {
+        unit: { id: 'bytes' },
+        options: { stack: 'percent' },
+      }),
+      ['a', 'b', 'c', 'd'].map((n) => S(n)),
+    );
+    // The axis reads as the series that stayed do.
+    expect(axis(styled, 'left')?.unit).toEqual(PERCENT);
+    expect(axis(styled, 'right')?.unit).toEqual(PERCENT);
+  });
+
+  it.each(['limit', 'web', 'worker'])(
+    'whichever series leaves a percent stack, the others stay as they are: %s',
+    (gone) => {
+      const all = ['limit', 'web', 'worker'];
+      const v = frame(
+        vis([{ match: name(gone), set: { style: { stack: 'none', lineStyle: 'dash' } } }], {
+          unit: { id: 'bytes' },
+          options: { stack: 'percent', fillOpacity: 70 },
+        }),
+        all.map((n) => S(n)),
+      );
+      for (const n of all) expect(sideOf(v, n)).toBe(n === gone ? 'right' : 'left');
+      expect(axis(v, 'left')?.unit).toEqual(PERCENT);
+      expect(axisUnitOf(v.spec, 'right').kind).toBe('bytes');
+      expect(v.unitsNote).toBeUndefined();
+      const split = lineSides(
+        vis([{ match: name(gone), set: { style: { stack: 'none' } } }], {
+          options: { stack: 'percent' },
+        }),
+        all.map((n) => ({
+          key: n,
+          displayName: n,
+          unit: { kind: 'none' },
+          axisPlacement: 'left',
+          placementSet: false,
+          style: n === gone ? { stack: 'none' } : null,
+          decimals: null,
+          noValue: null,
+          min: null,
+          max: null,
+        })) as never,
+      );
+      expect(split).toEqual(all.map((n) => n === gone));
+    },
+  );
+
+  it('percent moves another unit right, and each axis has its unit', () => {
+    const v = frame(
+      vis(
+        [
+          {
+            match: name('total'),
+            set: { unit: { id: 'bytes' }, style: { stack: 'none', drawStyle: 'line' } },
+          },
+        ],
+        { options: { stack: 'percent' } },
+      ),
+      [S('a'), S('b'), S('total')],
+    );
+    expect(lineSpec(v).seriesStyle?.[K('total')]?.axis).toBe('right');
+    expect(axis(v, 'left')?.unit).toEqual({ kind: 'percent' });
+    expect(axis(v, 'right')?.unit?.kind).toBe('bytes');
+    expect(v.unitsNote).toBeUndefined();
+  });
+
+  it('the limits of all series do not follow one apart to an axis of another unit (review B2, 1)', () => {
+    const at = (
+      all: { min: number; max: number },
+      set: Override['set'],
+      o: Partial<Vis> = {},
+      unit: 'bytes' | 'percent' = 'bytes',
+    ) => {
+      const base = vis([{ match: name('b'), set }], { unit: { id: unit }, ...o });
+      const v = frame({ ...base, fields: { ...base.fields, defaults: all } }, [S('a'), S('b')]);
+      expect(sideOf(v, 'b')).toBe('right');
+      return { left: limits(axis(v, 'left')), right: limits(axis(v, 'right')) };
+    };
+    const into = { style: { stack: 'percent' } } as const;
+    const out = { style: { stack: 'none' } } as const;
+    const percent = { options: { stack: 'percent' } } as const;
+    const bytes = { min: 0, max: 5e9 };
+    const shares = { min: 0, max: 100 };
+    const none = [null, null];
+    expect(at(bytes, into)).toEqual({ left: [0, 5e9], right: none });
+    expect(at(shares, out, percent)).toEqual({ left: [0, 100], right: none });
+    // Its own limits do, the same value as all series' too.
+    expect(at(bytes, { ...into, max: 50 }).right).toEqual([null, 50]);
+    expect(at(shares, { ...out, max: 100 }, percent).right).toEqual([null, 100]);
+    // So do the right axis's, and all series' where the unit is the same.
+    const stored = { axes: { right: { min: 1, max: 9 } } };
+    expect(at(bytes, into, stored).right).toEqual([1, 9]);
+    expect(at(shares, into, {}, 'percent').right).toEqual([0, 100]);
+    // Placed by hand, the same.
+    expect(at(bytes, { ...into, axisPlacement: 'right' }).right).toEqual(none);
+  });
+
+  it.each(['a', 'b'])(
+    'the only one in a percent stack leaves the others where they are: %s',
+    (one) => {
+      const v = frame(vis([{ match: name(one), set: { style: { stack: 'percent' } } }]), [
+        S('a'),
+        S('b'),
+      ]);
+      const other = one === 'a' ? 'b' : 'a';
+      expect([sideOf(v, one), sideOf(v, other)]).toEqual(['right', 'left']);
+      expect(axis(v, 'right')?.unit).toEqual(PERCENT);
+      expect(axis(v, 'left')?.unit).toBeUndefined();
+    },
+  );
 });

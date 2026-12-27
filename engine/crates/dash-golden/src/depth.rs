@@ -13,8 +13,9 @@ use dash_marks::line::{Renderer, RendererOptions};
 use dash_marks::text::{SharedText, TextHandle};
 use dash_marks::{Align, Baseline, DrawList, FontKind, MarkItem, TextAnchor, TextRun};
 use dash_scales::Range64;
-use dash_scene::camera::{OrbitCamera, Projection};
+use dash_scene::camera::{MorphCamera, OrbitCamera, Projection};
 use dash_scene::lane_labels::Orientation;
+use dash_scene::style::LineStyle;
 use dash_scene::{
     AxisPlacement, AxisSide, AxisSpec, Band, Camera, ColourBy, ColourSource, Comparison,
     ComparisonState, EventMark, LineSpec, PlotCamera, RegionBand, SeriesStyle, Size64, Theme,
@@ -51,7 +52,7 @@ pub const PAGES_3D: [&str; 10] = [
 /// The pages of `golden:3d-style-forms` (#410; T27 §4.3, T27-011): the line style's forms per
 /// lane, each in both looks; part 2 the points' sprites (alone and over a line), the bars' boxes
 /// and a stack of bars with its group total.
-pub const STYLE_PAGES_3D: [&str; 9] = [
+pub const STYLE_PAGES_3D: [&str; 10] = [
     "style-smooth",
     "style-step",
     "style-dash",
@@ -61,6 +62,8 @@ pub const STYLE_PAGES_3D: [&str; 9] = [
     "style-line-points",
     "style-bars",
     "style-bars-stacked",
+    // #565 (T27-010): a style per series: a plain line over its area, dashes, bars, a fill on the right.
+    "style-mixed",
 ];
 
 /// The looks of `golden:3d-style-forms`: the waterfall and the perspective floor.
@@ -299,6 +302,36 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
             };
             series_of(90, 4, base, base / 3.0, 0.0, 48)
         }
+        "style-mixed" => {
+            spec.area = true;
+            spec.axes = vec![
+                AxisSpec::new(AxisSide::Left),
+                AxisSpec::new(AxisSide::Right),
+            ];
+            let own = |style: &str| -> Result<Option<LineStyle>, String> {
+                serde_json::from_str(style)
+                    .map(Some)
+                    .map_err(|e| e.to_string())
+            };
+            for (j, axis, style) in [
+                (1, None, r#"{"dash":[8,4],"width":1.5}"#),
+                (
+                    2,
+                    None,
+                    r#"{"draw":"bars","fill":{"opacity":70,"gradient":"none"}}"#,
+                ),
+                (
+                    3,
+                    Some(AxisPlacement::Right),
+                    r#"{"fill":{"opacity":35,"gradient":"opacity"},"interpolation":"smooth","width":2}"#,
+                ),
+            ] {
+                let own = own(style)?;
+                spec.series_style
+                    .insert(format!("{:016x}", KEYS[j]), SeriesStyle { axis, own });
+            }
+            series_of(90, 4, 120.0, 40.0, 0.0, 48)
+        }
         "line-thresholds" => {
             spec.thresholds = vec![
                 threshold(140.0, ThresholdState::Watch, "≥ 140 rps"),
@@ -520,6 +553,25 @@ pub fn render_labels(
 /// Renders page `id` at `pose`, with text.
 pub fn render_3d(ctx: &GpuContext, id: &str, theme: Theme, pose: Pose) -> Result<Image, String> {
     let v = viewport(id, theme, CSS_3D, pose)?;
+    render_with_text(ctx, &build_frame(&v).list)
+}
+
+/// The page `id` at progress `p` of its morph from the 2D picture into the waterfall (#565).
+pub fn render_morph_start(
+    ctx: &GpuContext,
+    id: &str,
+    theme: Theme,
+    p: f64,
+) -> Result<Image, String> {
+    let mut v = viewport(id, theme, CSS_3D, Pose::Default)?;
+    if let Camera::Orbit3D(to) = v.camera {
+        v.camera = Camera::Morph(MorphCamera {
+            from: to.plot,
+            to,
+            t: p,
+        });
+    }
+    v.view.p = p;
     render_with_text(ctx, &build_frame(&v).list)
 }
 

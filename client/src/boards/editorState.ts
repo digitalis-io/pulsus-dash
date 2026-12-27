@@ -6,7 +6,8 @@
  * View-mode collapse is a URL override (`isCollapsed`), not state here. #198 Part 3a (§3.3) adds a
  * widget (`addWidget`, with the vis and size its registry def gives) and edits one (`updateWidget`).
  * #216 Part 2b (§4.3) sets the board's tags (`setTags`); #300 its variable definitions
- * (`setVariables`).
+ * (`setVariables`). #565 (T28 §4.7) holds, by panel, the field overrides a change of kind set aside: they
+ * change with the panel, go with the draft (loaded, saved) or the panel, and a copy has its own.
  */
 import type {
   Board,
@@ -23,6 +24,7 @@ import type {
 import type { SectionOverrides } from '../state/boardParams';
 import { isDataPanel, isWidgetKind, isWidgetPanel } from '../widgets/spec';
 import { t } from '../i18n/t';
+import type { HeldFields } from './fields';
 import { applyOp, firstFree, fits, type LayoutOp, overlaps } from './layout';
 import { canonicalJson, MAX_PANELS, MAX_SECTIONS, nextPanelId, nextSectionId } from './spec';
 
@@ -32,6 +34,8 @@ export interface BoardPageState {
   mode: 'view' | 'edit';
   head: Board;
   draft: BoardSpec;
+  /** By panel id: what its kind refuses of its field configuration; never saved (#565). */
+  held: Readonly<Record<string, HeldFields>>;
   /** The panel the editor shows (Edit mode). */
   selected: string | null;
   save: { status: SaveStatus; fields: FieldError[] };
@@ -71,6 +75,8 @@ export type BoardAction =
       id: string;
       /** A data panel's edit (plan #198 Part 1 §4.2); on a widget only `title` applies. */
       patch: PanelPatch;
+      /** The held field overrides after this edit; absent: as they are. */
+      held?: HeldFields | null;
     }
   | {
       type: 'addWidget';
@@ -108,6 +114,7 @@ export function initialState(board: Board): BoardPageState {
     mode: 'view',
     head: board,
     draft: board.spec,
+    held: {},
     selected: null,
     save: { status: 'idle', fields: [] },
     conflict: null,
@@ -221,6 +228,13 @@ const EDITS: ReadonlySet<BoardAction['type']> = new Set([
   'toggleSection',
 ]);
 
+/** `held` with panel `id` holding `h` (null: nothing); `held` itself when that changes nothing. */
+function heldWith(held: BoardPageState['held'], id: string, h: HeldFields | null) {
+  if ((held[id] ?? null) === h) return held;
+  const rest = Object.fromEntries(Object.entries(held).filter(([k]) => k !== id));
+  return h === null ? rest : { ...rest, [id]: h };
+}
+
 /** The draft with section `id` replaced by `f(section)`. */
 function withSection(spec: BoardSpec, id: string, f: (s: SectionSpec) => SectionSpec): BoardSpec {
   return { ...spec, sections: spec.sections.map((x) => (x.id === id ? f(x) : x)) };
@@ -288,6 +302,7 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
         ...s,
         head: a.board,
         draft: a.board.spec,
+        held: {},
         selected: null,
         conflict: null,
         remote: null,
@@ -342,6 +357,7 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       const selectedGone = gone.panels.some((p) => p.id === s.selected);
       return {
         ...edited(s, { ...s.draft, sections: s.draft.sections.filter((x) => x.id !== a.id) }),
+        held: gone.panels.reduce((held, p) => heldWith(held, p.id, null), s.held),
         selected: selectedGone ? null : s.selected,
       };
     }
@@ -358,7 +374,8 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       const grid = gridOf(s.draft, a.id);
       if (grid === null) return s;
       const panels = panelsOf(s.draft, grid).map((p) => (p.id === a.id ? patched(p, a.patch) : p));
-      return edited(s, withPanels(s.draft, grid, panels));
+      const next = edited(s, withPanels(s.draft, grid, panels));
+      return a.held === undefined ? next : { ...next, held: heldWith(s.held, a.id, a.held) };
     }
     case 'updateWidget': {
       const grid = gridOf(s.draft, a.id);
@@ -375,6 +392,7 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       const panels = panelsOf(s.draft, grid).filter((p) => p.id !== a.id);
       return {
         ...edited(s, withPanels(s.draft, grid, panels)),
+        held: heldWith(s.held, a.id, null),
         selected: s.selected === a.id ? null : s.selected,
       };
     }
@@ -393,6 +411,7 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       };
       return {
         ...edited(s, withPanels(s.draft, grid, [...panelsOf(s.draft, grid), copy])),
+        held: heldWith(s.held, copy.id, s.held[p.id] ?? null),
         announce: t('panel.duplicated', {
           title: copy.title === '' ? t('panel.untitled') : copy.title,
         }),
@@ -465,6 +484,7 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
         ...s,
         head: a.board,
         draft: a.board.spec,
+        held: {},
         remote: null,
         conflict: null,
         save: { status: 'saved', fields: [] },

@@ -25,6 +25,7 @@
     "gen:xss-e2e-cases": "node scripts/gen-xss-e2e-cases.ts",
     "token-lint": "node scripts/token-lint.ts",
     "size": "node scripts/bundle-size.ts",
+    "import-boards": "node scripts/import-boards.ts",
     "geo-data": "node scripts/check-geo-data.ts",
     "check:lockfile": "node scripts/check-lockfile.ts",
     "origins": "node scripts/check-build-origins.ts && node scripts/check-bundle-modules.ts dist dist-http",

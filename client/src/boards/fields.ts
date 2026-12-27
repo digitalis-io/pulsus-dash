@@ -8,7 +8,9 @@ import type {
   FieldConfig,
   FieldDefaults,
   FieldMatcher,
+  FieldOverride,
   FieldProps,
+  LineStyleOptions,
   PanelVis,
   PanelVisKind,
 } from '../api/types';
@@ -38,6 +40,8 @@ export interface FieldRules {
   readonly str: (pointer: string, s: string, rule: (s: string) => string | null) => void;
   /** `vis.unit`'s rules (board spec v8) at `pointer`. */
   readonly unit: (pointer: string, u: PanelUnit) => void;
+  /** A line's style rules (board spec v34, #565) at `pointer`. */
+  readonly style: (pointer: string, s: LineStyleOptions) => void;
 }
 
 const runes = (s: string): number => Array.from(s).length;
@@ -114,7 +118,8 @@ function matcher(r: FieldRules, mp: string, m: FieldMatcher): void {
 }
 
 function props(r: FieldRules, sp: string, s: FieldProps, stat: boolean): void {
-  const n = [s.unit, s.decimals, s.min, s.max, s.noValue, s.displayName, s.axisPlacement].filter(
+  const { unit, decimals, min, max, noValue, displayName, axisPlacement, style } = s;
+  const n = [unit, decimals, min, max, noValue, displayName, axisPlacement, style].filter(
     (x) => x !== undefined,
   ).length;
   if (n === 0 || n > MAX_FIELD_PROPS) r.add(sp, 'board.fields.set.count');
@@ -140,6 +145,12 @@ function props(r: FieldRules, sp: string, s: FieldProps, stat: boolean): void {
         PLACEMENTS.includes(x) ? null : 'board.fields.axisPlacement.invalid',
       );
     }
+  }
+  // Last: a line's style (board spec v34, #565), at least one key, each by its option's rule.
+  if (style !== undefined) {
+    if (stat) r.add(`${sp}/style`, 'board.json.unknownKey');
+    else if (Object.keys(style).length === 0) r.add(`${sp}/style`, 'board.fields.style.invalid');
+    else r.style(`${sp}/style`, style);
   }
 }
 
@@ -169,30 +180,78 @@ export function checkFields(r: FieldRules, pointer: string, vis: PanelVis): void
 }
 
 /**
- * The field configuration `kind` keeps (#421): line and stat keep it, a stat minus what it refuses
- * (`axisPlacement`, `defaults.min` and `max`) and any override left with nothing to set; any other
- * kind none. Undefined when none is left.
+ * One override's part that a kind refuses, and its place, counted in the overrides the kind keeps:
+ * with `kept` the rest of the override is the one at `at`; without, all of it is held, and `at` of
+ * the kept ones come before it. Several at one place are in their order.
  */
-export function keepFields(
+export interface HeldOverride {
+  readonly at: number;
+  readonly kept: boolean;
+  /** The editor's card it belongs to, while that stores nothing (a draft, its value being typed). */
+  readonly card?: number;
+  readonly override: FieldOverride;
+}
+
+/** What a kind refuses of a field configuration (#565): held beside the draft, never saved. */
+export interface HeldFields {
+  readonly defaults?: FieldDefaults;
+  readonly overrides: readonly HeldOverride[];
+}
+
+/** `o` cut in two: the members of `refused`, and the others; each undefined when empty. */
+function cut<T extends object>(o: T | undefined, refused: readonly (keyof T)[]) {
+  const all = Object.entries(o ?? {});
+  const part = (take: boolean): T | undefined => {
+    const some = all.filter(([k]) => refused.includes(k as keyof T) === take);
+    return some.length === 0 ? undefined : (Object.fromEntries(some) as T);
+  };
+  return { kept: part(false), held: part(true) };
+}
+
+/**
+ * A field configuration for `kind` (#421, #565): `kept`, what the kind takes, and `held`, the rest.
+ * A line takes all; a stat not `axisPlacement`, `style`, `defaults.min` and `max`, nor an override
+ * left with nothing to set; any other kind nothing. Undefined and null when there is none.
+ */
+export function splitFields(
   kind: PanelVisKind,
   fields: FieldConfig | undefined,
-): FieldConfig | undefined {
-  if (fields === undefined || !FIELD_KINDS.includes(kind)) return undefined;
-  if (kind !== 'stat') return fields;
-  const out: FieldConfig = {};
-  if (fields.defaults !== undefined) {
-    const d: FieldDefaults = { ...fields.defaults };
-    delete d.min;
-    delete d.max;
-    if (Object.keys(d).length > 0) out.defaults = d;
+): { readonly kept: FieldConfig | undefined; readonly held: HeldFields | null } {
+  if (fields === undefined || kind === 'line') return { kept: fields, held: null };
+  const { defaults, overrides = [], ...other } = fields;
+  if (kind !== 'stat') {
+    const held = overrides.map((override) => ({ at: 0, kept: false, override }));
+    if (defaults === undefined && held.length === 0) return { kept: undefined, held: null };
+    return {
+      kept: undefined,
+      held: { ...(defaults === undefined ? {} : { defaults }), overrides: held },
+    };
   }
-  const overrides = (fields.overrides ?? [])
-    .map((o) => {
-      const set: FieldProps = { ...o.set };
-      delete set.axisPlacement;
-      return { ...o, set };
-    })
-    .filter((o) => Object.keys(o.set).length > 0);
-  if (overrides.length > 0) out.overrides = overrides;
-  return Object.keys(out).length === 0 ? undefined : out;
+  const d = cut(defaults, ['min', 'max']);
+  const left: FieldOverride[] = [];
+  const held: HeldOverride[] = [];
+  overrides.forEach((o) => {
+    const set = cut<FieldProps>(o.set, ['axisPlacement', 'style']);
+    const kept = set.kept !== undefined;
+    if (set.held !== undefined) {
+      held.push({ at: left.length, kept, override: { ...o, set: set.held } });
+    }
+    if (set.kept !== undefined) left.push({ ...o, set: set.kept });
+  });
+  const kept: FieldConfig = {
+    ...other,
+    ...(d.kept === undefined ? {} : { defaults: d.kept }),
+    ...(left.length === 0 ? {} : { overrides: left }),
+  };
+  const none = d.held === undefined && held.length === 0;
+  return {
+    kept: Object.keys(kept).length === 0 ? undefined : kept,
+    held: none ? null : { ...(d.held === undefined ? {} : { defaults: d.held }), overrides: held },
+  };
 }
+
+/** The field configuration `kind` keeps (`splitFields`). */
+export const keepFields = (
+  kind: PanelVisKind,
+  fields: FieldConfig | undefined,
+): FieldConfig | undefined => splitFields(kind, fields).kept;

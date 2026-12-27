@@ -22,6 +22,8 @@ export interface SegmentedOption<K extends string> {
   readonly glyph?: ReactNode;
   /** The id of the text that describes the option (why a disabled option is disabled, #528). */
   readonly describedBy?: string;
+  /** In use though not chosen here: outlined, not filled (an inherited value, #565). */
+  readonly isCurrent?: boolean;
 }
 
 export interface SegmentedControlProps<K extends string> {
@@ -121,7 +123,7 @@ export function SegmentedControl<K extends string>({
         <ToggleButton
           key={o.id}
           id={o.id}
-          className={cx(styles['item'])}
+          className={cx(styles['item'], o.isCurrent === true && styles['current'])}
           {...(onReselect === undefined
             ? {}
             : {

@@ -9,8 +9,8 @@ use std::sync::Arc;
 use common::*;
 use dash_gpu::{GpuContext, HeadlessTarget, Tier};
 use dash_marks::DrawList;
-use dash_marks::DrawnEvent;
 use dash_marks::line::{Pending, Renderer, RendererOptions, Sync};
+use dash_marks::{DrawnEvent, MarkItem};
 use dash_scene::{Band, Camera, PlotCamera, Range64, Size64, Theme, Viewport, VisSpec, build};
 use pulsus_synth::{GALLERY_WINDOW, GalleryLine, gallery_line};
 
@@ -168,4 +168,111 @@ fn defer_readback_failure_bounded() {
             Pending::Idle
         ]
     );
+}
+
+/// `list` with its Line item drawn as two: every series, then series 0 alone.
+fn two_items(line: GalleryLine) -> DrawList {
+    let mut l = list(line);
+    let Some(at) = l
+        .items
+        .iter()
+        .position(|i| matches!(i, MarkItem::Line { .. }))
+    else {
+        panic!("no line")
+    };
+    let mut small = l.items[at].clone();
+    if let MarkItem::Line {
+        series,
+        colour_slots,
+        ..
+    } = &mut small
+    {
+        *series = 0..1;
+        colour_slots.truncate(1);
+    }
+    l.items.insert(at + 1, small);
+    l
+}
+
+/// #565 part B, review r3 row 1: the total and the read-back are per Line item. A large item
+/// before a small one is cut at the capacity; only its own total tells.
+#[test]
+fn defer_checks_every_item() {
+    let max = Some(4096);
+    let ctx = ctx(Tier::T1);
+    for small_first in [false, true] {
+        let mut l = two_items(GalleryLine::Line600);
+        if small_first {
+            let at = l.items.len() - 2;
+            l.items.swap(at, at + 1);
+        }
+        let mut block = renderer(&ctx, Sync::Block, max);
+        let (want, ev) = render(&ctx, &mut block, &l);
+        assert_eq!(ev, Some(DRAWN));
+        let mut r = renderer(&ctx, Sync::Defer, max);
+        let mut t = target(&ctx, &l);
+        assert_eq!(r.render(&ctx, &l, &mut t), None);
+        settle(&ctx);
+        assert_eq!(r.poll(), Pending::Rerun, "small first: {small_first}");
+        assert_eq!(r.poll(), Pending::Idle);
+        assert_eq!(r.render(&ctx, &l, &mut t), Some(DRAWN));
+        assert!(
+            t.read(&ctx) == want,
+            "small first {small_first}: the rerun frame differs from the blocking one"
+        );
+        // Both totals are kept: a further frame of the same items reads nothing back.
+        assert_eq!(r.render(&ctx, &l, &mut t), Some(DRAWN));
+        assert_eq!(r.poll(), Pending::Idle);
+    }
+}
+
+/// Two items whose totals both fit are complete after one read-back each.
+#[test]
+fn defer_two_items_complete() {
+    let ctx = ctx(Tier::T1);
+    let l = two_items(GalleryLine::Line50);
+    let mut block = renderer(&ctx, Sync::Block, None);
+    let (want, _) = render(&ctx, &mut block, &l);
+    let mut r = renderer(&ctx, Sync::Defer, None);
+    let mut t = target(&ctx, &l);
+    assert_eq!(r.render(&ctx, &l, &mut t), None);
+    settle(&ctx);
+    assert_eq!(r.poll(), Pending::Complete(DRAWN));
+    assert!(t.read(&ctx) == want);
+    assert_eq!(r.render(&ctx, &l, &mut t), Some(DRAWN));
+    assert_eq!(r.poll(), Pending::Idle);
+}
+
+/// The same with a sweep (#565, review r3 row 1): the items' areas first, then their strokes, each
+/// item drawn twice in a frame. The first `poll` asks for a rerun; the next frame is the blocking
+/// one, with nothing more to read.
+#[test]
+fn defer_checks_every_swept_item() {
+    let max = Some(4096);
+    let ctx = ctx(Tier::T1);
+    let mut l = two_items(GalleryLine::Line600);
+    for i in &mut l.items {
+        if let MarkItem::Line { area, .. } = i {
+            *area = Some(dash_marks::desc::Area { alpha_top: 0.1 });
+        }
+    }
+    let Some(at) = l
+        .items
+        .iter()
+        .position(|i| matches!(i, MarkItem::Line { .. }))
+    else {
+        panic!("no line")
+    };
+    l.items.insert(at, MarkItem::Sweep);
+    let mut block = renderer(&ctx, Sync::Block, max);
+    let (want, ev) = render(&ctx, &mut block, &l);
+    assert_eq!(ev, Some(DRAWN));
+    let mut r = renderer(&ctx, Sync::Defer, max);
+    let mut t = target(&ctx, &l);
+    assert_eq!(r.render(&ctx, &l, &mut t), None);
+    settle(&ctx);
+    assert_eq!(r.poll(), Pending::Rerun);
+    assert_eq!(r.render(&ctx, &l, &mut t), Some(DRAWN));
+    assert!(t.read(&ctx) == want, "the rerun frame differs");
+    assert_eq!(r.poll(), Pending::Idle);
 }

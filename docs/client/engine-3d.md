@@ -189,6 +189,13 @@ series, takes no label band, and its labels and series fade in with the morph. A
 swaps places with the right group, which is then the chart's primary axis on the right, as in
 the 2D view.
 
+**A style per series** (#565, [ADR-0090](../../designs/adr/0090-a-line-style-per-series.md)). With an
+`own` the lanes keep the 2D view's passes: fills, bars, strokes. A `LaneFill` or `LaneMarks` then names
+its Line item (`owner`, its ordinal in the list) and takes the view, depth and alpha from it, and the
+passes that sweep over every Line are `MarkItem::Sweep` items. Lanes do not move: a group takes its
+series' lanes from the plan. The pick takes the bars' groups first (`Pick3dItem`). Without an `own` the
+list is the one of before. `golden:3d-style-forms` has the page `style-mixed`.
+
 **Series caps.** 2D draws 500 series (ADR-0014 §4); 3D and the morph draw up to 2 000, one lane
 each. The coverage notice in 2D reads "500 of 2,000 series".
 

@@ -190,7 +190,7 @@ pub fn page_viewport(
 /// The layer pages (plan #68 C2c1): gallery pages with threshold lines and event lines, whose
 /// inputs (spec JSON, series and event times) are the `engine/fixtures/layer.json` cases of the
 /// same id (written from `dev/gallery.ts` by `engine-fixtures.ts`).
-pub const LAYER_PAGES: [&str; 24] = [
+pub const LAYER_PAGES: [&str; 25] = [
     "line-thresholds",
     "line-events",
     "line-area",
@@ -223,6 +223,8 @@ pub const LAYER_PAGES: [&str; 24] = [
     // #526 part B (T27-013 (b), (c), T27-009 (c)): a board panel's alert tint, range area, lane
     // band and problem series.
     "line-alerts",
+    // #565 (T27-010): a style per series, on both axes.
+    "line-mixed",
 ];
 
 /// A fixture number: a JSON number or "NaN", "Infinity", "-Infinity".
@@ -515,6 +517,7 @@ pub fn line_list(
         items.push(MarkItem::Line {
             dash: None,
             dash_start: None,
+            hover_layer: None,
             far: is_far(&enc, chunk.finite),
             area: None,
             reveal: None,

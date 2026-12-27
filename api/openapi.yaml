@@ -2302,7 +2302,7 @@ components:
         ref: { type: string, enum: [A, B, C, D] }
     # An override's properties (T28-003, T28-006, T27-006): the unit (vis.unit's rules), decimals,
     # min, max and noValue as FieldDefaults, the display name (1 to 256 code points, {{label}}
-    # templates) and, on a line, the axis placement.
+    # templates) and, on a line, the axis placement and the series' style.
     FieldProps:
       type: object
       additionalProperties: false
@@ -2314,6 +2314,32 @@ components:
         noValue: { type: string }
         displayName: { type: string }
         axisPlacement: { type: string, enum: [left, right, hidden] }
+        style: { $ref: '#/components/schemas/LineStyleOptions' }
+    # Board spec v34, the field-style version (#565, T28 §6): one line series' own style, at least one
+    # of a line's vis.options but colourBy and tooltip, merged over the panel's key by key. A key that
+    # needs another (gradientMode, dash, connectBelowMs) needs it here. Server rules
+    # (board.options.<key>.invalid; none: board.fields.style.invalid).
+    LineStyleOptions:
+      type: object
+      additionalProperties: false
+      properties:
+        fillOpacity: { type: number }
+        gradientMode: { type: string, enum: [none, opacity, hue, scheme] }
+        stack: { type: string, enum: [none, normal, percent] }
+        stackGroup: { type: string }
+        drawStyle: { type: string, enum: [line, bars, points] }
+        lineWidth: { type: number }
+        lineStyle: { type: string, enum: [solid, dash, dot] }
+        dash: { type: array, minItems: 2, maxItems: 2, items: { type: number } }
+        showPoints: { type: string, enum: [auto, always, never] }
+        pointSize: { type: number }
+        transform: { type: string, enum: [none, negativeY] }
+        barWidth: { type: number }
+        barAlignment: { type: string, enum: [before, centre, after] }
+        lineInterpolation: { type: string, enum: [linear, smooth, stepBefore, stepAfter] }
+        nulls: { type: string, enum: [gap, connect, zero] }
+        connectBelowMs: { type: number }
+        gapAboveMs: { type: number }
     # Board spec v24 (#408, T27 §6): a panel's value axes.
     Axes:
       type: object

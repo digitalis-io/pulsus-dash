@@ -51,41 +51,19 @@ import { drawBarchart, type BarPick } from './barchart';
 import { drawPie } from './pie';
 import { drawStat } from './stat';
 import { drawGaugeTiles } from './gauge';
-import { drawEdgeSegments } from './edgeSegments';
-import { drawAreas, type AreaPaint } from './area';
-import {
-  colourStrips,
-  colouringOf,
-  drawColouredFills,
-  inBand,
-  rampFillGradient,
-  strokeColoured,
-} from './colourBy';
-import { bandPolygons, drawFills, schemeBands, strokeBanded } from './fill';
-import { axisUnitOf, stackedOf, styleOf, type StackedFrame } from '../../vis/style';
-import { drawOf, negatedExtent, replacesStroke, strokeOf } from '../../vis/drawStyle';
-import { interpolationOf } from '../../vis/interpolation';
-import { drawStyledSeries, type StyledParts } from './drawStyle';
+import { axisUnitOf, drawnOf, negatesAny, type StackedFrame } from '../../vis/style';
+import { negatedExtent } from '../../vis/drawStyle';
 import {
   drawAxisExtras,
   lineAxes,
   type LineAxes,
   type LineAxesInput,
-  linesInScale,
   scaledFrame,
-  seriesSide,
   usesAxes,
 } from './axesLayout';
 import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
-import {
-  bucketEnd,
-  columnCount,
-  lineColumns,
-  mergeBars,
-  mergeBuckets,
-  type Column,
-} from './columns';
+import { bucketEnd, columnCount, mergeBars, mergeBuckets } from './columns';
 import type { Ctx2D } from './ctx';
 import {
   AXIS_FONT,
@@ -97,6 +75,13 @@ import {
   STAT_HEAD,
 } from './layout';
 import { drawAlertUnder } from './alertUnder';
+import {
+  clipped,
+  drawLineMarks,
+  releaseScratch,
+  type DimScratch,
+  type LineReveal,
+} from './lineMarks';
 import { rampIndex, seriesColourIndex, withAlpha, type ThemeColours } from './palette';
 import {
   barStats,
@@ -115,12 +100,7 @@ import type { PatternTiles } from './patternTiles';
 import { drawStateOverlay, drawStateTimeline, type StatePick } from './stateTimeline';
 import { drawFocusRing, drawSelectionBand, matchedKeys } from './selection';
 import type { StatShown } from './statMotion';
-import {
-  drawThresholds,
-  thresholdDirectionOf,
-  thresholdsOf,
-  withThresholds,
-} from './thresholdMark';
+import { drawThresholds, thresholdsOf, withThresholds } from './thresholdMark';
 import { timeTicks } from './timeTicks';
 import { tickY, valueTicks } from './valueTicks';
 import { MAX_SERIES } from './limits';
@@ -138,6 +118,17 @@ export { SPARK_MIN_H };
 
 /** The stat head (ADR-0022), defined in `layout.ts`. */
 export { STAT_HEAD };
+
+/** A line layer's marks (`lineMarks.ts`). */
+export {
+  drawLineSeries,
+  HOVER_DIMMED,
+  HOVER_WIDTH_SCALE,
+  releaseScratch,
+  valueAt,
+  type DimScratch,
+  type LineReveal,
+} from './lineMarks';
 
 export interface LayerInput {
   readonly ctx: Ctx2D;
@@ -209,134 +200,6 @@ export interface LayerInput {
   readonly gauge?: GaugeInput | null;
   /** A histogram's pattern tiles and selection counts (ADR-0045); absent or null = none. */
   readonly histogram?: HistogramDraw | null;
-}
-
-/**
- * A line's reveal (the range morph): the new series are drawn left of `x` (CSS px; Infinity: all
- * of them), with a glowing head at `x` while `head`; `prev`, the series drawn before, under them
- * at `prevAlpha` (0: not drawn), with no area.
- */
-export interface LineReveal {
-  readonly x: number;
-  readonly head: boolean;
-  readonly prev: readonly SeriesFrame[];
-  readonly prevAlpha: number;
-}
-
-/** The value of `s` at time `t`, linear between its neighbouring finite samples; NaN outside. */
-export function valueAt(s: SeriesFrame, t: number): number {
-  const k = lowerBound(s.timestamps, t);
-  const t1 = s.timestamps[k];
-  const v1 = s.values[k] ?? NaN;
-  if (t1 === t) return v1;
-  const t0 = s.timestamps[k - 1];
-  const v0 = s.values[k - 1] ?? NaN;
-  if (t0 === undefined || t1 === undefined || !Number.isFinite(v0) || !Number.isFinite(v1)) {
-    return NaN;
-  }
-  return v0 + ((v1 - v0) * (t - t0)) / (t1 - t0);
-}
-
-/** Head glow discs (outer to inner): radius CSS px and opacity. */
-const HEAD_GLOW: readonly (readonly [number, number])[] = [
-  [10, 0.1],
-  [6, 0.22],
-  [3.5, 0.55],
-  [2, 1],
-];
-/** The bright trail behind a reveal's head, CSS px. */
-const HEAD_TRAIL = 28;
-
-/** A reveal's glowing heads and bright trail over the new series, at `rv.x`. */
-function drawRevealHeads(
-  i: LayerInput,
-  shown: readonly SeriesFrame[],
-  plot: PlotRect,
-  y: (v: number) => number,
-  colourOf: (s: SeriesFrame) => string,
-  rv: LineReveal,
-): void {
-  const { ctx } = i;
-  const t = i.window.fromMs + ((rv.x - plot.x) / plot.width) * (i.window.toMs - i.window.fromMs);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(rv.x - HEAD_TRAIL, 0, HEAD_TRAIL, i.cssH);
-  ctx.clip();
-  // The trail: each series again, wider and translucent, just behind the head.
-  ctx.globalAlpha = 0.45;
-  for (const s of shown) {
-    const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-    drawLineSeries(ctx, cols, plot, y, colourOf(s), size['chart-line'] + 1.5);
-  }
-  ctx.restore();
-  for (const s of shown) {
-    const v = valueAt(s, t);
-    if (!Number.isFinite(v)) continue;
-    const cy = y(v);
-    if (!(cy >= plot.y - 2 && cy <= plot.y + plot.height + 2)) continue;
-    for (const [r, a] of HEAD_GLOW) {
-      ctx.fillStyle = withAlpha(colourOf(s), a);
-      ctx.beginPath();
-      ctx.arc(rv.x, cy, r, 0, 2 * Math.PI);
-      ctx.fill();
-    }
-  }
-}
-
-/** The opacity of the other series under a 2D hover's emphasis (#535; the engine's). */
-export const HOVER_DIMMED = 0.6;
-
-/** The hovered series' line width against the others' (#535; the engine's). */
-export const HOVER_WIDTH_SCALE = 1.5;
-
-/** A scratch canvas and its context (ADR-0032). */
-export interface DimScratch {
-  readonly canvas: HTMLCanvasElement;
-  readonly ctx: Ctx2D;
-}
-
-/** The scratch released to 0×0 (its memory freed), unless it already is. */
-export function releaseScratch(sc: DimScratch | null | undefined): void {
-  if (sc === null || sc === undefined) return;
-  if (sc.canvas.width !== 0) sc.canvas.width = 0;
-  if (sc.canvas.height !== 0) sc.canvas.height = 0;
-}
-
-/**
- * ADR-0032: the unmatched series, drawn by the unchanged `drawLineSeries` at alpha 1 onto the
- * scratch at the layer's device size (cleared under identity first; drawn under the DPR transform
- * and the layer's own conditional clip, inside one `save`/`restore`), then composited once onto
- * the layer at `dimmed` under identity, inside `save`/`restore`, so later marks keep the DPR
- * transform and alpha 1.
- */
-function drawDimmed(
-  i: LayerInput,
-  sc: DimScratch,
-  plot: PlotRect,
-  draw: (ctx: Ctx2D) => void,
-  alpha: number,
-): void {
-  const dpr = i.dpr ?? 1;
-  const w = Math.max(0, Math.round(i.cssW * dpr));
-  const h = Math.max(0, Math.round(i.cssH * dpr));
-  if (sc.canvas.width !== w) sc.canvas.width = w;
-  if (sc.canvas.height !== h) sc.canvas.height = h;
-  const s = sc.ctx;
-  s.setTransform(1, 0, 0, 1, 0, 0);
-  s.clearRect(0, 0, w, h);
-  s.save();
-  s.setTransform(dpr, 0, 0, dpr, 0, 0);
-  s.globalAlpha = 1;
-  clipped({ ...i, ctx: s }, plot, () => {
-    draw(s);
-  });
-  s.restore();
-  const ctx = i.ctx;
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(sc.canvas, 0, 0);
-  ctx.restore();
 }
 
 /** What picking and the overlay need from the last layer draw. */
@@ -590,108 +453,6 @@ function drawChips(i: LayerInput, plot: PlotRect, values: readonly AxisLabel[]):
   }
 }
 
-/** Runs `marks` clipped to the plot when the value axis is manual (#93), else as is. */
-function clipped(i: LayerInput, plot: PlotRect, marks: () => void): void {
-  if (i.valueRange === null) {
-    marks();
-    return;
-  }
-  const { ctx } = i;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(plot.x, plot.y, plot.width, plot.height);
-  ctx.clip();
-  marks();
-  ctx.restore();
-}
-
-/**
- * One line series: per drawn column a vertex at its first and at its last value, one 1-px span per
- * NaN-free run of a dense column, and a dot for a lone sample no join reaches. The join from the
- * previous drawn column's last to this one's first breaks only where a NaN lies between them
- * (`gapLead`), and the line breaks inside a column only at a NaN between its first and last
- * (`gapInner`): the engine's rule (#282 Part 2b §4.2, A.15.2).
- */
-export function drawLineSeries(
-  ctx: Ctx2D,
-  cols: readonly (Column | null)[],
-  plot: PlotRect,
-  y: (v: number) => number,
-  colour: string | CanvasGradient,
-  lineWidth: number,
-): void {
-  ctx.fillStyle = colour;
-  for (const c of cols) {
-    if (c === null || c.count <= 1) continue;
-    for (const r of c.runs) {
-      const top = y(r.max);
-      ctx.fillRect(plot.x + c.x, top, 1, Math.max(1, y(r.min) - top));
-    }
-  }
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = lineWidth;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  const dots: Column[] = [];
-  // Columns without a sample are skipped: the path joins the nearest drawn columns.
-  const drawn = cols.filter((c): c is Column => c !== null);
-  drawn.forEach((c, k) => {
-    const next = drawn[k + 1];
-    const joinIn = k > 0 && !c.gapLead;
-    const joinOut = next !== undefined && !next.gapLead;
-    const vx = plot.x + c.x + 0.5;
-    if (!joinIn && !joinOut && c.count === 1) {
-      dots.push(c);
-      return;
-    }
-    if (joinIn) ctx.lineTo(vx, y(c.first));
-    else ctx.moveTo(vx, y(c.first));
-    if (c.gapInner) ctx.moveTo(vx, y(c.last));
-    else ctx.lineTo(vx, y(c.last));
-  });
-  ctx.stroke();
-  for (const c of dots) {
-    ctx.beginPath();
-    ctx.arc(plot.x + c.x + 0.5, y(c.last), lineWidth, 0, 2 * Math.PI);
-    ctx.fill();
-  }
-}
-
-const ALL_PARTS: StyledParts = { strokes: true, points: true };
-const POINTS_ONLY: StyledParts = { strokes: false, points: true };
-
-/**
- * The series of `st` in the spec's draw style (T27-001, `drawStyle.ts`), each at `alphaOf` of its
- * colour, clipped to the plot.
- */
-function styledMarks(
-  i: LayerInput,
-  plot: PlotRect,
-  domain: ValueRange,
-  st: StackedFrame,
-  colourOf: (s: SeriesFrame) => string,
-  alphaOf: (s: SeriesFrame) => number,
-  parts: StyledParts,
-): void {
-  const style = styleOf(i.spec);
-  const { ctx } = i;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(plot.x, plot.y, plot.width, plot.height);
-  ctx.clip();
-  st.series.forEach((s, k) => {
-    const ss = {
-      ts: s.timestamps,
-      vs: s.values,
-      base: st.bases[k] ?? null,
-      colour: colourOf(s),
-      alpha: alphaOf(s),
-    };
-    drawStyledSeries(ctx, ss, style, i.window, plot, domain, parts);
-  });
-  ctx.restore();
-}
-
 interface ValueAxis {
   readonly plot: PlotRect;
   readonly y: (v: number) => number;
@@ -740,16 +501,13 @@ const axisSummary = (i: LayerInput, a: ValueAxis): FrameSummary['valueAxis'] => 
 });
 
 /**
- * The first `MAX_SERIES` series as drawn under the spec's style (T27-004): cached per series list
+ * The first `MAX_SERIES` series as drawn, each in its style (T27-004, #565): cached per series list
  * (`stackedOf`), so a list within the cap keeps its identity and its stack across frames. Each
  * axis's series stack on their own, as in the engine.
  */
 function drawnSeries(series: readonly SeriesFrame[], spec: VisSpec): StackedFrame {
   const shown = series.length > MAX_SERIES ? series.slice(0, MAX_SERIES) : series;
-  // Off the per-frame path of a line with one axis.
-  return usesAxes(spec)
-    ? stackedOf(shown, styleOf(spec), (key) => seriesSide(spec, key) === 'right')
-    : stackedOf(shown, styleOf(spec));
+  return drawnOf(shown, spec);
 }
 
 /** `st` as drawn on the axes `ax` (T27-006, `scaledFrame`); `st` itself without axes. */
@@ -764,9 +522,10 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
   const stats = lineStats(shown, i.data.kind === 'series' ? i.data.fit : undefined);
   // The auto domain includes every finite threshold (§4.2); a pin (`valueRange`) wins.
   // A negated line keeps 0 at the top of its auto domain (T27-005).
+  const negates = (list: readonly SeriesFrame[]): boolean => negatesAny(i.spec, list);
   const w = negatedExtent(
     withThresholds(stats.min, stats.max, thresholdsOf(i.spec)),
-    styleOf(i.spec),
+    negates(shown),
   );
   // T27-006 (#408 on #69 Part 1's per-group axes): a modelled axis, a label or a right group.
   const unit = axisUnitOf(i.spec, 'left');
@@ -781,10 +540,10 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
     window: i.window,
     unit,
     rightUnit: axisUnitOf(i.spec, 'right'),
-    negate: styleOf(i.spec).negateY === true,
+    negates,
     extentOf: (list) => {
       const ls = lineStats(list, i.data.kind === 'series' ? i.data.fit : undefined);
-      return negatedExtent(withThresholds(ls.min, ls.max, thresholdsOf(i.spec)), styleOf(i.spec));
+      return negatedExtent(withThresholds(ls.min, ls.max, thresholdsOf(i.spec)), negates(list));
     },
     thresholds: thresholdsOf(i.spec),
     colourOf: (s) => i.colours.series[seriesColourIndex(s)] ?? '',
@@ -849,7 +608,10 @@ export function lineAutoDomain(a: AutoDomainInput): ValueRange | null {
   const st = drawnSeries(data.series, spec);
   const stats = lineStats(st.series, data.fit);
   if (stats.min === null || stats.max === null) return null;
-  const w = negatedExtent(withThresholds(stats.min, stats.max, thresholdsOf(spec)), styleOf(spec));
+  const w = negatedExtent(
+    withThresholds(stats.min, stats.max, thresholdsOf(spec)),
+    negatesAny(spec, st.series),
+  );
   const height = layoutPlot(
     'line',
     a.cssW,
@@ -943,265 +705,15 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   // The plot's bottom baseline over the guides (#282 Part 2b §4.2).
   i.ctx.fillStyle = i.colours.axis;
   i.ctx.fillRect(plot.x, Math.round(plot.y + plot.height) - 1, plot.width, 1);
-  const matched = matchedKeys(
-    i.selection,
-    shown.map((s) => s.key),
-  );
-  const colourOf = (s: SeriesFrame): string => i.colours.series[seriesColourIndex(s)] ?? '';
-  // T30-004: the 2D view's colour source (series, the value ramp or the threshold bands).
-  // On modelled axes (T27-006) the bands' rows are the thresholds in scale units, the ramp's rows
-  // its domain's data values on the axis (T30-002: the ramp follows the axis's scale).
-  const colouring = colouringOf(
-    i.spec,
+  drawLineMarks(i, {
+    st,
     plot,
-    axis.domain,
+    y,
+    domain: axis.domain,
     auto,
-    i.colours,
-    ax === undefined ? undefined : { lines: linesInScale(thresholdsOf(i.spec), ax), row: ax.yData },
-  );
-  const coloured = colouring.kind !== 'series';
-  const strips = colourStrips(colouring, plot, i.colours.state);
-  // The range morph: the series drawn before under the new ones, which are drawn left of the
-  // sweep (with their area).
-  const rv = matched === null && i.reveal !== undefined && i.reveal !== null ? i.reveal : null;
-  const style = styleOf(i.spec);
-  // T27-001: the stroke's width, and whether the style draws its own shapes instead of the line.
-  const stroke = strokeOf(style);
-  const lw = stroke.kind === 'solid' ? stroke.width : size['chart-line'];
-  const styled = replacesStroke(style);
-  // #535: the hovered series, unless a selection dims or the style replaces the stroke.
-  const hovered =
-    matched === null &&
-    !styled &&
-    i.emphasis !== undefined &&
-    i.emphasis !== null &&
-    shown.some((s) => s.key === i.emphasis)
-      ? i.emphasis
-      : null;
-  if (matched === null && hovered === null) releaseScratch(i.scratch);
-  if (rv !== null && rv.prevAlpha > 0) {
-    if (styled) {
-      const prev = drawnAs(drawnSeries(rv.prev, i.spec), ax);
-      styledMarks(i, plot, axis.domain, prev, colourOf, () => rv.prevAlpha, ALL_PARTS);
-    } else {
-      clipped(i, plot, () => {
-        i.ctx.globalAlpha = rv.prevAlpha;
-        for (const s of drawnAs(drawnSeries(rv.prev, i.spec), ax).series) {
-          const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-          drawLineSeries(i.ctx, cols, plot, y, colourOf(s), lw);
-        }
-        i.ctx.globalAlpha = 1;
-      });
-    }
-  }
-  const sweeping = rv !== null && rv.x < plot.x + plot.width;
-  if (sweeping) {
-    i.ctx.save();
-    i.ctx.beginPath();
-    i.ctx.rect(0, 0, Math.max(0, rv.x), i.cssH);
-    i.ctx.clip();
-  }
-  if (style.fill === 'auto') {
-    // ADR-0036's area is the plain line's: no area under bars, points only or no stroke. Under a
-    // colour source its paint is the ramp's or each band's (T30-004).
-    if (!styled) {
-      const areas = (of: (s: SeriesFrame) => string, paint?: AreaPaint): void => {
-        drawAreas(i.ctx, i.spec, i.selection, shown, i.window, plot, axis.domain, of, paint);
-      };
-      if (colouring.kind === 'value') {
-        areas(colourOf, (top) => rampFillGradient(i.ctx, colouring, plot, top, 0));
-      } else if (colouring.kind === 'thresholds') {
-        for (const b of colouring.bands) {
-          const c = i.colours.state[b.state];
-          inBand(i.ctx, plot, b, () => {
-            areas(() => c);
-          });
-        }
-      } else {
-        areas(colourOf);
-      }
-    }
-  } else if (style.fill !== null && drawOf(style).draw !== 'bars') {
-    // T27-003: every shown series filled from its base (T27-004) or the floor; under a selection
-    // the unmatched fills dim with their lines. The bars draw style takes the opacity as its own.
-    const fills = shown.map((s, k) => ({
-      polys: bandPolygons(
-        s.timestamps,
-        s.values,
-        st.bases[k] ?? null,
-        i.window,
-        plot,
-        axis.domain,
-        interpolationOf(style),
-      ),
-      colour: colourOf(s),
-      alphaMul: matched === null || matched.has(s.key) ? 1 : i.colours.dimmed,
-    }));
-    const scheme = {
-      lines: ax === undefined ? thresholdsOf(i.spec) : linesInScale(thresholdsOf(i.spec), ax),
-      direction: thresholdDirectionOf(i.spec),
-      state: i.colours.state,
-    };
-    if (colouring.kind === 'value' || colouring.kind === 'thresholds') {
-      drawColouredFills(i.ctx, style.fill, fills, plot, axis.domain, colouring, scheme);
-    } else {
-      drawFills(i.ctx, style.fill, fills, plot, axis.domain, scheme);
-    }
-  }
-  // T27-003: a `scheme` fill with thresholds strokes each band of the line in its step's state
-  // colour too, cut at the same threshold rows as the fill.
-  const bands =
-    !coloured && style.fill !== 'auto' && style.fill?.gradient === 'scheme'
-      ? schemeBands(thresholdsOf(i.spec), thresholdDirectionOf(i.spec), plot, axis.domain)
-      : null;
-  const sc = i.scratch;
-  const dimOf = (s: SeriesFrame): number =>
-    matched === null || matched.has(s.key) ? 1 : i.colours.dimmed;
-  if (styled) {
-    // T27-001: the dashes, dots, bars or points in place of the line (unmatched series dimmed),
-    // each scheme band in its state colour (T27-003).
-    if (strips !== null) {
-      // T30-004: each strip of the plot in its band's or the ramp's colour.
-      for (const k of strips) {
-        inBand(i.ctx, plot, k.band, () => {
-          styledMarks(i, plot, axis.domain, st, () => k.colour, dimOf, ALL_PARTS);
-        });
-      }
-    } else if (bands === null || bands.length < 2) {
-      styledMarks(i, plot, axis.domain, st, colourOf, dimOf, ALL_PARTS);
-    } else {
-      for (const b of bands) {
-        i.ctx.save();
-        i.ctx.beginPath();
-        i.ctx.rect(plot.x - plot.width, b.y0, 3 * plot.width, b.y1 - b.y0);
-        i.ctx.clip();
-        const bandColour = b.state === null ? null : i.colours.state[b.state];
-        styledMarks(
-          i,
-          plot,
-          axis.domain,
-          st,
-          bandColour === null ? colourOf : () => bandColour,
-          dimOf,
-          ALL_PARTS,
-        );
-        i.ctx.restore();
-      }
-    }
-  }
-  // The series that stay lit: the selection's matched ones, else the hovered one (#535); the
-  // others are dimmed (the hover's at `HOVER_DIMMED`).
-  const lit = matched ?? (hovered === null ? null : new Set([hovered]));
-  const dimAlpha = matched === null ? HOVER_DIMMED : i.colours.dimmed;
-  if (!styled && lit !== null && sc !== null && sc !== undefined) {
-    // ADR-0032: the others dimmed together, one layer composited once.
-    drawDimmed(
-      i,
-      sc,
-      plot,
-      (ctx) => {
-        for (const s of shown) {
-          if (lit.has(s.key)) continue;
-          const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-          const strokeIn = (c: string | CanvasGradient): void => {
-            drawLineSeries(ctx, cols, plot, y, c, lw);
-            drawEdgeSegments(ctx, s, i.window, plot, y, c, lw);
-          };
-          if (coloured)
-            strokeColoured(ctx, colouring, plot, colourOf(s), i.colours.state, strokeIn);
-          else strokeBanded(ctx, bands, plot, colourOf(s), i.colours.state, strokeIn);
-        }
-      },
-      dimAlpha,
-    );
-  }
-  const draw = (s: SeriesFrame, colour: string, width: number, banded = true): void => {
-    const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-    const strokeIn = (c: string | CanvasGradient): void => {
-      drawLineSeries(i.ctx, cols, plot, y, c, width);
-      // On to the samples past the edges (clipped): a point gliding in enters along its segment.
-      drawEdgeSegments(i.ctx, s, i.window, plot, y, c, width);
-    };
-    // T30-004: the series' colour source (never the focus underlay's).
-    if (coloured && banded)
-      strokeColoured(i.ctx, colouring, plot, colour, i.colours.state, strokeIn);
-    else strokeBanded(i.ctx, banded ? bands : null, plot, colour, i.colours.state, strokeIn);
-  };
-  clipped(i, plot, () => {
-    if (styled) return;
-    if (lit === null) {
-      for (const s of shown) draw(s, colourOf(s), lw);
-      return;
-    }
-    if (sc === null || sc === undefined) {
-      // No scratch (no frame): each other series dimmed.
-      i.ctx.globalAlpha = dimAlpha;
-      for (const s of shown) if (!lit.has(s.key)) draw(s, colourOf(s), lw);
-      i.ctx.globalAlpha = 1;
-    }
-    if (matched === null) {
-      // #535: the hovered series over them, wider.
-      for (const s of shown) if (lit.has(s.key)) draw(s, colourOf(s), lw * HOVER_WIDTH_SCALE);
-      return;
-    }
-    // T25-006, ADR-0025 decision 4: then each selected series over a focus underlay 4 px wider.
-    for (const s of shown) {
-      if (!matched.has(s.key)) continue;
-      draw(s, i.colours.focus, lw + 4, false);
-      draw(s, colourOf(s), lw);
-    }
+    ax,
+    drawn: (series) => drawnAs(drawnSeries(series, i.spec), ax),
   });
-  // T27-001: a solid line's points, over its strokes.
-  const points = (frame: StackedFrame, alphaOf: (s: SeriesFrame) => number): void => {
-    if (strips === null) {
-      styledMarks(i, plot, axis.domain, frame, colourOf, alphaOf, POINTS_ONLY);
-    } else {
-      for (const k of strips) {
-        inBand(i.ctx, plot, k.band, () => {
-          styledMarks(i, plot, axis.domain, frame, () => k.colour, alphaOf, POINTS_ONLY);
-        });
-      }
-    }
-  };
-  if (!styled && drawOf(style).points !== 'never') points(st, dimOf);
-  // T27-009 (c), #526 part B §3.2: the problem series stroked again over every other series, on
-  // their drawn geometry (stack tops, their own style and points), unless a selection or a hover
-  // emphasises; no fill is drawn again.
-  const problem = alerts?.problem ?? [];
-  // Never over a transient frame: a range morph's sweep or a crossfade (any reveal).
-  if (problem.length > 0 && lit === null && rv === null) {
-    const keys = new Set(problem);
-    const idx = st.series.flatMap((s, k) => (keys.has(s.key) ? [k] : []));
-    if (idx.length > 0) {
-      const pick = <T>(xs: readonly T[], none: T): T[] => idx.map((k) => xs[k] ?? none);
-      const sub: StackedFrame = {
-        ...st,
-        series: idx.flatMap((k) => st.series[k] ?? []),
-        bases: pick(st.bases, null),
-        raw: pick(st.raw, new Float64Array(0)),
-      };
-      const full = (): number => 1;
-      if (styled) {
-        if (strips === null) styledMarks(i, plot, axis.domain, sub, colourOf, full, ALL_PARTS);
-        else {
-          for (const k of strips) {
-            inBand(i.ctx, plot, k.band, () => {
-              styledMarks(i, plot, axis.domain, sub, () => k.colour, full, ALL_PARTS);
-            });
-          }
-        }
-      } else {
-        clipped(i, plot, () => {
-          for (const s of sub.series) draw(s, colourOf(s), lw);
-        });
-        if (drawOf(style).points !== 'never') points(sub, full);
-      }
-    }
-  }
-  if (sweeping) {
-    i.ctx.restore();
-    if (rv.head) drawRevealHeads(i, shown, plot, y, colourOf, rv);
-  }
   drawSelectionBand(i.ctx, i.colours, plot, i.window, i.selection, i.dpr ?? 1);
   const thresholdLabels = drawThresholds(i, plot, ax?.yData ?? y, thresholdsOf(i.spec));
   const events = layoutEventLabels(i.ctx, plot, i.window, i.events ?? []);

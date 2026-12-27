@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,8 +68,69 @@ func TestV31FieldsFixture(t *testing.T) {
 	if _, err := DecodeBoard(raw, 31); err != nil {
 		t.Errorf("DecodeBoard(v31, 31) = %v, want nil", err)
 	}
-	if _, err := DecodeBoard(raw, 34); !errors.Is(err, ErrSchemaTooNew) {
-		t.Errorf("DecodeBoard(v31, 34) = %v, want ErrSchemaTooNew", err)
+	if _, err := DecodeBoard(raw, 35); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v31, 35) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v34CanonicalSHA256 is the SHA-256 of v34-field-style.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v34CanonicalSHA256 = "e6c6717a0ef60c0e3272b832499886f69baadb51b09f38e4cca6c48e5ea4b0a6"
+
+// unit:board-spec-field-style (#565; T28-001, T28-008, T11-016): board spec v34, the field-style
+// version. The fixture holds a stacked line with a right-axis dashed override and a bars one, and
+// a line with a negated, dotted one; its first override's set has style first, for
+// itest:board-spec-old-binary. It is valid and readable by this version only, its canonical form is
+// the client's, and v33's fixture upcasts unchanged.
+func TestV34FieldStyle(t *testing.T) {
+	raw := fixture(t, "v34-field-style.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := fmt.Sprintf("%x", h[:]); got != v34CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v34CanonicalSHA256)
+	}
+	first := b.Panels[0].Vis.Fields.Overrides[0].Set
+	if first.Style == nil || first.Style.LineWidth == nil || *first.Style.LineWidth != 2.5 || fmt.Sprint(first.Style.Dash) != "[6 3]" {
+		t.Errorf("panel 0 override 0 style = %+v", first.Style)
+	}
+	v33 := fixture(t, "v33-log-patterns.json")
+	up, err := DecodeBoardUpTo(v33, 33, 34)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v33-log-patterns, 33, 34): %v", err)
+	}
+	parsed, err := ParseBoard(v33)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v33-log-patterns, 33, 34) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 34, 33); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v34, 34, 33) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// unit:board-spec-field-style (#565, T27-003): each option of a line but colourBy and tooltip is a
+// style key, so a key added to a line's options is decided on here.
+func TestLineStyleKeys(t *testing.T) {
+	var names []string
+	for _, f := range lineStyleShape {
+		names = append(names, f.name)
+	}
+	want := slices.DeleteFunc(slices.Clone(optionKinds["line"]), func(k string) bool {
+		return k == "colourBy" || k == "tooltip"
+	})
+	slices.Sort(names)
+	slices.Sort(want)
+	if !slices.Equal(names, want) {
+		t.Errorf("style keys = %v, want %v", names, want)
 	}
 }
 

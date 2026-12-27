@@ -128,6 +128,7 @@ export const GALLERY_IDS = [
   'line-colour-thresholds-fill',
   'line-colour-forced',
   'line-alerts',
+  'line-mixed',
   'stat-grid',
   'stat-delta',
   'barchart',

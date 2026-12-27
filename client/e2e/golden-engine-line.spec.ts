@@ -59,6 +59,8 @@ const PAGES = [
   'line-two-axes',
   // #526 part B (T27-013): a board panel's alert tint, range areas and lane band.
   'line-alerts',
+  // #565 (T27-010): a style per series, on both axes.
+  'line-mixed',
 ] as const;
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);

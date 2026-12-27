@@ -43,6 +43,7 @@ const SAMPLE: Readonly<Record<FieldPropId, unknown>> = {
   noValue: 'n/a',
   displayName: 'In',
   axisPlacement: 'right',
+  style: { drawStyle: 'bars' },
 };
 
 describe('unit:fields-editor-model', () => {
@@ -105,6 +106,7 @@ describe('unit:fields-editor-model', () => {
       }
     }
     expect(propsOf('stat', 'override')).not.toContain('axisPlacement');
+    expect(propsOf('stat', 'override')).not.toContain('style');
     expect(propsOf('bars', 'override')).toEqual([]);
   });
 

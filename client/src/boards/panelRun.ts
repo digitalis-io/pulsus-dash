@@ -33,7 +33,14 @@ import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
 import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { statPlan, type StatPlan } from '../vis/stat';
-import { resolveStyle, ZERO_NULLS } from '../vis/style';
+import {
+  hasOwnStyles,
+  implicitNulls,
+  plainOf,
+  resolveStyle,
+  seriesSide,
+  ZERO_NULLS,
+} from '../vis/style';
 import { resolveColourBy } from '../vis/colourBy';
 import { resolveTooltip } from '../vis/tooltip';
 import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
@@ -432,14 +439,8 @@ function spansDecades(data: Extract<FrameData, { kind: 'series' }>): boolean {
   return min !== Infinity && max > min * 10 ** AUTO_LOG_DECADES;
 }
 
-/**
- * A line's missing-data default from its answer (T27-002, plan #411 §4.2): `zero` for a LogQL
- * count of log lines, else `gap`. The renderer (`withStyle`) and the editor's Missing data read
- * this one rule; a stored `nulls` always wins over it.
- */
-export function implicitNulls(r: ExploreResult | undefined): 'gap' | 'zero' {
-  return r?.kind === 'series' && r.countLike === true ? 'zero' : 'gap';
-}
+/** A line's missing-data default from its answer (`vis/style.ts`). */
+export { implicitNulls };
 
 export function withStyle(
   spec: VisSpec,
@@ -471,21 +472,33 @@ export function withStyle(
 /**
  * The style members of `from` (a line's `style`, `thresholdDirection`, `colourBy`, `tooltip`) on
  * `spec`, with its axes, series sides and field formats (#421), so an isolated series keeps its
- * format, its axis's unit and limits, its side and its tooltip.
+ * format, its axis's unit and limits, its side, its look and its tooltip. `key` is that series, `all`
+ * those of the panel. Alone on its axis, a right series would take the panel's style: it gets the plain
+ * line it was drawn as (#565), as the panel's style where no series has its own, so such a panel
+ * still counts as one without styles per series.
  */
-function sameStyle(spec: VisSpec, from: VisSpec): VisSpec {
+function sameStyle(spec: VisSpec, from: VisSpec, key: string, all: readonly string[]): VisSpec {
   if (spec.kind !== 'line' || from.kind !== 'line' || from.style === undefined) return spec;
+  const entry = from.seriesStyle?.[key];
+  const split = all.some((k) => seriesSide(from, k) === 'left');
+  const plain =
+    entry !== undefined && entry.own === undefined && split && seriesSide(from, key) === 'right';
+  const owned = hasOwnStyles(from);
+  const styles =
+    plain && owned
+      ? { ...from.seriesStyle, [key]: { ...entry, own: plainOf(from.style) } }
+      : from.seriesStyle;
   const dir = from.thresholdDirection;
   const by = from.colourBy;
   return {
     ...spec,
-    style: from.style,
+    style: plain && !owned ? plainOf(from.style) : from.style,
     ...(dir === undefined ? {} : { thresholdDirection: dir }),
     ...(by === undefined ? {} : { colourBy: by }),
     ...(from.tooltip === undefined ? {} : { tooltip: from.tooltip }),
     ...(from.fieldFormat === undefined ? {} : { fieldFormat: from.fieldFormat }),
     ...(from.axes === undefined ? {} : { axes: from.axes }),
-    ...(from.seriesStyle === undefined ? {} : { seriesStyle: from.seriesStyle }),
+    ...(styles === undefined ? {} : { seriesStyle: styles }),
   };
 }
 
@@ -533,7 +546,12 @@ export function panelFrame(
   }
   const plan = cachedPlan(v.vis, v.held ?? v.result, v.units, v.spec.title, key, v.perStep);
   if (plan.spec === null || plan.data === null) return v;
-  const spec = sameStyle(withThresholds(plan.spec, v.thresholds), v.spec);
+  const spec = sameStyle(
+    withThresholds(plan.spec, v.thresholds),
+    v.spec,
+    key,
+    v.data.kind === 'series' ? v.data.series.map((s) => s.key) : [],
+  );
   return { spec, data: withFit(plan.data, v.fit) };
 }
 

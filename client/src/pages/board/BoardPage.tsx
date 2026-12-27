@@ -132,6 +132,9 @@ export function preloadBoardGrid(): Promise<unknown> {
   return boardGridLoader.load();
 }
 
+/** No save errors: one array, so the editor's sections stay as drawn. */
+const NO_FIELDS: readonly FieldError[] = [];
+
 const PANEL_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)(?:\/|$)/;
 /** A section title's error shows under its field, not under the status line. */
 const SECTION_TITLE_POINTER = /^\/sections\/(\d+)\/title$/;
@@ -583,7 +586,7 @@ function BoardEditor({
         discardFailed: t('board.discardFailed'),
       }[s.save.status];
   // The tags field shows a save's `/tags` error (an older server's refusal reads as such).
-  const tagField = tagError(s.save.status === 'invalid' ? s.save.fields : []);
+  const tagField = tagError(s.save.status === 'invalid' ? s.save.fields : NO_FIELDS);
   const tagsError =
     tagField === null
       ? null
@@ -592,7 +595,7 @@ function BoardEditor({
         : fieldMessage(tagField.messageKey);
   // Errors outside any panel and section title (the board title, the time) show under the status
   // line, and so does an older server's refusal of a map panel (plan #234 Part 1 §4.5).
-  const invalid = s.save.status === 'invalid' ? s.save.fields : [];
+  const invalid = s.save.status === 'invalid' ? s.save.fields : NO_FIELDS;
   const boardErrors = invalid.filter(
     (f) =>
       geomapUnsupported(s.draft, f) ||
@@ -1018,7 +1021,7 @@ function BoardEditor({
             panel={dialogPanel}
             tenant={tenant}
             pointer={panelPointer(selected.grid, selected.index)}
-            fields={s.save.status === 'invalid' ? s.save.fields : []}
+            fields={s.save.status === 'invalid' ? s.save.fields : NO_FIELDS}
             readOnly={busy}
             statusText={statusText}
             runTexts={editRun?.id === dialogPanel.id ? editRun.texts : savedRunTexts(dialogPanel)}
@@ -1026,8 +1029,14 @@ function BoardEditor({
             runDegraded={editRun?.id === selected.panel.id ? editRun.degraded : false}
             onDegraded={onDegraded}
             onRun={runEdited}
-            onChange={(patch) => {
-              dispatch({ type: 'updatePanel', id: selected.panel.id, patch });
+            held={s.held[selected.panel.id] ?? null}
+            onChange={(patch, held) => {
+              dispatch({
+                type: 'updatePanel',
+                id: selected.panel.id,
+                patch,
+                ...(held === undefined ? {} : { held }),
+              });
             }}
             onRemove={() => {
               setSolo(false);
@@ -1043,7 +1052,7 @@ function BoardEditor({
             panel={dialogWidget}
             def={widgetDef}
             pointer={panelPointer(selected.grid, selected.index)}
-            fields={s.save.status === 'invalid' ? s.save.fields : []}
+            fields={s.save.status === 'invalid' ? s.save.fields : NO_FIELDS}
             readOnly={busy}
             statusText={statusText}
             original={originalVis}

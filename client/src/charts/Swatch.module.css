@@ -1,0 +1,35 @@
+/* A series' swatch in its own style (#565, T28 §4.3), over the colour its legend or tooltip gives
+   it: a short line, dashes, dots, a disc or a square, all in one box, so the names beside them stay
+   in line. The shape is cut out of the box; the colour and the box's place are the caller's. */
+.shape[data-shape] {
+  width: var(--space-4);
+  height: var(--space-2);
+  border-radius: 0;
+  --half: calc(var(--space-0-5) / 2);
+}
+
+.shape[data-shape='line'],
+.shape[data-shape='dash'] {
+  clip-path: inset(calc(50% - var(--half)) 0 round var(--half));
+}
+
+.shape[data-shape='dash'] {
+  mask-image: linear-gradient(90deg, currentcolor 0 40%, transparent 40% 60%, currentcolor 60%);
+}
+
+.shape[data-shape='dot'] {
+  mask-image: radial-gradient(
+    circle at center,
+    currentcolor calc(var(--half) + var(--half) / 2),
+    transparent calc(var(--half) * 2)
+  );
+  mask-size: calc(100% / 3) 100%;
+}
+
+.shape[data-shape='disc'] {
+  clip-path: circle(calc(var(--space-2) / 2));
+}
+
+.shape[data-shape='square'] {
+  clip-path: inset(0 calc(var(--space-1)) round var(--half));
+}

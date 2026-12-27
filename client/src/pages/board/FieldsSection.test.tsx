@@ -234,7 +234,15 @@ describe('Overrides section (#565)', () => {
 
   it('with every property shown, the cross still gives the focus a place', async () => {
     const m = mountFields(over('rx0'));
-    for (const id of ['unit', 'min', 'max', 'noValue', 'displayName', 'axisPlacement'] as const) {
+    for (const id of [
+      'unit',
+      'min',
+      'max',
+      'noValue',
+      'displayName',
+      'axisPlacement',
+      'style',
+    ] as const) {
       await m.property(1, t(`editor.fields.${id}`));
       // The new control takes the focus once the menu has gone.
       await waitFor(() => {
@@ -265,7 +273,7 @@ describe('Overrides section (#565)', () => {
     } as unknown as Vis;
     const said = 'Set by a newer version. Reload the page to edit this board.';
     const m = mountFields(vis, {
-      errorAt: (s) => (s === '/overrides/1/set/style' ? 'Unknown field' : null),
+      errorAt: (s) => (s === '/overrides/1/set/style/w' ? 'Unknown field' : null),
     });
     expect(m.card(1)).not.toHaveTextContent(said);
     for (const n of [2, 3, 4]) expect(m.card(n)).toHaveTextContent(said);

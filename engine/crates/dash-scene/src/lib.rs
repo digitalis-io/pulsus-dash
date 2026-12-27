@@ -15,10 +15,12 @@ pub mod lane_forms;
 pub mod lane_labels;
 pub mod lane_marks;
 pub mod layer;
+mod mixed;
 pub mod reveal;
 pub mod selection;
 mod spec;
 pub mod style;
+pub mod style_groups;
 mod summary;
 pub mod text_layer;
 

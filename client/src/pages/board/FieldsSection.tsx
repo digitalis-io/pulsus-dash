@@ -23,10 +23,18 @@ import {
   type ReactNode,
 } from 'react';
 import { MenuTrigger } from 'react-aria-components';
-import type { DataPanelSpec, FieldMatcher, FieldProps } from '../../api/types';
+import type { DataPanelSpec, FieldMatcher, FieldProps, VisOptions } from '../../api/types';
 import { MAX_FIELD_OVERRIDES } from '../../boards/fields';
 import {
+  moveHeld,
+  putHeld,
+  takeHeld,
+  type HeldFields,
+  type HeldOverride,
+} from '../../boards/heldFields';
+import {
   fitCard,
+  inheritedStyles,
   isDraft,
   knownMatcher,
   newerIn,
@@ -64,6 +72,7 @@ import { StateEncoding } from '../../theme/stateEncoding';
 import { unitEntry, type UnitId } from '../../vis/units';
 import styles from './FieldsSection.module.css';
 import { ControlError, parseNumberText, Segmented, TextControl, type Parsed } from './StyleFields';
+import { OwnStyle } from './OwnStyle';
 import section from './StyleSection.module.css';
 import { unitChoices } from './UnitField';
 
@@ -86,8 +95,12 @@ export interface FieldsSectionProps {
   readonly readOnly: boolean;
   /** The user asked to close the editor while a card is a draft. */
   readonly asked: boolean;
-  /** A valid edit; `typing` when it came from a keystroke in a text field. */
-  readonly onVis: (next: Vis, o?: { typing: true }) => void;
+  /** The query's missing-data default from the preview's answer; null before one. */
+  readonly implicitNulls: 'gap' | 'zero' | null;
+  /** What the panel's kind refuses of its overrides (#565): goes and comes back with its card. */
+  readonly held: HeldFields | null;
+  /** A valid edit; `typing` when it came from a keystroke in a text field; `held` when it changed. */
+  readonly onVis: (next: Vis, o?: { typing?: true; held?: HeldFields | null }) => void;
 }
 
 const BY: readonly By[] = ['name', 'regex', 'type', 'query'];
@@ -241,9 +254,9 @@ function NewerNote(p: { readonly refused: boolean }): JSX.Element {
   );
 }
 
-/** One property's control. */
+/** One property's control; the style has its own (`OwnStyle`). */
 function PropControl(p: {
-  readonly id: FieldPropId;
+  readonly id: Exclude<FieldPropId, 'style'>;
   readonly set: FieldProps;
   readonly error: string | null;
   readonly readOnly: boolean;
@@ -427,6 +440,9 @@ function Card(p: {
   readonly matched: readonly FieldInfo[] | null;
   /** The chart colours its fields by series. */
   readonly bySeries: boolean;
+  /** What its series are drawn with without it (`inheritedStyles`). */
+  readonly inherited: readonly VisOptions[];
+  readonly implicitNulls: 'gap' | 'zero' | null;
   readonly names: readonly string[];
   readonly refs: readonly string[];
   readonly errorAt: (suffix: string) => string | null;
@@ -459,6 +475,7 @@ function Card(p: {
   const invalid = card.valid !== card.match;
   const offered = propsOf(vis.kind, 'override');
   const shown = offered.filter((id) => card.set[id] !== undefined || card.rows.includes(id));
+  const fields = shown.filter((id) => id !== 'style');
   const addable = offered.filter((id) => !shown.includes(id));
   const newer = newerIn(card);
   const hues = matched === null || !p.bySeries ? [] : huesOf(matched);
@@ -580,9 +597,9 @@ function Card(p: {
           {kept === '' ? t('editor.fields.unknownMatch') : t('editor.fields.keeps', { name: kept })}
         </p>
       )}
-      {shown.length > 0 && (
+      {fields.length > 0 && (
         <div className={cx(styles['props'])}>
-          {shown.map((id) => (
+          {fields.map((id) => (
             <div
               key={id}
               className={cx(styles['prop'], id === 'axisPlacement' && styles['fit'])}
@@ -612,6 +629,26 @@ function Card(p: {
             </div>
           ))}
         </div>
+      )}
+      {shown.includes('style') && (
+        <OwnStyle
+          options={card.set.style}
+          inherited={p.inherited}
+          implicitNulls={p.implicitNulls}
+          readOnly={readOnly}
+          errorAt={(suffix) => p.errorAt(`/set/style${suffix}`)}
+          write={(style, typing) => {
+            const next =
+              style === undefined ? withoutProp(card.set, 'style') : { ...card.set, style };
+            const refused = propError(vis, 'override', next);
+            if (refused === null) edits.commit('style', style ?? null, typing);
+            return refused;
+          }}
+          onRemove={() => {
+            edits.remove('style');
+            p.onFocus(card.id, 'add');
+          }}
+        />
       )}
       {newer.length > 0 && <NewerNote refused={newer.some((s) => p.errorAt(s) !== null)} />}
       {(addable.length > 0 || note !== null) && (
@@ -656,6 +693,10 @@ function Card(p: {
 /** The matcher member that holds the value of kind `by`. */
 const matchMember = (by: By): string => (by === 'regex' ? 'pattern' : by === 'query' ? 'ref' : by);
 
+/** The cards that store an override, by id. */
+const storedIds = (cards: readonly FieldCard[]): number[] =>
+  cards.flatMap((c) => (isDraft(c) ? [] : [c.id]));
+
 export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps): JSX.Element {
   const { vis, cards, fields, readOnly, onCards, onVis } = p;
   const kind = vis.kind === 'stat' ? 'stat' : 'line';
@@ -663,7 +704,14 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
   const allId = useId();
   const root = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(true);
-  const [removed, setRemoved] = useState<{ card: FieldCard; at: number } | null>(null);
+  const [removed, setRemoved] = useState<{
+    readonly card: FieldCard;
+    readonly at: number;
+    readonly part: HeldOverride | null;
+    /** What was held before, and what of it was left. */
+    readonly held: HeldFields | null;
+    readonly left: HeldFields | null;
+  } | null>(null);
   const { text: said, announce } = usePoliteAnnouncer();
   // Where the focus goes after an action, once its render is on screen; `menu`: a menu asked, which
   // gives the focus back to its own button as it closes.
@@ -698,22 +746,34 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     if (p.asked) setOpen(true);
   }
 
-  /** The cards and what they store; `typing` for a keystroke. */
-  const commit = (next: readonly FieldCard[], typing = false): void => {
+  /**
+   * The cards and what they store; `typing` for a keystroke. `held` goes along with them (`moveHeld`),
+   * or is as given with `exact`; returned.
+   */
+  const commit = (
+    next: readonly FieldCard[],
+    typing = false,
+    from: HeldFields | null = p.held,
+    exact = false,
+  ): HeldFields | null => {
     const fitted = next.map((c) => fitCard(c, kind));
     onCards(fitted, vis.kind);
+    const held = exact ? from : moveHeld(from, storedIds(cards), storedIds(fitted));
     const overrides = overridesOf(fitted);
-    if (sameOverrides(overrides, vis.fields?.overrides ?? [])) return;
-    onVis(
-      withFieldConfig(vis, { overrides: [...overrides] }),
-      typing ? { typing: true } : undefined,
-    );
+    const same = sameOverrides(overrides, vis.fields?.overrides ?? []);
+    if (same && held === p.held) return held;
+    onVis(same ? vis : withFieldConfig(vis, { overrides: [...overrides] }), {
+      ...(typing ? { typing } : {}),
+      ...(held === p.held ? {} : { held }),
+    });
+    return held;
   };
   const names = useMemo(() => [...new Set((fields ?? []).map((f) => f.shownName))], [fields]);
   const matched = useMemo(
     () => (fields === null ? null : matchedFields(vis, cards, fields)),
     [vis, cards, fields],
   );
+  const inherited = useMemo(() => inheritedStyles(vis, cards, fields), [vis, cards, fields]);
   // A scale or a state colours the chart then, not the series.
   const bySeries =
     vis.options?.colourBy !== 'value' &&
@@ -738,8 +798,15 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     const card = cards[i];
     if (card === undefined) return;
     if (action === 'remove') {
-      setRemoved({ card, at: i });
-      commit(cards.filter((c) => c !== card));
+      // What its kind refuses goes with the card, and comes back with it.
+      const place = isDraft(card) ? null : storedIds(cards.slice(0, i)).length;
+      const { held, part } = takeHeld(p.held, place, card.id);
+      const left = commit(
+        cards.filter((c) => c !== card),
+        false,
+        held,
+      );
+      setRemoved({ card, at: i, part, held: p.held, left });
       target.current = { sel: '[data-part="undo"]', menu: true };
       return;
     }
@@ -757,7 +824,15 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
   };
   const undo = (): void => {
     if (removed === null) return;
-    commit([...cards.slice(0, removed.at), removed.card, ...cards.slice(removed.at)]);
+    const next = [...cards.slice(0, removed.at), removed.card, ...cards.slice(removed.at)];
+    // Nothing else changed what is held: exactly as before. Else its part goes to its new place.
+    if (removed.left !== null && removed.left === p.held) commit(next, false, removed.held, true);
+    else {
+      const { part } = removed;
+      const held = moveHeld(p.held, storedIds(cards), storedIds(next));
+      const at = storedIds(cards.slice(0, removed.at)).length;
+      commit(next, false, part === null ? held : putHeld(held, part, at), true);
+    }
     focusOn(removed.card.id, 'menu');
     setRemoved(null);
   };
@@ -791,6 +866,8 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
         vis={vis}
         matched={card.valid === null ? null : (matched?.[i] ?? null)}
         bySeries={bySeries}
+        inherited={inherited[i] ?? []}
+        implicitNulls={p.implicitNulls}
         names={names}
         refs={p.refs}
         errorAt={(suffix) => (draft ? null : p.errorAt(`${at}${suffix}`))}
@@ -883,17 +960,20 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
               <span className={cx(styles['note'])}>{t('editor.fields.allHint')}</span>
             </p>
             <div className={cx(styles['props'])}>
-              {propsOf(vis.kind, 'defaults').map((id) => (
-                <div key={id} className={cx(styles['prop'])}>
-                  <PropControl
-                    id={id}
-                    set={defaults}
-                    error={allEdits.errorOf(id) ?? p.errorAt(`/defaults/${id}`)}
-                    readOnly={readOnly}
-                    onCommit={allEdits.commit}
-                  />
-                </div>
-              ))}
+              {propsOf(vis.kind, 'defaults').map(
+                (id) =>
+                  id !== 'style' && (
+                    <div key={id} className={cx(styles['prop'])}>
+                      <PropControl
+                        id={id}
+                        set={defaults}
+                        error={allEdits.errorOf(id) ?? p.errorAt(`/defaults/${id}`)}
+                        readOnly={readOnly}
+                        onCommit={allEdits.commit}
+                      />
+                    </div>
+                  ),
+              )}
             </div>
             {newer.length > 0 && <NewerNote refused={newer.some((s) => p.errorAt(s) !== null)} />}
           </div>

@@ -4,6 +4,8 @@ import type {
   EventMarker,
   FrameData,
   LineStyle,
+  SeriesFrame,
+  SeriesStyle,
   TimeWindow,
   VisSpec,
 } from '../engine/api';
@@ -46,7 +48,8 @@ export type GalleryId =
   | 'line-colour-thresholds'
   | 'line-colour-thresholds-fill'
   | 'line-colour-forced'
-  | 'line-alerts';
+  | 'line-alerts'
+  | 'line-mixed';
 export interface GalleryEntry {
   readonly id: GalleryId;
   readonly spec: VisSpec;
@@ -300,6 +303,65 @@ function twoAxesEntry(w: TimeWindow, seed: number, title: string): GalleryEntry 
       axes: [axis, { ...axis, side: 'right', label: 'p99 latency, ms', decimals: 0 }],
       seriesStyle: Object.fromEntries(
         series.slice(1).map((s) => [s.key, { ...style, axis: 'right' as const }]),
+      ),
+    },
+    data: { kind: 'series', series },
+  };
+}
+
+/**
+ * `line-mixed` (#565, T27-010, T28-001): each series in a style of its own over the panel's: the
+ * request rate as the panel draws it (a line over its area), last week's dashed, the errors as
+ * bars, and the latency on the right, smooth over a fill. Four series: the most with an area.
+ */
+function mixedEntry(w: TimeWindow, seed: number, title: string): GalleryEntry {
+  const one = (i: number, name: string, base: number, amp: number): readonly SeriesFrame[] =>
+    synthLines({ seed: seed + i, series: 1, points: 60, ...w, name, base, amp });
+  const series = [
+    ...one(0, 'edge_requests_now', 1200, 260),
+    ...one(1, 'edge_requests_last_week', 1050, 220),
+    ...one(2, 'edge_failed_requests', 260, 170),
+    ...one(3, 'edge_latency_p99_ms', 240, 90),
+  ];
+  const plain: LineStyle = { fill: null, stack: null, points: 'never' };
+  const own: readonly (SeriesStyle | null)[] = [
+    null,
+    { own: { ...plain, dash: [6, 4] } },
+    { own: { ...plain, draw: 'bars', fill: { opacity: 70, gradient: 'none' } } },
+    {
+      axis: 'right',
+      own: {
+        ...plain,
+        fill: { opacity: 30, gradient: 'opacity' },
+        width: 2,
+        interpolation: 'smooth',
+      },
+    },
+  ];
+  const axis: AxisSpec = {
+    side: 'left',
+    scale: { kind: 'linear' },
+    softMin: 0,
+    softMax: null,
+    min: null,
+    max: null,
+    label: 'Requests per second',
+    decimals: 0,
+  };
+  return {
+    id: 'line-mixed',
+    spec: {
+      kind: 'line',
+      title,
+      unit: { kind: 'none' },
+      area: true,
+      style: { fill: 'auto', stack: null, points: 'auto' },
+      axes: [axis, { ...axis, side: 'right', label: 'p99 latency, ms' }],
+      seriesStyle: Object.fromEntries(
+        series.flatMap((s, i) => {
+          const o = own[i] ?? null;
+          return o === null ? [] : [[s.key, o] as const];
+        }),
       ),
     },
     data: { kind: 'series', series },
@@ -692,6 +754,7 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
       data: lines(31, 1, 240, 'node_cpu_patterned', 0.78, 0.2),
     },
     alertsEntry(win, lines(32, 3, 240, 'checkout_latency_seconds', 1.1, 0.5)),
+    mixedEntry(win, s0 + 33, t('gallery.lineMixed')),
   ];
 }
 
