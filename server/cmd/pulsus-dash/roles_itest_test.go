@@ -105,8 +105,12 @@ func TestAlertingWithoutSession(t *testing.T) {
 			if code, _, b := do(t, s, "POST", "/api/dash/v1/alerting/contact-points", cp, "Cookie", ada); code != 201 {
 				t.Fatalf("a contact point by an administrator: %d %s", code, b)
 			}
+			if code, _, b := do(t, s, "PUT", "/api/dash/v1/alerting/notification-policy", []byte(`{"groupWait":"1s","groupInterval":"5s","repeatInterval":"1h","routes":[]}`),
+				"Cookie", ada, "If-Match", `"0"`); code != 200 {
+				t.Fatalf("a policy by an administrator: %d %s", code, b)
+			}
 			rule := []byte(`{"spec":{"title":"API up","ownerTeam":"sre","kind":"threshold","queries":[{"ref":"A","lang":"promql","text":"up"}],
-				"condition":{"type":"threshold","ref":"A","op":"above","value":0.5},"interval":"10s","for":"0","severity":"SEV2"}}`)
+				"condition":{"type":"threshold","ref":"A","op":"above","value":0.5},"interval":"30s","for":"0","severity":"SEV2"}}`)
 			if code, _, b := do(t, s, "POST", "/api/dash/v1/alerting/rules", rule, "Cookie", edie); code != 201 {
 				t.Fatalf("a rule by an editor: %d %s", code, b)
 			}
@@ -120,7 +124,7 @@ func TestAlertingWithoutSession(t *testing.T) {
 				return code == 401
 			})
 			since, n := time.Now(), answered.Load()
-			waitUntil(t, 40*time.Second, "an evaluation without users", func() bool { return answered.Load() > n })
+			waitUntil(t, 60*time.Second, "an evaluation without users", func() bool { return answered.Load() > n })
 			if hook.Count() != 0 {
 				t.Error("a notification before the threshold was crossed")
 			}
@@ -131,11 +135,11 @@ func TestAlertingWithoutSession(t *testing.T) {
 				return s
 			}
 			value.Store(1)
-			if ps := hook.Wait(t, 1, 60*time.Second); status(ps[0]) != "firing" {
+			if ps := hook.Wait(t, 1, 90*time.Second); status(ps[0]) != "firing" {
 				t.Errorf("the first notification: %s", ps[0].Body)
 			}
 			value.Store(0)
-			waitUntil(t, 7*time.Minute, "the resolved notification", func() bool { ps := hook.Posts(); return status(ps[len(ps)-1]) == "resolved" })
+			waitUntil(t, 2*time.Minute, "the resolved notification", func() bool { ps := hook.Posts(); return status(ps[len(ps)-1]) == "resolved" })
 			beat.WaitArrival(t, since, 90*time.Second)
 
 			mu.Lock()

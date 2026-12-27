@@ -156,7 +156,7 @@ func TestRolesEveryRoute(t *testing.T) {
 							role = "" // signing out would end the test's session
 						}
 						w := e.call(role, method, path+"?tenant=default", strings.NewReader("{}"))
-						if w.Code == 401 && who != everyone || strings.Contains(w.Body.String(), `"role"`) {
+						if w.Code == 401 && who != everyone || strings.Contains(w.Body.String(), `"request_access":{"role"`) {
 							t.Errorf("%s %s as %q: %d %s, want it past the check", method, path, role, w.Code, w.Body)
 						}
 						passed++

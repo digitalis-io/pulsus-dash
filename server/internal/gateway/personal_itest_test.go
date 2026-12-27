@@ -15,6 +15,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/ruleyaml"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz/authztest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -106,7 +107,12 @@ func neverUsed(t *testing.T) string {
 
 func TestBoardVisibility(t *testing.T) {
 	rbacClusters(t, func(t *testing.T, e *rbacEnv) {
-		h := e.gateway(t, nil, authztest.Identify)
+		// Both are administrators: the role opens nobody's Personal area (#60).
+		h := e.gateway(t, nil, func(r *http.Request) (core.Principal, core.Actor) {
+			p, a := authztest.Identify(r)
+			p.Role = core.RoleAdmin
+			return p, a
+		})
 		make := func(as, method, path string, body []byte) string {
 			t.Helper()
 			r := call(t, h, as, method, apiV1+path, body)

@@ -1645,7 +1645,7 @@ export interface components {
             name: string;
             email: string;
             /** @enum {string} */
-            role: "admin" | "editor" | "viewer";
+            role: "admin" | "editor" | "responder" | "viewer";
         };
         SignInOptions: {
             /** @description Whether sign-in is required */
@@ -2061,6 +2061,8 @@ export interface components {
             can_sign_out: boolean;
             /** @description Present and true while sign-in is required (#60); principal is then the signed-in user. */
             sign_in?: boolean;
+            /** @description Present while sign-in is required (#60): what the user's role allows, as in x-permission. */
+            permissions?: string[];
             http2_limits?: components["schemas"]["Http2Limits"];
         };
         Http2Limits: {
@@ -2465,7 +2467,7 @@ export interface components {
             /** @enum {string} */
             value?: "last" | "none";
         };
-        /** @description The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system */
+        /** @description The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system */
         Author: {
             /** @enum {string} */
             kind: "local" | "user" | "service_account" | "system";
@@ -3094,6 +3096,8 @@ export interface components {
             ackedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
         };
         /** @description An alert event with what its page shows (#792, T16-043). headVersion is absent for a deleted rule. log is the rows of the run, newest first: a pending row before its start, its state and flag rows, its acks, and the row that ended it. */
         AlertEventDetail: {
@@ -3133,6 +3137,8 @@ export interface components {
             ackedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
             /** @description The rule's newest evaluation */
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @description The rule should run and is overdue for an evaluation: what is said here is as of lastEvalAt */
@@ -3228,6 +3234,8 @@ export interface components {
             entityId?: string;
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
             ackedAt?: components["schemas"]["EpochMs"];
             labels: {
                 [key: string]: string;
@@ -3257,6 +3265,8 @@ export interface components {
             entityId?: string;
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
             ackedAt?: components["schemas"]["EpochMs"];
             labels: {
                 [key: string]: string;
@@ -3325,6 +3335,8 @@ export interface components {
                 kind: string;
                 /** Format: uuid */
                 id: string;
+                /** @description A user's name, as it is now (#60) */
+                name?: string;
             };
             at: components["schemas"]["EpochMs"];
         } | {
@@ -3377,9 +3389,13 @@ export interface components {
             resolvedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             resolvedBy?: string;
+            /** @description The name of the user who resolved it, as it is now (#60); absent for the local user */
+            resolvedByName?: string;
             ackedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
             unownedSince?: components["schemas"]["EpochMs"];
             careScore: number;
             alertCount: number;
@@ -3445,9 +3461,13 @@ export interface components {
             resolvedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             resolvedBy?: string;
+            /** @description The name of the user who resolved it, as it is now (#60); absent for the local user */
+            resolvedByName?: string;
             ackedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
             unownedSince?: components["schemas"]["EpochMs"];
             careScore: number;
             alertCount: number;
@@ -3493,6 +3513,8 @@ export interface components {
                 kind: string;
                 /** Format: uuid */
                 id: string;
+                /** @description A user's name, as it is now (#60) */
+                name?: string;
             };
             labels: {
                 [key: string]: string;

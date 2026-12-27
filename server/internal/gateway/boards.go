@@ -127,13 +127,11 @@ func requestCtx(d Deps) func(http.Handler) http.Handler {
 			id, _ := r.Context().Value(requestIDKey{}).(string)
 			// The principal's data scope is built once here and carried as it is to every service
 			// (#576 review r1 #1).
-			principal, actor := core.LocalPrincipal, core.LocalActor()
-			if c, ok := callerFrom(r.Context()); ok && !c.local {
-				principal, actor = core.Principal{}, core.Actor{} // a public path: nobody
-				if c.session != nil {
-					principal, actor = c.session.Principal(), c.session.Actor()
-				}
+			c, asked := callerFrom(r.Context())
+			if !asked { // only a server without sign-in doesn't ask
+				c.local = d.Auth == nil
 			}
+			principal, actor := c.who()
 			if d.Identify != nil {
 				principal, actor = d.Identify(r)
 			}
@@ -147,12 +145,13 @@ func requestCtx(d Deps) func(http.Handler) http.Handler {
 	}
 }
 
-// rcFrom returns the request's core.RequestCtx.
+// rcFrom returns the request's core.RequestCtx. Without one it is nobody's, who holds no permission: never the local
+// user's (#60).
 func rcFrom(ctx context.Context) *core.RequestCtx {
 	if rc, ok := ctx.Value(requestCtxKey{}).(*core.RequestCtx); ok {
 		return rc
 	}
-	return &core.RequestCtx{Actor: core.LocalActor()}
+	return &core.RequestCtx{}
 }
 
 // errResponse is an error answer of any board operation: the error envelope, or the

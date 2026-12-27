@@ -2662,7 +2662,7 @@ components:
     # when absent) and value (last when absent); placement and value only with list
     # (board.json.unknownKey otherwise). Server rules.
     Legend: { type: object, additionalProperties: false, required: [mode], properties: { mode: { type: string, enum: [table, list, hidden] }, placement: { type: string, enum: [bottom, right] }, value: { type: string, enum: [last, none] } } }
-    Author: { type: object, additionalProperties: false, required: [kind, name], description: 'The principal of a write (#530 §3.7): name is the display name stored with it, else the kind''s default; id is absent for local and system', properties: { kind: { type: string, enum: [local, user, service_account, system] }, name: { type: string }, id: { type: string, format: uuid } } }
+    Author: { type: object, additionalProperties: false, required: [kind, name], description: 'The principal of a write (#530 §3.7): name is the display name stored with it, else the user''s name now (#60), else the kind''s default; id is absent for local and system', properties: { kind: { type: string, enum: [local, user, service_account, system] }, name: { type: string }, id: { type: string, format: uuid } } }
     BoardSummary:
       type: object
       additionalProperties: false
@@ -3130,6 +3130,7 @@ components:
         labels: { type: object, additionalProperties: { type: string }, description: 'Redacted, without the rule''s own' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
     AlertEventDetail:
       type: object
       additionalProperties: false
@@ -3157,6 +3158,7 @@ components:
         labels: { type: object, additionalProperties: { type: string }, description: 'Redacted, without the rule''s own' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs', description: The rule's newest evaluation }
         stale: { type: boolean, description: 'The rule should run and is overdue for an evaluation: what is said here is as of lastEvalAt' }
         canAck: { type: boolean, description: The caller may acknowledge this rule's alerts (alert.ack) }
@@ -3224,6 +3226,7 @@ components:
         severity: { type: string }
         entityId: { type: string, format: uuid }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         labels: { type: object, additionalProperties: { type: string } }
         annotations: { type: object, additionalProperties: { type: string } }
@@ -3249,6 +3252,7 @@ components:
         severity: { type: string }
         entityId: { type: string, format: uuid }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         labels: { type: object, additionalProperties: { type: string } }
         incident: { $ref: '#/components/schemas/IncidentId', description: 'The incident the alert is active in (#695); absent when none, and never set by state-at' }
@@ -3328,7 +3332,7 @@ components:
             rule: { type: string }
             instance: { type: string, pattern: '^[0-9a-f]{32}$' }
             acked: { type: boolean }
-            actor: { type: object, additionalProperties: false, required: [kind, id], properties: { kind: { type: string }, id: { type: string, format: uuid } } }
+            actor: { type: object, additionalProperties: false, required: [kind, id], properties: { kind: { type: string }, id: { type: string, format: uuid }, name: { type: string, description: 'A user''s name, as it is now (#60)' } } }
             at: { $ref: '#/components/schemas/EpochMs' }
         - type: object
           additionalProperties: false
@@ -3397,8 +3401,10 @@ components:
         lastActivityAt: { $ref: '#/components/schemas/EpochMs' }
         resolvedAt: { $ref: '#/components/schemas/EpochMs' }
         resolvedBy: { type: string, format: uuid }
+        resolvedByName: { type: string, description: 'The name of the user who resolved it, as it is now (#60); absent for the local user' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
         unownedSince: { $ref: '#/components/schemas/EpochMs' }
         careScore: { type: number, minimum: 0, maximum: 1 }
         alertCount: { type: integer, minimum: 1 }
@@ -3457,8 +3463,10 @@ components:
         lastActivityAt: { $ref: '#/components/schemas/EpochMs' }
         resolvedAt: { $ref: '#/components/schemas/EpochMs' }
         resolvedBy: { type: string, format: uuid }
+        resolvedByName: { type: string, description: 'The name of the user who resolved it, as it is now (#60); absent for the local user' }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         ackedBy: { type: string, format: uuid }
+        ackedByName: { type: string, description: 'The name of the user who acknowledged it, as it is now (#60); absent for the local user' }
         unownedSince: { $ref: '#/components/schemas/EpochMs' }
         careScore: { type: number, minimum: 0, maximum: 1 }
         alertCount: { type: integer, minimum: 1 }
@@ -3504,7 +3512,7 @@ components:
         value: { type: string }
         threshold: { type: string }
         entityId: { type: string, format: uuid }
-        actor: { type: object, additionalProperties: false, required: [kind, id], properties: { kind: { type: string }, id: { type: string, format: uuid } } }
+        actor: { type: object, additionalProperties: false, required: [kind, id], properties: { kind: { type: string }, id: { type: string, format: uuid }, name: { type: string, description: 'A user''s name, as it is now (#60)' } } }
         labels: { type: object, additionalProperties: { type: string } }
     AlertHistorySummary:
       type: object

@@ -64,13 +64,22 @@ func view(r store.RedactionPolicyRow) View {
 	return View{Doc: d.canonicalized(), Version: r.Version, UpdatedAt: &at, UpdatedBy: &by}
 }
 
+// policyRow is the stored row with its author's name.
+func policyRow(ctx context.Context, tx *store.OrgTx, forUpdate bool) (store.RedactionPolicyRow, bool, error) {
+	r, found, err := tx.RedactionPolicy(ctx, forUpdate)
+	if err != nil || !found {
+		return r, found, err
+	}
+	return r, true, tx.NameActors(ctx, &r.UpdatedBy)
+}
+
 func defaultView() View { return View{Doc: DefaultDoc()} }
 
 // Get returns the organisation's policy: the stored one, or the default document at version 0.
 func (s *Service) Get(ctx context.Context, rc *core.RequestCtx) (View, error) {
 	var v View
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		r, found, err := tx.RedactionPolicy(ctx, false)
+		r, found, err := policyRow(ctx, tx, false)
 		if err != nil {
 			return err
 		}
@@ -88,7 +97,7 @@ func (s *Service) Get(ctx context.Context, rc *core.RequestCtx) (View, error) {
 
 // current reads the stored policy for a conflict answer.
 func current(ctx context.Context, tx *store.OrgTx) (View, error) {
-	r, found, err := tx.RedactionPolicy(ctx, false)
+	r, found, err := policyRow(ctx, tx, false)
 	if err != nil || !found {
 		return defaultView(), err
 	}
@@ -111,7 +120,7 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 	canon := d.Canonical()
 	var res SaveResult
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		r, found, err := tx.RedactionPolicy(ctx, true)
+		r, found, err := policyRow(ctx, tx, true)
 		if err != nil {
 			return err
 		}

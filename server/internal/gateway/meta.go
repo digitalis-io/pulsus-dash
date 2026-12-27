@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
@@ -53,14 +54,21 @@ func (m *meta) GetBootstrap(ctx context.Context, _ api.GetBootstrapRequestObject
 	}
 	principal := localPrincipal
 	var signIn *bool
+	var permissions *[]string
 	if c, ok := callerFrom(ctx); ok && c.session != nil {
 		p, on := c.session.Principal(), true
+		held := make([]string, 0, len(authz.RolePermissions[p.Role]))
+		for _, x := range authz.RolePermissions[p.Role] {
+			held = append(held, string(x))
+		}
+		permissions = &held
 		principal, signIn = api.Principal{Id: p.ID, Name: p.Name, Email: p.Email, Role: api.PrincipalRole(p.Role)}, &on
 	}
 	return api.GetBootstrap200JSONResponse{
 		Http2Limits:   limits,
 		Principal:     principal,
 		SignIn:        signIn,
+		Permissions:   permissions,
 		Org:           api.OrgInfo{Slug: view.Org.Slug, Name: view.Org.Name},
 		Tenants:       tenants,
 		DefaultTenant: tenants[0].Slug,

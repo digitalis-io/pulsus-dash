@@ -143,15 +143,21 @@ const statusClientClosed = 499
 
 // New returns the HTTP handler of every route: the generated operations, POST csp-report, the
 // PulsusDB data routes (plans #62 and #65), the variable values route (#289), the annotations routes (plan #64 Part C), the verified client assets and the document fallback (plan
-// #59 §3.4).
+// #59 §3.4). Every route goes through a guard, which checks its declared access first (guard.go); a route that
+// declares none panics here.
 func New(d Deps) http.Handler {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
-	r := chi.NewRouter()
+	root := chi.NewRouter()
 	a := assets{set: d.Assets}
-	r.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), crossOrigin(d), session(d, a), bodyLimit, boardBody, requestCtx(d))
-	r.NotFound(a.fallback)
+	root.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), crossOrigin(d), session(d, a), bodyLimit, requestCtx(d))
+	// What no route takes: files of the client, the document, or 404.
+	root.NotFound(boardBody(http.HandlerFunc(a.fallback)).ServeHTTP)
+	root.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		WriteError(w, http.StatusMethodNotAllowed, api.Invalid, "method not allowed")
+	})
+	r := newGuard(root, d, boardBody)
 	r.Handle("/assets/*", http.HandlerFunc(a.serveAsset))
 	if d.Types == nil && d.PulsusDB != nil {
 		d.Types = promplan.NewTypesCache(promplan.MetadataFetch(d.PulsusDB), promplan.CacheOptions{Now: d.Now, Logger: d.Logger})
@@ -188,9 +194,6 @@ func New(d Deps) http.Handler {
 	(&policyRoutes{d: d}).mount(r)
 	(&retentionRoutes{d: d}).mount(r)
 	(&pushKeyRoutes{d: d}).mount(r)
-	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
-		WriteError(w, http.StatusMethodNotAllowed, api.Invalid, "method not allowed")
-	})
 	badRequest := func(w http.ResponseWriter, _ *http.Request, err error) {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {

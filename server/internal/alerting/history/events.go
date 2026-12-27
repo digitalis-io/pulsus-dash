@@ -791,10 +791,10 @@ func (l *eventLister) events(ctx context.Context, runs []*eventRun) ([]core.Aler
 		}
 		if r.inst != nil {
 			if alertcore.EffectiveAck(r.inst.State, r.inst.Flags, r.inst.AckedEpisode, r.inst.Episode) {
-				e.AckedAt, e.AckedBy = r.inst.AckedAt, idText(r.inst.AckedBy)
+				e.AckedAt, e.AckedBy, e.AckedByName = r.inst.AckedAt, idText(r.inst.AckedBy), r.inst.AckedByName
 			}
 		} else if a, ok := acks[i]; ok && a.Acked {
-			e.AckedAt, e.AckedBy = &a.At, idText(a.By)
+			e.AckedAt, e.AckedBy, e.AckedByName = &a.At, idText(a.By), a.Name
 		}
 		out = append(out, e)
 	}

@@ -50,6 +50,8 @@ type IncidentFacts struct {
 	AckedAt    *time.Time
 	AckedBy    *uuid.UUID
 	UnackedAt  *time.Time
+	// names are of the users among AckedBy and ResolvedBy.
+	names map[uuid.UUID]string
 	// MergedInto is the incident this one merged into (#693; nil: not merged); MergedIntoNumber its
 	// number, read by the detail only (0 otherwise).
 	MergedInto       *uuid.UUID
@@ -64,6 +66,13 @@ var _ core.AlertIncidents = (*Service)(nil)
 func newFacts(h store.IncidentHead, members []store.IncidentFactMember, pol redact.Policy) *IncidentFacts {
 	return &IncidentFacts{ID: h.ID, Number: h.Number, Status: h.Status, ResolvedBy: h.ResolvedBy, AckedAt: h.AckedAt, AckedBy: h.AckedBy,
 		UnackedAt: h.UnackedAt, MergedInto: h.MergedInto, MergedIntoNumber: h.MergedIntoNumber, Members: members, pol: pol}
+}
+
+func (f *IncidentFacts) nameOf(id *uuid.UUID) string {
+	if id == nil {
+		return ""
+	}
+	return f.names[*id]
 }
 
 // Rules is the distinct rules of f's members, in member order.
@@ -133,7 +142,7 @@ func (f *IncidentFacts) Build(keep map[uuid.UUID]bool) (core.AlertIncident, bool
 	if len(r) == 0 {
 		return core.AlertIncident{}, false, nil
 	}
-	out := core.AlertIncident{ID: core.IncidentID(f.Number), Number: f.Number, AckedAt: f.AckedAt, AckedBy: f.AckedBy, AlertCount: len(r)}
+	out := core.AlertIncident{ID: core.IncidentID(f.Number), Number: f.Number, AckedAt: f.AckedAt, AckedBy: f.AckedBy, AckedByName: f.nameOf(f.AckedBy), AlertCount: len(r)}
 	var resolvedAt, unowned time.Time
 	for i, m := range r {
 		out.Severity = higherSeverity(out.Severity, m.Severity)
@@ -171,7 +180,7 @@ func (f *IncidentFacts) Build(keep map[uuid.UUID]bool) (core.AlertIncident, bool
 	} else {
 		out.Status = core.IncidentStatusResolved
 		out.ResolvedAt = &resolvedAt
-		out.ResolvedBy = f.ResolvedBy
+		out.ResolvedBy, out.ResolvedByName = f.ResolvedBy, f.nameOf(f.ResolvedBy)
 	}
 	out.CareScore = CareScore(out.Severity, out.Status, out.ActiveAlertCount)
 	var err error
@@ -272,9 +281,18 @@ func readFacts(ctx context.Context, tx *store.OrgTx, pol redact.Policy, heads []
 	for _, m := range ms {
 		by[m.Incident] = append(by[m.Incident], m)
 	}
+	who := make([]*uuid.UUID, 0, 2*len(heads))
+	for _, h := range heads {
+		who = append(who, h.AckedBy, h.ResolvedBy)
+	}
+	names, err := tx.UserNames(ctx, who...)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*IncidentFacts, len(heads))
 	for i, h := range heads {
 		out[i] = newFacts(h, by[h.ID], pol)
+		out[i].names = names
 	}
 	return out, nil
 }

@@ -53,6 +53,7 @@ type AlertIncident struct {
 	OpenedAt, LastOnsetAt, LastActivityAt time.Time
 	ResolvedAt, AckedAt, UnownedSince     *time.Time
 	ResolvedBy, AckedBy                   *uuid.UUID
+	ResolvedByName, AckedByName           string // when they are a user's
 	CareScore                             float64
 	AlertCount, ActiveAlertCount          int
 	EntityIDs                             []string

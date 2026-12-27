@@ -12,6 +12,10 @@ SELECT clock_timestamp()::timestamptz AS now;
 -- name: ListUsers :many
 SELECT id, email, display_name, role, active, etag, created_at, last_sign_in_at FROM users WHERE org_id = $1 ORDER BY email;
 
+-- UserNames is for answers that mention users by id; a disabled one is still there.
+-- name: UserNames :many
+SELECT id, display_name FROM users WHERE org_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[]);
+
 -- name: UserByEmail :one
 SELECT id, email, display_name, role, active, etag, created_at, last_sign_in_at FROM users WHERE org_id = $1 AND email = $2;
 
