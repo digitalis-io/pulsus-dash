@@ -39,8 +39,11 @@ const PANELS: PanelInput[] = (
   vis: { kind },
 }));
 
-/** The page point of 13:41:30 in the chart, `fy` down its plot. */
-async function pointIn(frame: Locator, fy: number): Promise<{ x: number; y: number }> {
+/** 13:41:30 as a part of the window. */
+const AT = (P_T - K_FROM) / (K_TO - K_FROM);
+
+/** The page point `fy` down the chart's plot and `fx` along it. */
+async function pointIn(frame: Locator, fy: number, fx = AT): Promise<{ x: number; y: number }> {
   await frame.evaluate((el) => {
     el.scrollIntoView({ block: 'center' });
   });
@@ -49,7 +52,7 @@ async function pointIn(frame: Locator, fy: number): Promise<{ x: number; y: numb
     (await frame.getAttribute('data-plot'))?.split(',').map(Number) ?? [];
   if (box === null) throw new Error('no chart');
   return {
-    x: Math.round(box.x + x + ((P_T - K_FROM) / (K_TO - K_FROM)) * w),
+    x: Math.round(box.x + x + fx * w),
     y: box.y + y + fy * h,
   };
 }
@@ -118,7 +121,10 @@ test.describe('e2e:chart-tap (fake)', () => {
         );
         const frame = page.locator(ready);
         await frame.waitFor();
-        const p = await pointIn(frame, vis === 'bars' ? 0.97 : heat ? 0.5 : 0.12);
+        // The histogram has one column, the first, whose values are in the lowest bucket.
+        const p = await (heat
+          ? pointIn(frame, 0.98, 0.003)
+          : pointIn(frame, vis === 'bars' ? 0.97 : 0.12));
         await page.touchscreen.tap(p.x, p.y);
         await expect(heading(page)).toHaveText('Query result');
       });
