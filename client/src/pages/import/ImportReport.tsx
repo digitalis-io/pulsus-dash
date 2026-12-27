@@ -22,6 +22,10 @@ import { VerdictMark } from './VerdictMark';
 
 /** Rows drawn at first; a file may have a thousand panels. */
 const FIRST = 60;
+/** Panels named in one row at first. */
+const NAMES = 6;
+
+const sentence = (s: string): string => (/[.!?…]$/.test(s) ? s : `${s}.`);
 
 function Notes({ notes }: { notes: readonly Note[] }): JSX.Element | null {
   if (notes.length === 0) return null;
@@ -29,7 +33,7 @@ function Notes({ notes }: { notes: readonly Note[] }): JSX.Element | null {
     <ul className={cx(styles['notes'])}>
       {notes.map((n, i) => (
         <li key={`${n.code} ${String(i)}`} data-level={n.level}>
-          {noteText(n)}
+          {sentence(noteText(n))}
         </li>
       ))}
     </ul>
@@ -75,58 +79,137 @@ function Part({
   );
 }
 
+interface Entry {
+  readonly p: PanelReport;
+  readonly at: number;
+}
+/** Panels about which the same is to be said. */
+interface Gathered {
+  readonly of: readonly Entry[];
+  readonly notes: readonly Note[];
+}
+
+/** Equal notes of several panels once, and all that is said of the same panels together, in the order of the board. */
+function gather(panels: readonly Entry[]): Gathered[] {
+  const byNote = new Map<string, { readonly note: Note; readonly of: Entry[] }>();
+  const silent: Entry[] = [];
+  for (const e of panels) {
+    if (e.p.notes.length === 0) silent.push(e);
+    for (const [text, note] of new Map(e.p.notes.map((n) => [noteText(n), n]))) {
+      const have = byNote.get(text);
+      if (have === undefined) byNote.set(text, { note, of: [e] });
+      else have.of.push(e);
+    }
+  }
+  const byPanels = new Map<string, { readonly of: Entry[]; readonly notes: Note[] }>();
+  for (const { note, of } of byNote.values()) {
+    const key = of.map((e) => e.at).join(' ');
+    const have = byPanels.get(key);
+    if (have === undefined) byPanels.set(key, { of, notes: [note] });
+    else have.notes.push(note);
+  }
+  // What may change a number first; a detail that isn't drawn after it.
+  const rank = (g: Gathered): number =>
+    g.notes.some((n) => n.level === 'missing' || n.level === 'approximated') ? 0 : 1;
+  const all: Gathered[] = [...byPanels.values()].sort((a, b) => rank(a) - rank(b));
+  return silent.length === 0 ? all : [...all, { of: silent, notes: [] }];
+}
+
+const nameOf = (p: PanelReport): string => (p.title === '' ? ti('untitled') : p.title);
+
+/** The panels by name; many are counted until somebody asks. */
+function Names({ of }: { of: readonly Entry[] }): JSX.Element {
+  const [all, setAll] = useState(false);
+  const some = all || of.length <= NAMES + 1 ? of : of.slice(0, NAMES);
+  return (
+    <span className={cx(styles['panelName'])}>
+      <strong>{some.map(({ p }) => nameOf(p)).join(', ')}</strong>
+      {some.length < of.length && (
+        <Button
+          variant="ghost"
+          className={cx(styles['more'])}
+          onPress={() => {
+            setAll(true);
+          }}
+        >
+          {ti('morePanels', { n: of.length - some.length })}
+        </Button>
+      )}
+    </span>
+  );
+}
+
 function Panels({
   panels,
   all,
   onAll,
   onHot,
 }: {
-  panels: readonly { readonly p: PanelReport; readonly at: number }[];
+  panels: readonly Entry[];
   all: boolean;
   onAll: () => void;
-  onHot: (at: number | null) => void;
+  onHot: (at: readonly number[]) => void;
 }): JSX.Element {
+  const rows = useMemo(() => gather(panels), [panels]);
+  const asked = panels.filter(({ p }) => p.queries !== undefined && p.queries.length > 0);
   return (
     <>
       <ul className={cx(styles['panels'])}>
-        {(all ? panels : panels.slice(0, FIRST)).map(({ p, at }) => (
-          <li
-            key={at}
-            data-import-panel={at}
-            tabIndex={-1}
-            className={cx(styles['panel'])}
-            onPointerEnter={() => {
-              onHot(at);
-            }}
-            onPointerLeave={() => {
-              onHot(null);
-            }}
-          >
-            <span className={cx(styles['panelName'])}>
-              <strong>{p.title === '' ? ti('untitled') : p.title}</strong>
-              <span className={cx(styles['kind'])}>{p.kind}</span>
-            </span>
-            <Notes notes={p.notes} />
-            {p.queries !== undefined && p.queries.length > 0 && (
-              <details className={cx(styles['queries'])}>
-                <summary>{ti('queries')}</summary>
-                {p.queries.map((q, i) => (
-                  // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls
-                  <pre key={i} tabIndex={0}>
-                    {q}
-                  </pre>
-                ))}
-              </details>
-            )}
-          </li>
-        ))}
+        {(all ? rows : rows.slice(0, FIRST)).map((g) => {
+          const at = g.of.map((e) => e.at);
+          return (
+            <li
+              key={at.join(' ')}
+              data-import-panel={at.join(' ')}
+              tabIndex={-1}
+              className={cx(styles['panel'])}
+              onPointerEnter={() => {
+                onHot(at);
+              }}
+              onPointerLeave={() => {
+                onHot([]);
+              }}
+            >
+              <Names of={g.of} />
+              <Notes notes={g.notes} />
+            </li>
+          );
+        })}
       </ul>
-      {!all && panels.length > FIRST && (
+      {!all && rows.length > FIRST && (
         <Button variant="ghost" onPress={onAll}>
-          {ti('more', { n: panels.length })}
+          {ti('more', { n: rows.length })}
         </Button>
       )}
+      {asked.length > 0 && <Queries of={asked} />}
     </>
+  );
+}
+
+/** The queries that were changed or have no place, drawn once somebody opens them. */
+function Queries({ of }: { of: readonly Entry[] }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className={cx(styles['queries'])}
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open);
+      }}
+    >
+      <summary>{ti('queries')}</summary>
+      {open &&
+        of.map(({ p, at }) => (
+          <div key={at}>
+            <span>{nameOf(p)}</span>
+            {p.queries?.map((q, i) => (
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls
+              <pre key={i} tabIndex={0}>
+                {q}
+              </pre>
+            ))}
+          </div>
+        ))}
+    </details>
   );
 }
 
@@ -135,7 +218,7 @@ const hasLook = (p: PanelReport): boolean => p.notes.some((n) => n.level === 'lo
 export function ImportReport({ report, spec }: { report: Report; spec: BoardSpec }): JSX.Element {
   const [opened, setOpened] = useState<Readonly<Record<string, boolean>>>({});
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
-  const [hotAt, setHotAt] = useState<number | null>(null);
+  const [hotAt, setHotAt] = useState<readonly number[]>([]);
   const root = useRef<HTMLDivElement>(null);
   const { parts, byTarget, variables } = useMemo(() => {
     const all = report.panels.map((p, at) => ({ p, at }));
@@ -152,7 +235,7 @@ export function ImportReport({ report, spec }: { report: Report; spec: BoardSpec
     };
   }, [report]);
   const hot = useMemo(
-    () => new Set(hotAt === null ? [] : report.panels[hotAt]?.target),
+    () => new Set(hotAt.flatMap((at) => report.panels[at]?.target ?? [])),
     [report, hotAt],
   );
   const onOpen = (name: string, open: boolean): void => {
@@ -169,9 +252,9 @@ export function ImportReport({ report, spec }: { report: Report; spec: BoardSpec
     if (at === undefined || name === undefined) return;
     onOpen(name, true);
     setWhole((w) => new Set([...w, name]));
-    setHotAt(at);
+    setHotAt([at]);
     requestAnimationFrame(() => {
-      const el = root.current?.querySelector<HTMLElement>(`[data-import-panel="${String(at)}"]`);
+      const el = root.current?.querySelector<HTMLElement>(`[data-import-panel~="${String(at)}"]`);
       el?.scrollIntoView({ block: 'nearest' });
       el?.focus({ preventScroll: true });
     });

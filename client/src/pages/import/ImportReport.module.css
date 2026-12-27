@@ -218,10 +218,11 @@
   font-weight: var(--font-weight-medium);
 }
 
-.kind {
-  flex: none;
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
+.more {
+  min-height: 0;
+  padding: 0 var(--space-1);
+  color: var(--accent);
+  font-size: var(--font-size-sm);
 }
 
 .notes {
@@ -241,7 +242,7 @@
 }
 
 .queries {
-  margin-top: var(--space-1);
+  margin: 0 var(--space-2) var(--space-2) var(--space-8);
   color: var(--text-muted);
   font-size: var(--font-size-sm);
 }
@@ -250,6 +251,10 @@
   width: fit-content;
   border-radius: var(--radius-xs);
   cursor: pointer;
+}
+
+.queries div {
+  margin-top: var(--space-2);
 }
 
 .queries pre {

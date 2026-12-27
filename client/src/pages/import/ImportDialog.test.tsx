@@ -90,11 +90,29 @@ describe('unit:import-dialog', () => {
     expect(await row(/notes\.json.*not JSON/)).not.toHaveAttribute('aria-checked');
     const report = within(await o.d.findByRole('region', { name: 'What becomes of Checkout' }));
     expect(report.getByText('Orders', { selector: 'strong' })).toBeVisible();
-    expect(report.getByText(/has no equivalent; its queries are kept as text/)).toBeVisible();
+    expect(
+      report.getByText('SQL queries can’t run here. The query is kept as text.'),
+    ).toBeVisible();
     expect(o.api.calls.filter((c) => /^(PUT|DELETE)|boards$|folders$/.test(c))).toEqual([]);
     await press(o, 'Import 1 board');
     await row(/Checkout.*Imported/);
     expect(await o.api.titles()).toEqual(['Checkout']);
+  });
+
+  it('says once what goes for several panels', async () => {
+    const o = await openWith([
+      jsonFile(
+        's.json',
+        dashboard('s', 'Stats', [
+          { title: 'Orders', type: 'stat' },
+          { title: 'Baskets', type: 'stat' },
+          { title: 'Map', type: 'flowdiagram' },
+        ]),
+      ),
+    ]);
+    expect(await o.d.findByText('Orders, Baskets', { selector: 'strong' })).toBeVisible();
+    expect(o.d.getAllByText(/^The file sets no thresholds\./)).toHaveLength(1);
+    expect(o.d.getByText(/^There are no “flowdiagram” panels here/)).toBeVisible();
   });
 
   it('makes the files’ folders, or none; a title can be changed first', async () => {

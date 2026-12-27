@@ -7,7 +7,6 @@ import { replaceable, type Known } from '../../import/run';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
-import { IconButton } from '../../kit/IconButton';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { TextField } from '../../kit/TextField';
 import { ImportReport } from './ImportReport';
@@ -64,23 +63,26 @@ export function ImportDetail({
         ) : (
           <h3 className={cx(styles['name'])}>{title}</h3>
         )}
-        <IconButton
-          icon="x"
-          aria-label={ti('remove')}
+      </div>
+      <div className={cx(styles['originRow'])}>
+        <p className={cx(styles['origin'])}>
+          {job !== null && ti('from', { file: r.file })}
+          {job !== null && job.folder.length > 0 && (
+            <span className={cx(styles['path'])}>{job.folder.join(' / ')}</span>
+          )}
+        </p>
+        <Button
+          variant="ghost"
+          className={cx(styles['remove'])}
           isDisabled={busy}
           onPress={() => {
             run.remove(r.id);
           }}
-        />
+        >
+          <Icon name="trash-2" />
+          {ti('remove')}
+        </Button>
       </div>
-      {job !== null && (
-        <p className={cx(styles['origin'])}>
-          {ti('from', { file: r.file })}
-          {job.folder.length > 0 && (
-            <span className={cx(styles['path'])}>{job.folder.join(' / ')}</span>
-          )}
-        </p>
-      )}
       {typeof r.job === 'string' && <Note tone="bad">{ti(r.job)}.</Note>}
       {r.twin !== null && <Note>{ti('twin', { file: r.twin })}.</Note>}
       <Became row={r} href={href} />

@@ -1,6 +1,6 @@
 # Importing dashboards
 
-You can bring dashboards from another tool to PulsusIX: export them there as JSON, and import the files here, on the
+You can bring dashboards from another tool to PulsusIX: export them there as dashboard files, and import these here, on the
 screen or with a command. This page is for the person who does that. How the conversion works inside is in
 [the dashboard importer](../client/import.md).
 
@@ -8,9 +8,9 @@ The importer reads the common open dashboard format in every age of it: files wi
 newest one with elements and tabs. A file may be the dashboard alone or an answer of the other tool's API, which also has
 the folder.
 
-**Is it such a file?** It is JSON, and its first lines or its end have names like `"panels"`, `"schemaVersion"`, `"templating"` and `"uid"`; the
-newest form has `"elements"` and `"layout"`. You get it from the dashboard's own export or from its "JSON model". A file that
-isn't one is named as "The file holds no dashboard", and nothing happens.
+**Is it a dashboard file?** Its name ends in `.json`, and its first lines or its end have names like `"panels"`, `"schemaVersion"`, `"templating"` and `"uid"`; the
+newest form has `"elements"` and `"layout"`. You get it from the export of a dashboard. A file that
+isn't one is named as "This is not a dashboard file", and nothing happens.
 
 ## On the screen
 
@@ -18,7 +18,7 @@ isn't one is named as "The file holds no dashboard", and nothing happens.
 (**Import dashboards here…**), beside **New board** on the Boards page, and as a line in the **New board** dialog. You can also
 drop files anywhere on the Boards page. You need the role Editor.
 
-1. **Add files.** Drop them, choose them, or paste the JSON (**Ctrl+V** anywhere in the dialog). At most 200 files and 64 MB at a time. Files that
+1. **Add files.** Drop them, choose them, or paste the text of one (**Ctrl+V** anywhere in the dialog). At most 200 files and 64 MB at a time. Files that
    lie in a folder: open the folder and choose the files in it.
 2. **Look.** On the left are the dashboards, on the right is what becomes of the chosen one: the board in small, and its panels by
    what they will be ([reading the report](#reading-the-report)). A press on a panel in the small board goes to its line. **Nothing is written up to here.**
