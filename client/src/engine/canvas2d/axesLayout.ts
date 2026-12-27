@@ -34,6 +34,7 @@ import {
   type AxisModel,
   type Exclusions,
 } from '../../vis/axes';
+import { barFloor } from '../../vis/drawStyle';
 import { hasOwnStyles, seriesSide, type StackedFrame } from '../../vis/style';
 import type { SeriesFrame } from '../../data/frames';
 import type {
@@ -426,6 +427,16 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
   };
 }
 
+/** A value of `g`'s axis, in its scale units, projected on to the primary axis `p`'s. */
+const onPrimary = (p: GroupScale, g: GroupScale, u: number): number =>
+  p.lo + ((u - g.lo) * (p.hi - p.lo)) / (g.hi - g.lo);
+
+/** Where the second axis's bars stand (T27-001: its own 0, or its minimum), in the primary's units. */
+export function secondFloor(ax: LineAxes): number | undefined {
+  const [p, s] = ax.scales;
+  return s === null ? undefined : onPrimary(p, s, barFloor({ min: s.lo, max: s.hi }));
+}
+
 const scaledCache = new WeakMap<StackedFrame, Map<string, StackedFrame>>();
 
 /**
@@ -446,9 +457,7 @@ export function scaledFrame(st: StackedFrame, ax: LineAxes): StackedFrame {
   let out = byKey.get(key);
   if (out === undefined) {
     const own = (v: number): number => toScale(v, p.scale);
-    const onPrimary = (g: GroupScale) => (v: number) =>
-      p.lo + ((toScale(v, g.scale) - g.lo) * (p.hi - p.lo)) / (g.hi - g.lo);
-    const other = s === null ? own : onPrimary(s);
+    const other = s === null ? own : (v: number): number => onPrimary(p, s, toScale(v, s.scale));
     const mapOf = (k: number): ((v: number) => number) => (ax.groups[k] === 1 ? other : own);
     out = {
       series: st.series.map((sf, k) => ({ ...sf, values: sf.values.map(mapOf(k)) })),

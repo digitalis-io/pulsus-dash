@@ -12,6 +12,7 @@ import type {
   HoverRow,
   HoverEvent,
   PlotRect,
+  StackStyle,
   TooltipMode,
   TooltipSort,
   Unit,
@@ -66,9 +67,9 @@ export interface ChartTooltipProps {
   readonly span?: TimeWindow | null;
   /**
    * The rows are a stack's (T27-004): a "Stacked total" row follows them, of every row or of those
-   * whose series are in a stack (#565).
+   * whose series are in a stack, by the stack that each is in (#565; null: none).
    */
-  readonly stacked?: boolean | ((key: string) => boolean);
+  readonly stacked?: boolean | ((key: string) => StackStyle | null);
   /** The stack's sides on two axes (`stackSides`): a total for each; absent or null = one axis. */
   readonly sides?: StackSides | null;
   /**
@@ -115,42 +116,60 @@ export function stackSides(spec: VisSpec): StackSides | null {
   };
 }
 
-/** Which of `spec`'s series are in a stack: none, all, or those whose style has one (#565). */
-export function stackedRows(spec: VisSpec): boolean | ((key: string) => boolean) {
+/** Which of `spec`'s series are in a stack: none, all in one, or each in its style's (#565). */
+export function stackedRows(spec: VisSpec): boolean | ((key: string) => StackStyle | null) {
   if (spec.kind !== 'line') return false;
   if (!hasOwnStyles(spec)) return spec.style?.stack != null;
-  return (key) => styleFor(spec, key, false).stack !== null;
+  return (key) => styleFor(spec, key, false).stack;
 }
 
 /**
- * The "Stacked total" rows of a stack: one, or each axis's own in its unit when both have a pile (a
- * stack never crosses the axes, T27-004). One series alone is no pile and has no total. It sums the values, not the shares: an axis in percent
- * gives its rows' unit.
+ * The "Stacked total" rows: one per stack drawn (axis, mode and group, T27-004) of two or more series,
+ * the left axis's first, by group; one series alone is no pile. The name says no more than it takes to
+ * tell them apart: the axis when both have one, the group when its axis has several, and the mode when
+ * two of them have one group name. It sums the values the rows show, a negated series' too, not the
+ * shares: a percent stack gives its rows' unit.
  */
 function stackedTotals(
   rows: readonly HoverRow[],
+  stacked: boolean | ((key: string) => StackStyle | null),
   unit: Unit,
   sides: StackSides | null,
   formats: FieldFormats | null,
 ): readonly { readonly name: string; readonly value: number; readonly unit: Unit }[] {
-  const plain = t('chart.tooltip.stackedTotal');
-  if (sides === null) {
-    return rows.length < 2 ? [] : [{ name: plain, value: stackedTotal(rows), unit }];
+  if (stacked === false) return [];
+  type Pile = { side: 'left' | 'right'; mode: string; group: string; rows: HoverRow[] };
+  const all = new Map<string, Pile>();
+  for (const r of rows) {
+    const st = stacked === true ? { mode: 'normal', group: '' } : stacked(r.key);
+    if (st === null) continue;
+    const side = sides?.right.has(r.key) === true ? 'right' : 'left';
+    const id = `${side}|${st.mode}|${st.group}`;
+    const pile = all.get(id);
+    if (pile === undefined) all.set(id, { side, mode: st.mode, group: st.group, rows: [r] });
+    else pile.rows.push(r);
   }
-  const parts = (['left', 'right'] as const)
-    .map((side) => ({
-      side,
-      rows: rows.filter((r) => sides.right.has(r.key) === (side === 'right')),
-    }))
-    .filter((x) => x.rows.length >= 2);
-  return parts.map((x) => ({
-    name: parts.length === 1 ? plain : t(`chart.tooltip.stackedTotal.${x.side}`),
-    value: stackedTotal(x.rows),
-    unit:
-      sides.units[x.side].kind === 'percent'
-        ? (formats?.[x.rows[0]?.key ?? '']?.unit ?? unit)
-        : sides.units[x.side],
-  }));
+  const order = (p: Pile): string => `${p.side}|${p.group}|${p.mode}`;
+  const piles = [...all.values()]
+    .filter((p) => p.rows.length >= 2)
+    .sort((a, b) => (order(a) < order(b) ? -1 : 1));
+  const both = new Set(piles.map((p) => p.side)).size > 1;
+  return piles.map((p) => {
+    const here = piles.filter((x) => x.side === p.side);
+    const twins = here.filter((x) => x.group === p.group);
+    const name = [
+      t('chart.tooltip.stackedTotal'),
+      ...(both ? [t(`chart.tooltip.stackedTotal.${p.side}`)] : []),
+      ...(here.length > 1 ? [t('chart.tooltip.stackedTotal.group', { group: p.group })] : []),
+      ...(twins.length > 1 && p.mode === 'percent'
+        ? [t('chart.tooltip.stackedTotal.percent')]
+        : []),
+    ].join(', ');
+    const axis = sides?.units[p.side] ?? unit;
+    const shares = sides !== null && (p.mode === 'percent' || axis.kind === 'percent');
+    const own = formats?.[p.rows[0]?.key ?? '']?.unit ?? unit;
+    return { name, value: stackedTotal(p.rows), unit: shares ? own : axis };
+  });
 }
 
 /** The stacked total of a hover's rows (T27-004): the sum of their own values (a missing one adds 0). */
@@ -215,9 +234,7 @@ export function ChartTooltip({
   };
   // A heatmap's column of several steps (#857).
   const steps = shown !== null && 'steps' in shown ? shown.steps : undefined;
-  const inStack =
-    typeof stacked === 'function' ? rows.filter((r) => stacked(r.key)) : stacked ? rows : [];
-  const totals = one === null ? stackedTotals(inStack, unit, sides, formats) : [];
+  const totals = one === null ? stackedTotals(rows, stacked, unit, sides, formats) : [];
   const id = useId();
   useValueGrab(
     shown === null

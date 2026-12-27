@@ -33,7 +33,14 @@ import { piePlan, type PieModel, type PiePlan } from '../vis/pie';
 import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { statPlan, type StatPlan } from '../vis/stat';
-import { implicitNulls, plainOf, resolveStyle, seriesSide, ZERO_NULLS } from '../vis/style';
+import {
+  hasOwnStyles,
+  implicitNulls,
+  plainOf,
+  resolveStyle,
+  seriesSide,
+  ZERO_NULLS,
+} from '../vis/style';
 import { resolveColourBy } from '../vis/colourBy';
 import { resolveTooltip } from '../vis/tooltip';
 import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
@@ -466,22 +473,26 @@ export function withStyle(
  * The style members of `from` (a line's `style`, `thresholdDirection`, `colourBy`, `tooltip`) on
  * `spec`, with its axes, series sides and field formats (#421), so an isolated series keeps its
  * format, its axis's unit and limits, its side, its look and its tooltip. `key` is that series, `all`
- * those of the panel.
+ * those of the panel. Alone on its axis, a right series would take the panel's style: it gets the plain
+ * line it was drawn as (#565), as the panel's style where no series has its own, so such a panel
+ * still counts as one without styles per series.
  */
 function sameStyle(spec: VisSpec, from: VisSpec, key: string, all: readonly string[]): VisSpec {
   if (spec.kind !== 'line' || from.kind !== 'line' || from.style === undefined) return spec;
-  // Alone, a right-axis series would be the one axis's and take the panel's style (#565).
   const entry = from.seriesStyle?.[key];
   const split = all.some((k) => seriesSide(from, k) === 'left');
+  const plain =
+    entry !== undefined && entry.own === undefined && split && seriesSide(from, key) === 'right';
+  const owned = hasOwnStyles(from);
   const styles =
-    entry !== undefined && entry.own === undefined && split && seriesSide(from, key) === 'right'
+    plain && owned
       ? { ...from.seriesStyle, [key]: { ...entry, own: plainOf(from.style) } }
       : from.seriesStyle;
   const dir = from.thresholdDirection;
   const by = from.colourBy;
   return {
     ...spec,
-    style: from.style,
+    style: plain && !owned ? plainOf(from.style) : from.style,
     ...(dir === undefined ? {} : { thresholdDirection: dir }),
     ...(by === undefined ? {} : { colourBy: by }),
     ...(from.tooltip === undefined ? {} : { tooltip: from.tooltip }),

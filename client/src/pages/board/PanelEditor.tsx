@@ -905,11 +905,14 @@ export function PanelEditor({
                 {autoBullet}
               </p>
             )}
-            {held !== null && (
-              <p className={cx(styles['unitHint'])} role="status" data-held-fields="">
-                {heldText(held)}
-              </p>
-            )}
+            {/* Always there: a screen reader reads a text that comes into a status, not a new one. */}
+            <p
+              className={cx(styles['unitHint'], styles['heldHint'])}
+              role="status"
+              data-held-fields=""
+            >
+              {held === null ? null : heldText(held)}
+            </p>
             {visFields && (
               <VisExtras
                 hold={formKind !== visKind}

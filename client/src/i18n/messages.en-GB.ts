@@ -1486,8 +1486,11 @@ export const messages = {
   'chart.crosshair.value': '{time}: {name} {value}, {index} of {total}',
   'chart.tooltip.range': 'Rows {from}–{to} of {total}',
   'chart.tooltip.stackedTotal': 'Stacked total',
-  'chart.tooltip.stackedTotal.left': 'Stacked total, left axis',
-  'chart.tooltip.stackedTotal.right': 'Stacked total, right axis',
+  // After 'Stacked total' and a comma, each only where it tells two totals apart.
+  'chart.tooltip.stackedTotal.left': 'left axis',
+  'chart.tooltip.stackedTotal.right': 'right axis',
+  'chart.tooltip.stackedTotal.group': 'group {group}',
+  'chart.tooltip.stackedTotal.percent': '100 %',
   'chart.tooltip.noValue': 'no value',
   'chart.grab.hint': 'to copy values',
   'chart.grab.title': 'Values as text',

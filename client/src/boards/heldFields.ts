@@ -104,7 +104,6 @@ export function moveHeld(
     }
     return 0;
   };
-  let moved = false;
   const overrides = held.overrides.map((h): HeldOverride => {
     const card = h.kept ? before[h.at] : h.card;
     const i = indexOf(card);
@@ -117,11 +116,9 @@ export function moveHeld(
             override: h.override,
             ...(card === undefined ? {} : { card }),
           };
-    if (next.at === h.at && next.kept === h.kept) return h;
-    moved = true;
-    return next;
+    return next.at === h.at && next.kept === h.kept ? h : next;
   });
-  return moved ? { ...held, overrides } : held;
+  return overrides.some((h, i) => h !== held.overrides[i]) ? { ...held, overrides } : held;
 }
 
 const filled = (h: HeldFields): HeldFields | null =>

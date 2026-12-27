@@ -130,14 +130,21 @@ function Choice<K extends string>(p: {
   const nowId = useId();
   const now = p.stored === null ? p.now : undefined;
   return (
-    <Segmented label={p.label} {...(now === 'mixed' ? { aside: t('editor.style.mixed') } : {})}>
+    <Segmented
+      label={p.label}
+      {...(now === 'mixed' ? { aside: t('editor.style.mixed'), asideId: nowId } : {})}
+    >
       <SegmentedControl
         label={p.label}
         options={
-          now === undefined || now === null || now === 'mixed'
+          now === undefined || now === null
             ? p.options
             : p.options.map((o) =>
-                o.id === now ? { ...o, isCurrent: true, describedBy: nowId } : o,
+                now === 'mixed'
+                  ? { ...o, describedBy: nowId }
+                  : o.id === now
+                    ? { ...o, isCurrent: true, describedBy: nowId }
+                    : o,
               )
         }
         value={p.stored}
@@ -145,7 +152,7 @@ function Choice<K extends string>(p: {
         onChange={p.onChange}
         {...(p.onReselect === undefined ? {} : { onReselect: p.onReselect })}
       />
-      {now !== undefined && (
+      {now !== undefined && now !== 'mixed' && (
         <span id={nowId} hidden>
           {t('editor.style.inUse')}
         </span>

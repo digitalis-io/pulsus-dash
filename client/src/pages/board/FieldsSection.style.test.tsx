@@ -118,6 +118,10 @@ describe('unit:fields-section-style', () => {
       m.user.click(card.getByRole('radio', { name: new RegExp(`^${name}(,|$)`) }));
     await open('Graph');
     expect(card.getByText('Mixed')).toBeVisible();
+    for (const o of within(card.getByRole('radiogroup', { name: 'Draw style' })).getAllByRole(
+      'radio',
+    ))
+      expect(o).toHaveAccessibleDescription('Mixed');
     expect(card.queryByRole('textbox', { name: 'Bar width' })).toBeNull();
     await open('Fill');
     expect(card.getByRole('textbox', { name: 'Fill opacity' })).toHaveAttribute(

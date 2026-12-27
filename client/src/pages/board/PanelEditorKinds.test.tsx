@@ -424,18 +424,22 @@ describe('editor: a change of kind and the overrides (#565, T28 §4.7)', () => {
     },
   ];
   const note = (d: HTMLElement): string | null =>
-    d.querySelector('[data-held-fields]')?.textContent ?? null;
+    d.querySelector('[data-held-fields]')?.textContent || null;
 
   it('a change of kind holds overrides', async () => {
     const e = await editor({ kind: 'line', fields: { overrides } });
     const { t, d } = e;
     expect(note(d)).toBeNull();
+    // The status is there before its text, so a screen reader reads that (code review B1, 12).
+    const status = d.querySelector('[data-held-fields]');
+    expect(status).toHaveAttribute('role', 'status');
     await choose(t, visTrigger(d), 'Stat');
     await waitFor(() => {
       expect(note(d)).toBe(
         'Not used by this chart: Axis, Style (2 overrides). Kept until you save the board.',
       );
     });
+    expect(d.querySelector('[data-held-fields]')).toBe(status);
     await choose(t, visTrigger(d), 'Heatmap');
     await waitFor(() => {
       expect(note(d)).toBe(

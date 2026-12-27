@@ -110,6 +110,25 @@ describe('Canvas 2D series in their own styles (#565)', () => {
     expect(both.slice(one.length)).toEqual(one);
   });
 
+  it('bars on the right stand on the right axis’s 0 (code review B1, 6)', () => {
+    const axes = [
+      { side: 'left', min: -10, max: 10 },
+      { side: 'right', min: 0, max: 100 },
+    ] as const;
+    const h = show(
+      line(PLAIN, { 2: { axis: 'right', own: { ...PLAIN, draw: 'bars' } } }, { axes }),
+      [5, 20],
+    );
+    const { ops } = h.layer();
+    const { plot } = summary(h);
+    const rects = barsOf(ops, 2).map((k) => ops[k]?.args.map(Number) ?? []);
+    expect(rects.length).toBeGreaterThan(0);
+    for (const [, y = NaN, , height = NaN] of rects) {
+      expect(y + height).toBeCloseTo(plot.y + plot.height, 6);
+      expect(height).toBeCloseTo(plot.height * 0.2, 6);
+    }
+  });
+
   it('a right series without an own style is a plain line', () => {
     const styles: [LineStyle, number][] = [
       [{ fill: { opacity: 40, gradient: 'none' }, stack: null, dash: [8, 4], width: 3 }, 3],

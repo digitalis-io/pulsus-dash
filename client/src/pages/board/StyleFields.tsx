@@ -75,11 +75,14 @@ export function ControlError({ error }: { readonly error: string | null }): JSX.
 export function Segmented({
   label,
   aside,
+  asideId,
   children,
 }: {
   readonly label: string;
   /** A word beside the name (the chosen series differ, #565). */
   readonly aside?: string;
+  /** Its id, for the options it describes. */
+  readonly asideId?: string;
   readonly children: ReactNode;
 }): JSX.Element {
   return (
@@ -87,7 +90,11 @@ export function Segmented({
       <span className={cx(styles['fieldLabel'])} aria-hidden="true">
         {label}
       </span>
-      {aside !== undefined && <span className={cx(styles['aside'])}>{aside}</span>}
+      {aside !== undefined && (
+        <span id={asideId} className={cx(styles['aside'])}>
+          {aside}
+        </span>
+      )}
       {children}
     </div>
   );

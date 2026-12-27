@@ -20,7 +20,7 @@ import { interpolationOf } from '../../vis/interpolation';
 import { styleGroups, type StackedFrame, type StyleGroup } from '../../vis/style';
 import { size } from '../../styles/tokens';
 import { drawAreas, type AreaPaint } from './area';
-import { linesInScale, type LineAxes } from './axesLayout';
+import { linesInScale, secondFloor, type LineAxes } from './axesLayout';
 import {
   colourStrips,
   colouringOf,
@@ -204,7 +204,7 @@ const POINTS_ONLY: StyledParts = { strokes: false, points: true };
 
 /**
  * The series of `st` in the draw style of `style` (T27-001, `drawStyle.ts`), each at `alphaOf` of its
- * colour, clipped to the plot.
+ * colour, clipped to the plot. `floor`: where bars stand, if not on `domain`'s own.
  */
 function styledMarks(
   i: LayerInput,
@@ -215,6 +215,7 @@ function styledMarks(
   colourOf: (s: SeriesFrame) => string,
   alphaOf: (s: SeriesFrame) => number,
   parts: StyledParts,
+  floor: number | undefined,
 ): void {
   const { ctx } = i;
   ctx.save();
@@ -229,7 +230,7 @@ function styledMarks(
       colour: colourOf(s),
       alpha: alphaOf(s),
     };
-    drawStyledSeries(ctx, ss, style, i.window, plot, domain, parts);
+    drawStyledSeries(ctx, ss, style, i.window, plot, domain, parts, floor);
   });
   ctx.restore();
 }
@@ -385,7 +386,9 @@ export function drawLineMarks(i: LayerInput, m: LineMarks): void {
     plainColour = false,
   ): void => {
     const draw = (of: (s: SeriesFrame) => string): void => {
-      styledMarks(i, plot, domain, frame, g.style, of, alphaOf, parts);
+      // The bars of the other axis stand on its own 0, not on the primary's.
+      const floor = ax === undefined || g.side === primary ? undefined : secondFloor(ax);
+      styledMarks(i, plot, domain, frame, g.style, of, alphaOf, parts, floor);
     };
     const cut = stripsFor(g);
     const bands = parts.strokes ? bandsFor(g) : null;

@@ -64,12 +64,13 @@ export function drawStyledSeries(
   plot: PlotRect,
   domain: ValueRange,
   parts: StyledParts,
+  floor?: number,
 ): void {
   const d = drawOf(style);
   if (d.draw === 'bars') {
     if (!parts.strokes) return;
     ctx.fillStyle = withAlpha(s.colour, barAlpha(style) * s.alpha);
-    for (const r of barRects(s.ts, s.vs, s.base, w, plot, domain, d.bar)) {
+    for (const r of barRects(s.ts, s.vs, s.base, w, plot, domain, d.bar, floor)) {
       ctx.fillRect(r.x, r.y, r.w, r.h);
     }
     return;

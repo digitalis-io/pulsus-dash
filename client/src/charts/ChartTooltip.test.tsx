@@ -5,9 +5,9 @@
  */
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { HoverRow, TimeHoverEvent } from '../engine/api';
+import type { HoverRow, StackStyle, TimeHoverEvent } from '../engine/api';
 import { formatTime } from '../i18n/format';
-import { ChartTooltip, type ChartTooltipProps } from './ChartTooltip';
+import { ChartTooltip, stackedTotal, type ChartTooltipProps } from './ChartTooltip';
 
 const T0 = Date.UTC(2026, 10, 19, 12);
 const TZ = 'Europe/London';
@@ -16,6 +16,8 @@ const PLOT = { x: 0, y: 0, width: 400, height: 200 };
 const row = (key: string, value: number): HoverRow => ({ key, name: key, colourIndex: 0, value });
 /** Draw order a = 10, b = 30, c = 20, d = NaN. */
 const R: HoverRow[] = [row('a', 10), row('b', 30), row('c', 20), row('d', NaN)];
+
+const A: StackStyle = { mode: 'normal', group: 'A' };
 
 const pointer = (o: Partial<TimeHoverEvent> = {}): TimeHoverEvent => ({
   source: 'pointer',
@@ -89,8 +91,8 @@ describe('unit:tooltip-options ChartTooltip', () => {
     expect(on(['b'])).toHaveLength(1);
     expect(on(['b'])[0]).toMatch(/^Stacked total\d+$/);
     expect(on(['b', 'c', 'd'])[0]).toMatch(/^Stacked total\d+ b$/);
-    expect(on(['b'], (k) => k === 'a' || k === 'b')).toEqual([]);
-    expect(totals(card({ hover: pointer(), stacked: (k) => k === 'a' }))).toEqual([]);
+    expect(on(['b'], (k) => (k === 'a' || k === 'b' ? A : null))).toEqual([]);
+    expect(totals(card({ hover: pointer(), stacked: (k) => (k === 'a' ? A : null) }))).toEqual([]);
   });
 
   it('the total sums the rows of a stack alone, and a percent axis’s in their own unit (#565)', () => {
@@ -98,8 +100,8 @@ describe('unit:tooltip-options ChartTooltip', () => {
       [...el.querySelectorAll('[data-stacked-total]')].map((e) => e.textContent);
     const inStack =
       (...keys: string[]) =>
-      (key: string): boolean =>
-        keys.includes(key);
+      (key: string): StackStyle | null =>
+        keys.includes(key) ? A : null;
     expect(totals(card({ hover: pointer(), stacked: inStack('a', 'c') }))).toEqual([
       'Stacked total30',
     ]);
@@ -115,6 +117,40 @@ describe('unit:tooltip-options ChartTooltip', () => {
       },
     });
     expect(totals(el)).toEqual(['Stacked total, left axis30', 'Stacked total, right axis30 b']);
+  });
+
+  it('each stack of an axis has its own total, by its group (code review B1, 2)', () => {
+    const totals = (stacks: Record<string, StackStyle>, o: Pick<ChartTooltipProps, 'sides'> = {}) =>
+      [
+        ...card({ hover: pointer(), stacked: (key) => stacks[key] ?? null, ...o }).querySelectorAll(
+          '[data-stacked-total]',
+        ),
+      ].map((e) => e.textContent);
+    const value = (...keys: string[]) =>
+      String(stackedTotal(R.filter((x) => keys.includes(x.key))));
+    const B: StackStyle = { mode: 'normal', group: 'B' };
+    expect(totals({ a: A, b: A, c: B, d: B })).toEqual([
+      `Stacked total, group A${value('a', 'b')}`,
+      `Stacked total, group B${value('c', 'd')}`,
+    ]);
+    // Nothing is piled up.
+    expect(totals({ a: A, c: B })).toEqual([]);
+    // One pile, and a series alone in another group.
+    expect(totals({ a: A, c: A, b: B })).toEqual([`Stacked total${value('a', 'c')}`]);
+    // One group name in two modes is two stacks.
+    expect(
+      totals({ a: A, b: A, c: { ...A, mode: 'percent' }, d: { ...A, mode: 'percent' } }),
+    ).toEqual([
+      `Stacked total, group A${value('a', 'b')}`,
+      `Stacked total, group A, 100 %${value('c', 'd')}`,
+    ]);
+    const units = { left: { kind: 'none' }, right: { kind: 'none' } } as const;
+    expect(
+      totals({ a: A, c: A, b: B, d: B }, { sides: { right: new Set(['b', 'd']), units } }),
+    ).toEqual([
+      `Stacked total, left axis${value('a', 'c')}`,
+      `Stacked total, right axis${value('b', 'd')}`,
+    ]);
   });
 
   it('a swatch has the shape of its series’ style, and a square under a colour scale (#565)', () => {

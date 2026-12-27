@@ -659,8 +659,9 @@ const PanelChart = memo(function PanelChart({
   }
   const th = view.thresholds;
   // #565: each swatch in its series' own style.
+  // Isolating one changes none of them.
   const swatchShape = swatchShapes(
-    spec,
+    view.spec,
     rows.map((r) => r.key),
   );
   const table: SeriesTableProps = {
