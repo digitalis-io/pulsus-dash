@@ -1,0 +1,146 @@
+{
+  "title": "Table columns",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Backups",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "queries": [
+        {
+          "ref": "A",
+          "lang": "promql",
+          "text": "sum by (pod) (rate(http_requests_total[5m]))"
+        },
+        {
+          "ref": "B",
+          "lang": "promql",
+          "text": "backup_size_bytes"
+        },
+        {
+          "ref": "C",
+          "lang": "promql",
+          "text": "backup_last_success_timestamp * 1000"
+        }
+      ],
+      "vis": {
+        "kind": "table",
+        "unit": {
+          "id": "count"
+        },
+        "fields": {
+          "defaults": {
+            "decimals": 2,
+            "noValue": "-"
+          },
+          "overrides": [
+            {
+              "match": {
+                "by": "name",
+                "name": "pod"
+              },
+              "set": {
+                "displayName": "Pod"
+              }
+            },
+            {
+              "match": {
+                "by": "name",
+                "name": "Value #B"
+              },
+              "set": {
+                "unit": {
+                  "id": "bytes"
+                },
+                "decimals": 1,
+                "noValue": "never",
+                "displayName": "Size"
+              }
+            },
+            {
+              "match": {
+                "by": "query",
+                "ref": "C"
+              },
+              "set": {
+                "unit": {
+                  "id": "dateTime"
+                },
+                "displayName": "Last backup"
+              }
+            }
+          ]
+        },
+        "options": {
+          "queryType": "instant",
+          "joinBy": [
+            "pod"
+          ],
+          "columns": [
+            {
+              "field": "pod"
+            },
+            {
+              "field": "Value #B"
+            },
+            {
+              "field": "Value #A"
+            }
+          ],
+          "sort": [
+            {
+              "field": "Value #B",
+              "dir": "desc"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Certificates",
+      "grid": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "certificate_not_after"
+      },
+      "vis": {
+        "kind": "table",
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "type",
+                "type": "number"
+              },
+              "set": {
+                "unit": {
+                  "id": "dateTimeSeconds"
+                }
+              }
+            },
+            {
+              "match": {
+                "by": "regex",
+                "pattern": "^Last.*"
+              },
+              "set": {
+                "displayName": "Expires"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "sections": []
+}

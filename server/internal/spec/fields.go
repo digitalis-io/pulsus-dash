@@ -392,3 +392,5 @@ func (v *validator) fieldProps(sp string, s FieldProps, stat bool) {
 		}
 	}
 }
+
+var dateUnitIDs []string

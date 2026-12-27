@@ -3,7 +3,7 @@
  * source names a column by its label or `Value #A`; here its id is the label, or `Value #A` of an instant
  * and `Last #A` of a range query (`vis/table/model.ts`).
  */
-import type { PanelVis, VisOptions } from '../api/types';
+import type { FieldOverride, PanelVis, VisOptions } from '../api/types';
 import { TABLE_LIMITS, OPTION_VALUES } from '../boards/options';
 import type { QueryRef } from '../boards/panelQueries';
 import { FILTER_LABEL } from '../state/boardParams';
@@ -34,6 +34,8 @@ export interface TablePlan {
   readonly thresholds?: PanelVis['thresholds'];
   /** The options of a part of the table that has these queries, by the source's ref. */
   readonly part: (refs: ReadonlyMap<string, QueryRef>) => VisOptions;
+  /** The settings of the columns of such a part. */
+  readonly overrides: (refs: ReadonlyMap<string, QueryRef>) => readonly FieldOverride[];
   readonly notes: readonly Note[];
 }
 
@@ -721,6 +723,7 @@ export function tablePlan(
     ...(unit.unit === undefined ? {} : { unit: unit.unit }),
     ...(thresholds === undefined ? {} : { thresholds }),
     part,
+    overrides: () => [],
     notes: s.notes,
   };
 }
