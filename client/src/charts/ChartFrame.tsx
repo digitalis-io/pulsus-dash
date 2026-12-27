@@ -1602,9 +1602,10 @@ function ChartFrameBody({
 
   const onSliderKey = (e: KeyboardEvent<HTMLDivElement>): void => {
     // Escape clears an active crosshair (the engine does that) and goes no further, so a dialog
-    // around the chart closes only on the next Escape.
+    // around the chart closes only on the next Escape. The engine prevents the key when it had a crosshair,
+    // which it shows a frame later: right after End there is none here yet.
     if (e.key === 'Escape') {
-      if (hover !== null) e.stopPropagation();
+      if (hover !== null || e.defaultPrevented) e.stopPropagation();
       return;
     }
     // The engine moves and selects a state timeline's marks (T21-005, T21-009).

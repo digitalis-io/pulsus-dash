@@ -586,6 +586,27 @@ describe('component hover', () => {
     document.removeEventListener('keydown', listen);
   });
 
+  it('Escape right after End, before the crosshair is shown, stays in the chart too', async () => {
+    await ready(LINE7);
+    const outer: string[] = [];
+    const listen = (e: KeyboardEvent): void => {
+      outer.push(e.key);
+    };
+    document.addEventListener('keydown', listen);
+    const slider = screen.getByRole('slider');
+    // As the engine does, which has the crosshair at once and shows it a frame later.
+    const engineKey = (e: KeyboardEvent): void => {
+      e.preventDefault();
+    };
+    slider.addEventListener('keydown', engineKey);
+    fireEvent.keyDown(slider, { key: 'Escape' });
+    expect(outer).toEqual([]);
+    slider.removeEventListener('keydown', engineKey);
+    fireEvent.keyDown(slider, { key: 'Escape' });
+    expect(outer).toEqual(['Escape']);
+    document.removeEventListener('keydown', listen);
+  });
+
   it.each([LINE7, BARS30])('the pointer row window reaches all 30 rows (%o)', async (spec) => {
     const f = await ready(spec);
     const all = rows(30);
