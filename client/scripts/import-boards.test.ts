@@ -719,6 +719,25 @@ describe('--undo', () => {
     expect(server.folders).toEqual([]);
   });
 
+  it('goes on after a board that it can’t ask about, and says so (review r2, 3)', async () => {
+    put(1, 2);
+    await importAll();
+    let n = 0;
+    const w = world({
+      fetch: (input, init) =>
+        typeof input === 'string' && input.endsWith('/lookup') && ++n === 1
+          ? Promise.resolve(Response.json({}, { status: 503 }))
+          : server.fetch(input, init),
+    });
+    said = [];
+    expect(await main(['--undo', runFile(), '--yes'], w)).toBe(0);
+    expect(server.boards.map((b) => b.title)).toEqual(['Board 1']);
+    expect(said).toContain('kept: board Board 1 (u2): the server did not answer for it');
+    expect(said).toContain('deleted: board Board 2 (u3)');
+    await undo('--yes');
+    expect([server.boards, server.folders]).toEqual([[], []]);
+  });
+
   it('keeps a board that was moved, or replaced by another import, since', async () => {
     put(1, 2, 3);
     await importAll();

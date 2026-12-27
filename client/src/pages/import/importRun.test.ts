@@ -8,7 +8,8 @@ import {
 } from '../../import/importerClient';
 import { noteText } from '../../i18n/messages.import';
 import type { NoteCode } from '../../import/report';
-import type { Answer, Send } from '../../import/run';
+import { StubApi } from '../../api/StubApi';
+import { sender, type Answer, type Send } from '../../import/run';
 import { dashboard, importerHere, jsonFile } from '../../test/importKit';
 import { ImportRun } from './importRun';
 import { readReport } from './readReport';
@@ -78,6 +79,162 @@ describe('unit:import-run', () => {
   });
 });
 
+type Fault = 'lost' | 'down' | Response | null;
+/** A run over the stub. `net.fault`: an answer can be lost (it was done), a request can fail, or be refused. */
+function over() {
+  const api = new StubApi();
+  const net = { fault: (_what: string): Fault => null, calls: [] as string[] };
+  const send = sender(
+    async (url, init) => {
+      const what = `${init.method ?? ''} ${new URL(url).pathname.replace('/api/dash/v1', '')}`;
+      net.calls.push(what);
+      const f = net.fault(what);
+      if (f === 'down') throw new TypeError('failed to fetch');
+      if (f instanceof Response) return f;
+      const a = await api.raw(new Request(url, init));
+      if (f === 'lost') throw new TypeError('failed to fetch');
+      return a;
+    },
+    'http://localhost',
+    {},
+  );
+  const boards = async (): Promise<string[]> =>
+    (await api.listBoards('demo')).items
+      .map((b) => b.title)
+      .filter((t) => /^[CDE]( |$)/.test(t))
+      .sort();
+  return { api, net, boards, run: here(send, 'root') };
+}
+const file = (uid: string): File => jsonFile(`${uid}.json`, dashboard(uid, uid.toUpperCase()));
+const LOOKUP = 'POST /board-imports/lookup';
+/** The answer to a new board is lost, and that to the question after it. */
+const lostBoard = () => {
+  let sent = false;
+  return (what: string): Fault => {
+    if (what === 'POST /boards') sent = true;
+    return what === 'POST /boards' || (sent && what === LOOKUP) ? 'lost' : null;
+  };
+};
+const first = (run: ImportRun) => run.snapshot().rows[0];
+
+describe('unit:import-run-lost (review r2)', () => {
+  it('a try after the question of Undo was answered with Keep makes no copy (1)', async () => {
+    const { run, net, boards } = over();
+    run.add([file('c')]);
+    await settled(run);
+    await run.start();
+    run.remove(first(run)?.id ?? 0);
+    run.add([file('c')]);
+    await settled(run);
+    await run.check();
+    run.choose(first(run)?.id ?? 0, 'again');
+    net.fault = lostBoard();
+    await run.start();
+    expect(first(run)?.outcome?.result).toBe('failed');
+    net.fault = () => null;
+    await run.askUndo();
+    run.keep();
+    net.calls = [];
+    await run.start();
+    expect(first(run)?.outcome).toMatchObject({ result: 'created', title: 'C (2)' });
+    expect(net.calls).not.toContain('POST /boards');
+    expect(await boards()).toEqual(['C', 'C (2)']);
+    // That was the answer to this try: another one, asked for on purpose, is another board.
+    run.remove(first(run)?.id ?? 0);
+    run.add([file('c')]);
+    await settled(run);
+    await run.check();
+    run.choose(first(run)?.id ?? 0, 'again');
+    await run.start();
+    expect(await boards()).toEqual(['C', 'C (2)', 'C (3)']);
+  });
+
+  it('a board that the server makes after an Undo is still taken back by the next (2)', async () => {
+    const { run, net, api, boards } = over();
+    run.add([file('c'), file('d')]);
+    await settled(run);
+    let late: (() => Promise<unknown>) | null = null;
+    const raw = api.raw.bind(api);
+    // The second board: the request is on its way, and nobody hears of it.
+    api.raw = (r) => {
+      if (
+        r.method === 'POST' &&
+        r.url.endsWith('/boards') &&
+        net.calls.filter((c) => c === 'POST /boards').length === 2
+      ) {
+        late = () => raw(r);
+        return Promise.reject(new TypeError('failed to fetch'));
+      }
+      return raw(r);
+    };
+    await run.start();
+    expect(run.snapshot().rows.map((r) => r.outcome?.result)).toEqual(['created', 'failed']);
+    await run.askUndo();
+    await run.undo();
+    expect(await boards()).toEqual([]);
+    expect(run.snapshot().canUndo).toBe(true);
+    await (late as (() => Promise<unknown>) | null)?.();
+    expect(await boards()).toEqual(['D']);
+    await run.askUndo();
+    expect(run.snapshot().plan).toMatchObject([{ title: 'D', action: 'delete', code: 'unsure' }]);
+    await run.undo();
+    expect(await boards()).toEqual([]);
+  });
+
+  it('an Undo that a refusal or a lost connection stops says what is gone and what stays, and goes on (3)', async () => {
+    const { run, net, boards } = over();
+    run.add([file('c'), file('d'), file('e')]);
+    await settled(run);
+    await run.start();
+    await run.askUndo();
+    // One question fails: that board stays, the others go.
+    let n = 0;
+    net.fault = (w) => (w === LOOKUP && ++n === 2 ? Response.json({}, { status: 503 }) : null);
+    await run.undo();
+    expect(run.snapshot().undone?.map((s) => [s.title, s.action, s.code])).toEqual([
+      ['C', 'delete', undefined],
+      ['D', 'keep', 'silent'],
+      ['E', 'delete', undefined],
+    ]);
+    expect(run.snapshot()).toMatchObject({ problem: null, canUndo: true });
+    expect(run.snapshot().rows.map((r) => r.outcome?.result)).toEqual([
+      undefined,
+      'created',
+      undefined,
+    ]);
+    // The connection is gone after the first: the rest isn't asked for one by one.
+    run.tick(run.snapshot().rows[0]?.id ?? 0, true);
+    net.fault = () => null;
+    await run.start();
+    expect(await boards()).toEqual(['C', 'D']);
+    await run.askUndo();
+    net.fault = (w) => (w.startsWith('DELETE') ? 'down' : null);
+    net.calls = [];
+    await run.undo();
+    expect(run.snapshot().undone?.map((s) => s.code)).toEqual(['silent', 'silent']);
+    expect(net.calls.filter((c) => c.startsWith('DELETE'))).toHaveLength(1);
+    net.fault = () => null;
+    await run.askUndo();
+    await run.undo();
+    expect(await boards()).toEqual([]);
+    expect(run.snapshot().canUndo).toBe(false);
+  });
+
+  it('an Undo deletes nothing that its question said would stay (3)', async () => {
+    const { run, net, boards } = over();
+    run.add([file('c'), file('d')]);
+    await settled(run);
+    await run.start();
+    let n = 0;
+    net.fault = (w) => (w === LOOKUP && ++n === 1 ? Response.json({}, { status: 503 }) : null);
+    await run.askUndo();
+    expect(run.snapshot().plan?.map((s) => s.action)).toEqual(['keep', 'delete']);
+    net.fault = () => null;
+    await run.undo();
+    expect(await boards()).toEqual(['C']);
+  });
+});
+
 describe('unit:importer-client (7)', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
@@ -118,6 +275,16 @@ describe('unit:importer-client (7)', () => {
     await vi.advanceTimersByTimeAsync(ASK_ALL_MS + 1_000);
     expect(got).toMatchObject({ ok: true });
     expect(asked).toBeLessThanOrEqual(ASK_ALL_MS / 20_000);
+  });
+
+  it('one that still waits behind another ends at once (review r2, 6)', async () => {
+    const client = new ImporterClient(() => () => new Promise(() => undefined), importerHere);
+    void client.convert(many, 'v');
+    const off = new AbortController();
+    const waits = client.convert(C, 'c', off.signal);
+    off.abort();
+    expect(await waits).toEqual({ ok: false, code: 'stopped' });
+    client.end();
   });
 
   it('a conversion that nobody wants any more ends, and the next goes on', async () => {
