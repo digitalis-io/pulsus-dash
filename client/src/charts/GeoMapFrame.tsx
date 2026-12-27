@@ -551,6 +551,7 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
     </span>
   );
 
+  const smallEmpty = state === 'tooSmall' && rows?.rows.length === 0 && !showTable;
   const emptyText = answered ? (
     <NoData />
   ) : (
@@ -616,7 +617,7 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
         if (plan.rows.rows.length === 0) {
           // Without a series, its size is not what a small map has to say (#888).
           body = (
-            <div className={cx(styles['state'])} tabIndex={-1} data-geo-status="">
+            <div className={cx(styles['smallEmpty'])} tabIndex={-1} data-geo-status="">
               {emptyText}
             </div>
           );
@@ -694,12 +695,14 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
             announce={announce}
           />
         )}
-        {body}
+        {!smallEmpty && body}
       </div>
+      {smallEmpty && body}
       <div
         className={cx(styles['under'])}
-        // A small map without a series: "No data" has the whole cell (#888).
-        hidden={state === 'tooSmall' && rows?.rows.length === 0}
+        // A small map without a series: "No data" has the whole body (#888). The line keeps its
+        // room, or the cell could grow into a map's size and back.
+        data-unseen={smallEmpty ? '' : undefined}
       >
         {rows !== null && (
           <GeoLegend

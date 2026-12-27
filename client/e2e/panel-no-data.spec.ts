@@ -155,13 +155,17 @@ test.describe('e2e:panel-no-data', () => {
       if (box === null || card === null) throw new Error(`${title}: not shown`);
       expect(box.height, title).toBeGreaterThan(10);
       expect(box.y + box.height, title).toBeLessThanOrEqual(card.y + card.height);
-      expect(
-        await text.evaluate((e) => {
-          const r = e.getBoundingClientRect();
-          return document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).length;
-        }),
-        title,
-      ).toBeGreaterThan(0);
+      const onTop = await text.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        const card = e.closest('[data-panel]');
+        for (let p = e.parentElement; p !== null && p !== card; p = p.parentElement) {
+          const c = p.getBoundingClientRect();
+          const clips = getComputedStyle(p).overflowY !== 'visible';
+          if (clips && (r.top < c.top - 1 || r.bottom > c.bottom + 1)) return false;
+        }
+        return getComputedStyle(e).visibility === 'visible';
+      });
+      expect(onTop, `${title}: not cut`).toBe(true);
     }
   });
 

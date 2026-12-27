@@ -4,6 +4,7 @@
  * water and land are the panel body (the look of plan #234).
  */
 .root {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -36,6 +37,7 @@
 
 .state:focus-visible,
 .overEmpty:focus-visible,
+.smallEmpty:focus-visible,
 .over:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: calc(var(--size-focus-ring) * -1);
@@ -62,6 +64,20 @@
   font-size: var(--font-size-sm);
   text-align: center;
   pointer-events: auto;
+}
+
+/* "No data" in a panel too small for a map (#888): over all of the body, the line under the cell too. */
+.smallEmpty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.under[data-unseen] {
+  visibility: hidden;
 }
 
 /* "No data" over the basemap (#888): on the same float, sized to its two lines. */
