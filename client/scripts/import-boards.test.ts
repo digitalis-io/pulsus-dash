@@ -441,6 +441,168 @@ describe('an import', () => {
   });
 });
 
+describe('what is printed (review of A2, 10 and 18)', () => {
+  const COOKIE = 'sid=s3cr3t-value';
+  const files = (): string[] => [join(dir, 'files'), '--server', URL_];
+
+  it('a cookie that no header takes is refused before anything is sent, without its value', async () => {
+    put(1);
+    // The real fetch, which quotes the header it refuses.
+    for (const cookie of [
+      `${COOKIE}\nmore`,
+      `${COOKIE}\r\nX: y`,
+      `${COOKIE}\u0000`,
+      `${COOKIE}é`,
+      `${COOKIE}😀`,
+    ]) {
+      expect(await main(files(), world({ cookie, fetch }))).toBe(2);
+      expect(await main(['--undo', 'x.json'], world({ cookie, fetch }))).toBe(2);
+    }
+    expect(said.join('\n')).toContain('PULSUS_DASH_COOKIE');
+    expect(said.join('\n')).not.toContain('s3cr3t');
+  });
+
+  it('an error or an answer that repeats the cookie is printed without it', async () => {
+    put(1);
+    const echo =
+      (where: string): typeof globalThis.fetch =>
+      async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.endsWith(where)) {
+          if (where === '/bootstrap') throw new TypeError(`bad header "${COOKIE}" (s3cr3t-value)`);
+          return Response.json({ error: { message: `no: ${COOKIE}` } }, { status: 400 });
+        }
+        return server.fetch(input, init);
+      };
+    for (const where of ['/bootstrap', '/boards']) {
+      for (const json of [[], ['--json']])
+        await main(
+          [...files(), '--import', '--out', join(dir, 'out'), ...json],
+          world({ cookie: COOKIE, fetch: echo(where) }),
+        );
+    }
+    expect(said.some((x) => x.includes('no: [cookie]'))).toBe(true);
+    expect(said.join('\n')).not.toContain('s3cr3t');
+  });
+
+  it('control characters of a file, its name or the server do not reach the terminal', async () => {
+    const esc = '\u001b]0;x\u0007\u009b2J\r\u202e';
+    const b = board(1);
+    const panel = {
+      ...b.dashboard.panels[0],
+      description: `D${esc}`,
+      fieldConfig: { defaults: { unit: `u${esc}` } },
+    };
+    put();
+    writeFileSync(
+      join(dir, `files/b${esc}.json`),
+      JSON.stringify({ ...b, dashboard: { ...b.dashboard, title: `T${esc}`, panels: [panel] } }),
+    );
+    writeFileSync(join(dir, `files/c${esc}.json`), '{');
+    const down: typeof globalThis.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      return url.endsWith('/boards')
+        ? Response.json({ error: { message: `m${esc}` } }, { status: 400 })
+        : server.fetch(input, init);
+    };
+    for (const json of [[], ['--json']])
+      await main(
+        [...files(), '--import', '--out', join(dir, 'out'), ...json],
+        world({ fetch: down }),
+      );
+    expect(said.length).toBeGreaterThan(5);
+    // eslint-disable-next-line no-control-regex -- control characters are what must not be there
+    for (const x of said) expect(x).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/);
+  });
+});
+
+describe('the run file (review of A2, 11)', () => {
+  const failing = (from: number): NodeWorld => {
+    const w = world();
+    let n = 0;
+    return {
+      ...w,
+      write: (d, name, text) => {
+        if (name.startsWith('import-') && ++n >= from) throw new Error('disk full');
+        return w.write(d, name, text);
+      },
+    };
+  };
+  const argv = (): string[] => [
+    join(dir, 'files'),
+    '--server',
+    URL_,
+    '--import',
+    '--out',
+    join(dir, 'out'),
+  ];
+
+  it('is there before the first write, or nothing is written', async () => {
+    put(1, 2);
+    expect(await main(argv(), failing(1))).toBe(1);
+    expect(writes()).toEqual([]);
+    expect(said.some((s) => s.includes('disk full'))).toBe(true);
+  });
+
+  it('that can’t be written any more stops the run, and what was made is named', async () => {
+    put(1, 2, 3);
+    for (let from = 2; from <= 8; from++) {
+      server = new FakeServer();
+      said = [];
+      rmSync(join(dir, 'out'), { recursive: true, force: true });
+      expect(await main(argv(), { ...failing(from), fetch: server.fetch })).toBe(1);
+      const last = said.slice(said.findIndex((s) => s.startsWith('stopped')));
+      for (const b of server.boards)
+        expect(last.join('\n'), String(from)).toContain(`${b.title} (${b.uid})`);
+      for (const f of server.folders)
+        expect(last.join('\n'), String(from)).toContain(`${f.title} (${f.uid})`);
+      expect(server.boards.length).toBeLessThan(3);
+      // And the file, as it was last written, still takes all of it back.
+      expect(await undo('--yes'), String(from)).toBe(0);
+      expect([server.boards, server.folders], String(from)).toEqual([[], []]);
+    }
+  });
+
+  it('knows a board that was made just before the command was killed, and no other', async () => {
+    put(1, 2);
+    server.boards.push({
+      uid: 'old',
+      title: 'Board 9',
+      folder: 'root',
+      version: 1,
+      spec: { title: 'Board 9' },
+      record: null,
+    });
+    const w = world();
+    let kill = false;
+    const dies: typeof globalThis.fetch = async (input, init) => {
+      const r = await server.fetch(input, init);
+      if (server.boards.some((b) => b.title === 'Board 2')) kill = true;
+      return r;
+    };
+    await main(argv(), {
+      ...w,
+      fetch: dies,
+      write: (d, name, text) => {
+        if (kill) throw new Error('killed');
+        return w.write(d, name, text);
+      },
+    });
+    expect(server.boards).toHaveLength(3);
+    expect(await undo('--yes')).toBe(0);
+    expect(server.boards.map((b) => b.uid)).toEqual(['old']);
+  });
+});
+
+it('does not import its own output (review of A2, 28)', async () => {
+  put(1);
+  const out = join(dir, 'files/out');
+  await run(join(dir, 'files'), '--server', URL_, '--import', '--out', out);
+  said = [];
+  await run(join(dir, 'files'));
+  expect(said).toContain('1 board: 1 exact, 0 approximated, 0 missing');
+});
+
 describe('--replace', () => {
   it('writes a new version of a board that nobody edited, under its own title', async () => {
     put(1, 2);
