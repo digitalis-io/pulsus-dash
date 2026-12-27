@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v35
+## Board spec v36
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 35. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 36. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -71,7 +71,9 @@ tooltip](#line-tooltip-v32)); version 33, the log-patterns version (#376), adds 
 options `mode` and `patternBaseline` ([log patterns](#log-patterns-v33)); version 34, the
 series-style version (#565), adds `style` to a line's overrides ([a style per
 series](#a-style-per-series-v34)); version 35, the pie-style version, adds a pie's option
-`pieStyle` ([pie style](#pie-style-v35)).
+`pieStyle` ([pie style](#pie-style-v35)); version 36, the table-fields version (#888), adds `vis.fields`
+to a table, whose fields are its columns, and the date units of a column ([a table's
+columns](#a-tables-columns-v36)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -482,7 +484,7 @@ checked here by `portableRegexIssue`: the rules, then Go's `regexp.Compile("^(?:
 
 | Condition | Pointer | `message_key` |
 |---|---|---|
-| `fields` on a kind other than `line` or `stat` | `…/vis/fields` | `board.json.unknownKey` |
+| `fields` on a kind other than `line`, `stat` or (from v36) `table` | `…/vis/fields` | `board.json.unknownKey` |
 | more than 32 overrides | `…/vis/fields/overrides` | `board.fields.overrides.count` |
 | a `set` with no member | `…/overrides/<i>/set` | `board.fields.set.count` |
 | `by` unlisted | `…/match/by` | `board.fields.match.invalid` |
@@ -499,8 +501,8 @@ checked here by `portableRegexIssue`: the rules, then Go's `regexp.Compile("^(?:
 | a key of a later part (`colour`, `mappings`, `links`, `hideFrom`, `thresholds`) | the key | `board.json.unknownKey` |
 
 The defaults are checked first, then the override count, then each override's matcher and its
-properties in member order. A kind change in the client keeps `fields` between line and stat (on a
-stat without what it refuses) and drops it for any other kind.
+properties in member order. A kind change in the client keeps `fields` between line, stat and table
+(without what the new kind refuses) and drops it for any other kind.
 
 #### A style per series (v34)
 
@@ -525,6 +527,32 @@ properties, whatever it holds.
 
 `gradientMode` needs `fillOpacity`, `dash` needs `lineStyle` `dash`, and `connectBelowMs` needs
 `nulls` `connect`, each in the same `style`. `style` is checked after the other members of `set`.
+
+#### A table's columns (v36)
+
+A `table` panel's `vis` may hold `fields` too (#888, [T28
+§6](../../designs/technical/T28-field-configuration-and-import.md#6-data--storage)): its fields are its
+columns. `defaults` takes `decimals` and `noValue`; an override's `set` takes `unit`, `decimals`,
+`noValue` and `displayName`. A matcher's `name` and `regex` read the column's id or built-in header
+(`pod`, `Last #A`; over time the series' name or its label text), `type` is `number`, `string` or
+`time`, and `query` the query of a number column. The display name changes the header only: the
+options `columns`, `sort` and `filters` go on naming the id. How the client draws them is in
+[Tables](../client/tables.md#the-columns-own-names-and-formats-v36).
+
+`set.unit` has two more ids there, which nothing else takes: `dateTime` (the number is milliseconds
+since 1970) and `dateTimeSeconds` (seconds).
+
+```json
+{ "kind": "table", "fields": { "overrides": [
+  { "match": { "by": "name", "name": "Last #B" },
+    "set": { "displayName": "Last backup", "unit": { "id": "dateTimeSeconds" }, "noValue": "never" } } ] } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `min`, `max`, `axisPlacement` or `style` in `set`; `min` or `max` in `defaults` | the member | `board.json.unknownKey` |
+| `dateTime` or `dateTimeSeconds` as the panel's `vis.unit`, or in an override of a line or stat | `…/unit/id` | `board.unit.id.invalid` |
+| a `suffix` beside a date unit | `…/set/unit/suffix` | `board.unit.suffix.invalid` |
 
 #### Line fill and stacking (v20)
 
@@ -1090,8 +1118,9 @@ sorted by label, and `v31-fields.json` with a line of regex, name and type overr
 defaults and a renamed scalar, and a two-query line with query overrides, and `v32-tooltip.json`
 with a line in `single` mode, one sorted `asc` and one `hidden` in draw order, and
 `v33-log-patterns.json` with a Logs panel in `patterns` with the `1d` baseline and one with the
-`prev` baseline, `v34-field-style.json` with lines whose overrides set styles, and
-`v35-pie-style.json` with a raised donut and a full 3D pie), the option table `option-keys.json`, the unit ids
+`prev` baseline, `v34-field-style.json` with lines whose overrides set styles,
+`v35-pie-style.json` with a raised donut and a full 3D pie, and `v36-table-fields.json` with a joined
+table whose columns have names, units, a date and no-value texts, and one with a date in seconds), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1115,24 +1144,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 35 is the current
-version; a version 1 to 34 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 35 decode unchanged; a one-query panel keeps its `query`). Every write stores version 35. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 36 is the current
+version; a version 1 to 35 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 36 decode unchanged; a one-query panel keeps its `query`). Every write stores version 36. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v34 row | Reads a v35 row | Writes |
+| Server | Reads a v1 to v35 row | Reads a v36 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 35 |
-| the previous release (v34), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 34 |
+| this release | unchanged | parsed | `schema_version` 36 |
+| the previous release (v35), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 35 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v35 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a pie's `pieStyle` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/pieStyle`,
-so nothing is written. The web client shows that refusal as "This server does not support these
-style options yet" (`styleUnsupported`), and the editor keeps the last good spec. The v34 → v33
+v36 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a table's `vis.fields` sent to the previous release (`POST`, or `PUT` over a board it can read)
+is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/fields`,
+so nothing is written. The web client shows that refusal as "This server does not support field
+overrides yet" (`fieldsUnsupported`), and the editor keeps the last good spec. The v35 → v34
+upgrade behaved the same way for a pie's `pieStyle`, at `/panels/<i>/vis/options/pieStyle` ("This
+server does not support these style options yet", `styleUnsupported`). The v34 → v33
 upgrade behaved the same way for an override's `style`, at
 `/panels/<i>/vis/fields/overrides/<j>/set/style` ("This server does not support a style per series
 yet", `fieldStyleUnsupported`). The v33 → v32
@@ -1593,8 +1624,9 @@ board spec v35 (the pie-style version, §6.5.3; gates `unit:board-spec-pie-style
 `itest:board-spec-old-binary`) in
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md); board spec v31 (the
 field-config version, §6, T28-008; gates `unit:board-spec-fields`, `itest:board-spec-old-binary`)
-in [T28](../../designs/technical/T28-field-configuration-and-import.md), as is board spec v34 (the
-series-style version, #565; the same gates); board spec v32 (the tooltip
+in [T28](../../designs/technical/T28-field-configuration-and-import.md), as are board spec v34 (the
+series-style version, #565; the same gates) and v36 (the table-fields version, #888; gates
+`unit:board-spec-table-fields`, `itest:board-spec-old-binary`); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md); board spec v33 (the
 log-patterns version, T26-051, §5.3; gates `unit:board-spec-log-patterns`,

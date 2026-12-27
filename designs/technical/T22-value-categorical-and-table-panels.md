@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.37-rc · 2026-12-27 |
+| **Version** | 1.38-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -335,7 +335,12 @@ result shape, with no user transformation; `tableView` MUST filter, sort and gro
   label joins under that label's absent value and shows its cell empty.
 - **Keys.** A series row's key is the series key. A joined row's key is `j:` + the xxh3 of its
   canonical tuple, with `members` = its series keys. A time row's key is `t:<ms>`.
-- **Cell values.** Value columns take the panel unit (T22-015) and the threshold state (`stateOf`,
+- **Names and formats** (v36, [T28](T28-field-configuration-and-import.md) T28-001). A column's header is its built-in
+  name, or an override's display name; its `id` is stable and never translated or renamed, and the stored `columns`,
+  `sort`, `filters` and link templates name it. Its `format` is its own unit, decimals and no-value text over the
+  panel's. The unit MUST be per second only when the column's own query was rated (T22-017); the one value column of
+  several queries' rows is when any of them was.
+- **Cell values.** Value columns take their format's unit (else the panel's, T22-015) and the threshold state (`stateOf`,
   T22-004). Numbers are kept as `Float64Array` and strings in a dictionary (`Uint32Array` codes), so
   the worker can transfer them.
 - **Auto-vis row 13** ("many columns"): when `table` is in `available`, an instant vector of more
@@ -350,8 +355,13 @@ result shape, with no user transformation; `tableView` MUST filter, sort and gro
 ```ts
 // client/src/vis/table/model.ts
 export type FieldType = 'string' | 'number' | 'time' | 'json';
-export interface TableField { readonly id: string; readonly header: string; readonly type: FieldType;
-  readonly unit: Unit | null; readonly ref: QueryRef | null; readonly reducer: Reducer | null }
+export interface ColumnFormat extends FieldFormat { readonly date: 'ms' | 's' | null }  // unit, decimals, noValue
+export interface TableField { readonly id: string; readonly name: string; readonly header: string; readonly type: FieldType;
+  readonly unit: Unit | null; readonly ref: QueryRef | null; readonly reducer: Reducer | null;
+  readonly format?: ColumnFormat; readonly labels?: Labels }
+// columns.ts: the columns as T28 fields, and the model with their headers and formats
+export function columnInfos(m: TableModel, refs: readonly ColumnSource[]): readonly FieldInfo[];
+export function withFormats(m: TableModel, vis: Pick<PanelVis, 'kind' | 'unit' | 'fields'>, refs: readonly ColumnSource[]): TableModel;
 export interface TableModel { readonly fields: readonly TableField[]; readonly n: number;
   readonly keys: readonly string[]; readonly members: readonly (readonly string[] | null)[];
   readonly num: ReadonlyMap<string, Float64Array>; readonly str: ReadonlyMap<string, Uint32Array>;
@@ -384,7 +394,9 @@ export type ColumnFilter = { field: string } & (
 
 #### T22-025 — Cell types
 **MUST** — Every column MUST render with its `cell` type (inferred: `auto`) as in the table below,
-drawing chart cells on the engine (T22-021). No cell MAY execute markup (T02-019).
+drawing chart cells on the engine (T22-021). No cell MAY execute markup (T02-019). A number is written in its
+column's format; one with a date unit (v36) reads `YYYY-MM-DD HH:mm:ss` in the board's zone, and an empty cell
+of any column shows the column's no-value text. Sorts, filters, `${__value.raw}`, copy and export keep the raw value.
 
 
 DOM text cells are React. Gauge, sparkline and mini-heatmap cells are drawn by one `tableCells`
@@ -427,6 +439,7 @@ MUST be selection sources.
 | Frozen | The first `frozen` columns (0–3) are sticky |
 | Resize | A 4 px handle (`role="separator"`, `aria-valuenow` in px): drag, ±8 px by arrow, ±32 px with Shift, all from the width on screen; min 48 px, max 800 px; a double click fits the header and the visible rows (at most 480 px) |
 | Reorder | Drag a header (drop line in `focus`), Alt+Shift+←/→ on a focused header, or the menu's `Move left` and `Move right` |
+| Name and format | Where the table is edited (a board in Edit mode, the panel editor's preview), the header menu has `Rename…` and on a number column `Unit…` and `Decimals…` ([T28](T28-field-configuration-and-import.md) §4.2). Copy and export have the shown names in their header row |
 | Hide | The menu's `Hide`; the toolbar's `Columns` popover lists every field with a checkbox and keyboard reorder |
 | Group | `groupBy`: group header rows with the count, the worst glyph and footer values; ←/→ collapse and expand |
 | Nested | A row's chevron (or → on the row) opens its detail, 160 px: a line chart of its series (`Chart`) or its samples (`Samples`), as tabs; a time row has no detail |
@@ -552,7 +565,8 @@ Both kinds get an options field (like `BarchartOptionsField`), in a card of the 
 - **Table:** `Rows` (segmented: Series, Time); `Reducers` (a multi-select, shown for range results);
   `Labels` (Columns, Name); `Join by` (a label multi-select from the preview's labels, shown with two
   or more refs); `Columns` (a list with a visibility checkbox, a drag handle with Alt+↑/↓, a `Cell`
-  select with the type's own sub-options in an inline disclosure, and `Width`); `Frozen` (0–3);
+  select with the type's own sub-options in an inline disclosure, `Width` and `Name and format…`, which goes to
+  the column's override, [T28](T28-field-configuration-and-import.md) §4.2); `Frozen` (0–3);
   `Group by`; `Footer scope`.
 - **Bar gauge:** `Mode` (Basic, Gradient, LCD); `Orientation`; `Sort` (with `Worst first`);
   `Min`/`Max` with the T22 §6.1 errors; `Track`.
@@ -1300,3 +1314,4 @@ None.
 | 1.35-rc | 2026-12-27 | Owner decision 2026-12-25: §4.2 a stat's figures and trend shine in the tile's hue on a plain card; under `background`, now the default, that colour fills the tile and its header; a pie's wedges are cut facets, a donut's hole 70 % |
 | 1.36-rc | 2026-12-27 | Owner decision 2026-12-27: §4.2 a pie has four styles (`dial` the default, `clean`, `raised`, `3d`), in place of the cut facets; T22-001 allows the tilted `3d` as a chosen style only; T22-004 two parts of one pie never share a colour while the palette lasts; §6.5.3 board spec v35, the pie-style version |
 | 1.37-rc | 2026-12-27 | #888: §3 VIZ-151 (a panel without data says so) for every kind |
+| 1.38-rc | 2026-12-27 | #888: T22-024 a column's header, format and the rate of its own query, the id unchanged; T22-025 dates and no-value texts; T22-026 and §4.7.9 name and format from the header and the Columns list (board spec v36, [T28](T28-field-configuration-and-import.md) §6) |

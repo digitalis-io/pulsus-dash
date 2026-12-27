@@ -1,7 +1,7 @@
 # Field configuration (F-1)
 
-A line or stat panel can set properties per *field*: a field is one series of a line, or one tile
-of a stat. The panel stores defaults for every field and an ordered list of overrides; each
+A line, stat or table panel can set properties per *field*: a field is one series of a line, one tile
+of a stat or one column of a table ([its columns](tables.md#the-columns-own-names-and-formats-v36)). The panel stores defaults for every field and an ordered list of overrides; each
 override selects fields with a matcher and sets their unit, decimals, min and max, no-value text,
 display name and (on a line) axis placement. This is the first part (F-1, issue #421) of
 [T28](../../designs/technical/T28-field-configuration-and-import.md); colours, mappings, the value
@@ -9,8 +9,8 @@ matcher, hiding, links and import are later parts.
 
 | | |
 |---|---|
-| Board spec | v31, the field-config version ([boards API](../server/boards-api.md#field-configuration-v31)) |
-| Kinds | `line`, `stat` (any other kind refuses `vis.fields`) |
+| Board spec | v31, the field-config version ([boards API](../server/boards-api.md#field-configuration-v31)); a table's from v36 ([boards API](../server/boards-api.md#a-tables-columns-v36)) |
+| Kinds | `line`, `stat`, `table`, with what each takes: `FIELD_KIND_PROPS` (`boards/fields.ts`) and Go `fieldKindProps`, one table on each side; a new kind is a row in both. Any other kind refuses `vis.fields` |
 | Resolver | `client/src/vis/fields.ts` (`resolveFields`, main thread) |
 | Format | `client/src/vis/fieldFormat.ts` (`formatField`, `formatOf`; also exported by `fields.ts`) |
 | Rules | `client/src/boards/fields.ts` (`checkFields`), `server/internal/spec/fields.go` (`fieldConfig`) |
@@ -52,9 +52,9 @@ matcher, hiding, links and import are later parts.
   field (for example `{"defaults": {"decimals": 2}}` formats every series with two decimals).
 
 The panel editor's [Overrides section](#the-panel-editors-overrides-section) edits it, or the
-board's JSON through the [boards API](../server/boards-api.md) (`POST` or `PUT`). A kind change keeps it between line and stat
-(on a stat without `axisPlacement`, `style`, `defaults.min`/`max` and any override left empty) and drops it
-for any other kind (`keepFields`). What it leaves out is held in the editor's state
+board's JSON through the [boards API](../server/boards-api.md) (`POST` or `PUT`). A kind change keeps it between line, stat and table,
+without what the new kind refuses (`axisPlacement` and `style` but on a line, a table's date units on any
+other kind) and any override left empty, and drops it for any other kind (`keepFields`). What it leaves out is held in the editor's state
 ([below](#held-over-a-change-of-kind)).
 
 ## Matchers
@@ -63,7 +63,7 @@ Names are compared *normalised*: line feed, carriage return, U+2028 and U+2029 r
 
 | `by` | Selects a field when |
 |---|---|
-| `name` | its shown name (the legend name, T22-018; a stat tile's name, T22-004) or its label text (`seriesName(labels)`, `scalar` for a scalar) equals `name` |
+| `name` | its shown name (the legend name, T22-018; a stat tile's name, T22-004; a table column's built-in header, and its id) or its label text (`seriesName(labels)`, `scalar` for a scalar) equals `name` |
 | `regex` | `pattern` fully matches its shown name (as `^(?:pattern)$`) |
 | `type` | its type equals `type` (`number`, `string`, `time`, `boolean`; series and tiles are `number`) |
 | `query` | the ref that produced it (`A` to `D`) equals `ref`; a one-query panel's fields are `A`, a multi-query panel's each its own part's |
@@ -166,7 +166,7 @@ own samples (`tileRange`), and the coverage meter counts each tile's values outs
 
 | Rule | Key |
 |---|---|
-| `fields` on a kind other than `line` or `stat` | `board.json.unknownKey` at `…/vis/fields` |
+| `fields` on a kind other than `line`, `stat` or `table` | `board.json.unknownKey` at `…/vis/fields` |
 | more than 32 overrides | `board.fields.overrides.count` |
 | a `set` with no member | `board.fields.set.count` |
 | `by` unlisted or its member absent; `name` empty or over 256; `type` or `ref` unlisted | `board.fields.match.invalid` |
@@ -176,20 +176,22 @@ own samples (`tileRange`), and the coverage meter counts each tile's values outs
 | `min` or `max` beyond ±1e15; `min ≥ max` in one object (at `max`) | `board.fields.min.invalid`, `board.fields.max.invalid` |
 | `noValue` over 64; `displayName` empty or over 256 | `board.fields.noValue.invalid`, `board.fields.displayName.invalid` |
 | `axisPlacement` unlisted | `board.fields.axisPlacement.invalid` |
-| `axisPlacement`, `defaults.min` or `defaults.max` on a stat | `board.json.unknownKey` |
-| `set.unit` | the `vis.unit` keys (`board.unit.id.invalid`, `board.unit.suffix.invalid`) |
+| a property the kind does not take (`FIELD_KIND_PROPS`): `axisPlacement`, `defaults.min` or `defaults.max` on a stat; those, `min` and `max` on a table | `board.json.unknownKey` |
+| `set.unit` | the `vis.unit` keys (`board.unit.id.invalid`, `board.unit.suffix.invalid`); a date unit (`DATE_UNIT_IDS`) is an unknown id but on a table |
 | `style` on a stat or in `defaults`; `tooltip`, `colourBy` or an unknown key in it | `board.json.unknownKey` |
 | a `style` without a key | `board.fields.style.invalid` |
 | a `style` key its option rule refuses, or without the key it needs in the same `style` | `board.options.<key>.invalid` |
 
 A server before v31 refuses `vis.fields` with `board.json.unknownKey` at `…/vis/fields`; the client
-shows "This server does not support field overrides yet" (`fieldsUnsupported`). One before v34 refuses
+shows "This server does not support field overrides yet" (`fieldsUnsupported`); so does one before v36 for a
+table's. One before v34 refuses
 `style` the same way ("This server does not support a style per series yet", `fieldStyleUnsupported`).
 
 ## The panel editor's Overrides section
 
-`pages/board/FieldsSection.tsx` (#565; T28 §4.2) on `line` and `stat`, over the pure model of
-`boards/fieldsEditor.ts`.
+`pages/board/FieldsSection.tsx` (#565; T28 §4.2) on `line`, `stat` and `table`, over the pure model of
+`boards/fieldsEditor.ts`. The controls of the properties are in `FieldControls.tsx`: a column's own popover
+has them too ([Tables](tables.md#setting-them-in-the-editor)).
 
 - **Cards.** A `FieldCard` holds the matcher as typed (`match`), the last valid one (`valid`, what
   is stored), the properties (`set`) and those shown without a value (`rows`). `overridesOf` gives
