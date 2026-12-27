@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { CategoryRow } from '../../data/frames';
-import { pieLayout, polar, type PieLayout } from './pieLayout';
+import { dialScale, pieLayout, polar, type PieLayout } from './pieLayout';
 import { rimOutline, wedgeOutline } from './pieOutline';
 
 const rows = (values: readonly number[]): CategoryRow[] =>
@@ -100,7 +100,7 @@ describe('unit:pie-outline (3d)', () => {
 
 describe('unit:pie-outline (flat styles)', () => {
   it('are ring segments of the drawn radii', () => {
-    for (const style of ['clean', 'dial', 'raised'] as const) {
+    for (const style of ['clean', 'dial'] as const) {
       const l = pieLayout(rows([3, 1]), 260, 260, true, style);
       expect(l.squash).toBe(1);
       expect(l.depth).toBe(0);
@@ -111,12 +111,51 @@ describe('unit:pie-outline (flat styles)', () => {
     }
   });
 
+  it('a raised ring’s visible edge belongs to its parts, in front and in the hole', () => {
+    const l = pieLayout(rows([1, 1, 1, 1]), 260, 260, true, 'raised');
+    expect(l.squash).toBe(1);
+    expect(l.depth).toBe(6);
+    const at = (a: number, rad: number, down: number): number[] => {
+      const p = polar(l, a, rad);
+      return hit(l, p.x, p.y + down);
+    };
+    // The four parts run clockwise from 12 o'clock.
+    expect(at(1, l.r, 3)).toEqual([1]);
+    expect(at(2, l.r, 3)).toEqual([2]);
+    expect(at(1.2, l.r, 8)).toEqual([]);
+    expect(at(-1, l.inner, 3)).toEqual([0]);
+    expect(at(-2, l.inner, 3)).toEqual([3]);
+    expect(at(-1.2, l.inner, 8)).toEqual([]);
+    // Behind, the edge is hidden: the top's own edge is the outline.
+    expect(at(-1, l.r, -1)).toEqual([]);
+  });
+
   it('a raised ring and its shadow stay in the cell', () => {
     for (const size of [120, 260, 420]) {
       const l = pieLayout(rows([3, 1]), size, size, true, 'raised');
       const s = Math.min(1, l.r / 110);
       expect(l.cy + l.r + 24 * s).toBeLessThanOrEqual(size + 0.01);
       expect(l.cy - l.r).toBeGreaterThanOrEqual(0);
+    }
+  });
+});
+
+describe('unit:pie-dial-scale', () => {
+  it('is drawn only where its longest marks fit, in height as in width', () => {
+    for (const [w, h] of [
+      [600, 104],
+      [600, 112],
+      [600, 126],
+      [112, 600],
+      [112, 112],
+      [600, 128],
+      [128, 128],
+      [260, 260],
+    ] as const) {
+      const l = pieLayout(rows([3, 1]), w, h, true, 'dial');
+      const over = l.r + 11.2 - Math.min(w, h) / 2;
+      expect(dialScale(l), `${String(w)} × ${String(h)}`).toBe(Math.min(w, h) >= 128);
+      if (dialScale(l)) expect(over).toBeLessThanOrEqual(0);
     }
   });
 });
