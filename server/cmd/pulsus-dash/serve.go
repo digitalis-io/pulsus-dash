@@ -327,7 +327,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	// One authoriser for the rule service, the gateway, the overlay read (#530) and the contact
 	// points' used-by (#635) and the moves between board areas (#879): the local principal holds every permission until sign-in and roles
 	// land (D12, #391–#393).
-	az := authz.Local{}
+	az := authz.Roles{}
 	cps := contacts.New(db, sec, logger, delivery, tpl).WithAuthz(az)
 	boardSvc := boards.NewWith(db, logger, boards.Options{Authz: az})
 	ruleSvc := rules.NewWith(db, logger, rules.Options{Authz: az})

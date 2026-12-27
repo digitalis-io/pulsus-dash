@@ -31,6 +31,9 @@ type Actor struct {
 // LocalActor returns the fixed local principal.
 func LocalActor() Actor { return Actor{Kind: ActorLocal, ID: LocalPrincipalID} }
 
+// SystemActor returns the server itself.
+func SystemActor() Actor { return Actor{Kind: ActorSystem} }
+
 // DisplayName is the name the API shows for the actor: its stored Name when it has one (#530
 // §3.7), else "Local user" for the local principal, "System" for the server and "Unknown"
 // otherwise.

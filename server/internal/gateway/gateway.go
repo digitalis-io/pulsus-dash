@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
@@ -98,11 +99,13 @@ type Deps struct {
 	// production (#678); nil is backtestinc.Unavailable.
 	Incidents core.IncidentSource
 	// Authz answers the permission checks of the alert rule, history and overlay routes
-	// (T16-036, #530 §3.5); nil is authz.Local (D12). The push link route (#630) keeps the rule
+	// (T16-036, #530 §3.5); nil is authz.Roles (D12). The push link route (#630) keeps the rule
 	// through authz.ReadFilter of it.
 	Authz core.Authorizer
 	// Auth is sign-in (#60); nil is a server without it, where everyone is the local principal.
 	Auth *auth.Service
+	// Registerer takes dash_permission_denied_total; nil registers nothing.
+	Registerer prometheus.Registerer
 	// Identify is the principal and the actor of a request; nil is the session's, or the local principal.
 	// Only tests set it (authztest.Identify).
 	Identify func(*http.Request) (core.Principal, core.Actor)

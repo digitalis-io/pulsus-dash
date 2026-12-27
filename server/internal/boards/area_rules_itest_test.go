@@ -334,7 +334,7 @@ func (e *areaEnv) personalRoot(t *testing.T) string {
 
 // oneTeam reads the rules of one team; it may do everything else.
 type oneTeam struct {
-	authz.Local
+	authz.Roles
 	team string
 }
 

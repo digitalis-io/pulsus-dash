@@ -32,7 +32,7 @@ func TestScopeDeniedBeforeSQL(t *testing.T) {
 	n := core.NewAnnotation{At: at, Kind: core.AnnotationDeploy, Text: "x", Tags: []string{}}
 	s6 := core.ScopedTenant(core.ScopeClause{Bindings: []uuid.UUID{}})
 	for name, scope := range map[string]core.DataScope{"unset": {}, "S6": s6} {
-		rc := &core.RequestCtx{Org: org, Actor: core.LocalActor(), Scope: scope}
+		rc := &core.RequestCtx{Org: org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, Scope: scope}
 		calls := map[string]func() error{
 			"list": func() error {
 				_, err := svc.ListAnnotations(ctx, rc, at, at.Add(time.Hour), 500, core.AnnotationFilter{})
@@ -51,7 +51,7 @@ func TestScopeDeniedBeforeSQL(t *testing.T) {
 	}
 	shop := core.ScopedTenant(core.ScopeClause{Attrs: map[string][]string{"service.namespace": {"shop"}}})
 	err := guarded(func() error {
-		_, err := svc.CreateAnnotation(ctx, &core.RequestCtx{Org: org, Actor: core.LocalActor(), Scope: shop}, n)
+		_, err := svc.CreateAnnotation(ctx, &core.RequestCtx{Org: org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, Scope: shop}, n)
 		return err
 	})
 	var se *core.ScopeError

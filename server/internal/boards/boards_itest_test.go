@@ -61,7 +61,7 @@ func newEnv(t *testing.T, c storetest.Cluster) *env {
 }
 
 func (e *env) rc(org core.OrgID) *core.RequestCtx {
-	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), RequestID: "itest-1"}
+	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "itest-1"}
 }
 
 // newOrg inserts an organisation with no folder, as the superuser.

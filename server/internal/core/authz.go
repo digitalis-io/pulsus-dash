@@ -7,21 +7,29 @@ import (
 	"github.com/google/uuid"
 )
 
-// The authorisation seam of the alert rule routes (#530, T16-036, ALR-104). Roles, grants and
-// teams are #391–#393; until then production uses authz.Local, where the local principal holds
-// every permission (D12), and the tests drive the seam with fixture principals.
+// The authorisation seam (#60, #530, T06-023, T16-036, ALR-104). Production uses authz.Roles, the built-in roles;
+// grants and teams are #391–#393, and the tests drive the seam with fixture principals too.
 
 // Permission is one permission of T16 §5.3 (an x-permission of api/openapi.yaml).
 type Permission string
 
-// The permissions the alert rule and board overlay routes check.
+// The permissions. Which role holds which is authz.RolePermissions.
 const (
-	PermRuleRead   Permission = "alert.rule.read"
-	PermRuleWrite  Permission = "alert.rule.write"
-	PermBoardRead  Permission = "board.read"
-	PermBoardWrite Permission = "board.write"
-	// PermAlertAck is asked for the event page's canAck (#792); the ack routes themselves wait for #391.
-	PermAlertAck Permission = "alert.ack"
+	PermQueryRead       Permission = "query.read"
+	PermBoardRead       Permission = "board.read"
+	PermBoardWrite      Permission = "board.write"
+	PermAnnotationRead  Permission = "annotation.read"
+	PermAnnotationWrite Permission = "annotation.write"
+	PermRuleRead        Permission = "alert.rule.read"
+	PermRuleWrite       Permission = "alert.rule.write"
+	PermAlertAck        Permission = "alert.ack"
+	PermContactRead     Permission = "alert.contact.read"
+	PermContactWrite    Permission = "alert.contact.write"
+	PermPolicyRead      Permission = "alert.policy.read"
+	PermPolicyWrite     Permission = "alert.policy.write"
+	PermRedactionWrite  Permission = "redaction.write"
+	PermRetentionWrite  Permission = "retention.write"
+	PermUserManage      Permission = "user.manage"
 )
 
 // PermRuleWriteOrBoardWrite is the denied permission of a detach: either one would have allowed
@@ -54,6 +62,9 @@ var AllRules = RuleSet{All: true}
 // Authorizer answers the relations T16-036 requires of #391. An error fails the request closed
 // (503), never an allow.
 type Authorizer interface {
+	// Holds reports whether rc may hold p on anything at all: what a route asks before it reads the request (T06-023).
+	// The questions below then decide about the rule, the team or the board.
+	Holds(ctx context.Context, rc *RequestCtx, p Permission) (bool, error)
 	// ReadableRules is every rule rc may read (alert.rule.read).
 	ReadableRules(ctx context.Context, rc *RequestCtx) (RuleSet, error)
 	// RuleAllowed reports whether rc holds p (PermRuleRead or PermRuleWrite) on the rule.

@@ -222,7 +222,7 @@ func (e *rbacEnv) gateway(t *testing.T, a core.Authorizer, identify func(*http.R
 		t.Fatal(err)
 	}
 	svc := e.rules
-	filter := authz.ReadFilter(authz.Local{})
+	filter := authz.ReadFilter(authz.Roles{})
 	if a != nil {
 		filter = authz.ReadFilter(a)
 	} else {
