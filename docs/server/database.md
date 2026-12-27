@@ -65,9 +65,8 @@ length (Postgres regular expressions cap repeat counts at 255) and an explicit b
 rule, and both are tested against one shared case list
 (`server/internal/config/testdata/credentials_refs.json`).
 
-The identity tables (`users`, `teams`, `memberships`, `roles`, `role_permissions`, `grants`,
-`idps`, `sessions`) arrive with authentication at M-UI6. Until then, decision D12 in
-[the designs README](../../designs/README.md) applies.
+Users, passwords and sessions came with [migration 48](#schema-migration-48). `teams`, `memberships`, `roles`,
+`role_permissions`, `grants` and `idps` follow with teams, grants and OIDC.
 
 ## Schema (migration 2)
 

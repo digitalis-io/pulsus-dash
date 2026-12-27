@@ -26,6 +26,7 @@ export interface TreeMenuProps {
   readonly menu: MenuFor;
   readonly tenant: string;
   readonly href: (board: string) => string;
+  readonly mayWrite: boolean;
   readonly onAsk: (ask: TreeAsk) => void;
   readonly onNote: (text: string) => void;
   readonly onClose: () => void;
@@ -33,7 +34,7 @@ export interface TreeMenuProps {
 
 const icon = (name: IconName): ReactNode => <Icon name={name} className={cx(styles['menuIcon'])} />;
 
-export function TreeMenu({ menu, tenant, href, onAsk, onNote, onClose }: TreeMenuProps) {
+export function TreeMenu({ menu, tenant, href, mayWrite, onAsk, onNote, onClose }: TreeMenuProps) {
   const { node, li, more, at } = menu;
   const api = useApi();
   const prefs = useBoardPrefs();
@@ -121,7 +122,7 @@ export function TreeMenu({ menu, tenant, href, onAsk, onNote, onClose }: TreeMen
               </MenuItem>
             </MenuSection>
           )}
-          {node.kind !== 'area' && (
+          {mayWrite && node.kind !== 'area' && (
             <>
               <MenuSection aria-label={label}>
                 <MenuItem

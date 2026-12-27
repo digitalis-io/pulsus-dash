@@ -27,7 +27,8 @@ const LAZY = [
   ['src/pages/explore/MetricsPage.tsx', 'assets/MetricsPage-r.js'],
   ['src/pages/explore/LogsPage.tsx', 'assets/LogsPage-x.js'],
   ['src/pages/admin/AdminPage.tsx', 'assets/AdminPage-x.js'],
-  ['src/pages/SignedOutPage.tsx', 'assets/SignedOutPage-x.js'],
+  ['src/signin/veil.ts', 'assets/veil-x.js'],
+  ['src/shell/ChangePasswordDialog.tsx', 'assets/ChangePasswordDialog-x.js'],
   ['src/shell/TimeRangeDialog.tsx', 'assets/TimeRangeDialog-x.js'],
   ['src/shell/tree/BoardTree.tsx', 'assets/BoardTree-x.js'],
   ['src/shell/tree/TreeDialogs.tsx', 'assets/TreeDialogs-x.js'],
@@ -154,6 +155,14 @@ function makeDist(o: Overrides = {}): string {
       '<!doctype html><script type="module" src="/assets/index-x.js"></script>',
     ),
     '.vite/manifest.json': Buffer.from(JSON.stringify(manifest)),
+    'signin.html': Buffer.from('<!doctype html>'),
+    '.vite/signin.json': Buffer.from(
+      JSON.stringify({
+        'signin.html': { file: 'assets/signin-x.js', isEntry: true, css: ['assets/signin-x.css'] },
+      }),
+    ),
+    'assets/signin-x.js': Buffer.from('export const p = 1'),
+    'assets/signin-x.css': Buffer.from('p{margin:0}'),
     'assets/index-x.js': Buffer.from('console.log(1)'),
     'assets/shared-x.js': Buffer.from('export const s = 1'),
     'assets/BoardsPage-x.js': Buffer.from('export const b = 1'),
@@ -197,6 +206,22 @@ describe('bundle-size budgets (T05-002)', () => {
   it('(b) a lazy chunk over 120 KB', () => {
     expect(rules(makeDist({ files: { 'assets/BoardPage-x.js': randomBytes(130_000) } }))).toEqual([
       'over-budget:lazyChunk',
+    ]);
+  });
+  it('the sign-in page: too much script, too much style, neither in the initial rows (#60)', () => {
+    const big = {
+      'assets/signin-x.js': randomBytes(15_100),
+      'assets/signin-x.css': randomBytes(8_100),
+    };
+    const r = checkBundle(makeDist({ files: big }), budgets);
+    expect(r.findings.map((f) => f.rule)).toEqual([
+      'over-budget:signinJs',
+      'over-budget:signinCss',
+    ]);
+    const initial = r.rows.filter((x) => x.cls === 'initialJs' || x.cls === 'initialCss');
+    expect(initial.every((x) => x.bytes < 100)).toBe(true);
+    expect(rules(makeDist({ files: { 'signin.html': null } }))).toEqual([
+      'missing-artefact:signin.html',
     ]);
   });
   it('(c) the complete small dist passes', () => {

@@ -12,7 +12,6 @@ export const routeModules = {
   contactPoints: () => import('../pages/alerts/contacts/ContactPointsPage'),
   contactPoint: () => import('../pages/alerts/contacts/ContactPointEditorPage'),
   routing: () => import('../pages/alerts/routing/RoutingPage'),
-  signedOut: () => import('../pages/SignedOutPage'),
 } as const;
 
 export type RouteModuleId = keyof typeof routeModules;

@@ -8,19 +8,19 @@ TypeScript types are generated from it.
 
 Boards belong to the organisation: every tenant binding of the organisation sees the same boards. A board
 in a [Personal area](#shared-and-personal) is for its owner only.
-There is no authentication or permission check yet (decision D12 in
-[the designs README](../../designs/README.md)). Every request acts as the fixed local principal:
-id `00000000-0000-0000-0000-000000000001`, kind `local`, shown as `Local user`. It is the author of
-every version, the actor of every audit event, and the owner of the starred and recent lists.
+Each route checks its permission first: `board.read` to look, `board.write` to change
+([Authorization](authorization.md)). The user is the author of a version, the actor of the audit event, and the owner of the
+starred and recent lists. While sign-in is off every request is the local principal, an administrator:
+id `00000000-0000-0000-0000-000000000001`, kind `local`, shown as `Local user`.
 
 The tables are described in [the database page](database.md#schema-migration-2), and the board
 tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v34
+## Board spec v35
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 34. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 35. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -70,7 +70,8 @@ version (#583), adds a line's option `tooltip`, its tooltip's mode and sort ([li
 tooltip](#line-tooltip-v32)); version 33, the log-patterns version (#376), adds a Logs panel's
 options `mode` and `patternBaseline` ([log patterns](#log-patterns-v33)); version 34, the
 series-style version (#565), adds `style` to a line's overrides ([a style per
-series](#a-style-per-series-v34)).
+series](#a-style-per-series-v34)); version 35, the pie-style version, adds a pie's option
+`pieStyle` ([pie style](#pie-style-v35)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -134,6 +135,7 @@ Which keys a kind allows, their types and their values (T22 §6.1). Any other ke
 | `valueLabels` | boolean | | barchart |
 | `min`, `max` | number | \|v\| ≤ 1e15; when both are set, `min` < `max` | barchart, stat |
 | `donut` | boolean | | pie |
+| `pieStyle` | string | `clean`, `dial`, `raised`, `3d` ([pie style](#pie-style-v35)) | pie |
 | `labels` | string | `percent`, `value`, `name`, `none` (a geomap has its own values, [below](#geomap-geomap-v7)) | geomap, pie |
 | `parts` | boolean | | auto, pie |
 | `layout` | string | `single`, `grid` (the web client draws a `single` stat of several series as a grid, #174) | stat |
@@ -414,6 +416,23 @@ The server checks no language: switching a panel's language never makes a save i
 | not a string | `…/vis/options/queryType` | `board.json.type` |
 | not `range` or `instant` | `…/vis/options/queryType` | `board.options.queryType.invalid` |
 | on a kind without the key (for example `geomap`) | `…/vis/options/queryType` | `board.json.unknownKey` |
+
+#### Pie style (v35)
+
+A `pie` panel's `vis.options` may hold `pieStyle`, how the pie is drawn ([T22
+§6.5.3](../../designs/technical/T22-value-categorical-and-table-panels.md); the client's
+[pies](../client/panels.md#pie-and-donut-175)): `clean`, `dial`, `raised` or `3d`. Absent is `dial`, for boards of every
+version; the editor stores only another one.
+
+```json
+{ "kind": "pie", "options": { "pieStyle": "raised" } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `pieStyle` not a string | `…/vis/options/pieStyle` | `board.json.type` |
+| another value | `…/vis/options/pieStyle` | `board.options.pieStyle.invalid` |
+| on another kind | `…/vis/options/pieStyle` | `board.json.unknownKey` |
 
 #### Bar chart groups (v30)
 
@@ -1071,7 +1090,8 @@ sorted by label, and `v31-fields.json` with a line of regex, name and type overr
 defaults and a renamed scalar, and a two-query line with query overrides, and `v32-tooltip.json`
 with a line in `single` mode, one sorted `asc` and one `hidden` in draw order, and
 `v33-log-patterns.json` with a Logs panel in `patterns` with the `1d` baseline and one with the
-`prev` baseline, and `v34-field-style.json` with lines whose overrides set styles), the option table `option-keys.json`, the unit ids
+`prev` baseline, `v34-field-style.json` with lines whose overrides set styles, and
+`v35-pie-style.json` with a raised donut and a full 3D pie), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1095,24 +1115,27 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 34 is the current
-version; a version 1 to 33 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 34 decode unchanged; a one-query panel keeps its `query`). Every write stores version 34. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 35 is the current
+version; a version 1 to 34 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 35 decode unchanged; a one-query panel keeps its `query`). Every write stores version 35. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v33 row | Reads a v34 row | Writes |
+| Server | Reads a v1 to v34 row | Reads a v35 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 34 |
-| the previous release (v33), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 33 |
+| this release | unchanged | parsed | `schema_version` 35 |
+| the previous release (v34), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 34 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v34 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with an override's `style` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/fields/overrides/<j>/set/style`,
-so nothing is written. The web client shows that refusal as "This server does not support a style
-per series yet" (`fieldStyleUnsupported`), and the editor keeps the last good spec. The v33 → v32
+v35 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a pie's `pieStyle` sent to the previous release (`POST`, or `PUT` over a board it can read)
+is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/pieStyle`,
+so nothing is written. The web client shows that refusal as "This server does not support these
+style options yet" (`styleUnsupported`), and the editor keeps the last good spec. The v34 → v33
+upgrade behaved the same way for an override's `style`, at
+`/panels/<i>/vis/fields/overrides/<j>/set/style` ("This server does not support a style per series
+yet", `fieldStyleUnsupported`). The v33 → v32
 upgrade behaved the same way for a Logs panel's `vis.options.mode` or `patternBaseline`, at
 `/panels/<i>/vis/options/mode` (or `…/patternBaseline`; "This server does not support saved log
 display options yet", `logDisplayUnsupported`). The v32 → v31 upgrade behaved
@@ -1565,7 +1588,9 @@ version (T24-020, T24-021, §5.0, §5.5; VIZ-031, VIZ-065) in
 [T11](../../designs/technical/T11-postgres-schema.md);
 board spec v3 (`vis.options`, T22-002, §6.1; VIZ-031, VIZ-086) and board spec v15 (the
 multi-query version, §6.6; SRF-030, gate `unit:board-spec-queries`) and board spec v30 (the
-grouped-bars version, §4.9.2; gates `unit:board-spec-grouped`, `itest:board-spec-old-binary`) in
+grouped-bars version, §4.9.2; gates `unit:board-spec-grouped`, `itest:board-spec-old-binary`) and
+board spec v35 (the pie-style version, §6.5.3; gates `unit:board-spec-pie-style`,
+`itest:board-spec-old-binary`) in
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md); board spec v31 (the
 field-config version, §6, T28-008; gates `unit:board-spec-fields`, `itest:board-spec-old-binary`)
 in [T28](../../designs/technical/T28-field-configuration-and-import.md), as is board spec v34 (the

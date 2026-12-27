@@ -8,6 +8,7 @@ import { App } from './app/App';
 import { createQueryClient } from './app/queryClient';
 import { browserWarmupDeps, createChartWarmup } from './app/chartWarmup';
 import { createAppRouter, type RouterDeps } from './app/router';
+import { installSession, sessionGate } from './app/sessionEnd';
 import { browserTimeZone } from './i18n/format';
 import { createClock } from './state/clock';
 import {
@@ -46,8 +47,9 @@ pressStyle.id = 'react-aria-pressable-style';
 document.head.append(pressStyle);
 
 const queryClient = createQueryClient();
+installSession(queryClient);
 const deps: RouterDeps = {
-  api: createApi(),
+  api: createApi(sessionGate),
   queryClient,
   clock: createClock(),
   timeZone: browserTimeZone(),

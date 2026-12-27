@@ -126,7 +126,7 @@ export class TreeView {
   }
 
   visible(): RowNode[] {
-    return visibleRows(this.model.areas, this.isOpen);
+    return visibleRows(this.model.shown, this.isOpen);
   }
 
   /** The row is there: everything around it is open. */
@@ -202,7 +202,7 @@ export class TreeView {
   private changed(): void {
     this.mark();
     this.keepStop();
-    const empty = this.model.areas.filter((a) => a.items.length === 0 && this.isOpen(a.uid));
+    const empty = this.model.shown.filter((a) => a.items.length === 0 && this.isOpen(a.uid));
     writeTreeMemory(this.local, {
       folders: [...this.opened],
       areas: Object.fromEntries(this.areas),
@@ -252,7 +252,7 @@ export class TreeView {
     };
     for (const uid of new Set([...this.opened, ...this.revealed]))
       if (this.area(uid) === undefined) add(`f:${uid}`, 'open');
-    for (const a of this.model.areas) if (this.isOpen(a.uid)) add(a.key, 'open');
+    for (const a of this.model.shown) if (this.isOpen(a.uid)) add(a.key, 'open');
     for (const [key, to] of this.way) add(key, to);
     add(this.stop, 'stop');
     add(this.marked, 'marked');

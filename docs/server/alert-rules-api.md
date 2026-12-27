@@ -21,18 +21,16 @@ notification, [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.
 
 ## Scope and actor
 
-Rules belong to the organisation (T11-002). There is no authentication yet (decision D12 in
-[the designs README](../../designs/README.md)): every request acts as the fixed local principal,
-which owns every rule it creates (`owner_sa_id`) and authors every version and audit event. The
-routes declare `x-permission` `alert.rule.read` (list, get, versions) and `alert.rule.write`
+Rules belong to the organisation (T11-002). The user owns the rules they create (`owner_sa_id`) and is the author of the
+version and the actor of the audit event; while sign-in is off that is the local principal, an administrator. The
+routes check `x-permission` `alert.rule.read` (list, get, versions) and `alert.rule.write`
 (create, save, delete, pause, resume, detach), and every one asks the `core.Authorizer` seam
 before it reads or writes (#530): read on the rule (else the unknown rule's 404), write on its
-owner team, `board.read` on each link a create or save adds or changes. The local principal holds
-every permission (`authz.Local`). The checks of each route, the `403 forbidden` envelope and the
+owner team, `board.read` on each link a create or save adds or changes. The answers come from the user's role (`authz.Roles`). The checks of each route, the `403 forbidden` envelope and the
 fixture principals of the tests are in [Authorization](authorization.md).
 
 **Data scope (T16-036).** Before anything is written, a create or save checks that the caller's
-data scope covers the rule's queries. The full tenant scope (the local principal's) covers every
+data scope covers the rule's queries. The full tenant scope, which everybody has so far, covers every
 query. An unset scope, a scope that does not compile and any restricted scope are refused with
 `403 scope_denied` "data scope denied": there is no PromQL or LogQL compiler under scope clauses
 until T10, and the data routes refuse restricted scopes the same way. A refused request writes no

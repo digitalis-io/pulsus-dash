@@ -599,8 +599,41 @@ describe('http starred and recent', () => {
     const none = await signedIn(() => Promise.reject(new Error('no request expected')));
     expect(isApiError(await rejection(none.api.listStarred('x')), 'notFound')).toBe(true);
     expect(isApiError(await rejection(none.api.recordView('x', 'a', 1)), 'notFound')).toBe(true);
-    await expect(none.api.signOut()).resolves.toBeUndefined();
     expect(none.requests).toEqual([]);
+  });
+});
+
+describe('signing out (#60)', () => {
+  it('asks the server, and is done when nobody or somebody else is signed in by now', async () => {
+    const { api: a } = api(() => Promise.reject(new Error('not through the client')));
+    const fake = vi.fn<(path: string, init: RequestInit) => Promise<Response>>();
+    vi.stubGlobal('fetch', fake);
+    const no = (reason: string): Response =>
+      json(401, { error: { code: 'unauthenticated', message: '', hint: { reason } } });
+    for (const [answer, whose] of [
+      [no('user_changed'), 'others'],
+      [no('signed_out'), 'out'],
+      [new Response(null, { status: 204 }), 'out'],
+    ] as const) {
+      fake.mockResolvedValueOnce(answer);
+      await expect(a.signOut()).resolves.toBe(whose);
+    }
+    expect(fake).toHaveBeenLastCalledWith('/auth/logout', { method: 'POST', headers: {} });
+    fake.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await a.signOut(true);
+    expect(fake.mock.lastCall?.[1].body).toBe('{"everywhere":true}');
+    fake.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    expect(isApiError(await rejection(a.signOut()), 'unavailable')).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it('the bootstrap’s permissions, only when it has some', async () => {
+    const answer = (more: object) =>
+      api(() => Promise.resolve(json(200, { ...BOOTSTRAP, ...more }))).api.getSession();
+    expect(await answer({})).not.toHaveProperty('permissions');
+    expect(await answer({ permissions: ['board.read'] })).toHaveProperty('permissions', [
+      'board.read',
+    ]);
   });
 });
 

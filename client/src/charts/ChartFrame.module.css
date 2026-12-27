@@ -110,6 +110,7 @@
   fill: transparent;
   stroke: transparent;
   stroke-width: var(--size-focus-ring);
+  stroke-linejoin: round;
   cursor: pointer;
   pointer-events: all;
 }

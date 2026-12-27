@@ -7,6 +7,7 @@
  * and Remove.
  */
 import { forwardRef, useContext, useId, useState } from 'react';
+import { useCan } from '../../app/can';
 import { MenuTrigger, type ButtonProps } from 'react-aria-components';
 import type { WidgetPanelSpec } from '../../api/types';
 import { t } from '../../i18n/t';
@@ -34,6 +35,7 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
   ref,
 ) {
   const headingId = useId();
+  const mayEdit = useCan('board.write');
   const def = useWidgetDef(panel.vis.kind);
   const editing = useContext(BoardModeContext) === 'edit';
   const [table, setTable] = useState(false);
@@ -75,55 +77,61 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
           </h3>
         </div>
         <div className={cx(styles['tools'])}>
-          <MenuTrigger>
-            <IconButton
-              icon="ellipsis"
-              aria-label={t('panel.menu', { title })}
-              data-panel-menu=""
-            />
-            <Popover placement="bottom end">
-              <Menu aria-label={t('panel.menu', { title })}>
-                {def !== undefined && (
-                  <MenuItem
-                    id="edit"
-                    onAction={() => {
-                      onEdit(panel.id);
-                    }}
-                  >
-                    {t('panel.editPanel')}
-                  </MenuItem>
-                )}
-                {tabled && (
-                  <MenuItem
-                    id="table"
-                    onAction={() => {
-                      setTable((on) => !on);
-                    }}
-                  >
-                    {t(table ? 'panel.menu.list' : 'panel.menu.table')}
-                  </MenuItem>
-                )}
-                <MenuItem
-                  id="duplicate"
-                  isDisabled={readOnly}
-                  onAction={() => {
-                    onDuplicate(panel.id);
-                  }}
-                >
-                  {t('panel.duplicate')}
-                </MenuItem>
-                <MenuItem
-                  id="remove"
-                  isDisabled={readOnly}
-                  onAction={() => {
-                    onRemove(panel.id);
-                  }}
-                >
-                  {t('panel.remove')}
-                </MenuItem>
-              </Menu>
-            </Popover>
-          </MenuTrigger>
+          {(mayEdit || tabled) && (
+            <MenuTrigger>
+              <IconButton
+                icon="ellipsis"
+                aria-label={t('panel.menu', { title })}
+                data-panel-menu=""
+              />
+              <Popover placement="bottom end">
+                <Menu aria-label={t('panel.menu', { title })}>
+                  {mayEdit && def !== undefined && (
+                    <MenuItem
+                      id="edit"
+                      onAction={() => {
+                        onEdit(panel.id);
+                      }}
+                    >
+                      {t('panel.editPanel')}
+                    </MenuItem>
+                  )}
+                  {tabled && (
+                    <MenuItem
+                      id="table"
+                      onAction={() => {
+                        setTable((on) => !on);
+                      }}
+                    >
+                      {t(table ? 'panel.menu.list' : 'panel.menu.table')}
+                    </MenuItem>
+                  )}
+                  {mayEdit && (
+                    <>
+                      <MenuItem
+                        id="duplicate"
+                        isDisabled={readOnly}
+                        onAction={() => {
+                          onDuplicate(panel.id);
+                        }}
+                      >
+                        {t('panel.duplicate')}
+                      </MenuItem>
+                      <MenuItem
+                        id="remove"
+                        isDisabled={readOnly}
+                        onAction={() => {
+                          onRemove(panel.id);
+                        }}
+                      >
+                        {t('panel.remove')}
+                      </MenuItem>
+                    </>
+                  )}
+                </Menu>
+              </Popover>
+            </MenuTrigger>
+          )}
           <PanelLayoutTool title={title} readOnly={readOnly} onKeyDown={onLayoutKey} />
         </div>
       </PanelHeader>

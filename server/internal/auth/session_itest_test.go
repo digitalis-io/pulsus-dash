@@ -5,6 +5,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"strings"
 	"sync"
@@ -146,7 +147,7 @@ func TestSessionFixation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		in := SignIn{Email: adaMail, Password: adaPass, Address: home, Session: ParseToken(planted), Device: ParseToken(planted)}
+		in := SignIn{Email: adaMail, Password: adaPass, Address: home, Session: ParseToken(planted), Device: ParseDevice(planted)}
 		first, err := s.SignIn(itestCtx(t), in)
 		if err != nil {
 			t.Fatal(err)
@@ -156,7 +157,7 @@ func TestSessionFixation(t *testing.T) {
 		}
 		_, err = s.Session(itestCtx(t), ParseToken(planted))
 		wantErr(t, "the planted id", err, ErrNoSession)
-		in.Session, in.Device = ParseToken(first.Session), ParseToken(first.Device)
+		in.Session, in.Device = ParseToken(first.Session), ParseDevice(first.Device)
 		if _, err := s.Session(itestCtx(t), in.Session); err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +165,7 @@ func TestSessionFixation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if second.Session == first.Session || second.Device != "" {
+		if second.Session == first.Session || second.Device != first.Device {
 			t.Error("the second sign-in reuses the session, or replaces the device's cookie")
 		}
 		_, err = s.Session(itestCtx(t), ParseToken(first.Session))
@@ -199,7 +200,7 @@ func TestSessionRace(t *testing.T) {
 		} {
 			// In order: the change lands exactly between the two.
 			fresh()
-			a, err := s.begin(itestCtx(t), adaMail, home, Token{})
+			a, err := s.begin(itestCtx(t), adaMail, home, Device{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -687,4 +688,226 @@ func TestOneClientLeavesPlaces(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A client with many addresses doesn't take the places either (row 1 of #887's review). What a counter refuses is
+// refused from memory for a while and holds nothing; attempts that bring a cookie of a known browser, made up or not,
+// share a quarter of the places. So a known browser gets in beside them.
+func TestManyAddressesLeavePlaces(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+		s, clock := nodeOf(t, tdb.AppURL, Options{}, 32), newClock()
+		s.refusals.now = clock.now
+		device := mustSignIn(t, s, adaMail, adaPass).Device
+		const froms = 25
+		mail := func(i int) string { return fmt.Sprintf("x%d@example.org", i) }
+		storetest.Exec(t, tdb.SuperURL, "DELETE FROM sign_in_failures")
+		for i := range froms { // each has used up what it has for the account; none has used up its 30
+			for range 5 {
+				if _, err := signIn(t, s, mail(i), wrong, addr(i), ""); !errors.Is(err, ErrSignIn) {
+					t.Fatal(err)
+				}
+			}
+		}
+		storetest.Exec(t, tdb.SuperURL, "UPDATE sign_in_failures SET next_at = now() + interval '5 minutes' WHERE account IS NOT NULL")
+		var throttled *ThrottledError
+		for i := range froms {
+			if _, err := signIn(t, s, mail(i), wrong, addr(i), ""); !errors.As(err, &throttled) {
+				t.Fatalf("address %d: %v", i, err)
+			}
+		}
+		commit := storetest.InTx(t, tdb.SuperURL, "SELECT 1 FROM sign_in_failures FOR UPDATE")
+		for i := range froms {
+			start := time.Now()
+			_, err := signIn(t, s, mail(i), wrong, addr(i), "")
+			if !errors.As(err, &throttled) || throttled.RetryAfter < 4*time.Minute || time.Since(start) > time.Second {
+				t.Fatalf("address %d again: %v after %v, want the rest of the 5 minutes at once", i, err, time.Since(start))
+			}
+		}
+		var wg sync.WaitGroup
+		for i := range 4 * froms {
+			cookie, _, _ := newToken()
+			wg.Go(func() {
+				_, err := signIn(t, s, mail(i%froms), wrong, addr(i%froms), cookie)
+				var th *ThrottledError
+				if !errors.Is(err, ErrBusy) && !errors.As(err, &th) {
+					t.Errorf("a made-up cookie: %v", err)
+				}
+			})
+		}
+		const stuck = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+		for deadline := time.Now().Add(10 * time.Second); storetest.QueryInt(t, tdb.SuperURL, stuck) < 2; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the places for made-up cookies aren't taken")
+			}
+		}
+		for range 5 {
+			if _, err := signIn(t, s, adaMail, adaPass, home, device); err != nil {
+				t.Errorf("a known browser beside them: %v", err)
+			}
+		}
+		if n := storetest.QueryInt(t, tdb.SuperURL, stuck); n != 2 {
+			t.Errorf("they hold %d of the 8 places, want 2", n)
+		}
+		commit()
+		wg.Wait()
+		// After a moment the database is asked again: the count may have been cleared.
+		storetest.Exec(t, tdb.SuperURL, "DELETE FROM sign_in_failures")
+		clock.add(askAgain)
+		if _, err := signIn(t, s, mail(0), wrong, addr(0), ""); !errors.Is(err, ErrSignIn) {
+			t.Errorf("once the counters are cleared: %v", err)
+		}
+	})
+}
+
+// Somebody who wants to keep one person out can't (row 1 of #894's review): Ada's account is used up, and many
+// addresses go on with made-up cookies, with and without made-up tags, for her e-mail. Her own browser gets in every time.
+func TestTargetedAttackLeavesOwner(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, ada, _ core.User) {
+		for round, froms := range []int{40, 60} {
+			s := nodeOf(t, tdb.AppURL, Options{}, 32)
+			storetest.Exec(t, tdb.SuperURL, "DELETE FROM sign_in_failures")
+			device := mustSignIn(t, s, adaMail, adaPass).Device
+			for i := range 100 {
+				if _, err := signIn(t, s, adaMail, wrong, addr(500+i/5), ""); !errors.Is(err, ErrSignIn) {
+					t.Fatalf("failure %d: %v", i, err)
+				}
+			}
+			ctx, stop := context.WithCancel(itestCtx(t))
+			var wg sync.WaitGroup
+			var tried atomic.Int64
+			for i := range 4 * froms {
+				wg.Go(func() {
+					for ctx.Err() == nil {
+						cookie, _, _ := newToken()
+						if i%2 == 0 {
+							cookie += ParseDevice(device).tagSuffix()
+						}
+						_, err := s.SignIn(ctx, SignIn{Email: adaMail, Password: wrong, Address: addr(i % froms), Device: ParseDevice(cookie)})
+						var th *ThrottledError
+						if ctx.Err() == nil && !errors.Is(err, ErrBusy) && !errors.As(err, &th) {
+							t.Errorf("the attacker: %v", err)
+						}
+						tried.Add(1)
+					}
+				})
+			}
+			time.Sleep(200 * time.Millisecond)
+			in, worst := 0, time.Duration(0)
+			for end := time.Now().Add(3 * time.Second); time.Now().Before(end); in++ {
+				start := time.Now()
+				if _, err := signIn(t, s, adaMail, adaPass, home, device); err != nil {
+					t.Fatalf("%d addresses: Ada's browser, after %d times: %v", froms, in, err)
+				}
+				worst = max(worst, time.Since(start))
+			}
+			stop()
+			wg.Wait()
+			t.Logf("round %d, %d addresses, %d attempts: Ada got in %d times, %v at most", round, froms, tried.Load(), in, worst)
+			if in < 5 || worst > 2*time.Second {
+				t.Errorf("%d addresses: %d times, %v at most", froms, in, worst)
+			}
+			if s.perDevice.size()+s.perAddress.size()+len(s.vouched.c)+len(s.attempts.c)+len(s.doubtful.c) != 0 {
+				t.Error("a place isn't free again")
+			}
+			// A session isn't what the tag gives: a browser that was forgotten is held to the counters again.
+			storetest.Exec(t, tdb.SuperURL, "DELETE FROM known_devices WHERE user_id = $1", ada.ID)
+			var th *ThrottledError
+			if _, err := signIn(t, s, adaMail, adaPass, home, device); !errors.As(err, &th) {
+				t.Errorf("a true tag on a forgotten browser: %v, want the wait of strangers", err)
+			}
+		}
+	})
+}
+
+// A true cookie in many hands has one place, and leaves the rest of those for known browsers.
+func TestStolenCookieHasOnePlace(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+		s := nodeOf(t, tdb.AppURL, Options{}, 32)
+		stolen, bens := mustSignIn(t, s, adaMail, adaPass).Device, mustSignIn(t, s, benMail, benPass).Device
+		if _, err := signIn(t, s, adaMail, wrong, home, stolen); !errors.Is(err, ErrSignIn) {
+			t.Fatal(err)
+		}
+		// Whoever has it wants the row of its counter.
+		commit := storetest.InTx(t, tdb.SuperURL, "SELECT 1 FROM sign_in_failures WHERE failures > 0 FOR UPDATE")
+		var wg sync.WaitGroup
+		for i := range 60 {
+			wg.Go(func() {
+				_, _ = signIn(t, s, adaMail, wrong, addr(i), stolen)
+			})
+		}
+		for deadline := time.Now().Add(10 * time.Second); len(s.vouched.c) < 1; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("its place isn't taken")
+			}
+		}
+		for range 5 {
+			if _, err := signIn(t, s, benMail, benPass, addr(900), bens); err != nil {
+				t.Errorf("Ben's browser beside it: %v", err)
+			}
+		}
+		if n, m := len(s.vouched.c), len(s.attempts.c); n != 1 || m != 0 {
+			t.Errorf("the stolen cookie has %d places, and %d of the others', want 1 and 0", n, m)
+		}
+		commit()
+		wg.Wait()
+		// Its counter lets nothing pass by now, and is remembered: it takes no place any more.
+		var th *ThrottledError
+		for i := 0; !errors.As(func() error { _, err := signIn(t, s, adaMail, wrong, home, stolen); return err }(), &th); i++ {
+			if i > 20 {
+				t.Fatal("the stolen cookie is never held back")
+			}
+		}
+		if h := ParseDevice(stolen).hash; s.refusals.wait(countersOf(adaMail, home, &h)) == 0 {
+			t.Error("its refusal isn't remembered")
+		}
+	})
+}
+
+// One insider can get as many tagged cookies as they like by signing in again. With 100 of them in use at once, right
+// password or wrong, somebody else's known browser still gets in every time (row 2 of #894's second review).
+func TestInsiderLeavesOthers(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+		s := nodeOf(t, tdb.AppURL, Options{}, 32)
+		adas := mustSignIn(t, s, adaMail, adaPass).Device
+		cookies := make([]string, 100)
+		for i := range cookies {
+			cookies[i] = mustSignIn(t, s, benMail, benPass).Device
+		}
+		for _, password := range []string{benPass, wrong} {
+			ctx, stop := context.WithCancel(itestCtx(t))
+			var wg sync.WaitGroup
+			for _, c := range cookies {
+				wg.Go(func() {
+					for ctx.Err() == nil {
+						_, _ = s.SignIn(ctx, SignIn{Email: benMail, Password: password, Address: addr(1), Device: ParseDevice(c)})
+					}
+				})
+			}
+			time.Sleep(200 * time.Millisecond)
+			in, worst := 0, time.Duration(0)
+			for end := time.Now().Add(3 * time.Second); time.Now().Before(end); in++ {
+				start := time.Now()
+				if _, err := signIn(t, s, adaMail, adaPass, home, adas); err != nil {
+					t.Errorf("Ada beside him, after %d times: %v", in, err)
+					break
+				}
+				worst = max(worst, time.Since(start))
+			}
+			stop()
+			wg.Wait()
+			t.Logf("Ada got in %d times, %v at most", in, worst)
+			if n := s.perDevice.size() + s.perAccount.size(); n != 0 {
+				t.Errorf("%d lanes are left", n)
+			}
+		}
+	})
+}
+
+// tagSuffix is the cookie's tags as they stand behind its value.
+func (d Device) tagSuffix() string {
+	out := ""
+	for _, t := range d.tags {
+		out += "." + t
+	}
+	return out
 }

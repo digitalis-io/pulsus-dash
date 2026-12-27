@@ -13,7 +13,7 @@ shaded, full-bleed sparkline. The information architecture does not change.
 **Lit panels** (owner decision 2026-12-22, [VL-004](../../designs/product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)): every panel
 kind has one look: vivid `series-*`, `level-*` and `ramp-*` colours in both themes, marks lit in their own
 colour, tracks as grooves, and a problem's glow always stronger than the rest. State colours do not
-change, no 2D mark is tilted, and forced colours draw every mark flat. The drawing of each kind is in
+change, no 2D mark is tilted (but the pie's style `3d`, which a person must choose), and forced colours draw every mark flat. The drawing of each kind is in
 [Charts](charts.md), [Categorical panels](panels.md), [Histogram](histogram.md), [State
 timeline](state-timeline.md), [Geomap](geomap.md) and [Tables](tables.md).
 

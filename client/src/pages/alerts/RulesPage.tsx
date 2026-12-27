@@ -12,6 +12,7 @@
  * (#682), which previews a YAML file and commits it.
  */
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
+import { useCan } from '../../app/can';
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Input, SearchField } from 'react-aria-components';
 import { Link, useLocation } from 'react-router';
@@ -211,6 +212,7 @@ export function RulesPage(): JSX.Element {
   const { params, set } = useRuleListParams();
   const { q, link, board, team, folder, kind, severity, state } = params;
   const [text, setText] = useState(q);
+  const mayWrite = useCan('alert.rule.write');
   const searchRef = useRef<HTMLInputElement>(null);
 
   // `/` focuses the search (§4.5), outside text fields.
@@ -522,15 +524,17 @@ export function RulesPage(): JSX.Element {
         >
           {ta('alerts.rules.export')}
         </Button>
-        <Button
-          onPress={() => {
-            setImported(null);
-            setImportRun((n) => n + 1);
-            setImporting(true);
-          }}
-        >
-          {ta('alerts.import.open')}
-        </Button>
+        {mayWrite && (
+          <Button
+            onPress={() => {
+              setImported(null);
+              setImportRun((n) => n + 1);
+              setImporting(true);
+            }}
+          >
+            {ta('alerts.import.open')}
+          </Button>
+        )}
         <ImportDialog
           key={importRun}
           isOpen={importing}
@@ -548,16 +552,18 @@ export function RulesPage(): JSX.Element {
           </p>
         )}
         <span className={cx(styles['spacer'])} />
-        <Link
-          to={{ pathname: `/t/${tenant}/alerts/rules/new`, search: editorSearch }}
-          className={cx(styles['primaryLink'])}
-          onPointerEnter={() => {
-            preloadRoute('alertRule');
-          }}
-        >
-          <Icon name="plus" />
-          {ta('alerts.rules.new')}
-        </Link>
+        {mayWrite && (
+          <Link
+            to={{ pathname: `/t/${tenant}/alerts/rules/new`, search: editorSearch }}
+            className={cx(styles['primaryLink'])}
+            onPointerEnter={() => {
+              preloadRoute('alertRule');
+            }}
+          >
+            <Icon name="plus" />
+            {ta('alerts.rules.new')}
+          </Link>
+        )}
       </div>
       <div className={cx(styles['filterRow'])} data-rule-filters="">
         <FilterCombo

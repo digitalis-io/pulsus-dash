@@ -56,6 +56,8 @@ func migrate(t *testing.T, tdb *storetest.TestDB) {
 	}
 }
 
+var deviceKey = []byte("the key of these throwaway databases")
+
 // node is one server's service on its own pool.
 func node(t *testing.T, url string, o Options) *Service {
 	t.Helper()
@@ -77,6 +79,9 @@ func nodeOf(t *testing.T, url string, o Options, pool int32) *Service {
 			t.Fatal(err)
 		}
 		o.Org = install.BootstrapOrg
+	}
+	if o.DeviceKeys == nil {
+		o.DeviceKeys = [][]byte{deviceKey}
 	}
 	if !o.Proxies.Set() {
 		o.Proxies = NewProxies(nil)
@@ -116,7 +121,7 @@ func each(t *testing.T, f func(t *testing.T, tdb *storetest.TestDB, ada, ben cor
 
 func signIn(t *testing.T, s *Service, email, password string, from netip.Addr, device string) (SignedIn, error) {
 	t.Helper()
-	return s.SignIn(itestCtx(t), SignIn{Email: email, Password: password, Address: from, Device: ParseToken(device)})
+	return s.SignIn(itestCtx(t), SignIn{Email: email, Password: password, Address: from, Device: ParseDevice(device)})
 }
 
 func mustSignIn(t *testing.T, s *Service, email, password string) SignedIn {
@@ -201,7 +206,7 @@ func TestTemporaryPasswordNeedsOwn(t *testing.T) {
 		if until := storetest.QueryString(t, tdb.SuperURL, "SELECT (temporary_until BETWEEN now() + interval '71 hours' AND now() + interval '72 hours')::text FROM user_passwords WHERE user_id = $1", ben.ID); until != "true" {
 			t.Error("a temporary password isn't valid for 72 h")
 		}
-		in := SignIn{Email: benMail, Password: temporary, Address: home, Device: ParseToken(dev.Device)}
+		in := SignIn{Email: benMail, Password: temporary, Address: home, Device: ParseDevice(dev.Device)}
 		for range 20 { // right each time, so never a failure
 			_, err = s.SignIn(itestCtx(t), in)
 			wantErr(t, "without an own password", err, ErrChangeRequired)

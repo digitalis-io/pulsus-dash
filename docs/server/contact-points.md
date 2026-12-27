@@ -23,8 +23,8 @@ Designs: [07](../../designs/product/07-alerting.md) ALR-061 and ALR-062,
 
 ## Routes and permissions
 
-There is no authentication yet (decision D12): every request acts as the fixed local principal,
-which holds every permission. The routes declare `x-permission` for when permissions arrive.
+Each route checks its permission first ([Authorization](authorization.md)): Editors may read contact points,
+Administrators change them. While sign-in is off everybody is an administrator.
 
 | Method and path (under `/api/dash/v1/alerting/contact-points`) | Permission | Success |
 |---|---|---|

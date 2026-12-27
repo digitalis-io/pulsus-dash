@@ -81,7 +81,8 @@
     "target": "number",
     "bands": "bool",
     "colourBy": "string",
-    "tooltip": "object"
+    "tooltip": "object",
+    "pieStyle": "string"
   },
   "members": {
     "zones": ["tz", "label"],
@@ -95,7 +96,7 @@
     "stat": ["reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"],
     "logs": ["mode", "wrap", "order", "rowLabels", "level", "minimap", "prettify", "dedupe", "patternBaseline"],
     "barchart": ["reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max", "groupBy", "queryType", "groupMode"],
-    "pie": ["reducer", "categoryBy", "sort", "donut", "labels", "parts", "queryType"],
+    "pie": ["reducer", "categoryBy", "sort", "donut", "labels", "parts", "queryType", "pieStyle"],
     "text": ["mode", "content", "language"],
     "clock": ["zones", "hourCycle", "seconds", "date", "countdown"],
     "boardList": ["sort", "mode", "query", "tag", "limit"],

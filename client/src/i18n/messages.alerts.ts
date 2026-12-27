@@ -120,6 +120,7 @@ export const alertsMessages = {
   'alerts.editor.unavailable': 'The rule store is unavailable; your draft is kept',
   'alerts.editor.keyReused':
     'This draft was sent before with other content and may have been created. Check the Rules list; Create anyway now makes a new rule.',
+  'alerts.editor.looking': 'Your role can look at alert rules, not change them',
   'alerts.editor.failed': 'The rule could not be saved: {message}',
 
   'alerts.summary.one': '1 problem',

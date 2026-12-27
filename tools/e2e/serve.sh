@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts an e2e BFF (plan #59 §3.7): tools/e2e/serve.sh MODE PORT, MODE = stub, http, probe (the
 # probe build of e2e:shim-fuzz, plan #68 C2a1) or release (the unflagged release build of the engine
-# suite's default legs, plan #256). Needs make e2e-build (probe: make e2e-build-probe, release:
+# suite's default legs, plan #256) or signin (#60: http with sign-in on). Needs make e2e-build (probe: make e2e-build-probe, release:
 # make e2e-build-release),
 # and E2E_PG_APP_URL / E2E_PG_OWNER_URL pointing at a database with the
 # roles of server/deploy/postgres-roles.sql (docs/development/build-and-ci.md#end-to-end-tests).
@@ -12,6 +12,13 @@ cd "$(git rev-parse --show-toplevel)"
 mode=${1:?usage: tools/e2e/serve.sh MODE PORT}
 port=${2:?usage: tools/e2e/serve.sh MODE PORT}
 bin=build/e2e-$mode/pulsus-dash
+if [ "$mode" = signin ]; then
+  # Sign-in on (#60): the http build on a database of its own, since the switch is the database's.
+  bin=build/e2e-http/pulsus-dash
+  export E2E_PG_APP_URL=${E2E_PG_SIGNIN_APP_URL:?the sign-in e2e needs a second database}
+  export E2E_PG_OWNER_URL=${E2E_PG_SIGNIN_OWNER_URL:?the sign-in e2e needs a second database}
+  export PULSUS_DASH_SERVER_TRUSTED_PROXIES=
+fi
 
 if [ ! -x "$bin" ]; then
   echo "run make e2e-build first" >&2
@@ -62,5 +69,19 @@ if [ "$mode" = http ] || [ "$mode" = stub ]; then
   export PULSUS_DASH_EGRESS_ALLOW_HOSTS=127.0.0.1,10.77.66.55
   export PULSUS_DASH_EGRESS_ALLOW_HTTP=true
   export PULSUS_DASH_EGRESS_EXCEPTIONS=$org=127.0.0.0/8
+fi
+if [ "$mode" = signin ]; then
+  # The people of client/e2e/signIn.ts: only throwaway databases have them.
+  build/e2e-fake/e2esignin off
+  have=$("$bin" users list)
+  while read -r mail role password name; do
+    grep -qF "$mail" <<<"$have" ||
+      printf '%s\n' "$password" | "$bin" users add --email "$mail" --name "$name" --role "$role" --password-stdin
+  done <<'EOF'
+ada@example.org admin quiet-river-stone-42 Ada Okafor
+ben@example.org editor amber-field-lamp-73 Ben Falk
+vic@example.org viewer cedar-moon-kettle-58 Vic Marsh
+EOF
+  build/e2e-fake/e2esignin on
 fi
 exec "$bin" serve

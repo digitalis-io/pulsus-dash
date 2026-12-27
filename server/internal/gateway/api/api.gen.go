@@ -4673,6 +4673,30 @@ func (e VisOptionsPatternBaseline) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsPieStyle.
+const (
+	Clean  VisOptionsPieStyle = "clean"
+	Dial   VisOptionsPieStyle = "dial"
+	N3d    VisOptionsPieStyle = "3d"
+	Raised VisOptionsPieStyle = "raised"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsPieStyle enum.
+func (e VisOptionsPieStyle) Valid() bool {
+	switch e {
+	case Clean:
+		return true
+	case Dial:
+		return true
+	case N3d:
+		return true
+	case Raised:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsQueryType.
 const (
 	VisOptionsQueryTypeInstant VisOptionsQueryType = "instant"
@@ -9570,7 +9594,7 @@ type RuleQuery struct {
 	Rate       *string       `json:"rate,omitempty"`
 	Ref        RuleQueryRef  `json:"ref"`
 
-	// ScrapeMs How often the query's data arrives, in ms (#888): the rate window spans at least four of it; absent = 15 s. The condition's entry is the one planned with, so an expression has the largest of its inputs'. A rule with it is stored at schemaVersion 2, any other at 1
+	// ScrapeMs How often the query's data arrives, in ms (#888): the rate window spans at least four of it; absent = 15 s, or on an expression the largest of the queries it names. A rule with it is stored at schemaVersion 2, any other at 1
 	ScrapeMs *int64 `json:"scrapeMs,omitempty"`
 	Text     string `json:"text"`
 }
@@ -10090,6 +10114,7 @@ type VisOptions struct {
 	Parts             *bool                        `json:"parts,omitempty"`
 	PatternBaseline   *VisOptionsPatternBaseline   `json:"patternBaseline,omitempty"`
 	PerPage           *int                         `json:"perPage,omitempty"`
+	PieStyle          *VisOptionsPieStyle          `json:"pieStyle,omitempty"`
 	PointSize         *float32                     `json:"pointSize,omitempty"`
 	Prettify          *bool                        `json:"prettify,omitempty"`
 	Query             *string                      `json:"query,omitempty"`
@@ -10195,6 +10220,9 @@ type VisOptionsOrientation string
 
 // VisOptionsPatternBaseline defines model for VisOptions.PatternBaseline.
 type VisOptionsPatternBaseline string
+
+// VisOptionsPieStyle defines model for VisOptions.PieStyle.
+type VisOptionsPieStyle string
 
 // VisOptionsQueryType defines model for VisOptions.QueryType.
 type VisOptionsQueryType string

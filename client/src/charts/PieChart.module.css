@@ -33,10 +33,11 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-content: safe center;
-  flex: 0 1 auto;
+  /* The pie gives way first, so the names stay legible. */
+  flex: none;
   width: max-content;
   min-width: 0;
-  max-width: calc(var(--size-sidebar-expanded) * 1.5);
+  max-width: min(calc(var(--size-sidebar-expanded) * 1.5), 50%);
   max-height: 100%;
   margin: 0;
   padding: 0;

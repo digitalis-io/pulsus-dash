@@ -23,6 +23,9 @@
  * runaway growth: the owner decided on 2026-12-13 that the total budget (2 MB since 2026-12-26) applies to
  * the production artefact (ADR-0014 §8).
  *
+ * The sign-in page (#60) is a build of its own, listed in `.vite/signin.json`: rows `signinJs` and
+ * `signinCss`, inside the total.
+ *
  * Build-output boundaries (plan #263): no `required.lazyModules` entry is in the initial JS
  * (`lazy-in-initial`), and the `geo-assets` entry stays its own lazy entry (`geo-entry-merged`).
  * Initial JS less than `NEAR_BUDGET_BYTES` below its budget is a `near-budget:initialJs` warning.
@@ -34,6 +37,7 @@ import { brotliCompressSync, constants } from 'node:zlib';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SIGNIN_MANIFEST } from '../config/signinPage.ts';
 import { isError, readJson, record, report, type Finding } from './lib/report.ts';
 
 const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -71,6 +75,8 @@ export type BudgetClass =
   | 'core'
   | 'geoBasemap'
   | 'geoGazetteer'
+  | 'signinJs'
+  | 'signinCss'
   | 'engineAtlases'
   | 'fallbackFace';
 
@@ -156,6 +162,8 @@ export function parseBudgets(v: unknown): Budgets {
       core: num('core'),
       geoBasemap: num('geoBasemap'),
       geoGazetteer: num('geoGazetteer'),
+      signinJs: num('signinJs'),
+      signinCss: num('signinCss'),
       engineAtlases: num('engineAtlases'),
       fallbackFace: num('fallbackFace'),
     },
@@ -458,6 +466,26 @@ export function checkBundle(dist: string, budgetsJson: unknown): BundleResult {
     const bytes = files.reduce((a, f) => a + size(f), 0);
     over(cls, `engine-${mode} (${String(files.length)} files)`, bytes);
     over('core', `core ${mode}`, initialJs + initialCssBytes + bytes);
+  }
+  // The sign-in page (#60): its own build in the same directory (`config/signinPage.ts`).
+  if (budgets.required.files.includes(SIGNIN_MANIFEST) && fileSet.has('signin.html')) {
+    const files = new Set<string>();
+    for (const c of parseManifest(readJson(join(dist, SIGNIN_MANIFEST))).values()) {
+      files.add(c.file);
+      for (const x of c.css ?? []) files.add(x);
+    }
+    for (const [cls, ext] of [
+      ['signinJs', '.js'],
+      ['signinCss', '.css'],
+    ] as const) {
+      const own = [...files].filter((f) => f.endsWith(ext));
+      if (own.length === 0) findings.push(missing(cls, `the sign-in page has no ${ext} file`));
+      over(
+        cls,
+        `sign-in page ${ext}`,
+        own.reduce((a, f) => a + size(f), 0),
+      );
+    }
   }
   if (budgets.required.geoAssets) {
     for (const [cls, re, row, what] of GEO_ASSETS) {

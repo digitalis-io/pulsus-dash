@@ -2301,6 +2301,8 @@ export interface components {
             max?: number;
             donut?: boolean;
             /** @enum {string} */
+            pieStyle?: "clean" | "dial" | "raised" | "3d";
+            /** @enum {string} */
             labels?: "percent" | "value" | "name" | "none" | "auto" | "columns";
             parts?: boolean;
             /** @enum {string} */
@@ -2871,7 +2873,7 @@ export interface components {
             planStepMs?: number;
             /**
              * Format: int64
-             * @description How often the query's data arrives, in ms (#888): the rate window spans at least four of it; absent = 15 s. The condition's entry is the one planned with, so an expression has the largest of its inputs'. A rule with it is stored at schemaVersion 2, any other at 1
+             * @description How often the query's data arrives, in ms (#888): the rate window spans at least four of it; absent = 15 s, or on an expression the largest of the queries it names. A rule with it is stored at schemaVersion 2, any other at 1
              */
             scrapeMs?: number;
         };

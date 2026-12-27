@@ -1,7 +1,7 @@
 {
   "initialRouteModules": ["src/pages/boards/BoardsPage.tsx"],
   "required": {
-    "files": ["index.html", ".vite/manifest.json"],
+    "files": ["index.html", ".vite/manifest.json", "signin.html", ".vite/signin.json"],
     "lazyModules": [
       "src/shell/tree/BoardTree.tsx",
       "src/shell/tree/TreeDialogs.tsx",
@@ -9,7 +9,8 @@
       "src/pages/explore/MetricsPage.tsx",
       "src/pages/explore/LogsPage.tsx",
       "src/pages/admin/AdminPage.tsx",
-      "src/pages/SignedOutPage.tsx",
+      "src/signin/veil.ts",
+      "src/shell/ChangePasswordDialog.tsx",
       "src/shell/TimeRangeDialog.tsx",
       "src/pages/board/BoardGrid.tsx",
       "src/editor/editor.ts",
@@ -48,6 +49,8 @@
     "core": 2999999,
     "geoBasemap": 40000,
     "geoGazetteer": 104000,
+    "signinJs": 15000,
+    "signinCss": 8000,
     "engineAtlases": 250000,
     "fallbackFace": 1100000
   },

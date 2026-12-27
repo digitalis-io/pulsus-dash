@@ -15,6 +15,7 @@ do: [authorization](authorization.md).
 | `internal/store/auth.go`, `db.go` | the statements; hashes and sessions only through the `auth_*` functions of [migration 48](database.md#schema-migration-48) |
 | `internal/gateway/session.go`, `auth.go` | who a request comes from; the four routes |
 | `cmd/pulsus-dash/userscmd.go` | the commands |
+| `client/src/signin/`, `client/src/app/sessionEnd.ts` | the sign-in page, and open pages whose session ends: [the client's page](../client/sign-in.md) |
 
 ## The path of a request
 
@@ -34,9 +35,15 @@ permission → the route. Nothing reads a body before the caller is known and al
 | Sign-in off | the local principal |
 | A public path: the probes, `csp-report`, `/auth/options`, `/auth/password`, `/auth/logout`, `/assets/…`, the manifest, root files of the client that aren't documents | nobody |
 | On, a live session | its user |
-| On, no session | 401 `unauthenticated`, reason `signed_out` |
-| The database is away and the session wasn't confirmed in the last 60 s | 503 `unavailable`, never 401 |
+| On, no session | 401 `unauthenticated`, reason `signed_out`; a page load gets **the sign-in page** |
+| The database is away and the session wasn't confirmed in the last 60 s | 503 `unavailable`, never 401; a page load gets the application |
 | `X-Pulsus-User` names somebody other than the caller | 401, reason `user_changed`: the page was loaded for another user |
+
+**A page load** is a `GET` or `HEAD` that accepts `text/html`, on any path but `/api/…` and `/auth/…`. Without a session it is
+answered with `signin.html` at the address asked for: 200, the headers of every document, `Cache-Control: no-store`. The page
+reloads once somebody has signed in, so there is no return address to check and the fragment survives. When nobody can
+know whether there is a session, it is `index.html`, which holds no data; its bootstrap says 503. Neither file is
+served by its own name (`assets.go`, `TestDocumentChoice`).
 
 Public paths are compared with the escaped path, so another spelling of one only loses access. The live alert feed takes
 the page's user from the query parameter `user`, since a browser can't add a header to an upgrade. It asks every 5 s
@@ -94,12 +101,28 @@ counter of its account and address, or of its device, but not the totals. The li
 
 **Connections.** Anyone can send sign-ins and made-up session cookies, and boards and the evaluation of alert rules use
 the same pool. So sign-ins have a set of places, and look-ups of sessions, `/auth/options` and signing out another
-(`places.go`): a quarter of the pool each, 8 at most. 64 sign-ins may wait for a place; the next gets `sign_in.busy` at
+(`places.go`): a quarter of the pool each, 8 at most (those for tagged browsers come on top, 2 at most). 64 sign-ins may wait for a place; the next gets `sign_in.busy` at
 once, and who waits for 3 s gets it then. An attempt that has been counted may always wait, so that its count is settled. A
 look-up without a place is 503, or served from the 60 seconds' memory. Before that, an attempt waits for one of its own
 address's places (IPv6: its /64), kept in memory: a quarter of the sign-ins' places for attempts with the cookie of a known
 browser and as many for those without. So one client, refused or not, never has all the shared ones, and a known browser
-gets in beside it, behind the same address too (`TestOneClientLeavesPlaces`). `TestPoolShare` blocks both in the database and
+gets in beside it, behind the same address too (`TestOneClientLeavesPlaces`).
+
+A refused attempt counts nothing, so a client with many addresses could go on for ever without using one up. So a process
+remembers for 5 s, or as long as the wait is if that is less, which counters let nothing pass, and answers 429 without a place.
+Not longer, since a count can be cleared or taken back meanwhile. An attempt with a device cookie may be a known browser's, so
+it is still looked up; but as anybody can make up a cookie, all such attempts that would be refused without theirs share a
+quarter of the places (`TestManyAddressesLeavePlaces`).
+
+**The tag** (`device.go`) keeps the owner of an account out of that crowd. The cookie is `value.tag.tag…`: a random value, and one tag for each of
+the last four people who signed in on the browser, the last one first. It is sent anew at every sign-in, so its 180 days count from there. A tag is `HMAC(key, organisation ‖ SHA-256(value) ‖ e-mail)` cut to 16 bytes. The key is
+`HMAC(KEK, "pulsus-dash device cookie v1")` (`secrets.Keyring.Derive`), so all servers have the same. New tags are made with the
+primary KEK, and the extra ones still check. An attempt with a true tag passes by the queues above: it has places of its own for all its transactions, a quarter as many as
+the sign-ins' share, and it waits for its turn (`inTurn`): from first to last one at a time for each browser and two for each person
+(`TestTargetedAttackLeavesOwner`, `TestStolenCookieHasOnePlace`, `TestInsiderLeavesOthers`). Its own counter is
+remembered as the others are. The tag opens nothing: a browser that the database doesn't know is held to the counters of strangers.
+A cookie without a tag, or a server without a KEK, goes the way of made-up ones. What is promised is in
+[the operator's page](../operations/sign-in.md#limits). `TestPoolShare` blocks both in the database and
 shows that other transactions go on.
 
 ## Sessions
@@ -130,5 +153,5 @@ declares `sessions_v1` in its `members` row, and `trusted_proxies` when that key
 
 ## Not in this part
 
-The sign-in page and what the client does with the role (part C), the page for users (D), turning the
+The page for users (part D), turning the
 switch, and Personal areas that are private in the database (E). `core.PersonalPrivate` stays false. OIDC comes after.

@@ -16,6 +16,7 @@
  * data tools.
  */
 import { swatchPaint, type ColourScale } from '../../charts/colourScale';
+import { useCan } from '../../app/can';
 import type { SeriesRow } from '../../explore/seriesRows';
 import {
   type CSSProperties,
@@ -1304,6 +1305,7 @@ const DataPanelFrame = forwardRef<
   ref,
 ) {
   const headingId = useId();
+  const mayEdit = useCan('board.write');
   const { search, dispatch } = useTimeContext();
   const navigate = useNavigate();
   const [full, setFull] = useState(false);
@@ -1624,32 +1626,36 @@ const DataPanelFrame = forwardRef<
               />
               <Popover placement="bottom end">
                 <Menu aria-label={t('panel.menu', { title })}>
-                  <MenuItem
-                    id="edit"
-                    onAction={() => {
-                      onEdit(panel.id);
-                    }}
-                  >
-                    {t('panel.editPanel')}
-                  </MenuItem>
-                  <MenuItem
-                    id="duplicate"
-                    isDisabled={readOnly}
-                    onAction={() => {
-                      onDuplicate(panel.id);
-                    }}
-                  >
-                    {t('panel.duplicate')}
-                  </MenuItem>
-                  <MenuItem
-                    id="remove"
-                    isDisabled={readOnly}
-                    onAction={() => {
-                      onRemove(panel.id);
-                    }}
-                  >
-                    {t('panel.remove')}
-                  </MenuItem>
+                  {mayEdit && (
+                    <>
+                      <MenuItem
+                        id="edit"
+                        onAction={() => {
+                          onEdit(panel.id);
+                        }}
+                      >
+                        {t('panel.editPanel')}
+                      </MenuItem>
+                      <MenuItem
+                        id="duplicate"
+                        isDisabled={readOnly}
+                        onAction={() => {
+                          onDuplicate(panel.id);
+                        }}
+                      >
+                        {t('panel.duplicate')}
+                      </MenuItem>
+                      <MenuItem
+                        id="remove"
+                        isDisabled={readOnly}
+                        onAction={() => {
+                          onRemove(panel.id);
+                        }}
+                      >
+                        {t('panel.remove')}
+                      </MenuItem>
+                    </>
+                  )}
                   <MenuItem
                     id="explore"
                     {...(explore === null ? { isDisabled: true } : { href: explore })}

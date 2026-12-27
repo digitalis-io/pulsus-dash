@@ -34,6 +34,7 @@ import { ChartFrame, type FrameSize } from './ChartFrame';
 import { CoverageMeter } from './CoverageMeter';
 import { PanelTable } from './PanelTable';
 import styles from './PieChart.module.css';
+import { useGlowAllowed } from './useAreaAllowed';
 import { PieWedges, percentText, wedgeColour, type PieWedgesHandle } from './PieWedges';
 
 interface Fitted {
@@ -277,9 +278,11 @@ export function PieChart({
           },
     [onPick, drawn],
   );
+  // Forced colours: the engine draws every style as a plain, level `clean`, and so lie the hit areas.
+  const plain = !useGlowAllowed();
   const spec = useMemo<PieSpec | null>(
-    () => (fit === null ? null : { ...fit.spec, title }),
-    [fit, title],
+    () => (fit === null ? null : { ...fit.spec, title, ...(plain ? { style: 'clean' } : {}) }),
+    [fit, title, plain],
   );
   const whole = useMemo(() => pieWhole(model.all.map((x) => x.value)), [model]);
   const lines = useMemo(

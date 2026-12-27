@@ -34,6 +34,12 @@ var documentHeaders = [][2]string{
 	{"Content-Type", "text/html; charset=utf-8"},
 }
 
+// signInDocument is the sign-in page (#60 part C).
+const signInDocument = "signin.html"
+
+// documents are never served by their own names, which would miss the document headers.
+var documents = map[string]bool{"index.html": true, signInDocument: true}
+
 // Cache policies of non-document files (plan #59 B.4).
 const (
 	cacheImmutable  = "public, max-age=31536000, immutable" // under assets/: content-hashed names
@@ -75,7 +81,7 @@ func (a assets) fallback(w http.ResponseWriter, r *http.Request) {
 		writeBytes(w, r, a.set.Signature, "application/octet-stream")
 		return
 	}
-	if name := strings.TrimPrefix(p, "/"); name != "" && name != "index.html" && !strings.Contains(name, "/") {
+	if name := strings.TrimPrefix(p, "/"); name != "" && !documents[name] && !strings.Contains(name, "/") {
 		if f, ok := a.set.Lookup(name); ok {
 			writeFile(w, r, f, cacheRevalidate)
 			return

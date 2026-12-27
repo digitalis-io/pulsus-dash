@@ -48,6 +48,7 @@ export function recordingContext(): RecordingContext {
     globalAlpha: 1,
     shadowBlur: 0,
     shadowColor: 'transparent',
+    shadowOffsetY: 0,
     transform: [1, 0, 0, 1, 0, 0] as number[],
   };
   const stack: (typeof state)[] = [];
@@ -120,6 +121,12 @@ export function recordingContext(): RecordingContext {
     set shadowColor(v) {
       state.shadowColor = v;
     },
+    get shadowOffsetY() {
+      return state.shadowOffsetY;
+    },
+    set shadowOffsetY(v) {
+      state.shadowOffsetY = v;
+    },
     get lineWidth() {
       return state.lineWidth;
     },
@@ -181,6 +188,11 @@ export function recordingContext(): RecordingContext {
       grow(x - r, y - r, x + r, y + r);
       rec('arc')(...a);
     }) as Ctx2D['arc'],
+    ellipse: ((...a: (number | boolean | undefined)[]) => {
+      const [x = 0, y = 0, rx = 0, ry = 0] = a as number[];
+      grow(x - rx, y - ry, x + rx, y + ry);
+      rec('ellipse')(...a);
+    }) as Ctx2D['ellipse'],
     fill: rec('fill'),
     stroke: rec('stroke'),
     fillText: rec('fillText'),
@@ -255,6 +267,11 @@ export function recordingContext(): RecordingContext {
       const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = state.transform;
       state.transform = [a, b, c, d, e + a * x + c * y, f + b * x + d * y];
       rec('translate')(x, y);
+    },
+    scale(x: number, y: number) {
+      const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = state.transform;
+      state.transform = [a * x, b * x, c * y, d * y, e, f];
+      rec('scale')(x, y);
     },
     save() {
       stack.push({ ...state, transform: [...state.transform] });
