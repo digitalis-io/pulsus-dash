@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.204-rc · 2026-12-27 |
+| **Version** | 1.205-rc · 2026-12-27 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1132,7 +1132,7 @@ the merge train), nightly (release blocker).
 | `itest:area-move` | #879: A folder of three levels to Personal and back: owners and paths follow, deleted folders too; versions, ETags, stars and recents stay, and another user's lists lose and regain them; `TestAreaMoveTooLarge`: over the limit nothing moves | PR | yes |
 | `itest:area-move-race` | #879: A folder goes to Personal beside a board made in it, a save, a board's move, two pins and a rule import, 50 rounds: no deadlock, no link that holds to a personal board, no rule answered from a personal folder; `TestRuleLockOrder`: in a database whose order is not C, a dispatch and a move lock rules in the same order | PR | yes |
 | `itest:board-import-record` | #888: `TestImportRecordedWithBoard`, `TestImportHidden`: a board, its version (source `import`) and its record together or not at all; nothing of another user's personal board or another organisation, for a create, a lookup, a report or a replace | PR | yes |
-| `itest:board-import-as-sent` | #888: `TestImportReportAsSent`: a report of thousands of numbers such as 1e-16383 and 1e308 is answered at the size it was sent with (PostgreSQL 16 and 15) |
+| `itest:board-import-as-sent` | #888: `TestImportReportAsSent`: a report of thousands of numbers such as 1e-16383 and 1e308 is answered at the size it was sent with (PostgreSQL 16 and 15) | PR | yes |
 | `itest:board-import-again` | #888: `TestSecondImportRefused`, `TestImportsAtOnce`: a key once in an area unless asked for again, also of six imports at once; free after a delete | PR | yes |
 | `itest:board-import-replace` | #888: a version and a record for an untouched board; nothing for an unchanged spec, an edited board, one never imported or a stale ETag | PR | yes |
 | `itest:board-import-shared` | #888: `TestImportSharedLater`: a record from before the move to Shared is its author's alone, in the report, the lookup and the refusals | PR | yes |
