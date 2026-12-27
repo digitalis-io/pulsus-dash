@@ -218,6 +218,19 @@ interface Own {
   hidden: boolean;
   steps: boolean;
 }
+/** The properties of a column that `settings` reads. */
+const READ_PROPERTIES = new Set([
+  'unit',
+  'custom.width',
+  'custom.align',
+  'custom.hidden',
+  'custom.hideFrom',
+  'custom.cellOptions',
+  'custom.displayMode',
+  'thresholds',
+  'displayName',
+  'mappings',
+]);
 const nothing = (): Own => ({
   unit: null,
   cell: null,
@@ -247,6 +260,10 @@ function oldStyles(raw: Rec): Rec[] {
         properties.push({ id: 'unit', value: own(s, 'unit') });
       if (text(s, 'alias') !== '' && text(s, 'alias') !== pattern)
         properties.push({ id: 'displayName', value: own(s, 'alias') });
+      if ([...list(s, 'valueMaps'), ...list(s, 'rangeMaps')].some((m) => text(m, 'text') !== '')) {
+        properties.push({ id: 'mappings', value: [{}] });
+      }
+      if (own(s, 'link') === true) properties.push({ id: 'links', value: [] });
       if (typeof own(s, 'colorMode') === 'string') properties.push({ id: 'thresholds', value: {} });
       return { matcher: { id: re ? 'byRegexp' : 'byName', options: pattern }, properties };
     });
@@ -363,6 +380,10 @@ export function tablePlan(
     }
     return out;
   };
+  const rest = overrides
+    .flatMap((o) => list(o, 'properties').map((p) => text(p, 'id')))
+    .filter((id) => !READ_PROPERTIES.has(id));
+  if (rest.length > 0) s.say('columnOption', { what: [...new Set(rest)].join(', ') });
   const valueName = (q: TableQuery): string => (several ? `Value #${q.source}` : 'Value');
   const values = queries.map((q) => ({ q, name: valueName(q), own: settings(valueName(q)) }));
   const shownValues = values.filter((v) => s.shown(v.name) && !v.own.hidden);
@@ -420,6 +441,18 @@ export function tablePlan(
   const labels = new Set<string>([...joinBy, ...(several ? [] : (all?.[0] ?? []))]);
   for (const k of [...s.hidden, ...s.order.keys(), ...(s.only ?? [])])
     if (!several && !VALUE.test(k) && k !== 'Time') labels.add(k);
+
+  // A column of a single query that only an override names: its width and the like are for that label.
+  for (const o of several ? [] : overrides) {
+    const name = s.first(text(o, 'matcher', 'options'));
+    if (
+      text(o, 'matcher', 'id') === 'byName' &&
+      name !== 'Time' &&
+      FILTER_LABEL.test(name) &&
+      !VALUE.test(name)
+    )
+      labels.add(name);
+  }
 
   const part = (refs: ReadonlyMap<string, QueryRef>): VisOptions => {
     const multi = refs.size > 1;

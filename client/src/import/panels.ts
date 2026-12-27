@@ -26,6 +26,7 @@ import {
   barGaugeOptions,
   gaugeOptions,
   histogramOptions,
+  leftovers,
   legendOf,
   lineOptions,
   logOptions,
@@ -97,6 +98,8 @@ const KINDS: Readonly<Record<string, DataVisKind>> = {
   'state-timeline': 'stateTimeline',
   'status-history': 'stateTimeline',
 };
+/** A source that asks for so few points reduces others than a panel here does. */
+const FEW_POINTS = 50;
 /** Kinds that show the points over time, so that an instant query is not theirs. */
 const OVER_TIME: readonly DataVisKind[] = ['line', 'heatmap', 'stateTimeline'];
 
@@ -522,6 +525,10 @@ export function convertPanel(p: SourcePanel, c: PanelContext): ConvertedPanel {
       n.say('overrideValues', { count: values.length, what: values.join(', ') });
   }
 
+  if (known) {
+    const left = leftovers(raw, as);
+    if (left.length > 0) n.say('lineOption', { what: left.join(', ') });
+  }
   if (as !== 'table') {
     for (const t of list(raw, 'transformations')) {
       if (!flag(t, 'disabled')) n.say('transformation', { id: text(t, 'id') });
@@ -754,8 +761,11 @@ export function convertPanel(p: SourcePanel, c: PanelContext): ConvertedPanel {
       )
     )
       to.say('instantMixed');
-    const only = part.refs.length === 1 ? part.refs[0]?.legendFormat : undefined;
-    const name = only ?? undefined;
+    const few = number(raw, 'maxDataPoints');
+    if (!instant && few !== null && few <= FEW_POINTS && (options.reducer ?? 'last') !== 'last') {
+      to.say('reducerPoints', { reducer: options.reducer ?? '' });
+    }
+    const name = part.refs.length === 1 ? part.refs[0]?.legendFormat : undefined;
     return {
       kind: as,
       ...field.vis,

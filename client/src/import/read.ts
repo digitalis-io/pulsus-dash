@@ -47,6 +47,8 @@ export interface SourceBoard {
   /** Links and annotation queries, by title and target. */
   readonly links: readonly { readonly title: string; readonly target: string }[];
   readonly annotations: readonly { readonly title: string; readonly target: string }[];
+  /** Other settings of the board that say something. */
+  readonly settings: readonly string[];
   readonly notes: readonly Note[];
 }
 
@@ -454,6 +456,21 @@ function annotationsOf(xs: readonly unknown[]): { title: string; target: string 
   );
 }
 
+/** Settings of a board that have no place here, when they are set. */
+function settingsOf(b: Rec, time: Rec): string[] {
+  const out: string[] = [];
+  if ((number(b, 'graphTooltip') ?? 0) > 0) out.push('graphTooltip');
+  const sync = text(b, 'cursorSync');
+  if (sync !== '' && sync !== 'Off') out.push('cursorSync');
+  if (own(b, 'liveNow') === true) out.push('liveNow');
+  for (const k of ['weekStart', 'fiscalYearStartMonth', 'nowDelay']) {
+    const v = own(time, k) ?? own(b, k);
+    if ((typeof v === 'string' && v !== '' && v !== 'browser') || (typeof v === 'number' && v > 0))
+      out.push(k);
+  }
+  return out;
+}
+
 /** The nested form: elements by name, and a layout that places them. */
 function nestedBoard(r: Reading, s: Rec): SourceBoard {
   const time = rec(s, 'timeSettings');
@@ -476,6 +493,7 @@ function nestedBoard(r: Reading, s: Rec): SourceBoard {
     }),
     links: titled(list(s, 'links'), (x) => text(x, 'url') || list(x, 'tags').join(', ')),
     annotations: annotationsOf(list(s, 'annotations').map((a) => rec(a, 'spec'))),
+    settings: settingsOf(s, time),
     notes: r.notes,
   };
 }
@@ -511,6 +529,7 @@ function classicBoard(r: Reading, d: Rec, base: string): SourceBoard {
     groups,
     links: titled(list(d, 'links'), (x) => text(x, 'url') || list(x, 'tags').join(', ')),
     annotations: annotationsOf(list(d, 'annotations', 'list')),
+    settings: settingsOf(d, rec(d, 'timepicker')),
     notes: r.notes,
   };
 }

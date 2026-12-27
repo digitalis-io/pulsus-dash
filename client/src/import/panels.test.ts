@@ -487,3 +487,53 @@ it('a file with more panels than a board holds becomes several boards', async ()
   }));
   expect((await convert(rows)).boards.map((b) => b.spec.sections.length)).toEqual([50, 50, 20]);
 });
+
+it('a setting that nothing reads is named, and one that says nothing is not', async () => {
+  const options = {
+    colorMode: 'none',
+    justifyMode: 'center',
+    text: {},
+    wideLayout: true,
+    madeUp: 3,
+  };
+  const fieldConfig = { defaults: { custom: { axisGridShow: true, axisWidth: 5 } }, overrides: [] };
+  const { report } = await convert(
+    panel('stat', [target('A', 'sum(x)')], { options, fieldConfig }),
+    { graphTooltip: 1, weekStart: 'monday' },
+  );
+  expect(report.panels[0]?.notes).toMatchObject([
+    { code: 'lineOption', args: { what: 'justifyMode, madeUp, axisGridShow' } },
+  ]);
+  expect(report.board).toMatchObject([
+    { code: 'boardSettings', args: { what: 'graphTooltip, weekStart' } },
+  ]);
+});
+
+it('old kinds: a label shown as a value, a limit that is no number, texts of a table', async () => {
+  const x = [target('A', 'sum(x)')];
+  const stat = await convert(
+    panel('singlestat', x, { valueName: 'current', tableColumn: 'version' }),
+  );
+  expect(stat.report.panels[0]?.notes).toMatchObject([
+    { code: 'fieldFilter', args: { fields: 'version' } },
+  ]);
+  const avg = await convert(panel('singlestat', x, { maxDataPoints: 1 }));
+  expect(codes(avg.report)).toEqual(['reducerPoints']);
+  const graph = await convert(
+    panel('graph', x, {
+      yaxes: [{ min: 'auto' }, { label: 'errors' }],
+      seriesOverrides: [{ alias: 'e', yaxis: 2 }],
+    }),
+  );
+  expect(graph.report.panels[0]?.notes).toMatchObject([
+    { code: 'lineOption', args: { what: 'yaxes[1], min auto' } },
+  ]);
+  const table = await convert(
+    panel('table-old', [target('A', 'sum by (a) (x)', { instant: true })], {
+      styles: [
+        { pattern: 'Value', type: 'string', valueMaps: [{ text: 'up', value: '1' }], link: true },
+      ],
+    }),
+  );
+  expect(codes(table.report)).toEqual(['mappings', 'columnOption']);
+});

@@ -85,6 +85,13 @@ function graph(raw: Rec): Modern {
   if (list(raw, 'timeRegions').length > 0) lost.push('timeRegions');
   if (bars && lines) lost.push('lines');
   if (flag(raw, 'dashes')) lost.push('dashes');
+  const onRight = list(raw, 'seriesOverrides').some((o) => own(o, 'yaxis') === 2);
+  if (onRight && (text(right, 'label') !== '' || (number(right, 'logBase') ?? 1) !== 1))
+    lost.push('yaxes[1]');
+  for (const y of onRight ? [left, right] : [left]) {
+    for (const k of ['min', 'max'])
+      if (text(y, k) !== '' && number(y, k) === null) lost.push(`${k} ${text(y, k)}`);
+  }
   const fill = number(raw, 'fill') ?? 1;
   const nulls = NULLS[text(raw, 'nullPointMode')];
   const calcs = legendOf(rec(raw, 'legend'));
@@ -169,6 +176,10 @@ function singleStat(raw: Rec): Modern {
   else if (postfix !== '') lost.push('postfix');
   if (prefix !== '') lost.push('prefix');
   const named = text(raw, 'valueName') || 'avg';
+  // A column of a table: a label's text, unless it is the value.
+  const column = /^(Value( #\w+)?)?$/.test(text(raw, 'tableColumn'))
+    ? ''
+    : text(raw, 'tableColumn');
   const min = number(raw, 'gauge', 'minValue') ?? 0;
   const max = number(raw, 'gauge', 'maxValue') ?? 100;
   const type = gauge ? 'gauge' : 'stat';
@@ -192,16 +203,18 @@ function singleStat(raw: Rec): Modern {
         overrides: list(raw, 'fieldConfig', 'overrides'),
       },
       options: {
-        colorMode: flag(raw, 'colorBackground')
-          ? 'background'
-          : flag(raw, 'colorValue')
-            ? 'value'
-            : 'none',
-        graphMode: flag(raw, 'sparkline', 'show') ? 'area' : 'none',
-        textMode: named === 'name' ? 'name' : 'value',
-        orientation: 'auto',
-        reduceOptions: { calcs: [reducerOf(named)], values: false, fields: '' },
-        showThresholdMarkers: own(rec(raw, 'gauge'), 'thresholdMarkers') !== false,
+        ...(gauge
+          ? { showThresholdMarkers: own(rec(raw, 'gauge'), 'thresholdMarkers') !== false }
+          : {
+              colorMode: flag(raw, 'colorBackground')
+                ? 'background'
+                : flag(raw, 'colorValue')
+                  ? 'value'
+                  : 'none',
+              graphMode: flag(raw, 'sparkline', 'show') ? 'area' : 'none',
+              textMode: named === 'name' ? 'name' : 'value',
+            }),
+        reduceOptions: { calcs: [reducerOf(named)], values: false, fields: column },
         single: true,
       },
     },

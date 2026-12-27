@@ -351,3 +351,134 @@ export function stateOptions(raw: Rec, n: Notes): Options {
     ...(per === null ? {} : { perPage: Math.round(clamp(per, 1, 100)) }),
   };
 }
+
+/** Options that a kind reads above, or that only size and place what it draws. */
+const READ: Readonly<Record<string, readonly string[]>> = {
+  every: [
+    'legend',
+    'tooltip',
+    'reduceOptions',
+    'orientation',
+    'fieldOptions',
+    'single',
+    'bySeries',
+    'alertThreshold',
+  ],
+  line: ['dataLinks'],
+  stat: [
+    'colorMode',
+    'graphMode',
+    'textMode',
+    'showPercentChange',
+    'percentChangeColorMode',
+    'wideLayout',
+  ],
+  gauge: ['showThresholdMarkers', 'sizing', 'minVizWidth', 'minVizHeight'],
+  bargauge: [
+    'displayMode',
+    'showUnfilled',
+    'sizing',
+    'minVizWidth',
+    'minVizHeight',
+    'maxVizHeight',
+  ],
+  barchart: [
+    'xField',
+    'stacking',
+    'showValue',
+    'barWidth',
+    'groupWidth',
+    'barRadius',
+    'fullHighlight',
+    'xTickLabelSpacing',
+  ],
+  pie: ['pieType', 'displayLabels', 'sort'],
+  histogram: ['bucketCount', 'bucketSize', 'bucketOffset', 'combine'],
+  logs: [
+    'dedupStrategy',
+    'enableLogDetails',
+    'prettifyLogMessage',
+    'showCommonLabels',
+    'showLabels',
+    'showTime',
+    'sortOrder',
+    'wrapLogMessage',
+  ],
+  heatmap: [
+    'calculate',
+    'color',
+    'yAxis',
+    'yBuckets',
+    'cellGap',
+    'cellRadius',
+    'rowsFrame',
+    'filterValues',
+    'exemplars',
+    'showValue',
+  ],
+  stateTimeline: ['showValue', 'rowHeight', 'perPage', 'alignValue', 'mergeValues', 'colWidth'],
+  table: ['footer', 'sortBy', 'showHeader', 'frameIndex', 'cellHeight', 'showTypeIcons'],
+};
+/** The same of the `custom` members of a field configuration. */
+const READ_CUSTOM = [
+  'drawStyle',
+  'lineWidth',
+  'fillOpacity',
+  'gradientMode',
+  'lineStyle',
+  'lineInterpolation',
+  'spanNulls',
+  NULLS_ZERO,
+  'insertNulls',
+  'showPoints',
+  'pointSize',
+  'barWidthFactor',
+  'barMaxWidth',
+  'barAlignment',
+  'stacking',
+  'transform',
+  'axisLabel',
+  'axisPlacement',
+  'axisSoftMin',
+  'axisSoftMax',
+  'axisCenteredZero',
+  'axisWidth',
+  'axisColorMode',
+  'scaleDistribution',
+  'thresholdsStyle',
+  'hideFrom',
+  'cellOptions',
+  'displayMode',
+  'align',
+  'width',
+  'minWidth',
+  'hidden',
+  'filterable',
+  'inspect',
+];
+
+/** Whether a setting says nothing: absent, off, empty or automatic. */
+function idle(v: unknown): boolean {
+  if (
+    v === null ||
+    v === undefined ||
+    v === false ||
+    v === '' ||
+    v === 'auto' ||
+    v === 'none' ||
+    v === 'color'
+  )
+    return true;
+  if (Array.isArray(v)) return v.length === 0;
+  return isRec(v) && Object.values(v).every(idle);
+}
+
+/** The settings that are in the file, say something, and that nothing here reads. */
+export function leftovers(raw: Rec, kind: string): string[] {
+  const read = new Set([...(READ['every'] ?? []), ...(READ[kind] ?? [])]);
+  const options = Object.entries(rec(raw, 'options')).filter(([k, v]) => !read.has(k) && !idle(v));
+  const custom = Object.entries(rec(raw, 'fieldConfig', 'defaults', 'custom')).filter(
+    ([k, v]) => !READ_CUSTOM.includes(k) && !idle(v),
+  );
+  return [...options, ...custom].map(([k]) => k);
+}

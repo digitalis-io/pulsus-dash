@@ -224,6 +224,7 @@ function head(s: SourceBoard, notes: Note[]): Omit<BoardSpec, 'panels' | 'sectio
     xs.map((x) => `${x.title}: ${x.target}`).join('; ');
   if (s.links.length > 0)
     notes.push(note('boardLinks', '', { links: named(s.links), count: s.links.length }));
+  if (s.settings.length > 0) notes.push(note('boardSettings', '', { what: s.settings.join(', ') }));
   if (s.annotations.length > 0) {
     notes.push(
       note('boardAnnotations', '', { queries: named(s.annotations), count: s.annotations.length }),

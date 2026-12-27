@@ -24,6 +24,7 @@ export const NOTES = {
   boardRefresh: 'info',
   boardZone: 'look',
   boardTags: 'look',
+  boardSettings: 'look',
   titleCut: 'look',
   sources: 'approximated',
   stepFollowsWidth: 'info',

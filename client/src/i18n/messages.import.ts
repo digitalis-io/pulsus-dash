@@ -12,6 +12,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   boardRefresh: 'Refreshes every {to} instead of every {from}',
   boardZone: 'The time zone {zone} is not known; times are in the viewer’s own',
   boardTags: 'A board has 16 tags at most; left out: {tags}',
+  boardSettings: 'Settings of the board that are not kept: {what}',
   titleCut: 'The title was cut to 200 characters',
   sources:
     'The file reads {count} sources of metrics; here all queries go to the one source of the board',
