@@ -2,7 +2,7 @@
  * The files of the import dialog (#888 part B): what they add up to, and the list. The list is one tab stop:
  * arrows move, Space ticks, Enter goes to the report, Delete takes a file off.
  */
-import { useEffect, useId, useRef, type JSX, type KeyboardEvent } from 'react';
+import { useEffect, useId, type JSX, type KeyboardEvent, type RefObject } from 'react';
 import type { Verdict } from '../../import/report';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
@@ -85,6 +85,7 @@ function status(r: RowView): string {
 }
 
 export function ImportList({
+  ref: list,
   rows,
   current,
   busy,
@@ -92,8 +93,10 @@ export function ImportList({
   onTick,
   onTickAll,
   onRemove,
+  onOpen,
   onEnter,
 }: {
+  ref: RefObject<HTMLDivElement | null>;
   rows: readonly RowView[];
   current: number | null;
   busy: boolean;
@@ -101,14 +104,15 @@ export function ImportList({
   onTick: (id: number, on: boolean) => void;
   onTickAll: (on: boolean) => void;
   onRemove: (id: number) => void;
+  /** A press on a row; on a narrow window its report is a step of its own. */
+  onOpen: () => void;
   onEnter: () => void;
 }): JSX.Element {
   const id = useId();
-  const list = useRef<HTMLDivElement>(null);
   const at = rows.findIndex((r) => r.id === current);
   useEffect(() => {
     list.current?.children[at]?.scrollIntoView({ block: 'nearest' });
-  }, [at]);
+  }, [list, at]);
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const r = rows[at];
@@ -164,7 +168,6 @@ export function ImportList({
               key={r.id}
               id={`${id}-${String(r.id)}`}
               role="option"
-              aria-label={`${title}, ${status(r)}`}
               aria-selected={r.id === current}
               aria-checked={r.importable ? r.ticked : undefined}
               data-outcome={r.outcome?.result ?? (typeof r.job === 'string' ? 'bad' : undefined)}
@@ -173,12 +176,12 @@ export function ImportList({
               onClick={(e) => {
                 onCurrent(r.id);
                 if ((e.target as Element).closest('[data-tick]') !== null) onTick(r.id, !r.ticked);
-                else if (r.id === current || e.detail === 0) onEnter();
+                else onOpen();
               }}
             >
               <Tick row={r} />
               <span className={cx(styles['rowText'])}>
-                <span className={cx(styles['rowTitle'])}>{title}</span>
+                <span className={cx(styles['rowTitle'])}>{title}</span>{' '}
                 <span className={cx(styles['rowStatus'])}>{status(r)}</span>
               </span>
               {job !== null && <Bar counts={job.report.verdicts} />}

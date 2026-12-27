@@ -22,6 +22,7 @@ export function ImportDetail({
   busy,
   href,
   onBack,
+  onRemove,
 }: {
   ref: Ref<HTMLElement>;
   row: RowView;
@@ -29,6 +30,7 @@ export function ImportDetail({
   busy: boolean;
   href: (uid: string) => To;
   onBack: () => void;
+  onRemove: () => void;
 }): JSX.Element {
   const job = r.job === null || typeof r.job === 'string' ? null : r.job;
   const title = job === null ? r.file : r.title.trim() || job.spec.title;
@@ -75,9 +77,7 @@ export function ImportDetail({
           variant="ghost"
           className={cx(styles['remove'])}
           isDisabled={busy}
-          onPress={() => {
-            run.remove(r.id);
-          }}
+          onPress={onRemove}
         >
           <Icon name="trash-2" />
           {ti('remove')}

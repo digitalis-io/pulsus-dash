@@ -3,7 +3,7 @@
  * API returns them, with New board, Rename and Delete. Board links apply the board's saved time.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useState, type DragEvent } from 'react';
+import { useState } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, useNavigate } from 'react-router';
 import { useCan } from '../../app/can';
@@ -18,6 +18,7 @@ import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
+import { useFileDrop } from '../../kit/useFileDrop';
 import { usePageTitle } from '../../shell/PageTitle';
 import { PersonalMark } from '../../shell/PersonalMark';
 import { BOARD_LINK_STATE, NEW_BOARD_STATE, useBoards } from '../../shell/SidebarBoards';
@@ -78,12 +79,10 @@ export function BoardsPage() {
     const folder = { uid: ROOT_FOLDER, title: '', area: ROOT_FOLDER };
     setOpen(kind === 'new' ? { kind, folder } : { kind, folder, ...(files && { files }) });
   };
-  /** Dashboard files that are dropped here are offered for import (#888); an open dialog takes its own. */
-  const dropped = (e: DragEvent): void => {
-    if (!mayWrite || open !== null || !e.dataTransfer.types.includes('Files')) return;
-    e.preventDefault();
-    if (e.type === 'drop') add('import', [...e.dataTransfer.files]);
-  };
+  // Dashboard files that are dropped are offered for import (#888), unless a dialog is open.
+  useFileDrop((files) => {
+    if (mayWrite && document.querySelector('[role="dialog"]') === null) add('import', files);
+  });
   const adders = mayWrite && (
     <div className={cx(styles['header'])}>
       <Button
@@ -214,8 +213,7 @@ export function BoardsPage() {
   }
 
   return (
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the buttons are the way for keys
-    <div className={cx(pages['page'])} onDragOver={dropped} onDrop={dropped}>
+    <div className={cx(pages['page'])}>
       {boards.data?.items.length !== 0 && adders}
       <p role="status" aria-label={t('boards.status')} className={cx(styles['notice'])}>
         {notice}

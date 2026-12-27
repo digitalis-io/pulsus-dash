@@ -666,10 +666,16 @@ async function ruled(send: Send, by: 'board' | 'folder', uid: string): Promise<R
 }
 
 /** Takes a run back: its boards that nobody has edited, then its folders that are empty. `dry` only says so. */
-export async function undo(r: RunRecord, send: Send, dry: boolean): Promise<UndoStep[]> {
+export async function undo(
+  r: RunRecord,
+  send: Send,
+  dry: boolean,
+  /** Look for what was made without an answer; false: only what a dry run has named already. */
+  look = true,
+): Promise<UndoStep[]> {
   const out: UndoStep[] = [];
   const gone = new Set<string>();
-  await findLost(r, send);
+  if (look) await findLost(r, send);
   const places = new Set(r.folders.map((f) => f.uid));
   for (const b of r.created) {
     // The run's own replace of its board is no change by somebody else.

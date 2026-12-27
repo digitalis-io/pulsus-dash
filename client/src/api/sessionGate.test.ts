@@ -194,4 +194,21 @@ describe('unit:session-gate', () => {
     expect(send).toHaveBeenCalledOnce();
     expect(onShut).not.toHaveBeenCalled();
   });
+
+  it('the time limit of a call is that of its sending, not of the time it is held', async () => {
+    const signals: AbortSignal[] = [];
+    let back = false;
+    const g = createSessionGate({ onShut: vi.fn(), onUser: vi.fn() }, (r) => {
+      signals.push(r.signal);
+      return Promise.resolve(back ? ok() : refused('signed_out'));
+    });
+    const held = g.fetch(put('{}'), 60);
+    expect(await after(held)).toBe('waits');
+    back = true;
+    g.open();
+    expect(await after(held)).toMatchObject({ status: 200 });
+    // Those of before ran out long ago; the call went out with a new one.
+    expect(signals.at(0)?.aborted).toBe(true);
+    expect(signals.at(-1)).not.toBe(signals.at(0));
+  });
 });

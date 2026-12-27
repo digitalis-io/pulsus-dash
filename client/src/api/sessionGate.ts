@@ -15,7 +15,8 @@ export const USER_HEADER = 'X-Pulsus-User';
 const AGAIN_MS = 250;
 
 export interface SessionGate {
-  readonly fetch: (request: Request) => Promise<Response>;
+  /** `ms`: the most that one attempt may take; the time a call is held doesn't count. */
+  readonly fetch: (request: Request, ms?: number) => Promise<Response>;
   /** The user the page was loaded for; null until the bootstrap has said so. */
   user(): string | null;
   /** The page is this user's from now on. */
@@ -91,27 +92,30 @@ export function createSessionGate(
    * One attempt: a request of its own with the text of the body, since a body can be sent once only. Not
    * `clone()`: that keeps the body as a stream, which developer tools and browser tests can't read.
    */
-  const attempt = async (request: Request, body: string | null): Promise<Response> => {
-    const copy = new Request(request, body === null ? undefined : { body });
+  const attempt = async (request: Request, body: string | null, ms?: number): Promise<Response> => {
+    const copy = new Request(request, {
+      ...(body === null ? {} : { body }),
+      ...(ms === undefined ? {} : { signal: AbortSignal.timeout(ms) }),
+    });
     if (user !== null) copy.headers.set(USER_HEADER, user);
     const r = await send(copy);
     return ended ? never : r;
   };
 
   return {
-    async fetch(request) {
+    async fetch(request, ms) {
       const text = /^(?:GET|HEAD)$/.test(request.method) ? '' : await request.text();
       const body = text === '' ? null : text;
       for (;;) {
         if (held !== null) await orAborted(held.wait, request.signal);
         if (ended) return never;
-        const first = await attempt(request, body);
+        const first = await attempt(request, body, ms);
         if ((await refusal(first)) === null) return first;
         const pause = new Promise<void>((resolve) => {
           setTimeout(resolve, AGAIN_MS);
         });
         await orAborted(pause, request.signal);
-        const second = await attempt(request, body);
+        const second = await attempt(request, body, ms);
         const why = await refusal(second);
         if (why === null) return second;
         shut(why);

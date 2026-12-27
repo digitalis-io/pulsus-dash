@@ -23,6 +23,7 @@ import { Button } from '../../kit/Button';
 import { ModalDialog } from '../../kit/Dialog';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
+import { useFileDrop } from '../../kit/useFileDrop';
 import type { ImportDialogProps } from '../import/ImportDialog';
 import type { BoardReportDialogProps } from '../import/BoardReportDialog';
 import { LazyDialog, dialogLoader } from '../board/lazyDialog';
@@ -124,7 +125,7 @@ function NewBoardDialog({
   onClose: () => void;
   onCreated: (board: Board) => void;
   /** A dashboard file instead, into the folder chosen here. */
-  onImport: (folder: Chosen) => void;
+  onImport: (folder: Chosen, files?: readonly File[]) => void;
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -146,6 +147,10 @@ function NewBoardDialog({
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useFileDrop((files) => {
+    onImport(folder, files);
+  }, true);
 
   const create = (): void => {
     if (busy) return;
@@ -442,8 +447,8 @@ export function BoardDialogs(p: BoardDialogsProps) {
         from={open.folder}
         onClose={onClose}
         onCreated={p.onCreated ?? nothing}
-        onImport={(folder) => {
-          setInstead({ kind: 'import', folder });
+        onImport={(folder, files) => {
+          setInstead({ kind: 'import', folder, ...(files && { files }) });
         }}
       />
     );

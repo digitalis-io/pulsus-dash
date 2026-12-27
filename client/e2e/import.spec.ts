@@ -33,7 +33,7 @@ test.describe('e2e:import', () => {
     await rowOf(page, 'Infrastructure').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Import dashboards here…' }).click();
     await importReady(page);
-    await expect(into('Shared / Infrastructure')).toBeVisible();
+    await expect(into('Infrastructure')).toBeVisible();
     await away();
     await expect(item(page, 'Infrastructure')).toBeFocused();
     await page.getByRole('main').getByRole('button', { name: 'Import dashboards…' }).click();
@@ -51,10 +51,17 @@ test.describe('e2e:import', () => {
       d.items.add(new File([text], 'checkout.json', { type: 'application/json' }));
       return d;
     }, JSON.stringify(CHECKOUT));
-    const list = page.getByRole('table', { name: 'All boards' });
-    await list.dispatchEvent('dragover', { dataTransfer: data });
-    await list.dispatchEvent('drop', { dataTransfer: data });
-    await expect(option(page, /^Checkout, 7 panels/)).toBeVisible();
+    // On the empty part of the page, then, with the dialog's code there, a second time: each file is taken once.
+    for (let i = 0; i < 2; i++) {
+      const target = page.locator('main');
+      await target.dispatchEvent('dragover', { dataTransfer: data });
+      await target.dispatchEvent('drop', { dataTransfer: data });
+      await expect(option(page, /^Checkout 7 panels/)).toBeVisible();
+      await expect(importDialog(page).getByRole('option')).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await press(page, 'Close');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
   });
 
   test('keyboard only: look, import, Undo; the report later', async ({ page }) => {
@@ -87,7 +94,7 @@ test.describe('e2e:import', () => {
     await option(page, /^Checkout/).click();
     await page.keyboard.press('Space');
     await press(page, 'Import 1 board');
-    await expect(option(page, /^Checkout, Imported/)).toBeVisible();
+    await expect(option(page, /^Checkout Imported/)).toBeVisible();
     await press(page, 'Done');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await item(page, 'Shop').focus();
@@ -117,11 +124,21 @@ test.describe('e2e:import', () => {
       let last = performance.now();
       const tick = (): void => {
         const now = performance.now();
-        w.longest = Math.max(w.longest, now - last);
+        w.longest = w.longest < 0 ? 0 : Math.max(w.longest, now - last);
         last = now;
         setTimeout(tick, 0);
       };
       tick();
+    });
+    // From the moment the files are there: that the test hands them over takes the page a while too.
+    await page.evaluate(() => {
+      document.addEventListener(
+        'change',
+        () => {
+          (globalThis as unknown as { longest: number }).longest = -1;
+        },
+        { capture: true, once: true },
+      );
     });
     await addFiles(page, [
       file('big.json', big),
@@ -129,8 +146,8 @@ test.describe('e2e:import', () => {
       file('huge.json', ' '.repeat(8 * 1024 * 1024 + 1)),
       ...FILES,
     ]);
-    await expect(option(page, /^deep\.json, The file is nested too deeply/)).toBeVisible();
-    await expect(option(page, /^huge\.json, The file is too large/)).toBeVisible();
+    await expect(option(page, /^deep\.json The file is nested too deeply/)).toBeVisible();
+    await expect(option(page, /^huge\.json The file is too large/)).toBeVisible();
     await expect(option(page, /^Big/).first()).toBeVisible();
     // With room for a busy machine: on the page's own thread the conversion takes seconds.
     const longest = await page.evaluate(
@@ -159,7 +176,7 @@ test.describe('e2e:import', () => {
       await addFiles(page);
       await axe();
       await press(page, 'Import 2 boards');
-      await expect(option(page, /^Queues, Imported/)).toBeVisible();
+      await expect(option(page, /^Queues Imported/)).toBeVisible();
       await axe();
     });
   }

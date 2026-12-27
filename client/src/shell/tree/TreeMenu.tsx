@@ -6,7 +6,7 @@ import { Icon, type IconName } from '../../kit/Icon';
 import { Menu, MenuItem, MenuSection } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { noteZoomOrigin } from '../../kit/zoomOrigin';
-import { useBoardImport } from '../../boards/useBoardImport';
+import { useQuery } from '@tanstack/react-query';
 import { useStarred } from '../SidebarBoards';
 import type { TreeAsk } from './asks';
 import { FolderGlyph } from './FolderGlyph';
@@ -41,7 +41,14 @@ export function TreeMenu({ menu, tenant, href, mayWrite, onAsk, onNote, onClose 
   const prefs = useBoardPrefs();
   const starred = useStarred(tenant).data?.items.some((b) => b.uid === node.uid) ?? false;
   // Its item comes last, so that an answer that is late moves no other from under the pointer.
-  const imported = useBoardImport(node.uid, node.kind === 'board').data != null;
+  const imported = useQuery({
+    queryKey: ['boardImport', node.uid],
+    queryFn: async ({ signal }) => {
+      const at = `${location.origin}/api/dash/v1/boards/${node.uid}/import`;
+      return (await api.raw(new Request(at, { signal }))).status === 200;
+    },
+    enabled: node.kind === 'board',
+  }).data;
   const anchor = useRef<Element | null>(more);
   const point = useCallback(
     (el: HTMLSpanElement | null): void => {

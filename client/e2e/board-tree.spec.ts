@@ -64,7 +64,7 @@ test.describe('e2e:board-tree', () => {
     await expect(item(page, 'Kafka')).toBeFocused();
     await page.keyboard.press('Shift+F10');
     await expect(page.getByRole('menuitem', { name: 'New board here' })).toBeFocused();
-    for (const name of ['New folder here', 'Rename', 'Move to…']) {
+    for (const name of ['New folder here', 'Import dashboards here…', 'Rename', 'Move to…']) {
       await page.keyboard.press('ArrowDown');
       await expect(page.getByRole('menuitem', { name })).toBeFocused();
     }

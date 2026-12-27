@@ -1,6 +1,11 @@
 /** What the import dialog holds, without the dialog (#888 part B, review r1): `unit:import-run`. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ASK_ALL_MS, CONVERT_MS, ImporterClient, type Conversion } from '../../import/importerClient';
+import {
+  ASK_ALL_MS,
+  CONVERT_MS,
+  ImporterClient,
+  type Conversion,
+} from '../../import/importerClient';
 import { noteText } from '../../i18n/messages.import';
 import type { NoteCode } from '../../import/report';
 import type { Answer, Send } from '../../import/run';
@@ -108,6 +113,8 @@ describe('unit:importer-client (7)', () => {
     void client.convert(many, 'v').then((c) => {
       got = c;
     });
+    // The file is read in real time: only the questions are on the clock here.
+    await vi.waitUntil(() => asked > 0);
     await vi.advanceTimersByTimeAsync(ASK_ALL_MS + 1_000);
     expect(got).toMatchObject({ ok: true });
     expect(asked).toBeLessThanOrEqual(ASK_ALL_MS / 20_000);

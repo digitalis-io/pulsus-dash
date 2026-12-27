@@ -6,8 +6,10 @@ import { spawnAppWorker } from '../workers/policy';
 import type { Converted, FromImporter, ToImporter } from './importer.worker';
 import type { Ask, TimeRange } from './jobs';
 
-/** What a worker may take on its own; the time that the server takes to answer isn't counted. */
+/** What a worker may take on its own for one file; the time that the server takes to answer isn't counted. */
 export const CONVERT_MS = 30_000;
+/** What the questions of one file may take in all; what is left then counts as not answered. */
+export const ASK_ALL_MS = 60_000;
 
 export interface ImporterWorker {
   onmessage: ((e: { readonly data: FromImporter }) => void) | null;
@@ -16,7 +18,19 @@ export interface ImporterWorker {
   terminate(): void;
 }
 
-export type Conversion = Converted | { readonly ok: false; readonly code: 'tooSlow' };
+/** `stopped`: nobody wanted it any more. */
+export type Conversion = Converted | { readonly ok: false; readonly code: 'tooSlow' | 'stopped' };
+
+/** `p`, or null after `ms`. */
+function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const id = window.setTimeout(resolve, ms, null);
+    void p.then((v) => {
+      window.clearTimeout(id);
+      resolve(v);
+    });
+  });
+}
 
 export class ImporterClient {
   private worker: ImporterWorker | null = null;
@@ -33,9 +47,9 @@ export class ImporterClient {
     this.spawn = spawn;
   }
 
-  /** The boards of a file; it never rejects. */
-  convert(file: Blob, name: string): Promise<Conversion> {
-    const next = this.last.then(() => this.run(file, name));
+  /** The boards of a file; it never rejects. `off` ends it, and the next file goes on. */
+  convert(file: Blob, name: string, off?: AbortSignal): Promise<Conversion> {
+    const next = this.last.then(() => this.run(file, name, off));
     this.last = next;
     return next;
   }
@@ -47,33 +61,54 @@ export class ImporterClient {
     this.worker = null;
   }
 
-  private run(file: Blob, name: string): Promise<Conversion> {
+  private run(file: Blob, name: string, off?: AbortSignal): Promise<Conversion> {
     return new Promise((resolve) => {
-      let w: ImporterWorker;
-      const failed = (code: 'crashed' | 'tooSlow'): void => {
+      let own = CONVERT_MS;
+      let asking = ASK_ALL_MS;
+      let since = 0;
+      const stop = (): void => {
+        failed('stopped');
+      };
+      const done = (c: Conversion): void => {
         window.clearTimeout(this.timer);
-        this.worker?.terminate();
-        this.worker = null;
-        resolve({ ok: false, code });
+        off?.removeEventListener('abort', stop);
+        resolve(c);
+      };
+      const failed = (code: 'crashed' | 'tooSlow' | 'stopped'): void => {
+        this.end();
+        done({ ok: false, code });
       };
       const watch = (): void => {
+        since = performance.now();
         this.timer = window.setTimeout(() => {
           failed('tooSlow');
-        }, CONVERT_MS);
+        }, own);
       };
+      if (off?.aborted === true) {
+        done({ ok: false, code: 'stopped' });
+        return;
+      }
+      off?.addEventListener('abort', stop);
       try {
-        w = this.worker ??= this.spawn();
+        const w = (this.worker ??= this.spawn());
         w.onerror = () => {
           failed('crashed');
         };
         w.onmessage = ({ data }) => {
           window.clearTimeout(this.timer);
+          own = Math.max(1, own - (performance.now() - since));
           if (data.t === 'converted') {
-            resolve(data.result);
+            done(data.result);
             return;
           }
-          void this.asker(data.time)(data.question).then((values) => {
+          const at = performance.now();
+          const answer: Promise<readonly string[] | null> =
+            asking <= 0
+              ? Promise.resolve(null)
+              : within(this.asker(data.time)(data.question), asking);
+          void answer.then((values) => {
             if (this.worker !== w) return;
+            asking -= performance.now() - at;
             watch();
             w.postMessage({ t: 'values', values });
           });

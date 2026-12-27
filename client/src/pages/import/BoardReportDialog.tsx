@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import type { BoardRef } from '../../api/types';
 import { useApi } from '../../app/providers';
-import { useBoardImport } from '../../boards/useBoardImport';
 import { formatDate, formatTime } from '../../i18n/format';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -11,6 +10,7 @@ import { ModalDialog } from '../../kit/Dialog';
 import { useTimeZone } from '../../state/timeZone';
 import styles from './ImportDialog.module.css';
 import { ImportReport } from './ImportReport';
+import { useBoardImport } from './readReport';
 import { ti } from './text';
 
 export interface BoardReportDialogProps {
@@ -27,7 +27,6 @@ export function BoardReportDialog({ tenant, board, onClose }: BoardReportDialogP
     queryKey: ['board', tenant, board.uid],
     queryFn: ({ signal }) => api.getBoard(tenant, board.uid, signal),
   });
-  const at = Date.parse(record.data?.created_at ?? '');
   return (
     <ModalDialog
       title={ti('reportTitle')}
@@ -45,12 +44,14 @@ export function BoardReportDialog({ tenant, board, onClose }: BoardReportDialogP
         className={cx(styles['detail'])}
       >
         <h3 className={cx(styles['name'])}>{board.title}</h3>
-        {record.data != null && head.data !== undefined ? (
+        {record.data !== undefined && head.data !== undefined ? (
           <>
             <p className={cx(styles['origin'])}>
               {ti('reportOf', {
                 file: record.data.name,
-                when: `${formatDate(at, zone)}, ${formatTime(at, zone)}`,
+                when: Number.isNaN(record.data.at)
+                  ? '?'
+                  : `${formatDate(record.data.at, zone)}, ${formatTime(record.data.at, zone)}`,
               })}{' '}
               {head.data.version !== record.data.version && ti('reportOld')}
             </p>
@@ -58,11 +59,7 @@ export function BoardReportDialog({ tenant, board, onClose }: BoardReportDialogP
           </>
         ) : (
           <p role="status" className={cx(styles['origin'])}>
-            {ti(
-              record.isError || head.isError || record.data === null
-                ? 'reportFailed'
-                : 'reportLoading',
-            )}
+            {ti(record.isError || head.isError ? 'reportFailed' : 'reportLoading')}
           </p>
         )}
       </section>

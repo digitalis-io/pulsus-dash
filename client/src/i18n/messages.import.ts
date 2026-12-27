@@ -251,7 +251,10 @@ export function noteText(n: {
   readonly code: NoteCode;
   readonly args?: Readonly<Record<string, string | number>>;
 }): string {
-  return importMessages[n.code].replace(/\{(\w+)\}/g, (whole, k: string) => {
+  // A report of a newer version may have codes that this one doesn't know.
+  const known = Object.hasOwn(importMessages, n.code);
+  const text = known ? importMessages[n.code] : `Something differs from the file (${n.code})`;
+  return text.replace(/\{(\w+)\}/g, (whole, k: string) => {
     const v = n.args?.[k];
     return v === undefined ? whole : inWords(n.code, k, v);
   });

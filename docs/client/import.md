@@ -56,11 +56,12 @@ several boards, "Title (1)", "Title (2)", …; the key of the second is `<key>#2
 through `Api.raw`, so the session's gate holds them as any other call; the stub answers them in `api/stub/imports.ts`.
 
 **A run and its record.** `RunRecord` holds what a run made. `pending` is the request that is out; if it never gets an answer and the run goes on, it
-moves to `lost`. When the run is tried again, `importAll` first looks for what these made: it belongs to the run, isn't made twice, and Undo takes it
-back. The screen keeps the record in memory while the dialog is open; the command writes it to the run file.
+moves to `lost`. When the run is tried again, `importAll` first looks for what these made: it isn't made twice, and goes into the record as `unsure`, so
+that Undo names it. The record has the folder and version of each board: Undo keeps one where either is another now. The screen keeps the record in memory while the dialog is open; the command writes it to the run file.
 
 **The worker.** It converts one file at a time and asks the page for variables' values, so it sends no request. A file that takes it more than
-`CONVERT_MS` (30 s, without the server's time) costs that file: the worker is ended and the next file gets a new one. A question
+`CONVERT_MS` (30 s, without the server's time) costs that file: the worker is ended and the next file gets a new one. Its questions may take
+`ASK_ALL_MS` in all; the rest counts as not answered. A question
 that had no answer is asked once more when the board is imported.
 
 ## An untrusted file

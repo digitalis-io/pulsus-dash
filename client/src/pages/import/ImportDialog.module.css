@@ -444,6 +444,15 @@
   overflow-wrap: anywhere;
 }
 
+.heard {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .footText p {
   margin: 0;
 }

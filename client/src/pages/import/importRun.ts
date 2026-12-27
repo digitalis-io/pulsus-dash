@@ -107,6 +107,9 @@ export class ImportRun {
   private reading = 0;
   private asked = 0;
   private stop = false;
+  /** Ends the conversion of a row's file. */
+  private readonly offs = new Map<number, AbortController>();
+  private again: AbortController | null = null;
 
   constructor(deps: RunDeps, folder: string) {
     this.deps = deps;
@@ -163,7 +166,10 @@ export class ImportRun {
         known: have,
         twin,
         mode: have.length === 0 ? 'new' : (r.choice ?? 'new'),
-        ticked: importable && (r.tick ?? have.length === 0),
+        // One that was imported before only with a choice, however it was ticked.
+        ticked:
+          importable &&
+          (have.length === 0 ? (r.tick ?? true) : r.tick === true && r.choice !== null),
         importable,
       };
     });
@@ -179,8 +185,9 @@ export class ImportRun {
   /** Adds files to the list, and converts them one after another. */
   add(files: readonly File[]): void {
     if (files.length === 0) return;
-    const size = [...this.own.rows.map((r) => r.blob), ...files].reduce((n, f) => n + f.size, 0);
-    if (this.own.rows.length + files.length > MAX_FILES || size > MAX_TOTAL_BYTES) {
+    // A file may have become several boards.
+    const all = [...new Set([...this.own.rows.map((r) => r.blob), ...files])];
+    if (all.length > MAX_FILES || all.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_BYTES) {
       this.set({ problem: { kind: 'tooMany' } });
       return;
     }
@@ -202,10 +209,13 @@ export class ImportRun {
 
   private async read(r: Row): Promise<void> {
     this.reading++;
+    const off = new AbortController();
+    this.offs.set(r.id, off);
     const c: Conversion =
       r.blob.size > MAX_FILE_BYTES
         ? { ok: false, code: 'tooLarge' }
-        : await this.deps.client.convert(r.blob, r.file);
+        : await this.deps.client.convert(r.blob, r.file, off.signal);
+    this.offs.delete(r.id);
     this.reading--;
     const made = c.ok
       ? c.jobs.map((job, i): Row => ({
@@ -239,6 +249,7 @@ export class ImportRun {
   remove(id: number): void {
     if (this.own.phase !== 'idle') return;
     this.set({ rows: this.own.rows.filter((r) => r.id !== id) });
+    this.offs.get(id)?.abort();
   }
 
   /** Files are recognised in the area they go to: what was chosen for a known board is asked anew in another. */
@@ -348,7 +359,8 @@ export class ImportRun {
     if (job === null) return null;
     if (r.unasked.length > 0 && !this.stop) {
       const { key } = job;
-      const c = await this.deps.client.convert(r.blob, r.file);
+      this.again = new AbortController();
+      const c = await this.deps.client.convert(r.blob, r.file, this.again.signal);
       const again = c.ok ? c.jobs.find((j) => j.key === key) : undefined;
       if (c.ok && again !== undefined) {
         job = again;
@@ -362,6 +374,7 @@ export class ImportRun {
   /** The board at hand is finished, and no other begun. */
   halt(): void {
     this.stop = true;
+    this.again?.abort();
     if (this.own.phase === 'running') this.set({ phase: 'stopping' });
   }
 
@@ -386,7 +399,7 @@ export class ImportRun {
     if (this.own.phase !== 'idle') return;
     this.set({ phase: 'undoing', problem: null });
     try {
-      const undone = await undo(this.record, this.deps.send, false);
+      const undone = await undo(this.record, this.deps.send, false, false);
       const gone = new Set(
         undone.filter((s) => s.action !== 'keep').map((s) => `${s.what} ${s.uid}`),
       );

@@ -27,13 +27,17 @@ drop files anywhere on the Boards page. You need the role Editor.
    it; it first looks whether the board was made after all, so there is no second copy.
 
 **Undo import** takes back what you have imported in this dialog, until you close it. It first says what goes and what stays: a board
-that somebody has edited or moved since, or that an alert rule uses, stays, and so does a folder with something else in it.
+that somebody has edited, moved or replaced since, or that an alert rule uses, stays, and so does a folder with something else in it. If the server
+never answered for a board and one like it is found, it is named as "May be of this import" before anything is deleted.
 
 **Imported before?** Such a board isn't ticked, and you choose: **Skip**, **Replace** (a new version of the board, which keeps its title, its folder and
 its earlier versions) or **Import again** (a second board). **A board that anybody has edited or moved since its import can't be
 replaced.** Shared and Personal are apart: a board in one isn't found from the other.
 
 **Import report** in a board's menu in the sidebar shows the report again later, with a line when the board has been changed since.
+
+If your session ends in the middle, sign in again on the page: the import goes on. The browser asks before you close or reload the page
+while files are ready, an import runs or can be undone.
 
 With the keyboard, the list is one Tab stop: **↑** and **↓** choose, **Space** ticks, **Enter** goes to the report and **Delete** takes a file off the list.
 
@@ -101,8 +105,11 @@ npm run import-boards -- --undo ~/import/import-1a2b3c4d.json        # says what
 npm run import-boards -- --undo ~/import/import-1a2b3c4d.json --yes  # does it
 ```
 
-It deletes the boards that the run made, then the folders it made that are empty. It keeps, and names, boards that were edited
+It deletes the boards that the run made, then the folders it made that are empty. It keeps, and names, boards that were edited, moved or replaced by another import
 since, boards with an alert rule (or whose rules it can't read), and boards that the run only replaced.
+
+A run file from before December 2026 doesn't say where its boards were made. Only boards in a folder that the run made are deleted
+with it; the others are kept and named, since nobody can tell whether they were moved.
 
 A directory's own output (`*.board.json`, `*.report.json`, run files) isn't read as dashboards.
 

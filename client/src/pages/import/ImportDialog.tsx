@@ -26,6 +26,8 @@ import { ModalDialog } from '../../kit/Dialog';
 import { Icon } from '../../kit/Icon';
 import { inTextField } from '../../kit/inTextField';
 import { Select } from '../../kit/Select';
+import { useFileDrop } from '../../kit/useFileDrop';
+import { useUnsaved } from '../../state/unsaved';
 import { NotPrivate } from '../../shell/NotPrivate';
 import { BOARD_LINK_STATE, useBoardTree } from '../../shell/SidebarBoards';
 import {
@@ -55,7 +57,7 @@ export interface ImportDialogProps {
   readonly onClose: () => void;
 }
 
-/** A request may wait for a session to come back (#60), and a large board takes the server a while. */
+/** A large board takes the server a while. The time that a request waits for a sign-in (#60) doesn't count. */
 const TIMEOUT_MS = 180_000;
 /** A variable's values are asked for before anything is shown: what takes longer is asked again at the import. */
 const ASK_MS = 20_000;
@@ -67,8 +69,8 @@ function useImportRun({ tenant, from }: ImportDialogProps): ImportRun {
   const queryClient = useQueryClient();
   const clock = useClock();
   const [run] = useState(() => {
-    const within = (timeoutMs: number) =>
-      sender((url, init) => api.raw(new Request(url, init)), location.origin, { timeoutMs });
+    const within = (ms: number) =>
+      sender((url, init) => api.raw(new Request(url, init), ms), location.origin, {});
     return new ImportRun(
       {
         send: within(TIMEOUT_MS),
@@ -99,7 +101,7 @@ function useFilesFromOutside(add: (files: readonly File[]) => void): {
   readonly over: boolean;
   readonly pasteText: (text: string) => void;
 } {
-  const [over, setOver] = useState(false);
+  const over = useFileDrop(add, true);
   const pasted = useRef(0);
   const pasteText = useCallback(
     (text: string): void => {
@@ -109,35 +111,14 @@ function useFilesFromOutside(add: (files: readonly File[]) => void): {
     [add],
   );
   useEffect(() => {
-    const hasFiles = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') === true;
-    const onOver = (e: DragEvent): void => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      setOver(true);
-    };
-    const onLeave = (e: DragEvent): void => {
-      if (e.relatedTarget === null) setOver(false);
-    };
-    const onDrop = (e: DragEvent): void => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      setOver(false);
-      add([...(e.dataTransfer?.files ?? [])]);
-    };
     const onPaste = (e: ClipboardEvent): void => {
       if (inTextField(e.target) || e.clipboardData === null) return;
       e.preventDefault();
       if (e.clipboardData.files.length > 0) add([...e.clipboardData.files]);
       else pasteText(e.clipboardData.getData('text/plain'));
     };
-    document.addEventListener('dragover', onOver);
-    document.addEventListener('dragleave', onLeave);
-    document.addEventListener('drop', onDrop);
     document.addEventListener('paste', onPaste);
     return () => {
-      document.removeEventListener('dragover', onOver);
-      document.removeEventListener('dragleave', onLeave);
-      document.removeEventListener('drop', onDrop);
       document.removeEventListener('paste', onPaste);
     };
   }, [add, pasteText]);
@@ -163,6 +144,13 @@ export function ImportDialog(p: ImportDialogProps): JSX.Element {
   const [hint, setHint] = useState('');
   const picker = useRef<HTMLInputElement>(null);
   const detail = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const toList = (): void => {
+    requestAnimationFrame(() => {
+      if (list.current !== null) list.current.focus();
+      else document.querySelector<HTMLElement>('[data-import-choose]')?.focus();
+    });
+  };
   const primary = useRef<HTMLButtonElement>(null);
 
   const add = useCallback(
@@ -186,6 +174,9 @@ export function ImportDialog(p: ImportDialogProps): JSX.Element {
   useEffect(() => {
     run.into(folder.uid);
   }, [run, folder.uid]);
+
+  // The page is not reloaded at the end of a session, and the browser asks before it leaves.
+  useUnsaved(s.todo > 0 || s.phase !== 'idle' || s.canUndo);
 
   const row = s.rows.find((r) => r.id === current) ?? s.rows[0];
   const busy = s.phase !== 'idle';
@@ -220,6 +211,7 @@ export function ImportDialog(p: ImportDialogProps): JSX.Element {
   const addButtons = (
     <>
       <Button
+        data-import-choose=""
         isDisabled={busy}
         onPress={() => {
           picker.current?.click();
@@ -303,6 +295,7 @@ export function ImportDialog(p: ImportDialogProps): JSX.Element {
           <Summary rows={s.rows} />
           <div className={cx(styles['body'])} data-step={step} data-over={over ? '' : undefined}>
             <ImportList
+              ref={list}
               rows={s.rows}
               current={row?.id ?? null}
               busy={busy}
@@ -315,6 +308,10 @@ export function ImportDialog(p: ImportDialogProps): JSX.Element {
               }}
               onRemove={(id) => {
                 run.remove(id);
+                toList();
+              }}
+              onOpen={() => {
+                setStep('report');
               }}
               onEnter={() => {
                 setStep('report');
@@ -331,6 +328,12 @@ export function ImportDialog(p: ImportDialogProps): JSX.Element {
                 href={link}
                 onBack={() => {
                   setStep('list');
+                  toList();
+                }}
+                onRemove={() => {
+                  run.remove(row.id);
+                  setStep('list');
+                  toList();
                 }}
               />
             )}
@@ -384,17 +387,32 @@ const things = (steps: readonly UndoStep[]): string => {
   return countText(n('board'), n('folder'));
 };
 
-/** What an Undo leaves, and why. */
-function Stays({ steps }: { steps: readonly UndoStep[] }): JSX.Element | null {
-  const stay = steps.filter((s) => s.action === 'keep' || s.code === 'unsure');
-  if (stay.length === 0) return null;
+/** What an Undo leaves, and why; and by name what it takes though it is a guess. */
+function Stays({
+  steps,
+  asked = false,
+}: {
+  steps: readonly UndoStep[];
+  asked?: boolean;
+}): JSX.Element | null {
+  const stay = steps.filter((s) => s.action === 'keep');
+  const guess = steps.filter((s) => s.code === 'unsure');
   return (
-    <ul className={cx(styles['stays'])} aria-label={ti('undoStays')}>
-      {stay.slice(0, STAYS).map((s) => (
-        <li key={`${s.what} ${s.uid}`}>{`${s.title}: ${ti(`why.${s.code ?? 'refused'}`)}`}</li>
-      ))}
-      {stay.length > STAYS && <li>{`+ ${String(stay.length - STAYS)}`}</li>}
-    </ul>
+    <>
+      {asked && guess.length > 0 && (
+        <p className={cx(styles['stays'])}>
+          {ti('undoUnsure', { names: guess.map((s) => s.title).join(', ') })}
+        </p>
+      )}
+      {stay.length > 0 && (
+        <ul className={cx(styles['stays'])} aria-label={ti('undoStays')}>
+          {stay.slice(0, STAYS).map((s) => (
+            <li key={`${s.what} ${s.uid}`}>{`${s.title}: ${ti(`why.${s.code ?? 'refused'}`)}`}</li>
+          ))}
+          {stay.length > STAYS && <li>{`+ ${String(stay.length - STAYS)}`}</li>}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -440,7 +458,7 @@ function Foot({
     left = (
       <div className={cx(styles['progress'])}>
         <progress value={s.done} max={s.total} aria-label={ti('importing')} />
-        <span>
+        <span aria-hidden="true">
           {phase === 'stopping' ? ti('stopping') : ti('progress', { done: s.done, total: s.total })}
         </span>
       </div>
@@ -457,15 +475,15 @@ function Foot({
       </Button>
     );
   } else if (phase === 'asking' || phase === 'undoing') {
-    left = <p role="status">{ti(phase === 'asking' ? 'undoAsking' : 'undoing')}</p>;
+    left = <p>{ti(phase === 'asking' ? 'undoAsking' : 'undoing')}</p>;
     right = <Button isDisabled>{ti('undo')}</Button>;
   } else if (plan !== null) {
     const what = things(plan);
     left = (
-      <div role="status">
+      <div>
         <strong>{ti('undoAsk')}</strong>{' '}
         {what === '' ? ti('undoNothing') : ti('undoGoes', { what })}
-        <Stays steps={plan} />
+        <Stays steps={plan} asked />
       </div>
     );
     right = (
@@ -486,7 +504,7 @@ function Foot({
       </>
     );
   } else if (leaving && todo > 0) {
-    left = <p role="status">{count(todo, 'unsavedOne', 'unsaved')}</p>;
+    left = <p>{count(todo, 'unsavedOne', 'unsaved')}</p>;
     right = (
       <>
         <Button ref={primary} onPress={onStay}>
@@ -501,7 +519,7 @@ function Foot({
     const did = result(s);
     const what = undone === null ? '' : things(undone);
     left = (
-      <div role="status">
+      <div>
         {undone !== null ? (
           <>
             {what === '' ? ti('undoneNothing') : ti('undone', { what })}
@@ -570,7 +588,15 @@ function Foot({
         </div>
       )}
       <div className={cx(styles['footRow'])}>
-        <div className={cx(styles['footText'])}>{left}</div>
+        {/* Always there, so that each change of it is read; the count of a run isn't. */}
+        <div className={cx(styles['footText'])} role="status">
+          {(phase === 'running' || phase === 'stopping') && (
+            <span className={cx(styles['heard'])}>
+              {phase === 'stopping' ? ti('stopping') : count(s.total, 'startedOne', 'started')}
+            </span>
+          )}
+          {left}
+        </div>
         <div className={cx(styles['actions'])}>{right}</div>
       </div>
     </div>
