@@ -1593,7 +1593,7 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `e2e:selection-keys` | T22-008, T25-006: a bar and a line panel's legend Select share one selection by key; the Inspector's series key and the table row key | PR |
 | `e2e:categorical-table-view` | T22-013, VIZ-066: `bars_many` at a 588–602 px plot: the cap of 42, the table's rows, End, Export CSV (250 rows, 208 not drawn, NaN empty) | PR |
 | `bench:frame-interim-categories` | VIZ-004: the 200-bar `barchart-cap` over 50 theme changes; p50 and p95 reported, no threshold | PR (report) |
-| `unit:stat-defaults` | T22 §6.1, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (#174): a stat without options plans `colourMode` value, `textMode` auto, `graphMode` sparkline, `orientation` auto; one stateless tile draws exactly the series stat (`stat-sparkline`); a grid's text is value and name | PR |
+| `unit:stat-defaults` | T22 §6.1, [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (#174): a stat without options plans `colourMode` background, `textMode` auto, `graphMode` sparkline, `orientation` auto; one stateless tile draws exactly the series stat (`stat-sparkline`); a grid's text is value and name | PR |
 | `unit:stat-grid-text` | T22-004: `layout: 'grid'` with `textMode: 'value'` is `board.options.textMode.invalid`, `single` with `value` valid (`unit:board-spec`); the editor's Grid drops a value-only text | PR |
 | `unit:stat-tiles` | T22-006: `stat3` keys, values, states and labels; 70 series capped at 64 keeping the failing, the min and the max | PR |
 | `unit:stat-single-multi` | T22 §6.1, T22-012, T22-014: `single` over `stat3` is a grid of 3 with `3 series: shown as a grid`, baselines by key (`▲ 50 %`, `= 0 %`, `▼ 50 %`), facts on s1; one series stays single | PR |

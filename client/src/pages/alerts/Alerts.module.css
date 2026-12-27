@@ -587,6 +587,11 @@
   gap: var(--space-1);
 }
 
+/* Four short options: one line in the 400 px window. */
+.severityField [role='radiogroup'] button {
+  padding-inline: var(--space-2);
+}
+
 .sevGlyph {
   color: var(--state-text);
 }

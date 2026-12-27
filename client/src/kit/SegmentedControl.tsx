@@ -6,7 +6,7 @@
  * label is short. One thumb slides (transform only) to the selected option; until it is placed (and
  * in tests, where nothing has a layout), the selected option draws its own fill.
  */
-import { useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import { ToggleButton, ToggleButtonGroup, type Key } from 'react-aria-components';
 import styles from './SegmentedControl.module.css';
 import { cx } from './cx';
@@ -48,12 +48,15 @@ function useThumb(value: string | null) {
   const group = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
   const last = useRef<{ x: number; w: number } | null>(null);
-  useLayoutEffect(() => {
+  const place = useCallback(() => {
     const root = group.current;
     const mark = thumb.current;
     if (root === null || mark === null) return;
     const item = value === null ? null : root.querySelector<HTMLElement>('[data-selected]');
-    if (item === null || item.offsetWidth === 0) {
+    // Wrapped onto a second line (a narrow window), each item draws its own fill: the thumb slides along one.
+    const items = root.querySelectorAll<HTMLElement>('button');
+    const wrapped = items[0]?.offsetTop !== items[items.length - 1]?.offsetTop;
+    if (item === null || item.offsetWidth === 0 || wrapped) {
       delete root.dataset['thumb'];
       last.current = null;
       return;
@@ -73,7 +76,18 @@ function useThumb(value: string | null) {
     mark.style.setProperty('--thumb-from', '1');
     root.dataset['thumb'] = '';
     last.current = next;
-  });
+  }, [value]);
+  useLayoutEffect(place);
+  // A narrower or wider window can wrap the items without a render.
+  useLayoutEffect(() => {
+    const root = group.current;
+    if (root === null || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(place);
+    ro.observe(root);
+    return () => {
+      ro.disconnect();
+    };
+  }, [place]);
   return { group, thumb };
 }
 
