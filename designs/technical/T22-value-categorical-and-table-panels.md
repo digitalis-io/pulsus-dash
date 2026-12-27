@@ -1038,7 +1038,7 @@ A later key addition bumps `schema_version`, with an identity upcaster (T11-016)
 | donut, labels | bool; `percent`\|`value`\|`name`\|`none` | true; `percent` | pie |
 | parts | bool (values are parts of a whole) | false; true on an imported pie | auto, pie |
 | layout | `single`\|`grid` (`single` with more than one series after reduction is planned as `grid`, with notice `N series: shown as a grid`; if `textMode` is `value`, it is promoted to `valueAndName` and the notice reads `N series: shown as a grid with names`) | `single` | stat |
-| colourMode | `value`\|`background`\|`none` | `background` (`value` before 1.34-rc) | stat |
+| colourMode | `value`\|`background`\|`none` | `background` (`value` before 1.35-rc) | stat |
 | textMode | `auto`\|`value`\|`valueAndName`\|`name` (`auto`: `value` for one tile, `valueAndName` in a grid; `value` with `layout: 'grid'` is invalid) | `auto` | stat |
 | graphMode | `sparkline`\|`none` | `sparkline` | stat |
 
