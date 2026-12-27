@@ -218,6 +218,8 @@ test.describe('e2e:board-tall', () => {
       const container = page.locator('[data-board-grid]').first();
       const check = async (): Promise<void> => {
         await far.scrollIntoViewIfNeeded();
+        // In view, the panel takes the place of its placeholder: another element.
+        await expect(far).not.toHaveAttribute('data-panel-placeholder');
         const g = await container.boundingBox();
         const b = await far.boundingBox();
         if (g === null || b === null) throw new Error('no box');
