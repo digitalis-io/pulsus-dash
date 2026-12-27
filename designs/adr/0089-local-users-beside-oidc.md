@@ -31,8 +31,8 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    when the user signs out, is disabled or gets another password. A process holds an answer for 2 seconds; while the
    database doesn't answer, for 60. Then nobody knows, which is 503 and never 401.
 4. **Guesses are counted before the password is checked**, in the database, for all nodes: per account and address, per
-   address, and per account. A browser the user has signed in on has a counter of its own instead, so no number of
-   wrong passwords shuts a user out of it. No node lets anyone sign in without `server.trusted_proxies`, since behind a proxy that it doesn't
+   address, and per account. A browser the user has signed in on has a counter of its own instead, so wrong
+   passwords tried elsewhere don't make it wait. No node lets anyone sign in without `server.trusted_proxies`, since behind a proxy that it doesn't
    know all clients share one address, and one of them could shut out all.
 5. **Password hashes and sessions are reached only through definer functions** (T11-027). A session is opened only with
    the version of the password that was checked.
@@ -47,7 +47,10 @@ whether sign-in is required, and every transaction and the alerting lease hold t
 8. **Strangers get a share of the connections, never the pool.** Sign-ins and look-ups of sessions hold a quarter of it
    each at most, and 8 connections. Of the sign-ins' share one address takes half at most, with a line of its own for
    browsers that somebody has signed in on. What a counter refuses is refused from memory for up to 5 seconds and takes none;
-   attempts that only the cookie of a known browser could save share a quarter of them, since anybody can make one up. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
+   attempts that only the cookie of a known browser could save share a quarter of them, since anybody can make one up. **A cookie
+   that this server gave out is told apart without the database**: it has a tag over its value and the person's e-mail, an HMAC under
+   a key made from the KEK for this alone. Attempts with a true tag have places of their own, a sixteenth of the pool and 2 at most,
+   one at a time for each browser. The tag gives a place, no access: whether the browser is known is still asked of the database. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
 
 9. **Every route declares who may call it**, in the API file: everyone, whoever is signed in, or a permission. The router wraps
    each handler with that check as it is registered, and the server doesn't start with a route that declares nothing. The built-in
@@ -72,8 +75,15 @@ A second factor stays the provider's (ENT-011).
 - A permission holds for the whole organisation until there are grants (#391). Personal areas are closed to every role by a filter
   in the SQL, not by a permission.
 - A client behind an address shared by many can use up that address for 15 minutes. Browsers known there go on.
-- Somebody with thousands of addresses has 30 counted attempts from each, and those take places and checks of passwords. While
-  that lasts a sign-in may have to be tried again (503), on known browsers too. Sessions, boards and alerts go on.
+- **Promised:** somebody who has signed in on a browser in the last 180 days, and whose browser has a tag, gets in there with the right
+  password, whoever tries that account from wherever.
+- **Not promised:** somebody on a new browser may have to wait up to an hour while their account is under attack, and some tens of
+  addresses are enough to keep them out with 503. Who has a copy of a known browser's cookie can make that browser wait too, with ten
+  wrong passwords. Many insiders with known browsers of their own could crowd the places for them. Sessions, boards and alerts
+  go on through all of it.
+- Without a KEK there are no tags, and a known browser queues with the made-up cookies: some tens of addresses can keep it out. After a
+  KEK is lost, or taken out of the configuration, tags are made anew at the next sign-in. A rotation keeps them while the old KEK is
+  an extra one.
 - A release before migration 48 can't serve while sign-in is on; that is its purpose.
 
 ## Alternatives considered

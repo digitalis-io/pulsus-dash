@@ -99,6 +99,9 @@ access control and audit.
 
 ## Rotating the KEK
 
+The tags of known browsers' cookies are made with a key from the KEK too ([sign-in](sign-in.md#limits)). They need no step of
+their own.
+
 A rotation replaces the KEK A with a new KEK B. It re-wraps the data keys only: no secret is
 re-encrypted, nobody re-enters anything, and `serve` keeps running. Every secret stays readable on
 every replica in every phase, as long as **no phase starts before the previous one is complete**.

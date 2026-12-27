@@ -142,6 +142,7 @@ describe('unit:sign-in-card', () => {
     const own = await screen.findByLabelText(text.own);
     expect(own).toHaveFocus();
     expect(own).toHaveAttribute('autocomplete', 'new-password');
+    expect(own).toHaveAccessibleDescription(`${text.ownIntro} ${text.rules}`);
     expect(screen.getByRole('heading')).toHaveTextContent(text.ownTitle);
 
     await user.type(own, 'short');

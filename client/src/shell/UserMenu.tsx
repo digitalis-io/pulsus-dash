@@ -107,9 +107,14 @@ export function UserMenu() {
   const signOut = (everywhere: boolean): void => {
     setLeaving(null);
     setSignOutFailed(null);
-    api.signOut(everywhere).then(leaveSignedOut, () => {
-      setSignOutFailed(everywhere);
-    });
+    api.signOut(everywhere).then(
+      (whose) => {
+        leaveSignedOut(whose === 'others');
+      },
+      () => {
+        setSignOutFailed(everywhere);
+      },
+    );
   };
   const askSignOut = (everywhere: boolean) => (): void => {
     if (unsaved) setLeaving(everywhere);

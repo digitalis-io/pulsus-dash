@@ -5,7 +5,7 @@
  */
 import type { QueryClient } from '@tanstack/react-query';
 import type { Session } from '../api/types';
-import { createSessionGate, LOCAL_USER, USER_HEADER, type SessionEnd } from '../api/sessionGate';
+import { createSessionGate, LOCAL_USER, type SessionEnd } from '../api/sessionGate';
 import { t } from '../i18n/t';
 import { clearUserKeys, ownStorage, RELOADED_KEY } from '../state/storageKeys';
 import { hasUnsaved, letUnsavedGo, onUnsaved } from '../state/unsaved';
@@ -128,23 +128,37 @@ function plain(el: HTMLElement, again: () => void): void {
   button.textContent = t('session.continue');
   button.onclick = () => {
     const user = sessionGate.user();
-    fetch('/api/dash/v1/bootstrap', { headers: user === null ? {} : { [USER_HEADER]: user } }).then(
-      (r) => {
-        if (!r.ok) again();
-        else if (user === null) leave();
-        else carryOn(user);
-      },
-      again,
-    );
+    // Whose session it is now: asked without a name, since a page from before sign-in was turned on or
+    // off goes on as whoever that is.
+    fetch('/api/dash/v1/bootstrap')
+      .then(async (r) => {
+        if (!r.ok) {
+          again();
+          return;
+        }
+        const { id } = ((await r.json()) as { principal: { id: string } }).principal;
+        if (user === null) leave();
+        else if (id === user || user === LOCAL_USER || id === LOCAL_USER) carryOn(id);
+        else again();
+      })
+      .catch(again);
   };
   box.append(say, button);
   el.replaceChildren(box);
   button.focus();
 }
 
-/** Signed out: nothing of the user stays, neither here nor in the other tabs. */
-export function leaveSignedOut(): void {
+/**
+ * Signed out: nothing of the user stays, neither here nor in the other tabs. `others`: the session in this
+ * browser is somebody else's by now, and it goes on; so do their tabs and what the browser keeps for them.
+ */
+export function leaveSignedOut(others = false): void {
   sessionGate.end();
+  if (others) {
+    letUnsavedGo();
+    go.home();
+    return;
+  }
   channel?.tell(null);
   clearUserKeys();
   // What the page still writes until the browser leaves it.

@@ -68,6 +68,22 @@ func NewKeyring(current []byte, extra [][]byte) (*Keyring, error) {
 	return k, nil
 }
 
+// Derive returns a key of its own for label under each KEK, the primary's first: HMAC-SHA256(KEK, label), as a KEK's id is
+// made. Every server with the same KEKs gets the same ones. A key made with an extra KEK is for checking only, so
+// that a rotation (#603) doesn't end at once what was made before it. None without a keyring.
+func (k *Keyring) Derive(label string) [][]byte {
+	if k == nil {
+		return nil
+	}
+	out := make([][]byte, 0, 1+len(k.extra))
+	for _, id := range append([]string{k.current.id}, k.extra...) {
+		m := hmac.New(sha256.New, k.all[id].key)
+		m.Write([]byte(label))
+		out = append(out, m.Sum(nil))
+	}
+	return out
+}
+
 // CurrentID is the primary KEK's id.
 func (k *Keyring) CurrentID() string { return k.current.id }
 

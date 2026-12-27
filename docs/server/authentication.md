@@ -101,7 +101,7 @@ counter of its account and address, or of its device, but not the totals. The li
 
 **Connections.** Anyone can send sign-ins and made-up session cookies, and boards and the evaluation of alert rules use
 the same pool. So sign-ins have a set of places, and look-ups of sessions, `/auth/options` and signing out another
-(`places.go`): a quarter of the pool each, 8 at most. 64 sign-ins may wait for a place; the next gets `sign_in.busy` at
+(`places.go`): a quarter of the pool each, 8 at most (those for tagged browsers come on top, 2 at most). 64 sign-ins may wait for a place; the next gets `sign_in.busy` at
 once, and who waits for 3 s gets it then. An attempt that has been counted may always wait, so that its count is settled. A
 look-up without a place is 503, or served from the 60 seconds' memory. Before that, an attempt waits for one of its own
 address's places (IPv6: its /64), kept in memory: a quarter of the sign-ins' places for attempts with the cookie of a known
@@ -112,7 +112,15 @@ A refused attempt counts nothing, so a client with many addresses could go on fo
 remembers for 5 s, or as long as the wait is if that is less, which counters let nothing pass, and answers 429 without a place.
 Not longer, since a count can be cleared or taken back meanwhile. An attempt with a device cookie may be a known browser's, so
 it is still looked up; but as anybody can make up a cookie, all such attempts that would be refused without theirs share a
-quarter of the places (`TestManyAddressesLeavePlaces`). What is left is in
+quarter of the places (`TestManyAddressesLeavePlaces`).
+
+**The tag** (`device.go`) keeps the owner of an account out of that crowd. The cookie is `value.tag.tag…`: a random value, and one tag for each of
+the last four people who signed in on the browser, `HMAC(key, organisation ‖ SHA-256(value) ‖ e-mail)` cut to 16 bytes. The key is
+`HMAC(KEK, "pulsus-dash device cookie v1")` (`secrets.Keyring.Derive`), so all servers have the same. New tags are made with the
+primary KEK, and the extra ones still check. An attempt with a true tag passes by the queues above: it has places of its own for all its transactions, a quarter as many as
+the sign-ins' share, one per browser, with two that wait (`TestTargetedAttackLeavesOwner`, `TestStolenCookieHasOnePlace`). Its own counter is
+remembered as the others are. The tag opens nothing: a browser that the database doesn't know is held to the counters of strangers.
+A cookie without a tag, or a server without a KEK, goes the way of made-up ones. What is promised is in
 [the operator's page](../operations/sign-in.md#limits). `TestPoolShare` blocks both in the database and
 shows that other transactions go on.
 

@@ -1186,6 +1186,7 @@ export const messages = {
   'needs.ask': 'An administrator can give it to you.',
 
   // A page whose session has ended (#60); the form has its own (`signin/text.ts`).
+  'app.name': 'PulsusIX',
   'session.over': 'Signed out',
   'session.elsewhere': 'You are signed out. Sign in in another tab, then press Continue.',
   'session.continue': 'Continue',

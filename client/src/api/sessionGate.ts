@@ -29,7 +29,8 @@ export interface SessionGate {
   readonly end: () => void;
 }
 
-async function refusal(r: Response): Promise<SessionEnd | null> {
+/** Why the server refused for want of the page's session; null for any other answer. */
+export async function refusal(r: Response): Promise<SessionEnd | null> {
   if (r.status !== 401) return null;
   try {
     const { error } = (await r.clone().json()) as {

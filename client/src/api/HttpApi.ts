@@ -121,7 +121,7 @@ import { HttpContacts } from './http/contacts';
 import { eventMessages, eventSeries, getEvent, listEvents, setAck } from './http/events';
 import { HttpRouting } from './http/routing';
 import { messageOf, queryError } from './queryError';
-import { USER_HEADER, type SessionGate } from './sessionGate';
+import { refusal, USER_HEADER, type SessionGate } from './sessionGate';
 import {
   DSF_ACCEPT,
   DSF_TYPE,
@@ -878,9 +878,9 @@ export class HttpApi implements Api {
   }
 
   /** Not through the gate: a page whose session is over, or somebody else's by now, is signed out. */
-  async signOut(everywhere = false): Promise<void> {
+  async signOut(everywhere = false): Promise<'out' | 'others'> {
     const user = this.gate?.user() ?? null;
-    const { status } = await fetch('/auth/logout', {
+    const r = await fetch('/auth/logout', {
       method: 'POST',
       headers: {
         ...(user === null ? {} : { [USER_HEADER]: user }),
@@ -888,8 +888,11 @@ export class HttpApi implements Api {
       },
       ...(everywhere ? { body: '{"everywhere":true}' } : {}),
     });
-    if (status !== 204 && status !== 401)
-      throw new ApiError('unavailable', `HTTP ${String(status)}`);
+    const { status } = r;
+    if (status === 204) return 'out';
+    const why = await refusal(r);
+    if (why === null) throw new ApiError('unavailable', `HTTP ${String(status)}`);
+    return why === 'user_changed' ? 'others' : 'out';
   }
 
   /**

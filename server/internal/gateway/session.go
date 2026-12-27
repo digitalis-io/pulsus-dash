@@ -204,6 +204,15 @@ var (
 		Message: "this browser is signed in as somebody else", Hint: hint("reason", "user_changed")}}
 )
 
+// deviceOf reads the cookie of a known browser; without one, or with a malformed one, it is a browser nobody knows.
+func deviceOf(r *http.Request) auth.Device {
+	c, err := r.Cookie(deviceCookie)
+	if err != nil {
+		return auth.Device{}
+	}
+	return auth.ParseDevice(c.Value)
+}
+
 // cookieToken reads a cookie; a missing or malformed one is a token nobody has.
 func cookieToken(r *http.Request, name string) auth.Token {
 	c, err := r.Cookie(name)

@@ -75,8 +75,9 @@ export function ChangePasswordDialog({
       return;
     }
     if (a.kind === 'ended') {
-      // Over, or somebody else's by now: as any other call of the page.
-      sessionGate.shut('signed_out');
+      // As any other call of the page; nothing typed stays beneath the cover.
+      setValues({ current: '', own: '', again: '' });
+      sessionGate.shut(a.why);
       return;
     }
     const r = refusal(a);

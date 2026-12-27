@@ -608,9 +608,15 @@ describe('signing out (#60)', () => {
     const { api: a } = api(() => Promise.reject(new Error('not through the client')));
     const fake = vi.fn<(path: string, init: RequestInit) => Promise<Response>>();
     vi.stubGlobal('fetch', fake);
-    for (const status of [204, 401]) {
-      fake.mockResolvedValueOnce(new Response(null, { status }));
-      await expect(a.signOut()).resolves.toBeUndefined();
+    const no = (reason: string): Response =>
+      json(401, { error: { code: 'unauthenticated', message: '', hint: { reason } } });
+    for (const [answer, whose] of [
+      [no('user_changed'), 'others'],
+      [no('signed_out'), 'out'],
+      [new Response(null, { status: 204 }), 'out'],
+    ] as const) {
+      fake.mockResolvedValueOnce(answer);
+      await expect(a.signOut()).resolves.toBe(whose);
     }
     expect(fake).toHaveBeenLastCalledWith('/auth/logout', { method: 'POST', headers: {} });
     fake.mockResolvedValueOnce(new Response(null, { status: 204 }));

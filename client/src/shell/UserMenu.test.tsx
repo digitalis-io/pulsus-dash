@@ -4,7 +4,7 @@ import { StubApi } from '../api/StubApi';
 import { ApiError } from '../api/types';
 import { locationOf, renderApp } from '../test/renderApp';
 import { seedWith } from '../test/seeds';
-import { go } from '../app/sessionEnd';
+import { go, sessionGate } from '../app/sessionEnd';
 import { t } from '../i18n/t';
 import { useUnsaved } from '../state/unsaved';
 import { setPatternsPref } from '../theme/chartPatterns';
@@ -149,7 +149,7 @@ describe('sign out rejected', () => {
     const signOut = vi
       .spyOn(api, 'signOut')
       .mockImplementationOnce(() => Promise.reject(new ApiError('network', 'down')))
-      .mockImplementation(() => Promise.resolve());
+      .mockImplementation(() => Promise.resolve('out'));
     const { router, user, queryClient } = renderApp('/t/demo/boards', { api });
     await user.click(await screen.findByRole('button', { name: 'AA, user menu: Ada Admin' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
@@ -288,6 +288,21 @@ function Draft() {
   return null;
 }
 
+describe('signing out of a page whose session is somebody else’s (#60)', () => {
+  it('leaves it, and touches nothing of theirs', async () => {
+    const api = new StubApi();
+    vi.spyOn(api, 'signOut').mockResolvedValue('others');
+    const { user } = renderApp('/t/demo/boards', { api });
+    await user.click(await screen.findByRole('button', { name: 'AA, user menu: Ada Admin' }));
+    localStorage.setItem('pulsus-dash.alerts.ownerTeam', 'Ben’s');
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    await waitFor(() => {
+      expect(home).toHaveBeenCalledOnce();
+    });
+    expect(localStorage.getItem('pulsus-dash.alerts.ownerTeam')).toBe('Ben’s');
+  });
+});
+
 describe('change password (#60)', () => {
   const answer = vi.fn<(path: string, init: RequestInit) => Promise<Response>>();
   const refuse = (status: number, error: object): Promise<Response> =>
@@ -318,6 +333,22 @@ describe('change password (#60)', () => {
     expect(path).toBe('/auth/password/change');
     expect(JSON.parse(init?.body as string)).toEqual({ current: 'old one', new: 'a new long one' });
     expect(init?.headers).toMatchObject({ 'X-Pulsus-User': 'local' });
+  });
+
+  it('when the session is over nothing typed stays beneath the cover', async () => {
+    const shut = vi.spyOn(sessionGate, 'shut').mockImplementation(() => undefined);
+    const { user, field, send } = await open();
+    await user.type(await field('New password'), 'x');
+    await user.type(await field('New password again'), 'x');
+    answer.mockReturnValueOnce(
+      refuse(401, { code: 'unauthenticated', hint: { reason: 'user_changed' } }),
+    );
+    await send();
+    await waitFor(() => {
+      expect(shut).toHaveBeenCalledExactlyOnceWith('user_changed');
+    });
+    expect(await field('Current password')).toHaveValue('');
+    expect(await field('New password')).toHaveValue('');
   });
 
   it('a refusal is at its field', async () => {

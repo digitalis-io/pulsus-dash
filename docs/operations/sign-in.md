@@ -146,12 +146,21 @@ wait, the answer is 503 with `Retry-After`. The same answer comes when too many 
 look-ups of sessions, each hold at most a quarter of `postgres.pool_max` and never more than 8 connections, so that boards
 and alert rules keep theirs. With `pool_max` below 4 that can't be kept. Of the sign-ins' share one address gets half at
 most, and what a limit above refuses is refused from memory for up to 5 seconds, so that a client that tries again and again
-doesn't keep others from signing in, from one address or from many. For the same reason a limit that you clear with
+doesn't keep others from signing in. For the same reason a limit that you clear with
 `users set-password` can hold for 5 seconds more.
 
-What remains: somebody with very many addresses (thousands, or that many IPv6 /64s) has 30 real attempts from each, and those
-do take places and checks of passwords. While that lasts, people may get "too many people are signing in" and have to try
-again, also on a browser they have used before. Who is signed in notices nothing. Shut such a client out at the proxy;
+**What this promises.** Somebody who has signed in on a browser in the last 180 days gets in there with the right password, even
+while others try that account from many addresses. The browser's cookie has a tag that only your servers can make, so these
+sign-ins have connections of their own, up to 2 more on a node.
+
+- **It needs the KEK** (`kek.provider`, `kek.key_ref`), the same on every node. Without one there are no tags, and some tens of
+  addresses can keep people out on their known browsers too. [Rotating the KEK](secrets-kek.md#rotating-the-kek) keeps the tags
+  as long as the old one is in `kek.extra_key_refs`; after that a browser gets a new tag at its next sign-in.
+- **It doesn't cover new browsers.** While an account is under attack, its owner may have to wait up to an hour on a browser that isn't
+  known, or be told that too many people are signing in.
+- Whoever copies a browser's cookies can make that browser wait, with ten wrong passwords. Clearing the site's data ends it.
+
+Who is signed in notices nothing of an attack. Shut the client out at the proxy;
 `sign_in_refused` has the addresses.
 
 `dash_sign_ins_total{result}` counts the outcomes: `ok`, `failed`, `throttled`, `busy`, `change_required`, `weak` and

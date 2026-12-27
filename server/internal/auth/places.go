@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,6 +13,8 @@ const (
 	// attemptsWaiting is how many sign-ins may wait for a connection; the next is refused at once.
 	attemptsWaiting = 64
 	placeWait       = 3 * time.Second
+	// deviceWaiting is how many attempts may wait behind another of the same known browser.
+	deviceWaiting = 2
 )
 
 // places bounds the connections that people who aren't signed in can hold at once. Boards and the evaluation of
@@ -66,13 +67,14 @@ func (p *places) queue(ctx context.Context, finishing bool) error {
 // lane, they hold nothing but their own connections, and each turn is short: so they wait, for placeWait at most,
 // and a known browser behind the same address gets its turn too.
 type lanes struct {
-	each int32 // an address's places in one lane
+	each int32 // places in one lane
+	most int64 // who may wait in one; 0 is no bound
 	mu   sync.Mutex
 	m    map[laneKey]*lane
 }
 
 type laneKey struct {
-	address string
+	address string // or a browser's hash
 	device  bool
 }
 
@@ -86,12 +88,11 @@ func newLanes(shared *places) *lanes {
 }
 
 // do runs f in the lane, or returns ErrBusy (or ctx's error) without running it.
-func (l *lanes) do(ctx context.Context, addr netip.Addr, device bool, f func() error) error {
-	k := laneKey{addressKey(addr), device}
+func (l *lanes) do(ctx context.Context, k laneKey, f func() error) error {
 	l.mu.Lock()
 	x := l.m[k]
 	if x == nil {
-		x = &lane{places: &places{c: make(chan struct{}, l.each)}}
+		x = &lane{places: &places{c: make(chan struct{}, l.each), most: l.most}}
 		l.m[k] = x
 	}
 	x.users++

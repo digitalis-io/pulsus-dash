@@ -41,8 +41,7 @@ export type ParentNode = FolderNode | AreaNode;
 export type RowNode = TreeNode | AreaNode;
 
 export interface TreeModel {
-  /** Shared, which takes what has no parent, and Personal. */
-  /** Shared, then Personal. */
+  /** Shared, which takes what has no parent, then Personal. */
   readonly areas: readonly [AreaNode, AreaNode];
   /** The areas in the menu: without write, an empty Personal is nothing to somebody (#60). */
   readonly shown: readonly AreaNode[];

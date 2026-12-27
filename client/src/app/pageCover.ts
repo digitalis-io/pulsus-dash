@@ -28,6 +28,16 @@ export function coverPage(): PageCover {
       e.stopPropagation();
     });
   }
+  // The tab doesn't name what is beneath either.
+  let title = document.title;
+  const untitle = (): void => {
+    if (document.title === t('app.name')) return;
+    title = document.title;
+    document.title = t('app.name');
+  };
+  untitle();
+  const titles = new MutationObserver(untitle);
+  titles.observe(document.head, { childList: true, characterData: true, subtree: true });
   const below = new Set<Element>();
   const hide = (): void => {
     for (const x of document.body.children) {
@@ -48,6 +58,8 @@ export function coverPage(): PageCover {
     el,
     lift() {
       later.disconnect();
+      titles.disconnect();
+      document.title = title;
       for (const x of below) x.removeAttribute('inert');
       el.remove();
       if (back instanceof HTMLElement && back.isConnected) back.focus();

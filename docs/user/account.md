@@ -10,8 +10,8 @@ address. Enter your e-mail and your password; the page you asked for opens, with
 address.
 
 - **There is no "forgotten password" mail.** An administrator can give you a new one.
-- **Too many attempts** make you wait: the button says for how long. On a browser that you have signed in on before, other
-  people's attempts don't make you wait.
+- **Too many attempts** make you wait: the button says for how long. On a browser that you have signed in on before, attempts
+  that others make elsewhere don't make you wait. On a new one they can, for up to an hour.
 - **A temporary password** from an administrator works once. The form then asks for a password of your own: 12
   characters or more. Several words are good. Your name, the name in your e-mail, or a run such as `1234` or `qwerty` are not.
 - You stay signed in for 3 days after you last used PulsusIX, and for 14 days at most. An open board that refreshes itself

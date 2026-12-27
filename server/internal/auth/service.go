@@ -28,6 +28,9 @@ type Options struct {
 	Proxies Proxies
 	// On is the switch as read at start; from then on the service reads it itself.
 	On bool
+	// DeviceKeys tag the cookies of known browsers (DeviceKeyLabel): the first makes tags, all check them. Without any,
+	// a known browser has no places of its own.
+	DeviceKeys [][]byte
 	// Registerer takes dash_sign_ins_total; nil registers nothing.
 	Registerer prometheus.Registerer
 	// Now is the clock of the counters and of temporary passwords; nil is the database's, which all nodes share.
@@ -43,7 +46,9 @@ type Service struct {
 	attempts, lookups *places
 	perAddress        *lanes       // of the attempts
 	refusals          *refusals    // of the counters, remembered for a moment
-	doubtful          *places      // attempts with a device cookie, true or made up, that would be refused without it
+	doubtful          *places      // attempts with a device cookie, but no tag, that would be refused without it
+	vouched           *places      // attempts whose cookie has a true tag: beside the others' places, for all of an attempt
+	perDevice         *lanes       // of those
 	deviceLooks       atomic.Int64 // the questions for known devices
 	hostMismatch      atomic.Int64 // when the last one was seen, in Unix ms; 0 is never
 	cache             *cache
@@ -87,6 +92,8 @@ func New(o Options) (*Service, error) {
 		clock = o.Elapsed
 	}
 	s.refusals = &refusals{now: clock, m: map[[32]byte]refusal{}}
+	s.vouched = &places{c: make(chan struct{}, max(cap(s.attempts.c)/4, 1)), most: attemptsWaiting}
+	s.perDevice = &lanes{each: 1, most: deviceWaiting, m: map[laneKey]*lane{}}
 	s.doubtful = &places{c: make(chan struct{}, max(cap(s.attempts.c)/4, 1)), most: attemptsWaiting}
 	s.cache = newCache(o, s.lookups)
 	if o.Registerer != nil {
@@ -129,7 +136,8 @@ func newToken() (string, [32]byte, error) {
 type SignIn struct {
 	Email, Password, New string
 	Address              netip.Addr
-	Device, Session      Token
+	Device               Device
+	Session              Token
 	RequestID            string
 }
 
@@ -147,7 +155,8 @@ type attempt struct {
 	usable   bool // the user is active and the password not an expired temporary one
 	known    bool // the device
 	reason   string
-	device   Token
+	device   Device
+	places   *places // of its transactions
 	counters []counted
 }
 
@@ -163,7 +172,16 @@ func (s *Service) now(ctx context.Context, tx *store.OrgTx) (time.Time, error) {
 // firstTx is the transaction that lets an attempt in or refuses it: in one of its address's places, then in one of
 // those for all sign-ins. A doubtful attempt is one that only its device cookie can save, and anybody can make one up:
 // all of them together have a quarter of the places.
-func (s *Service) firstTx(ctx context.Context, addr netip.Addr, device Token, doubtful bool, f func(context.Context, *store.OrgTx) error) error {
+//
+// An attempt with a true tag passes all of that by: it has places of its own, one at a time for each browser and
+// two that wait. So a stolen cookie takes one place, whoever and however many use it.
+func (s *Service) firstTx(ctx context.Context, a *attempt, addr netip.Addr, vouched, doubtful bool, f func(context.Context, *store.OrgTx) error) error {
+	if vouched {
+		a.places = s.vouched
+		return s.perDevice.do(ctx, laneKey{address: string(a.device.hash[:])}, func() error {
+			return s.vouched.do(ctx, false, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
+		})
+	}
 	run := func() error {
 		return s.attempts.do(ctx, false, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
 	}
@@ -171,12 +189,12 @@ func (s *Service) firstTx(ctx context.Context, addr netip.Addr, device Token, do
 		all := run
 		run = func() error { return s.doubtful.do(ctx, false, all) }
 	}
-	return s.perAddress.do(ctx, addr, device.ok, run)
+	return s.perAddress.do(ctx, laneKey{addressKey(addr), a.device.ok}, run)
 }
 
-// tx is a later transaction of an attempt, in one of the places for sign-ins.
-func (s *Service) tx(ctx context.Context, f func(context.Context, *store.OrgTx) error) error {
-	return s.attempts.do(ctx, true, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
+// tx is a later transaction of the attempt, in one of the places that its first one had.
+func (s *Service) tx(ctx context.Context, a *attempt, f func(context.Context, *store.OrgTx) error) error {
+	return a.places.do(ctx, true, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
 }
 
 // knownDevice says whether the user has signed in on the browser. It always asks the database, also for nobody and
@@ -193,19 +211,27 @@ func (s *Service) knownDevice(ctx context.Context, tx *store.OrgTx, pw store.Pas
 
 // begin counts an attempt before its password is checked, or refuses it with a ThrottledError, which counts
 // nothing. An e-mail that nobody has is held to the same counters.
-func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, device Token) (*attempt, error) {
-	a := &attempt{email: email, device: device}
+func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, device Device) (*attempt, error) {
+	a := &attempt{email: email, device: device, places: s.attempts}
+	vouched := device.vouched(s.o.DeviceKeys, s.o.Org, email)
 	remembered := s.refusals.wait(countersOf(email, addr, nil))
-	if remembered > 0 && !device.ok {
+	own := time.Duration(0)
+	if vouched {
+		own = s.refusals.wait(countersOf(email, addr, &device.hash))
+	}
+	switch {
+	case own > 0:
+		return nil, &ThrottledError{RetryAfter: own}
+	case remembered > 0 && !device.ok:
 		return nil, &ThrottledError{RetryAfter: remembered}
 	}
-	err := s.firstTx(ctx, addr, device, remembered > 0, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.firstTx(ctx, a, addr, vouched, remembered > 0, func(ctx context.Context, tx *store.OrgTx) error {
 		var found bool
 		var err error
 		if a.pw, found, err = tx.Password(ctx, email); err != nil {
 			return err
 		}
-		if a.known, err = s.knownDevice(ctx, tx, a.pw, found, device); err != nil {
+		if a.known, err = s.knownDevice(ctx, tx, a.pw, found, device.Token); err != nil {
 			return err
 		}
 		var dev *[32]byte
@@ -226,12 +252,15 @@ func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, devi
 		var wait time.Duration
 		for i, c := range a.counters {
 			w := c.wait(rows[i], a.at)
-			if w > 0 && !a.known {
+			if w > 0 {
 				s.refusals.add(c.Key, w)
 			}
 			wait = max(wait, w)
 		}
 		if wait > 0 {
+			if vouched && !a.known { // forgotten or another's by now: its tag gives it no way round the counters
+				s.refusals.add(countersOf(email, addr, &device.hash)[0].Key, wait)
+			}
 			return &ThrottledError{RetryAfter: wait}
 		}
 		for i, c := range a.counters {
@@ -284,7 +313,7 @@ func (a *attempt) settle(ctx context.Context, tx *store.OrgTx, success bool) err
 func (s *Service) takeBack(ctx context.Context, a *attempt, success bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()
-	if err := s.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error { return a.settle(ctx, tx, success) }); err != nil {
+	if err := s.tx(ctx, a, func(ctx context.Context, tx *store.OrgTx) error { return a.settle(ctx, tx, success) }); err != nil {
 		s.o.Logger.WarnContext(ctx, "sign_in_counters", "error", err.Error())
 	}
 }
@@ -399,7 +428,7 @@ func (s *Service) signIn(ctx context.Context, a *attempt, in SignIn) (SignedIn, 
 		}
 	}
 	var out SignedIn
-	err = s.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+	err = s.tx(ctx, a, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := a.settle(ctx, tx, true); err != nil {
 			return err
 		}
@@ -417,7 +446,7 @@ func (s *Service) signIn(ctx context.Context, a *attempt, in SignIn) (SignedIn, 
 				return err
 			}
 		}
-		if out, err = s.open(ctx, tx, a.pw.User, version, in.Address, in.Device); err != nil {
+		if out, err = s.open(ctx, tx, a, version, in.Address); err != nil {
 			return err
 		}
 		if in.Session.ok {
@@ -456,7 +485,7 @@ func (s *Service) ownPassword(ctx context.Context, a *attempt, password, tempora
 		s.takeBack(ctx, a, true)
 		return "", ErrChangeRequired
 	}
-	name, err := s.nameOf(ctx, a.pw.User)
+	name, err := s.nameOf(ctx, a)
 	if err == nil {
 		if password == temporary {
 			err = &WeakError{"same"}
@@ -475,10 +504,10 @@ func (s *Service) ownPassword(ctx context.Context, a *attempt, password, tempora
 	return h, nil
 }
 
-func (s *Service) nameOf(ctx context.Context, user uuid.UUID) (string, error) {
+func (s *Service) nameOf(ctx context.Context, a *attempt) (string, error) {
 	var name string
-	err := s.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
-		u, err := tx.UserForUpdate(ctx, user)
+	err := s.tx(ctx, a, func(ctx context.Context, tx *store.OrgTx) error {
+		u, err := tx.UserForUpdate(ctx, a.pw.User)
 		name = u.Name
 		return err
 	})
@@ -487,7 +516,8 @@ func (s *Service) nameOf(ctx context.Context, user uuid.UUID) (string, error) {
 
 // open opens a session under a new random id and notes the device. A device cookie is kept only when this server
 // has given it to somebody here, so nobody can plant one; else there is a new one.
-func (s *Service) open(ctx context.Context, tx *store.OrgTx, user uuid.UUID, version int64, addr netip.Addr, device Token) (SignedIn, error) {
+func (s *Service) open(ctx context.Context, tx *store.OrgTx, a *attempt, version int64, addr netip.Addr) (SignedIn, error) {
+	user, device := a.pw.User, a.device
 	out := SignedIn{User: user}
 	var hash [32]byte
 	var err error
@@ -507,12 +537,13 @@ func (s *Service) open(ctx context.Context, tx *store.OrgTx, user uuid.UUID, ver
 			return SignedIn{}, err
 		}
 	}
-	dev := device.hash
+	dev, value := device.hash, device.value
 	if !keep {
-		if out.Device, dev, err = newToken(); err != nil {
+		if value, dev, err = newToken(); err != nil {
 			return SignedIn{}, err
 		}
 	}
+	out.Device = device.tagged(value, s.o.DeviceKeys, s.o.Org, a.email)
 	return out, tx.SaveKnownDevice(ctx, user, dev)
 }
 
@@ -524,7 +555,7 @@ func (s *Service) rehash(ctx context.Context, a *attempt, password string) {
 	}
 	h, err := s.hash(ctx, a.known, password)
 	if err == nil {
-		err = s.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		err = s.tx(ctx, a, func(ctx context.Context, tx *store.OrgTx) error {
 			_, _, err := tx.SetPassword(ctx, a.pw.User, h, nil, a.pw.Version)
 			return err
 		})
@@ -542,7 +573,7 @@ type Change struct {
 	Session      *Session
 	Current, New string
 	Address      netip.Addr
-	Device       Token
+	Device       Device
 	RequestID    string
 }
 
@@ -584,7 +615,7 @@ func (s *Service) change(ctx context.Context, a *attempt, in Change) (SignedIn, 
 		return SignedIn{}, err
 	}
 	var out SignedIn
-	err = s.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+	err = s.tx(ctx, a, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := a.settle(ctx, tx, true); err != nil {
 			return err
 		}
@@ -598,7 +629,7 @@ func (s *Service) change(ctx context.Context, a *attempt, in Change) (SignedIn, 
 		if _, err := tx.CloseUserSessions(ctx, a.pw.User); err != nil {
 			return err
 		}
-		if out, err = s.open(ctx, tx, a.pw.User, version, in.Address, in.Device); err != nil {
+		if out, err = s.open(ctx, tx, a, version, in.Address); err != nil {
 			return err
 		}
 		return audit(ctx, tx, core.Actor{Kind: core.ActorUser, ID: a.pw.User}, "user.password_change", a.pw.User, in.RequestID, nil)

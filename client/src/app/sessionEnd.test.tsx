@@ -37,12 +37,18 @@ function server(input: string | Request, init: RequestInit = {}): Promise<Respon
   if (who === null) return Promise.resolve(refused('signed_out'));
   if (user !== null && user !== who) return Promise.resolve(refused('user_changed'));
   sent.push({ path, user, method });
-  return Promise.resolve(new Response('{}'));
+  return Promise.resolve(new Response(JSON.stringify({ principal: { id: who } })));
 }
 
 let left: (() => void)[] = [];
-async function page(user: string | null) {
+async function page(user: string | null, form = true) {
   vi.resetModules();
+  // The chunk of the form can be gone, after a release.
+  if (form) vi.doUnmock('../signin/veil');
+  else
+    vi.doMock('../signin/veil', () => {
+      throw new Error('404');
+    });
   const end = await import('./sessionEnd');
   const { useUnsaved } = await import('../state/unsaved');
   const reload = vi.spyOn(end.go, 'reload').mockImplementation(() => undefined);
@@ -256,6 +262,37 @@ describe('unit:session-end', () => {
     expect(p.reload).not.toHaveBeenCalled();
     expect(cover()).toBeNull();
     expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
+  });
+
+  it.each([
+    ['ada', 'ada', 'ada'],
+    ['local', 'ben', 'ben'],
+    ['ada', 'local', 'local'],
+  ])('without the form, a page of %s goes on once %s is there', async (mine, then, sentAs) => {
+    const p = await page(mine, false);
+    p.draft();
+    who = null;
+    const save = p.call();
+    const go = await screen.findByRole('button', { name: 'Continue' });
+    await p.user.click(go);
+    expect(await ended(save, 50)).toBe(false);
+    who = then;
+    await p.user.click(await screen.findByRole('button', { name: 'Continue' }));
+    expect((await save).status).toBe(200);
+    expect(sent.at(-1)).toEqual({ path: '/api/save', user: sentAs, method: 'PUT' });
+    expect(cover()).toBeNull();
+    expect(p.reload).not.toHaveBeenCalled();
+  });
+
+  it('without the form, Ada’s page doesn’t go on as Ben', async () => {
+    const p = await page('ada', false);
+    p.draft();
+    who = 'ben';
+    const save = p.call();
+    await p.user.click(await screen.findByRole('button', { name: 'Continue' }));
+    expect(await ended(save)).toBe(false);
+    expect(cover()).not.toBeNull();
+    expect(sent.filter((s) => s.path === '/api/save')).toEqual([]);
   });
 
   it('back from the browser’s memory a user’s page reloads', async () => {

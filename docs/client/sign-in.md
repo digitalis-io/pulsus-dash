@@ -61,13 +61,15 @@ whose open dialogs otherwise hide what comes after them. Keys typed into it don'
 - **Use another account** asks, then reloads.
 
 The card's chunk is loaded as soon as something is unsaved. If it can't be loaded, a plain notice from the initial bundle sends people to
-another tab. **A view with something to lose must call `useUnsaved`**, else the page reloads over it.
+another tab. Continue there asks whose session it is by now: a page from before sign-in was turned on goes on as that person, anybody
+else's page as its own user only. While covered, the browser's tab says only the product's name. **A view with something to lose must call `useUnsaved`**, else the page reloads over it.
 
 ## Signing out
 
 After the server's 204: the gate ends, the other tabs hear it on the channel `pulsus-dash.session`, the user's keys are
 removed, and the tab goes to `/` with `location.replace`. It is always a new document, never a route change, so no cache, engine
 memory, worker or late callback of the user survives. A page restored by Back from the browser's memory reloads.
+When the session turns out to be somebody else's by then, only this page is left: their session, tabs and keys stay.
 
 **Stored keys** are in two lists in `storageKeys.ts`: the device's stay, the user's go, at a sign-out and when another person's page
 opens. A new `pulsus-dash.*` key in neither fails `unit:storage-keys`.

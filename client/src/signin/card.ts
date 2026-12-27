@@ -84,7 +84,9 @@ export function signInCard(o: CardOptions): Card {
   const own = password(text.own, 'new-password', 'new-password');
   const again = password(text.again, 'new-password-again', 'new-password');
   const rules = h('p', { ...style('hint'), id: `sign-in-${String(++ids)}` }, text.rules);
-  own.input.setAttribute('aria-describedby', rules.id);
+  // The focus goes straight there: it says what is wanted, and the rules.
+  intro.id = `sign-in-${String(++ids)}`;
+  own.input.setAttribute('aria-describedby', `${intro.id} ${rules.id}`);
   const error = h('div', { ...style('error'), id: `sign-in-${String(++ids)}`, role: 'alert' });
   const submit = h('button', { type: 'submit', ...style('submit') }, text.submit);
   const forgotten = h('p', style('hint'), text.forgotten);

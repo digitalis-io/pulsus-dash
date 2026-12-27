@@ -6,7 +6,9 @@ export type Answer =
   | { readonly kind: 'own' }
   | { readonly kind: 'weak'; readonly rule: string }
   | { readonly kind: 'wait'; readonly why: 'wait' | 'many'; readonly seconds: number }
-  | { readonly kind: 'wrong' | 'current' | 'off' | 'away' | 'proxies' | 'origin' | 'ended' };
+  | { readonly kind: 'wrong' | 'current' | 'off' | 'away' | 'proxies' | 'origin' }
+  /** Only for a change: the page's session is over, or somebody else's. */
+  | { readonly kind: 'ended'; readonly why: 'signed_out' | 'user_changed' };
 
 interface Envelope {
   readonly error?: {
@@ -25,7 +27,8 @@ async function read(r: Response): Promise<Answer> {
   if (key === 'password.wrong') return { kind: 'current' };
   const after = Number(r.headers.get('Retry-After'));
   const seconds = Number.isFinite(after) && after > 0 ? after : 1;
-  switch (body?.error?.hint?.reason) {
+  const reason = body?.error?.hint?.reason;
+  switch (reason) {
     case 'sign_in.failed':
       return { kind: 'wrong' };
     case 'password.change_required':
@@ -42,7 +45,7 @@ async function read(r: Response): Promise<Answer> {
       return { kind: 'origin' };
     case 'signed_out':
     case 'user_changed':
-      return { kind: 'ended' };
+      return { kind: 'ended', why: reason };
   }
   return { kind: 'away' };
 }
