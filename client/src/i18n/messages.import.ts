@@ -104,6 +104,10 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   queryDropped: 'The query {ref} ({lang}) has no place in this panel and was left out',
   queryCredentials:
     'A user, a password or a token in a query was taken out: it may find something else, or nothing',
+  textLeftOut:
+    'A query of a source of the type {type} was left out as a whole, since it may hold a password or a token',
+  settingCredentials:
+    'A user, a password or a token was taken out of a setting: what it chooses by that name is not found',
   expression: 'The expression "{text}" matches the series of both sides by all their labels',
   expressionDropped: 'The expression {ref} was left out, its inputs are shown: {text}',
   format: 'The format of {format} is not kept: the value is written as it is',
@@ -174,6 +178,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   varFilter: 'The filter {regex} is part of the query now',
   varFilterDropped: 'The filter {regex} can’t be carried over: the list is longer',
   varQuery: 'Lists the values of the label over the whole time range, not of one moment: {query}',
+  varForeign: 'Its values come from a source of the type {type}, which is not asked here',
   varText: 'A text box is fixed to its saved text: "{value}"',
   varRegexValues: 'Values with characters of a regular expression match as plain text here',
   varRegexWritten: 'Its value is a regular expression and is written into the queries: {value}',

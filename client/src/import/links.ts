@@ -1,8 +1,10 @@
+import type { QueryLang } from '../api/types';
 import { isRec } from './json';
+import { scan } from './refs';
 
 /**
- * Links and other texts of a source file without what gives access (#888; review of A2): the report is stored for good, and everyone
- * who can open the board reads it.
+ * Links and other texts of a source file without what gives access (#888; review of A2): the report is stored for
+ * good, and everyone who can open the board reads it.
  */
 export interface SafeText {
   readonly text: string;
@@ -61,40 +63,70 @@ export function scrub(s: string): SafeText {
   return { text, secret };
 }
 
-/** `password = "x"`, `"token": 'x'`, `Authorization: Basic x`: a value after a name. */
-const NAMED_VALUE =
-  /(["']?)([\w.-]{1,100})\1(\s{0,20}[:=]\s{0,20})("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|(?:(?:Bearer|Basic|Digest|Token)\s{1,20})?[^\s,;&)}\]"']+)/gi;
-/** `{"key": "X-Api-Key", "value": "x"}`: a header or a parameter as a pair. */
-const PAIR =
-  /("(?:key|name)"\s{0,20}:\s{0,20}"([^"\\]{1,100})"\s{0,20},\s{0,20}"value"\s{0,20}:\s{0,20})"(?:[^"\\]|\\.)*"?/gi;
-const SCHEME = /\b(Bearer|Basic|Digest)\s{1,20}[^\s"',;)}\]]+/gi;
+/** What a text with a credential in it may say, without separators. */
+const SIGNS =
+  /passw|pwd|passphrase|secret|token|apikey|accesskey|privatekey|authoriz|authentic|bearer|basic|credential|identifiedby|signature|jwt|cookie|session/;
+
+/** `s` without the escapes of JSON, of strings and of addresses, in which a word can hide. */
+function unescaped(s: string): string {
+  const point = (_w: string, a?: string, b?: string, c?: string): string => {
+    const n = Number.parseInt(a ?? b ?? c ?? '', 16);
+    return n <= 0x10ffff ? String.fromCodePoint(n) : '';
+  };
+  return s.replace(/\\+u\{?([0-9a-fA-F]{4,6})\}?|\\+x([0-9a-fA-F]{2})|%([0-9a-fA-F]{2})/g, point);
+}
+
+/** A run of characters that hardly is a word: letters with digits, or of mixed case, long enough for a key. */
+const random = (s: string): boolean =>
+  (s.match(/[A-Za-z0-9+/_=-]{20,}/g) ?? []).some(
+    (x) =>
+      /[A-Za-z]/.test(x) && (/\d/.test(x) || (/[a-z][A-Z].*[a-z][A-Z]/.test(x) && x.length >= 24)),
+  );
 
 /**
- * The text of a query in a language that doesn't run here, which nobody can parse: every value after a name of a
- * credential goes too. In a query that runs `secret="x"` is a matcher, so it only gets `scrub`.
+ * Whether a text in a language that doesn't run here may hold a credential. Nobody can parse it, so nothing is cut
+ * out of it: with any sign the whole text is left out. A false alarm only costs a text that someone can look up.
  */
-export function scrubForeign(s: string): SafeText {
-  const first = scrub(s);
-  let { secret } = first;
-  const text = first.text
-    .replace(PAIR, (w, head: string, name: string) => {
-      if (!CREDENTIAL.test(name)) return w;
-      secret = true;
-      return `${head}"${GONE}"`;
-    })
-    .replace(NAMED_VALUE, (w, quote: string, name: string, sign: string, value: string) => {
-      // `"key":"X"` names the pair above; `…` is gone already.
-      if (!CREDENTIAL.test(name) || /^key$/i.test(name) || value.includes(GONE)) return w;
-      secret = true;
-      const q = /^["']/.exec(value)?.[0] ?? '';
-      return `${quote}${name}${quote}${sign}${q}${GONE}${q}`;
-    })
-    .replace(SCHEME, (w, scheme: string) => {
-      if (w.includes(GONE)) return w;
-      secret = true;
-      return `${scheme} ${GONE}`;
-    });
-  return { text, secret };
+export function mayHoldSecret(s: string): boolean {
+  return [s, unescaped(s), unescaped(unescaped(s))].some(
+    (x) =>
+      SIGNS.test(x.toLowerCase().replace(/[^a-z]/g, '')) ||
+      /:\/\/[^\s/]*@/.test(x) ||
+      /(^|\s)-{1,2}(u|user)\b/.test(x) ||
+      random(x),
+  );
+}
+
+/** A credential in a string or comment of a query: a link's user is cut out, and all from a credential's value on. */
+function cut(body: string): string {
+  const s = body.replace(/:\/\/[^\s/?#"'<>]*@/g, '://');
+  const at = [
+    ...[...s.matchAll(/(?:^|[?&;#])([\w.-]{1,100})=/g)]
+      .filter((m) => m[0] !== `${m[1] ?? ''}=` && CREDENTIAL.test(m[1] ?? ''))
+      .map((m) => m.index + m[0].length),
+    ...[...s.matchAll(/authorization\W{0,3}[:=]\s*/gi)].map((m) => m.index + m[0].length),
+    ...[...s.matchAll(/\b(?:bearer|basic)\s+(?=[\w.~+/=-]{16})/gi)].map(
+      (m) => m.index + m[0].length,
+    ),
+  ].filter((i) => i < s.length);
+  return at.length === 0 ? s : `${s.slice(0, Math.min(...at))}${GONE}`;
+}
+
+/** A query of metrics or logs without the credentials in its strings and comments; matchers stay. */
+export function scrubQuery(s: string, lang: QueryLang): SafeText {
+  let out = '';
+  let from = 0;
+  for (const [a, b] of scan(s, lang).skipped) {
+    const quote = s.charAt(a);
+    const closed = quote !== '#' && b - 1 > a && s[b - 1] === quote;
+    const [start, end] = [a + 1, closed ? b - 1 : b];
+    // The mark of a comment can be the one before a name.
+    const body = quote === '#' ? cut(`#${s.slice(start, end)}`).slice(1) : cut(s.slice(start, end));
+    out += s.slice(from, start) + body;
+    from = end;
+  }
+  out += s.slice(from);
+  return { text: out, secret: out !== s };
 }
 
 /** `v` with every text in it as `scrub` leaves it; the same value when nothing goes. */

@@ -87,8 +87,9 @@ Each panel is one of three:
 
 When the converter isn't certain, a panel is approximated. Every setting that says something and isn't carried over is named, for each
 panel; one that the converter doesn't know makes the panel approximated. Every query that was changed is kept in the report as it was.
-Users, passwords and tokens are taken out of links and queries, as far as they can be recognised: look at the queries in text panels before
-you share a board. The report also stays with the
+Users, passwords and tokens are taken out of links and queries. A query in a language that doesn't run here, such as SQL, is left out as a
+whole if it may hold one: the report then names only the type of its source. Look at the queries in text panels before you share a board all
+the same. The report also stays with the
 board on the server ([boards API](../server/boards-api.md#imported-boards)).
 
 The most common reasons for "approximated", and what to do:

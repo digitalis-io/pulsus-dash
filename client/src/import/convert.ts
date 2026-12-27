@@ -39,7 +39,15 @@ import {
   type PanelReport,
   type VariableReport,
 } from './report';
-import { langOfSource, sourceVariable } from './sources';
+import { mayHoldSecret, scrubQuery } from './links';
+import {
+  runsHere,
+  sourceLang,
+  sourceType,
+  sourceVariable,
+  typeName,
+  type SourceTypes,
+} from './sources';
 import {
   planVariables,
   type Answers,
@@ -221,8 +229,20 @@ function tagsOf(xs: readonly unknown[], notes: Note[]): string[] {
   return tags.slice(0, MAX_BOARD_TAGS);
 }
 
+/** The query of an annotation as the report has it: a foreign one only without a sign of a credential. */
+function annotated(x: SourceBoard['annotations'][number], types: SourceTypes): string {
+  const lang = sourceLang([x.datasource], types);
+  if (runsHere(lang)) return line(scrubQuery(x.query, lang).text, 300);
+  if (!mayHoldSecret(x.query)) return line(x.query, 300);
+  return `(a query of the source type ${typeName(sourceType([x.datasource], types))}, left out)`;
+}
+
 /** The members of the board but its panels and variables. */
-function head(s: SourceBoard, notes: Note[]): Omit<BoardSpec, 'panels' | 'sections'> {
+function head(
+  s: SourceBoard,
+  notes: Note[],
+  types: SourceTypes,
+): Omit<BoardSpec, 'panels' | 'sections'> {
   const title = line(s.title, 200) || 'Untitled';
   if (Array.from(s.title.trim()).length > 200) notes.push(note('titleCut', '', {}));
   const from = timeOf(s.from, false);
@@ -244,7 +264,10 @@ function head(s: SourceBoard, notes: Note[]): Omit<BoardSpec, 'panels' | 'sectio
   if (s.settings.length > 0) notes.push(note('boardSettings', '', { what: s.settings.join(', ') }));
   if (s.annotations.length > 0) {
     notes.push(
-      note('boardAnnotations', '', { queries: named(s.annotations), count: s.annotations.length }),
+      note('boardAnnotations', '', {
+        queries: s.annotations.map((x) => `${x.title}: ${annotated(x, types)}`).join('; '),
+        count: s.annotations.length,
+      }),
     );
   }
   return {
@@ -296,7 +319,7 @@ function readsOf(
   for (const t of list(p.raw, 'targets')) {
     if (own(t, 'hide') === true || text(t, 'expr').trim() === '') continue;
     const ds = own(t, 'datasource') ?? whole;
-    const lang = langOfSource(ds, plan.sources) ?? langOfSource(whole, plan.sources);
+    const lang = sourceLang([ds, whole], plan.sources);
     if (lang === 'promql' || lang === 'logql') out[lang].add(sourceName(ds, s));
     // Without a stated language a query is of either.
     else if (lang === null) {
@@ -430,7 +453,7 @@ function attempt(
     return null;
   }
   const defs = kept.flatMap((v) => (v.def === null ? [] : [v.def]));
-  const top: Record<string, unknown> = { ...head(s, notes) };
+  const top: Record<string, unknown> = { ...head(s, notes, plan.sources) };
   const split = boards(groups);
   const parts: { spec: BoardSpec; items: Item[] }[] = [];
   split.forEach((part, k) => {
@@ -536,7 +559,7 @@ export function convertBoard(s: SourceBoard, answers: Answers): readonly Convert
     if (!v.notes.some((n) => n.code === 'varAdhocSet')) continue;
     const raw = s.variables.find((x) => x.at === v.at)?.raw;
     const ds = own(raw, 'datasource');
-    const [lang, name] = [langOfSource(ds, plan.sources), ds == null ? '' : sourceName(ds, s)];
+    const [lang, name] = [sourceLang([ds], plan.sources), ds == null ? '' : sourceName(ds, s)];
     for (const [i, r] of reads) {
       const read = [...(lang === 'logql' ? [] : r.promql), ...(lang === 'promql' ? [] : r.logql)];
       if (i.panel.kind !== 'text' && read.some((x) => name === '' || x === '' || x === name))

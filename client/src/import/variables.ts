@@ -12,10 +12,10 @@ import { convertRefs, durationMs, oneForm, type VarPlan } from './queries';
 import { MAX_QUERY_BYTES } from '../boards/spec';
 import type { SourceVariable } from './read';
 import { quoteBody, scan } from './refs';
-import { scrubAll } from './links';
+import { scrubAll, scrubQuery } from './links';
 import { anchored, portable, quoteRegex, unwrap } from './regex';
 import { note, type Note, type NoteCode } from './report';
-import { langOfSource, langOfType, type SourceLang } from './sources';
+import { runsHere, sourceLang, sourceType, typeName, type SourceTypes } from './sources';
 
 /** A question to the server: the values of `label_values(…)`, over the board's own time. */
 export interface VariableQuestion {
@@ -41,8 +41,8 @@ export interface VariablePlan {
   readonly plans: ReadonlyMap<string, VarPlan>;
   readonly variables: readonly PlannedVariable[];
   readonly questions: readonly VariableQuestion[];
-  /** The language of each data source variable. */
-  readonly sources: ReadonlyMap<string, SourceLang>;
+  /** The type of each data source variable. */
+  readonly sources: SourceTypes;
 }
 
 /** What the final check decided for a variable: written in as its value, or given up. */
@@ -199,7 +199,7 @@ class Planner {
   readonly plans = new Map<string, VarPlan>();
   readonly variables: PlannedVariable[] = [];
   readonly questions: VariableQuestion[] = [];
-  readonly sources = new Map<string, SourceLang>();
+  readonly sources = new Map<string, string>();
   /** Variables whose values are still to be asked. */
   private readonly pending = new Set<string>();
   private readonly names = new Set<string>();
@@ -230,8 +230,16 @@ class Planner {
     };
     const { at } = v;
     const safe = scrubAll(v.raw);
-    const raw = safe.value;
+    let raw = safe.value;
     if (safe.secret) say('queryCredentials');
+    if (text(raw, 'type') === 'query') {
+      const lang = this.langOf(v.raw);
+      const asks = lang === null ? null : scrubQuery(queryOf(v.raw, lang), lang);
+      if (asks === null)
+        say('varForeign', { type: typeName(sourceType([own(v.raw, 'datasource')], this.sources)) });
+      else if (asks.secret) say('queryCredentials');
+      raw = { ...raw, query: asks?.text ?? '', definition: '', lang };
+    }
     const type = text(raw, 'type');
     const done = (def: BoardVariable | null, uses: readonly string[] = []): void => {
       this.variables.push({ source: name, at, def, notes, uses });
@@ -264,8 +272,8 @@ class Planner {
     const cur = currentOf(raw);
     switch (type) {
       case 'datasource': {
-        const lang = langOfType(text(raw, 'query'));
-        if (lang !== null) this.sources.set(name, lang);
+        const type1 = text(raw, 'query');
+        if (type1 !== '') this.sources.set(name, type1);
         say('varSource');
         asText(line(text(raw, 'current', 'text') || (cur.values[0] ?? ''), MAX_RUNES), false);
         return;
@@ -418,7 +426,7 @@ class Planner {
     inline: boolean,
     to: Ways,
   ): void {
-    const lang: QueryLang = this.langOf(raw);
+    const lang: QueryLang = own(raw, 'lang') === 'logql' ? 'logql' : 'promql';
     const got = this.selector(raw, lang, name, at);
     notes.push(...got.notes);
     const answer = got.query === null || cyclic ? null : this.ask(name, lang, got.query, got.uses);
@@ -564,12 +572,11 @@ class Planner {
     }
   }
 
-  private langOf(raw: Rec): QueryLang {
-    const lang = langOfSource(own(raw, 'datasource'), this.sources);
-    if (lang === 'logql') return 'logql';
-    return lang === null && typeof own(rec(raw, 'query'), 'stream') === 'string'
-      ? 'logql'
-      : 'promql';
+  /** The language a variable asks in; null when its source speaks none that runs here. */
+  private langOf(raw: Rec): QueryLang | null {
+    const lang = sourceLang([own(raw, 'datasource')], this.sources);
+    if (lang !== null) return runsHere(lang) ? lang : null;
+    return typeof own(rec(raw, 'query'), 'stream') === 'string' ? 'logql' : 'promql';
   }
 
   private parts(values: readonly string[], part: (v: string) => string | null): string[] {

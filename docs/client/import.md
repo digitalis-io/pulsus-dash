@@ -46,11 +46,15 @@ several boards, "Title (1)", "Title (2)", …; the key of the second is `<key>#2
   `vis/regexVm.ts` runs it in linear time; `capture` gives the first group.
 - A query over 16 KiB, or a panel with more than 100 queries, isn't converted: it is a text. Each pattern is compiled once, and
   what looks around an offset does so in one pass.
-- Links in the report and in text panels lose their user, their password and the values of query members with the name of a
-  credential, with the note `linkCredentials`. A link in the report has no values of its query at all. A secret in a link's path isn't
-  recognised. The same goes for the texts of queries, variables and all other members of a panel. A query that loses something is approximated
-  (`queryCredentials`). In a language that doesn't run here every value after a name of a credential goes too (`password='…'`); one that only its place
-  gives away, such as the third argument of a function, can't be recognised.
+- **Credentials.** Links in the report and in all members of a panel lose their user, their password and the values of query members with
+  the name of a credential (`linkCredentials`); where a setting chooses by such a text, the panel is approximated (`settingCredentials`). A
+  link in the report has no values of its query at all. In a query of metrics or logs the same goes for its strings and comments, up to the
+  end of the string or line (`queryCredentials`, approximated); a matcher such as `token="b"` stays.
+- **A text in a language that doesn't run here is never cut**, since nobody can parse it. With any sign of a credential (`mayHoldSecret`: a
+  word such as password or bearer in any spelling or escaping, a link with a user, a long random-looking string) the whole text is left out,
+  and only the type of its source is named (`textLeftOut`). That goes for panels and annotations; the query of a variable of such a source
+  isn't in the board or the report at all. False alarms are meant to happen. A secret in a link's path, or a short one without any sign,
+  isn't recognised.
 - At most 500 variables are read (`variablesCut`).
 - Arguments of notes, and what the command prints, have no control characters. The command takes the cookie out of every message, and
   refuses one that no header can hold before it sends anything.
@@ -123,6 +127,7 @@ where no healthy value would get a state. An old graph's `gt` and `lt` are both 
 | one bare selector | in parentheses, so that a counter isn't shown as a rate. The line break before the last one ends a comment |
 | `topk`, `bottomk` | `rankBy: "step"` |
 | a pattern of a filter or an override | without slashes it is of the whole name, `^…$` as the source has it; with slashes it is found anywhere |
+| what a data source speaks | `sourceLang` in `sources.ts` decides it alone, for panels, queries, annotations and variables: by the exact name of a type, stated by the query, the panel or the variable that chooses the source. A type that nobody knows never runs as metrics or logs, whatever its name or text looks like |
 | a query of no stated language | logs if it has a pipeline or compares a selector with a string. A selector without a metric's name can be either: approximated |
 | a query without a text, such as one with members | the type of its source and the names of its members, never a value: `queryDropped` or `sqlOnly` |
 | more than four queries | on a line whose PromQL queries all have legends: packed into four, as `label_replace((q), "import_name", …) or …`; else split over panels. Parts of a stack aren't stacked |

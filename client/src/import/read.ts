@@ -38,6 +38,13 @@ export interface SourceVariable {
   readonly at: string;
 }
 
+export interface SourceAnnotation {
+  readonly title: string;
+  readonly datasource: unknown;
+  /** The text of its query, as it is in the file: nobody may show it before its language is known. */
+  readonly query: string;
+}
+
 export interface SourceBoard {
   readonly title: string;
   readonly tags: readonly unknown[];
@@ -49,7 +56,7 @@ export interface SourceBoard {
   readonly groups: readonly SourceGroup[];
   /** Links and annotation queries, by title and target. */
   readonly links: readonly { readonly title: string; readonly target: string }[];
-  readonly annotations: readonly { readonly title: string; readonly target: string }[];
+  readonly annotations: readonly SourceAnnotation[];
   /** Other settings of the board that say something. */
   readonly settings: readonly string[];
   readonly notes: readonly Note[];
@@ -459,15 +466,23 @@ function boardLinks(r: Reading, board: Rec, at: string): SourceBoard['links'] {
 }
 
 /** Annotation queries but the built-in one, which every board has. */
-function annotationsOf(xs: readonly unknown[]): { title: string; target: string }[] {
-  return titled(
-    xs.filter((x) => own(x, 'builtIn') !== 1 && own(x, 'builtIn') !== true),
-    (x) =>
-      text(x, 'expr') ||
-      text(x, 'query') ||
-      text(x, 'query', 'spec', 'expr') ||
-      text(x, 'target', 'expr'),
-  );
+function annotationsOf(xs: readonly unknown[]): SourceAnnotation[] {
+  return xs
+    .filter((x) => isRec(x) && own(x, 'builtIn') !== 1 && own(x, 'builtIn') !== true)
+    .map((x) => ({
+      title: line(text(x, 'title') || text(x, 'name') || text(x, 'type'), 200),
+      // The nested form has it at the query.
+      datasource: own(x, 'datasource') ?? {
+        type: groupOf(rec(x, 'query'), 'DataQuery'),
+        uid: text(x, 'query', 'datasource', 'name'),
+      },
+      query:
+        text(x, 'expr') ||
+        text(x, 'query') ||
+        text(x, 'query', 'spec', 'expr') ||
+        text(x, 'target', 'expr') ||
+        text(x, 'rawQuery'),
+    }));
 }
 
 /** Settings of a board that have no place here, when they are set. */

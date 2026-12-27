@@ -376,8 +376,8 @@ async function replace(job: Job, target: Known, o: ImportOptions): Promise<Outco
   return { job, result: 'replaced', uid: target.uid, title: target.title };
 }
 
-/** A status that comes from something before the server, which may have done what it was asked. */
-const unanswered = (status: number): boolean => status === 502 || status === 504;
+/** A status that doesn't tell whether the server has done what it was asked. */
+const unanswered = (status: number): boolean => [500, 502, 504].includes(status);
 
 /** The server has said no: what was asked for isn't there, and isn't of this run if it comes later. */
 function settle(o: ImportOptions): void {
