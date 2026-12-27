@@ -4478,6 +4478,30 @@ func (e VisOptionsPatternBaseline) Valid() bool {
 	}
 }
 
+// Defines values for VisOptionsPieStyle.
+const (
+	Clean  VisOptionsPieStyle = "clean"
+	Dial   VisOptionsPieStyle = "dial"
+	N3d    VisOptionsPieStyle = "3d"
+	Raised VisOptionsPieStyle = "raised"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsPieStyle enum.
+func (e VisOptionsPieStyle) Valid() bool {
+	switch e {
+	case Clean:
+		return true
+	case Dial:
+		return true
+	case N3d:
+		return true
+	case Raised:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VisOptionsQueryType.
 const (
 	VisOptionsQueryTypeInstant VisOptionsQueryType = "instant"
@@ -9736,6 +9760,7 @@ type VisOptions struct {
 	Parts             *bool                        `json:"parts,omitempty"`
 	PatternBaseline   *VisOptionsPatternBaseline   `json:"patternBaseline,omitempty"`
 	PerPage           *int                         `json:"perPage,omitempty"`
+	PieStyle          *VisOptionsPieStyle          `json:"pieStyle,omitempty"`
 	PointSize         *float32                     `json:"pointSize,omitempty"`
 	Prettify          *bool                        `json:"prettify,omitempty"`
 	Query             *string                      `json:"query,omitempty"`
@@ -9841,6 +9866,9 @@ type VisOptionsOrientation string
 
 // VisOptionsPatternBaseline defines model for VisOptions.PatternBaseline.
 type VisOptionsPatternBaseline string
+
+// VisOptionsPieStyle defines model for VisOptions.PieStyle.
+type VisOptionsPieStyle string
 
 // VisOptionsQueryType defines model for VisOptions.QueryType.
 type VisOptionsQueryType string

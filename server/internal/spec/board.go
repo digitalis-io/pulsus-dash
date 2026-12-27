@@ -347,6 +347,8 @@ type Options struct {
 	// Line (v32, the tooltip version, #583, T27-016): the tooltip's mode and sort; at least one
 	// member.
 	Tooltip *TooltipOptions `json:"tooltip,omitempty"`
+	// Pie (the pie-style version, T22 §6.5.3): clean, dial, raised or 3d; absent = dial.
+	PieStyle *string `json:"pieStyle,omitempty"`
 }
 
 // TooltipOptions is a line's options.tooltip (v32, #583, T27-016): absent members are the

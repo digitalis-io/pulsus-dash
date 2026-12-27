@@ -120,6 +120,8 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'colourBy',
   // The tooltip version (#583, T27-016).
   'tooltip',
+  // The pie-style version (T22 §6.5.3).
+  'pieStyle',
 ] as const);
 
 /** The JSON type of each key (the shape pass). */
@@ -208,6 +210,7 @@ export const OPTION_TYPES: Readonly<
   bands: 'bool',
   colourBy: 'string',
   tooltip: 'object',
+  pieStyle: 'string',
 });
 
 /**
@@ -350,7 +353,7 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'queryType',
     'groupMode',
   ],
-  pie: ['reducer', 'categoryBy', 'sort', 'donut', 'labels', 'parts', 'queryType'],
+  pie: ['reducer', 'categoryBy', 'sort', 'donut', 'labels', 'parts', 'queryType', 'pieStyle'],
   text: ['mode', 'content', 'language'],
   clock: ['zones', 'hourCycle', 'seconds', 'date', 'countdown'],
   boardList: ['sort', 'mode', 'query', 'tag', 'limit'],
@@ -455,6 +458,8 @@ export const OPTION_VALUES = Object.freeze({
   orientation: ['horizontal', 'vertical'],
   statOrientation: ['auto', 'horizontal', 'vertical'],
   labels: ['percent', 'value', 'name', 'none'],
+  // The pie-style version (T22 §6.5.3), in the order the editor lists them; absent = `dial`.
+  pieStyle: ['clean', 'dial', 'raised', '3d'],
   layout: ['single', 'grid'],
   colourMode: ['value', 'background', 'none'],
   textMode: ['auto', 'value', 'valueAndName', 'name'],

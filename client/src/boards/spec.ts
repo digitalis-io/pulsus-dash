@@ -1165,6 +1165,8 @@ function checkRules(c: Collector, b: BoardSpec): void {
     if (o.target !== undefined && !validTarget(o.target, o.min, o.max)) {
       c.add(`${pointer}/target`, invalid('target'));
     }
+    // A pie's style (the pie-style version, T22 §6.5.3), last in OPTION_ORDER.
+    enumOf('pieStyle', o.pieStyle, OPTION_VALUES.pieStyle);
   };
   // A table's sort (`validate.go` `tableSort`): 1 to 3 keys of a field id and asc or desc, any
   // problem reported once at the list.

@@ -176,7 +176,9 @@ var (
 		// Board spec v27 (#484, T30 §6): what colours a line.
 		{"colourBy", false, tString},
 		// Board spec v32 (#583, T27-016): a line's tooltip, its mode and sort.
-		{"tooltip", false, valueType{kind: kObject, shape: tooltipShape}}}
+		{"tooltip", false, valueType{kind: kObject, shape: tooltipShape}},
+		// The pie-style version (T22 §6.5.3): how a pie is drawn.
+		{"pieStyle", false, tString}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
 	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the
 	// members its type takes (the rules pass); a filter's field, operator and the operands its
@@ -220,7 +222,7 @@ var (
 		"stat":          {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "colourMode", "textMode", "graphMode", "queryType"},
 		"logs":          {"wrap", "order", "rowLabels", "level", "minimap", "prettify", "dedupe", "mode", "patternBaseline"},
 		"barchart":      {"reducer", "baselineOffset", "categoryBy", "sort", "orientation", "valueLabels", "min", "max", "groupBy", "queryType", "groupMode"},
-		"pie":           {"reducer", "categoryBy", "sort", "donut", "labels", "parts", "queryType"},
+		"pie":           {"reducer", "categoryBy", "sort", "donut", "labels", "parts", "queryType", "pieStyle"},
 		"text":          {"mode", "content", "language"},
 		"clock":         {"zones", "hourCycle", "seconds", "date", "countdown"},
 		"boardList":     {"sort", "mode", "query", "tag", "limit"},

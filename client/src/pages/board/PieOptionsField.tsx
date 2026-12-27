@@ -1,6 +1,6 @@
 /**
- * The pie's options in the panel editor (T22 §6.1, #175): Reducer, Category label, Sort, Donut,
- * Labels (Percent, Value, Name, None) and Parts of a whole, after the Query type (board spec v29,
+ * The pie's options in the panel editor (T22 §6.1, #175): Reducer, Category label, Sort, Style
+ * (four previews), Donut, Labels (Percent, Value, Name, None) and Parts of a whole, after the Query type (board spec v29,
  * #551; Instant disables the reducer, unused). Each writes its own key of
  * `vis.options` and shows the default when absent; the default removes its key. A pie with more
  * than 6 parts, a negative part or a zero total is drawn as bars, with the notice (T22-009); the
@@ -19,6 +19,7 @@ import { TextField } from '../../kit/TextField';
 import { pieOptions } from '../../vis/pie';
 import { FieldError, withKey } from './BarchartOptionsField';
 import styles from './Board.module.css';
+import { PieStylePicker } from './PieStylePicker';
 import { QueryTypeField } from './QueryTypeField';
 
 export interface PieOptionsFieldProps {
@@ -35,6 +36,7 @@ const DEFAULTS: Partial<Record<OptionKey, unknown>> = {
   reducer: 'last',
   sort: 'valueDesc',
   donut: true,
+  pieStyle: 'dial',
   labels: 'percent',
   parts: false,
 };
@@ -103,6 +105,17 @@ export function PieOptionsField(p: PieOptionsFieldProps): JSX.Element {
         error={p.errorAt('sort')}
         isDisabled={p.readOnly}
       />
+      <div className={cx(styles['optionsWide'])}>
+        <PieStylePicker
+          value={o.style}
+          donut={o.donut}
+          readOnly={p.readOnly}
+          onChange={(v) => {
+            set('pieStyle', v);
+          }}
+        />
+        <FieldError error={p.errorAt('pieStyle')} />
+      </div>
       <div className={cx(styles['optionsWide'])}>
         <SegmentedControl
           label={t('editor.pie.labels')}

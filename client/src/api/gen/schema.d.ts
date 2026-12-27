@@ -2228,6 +2228,8 @@ export interface components {
             max?: number;
             donut?: boolean;
             /** @enum {string} */
+            pieStyle?: "clean" | "dial" | "raised" | "3d";
+            /** @enum {string} */
             labels?: "percent" | "value" | "name" | "none" | "auto" | "columns";
             parts?: boolean;
             /** @enum {string} */
