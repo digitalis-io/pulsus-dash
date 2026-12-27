@@ -1,0 +1,86 @@
+# Sign-in in the client
+
+The sign-in page, and what an open page does when its session ends (#60). While sign-in is off nothing here shows. For people:
+[Your account](../user/account.md). The server's half: [authentication](../server/authentication.md).
+Design: [ADR-0089](../../designs/adr/0089-local-users-beside-oidc.md), T06-022, T06-023, T18-002.
+
+| Where | What |
+|---|---|
+| `signin.html`, `src/signin/page.ts` | the page the server sends to a browser without a session |
+| `src/signin/card.ts` | the card: the form and all it can say, in plain DOM |
+| `src/signin/scene.ts` | the ridges behind it, a 2D canvas |
+| `src/signin/veil.ts` | the same card over an open page, a lazy chunk |
+| `src/api/sessionGate.ts` | every API call goes through it |
+| `src/app/sessionEnd.ts`, `pageCover.ts` | what the page does when the gate shuts |
+| `src/state/storageKeys.ts` | whose each stored key is |
+| `src/app/can.ts` | what the role allows |
+
+## The page and its build
+
+`config/signinPage.ts` runs a second, small build into the same directory once the application's files are written. As a second
+input of the application's build the page would share its one initial chunk. It loads no React and no message catalogue; its
+strings are `src/signin/text.ts`. The size check has rows of its own for it, 15,000 bytes of script and 8,000 of style.
+
+- The script in the head has `blocking="render"`, so nothing is painted before it has chosen the theme.
+- When idle it loads the application's entry and style sheet ahead. The build names them in `<meta name="pulsus-app">`.
+- After a sign-in the page reloads, and the server sends the application at the same address.
+- The scene is still under reduced motion, once somebody types, and gone in forced colours.
+
+What is typed is in the fields and in the body of the request, nowhere else. `src/signin/answers.ts` turns the server's answers into
+the states of the card.
+
+**On the dev server**, which always sends `index.html`, the application's first call is refused. It then shows the same card
+itself, and reloads once after a sign-in.
+
+## The session gate
+
+`createApi` gives `openapi-fetch` the gate's `fetch`.
+
+1. Each call names the page's user in `X-Pulsus-User`, `local` while sign-in is off. The server refuses a call whose cookie
+   is somebody else's.
+2. A call refused with 401 `unauthenticated` goes out again after 250 ms: another tab may just have changed the password.
+3. Refused again, it is **held**, as is each later one. The server did nothing with it, so it can be sent again, a save too. An
+   aborted call ends.
+4. `open()` sends what is held, under the name the page has by then.
+5. After `end()`, a sign-out, no call is sent or answered.
+
+## When the gate shuts
+
+| The page | Then |
+|---|---|
+| Its first call was refused | The card, and a reload after the sign-in |
+| Nothing unsaved (`useUnsaved`) | It reloads. Not twice within 10 s, since two servers may disagree for a moment: then as below |
+| Something unsaved | It is covered |
+
+The cover is opaque and in the browser's top layer; everything beneath is `inert` and stays mounted. It is marked for React Aria,
+whose open dialogs otherwise hide what comes after them. Keys typed into it don't reach the page's window listeners.
+
+- **The same person** signs in: the cover goes, the focus returns, queries are read again, and the held calls go out.
+- **A page from before sign-in was turned on** has no e-mail filled in. Whoever signs in takes it over with its changes.
+- **Sign-in was turned off:** Continue as the local user.
+- **Use another account** asks, then reloads.
+
+The card's chunk is loaded as soon as something is unsaved. If it can't be loaded, a plain notice from the initial bundle sends people to
+another tab. **A view with something to lose must call `useUnsaved`**, else the page reloads over it.
+
+## Signing out
+
+After the server's 204: the gate ends, the other tabs hear it on the channel `pulsus-dash.session`, the user's keys are
+removed, and the tab goes to `/` with `location.replace`. It is always a new document, never a route change, so no cache, engine
+memory, worker or late callback of the user survives. A page restored by Back from the browser's memory reloads.
+
+**Stored keys** are in two lists in `storageKeys.ts`: the device's stay, the user's go, at a sign-out and when another person's page
+opens. A new `pulsus-dash.*` key in neither fails `unit:storage-keys`.
+
+## What a role is offered
+
+`useCan(permission)` reads the bootstrap's `permissions`; without the list, as with sign-in off, all is allowed. It only hides what the
+server would refuse. Buttons for what a role can't do are absent, Acknowledge is disabled and says why, and Routing,
+Contact points and Admin leave the menu. Their addresses open `needs(…)` (`pages/Needs.tsx`), which names the role. An editor
+page opened by a role that may only look is locked as a managed rule is. Losing a role while editing keeps the changes.
+
+## Tests
+
+`unit:session-gate`, `unit:session-end`, `unit:sign-in-card`, `unit:storage-keys`, `unit:can`; `e2e:sign-in`, `e2e:sign-in-dev-server`,
+`e2e:session-ends-while-editing`, `e2e:session-other-user`, `e2e:sign-out-leaves-nothing`, `golden:sign-in`. The browser tests need
+[a second database](../development/build-and-ci.md#end-to-end-tests).

@@ -73,7 +73,7 @@ falls back to the local user.
 **The live alert feed** is checked when it is opened, and every 5 s with its session: it closes with 1008 when its user may no
 longer read alert rules. A change of role holds at once on the node where it was made and within 2 s on the others.
 
-**The bootstrap** has `permissions`, the list for the caller's role, while sign-in is on. The client doesn't use it yet.
+**The bootstrap** has `permissions`, the list for the caller's role, while sign-in is on. The client hides what the list doesn't allow (`useCan`, [sign-in in the client](../client/sign-in.md#what-a-role-is-offered)).
 
 ## The server's own work asks nobody
 

@@ -15,6 +15,7 @@ do: [authorization](authorization.md).
 | `internal/store/auth.go`, `db.go` | the statements; hashes and sessions only through the `auth_*` functions of [migration 48](database.md#schema-migration-48) |
 | `internal/gateway/session.go`, `auth.go` | who a request comes from; the four routes |
 | `cmd/pulsus-dash/userscmd.go` | the commands |
+| `client/src/signin/`, `client/src/app/sessionEnd.ts` | the sign-in page, and open pages whose session ends: [the client's page](../client/sign-in.md) |
 
 ## The path of a request
 
@@ -34,9 +35,15 @@ permission → the route. Nothing reads a body before the caller is known and al
 | Sign-in off | the local principal |
 | A public path: the probes, `csp-report`, `/auth/options`, `/auth/password`, `/auth/logout`, `/assets/…`, the manifest, root files of the client that aren't documents | nobody |
 | On, a live session | its user |
-| On, no session | 401 `unauthenticated`, reason `signed_out` |
-| The database is away and the session wasn't confirmed in the last 60 s | 503 `unavailable`, never 401 |
+| On, no session | 401 `unauthenticated`, reason `signed_out`; a page load gets **the sign-in page** |
+| The database is away and the session wasn't confirmed in the last 60 s | 503 `unavailable`, never 401; a page load gets the application |
 | `X-Pulsus-User` names somebody other than the caller | 401, reason `user_changed`: the page was loaded for another user |
+
+**A page load** is a `GET` or `HEAD` that accepts `text/html`, on any path but `/api/…` and `/auth/…`. Without a session it is
+answered with `signin.html` at the address asked for: 200, the headers of every document, `Cache-Control: no-store`. The page
+reloads once somebody has signed in, so there is no return address to check and the fragment survives. When nobody can
+know whether there is a session, it is `index.html`, which holds no data; its bootstrap says 503. Neither file is
+served by its own name (`assets.go`, `TestDocumentChoice`).
 
 Public paths are compared with the escaped path, so another spelling of one only loses access. The live alert feed takes
 the page's user from the query parameter `user`, since a browser can't add a header to an upgrade. It asks every 5 s
@@ -137,5 +144,5 @@ declares `sessions_v1` in its `members` row, and `trusted_proxies` when that key
 
 ## Not in this part
 
-The sign-in page and what the client does with the role (part C), the page for users (D), turning the
+The page for users (part D), turning the
 switch, and Personal areas that are private in the database (E). `core.PersonalPrivate` stays false. OIDC comes after.

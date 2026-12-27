@@ -54,6 +54,11 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    roles are a table from role to permissions. The server's own work, the alerting pass above all, asks no authoriser. A
    refusal goes to the log and a counter, not to the audit chain, whose lock a caller without permission must not hold.
 
+10. **The sign-in page stands at the address that was asked for**, instead of a redirect with a return address. An open page whose
+   session has ended is covered when it has unsaved changes, and what it has asked the server for is held and sent again once the
+   same person is back. Every call names the person the page was loaded for, and the server refuses it when the session is
+   somebody else's. A sign-out always ends in a new document.
+
 A second factor stays the provider's (ENT-011).
 
 ## Consequences

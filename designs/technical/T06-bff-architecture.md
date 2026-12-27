@@ -760,6 +760,10 @@ users with passwords, beside OIDC, which comes later: `GET /auth/options`, `POST
 at most every 2 s, sign-ins and these look-ups hold a quarter of the connection pool each at most, and guesses are counted in Postgres before a password is checked. A switch in the database,
 `install_state.sign_in_since`, says whether sign-in is required; it is off until every part of #60 is there.
 
+**In the browser (#60 part C).** A page load without a session is answered with the sign-in page at its own address, so there is no
+return address. An open page whose session has ended reloads, or, when it has unsaved changes, is covered by the sign-in form; what it
+has asked for is held and sent again once the same person is back. Every call names the page's user in `X-Pulsus-User`.
+
 **While sign-in is off (D12).** Every
 request runs as a fixed local principal: "Local user", role admin, in the bootstrap organisation
 that `migrate` seeds (`install_state`), with that organisation's tenant binding. The BFF reports it
@@ -1088,3 +1092,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.33-rc | 2026-12-26 | #60 part A ([ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.11 local users, sessions and the switch as built; T06-022 allows local passwords; T06-023 administrators only until the routes check roles |
 | 1.34-rc | 2026-12-26 | #60 part A, code review: §4.11 the share of the connection pool that sign-ins and look-ups of sessions may hold |
 | 1.35-rc | 2026-12-27 | #60 part B: T06-023 as built: `x-access`, no route without a declaration; §4.11 the roles' table; §5.2 `request_access{role}` |
+| 1.36-rc | 2026-12-27 | #60 part C: §4.11 the sign-in page at the address asked for, and open pages whose session ends |

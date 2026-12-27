@@ -8,6 +8,26 @@ proxies in front must do, and getting back in. How it works inside is in
 administrator, so keep restricting who can reach it at the proxy or the network. You can add users already, and you
 should set `server.trusted_proxies`, so that nothing is missing on the day sign-in is turned on.
 
+## The sign-in page
+
+Once sign-in is on, a browser without a session gets the sign-in page at whatever address it opens, with status 200 and
+`Cache-Control: no-store`. Nothing is redirected, so links keep working. Requests that aren't page loads get 401.
+How it looks to people: [Your account](../user/account.md).
+
+What it says when the fault is on the server's side:
+
+| Message | Cause |
+|---|---|
+| "No administrator yet", with a command | No active administrator exists: run `users add … --role admin` |
+| "Open this page with https" | Plain `http` on another host than `localhost`: the browser wouldn't keep the cookies, so nothing is sent |
+| "`server.trusted_proxies` is missing" | [Set the key](#servertrusted_proxies) on this node |
+| "The proxy in front of it has to pass on the Host" | [The proxy](#what-the-proxy-must-do) puts its own `Host` there |
+
+**An open page keeps what it shows.** When a session ends, a page without unsaved changes goes to the sign-in page. A page
+with unsaved changes is covered, and keeps them in the memory of that tab until its person signs in again, somebody
+chooses another account, or the tab is closed. Nothing of it is written to disk. On shared computers people should
+close the tab.
+
 ## The commands
 
 They use `postgres.owner_url_ref`, like `migrate`, and one run on any host serves every node. They need the schema of
@@ -141,6 +161,9 @@ again, also on a browser they have used before. Who is signed in notices nothing
 
 Who was signed in goes on for up to 60 seconds, for example during a failover. After that the server answers 503 until
 the database is back. Nobody is signed out by it.
+
+**Limits.** During a failover a user who was just disabled may go on for those 60 seconds instead of 2. A long answer that has
+begun, such as an export or a backtest, runs to its end after a sign-out; the page doesn't show it any more.
 
 ## Rolling back
 

@@ -98,20 +98,17 @@ the history entry. The user menu's avatar shows the initials; the button's name 
 "`<initials>`, user menu: `<name>`", so it starts with what is visible (WCAG 2.5.3, label in name).
 The menu it opens is labelled by the button, so it has the same name. If the name has no initials,
 both are named "User menu: `<name>`". The menu shows name, email and role, then the theme section (Dark, Light, System), "About Pulsus Dash" (version, build, the line
-"Server version `<version>`" when the session has a server, and the licence) and "Sign out". Sign
-out is shown only when `session.canSignOut` is true: under the BFF's fixed local principal
-(decision D12) it is false, so the item is hidden rather than offered as a no-op. Only a confirmed
-sign-out clears the query cache and opens `/signed-out`; if the
-API rejects it, the session, the cache and the page stay as they were and an alert ("Could not sign
+"Server version `<version>`" when the session has a server, and the licence) and, with sign-in on
+(`session.canSignOut`), "Change password…", "Sign out" and "Sign out everywhere". A sign-out with unsaved changes on the page asks
+first. Once the server has confirmed it the page is left for a new document ([Sign-in](sign-in.md#signing-out)); if it fails,
+the page stays as it was and an alert ("Could not sign
 out. You are still signed in.") offers Retry (focused) and Dismiss (focus returns to the user menu).
 
 **Pages.** Boards lists the organisation's boards in a table with New board, Rename and Delete; a
 board shows its panels in View or Edit mode and records itself in Recent; an unknown board shows
 "Board not found" and "Back to boards" (both: [Boards](#boards) below). Explore › Metrics
 and Logs show the Context summary and an empty state. Admin shows the "Data sources" and "Identity"
-cards. Not found and Signed out pages have no shell; after Sign out, focus moves to the Signed out
-page's content (the menu item that had focus is gone, and some engines would otherwise start the
-next Tab outside the page). The Context summary reads "Showing `<window>`
+cards. The Not found page has no shell. A page for another role says which one it needs (`pages/Needs.tsx`). The Context summary reads "Showing `<window>`
 (`<zone>`)" in mono and uses the same `useTimeContext()` as the header, so both always show the same
 window (IA-002).
 
@@ -124,7 +121,6 @@ zone) are passed by closure.
 | Path                                                                          | Loader / component                                                                                                                                                                                                            |
 | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/`                                                                           | Loads the session, then `replace()`s to `/t/<defaultTenant>/boards?from=now-1h&to=now&refresh=off`                                                                                                                            |
-| `/signed-out`                                                                 | Lazy `SignedOutPage`                                                                                                                                                                                                          |
 | `/t/:tenant`                                                                  | `AppShell`. Loader: the session; a tenant the user has no binding for → 404 (standalone Not found); a non-canonical search → `replace()` to the canonical one                                                                 |
 | `/t/:tenant` (index)                                                          | `replace()` to `/t/:tenant/boards`, keeping the (canonical) search                                                                                                                                                            |
 | `/t/:tenant/boards`, `board/:uid`, `explore/metrics`, `explore/logs`, `admin` | Lazy pages; `TimeRangeDialog` is lazy too                                                                                                                                                                                     |
@@ -532,7 +528,7 @@ constant itself, as the `ApiContext` default does, so the http build holds no `S
 Boards belong to the organisation: `tenant` is checked against the session's tenants (unknown →
 `notFound`) and otherwise only selects the data source of the queries. Each tenant
 may carry `dataSource: {state: 'notChecked'}` from the bootstrap. `server` is `{version, commit}` from the BFF, or `null` in
-stub mode; `canSignOut` is false under the fixed local principal.
+stub mode; `canSignOut` is false and `permissions` absent while sign-in is off.
 
 ### HttpApi
 
@@ -1075,10 +1071,10 @@ without `pulsus-app-workers` is reported by the self-check as `headers_stripped`
 
 ## Limits
 
-- No sign-in (the BFF serves a fixed local principal, D12), panel queries (`http` mode shows "Runs
+- Panel queries (`http` mode shows "Runs
   when PromQL support lands"; #64, #67), command palette, alert count or AI dock yet.
 - Boards: no undo or history, no reordering of sections or moving panels between them, variables
-  and filters do not change queries yet (#64), no permissions (D12).
+  and filters do not change queries yet (#64).
 - The data-source line shows the check, but nothing retries it before the cached result goes
   stale (60 s).
 - Day and week units are fixed 24 h and 7 × 24 h durations; only `now/d` and the calendar follow DST.

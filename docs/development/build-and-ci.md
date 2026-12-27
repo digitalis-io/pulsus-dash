@@ -153,6 +153,7 @@ keep an entry alive that the app no longer imports (#135).
 | `editorChunk` | one row, `editor closure (<n> files)`: the files of the `editorModules` entries (`src/editor/editor.ts`, `src/editor/lang/promql/promql.ts`, `src/editor/lang/logql/logql.ts`, `src/editor/logqlEditor.ts`; every entry is also a required lazy module, so a missing one fails as `missing-artefact`) and every `assets/editor-*.js` file reachable from them through static manifest `imports`. The walk goes only through `editor-*` files: an import of the entry, a shared chunk or the route chunk is neither counted nor walked through, and that file keeps its own row | 175 000 |
 | `lazyChunk` | each other non-initial `.js` file (the route chunk `MetricsPage-*` included) | 125 000 each (120 000 until #535: the shared chart chunk of the http build reached it with the hover emphasis; 122 000 until #543: the shared board and Explore route chunk reached it with the stable top-k's note, editor field and run; 124 000 until the 3D pan added its input to the same chunk) |
 | `fonts`, `totalExceptEngine`, `totalExceptEngineStub` | the fonts; every file except the engine's, as row `total` on a production build and `total (stub)` on a build with `src/dev/` modules (the stub build; owner decisions 2026-12-13 and 2026-12-26, ADR-0014 §8) | 150 000; 2 000 000; 2 100 000 |
+| `signinJs`, `signinCss` | the scripts and the style sheets of the sign-in page, which has a build of its own (`config/signinPage.ts`, `.vite/signin.json`); both also count in `totalExceptEngine`, never in the initial rows | 15 000; 8 000 |
 | `geoBasemap`, `geoGazetteer` | with `required.geoAssets`: rows `geo-basemap` and `geo-gazetteer`, the one `assets/basemap-<hash>.json` and the one `assets/gazetteer-<hash>.json` (none or several fails `missing-artefact:geo basemap` / `geo gazetteer`); both also count in `totalExceptEngine`. The `geo-assets` entry chunk that names them (`src/vis/geo/urls.ts`, an extra Rolldown input of `vite.config.ts`, plan #231) is a `lazyChunk` row and empty until a route imports it, so the initial JS does not move | 40 000; 104 000 |
 | `engineMt`, `engineSt` | one row per engine mode (plan #68 C2d2), `engine-mt (<n> files)` and `engine-st (<n> files)`: the mode's own `assets/dash-engine-mt-*` or `assets/dash-engine-st-*` files (wasm, glue, its workers) plus every shared `assets/dash-engine-*` chunk (adapter, frames, ring), counted in both (PRF-009, ADR-0014 §8). Required: each mode's wasm and glue (`missing-artefact:engine-<mode>-wasm`, `-js`; the glue is the chunk the manifest names for `virtual:dash-engine` or `virtual:dash-engine-st`, and it must be a file of that mode, so a worker alone does not count); any engine file in the initial JS fails `engine-in-initial`; all are outside `totalExceptEngine` | 1 900 000 each |
 | `core` | PRF-009 per mode, `core mt` and `core st`: initial JS + initial CSS + that mode's engine row | 2 999 999 (< 3 MB) |
@@ -752,6 +753,11 @@ The engine suite ([below](#the-engine-in-the-browser-part-c1)) proves the defaul
    `pulsus_e2e` database on any PostgreSQL 15 or 16 where `server/deploy/postgres-roles.sql` has
    been applied (Part C's development stack is one way to get one), for example
    `postgres://pulsus_app@localhost:55432/pulsus_e2e?sslmode=disable`.
+
+3. For the specs with sign-in on (`sign-in`, `session-ends`, `golden-sign-in`; #60) set `E2E_PG_SIGNIN_APP_URL` and
+   `E2E_PG_SIGNIN_OWNER_URL` to a second, empty database of the same cluster, since the switch is the database's. Without
+   them these specs skip. `serve.sh signin 4178` runs the http build on it, adds three people and turns sign-in on
+   by SQL (`server/internal/store/e2esignin`); a second dev server listens on 5175.
 
 `tools/e2e/serve.sh MODE PORT` runs from the repository root. It needs the binary (else `run make
 e2e-build first`) and both variables (else `E2E_PG_APP_URL and E2E_PG_OWNER_URL must be set`). It
