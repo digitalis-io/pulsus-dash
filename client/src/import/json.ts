@@ -59,6 +59,10 @@ export function wellFormed(s: string): string {
 export function clean(s: string): string {
   return wellFormed(s).replace(CONTROLS, '');
 }
+/** `s` for a person to read: without control characters, and without those that turn the direction of a line. */
+export function shown(s: string): string {
+  return clean(s).replace(/\r(?!\n)|[\u202a-\u202e\u2066-\u2069]/g, '');
+}
 /** One line of at most `max` code points. */
 export function line(s: string, max: number): string {
   const one = clean(s)

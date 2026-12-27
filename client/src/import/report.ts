@@ -9,7 +9,8 @@
  * - `look`: something isn't drawn, or is drawn otherwise. The numbers are the source's.
  * - `info`: nothing differs, or only the step, which follows the chart's width in both.
  */
-import { wellFormed } from './json';
+import { shown } from './json';
+import { scrub } from './links';
 
 export type NoteLevel = 'info' | 'look' | 'approximated' | 'missing';
 export type Verdict = 'exact' | 'approximated' | 'missing';
@@ -19,6 +20,7 @@ export const NOTES = {
   // The board.
   memberType: 'look',
   boardLinks: 'look',
+  linkCredentials: 'look',
   boardAnnotations: 'look',
   boardTime: 'look',
   boardRefresh: 'info',
@@ -216,7 +218,7 @@ export function note(
   const cut: Record<string, string | number> = Object.fromEntries(
     Object.entries(args).map(([k, v]): [string, string | number] => {
       if (typeof v === 'number') return [k, v];
-      const cps = Array.from(wellFormed(v).replaceAll('\u0000', ''));
+      const cps = Array.from(scrub(shown(v)).text);
       return [k, cps.length <= MAX_ARG ? cps.join('') : `${cps.slice(0, MAX_ARG).join('')}…`];
     }),
   );

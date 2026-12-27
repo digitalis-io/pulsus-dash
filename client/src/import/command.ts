@@ -3,7 +3,7 @@
  * files, the network and the terminal are its caller's (`scripts/import-boards.ts`).
  */
 import { noteText, readMessages } from '../i18n/messages.import';
-import { flag, own, text } from './json';
+import { flag, own, shown, text } from './json';
 import { readSource } from './read';
 import type { Note } from './report';
 import {
@@ -11,6 +11,7 @@ import {
   importAll,
   jobsOf,
   readRun,
+  RecordError,
   refusal,
   undo,
   type Ask,
@@ -174,13 +175,46 @@ function atMs(s: string, now: number): number {
   return Number.isNaN(t) ? now : t;
 }
 
-export async function main(argv: readonly string[], w: World): Promise<number> {
+/** What a header may hold: `fetch` refuses anything else with a message that quotes it. */
+const HEADER = /^[\x20-\x7e]*$/;
+
+/** `w` with a terminal that no text of a file or server can steer, and that never gets the cookie. */
+function guarded(w: World): World {
+  const secrets = [w.cookie, ...w.cookie.split(';').map((c) => c.slice(c.indexOf('=') + 1).trim())]
+    .filter((s) => s.length >= 4)
+    // As it is, and as JSON has it.
+    .flatMap((s) => [s, JSON.stringify(s).slice(1, -1)]);
+  return {
+    ...w,
+    print: (s) => {
+      const one = shown(s).replace(/[\t\r\n]+/g, ' ');
+      w.print(secrets.reduce((x, secret) => x.replaceAll(secret, '[cookie]'), one));
+    },
+  };
+}
+
+const because = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export async function main(argv: readonly string[], world: World): Promise<number> {
+  const w = guarded(world);
   const a = parseArgs(argv);
   if (typeof a === 'string') {
-    w.print(`${a}\n${USAGE}`);
+    w.print(a);
+    world.print(USAGE);
     return 2;
   }
-  return a.undo === null ? importFiles(a, w) : undoRun(a, a.undo, w);
+  if (!HEADER.test(w.cookie)) {
+    w.print(
+      'PULSUS_DASH_COOKIE holds a character that a cookie can’t have, such as a line break: copy it again in one line',
+    );
+    return 2;
+  }
+  try {
+    return await (a.undo === null ? importFiles(a, w) : undoRun(a, a.undo, w));
+  } catch (e) {
+    w.print(`failed: ${because(e)}`);
+    return 1;
+  }
 }
 
 async function undoRun(a: Args, path: string, w: World): Promise<number> {
@@ -195,13 +229,7 @@ async function undoRun(a: Args, path: string, w: World): Promise<number> {
     w.print(`${path} is not the file of an import run`);
     return 2;
   }
-  let steps: UndoStep[];
-  try {
-    steps = await undo(r, sender(base, w), !a.yes);
-  } catch (e) {
-    w.print(`failed: ${e instanceof Error ? e.message : String(e)}`);
-    return 1;
-  }
+  const steps: UndoStep[] = await undo(r, sender(base, w), !a.yes);
   const word = { delete: a.yes ? 'deleted' : 'would delete', gone: 'gone already', keep: 'kept' };
   if (a.json) w.print(JSON.stringify(steps));
   else {
@@ -224,7 +252,7 @@ function readAll(a: Args, w: World): { path: string; source: string }[] | string
   try {
     files = w.files(a.paths);
   } catch (e) {
-    return e instanceof Error ? e.message : String(e);
+    return because(e);
   }
   if (files.length === 0) return 'no JSON files there';
   if (files.length > MAX_FILES) {
@@ -276,7 +304,7 @@ async function importFiles(a: Args, w: World): Promise<number> {
       if (b.status !== 200) throw new Error(refusal(b));
       tenant = text(b.body, 'default_tenant');
     } catch (e) {
-      w.print(`the server does not answer: ${e instanceof Error ? e.message : String(e)}`);
+      w.print(`the server does not answer: ${because(e)}`);
       return 1;
     }
   }
@@ -362,15 +390,16 @@ async function importFiles(a: Args, w: World): Promise<number> {
   };
   let kept = '';
   const save = (r: RunRecord): void => {
-    kept = w.write(
-      a.out,
-      runFile,
-      `${JSON.stringify(r, null, 2)}
-`,
-    );
+    try {
+      kept = w.write(a.out, runFile, `${JSON.stringify(r, null, 2)}\n`);
+    } catch (e) {
+      throw new RecordError(because(e));
+    }
   };
   let outcomes: Outcome[];
   try {
+    // Before the first write: without it nothing could be taken back.
+    save(record);
     outcomes = await importAll(jobs, {
       send,
       folder: a.folder,
@@ -385,7 +414,13 @@ async function importFiles(a: Args, w: World): Promise<number> {
       },
     });
   } catch (e) {
-    w.print(`failed: ${e instanceof Error ? e.message : String(e)}`);
+    if (!(e instanceof RecordError)) throw e;
+    w.print(`stopped: the run file can’t be written (${because(e)}).`);
+    const made = [...record.created, ...record.replaced, ...record.folders];
+    w.print(made.length === 0 ? 'Nothing was made.' : 'This run has made:');
+    for (const x of made) w.print(`  ${x.title} (${x.uid})`);
+    if (kept !== '')
+      w.print(`To take it back: npm run import-boards -- --undo ${JSON.stringify(kept)}`);
     return 1;
   }
   failures += outcomes.filter((o) => o.result === 'failed').length;

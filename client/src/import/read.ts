@@ -4,6 +4,7 @@
  * with a layout) is rewritten as the classic one, so that the rest of the converter knows one shape.
  */
 import { canonical, isRec, line, list, number, own, rec, text, type Rec } from './json';
+import { safeLink, scrub } from './links';
 import { note, type Note } from './report';
 
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -444,6 +445,14 @@ function titled(
   }));
 }
 
+/** The links of a board, without what gives access. */
+function boardLinks(r: Reading, board: Rec, at: string): SourceBoard['links'] {
+  const links = list(board, 'links');
+  if (links.some((x) => safeLink(text(x, 'url')).secret || scrub(text(x, 'title')).secret))
+    r.notes.push(note('linkCredentials', at));
+  return titled(links, (x) => safeLink(text(x, 'url')).text || list(x, 'tags').join(', '));
+}
+
 /** Annotation queries but the built-in one, which every board has. */
 function annotationsOf(xs: readonly unknown[]): { title: string; target: string }[] {
   return titled(
@@ -491,7 +500,7 @@ function nestedBoard(r: Reading, s: Rec): SourceBoard {
       repeat: '',
       at: '/spec',
     }),
-    links: titled(list(s, 'links'), (x) => text(x, 'url') || list(x, 'tags').join(', ')),
+    links: boardLinks(r, s, '/spec/links'),
     annotations: annotationsOf(list(s, 'annotations').map((a) => rec(a, 'spec'))),
     settings: settingsOf(s, time),
     notes: r.notes,
@@ -527,7 +536,7 @@ function classicBoard(r: Reading, d: Rec, base: string): SourceBoard {
       return [];
     }),
     groups,
-    links: titled(list(d, 'links'), (x) => text(x, 'url') || list(x, 'tags').join(', ')),
+    links: boardLinks(r, d, `${base}/links`),
     annotations: annotationsOf(list(d, 'annotations', 'list')),
     settings: settingsOf(d, rec(d, 'timepicker')),
     notes: r.notes,

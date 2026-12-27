@@ -52,6 +52,7 @@ import {
 } from './queries';
 import type { SourcePanel } from './read';
 import { quoteRegex } from './regex';
+import { safeLink, scrub } from './links';
 import { ordered, type Note } from './report';
 import { blanked, scan } from './refs';
 import { langOfSource, type SourceLang } from './sources';
@@ -311,6 +312,9 @@ function textPanel(raw: Rec, title: string, n: Notes, plans: VarPlans): Draft {
     if (as.notes.some((x) => x.kind === 'htmlNotRendered')) n.say('textHtml');
     if (as.notes.some((x) => x.kind !== 'htmlNotRendered')) n.say('textFrames');
   }
+  const safe = scrub(content);
+  if (safe.secret) n.say('linkCredentials');
+  content = safe.text;
   if (size(content) > 65_536) {
     n.say('textCut');
     content = content.slice(0, 16_000);
@@ -329,8 +333,19 @@ function general(raw: Rec, n: Notes): void {
   const links = list(raw, 'links').filter(isRec);
   if (links.length > 0)
     n.say('panelLinks', {
-      titles: links.map((l) => `${text(l, 'title')} ${text(l, 'url')}`.trim()).join(', '),
+      titles: links
+        .map((l) => `${text(l, 'title')} ${safeLink(text(l, 'url')).text}`.trim())
+        .join(', '),
     });
+  const own1 = [
+    ...links,
+    ...list(raw, 'fieldConfig', 'defaults', 'links'),
+    ...list(raw, 'options', 'dataLinks'),
+  ];
+  const secret = own1.some(
+    (l) => safeLink(text(l, 'url')).secret || scrub(text(l, 'title')).secret,
+  );
+  if (secret || scrub(text(raw, 'description')).secret) n.say('linkCredentials');
   if (isRec(own(raw, 'alert'))) n.say('panelAlert', { name: text(raw, 'alert', 'name') });
 }
 

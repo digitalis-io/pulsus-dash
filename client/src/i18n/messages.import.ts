@@ -7,6 +7,7 @@ import type { NoteCode } from '../import/report';
 export const importMessages: Readonly<Record<NoteCode, string>> = {
   memberType: 'The file has something else than expected at "{member}"; it was left out',
   boardLinks: 'Links of the board are not carried over ({count}): {links}',
+  linkCredentials: 'A user, a password or a token in a link was taken out',
   boardAnnotations: 'Annotation queries are not carried over ({count}): {queries}',
   boardTime: 'The time range {from} is opened as {to}',
   boardRefresh: 'Refreshes every {to} instead of every {from}',

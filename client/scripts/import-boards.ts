@@ -5,7 +5,17 @@
  */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { registerClientHooks } from './engine-fixtures.ts';
 
@@ -22,6 +32,9 @@ export interface NodeWorld {
   readonly tracked: (name: string) => boolean;
 }
 
+/** What the command itself writes: no source. */
+const OUTPUT = /(\.(board|report)|^import-[0-9a-f]{8})\.json$/;
+
 /** Node's files under `cwd`, and its network. */
 export function nodeWorld(cwd: string, cookie: string, print: (line: string) => void): NodeWorld {
   return {
@@ -36,7 +49,7 @@ export function nodeWorld(cwd: string, cookie: string, print: (line: string) => 
         const s = statSync(path);
         if (s.isDirectory()) {
           for (const n of readdirSync(path).sort())
-            if (!n.startsWith('.')) add(join(path, n), false);
+            if (!n.startsWith('.') && !OUTPUT.test(n)) add(join(path, n), false);
         } else if (s.isFile() && (given || path.endsWith('.json')))
           out.push({ path, size: s.size });
       };
@@ -49,7 +62,13 @@ export function nodeWorld(cwd: string, cookie: string, print: (line: string) => 
       mkdirSync(at, { recursive: true });
       const path = join(at, name);
       // A run file has private titles: nobody else reads it, and it is never half written.
-      writeFileSync(`${path}.new`, text, { mode: 0o600 });
+      const f = openSync(`${path}.new`, 'w', 0o600);
+      try {
+        writeFileSync(f, text);
+        fsyncSync(f);
+      } finally {
+        closeSync(f);
+      }
       renameSync(`${path}.new`, path);
       return path;
     },

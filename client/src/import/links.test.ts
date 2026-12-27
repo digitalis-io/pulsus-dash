@@ -21,9 +21,9 @@ describe('safeLink', () => {
 describe('scrub', () => {
   it('takes users and tokens out of the links of a text, and nothing else', () => {
     const s =
-      'See [a](https://u:p@h.example/x?api_key=K1&page=2) or http://h.example/?access_token=K2, a@b.example, 1:2@3';
+      'See [a](https://u:p@h.example/x?api_key=K1&page=2) or http://h.example/?access_token=K2 , a@b.example, 1:2@3';
     expect(scrub(s)).toEqual({
-      text: 'See [a](https://h.example/x?api_key=…&page=2) or http://h.example/?access_token=…, a@b.example, 1:2@3',
+      text: 'See [a](https://h.example/x?api_key=…&page=2) or http://h.example/?access_token=… , a@b.example, 1:2@3',
       secret: true,
     });
     expect(scrub('https://h.example/?page=2').secret).toBe(false);

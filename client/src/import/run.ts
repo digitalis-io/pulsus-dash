@@ -26,7 +26,23 @@ export interface RunRecord {
   readonly created: { readonly uid: string; readonly key: string; readonly title: string }[];
   readonly replaced: { readonly uid: string; readonly version: number; readonly title: string }[];
   readonly folders: { readonly uid: string; readonly title: string }[];
+  /** What the next request makes: it may be there without its answer. */
+  pending?: Pending;
 }
+export type Pending =
+  | {
+      readonly what: 'board';
+      readonly key: string;
+      readonly hash: string;
+      readonly title: string;
+      readonly folder: string;
+      /** The boards of the key that were there before. */
+      readonly known: readonly string[];
+    }
+  | { readonly what: 'folder'; readonly title: string; readonly parent: string };
+
+/** The run can't be recorded any more: nothing else may be written to the server. */
+export class RecordError extends Error {}
 
 export class ServerError extends Error {
   readonly status: number;
@@ -224,7 +240,7 @@ export interface ImportOptions {
   readonly folders: boolean;
   readonly mode: Mode;
   readonly record: RunRecord;
-  /** Keeps the record; called after every write, before the next. */
+  /** Keeps the record; called before every write that makes something, and after it. It throws a `RecordError`. */
   readonly save: (r: RunRecord) => void;
   readonly done?: (o: Outcome) => void;
 }
@@ -254,6 +270,7 @@ export async function importAll(jobs: readonly Job[], o: ImportOptions): Promise
         o,
       );
     } catch (e) {
+      if (e instanceof RecordError) throw e;
       got = {
         job,
         result: 'failed',
@@ -365,8 +382,11 @@ async function folderFor(job: Job, tree: Tree, o: ImportOptions): Promise<string
       at = have;
       continue;
     }
+    o.record.pending = { what: 'folder', title, parent: at };
+    o.save(o.record);
     const made = await tree.make(at, title);
     o.record.folders.push({ uid: made.uid, title: made.title });
+    delete o.record.pending;
     o.save(o.record);
     at = made.uid;
   }
@@ -383,6 +403,7 @@ async function create(
   const title = tree.free(folder, job.spec.title);
   const made = (uid: string): Outcome => {
     o.record.created.push({ uid, key: job.key, title });
+    delete o.record.pending;
     o.save(o.record);
     tree.added(folder, title);
     return { job, result: 'created', uid, title };
@@ -392,6 +413,15 @@ async function create(
     folder,
     import: { ...recordOf(job), ...(o.mode === 'again' ? { again: true } : {}) },
   };
+  o.record.pending = {
+    what: 'board',
+    key: job.key,
+    hash: job.hash,
+    title,
+    folder,
+    known: [...known],
+  };
+  o.save(o.record);
   let a: Answer;
   try {
     a = await o.send('POST', '/boards', body);
@@ -436,7 +466,8 @@ async function ruled(send: Send, by: 'board' | 'folder', uid: string): Promise<s
 export async function undo(r: RunRecord, send: Send, dry: boolean): Promise<UndoStep[]> {
   const out: UndoStep[] = [];
   const gone = new Set<string>();
-  for (const b of r.created) {
+  const last = await pendingOf(r, send);
+  for (const b of [...r.created, ...last.boards]) {
     const step = await undoBoard(b, send, dry);
     if (step.action !== 'keep') gone.add(b.uid);
     out.push(step);
@@ -454,12 +485,47 @@ export async function undo(r: RunRecord, send: Send, dry: boolean): Promise<Undo
   }
   // The folders were made from the top down.
   const left = new Set<string>();
-  for (const f of [...r.folders].reverse()) {
+  for (const f of [...r.folders, ...last.folders].reverse()) {
     const step = await undoFolder(f, send, dry, gone, left);
     if (step.action !== 'keep') left.add(f.uid);
     out.push(step);
   }
   return out;
+}
+
+/** What the last request of a run that stopped has made after all. */
+async function pendingOf(
+  r: RunRecord,
+  send: Send,
+): Promise<Pick<RunRecord, 'folders'> & { readonly boards: RunRecord['created'] }> {
+  const p = r.pending;
+  if (p?.what === 'board') {
+    const found = (await lookup(send, [p.key])).filter(
+      (k) =>
+        k.hash === p.hash &&
+        k.title === p.title &&
+        k.folder === p.folder &&
+        !p.known.includes(k.uid) &&
+        !r.created.some((c) => c.uid === k.uid),
+    );
+    // More than one: another run made one of them too, and nothing tells them apart.
+    return {
+      boards:
+        found.length === 1 ? found.map((k) => ({ uid: k.uid, key: k.key, title: k.title })) : [],
+      folders: [],
+    };
+  }
+  if (p?.what === 'folder') {
+    const tree = expect(await send('GET', '/board-tree'), 200);
+    const found = list(tree, 'folders').filter(
+      (f) =>
+        text(f, 'title') === p.title &&
+        text(f, 'parent') === p.parent &&
+        !r.folders.some((x) => x.uid === text(f, 'uid')),
+    );
+    return { boards: [], folders: found.map((f) => ({ uid: text(f, 'uid'), title: p.title })) };
+  }
+  return { boards: [], folders: [] };
 }
 
 async function undoBoard(
@@ -523,7 +589,22 @@ export function readRun(v: unknown): RunRecord | null {
   if (!isRec(v) || own(v, 'format') !== 1 || text(v, 'server') === '') return null;
   const uid = (x: unknown): boolean => /^[a-z0-9-]{1,40}$/.test(text(x, 'uid'));
   const of = (k: string): unknown[] => list(v, k).filter(uid);
+  const p = own(v, 'pending');
+  const pending: Pending | null =
+    text(p, 'what') === 'board'
+      ? {
+          what: 'board',
+          key: text(p, 'key'),
+          hash: text(p, 'hash'),
+          title: text(p, 'title'),
+          folder: text(p, 'folder'),
+          known: list(p, 'known').filter((x): x is string => typeof x === 'string'),
+        }
+      : text(p, 'what') === 'folder'
+        ? { what: 'folder', title: text(p, 'title'), parent: text(p, 'parent') }
+        : null;
   return {
+    ...(pending === null ? {} : { pending }),
     format: 1,
     server: text(v, 'server'),
     run: text(v, 'run'),
