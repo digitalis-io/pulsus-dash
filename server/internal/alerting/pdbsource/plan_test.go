@@ -3,6 +3,7 @@ package pdbsource_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
@@ -217,8 +218,8 @@ func TestRuleVarsParity(t *testing.T) {
 }
 
 // TestRulePlansAsPanel (#888 A3d, T16-010): a rule with the panel's step and data interval plans the
-// panel's text in the tick, the preview and the backtest. The evaluator reads the condition's entry
-// alone, so an expression carries the largest interval of its inputs.
+// panel's text in the tick, the preview and the backtest. An expression without an interval of its own
+// takes the largest of the queries it names; its own comes first.
 func TestRulePlansAsPanel(t *testing.T) {
 	u := rangeUpstream(t)
 	h := panelGateway(u.URL, nil, counterTypes)
@@ -234,6 +235,17 @@ func TestRulePlansAsPanel(t *testing.T) {
 	expr.Queries = append(expr.Queries, rulespec.Query{Ref: "B", Lang: "promql", Text: rate("b"), PlanStepMs: minute},
 		rulespec.Query{Ref: "C", Lang: "expression", Text: "A / B", PlanStepMs: minute, ScrapeMs: minute})
 	expr.Condition.Ref = ptr("C")
+	// B = A * 100 as the editor's Add expression makes it, without an interval; the condition on B.
+	times := spec("promql", rate("a"))
+	times.Queries[0].PlanStepMs, times.Queries[0].ScrapeMs = minute, minute
+	times.Queries = append(times.Queries, rulespec.Query{Ref: "B", Lang: "expression", Text: "A * 100"})
+	times.Condition.Ref = ptr("B")
+	larger := expr
+	larger.Queries = slices.Clone(expr.Queries)
+	larger.Queries[0].ScrapeMs, larger.Queries[1].ScrapeMs, larger.Queries[2].ScrapeMs = ptr(int64(15_000)), minute, nil
+	own := expr
+	own.Queries = slices.Clone(expr.Queries)
+	own.Queries[1].ScrapeMs = ptr(int64(300_000))
 	logs := spec("logql", `sum(rate({app="x"}[$__rate_interval]))`)
 	logs.Queries[0].PlanStepMs, logs.Queries[0].ScrapeMs = minute, minute
 	for _, c := range []struct {
@@ -245,6 +257,9 @@ func TestRulePlansAsPanel(t *testing.T) {
 		{"macro", one, rate("x"), `sum(rate(x[4m]))`},
 		{"bare counter", bare, "http_requests_total", `rate(http_requests_total[4m])`},
 		{"C = A / B", expr, "(" + rate("a") + "\n) / (" + rate("b") + "\n)", "(sum(rate(a[4m]))\n) / (sum(rate(b[4m]))\n)"},
+		{"B = A * 100, the interval on A", times, "(" + rate("a") + "\n) * 100", "(sum(rate(a[4m]))\n) * 100"},
+		{"C = A / B, the larger", larger, "(" + rate("a") + "\n) / (" + rate("b") + "\n)", "(sum(rate(a[4m]))\n) / (sum(rate(b[4m]))\n)"},
+		{"C = A / B, its own first", own, "(" + rate("a") + "\n) / (" + rate("b") + "\n)", "(sum(rate(a[4m]))\n) / (sum(rate(b[4m]))\n)"},
 		{"logql", logs, "", `sum(rate({app="x"}[4m]))`},
 	} {
 		if c.panel != "" {
@@ -271,5 +286,43 @@ func TestRulePlansAsPanel(t *testing.T) {
 	one.Queries[0].ScrapeMs = nil
 	if p, err := src.Plan(ctxWithin(t, 5e9), ruleOf(t, one, u.URL)); err != nil || p.Query != `sum(rate(x[75s]))` {
 		t.Errorf("no data interval: %q, %v; want the window 75s", p.Query, err)
+	}
+}
+
+// TestDataInterval (#888 A3d, ADR-0092): a query's data interval is its own, else, for an
+// expression, the largest of the queries it names, through expressions too (the validator and the
+// expansion refuse those today); 0, the default, without the field on any of them.
+func TestDataInterval(t *testing.T) {
+	q := func(ref, text string, ms int64) rulespec.Query {
+		out := rulespec.Query{Ref: ref, Lang: "promql", Text: text}
+		if strings.ContainsAny(text, "ABCD") {
+			out.Lang = "expression"
+		}
+		if ms > 0 {
+			out.ScrapeMs = &ms
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name string
+		qs   []rulespec.Query // the condition is on the last
+		want int64
+	}{
+		{"none", []rulespec.Query{q("A", "x", 0)}, 0},
+		{"none, expression", []rulespec.Query{q("A", "x", 0), q("B", "y", 0), q("C", "A / B", 0)}, 0},
+		{"own", []rulespec.Query{q("A", "x", 60_000)}, 60_000},
+		{"input", []rulespec.Query{q("A", "x", 60_000), q("B", "A * 100", 0)}, 60_000},
+		{"largest", []rulespec.Query{q("A", "x", 60_000), q("B", "y", 300_000), q("C", "A / B", 0)}, 300_000},
+		{"own before the inputs", []rulespec.Query{q("A", "x", 60_000), q("B", "A * 100", 30_000)}, 30_000},
+		{"not named", []rulespec.Query{q("A", "x", 0), q("B", "y", 60_000), q("C", "A * 100", 0)}, 0},
+		{"a data query ignores the others", []rulespec.Query{q("B", "y", 60_000), q("A", "x", 0)}, 0},
+		{"nested", []rulespec.Query{q("A", "x", 60_000), q("B", "A * 100", 0), q("C", "B + 1", 0)}, 60_000},
+		{"nested, the inner one's own", []rulespec.Query{q("A", "x", 60_000), q("B", "A * 100", 120_000), q("C", "B + A", 0)}, 120_000},
+		{"a circle ends", []rulespec.Query{q("A", "x", 60_000), q("B", "C + A", 0), q("C", "B + 1", 0)}, 60_000},
+		{"an unknown ref", []rulespec.Query{q("A", "x", 60_000), q("B", "D + A", 0)}, 60_000},
+	} {
+		if got := pdbsource.DataInterval(c.qs, c.qs[len(c.qs)-1]); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
 	}
 }

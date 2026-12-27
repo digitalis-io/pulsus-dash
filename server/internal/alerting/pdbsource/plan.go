@@ -66,10 +66,7 @@ func (s *Source) plan(ctx context.Context, r *eval.Rule, rc *core.RequestCtx) (P
 	if q.PlanStepMs != nil {
 		step = *q.PlanStepMs
 	}
-	var scrape int64 // the condition entry's data interval, 0 = the default (#888)
-	if q.ScrapeMs != nil {
-		scrape = *q.ScrapeMs
-	}
+	scrape := dataInterval(r.Spec.Queries, q)
 	vs, regex := ruleVars(r.Spec)
 	filters := make([]labelfilter.Filter, 0, len(r.Spec.Filters))
 	for _, f := range r.Spec.Filters {
@@ -94,6 +91,14 @@ func (s *Source) plan(ctx context.Context, r *eval.Rule, rc *core.RequestCtx) (P
 			Filters: filters, RegexVars: regex})
 	}
 	return Planned{}, refused(ref, "queries.data.none", "the rule has no PromQL or LogQL query")
+}
+
+// dataInterval is q's data interval in ms (#888), 0 = the default.
+func dataInterval(_ []rulespec.Query, q rulespec.Query) int64 {
+	if q.ScrapeMs != nil {
+		return *q.ScrapeMs
+	}
+	return 0
 }
 
 // expansionError is the refusal of an expression the expansion cannot write.
