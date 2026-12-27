@@ -253,7 +253,7 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
   const plan = useGeoPlan({ ...props, geoData }, size, view, motion, staleAtMs);
   const state = plan.state;
   // An empty answer of another range, or a part of one, is not "No data" (#888).
-  const answered = isAnswered(run);
+  const answered = isAnswered(run) && run.error === null;
   const rows = 'rows' in plan ? plan.rows : null;
   const rowMap = useMemo(
     () => new Map<string, GeoRow>((rows?.rows ?? []).map((r) => [r.key, r])),
@@ -652,7 +652,11 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
             {framed.state === 'empty' ? (
               // No live region (#888): a refresh would read it out again and again.
               <div className={cx(styles['overEmpty'])} tabIndex={-1} data-geo-status="">
-                {answered ? <NoData /> : t('geo.state.loading')}
+                {answered ? (
+                  <NoData />
+                ) : (
+                  t(run.error === null ? 'geo.state.loading' : 'geo.state.error')
+                )}
               </div>
             ) : (
               <p className={cx(styles['over'])} role="status" tabIndex={-1} data-geo-status="">

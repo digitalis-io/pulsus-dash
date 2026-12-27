@@ -384,6 +384,10 @@ describe('unit:geo-states', () => {
     expect(document.querySelector('[data-no-data]')).toBeNull();
     k.set({ run: run({}, []) });
     expect(status()).toHaveTextContent('No data');
+    // A refresh that failed: an error, not an answer.
+    k.set({ run: { ...run({}, []), error: new ApiError('unavailable', '500') } });
+    expect(status()).toHaveTextContent("Couldn't load data");
+    expect(document.querySelector('[data-no-data]')).toBeNull();
   });
 
   it('(h) only k09–k11, k15: the <p> with the parts', () => {
