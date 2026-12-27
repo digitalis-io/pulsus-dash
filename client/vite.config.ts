@@ -140,7 +140,8 @@ export function clientConfig(engine: (root: string) => Plugin): UserConfig {
     // never in the engine rows. A chunk is the engine's when it holds an engine module.
     worker: {
       format: 'es',
-      plugins: () => [engine(root), moduleIds.worker()],
+      // `slimPackages` too: the importer parses Markdown (#888).
+      plugins: () => [engine(root), moduleIds.worker(), slimPackages(root)],
       rolldownOptions: {
         output: {
           entryFileNames: (c) =>

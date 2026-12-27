@@ -412,6 +412,24 @@ describe('an import', () => {
     expect(server.boards).toEqual([]);
   });
 
+  it('takes back every board whose answer was lost, not only the last', async () => {
+    put(1, 2);
+    server.faults.set('POST /boards Board 1', 'lost').set('POST /boards Board 2', 'lost');
+    let lookups = 0;
+    const w = world({
+      fetch: (input, init) =>
+        typeof input === 'string' && input.endsWith('/lookup') && ++lookups > 1
+          ? Promise.reject(new TypeError('socket hang up'))
+          : server.fetch(input, init),
+    });
+    const argv = [join(dir, 'files'), '--server', URL_, '--import', '--out', join(dir, 'out')];
+    expect(await main(argv, w)).toBe(1);
+    expect(server.boards).toHaveLength(2);
+    expect(await undo('--yes')).toBe(0);
+    expect(server.boards).toEqual([]);
+    expect(said.filter((x) => x.includes('its answer never came'))).toHaveLength(2);
+  });
+
   it('skips a board that is there, and says what has changed', async () => {
     put(1);
     await importAll();

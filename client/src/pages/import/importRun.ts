@@ -89,8 +89,8 @@ type Own = Pick<
 export interface RunDeps {
   readonly send: Send;
   readonly client: Pick<ImporterClient, 'convert' | 'end'>;
-  /** The server has other boards or folders now. */
-  readonly changed: () => void;
+  /** The server has other boards or folders now; `boards`: those that were there before, and are another now. */
+  readonly changed: (boards: readonly string[]) => void;
 }
 
 const converted = (r: Row): Job | null =>
@@ -338,7 +338,7 @@ export class ImportRun {
       this.set({ problem: { kind: 'run', error } });
     }
     this.set({ phase: 'idle' });
-    this.deps.changed();
+    this.deps.changed(this.record.replaced.map((b) => b.uid));
     await this.check();
   }
 
@@ -410,7 +410,7 @@ export class ImportRun {
       this.set({ problem: { kind: 'undo', error } });
     }
     this.set({ phase: 'idle' });
-    this.deps.changed();
+    this.deps.changed((this.own.undone ?? []).map((s) => s.uid));
     await this.check();
   }
 

@@ -57,6 +57,8 @@ export interface ImportDialogProps {
 
 /** A request may wait for a session to come back (#60), and a large board takes the server a while. */
 const TIMEOUT_MS = 180_000;
+/** A variable's values are asked for before anything is shown: what takes longer is asked again at the import. */
+const ASK_MS = 20_000;
 /** The reasons to keep something are named for so many. */
 const STAYS = 4;
 
@@ -65,14 +67,20 @@ function useImportRun({ tenant, from }: ImportDialogProps): ImportRun {
   const queryClient = useQueryClient();
   const clock = useClock();
   const [run] = useState(() => {
-    const send = sender((url, init) => api.raw(new Request(url, init)), location.origin, {
-      timeoutMs: TIMEOUT_MS,
-    });
+    const within = (timeoutMs: number) =>
+      sender((url, init) => api.raw(new Request(url, init)), location.origin, { timeoutMs });
     return new ImportRun(
       {
-        send,
-        client: new ImporterClient((time) => asker(send, tenant, () => clock.now(), time)),
-        changed: () => void invalidateBoardLists(queryClient),
+        send: within(TIMEOUT_MS),
+        client: new ImporterClient((time) =>
+          asker(within(ASK_MS), tenant, () => clock.now(), time),
+        ),
+        changed: (boards) => {
+          for (const uid of boards)
+            void queryClient.invalidateQueries({ queryKey: ['board', tenant, uid] });
+          void queryClient.invalidateQueries({ queryKey: ['boardImport'] });
+          void invalidateBoardLists(queryClient);
+        },
       },
       from.uid,
     );
