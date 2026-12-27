@@ -360,7 +360,7 @@ describe('credentials in queries (second review, 1)', () => {
     ];
     for (const query of texts) {
       const q = { refId: 'A', datasource: { type: 'acme-http' }, query };
-      expect((await all(panel('timeseries', [q]))).codes, query).toContain('queryCredentials');
+      expect((await all(panel('timeseries', [q]))).codes, query).toContain('textLeftOut');
       await all(panel('timeseries', [target('B', 'sum(x)'), q]));
     }
   });
@@ -433,6 +433,149 @@ it(
     expect(r.verdict).not.toBe('exact');
   },
 );
+
+describe('texts in languages that do not run here (third review, 1 and 2)', () => {
+  const S = 'S3CR3T';
+  const signs = [
+    `from(token:"${S}")`,
+    `Authorization: ApiKey ${S}`,
+    `password => '${S}'`,
+    `pwd := ${S}`,
+    `{"value":"${S}","key":"X-Api-Key"}`,
+    `{"key":"api_key","type":"header","value":"${S}"}`,
+    `"{\\"pass\\u0077ord\\":\\"${S}\\"}"`,
+    `curl --password ${S}`,
+    `curl -u name:${S}`,
+    `CREATE USER x IDENTIFIED BY '${S}'`,
+    `CREATE USER x identified\n  by '${S}'`,
+    `P A S S W O R D ${S}`,
+    `access-key ${S}`,
+    `PRIVATE_KEY ${S}`,
+    `%70assword=${S}`,
+    `https://u:${S}@h.example/`,
+    `Basic ${S}`,
+    `f('x', 'a8f5f167f44f4964e6c998dee827110c${S}')`,
+  ];
+  const clean = async (p: Json, more: Json = {}) => {
+    const r = await convert(p, more);
+    expect(JSON.stringify([r.spec, r.report])).not.toContain(S);
+    return r;
+  };
+  const sql = { type: 'mysql' };
+  it.each(signs)('%s', async (query) => {
+    const alone = await clean(panel('table', [{ refId: 'A', rawSql: query }], { datasource: sql }));
+    expect([alone.verdict, alone.codes]).toEqual([
+      'missing',
+      expect.arrayContaining(['textLeftOut']),
+    ]);
+    expect(JSON.stringify(alone.spec)).toContain('mysql');
+    const beside = await clean(
+      panel('timeseries', [target('A', 'sum(x)'), { refId: 'B', datasource: sql, rawSql: query }]),
+    );
+    expect(beside.codes).toContain('textLeftOut');
+    const note = { list: [{ name: 'N', datasource: sql, rawQuery: query, query }] };
+    const noted = await clean(panel('timeseries', [target('A', 'sum(x)')]), { annotations: note });
+    expect(JSON.stringify(noted.report.board)).toContain('mysql');
+    const v = { name: 'v', type: 'query', datasource: sql, query, regex: '' };
+    await clean(panel('timeseries', [target('A', 'sum(x{a="$v"})')]), vars(v));
+  });
+  it('one without a sign is kept', async () => {
+    const q = 'SELECT time, count(*) FROM orders GROUP BY time';
+    const r = await convert(panel('table', [{ refId: 'A', rawSql: q }], { datasource: sql }));
+    expect(r.codes).toEqual(['sqlOnly']);
+    expect(JSON.stringify(r.spec)).toContain(q);
+    const list = [{ name: 'N', datasource: sql, rawQuery: q, query: q }];
+    const a = await convert(panel('timeseries', [target('A', 'sum(x)')]), {
+      annotations: { list },
+    });
+    expect(JSON.stringify(a.report.board)).toContain(q);
+  });
+  it('a query that runs loses the value to the end of its string or line', async () => {
+    const q = async (expr: string, type = 'loki') => {
+      const r = await clean(panel('timeseries', [target('A', expr)], { datasource: { type } }));
+      expect([r.verdict, r.codes.includes('queryCredentials')], expr).toEqual([
+        'approximated',
+        true,
+      ]);
+      return r.texts[0];
+    };
+    expect(await q(`{a="b"} |= "?token=x ${S}" |= "c"`)).toBe('{a="b"} |= "?token=…" |= "c"');
+    expect(await q(`{a="b"} |= "Authorization: ApiKey ${S} ${S}"`)).toBe(
+      '{a="b"} |= "Authorization: …"',
+    );
+    expect(await q(`sum(x) #auth=a ${S}\n+ sum(y)`, 'prometheus')).toContain('+ sum(y)');
+    const log = await convert(
+      panel('logs', [target('A', '{a="b"} |= "bearer token expired"')], {
+        datasource: { type: 'loki' },
+      }),
+    );
+    expect(log.verdict).toBe('exact');
+  });
+});
+
+it('a name that a setting chooses by is another one without its credential (third review, 3)', async () => {
+  const o = {
+    matcher: { id: 'byName', options: '/a?user=1' },
+    properties: [{ id: 'unit', value: 's' }],
+  };
+  expect(
+    (await convert(panel('timeseries', [target('A', 'sum(x)')], field({}, [o])))).verdict,
+  ).toBe('approximated');
+  const t = [{ id: 'organize', options: { includeByName: { a: 'https://u:p@h.example' } } }];
+  expect(
+    (await convert(panel('table', [target('A', 'sum by (a) (x)', TABLE)], { transformations: t })))
+      .verdict,
+  ).toBe('approximated');
+  const look = {
+    description: 'https://u:p@h.example',
+    links: [{ title: 'l', url: 'https://u:p@h.example' }],
+  };
+  expect(await convert(panel('timeseries', [target('A', 'sum(x)')], look))).toMatchObject({
+    verdict: 'exact',
+  });
+});
+
+describe('what a source speaks is decided once (third review, 4)', () => {
+  const text = 'sum(up)';
+  it('a variable of an unknown type', async () => {
+    const ds = (query: string) => vars({ name: 'ds', type: 'datasource', query });
+    for (const datasource of ['$ds', { uid: '${ds}' }]) {
+      const p = { ...panel('timeseries', [target('A', text)]), datasource };
+      expect((await convert(p, ds('acme-metrics'))).verdict).toBe('missing');
+      expect((await convert(p, ds('prometheus'))).verdict).toBe('exact');
+    }
+  });
+  it('an unknown type wins over a name in the uid, at the panel and at the query', async () => {
+    for (const type of ['acme-metrics', 'acme-prometheus-like', 'lokix']) {
+      const datasource = { type, uid: 'prometheus' };
+      expect(
+        (await convert({ ...panel('timeseries', [target('A', text)]), datasource })).verdict,
+        type,
+      ).toBe('missing');
+      expect(
+        (await convert(panel('timeseries', [target('A', text, { datasource })]))).verdict,
+        type,
+      ).toBe('missing');
+    }
+  });
+  it('a variable that asks such a source is not asked here', async () => {
+    for (const type of ['acme-metrics', 'mysql']) {
+      const v = {
+        name: 'v',
+        type: 'query',
+        datasource: { type, uid: 'loki' },
+        query: 'label_values(up, a)',
+        current: { value: 'x' },
+      };
+      const r = await convert(panel('timeseries', [target('A', 'sum(x{a="$v"})')]), vars(v));
+      expect(variableQuestions(r.source, new Map())).toEqual([]);
+      expect([r.verdict, r.report.variables[0]?.notes.map((n) => n.code)], type).toEqual([
+        'approximated',
+        expect.arrayContaining(['varForeign']),
+      ]);
+    }
+  });
+});
 
 it('9: few points and a macro of the step', async () => {
   const few = (expr: string, more: Json = { maxDataPoints: 1 }) =>
@@ -785,12 +928,12 @@ it('33: overrides over the limit are counted', async () => {
   expect(r.codes).toContain('overridesCut');
 });
 
-it('34: the log store of a family of plugins', async () => {
+it('34: the log store of a family of plugins, with a language of its own', async () => {
   const r = await convert({
     ...panel('logs', [target('A', '{a="b"} x')]),
     datasource: { type: 'victoriametrics-logs-datasource' },
   });
-  expect((r.spec.panels[0] as DataPanelSpec).query?.lang).toBe('logql');
+  expect(r.verdict).toBe('missing');
 });
 
 it('a query in the form of a table on a kind that shows one value', async () => {

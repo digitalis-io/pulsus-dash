@@ -620,9 +620,12 @@ it('a refused board is not of this run, whoever makes it later (second review, 2
   expect(readFileSync(runFile(), 'utf8')).not.toContain('pending');
   rmSync(join(dir, 'out'), { recursive: true, force: true });
   server.faults.clear();
-  server.faults.set('POST /boards Board 1', 504);
-  await importAll('--no-folders');
-  expect(readFileSync(runFile(), 'utf8')).toContain('pending');
+  for (const status of [500, 502, 504]) {
+    rmSync(join(dir, 'out'), { recursive: true, force: true });
+    server.faults.set('POST /boards Board 1', status);
+    await importAll('--no-folders');
+    expect(readFileSync(runFile(), 'utf8'), String(status)).toContain('pending');
+  }
 });
 
 it('does not import its own output (review of A2, 28)', async () => {
