@@ -170,6 +170,7 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
       expect(update).toHaveBeenCalledTimes(1);
     });
     const saved = await api.getAlertRule(r.uid);
+    expect([r.schemaVersion, saved.schemaVersion]).toEqual([2, 2]);
     expect(saved.spec.queries).toEqual(
       SPEC.queries.map((q) => (q.ref === 'A' ? { ...q, scrapeMs: 60_000 } : q)),
     );
