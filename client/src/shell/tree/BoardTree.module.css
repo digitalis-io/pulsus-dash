@@ -1,8 +1,11 @@
 /* The board tree in the menu (#877, plan §4.5). Rows are the menu's: 28 px, 6 px corners, 8 px in
    from both edges, whatever the level; only their content steps in, 12 px a level. */
+/* Contained: else the areas' sticky rows make the browser draw the page after the menu on layers of its own,
+   where text loses its subpixel smoothing (`golden:log-stream`). */
 .tree {
   margin: 0;
   padding: 0 var(--space-2);
+  contain: paint;
   list-style: none;
 }
 
