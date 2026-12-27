@@ -361,8 +361,9 @@ export function drawBarchart(
     : { x: plot.x, y: plot.y, width: plot.width, height: i.cssH - plot.y };
   const bands: BarHit[] = [];
   const ends: number[] = [];
+  const across: number[] = [];
   const model = (summary: FrameSummary): LayerModel => ({
-    summary: { ...summary, coverage, ...flags, bars: { along: horizontal, ends } },
+    summary: { ...summary, coverage, ...flags, bars: { along: horizontal, ends, across } },
     pick: {
       kind: 'barchart',
       ref: NO_REF,
@@ -453,11 +454,13 @@ export function drawBarchart(
     ctx.font = BAR_FONT;
     // The value stands past the bar's end; a negative one on the other side of 0.
     const label = !spec.valueLabels || (finite && r.value < 0) ? 0 : space['1'];
+    const wide = spec.valueLabels ? ctx.measureText(valueText(r, spec)).width : 0;
     ends.push(
       horizontal
-        ? Math.max(end, zero) + label + (label && ctx.measureText(valueText(r, spec)).width)
+        ? Math.max(end, zero) + label + (label && wide)
         : Math.min(end, zero) - label - (label && BAR_LABEL_HEIGHT),
     );
+    across.push(Math.max(thick, horizontal && spec.valueLabels ? BAR_LABEL_HEIGHT : wide));
     drawName(i, spec, lay, plot, r, lay.names?.[k] ?? null, centre);
     if (spec.valueLabels) {
       // The label rides the growing bar end and fades in with it.

@@ -292,7 +292,7 @@ describe('the alert line of a bar chart', () => {
     valueAxis: { min: 0, max: 3, manual: false },
     thresholdLabels: [],
     eventLabels: [],
-    bars: { along: false, ends: [200, 200] },
+    bars: { along: false, ends: [200, 200], across: [28, 28] },
   };
   const open = async (options: DataPanelSpec['vis']['options']) => {
     const p = bar('p-1', 'Versions');
