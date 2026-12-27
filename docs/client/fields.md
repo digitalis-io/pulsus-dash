@@ -116,7 +116,8 @@ goes together is `nulls` and `connectBelowMs`: a style that sets `nulls` brings 
 
 ## A style per series
 
-`ResolvedField.style` holds a series' merged option keys, or null. `boards/fieldStyles.ts` turns it into
+`ResolvedField.style` holds a series' merged option keys, or null. `resolveOwn` (`vis/style.ts`), called by
+`boards/panelFields.ts`, turns it into
 the seam's `seriesStyle[key].own`, a complete `LineStyle` ([ADR-0090](../../designs/adr/0090-a-line-style-per-series.md)):
 its keys over what the series is drawn with when nothing styles it. That is `vis.options`, or on the
 right axis beside left series `plainOptions(vis.options)`: a plain line of the panel's width, stack,
@@ -148,11 +149,12 @@ the summary.
 | What | Rule |
 |---|---|
 | Side | `axisPlacement` set by an override wins. Otherwise, when no field is placed right (a stored right axis changes nothing here), the visible left fields' unit *dimensions* in field order decide: the first stays left, the unplaced fields of the second go right (a plain right axis is added), a third or later stays left |
+| Apart from the panel's stack | with no field on the right after that, the fields whose own style takes them out of the panel's percent stack, or into one, go right (`sidesOf`). The others keep their axis and look, whichever comes first. With the right axis taken they stay, and the note shows. Two units never share a percent stack through a style |
 | Dimension | bytes and bits (any prefix) each split by per second; time by base; `percent`; `percentunit`; `none` and `plain` together; a suffix by its text |
-| Unit | each axis's ticks are in the unit of its first visible field when it differs from the panel's (`AxisSpec.unit`); both renderers draw it |
+| Unit | each axis's ticks are in the unit of its first visible field when it differs from the panel's (`AxisSpec.unit`); once a series has a style, percent for a percent stack, by the first field that stacks as the panel does; both renderers draw it |
 | Limits | the least `min` and the greatest `max` of every field on the axis's scale, where `vis.axes` stores none; none when min ≥ max. A `hidden` field is drawn on the left scale and counts there |
 | Band | with no visible field on the left, the left axis is `hidden` (no band, no reserved width), whatever its stored placement |
-| Note | when a side's visible fields mix dimensions, the header shows "Some series use other units than their axis" |
+| Note | when a side's visible fields mix dimensions, or shares and values, the header shows "Some series use other units than their axis" |
 
 ## Stat
 
@@ -223,9 +225,14 @@ shows "This server does not support field overrides yet" (`fieldsUnsupported`). 
 
 `changeKind` (`boards/heldFields.ts`) splits `fields` (`splitFields`) into what the new kind takes and
 the rest. The rest is `held` in the board page's editor state, by panel, set in the same action as the
-panel's change and undone with it; `takeHeld` puts it back when the kind returns, and the editor says
+panel's change and undone with it; `joinFields` (in `changeKind`) puts it back when the kind returns, and the editor says
 how many are held (`data-held-fields`). It is never in the spec: loading, saving, and removing the
 panel or its section drop it. A duplicated panel copies it.
+
+A held part goes by place, not by matcher: `at` counts the overrides that stayed, and `kept` says whether
+the rest of its override is the one there. So two cards of one matcher keep their order and which one
+wins. `moveHeld` takes the parts along when the cards move, go or come; a card that is empty while a value
+is typed keeps its part by its id. Remove takes the card's own part, Undo brings both back.
 
 ## Parity and tests
 

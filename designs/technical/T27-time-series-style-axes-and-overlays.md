@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.42-rc · 2026-12-26 |
+| **Version** | 1.42-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -102,8 +102,10 @@ order per group and axis, on the union of the group's sample times: a series wit
 adds 0 there, while its own band shows its gap. `percent` divides each value by the group's sum of
 absolute values at that time (sum 0 → every share 0) and the axis shows 0–100 %. Negative values stack
 downward from 0 in their own pile. Tooltips, the table view and the CSV show the raw value, plus
-"stacked total" for the group: one for each axis with two or more stacked series, in its unit, and
-the axis in its name only when both have one. A stacked series' fill runs from its base to its top.
+"stacked total" for each stack (axis, mode and group) of two or more series, in its axis's unit (a
+`percent` stack's in its series' unit): the sum of the raw values shown, a negated series' too. Its name
+has the axis only when both have a total, the group when its axis has several, and "100 %" when a
+`percent` stack shares its group's name with another. A stacked series' fill runs from its base to its top.
 
 #### T27-005 — Negative-Y
 **MUST** — `transform: 'negativeY'` draws −v; tooltips, the legend's Last, the table view and the CSV
@@ -134,8 +136,13 @@ and bits, any prefix, each split by per second; time by base; `percent`; `percen
 dimension stays left, the unplaced fields of the second go right, and a third or later stays left with
 the header note "Some series use other units than their axis" (any side mixing dimensions). A field
 an override placed keeps its side. It sets log when the drawn range spans more than 3 decades and the
-axis is not stored. When a series has a style of its own, shares of a percent stack are a dimension of
-their own here, and each axis's unit is percent when its first visible field is in such a stack.
+axis is not stored. A series' own style never changes how the others are stacked, which axis they are on
+or how they look, and never puts two units into one percent stack: the sides are first those of the
+units alone. Then, with no field on the right, the unplaced fields that their own style takes out of the
+panel's percent stack, or into one, go right (those of the first one's dimension). With the right axis
+taken they stay, and the note shows. With an own style in play each axis's unit is written for it:
+percent when the first visible field on it that stayed as the panel stacks (else the first) is in a
+percent stack.
 
 A right-axis series beside left ones is a plain line of the panel's width, stack, transform and missing
 data: no fill, area, points, dashes or bars, whatever the panel's style, on every renderer. An override's
@@ -184,7 +191,7 @@ over **all** series: (1) fills, then automatic areas; (2) bars; (3) strokes and 
 the groups being the series of one side and one style, left before right, then the panel's own style, then
 by first series; (4) the problem series. So no fill or bar covers a line, and a panel of one style is
 drawn as before. The automatic area counts all shown series and is drawn under the plain ones. The
-legend's, tooltip's and Inspector's swatches show each series' look once one has a style: a short line,
+legend's and tooltip's swatches show each series' look once one has a style: a short line,
 dashes, dots, a disc (points only) or a square (bars, a fill alone); otherwise, and under Colour by, a
 square.
 
@@ -626,4 +633,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.39-rc | 2026-12-26 | #856: T27-013 the alerts of heatmaps and state timelines: marks and lanes under the cells, no line, the tint behind a heatmap's cells only, no band on a low plot; §5 `alerts` on both specs and `alertBand` |
 | 1.40-rc | 2026-12-26 | #866: T27-006 an axis shows more decimals than chosen when its ticks need them to differ |
 | 1.41-rc | 2026-12-26 | #565: T27-006 a stored right axis keeps the automatic sides; T27-004 the tooltip's stacked total is each axis's own |
-| 1.42-rc | 2026-12-26 | #565 part B: T27-005, T27-006, T27-010, T27-014 series with styles of their own: the passes, a plain right-axis series on every renderer, shares as a dimension, swatch shapes, the hover's dim per axis; T27-004 a total takes two stacked series on its axis; §5 `SeriesStyle { axis, own }`; S8 `line-mixed`; ADR-0090 |
+| 1.42-rc | 2026-12-27 | #565 part B: T27-005, T27-006, T27-010, T27-014 series with styles of their own: the passes, a plain right-axis series on every renderer, a series apart from a percent stack moves and the others stay, swatch shapes, the hover's dim per axis; T27-004 a total for each stack of two or more series; §5 `SeriesStyle { axis, own }`; S8 `line-mixed`; ADR-0090 |

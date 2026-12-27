@@ -1272,7 +1272,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                             lane: u16,
                             fm: (u32, u32, f32)|
              -> Option<MarkItem> {
-                let stacked = stacked_data.as_deref().filter(|st| st.style.is_some())?;
+                let stacked = stacked_data.as_deref()?;
                 let t = TotalIn {
                     stacked,
                     model,

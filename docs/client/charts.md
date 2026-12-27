@@ -514,8 +514,10 @@ max and last, the auto domain and the range morph's target are read from them. A
 value axis is in `percent` (0–100 %), its minimum band too (`axisUnitOf`); the tooltip keeps the
 panel's unit. The hover rows carry each series' own value (`value`) and, stacked, the top it is
 drawn at (`drawn`: the dots and the click's nearest row use it); the tooltip adds a **Stacked
-total** row, the sum of the rows' own values, or one for each axis in its unit when both have a pile
-(`stackSides`). An axis with one stacked series has no total.
+total** row, the sum of the rows' own values, one for each stack (axis, mode and group;
+`stackedTotals`, `stackSides`) of two or more series. A negated series counts with the value its row
+shows. A name says only what tells it apart: the axis when both have a total, the group when an axis
+has several, "100 %" when two stacks have one group name.
 
 **Fill** (T27-003, `canvas2d/fill.ts`). With a value, every shown series is filled (no 1–4 cap, no
 selection cut-off; under a selection the unmatched fills dim to `opacity.dimmed` with their lines)
@@ -814,10 +816,14 @@ along the screen.
   matched plain lines come last. A hover dims the other plain lines of the hovered one's axis.
 - **Forced colours, reduced transparency:** `withoutFill` clears the fill of every `own`; a series that
   was its fill alone gets a line.
-- **Isolating** a series sends its look as `own` (`sameStyle`), so a right-axis series alone keeps it.
+- **Isolating** a right-axis series keeps its plain line (`sameStyle`): as the spec's `style` when no
+  series has an `own`, so the panel still counts as one without; else as its `own`. The legend's
+  swatches come from the whole panel's spec.
+- **Bars on the second axis** stand on its own 0 (`secondFloor`), projected like their values.
 - **Swatches:** with any `own`, `swatchShapes(spec, keys)` gives each series' shape, `line`, `dash`,
   `dot`, `disc` (points alone) or `square` (bars, a fill alone). `Swatch.tsx` draws it (`data-shape`) in
-  the legend table, the list and compact legends, the tooltip and the Inspector. Without an `own`, and
+  the legend table, the list and compact legends and the tooltip. The Inspector's stays a square:
+  the series' colour beside its name. Without an `own`, and
   under a colour scale, a swatch is the square of before.
 
 The gallery page is `line-mixed`.

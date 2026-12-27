@@ -18,7 +18,7 @@ Overrides (T28) select series; the engine must not learn selectors, option keys 
 
 1. **The seam carries whole styles.** `SeriesStyle` is `{ axis?, own? }`. `own` is a complete
    `LineStyle`, present whenever an override sets a `style`. The host merges option keys once
-   (`fieldStyles.ts`): the override's over what the series is drawn with when nothing styles it.
+   (`resolveOwn` in `vis/style.ts`, called by `panelFields.ts`): the override's over what the series is drawn with when nothing styles it.
 2. **What a series is drawn with** without an `own`: the panel's `style`, except on the right
    axis beside left series, where it is a plain line of the panel's width, stack, transform and
    missing data, without fill, points, dashes or bars (`plainOf`). Both renderers do so.
@@ -34,14 +34,19 @@ Overrides (T28) select series; the engine must not learn selectors, option keys 
    every Line are items of their own (`MarkItem::Sweep`). The front pose is the 2D picture.
 7. **The deferred total is per Line item** (axis and stack group), with its own read-back. This also
    mends two-axis panels, where the last item's total stood for all.
-8. **With any `own`, the host writes both axes' units**, and shares of a percent stack count as a
-   unit of their own for the automatic right axis.
+8. **With any `own`, the host writes both axes' units**, percent included. The sides are those of the
+   units alone, so a style on one series never changes how the others stack, and two units never share a
+   percent stack. A series whose own style takes it out of the panel's percent stack, or into one, goes
+   to the right axis when no series is there; the others keep their axis and look, in any order.
 
 ## Consequences
 
 - A panel without `own` sends the spec it sent before. Its picture is unchanged, except: a
   selection dims right-axis series too; at panel width 0 right-axis series show; on Canvas 2D a
-  right-axis series beside left ones is plain, as on the engine.
+  right-axis series beside left ones is plain, as on the engine; isolated from the legend, a right-axis
+  series stays the plain line it was; and under forced colours or reduced transparency a panel that was
+  its fill alone (width 0) is a line, not nothing.
+- The tooltip's stacked total is one for each stack of two or more series; a stack of one has none.
 - Each group is a chunk of its own: its series' samples copied in the worker for each build, as the
   split by axis already was, and uploaded once while the data and the styles stay. A series is in
   one group, so the uploads do not grow with the number of styles.
@@ -51,6 +56,7 @@ Overrides (T28) select series; the engine must not learn selectors, option keys 
 
 | Alternative | Why not |
 |---|---|
+| Shares of 100 % as one unit of their own for the automatic right axis | Bytes and seconds would share a stack as soon as one series has any style, and the first series to leave a stack would push the others to the right, where they lose their fill |
 | Partial styles on the seam, merged in each renderer | Three mergers to keep equal, and the base differs by side |
 | Style per series as uniforms of one Line item | Bars, points and dashes are other pipelines, and the passes must interleave over all series |
 | Draw the groups one after another, each complete | A later group's fill covers an earlier group's line |

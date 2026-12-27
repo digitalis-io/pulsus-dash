@@ -1283,8 +1283,12 @@ Series stack with the others of the same axis, stacking and stack group. Once a 
 style of its own, the legend and the tooltip draw each series' colour in its shape: a short line,
 dashes, dots, a disc for points or a square for bars. **3D** shows the same styles in its lanes.
 
-Shares of a **100 %** stack beside other values go to an axis of their own: the others move to the
-right axis unless an override places them.
+A series you take out of a **100 %** stack moves to the right axis, and the rest of the stack stays as it
+was; so does a series you put into one. Set its **Axis** to choose yourself. When both axes are in use it
+stays, and the header says that some series use other units than their axis.
+
+The tooltip has a **Stacked total** for each stack of two or more series, named by axis or stack group when
+there are several.
 
 A server older than this version refuses such a board with "This server does not support a style per
 series yet", and the board keeps its last saved form.

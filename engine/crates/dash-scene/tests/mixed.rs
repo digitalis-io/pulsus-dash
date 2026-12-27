@@ -516,6 +516,34 @@ fn each_stack_has_its_total() {
     assert_eq!(totals, 2);
 }
 
+/// Code review B1, 7: every series in the same stack of its own is one style, and has the total that
+/// the same stack set on the panel has.
+#[test]
+fn a_stack_every_series_has_of_its_own_has_its_total() {
+    let c = chunk(1, &[UP, UP, UP]);
+    let stacked = json!({"fill": null, "stack": {"mode": "normal", "group": "A"}});
+    let totals = |s: &Value| {
+        orbit(&viewport(s, &c))
+            .list
+            .items
+            .iter()
+            .filter(|i| {
+                matches!(i, MarkItem::Line { colour_slots, .. }
+                    if colour_slots[..] == [dash_marks::MUTED_SLOT])
+            })
+            .count()
+    };
+    assert_eq!(totals(&spec(stacked.clone(), &[])), 1);
+    let own_all = [
+        own(stacked.clone()),
+        own(stacked.clone()),
+        own(stacked.clone()),
+    ];
+    let plain = json!({"fill": null, "stack": null});
+    assert_eq!(totals(&spec(plain.clone(), &own_all)), 1);
+    assert_eq!(totals(&spec(plain, &[])), 0);
+}
+
 /// T27-005, T27-006: 0 is the top of the axis with a negated series, and of no other: the same
 /// values drawn, negated or the data's own.
 #[test]
@@ -564,4 +592,18 @@ fn an_axis_shows_the_unit_it_is_given() {
         panic!("one axis")
     };
     assert!(second.axis.labels.iter().all(|l| l.text.contains("rps")));
+}
+
+/// Code review B1, 1: a right-axis series alone (isolated from the legend) in a percent stack, with
+/// no style per series, reads in percent whatever its axis's own unit.
+#[test]
+fn a_right_series_alone_keeps_percent() {
+    let share = json!({"fill": null, "stack": {"mode": "percent", "group": "A"}});
+    let mut s = spec(share, &[json!({"axis": "right"})]);
+    s["axes"] = json!([{"side": "left"}, {"side": "right", "unit": {"kind": "bytes"}}]);
+    let Some(p) = build_frame(&viewport(&s, &chunk(1, &[UP]))).pick else {
+        panic!("no pick")
+    };
+    assert!(!p.axis.labels.is_empty());
+    assert!(p.axis.labels.iter().all(|l| l.text.contains('%')));
 }
