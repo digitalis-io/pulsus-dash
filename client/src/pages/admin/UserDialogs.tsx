@@ -1,0 +1,404 @@
+/**
+ * The dialogs of the Users page (#60): add, edit, a new temporary password, disable, enable. The server's
+ * refusal is worded in place. When somebody else has changed the user meanwhile nothing is written: the dialog
+ * says what changed and goes on from there. A temporary password is in this component's state only, while it shows.
+ */
+import { useEffect, useRef, useState, type JSX, type ReactNode, type SyntheticEvent } from 'react';
+import { Label, RadioButton, RadioField, RadioGroup, Text } from 'react-aria-components';
+import type { TemporaryPassword, User, UsersApi } from '../../api/users';
+import type { Role } from '../../api/types';
+import { formatMoment } from '../../i18n/format';
+import { tu, type UsersMessageId } from '../../i18n/messages.users';
+import { Button } from '../../kit/Button';
+import { cx } from '../../kit/cx';
+import { ModalDialog, type ModalDialogProps } from '../../kit/Dialog';
+import { Icon } from '../../kit/Icon';
+import { TextField } from '../../kit/TextField';
+import { useUnsaved } from '../../state/unsaved';
+import { StateEncoding } from '../../theme/stateEncoding';
+import { RoleTag, Tile } from './UserParts';
+import { editOf, refusalOf, ROLES, roleName, type Refusal } from './usersModel';
+import styles from './Users.module.css';
+
+export type UserDialog =
+  | { readonly kind: 'add' }
+  | { readonly kind: 'edit' | 'reset' | 'disable' | 'enable'; readonly user: User };
+
+export interface UserDialogsProps {
+  readonly open: UserDialog;
+  readonly users: () => Promise<UsersApi>;
+  readonly now: () => number;
+  readonly timeZone: string;
+  /** A change was made: the user after it, and what to say. */
+  readonly onChanged: (user: User, said: string) => void;
+  /** Nothing was made, but the list may be old. `fatal`: the caller may not manage users any more. */
+  readonly onStale: (fatal: boolean) => void;
+  readonly onClose: () => void;
+}
+
+const ICON = { edit: 'pencil', reset: 'lock', disable: 'pause', enable: 'play' } as const;
+
+export function UserDialogs(p: UserDialogsProps): JSX.Element {
+  const [made, setMade] = useState<TemporaryPassword | null>(null);
+  if (made !== null) {
+    return <PasswordDialog made={made} now={p.now()} zone={p.timeZone} onClose={p.onClose} />;
+  }
+  if (p.open.kind === 'add' || p.open.kind === 'edit') {
+    return <UserForm {...p} was={p.open.kind === 'add' ? null : p.open.user} onMade={setMade} />;
+  }
+  return <Confirm {...p} kind={p.open.kind} was={p.open.user} onMade={setMade} />;
+}
+
+/** Runs one change at a time and words its refusal. */
+function useChange(p: UserDialogsProps, first: User | null, password: boolean) {
+  const [was, setWas] = useState(first);
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const run = async (f: (api: UsersApi, was: User | null) => Promise<void>): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await f(await p.users(), was);
+    } catch (e) {
+      const r = refusalOf(e, was, password);
+      setRefusal(r);
+      if (r.current !== undefined) setWas(r.current);
+      if (r.at === 'form') p.onStale(r.fatal === true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { was, busy, refusal, setRefusal, run };
+}
+
+/** A dialog that can't be left while the server works: its answer may hold a password. */
+function Shell({
+  busy,
+  ...p
+}: Pick<ModalDialogProps, 'title' | 'icon'> & {
+  busy: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}): JSX.Element {
+  const { onClose, ...rest } = p;
+  return (
+    <ModalDialog
+      {...rest}
+      isOpen
+      onCloseRequest={() => !busy}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    />
+  );
+}
+
+function Alert({ refusal }: { readonly refusal: Refusal | null }): JSX.Element {
+  const text = refusal?.at === 'form' ? refusal.text : '';
+  return (
+    <p role="alert" className={cx(styles['error'], StateEncoding.failing.className)}>
+      {text !== '' && (
+        <>
+          <span aria-hidden="true">{StateEncoding.failing.glyph}</span>
+          <span>{text}</span>
+        </>
+      )}
+    </p>
+  );
+}
+
+function RolePicker(p: {
+  readonly value: Role;
+  readonly onChange: (r: Role) => void;
+  readonly kept: User['kept'];
+  readonly isReadOnly: boolean;
+}): JSX.Element {
+  return (
+    <RadioGroup
+      value={p.value}
+      onChange={(v) => {
+        p.onChange(v as Role);
+      }}
+      isDisabled={p.kept !== undefined}
+      isReadOnly={p.isReadOnly}
+      className={cx(styles['roles'])}
+    >
+      <Label className={cx(styles['label'])}>{tu('users.role')}</Label>
+      <div className={cx(styles['roleList'])}>
+        {ROLES.map((r) => (
+          <RadioField key={r} value={r} className={cx(styles['roleField'])} data-role={r}>
+            <RadioButton className={cx(styles['roleButton'])}>
+              <span className={cx(styles['dot'])} aria-hidden="true" />
+              <span className={cx(styles['roleName'])}>{roleName(r)}</span>
+            </RadioButton>
+            <Text slot="description" className={cx(styles['roleText'])}>
+              {tu(`users.role.${r}`)}
+            </Text>
+          </RadioField>
+        ))}
+      </div>
+      {p.kept !== undefined && (
+        <Text slot="description" className={cx(styles['hint'])}>
+          {tu(`users.kept.${p.kept}`)}
+        </Text>
+      )}
+    </RadioGroup>
+  );
+}
+
+type MadeProps = UserDialogsProps & { readonly onMade: (m: TemporaryPassword) => void };
+
+/** Add and Edit. The e-mail is fixed once the user exists. */
+function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
+  const { was, busy, refusal, setRefusal, run } = useChange(p, p.was, p.was === null);
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState(p.was?.name ?? '');
+  const [role, setRole] = useState<Role>(p.was?.role ?? 'viewer');
+  const form = useRef<HTMLFormElement>(null);
+  const change = was === null ? {} : editOf(was, name, role);
+  const dirty = was === null ? email !== '' || name !== '' : Object.keys(change).length > 0;
+  useUnsaved(dirty);
+  // What somebody else changed meanwhile shows here at once, unless this person had changed it too.
+  const [base, setBase] = useState(was);
+  if (was !== null && base !== null && was !== base) {
+    if (name === base.name) setName(was.name);
+    if (role === base.role || was.kept !== undefined) setRole(was.role);
+    setBase(was);
+  }
+  const at = refusal?.at;
+  useEffect(() => {
+    if (at === 'email' || at === 'name') {
+      form.current?.querySelector<HTMLInputElement>(`[name="${at}"]`)?.focus();
+    }
+  }, [at, refusal]);
+  const send = (): void => {
+    if (was === null && email.trim() === '') {
+      setRefusal({ at: 'email', text: tu('users.error.email') });
+      return;
+    }
+    if (name.trim() === '') {
+      setRefusal({ at: 'name', text: tu('users.error.name') });
+      return;
+    }
+    if (was !== null && !dirty) {
+      p.onClose();
+      return;
+    }
+    void run(async (api, user) => {
+      if (user === null) {
+        const made = await api.add({ email, name, role });
+        p.onChanged(made.user, tu('users.added', { name: made.user.name }));
+        p.onMade(made);
+        return;
+      }
+      const after = await api.edit(user.id, user.etag, change);
+      p.onChanged(after, tu('users.saved', { name: after.name }));
+      p.onClose();
+    });
+  };
+  return (
+    <Shell
+      title={tu(was === null ? 'users.addTitle' : 'users.editTitle')}
+      icon={was === null ? 'plus' : 'pencil'}
+      busy={busy}
+      onClose={p.onClose}
+    >
+      <form
+        ref={form}
+        noValidate
+        autoComplete="off"
+        className={cx(styles['form'])}
+        onSubmit={(e: SyntheticEvent) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        {was === null ? (
+          <div className={cx(styles['withHint'])}>
+            <TextField
+              label={tu('users.email')}
+              name="email"
+              type="email"
+              autoComplete="off"
+              autoFocus
+              isReadOnly={busy}
+              value={email}
+              onChange={(v) => {
+                setEmail(v);
+                setRefusal(null);
+              }}
+              error={at === 'email' ? (refusal?.text ?? null) : null}
+            />
+            <p className={cx(styles['hint'])}>{tu('users.emailHint')}</p>
+          </div>
+        ) : (
+          <Who user={was} />
+        )}
+        <TextField
+          label={tu('users.name')}
+          name="name"
+          autoComplete="off"
+          autoFocus={was !== null}
+          isReadOnly={busy}
+          value={name}
+          onChange={(v) => {
+            setName(v);
+            setRefusal(null);
+          }}
+          error={at === 'name' ? (refusal?.text ?? null) : null}
+        />
+        <RolePicker value={role} onChange={setRole} kept={was?.kept} isReadOnly={busy} />
+        {was !== null && role !== was.role && (
+          <p className={cx(styles['hint'])}>{tu('users.atOnce')}</p>
+        )}
+        <Alert refusal={refusal} />
+        <Actions
+          busy={busy}
+          confirm={tu(was === null ? 'users.addConfirm' : 'users.save')}
+          isDisabled={was !== null && !dirty}
+        />
+      </form>
+    </Shell>
+  );
+}
+
+function Actions(p: {
+  readonly busy: boolean;
+  readonly confirm: string;
+  readonly isDisabled?: boolean;
+  readonly onConfirm?: () => void;
+}): JSX.Element {
+  return (
+    <div className={cx(styles['dialogActions'])}>
+      <Button slot="close" isDisabled={p.busy}>
+        {tu('users.cancel')}
+      </Button>
+      <Button
+        variant="primary"
+        isPending={p.busy}
+        isDisabled={p.isDisabled === true}
+        {...(p.onConfirm === undefined ? { type: 'submit' } : { onPress: p.onConfirm })}
+      >
+        {p.confirm}
+      </Button>
+    </div>
+  );
+}
+
+/** Whom the dialog is about. */
+function Who({ user }: { readonly user: User }): JSX.Element {
+  return (
+    <div className={cx(styles['who'])}>
+      <Tile user={user} />
+      <span className={cx(styles['person'])}>
+        <span className={cx(styles['name'])}>{user.name}</span>
+        <span className={cx(styles['email'])}>{user.email}</span>
+      </span>
+      <RoleTag role={user.role} />
+    </div>
+  );
+}
+
+function Confirm(
+  p: MadeProps & { readonly kind: 'reset' | 'disable' | 'enable'; readonly was: User },
+): JSX.Element {
+  const { kind } = p;
+  const change = useChange(p, p.was, kind === 'reset');
+  const { busy, refusal, run } = change;
+  const was = change.was ?? p.was;
+  const send = (): void => {
+    void run(async (api) => {
+      if (kind === 'reset') {
+        const made = await api.reset(was.id, was.etag);
+        p.onChanged(made.user, tu('users.wasReset', { name: made.user.name }));
+        p.onMade(made);
+        return;
+      }
+      const after = await api.edit(was.id, was.etag, { active: kind === 'enable' });
+      const said = kind === 'enable' ? 'users.wasEnabled' : 'users.wasDisabled';
+      p.onChanged(after, tu(said, { name: after.name }));
+      p.onClose();
+    });
+  };
+  const body: UsersMessageId =
+    kind === 'enable' && was.password === 'expired' ? 'users.enableNeeds' : `users.${kind}Body`;
+  return (
+    <Shell title={tu(`users.${kind}Title`)} icon={ICON[kind]} busy={busy} onClose={p.onClose}>
+      <Who user={was} />
+      <p className={cx(styles['line'])}>{tu(body, { name: was.name, role: roleName(was.role) })}</p>
+      <Alert refusal={refusal} />
+      <Actions busy={busy} confirm={tu(`users.${kind}Confirm`)} onConfirm={send} />
+    </Shell>
+  );
+}
+
+/** Shown once. Only its own button closes it, so that a stray click doesn't lose it. */
+function PasswordDialog(p: {
+  readonly made: TemporaryPassword;
+  readonly now: number;
+  readonly zone: string;
+  readonly onClose: () => void;
+}): JSX.Element {
+  const { user, temporaryPassword } = p.made;
+  const [copied, setCopied] = useState<'users.copied' | 'users.copyByHand' | null>(null);
+  const text = useRef<HTMLElement>(null);
+  // A reload would lose it: the browser asks first.
+  useUnsaved(true);
+  const copy = (): void => {
+    // Without https there is no `navigator.clipboard`: the call throws inside the promise.
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(temporaryPassword))
+      .then(
+        () => {
+          setCopied('users.copied');
+        },
+        () => {
+          if (text.current !== null) getSelection()?.selectAllChildren(text.current);
+          setCopied('users.copyByHand');
+        },
+      );
+  };
+  const until = Date.parse(user.temporaryUntil ?? '');
+  return (
+    <ModalDialog
+      title={tu('users.passwordTitle')}
+      icon="lock"
+      isOpen
+      isDismissable={false}
+      onOpenChange={(open) => {
+        if (!open) p.onClose();
+      }}
+    >
+      <p className={cx(styles['line'])}>
+        {tu('users.passwordFor', { name: user.name, email: user.email })}
+      </p>
+      <div className={cx(styles['secret'])}>
+        <code
+          ref={text}
+          translate="no"
+          aria-label={tu('users.passwordLabel', { name: user.name })}
+          className={cx(styles['secretText'])}
+        >
+          {/* Five at a time to read out; a copy has no gaps. */}
+          {(temporaryPassword.match(/.{1,5}/g) ?? []).map((part, i) => (
+            <span key={i}>{part}</span>
+          ))}
+        </code>
+        <Button variant="primary" autoFocus onPress={copy}>
+          <Icon name={copied === 'users.copied' ? 'check' : 'copy'} />
+          {tu('users.copy')}
+        </Button>
+      </div>
+      <p role="status" className={cx(styles['copied'])}>
+        {copied === null ? '' : tu(copied)}
+      </p>
+      <p className={cx(styles['hint'])}>
+        {tu('users.passwordOnce', { time: formatMoment(until, p.now, p.zone) })}
+      </p>
+      <div className={cx(styles['dialogActions'])}>
+        <Button slot="close">{tu('users.done')}</Button>
+      </div>
+    </ModalDialog>
+  );
+}

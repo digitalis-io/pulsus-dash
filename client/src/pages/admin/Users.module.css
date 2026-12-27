@@ -1,0 +1,523 @@
+/* Admin › Users and its dialogs (#60): the list as the other lists are, a card of 8 px with hairlines, controls of
+   6 px, tags of 4 px. A role has a hue, on the person's tile and its tag; it is a kind, never a state (VL-003).
+   Tokens only. */
+
+.page {
+  gap: var(--space-3);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.search {
+  display: inline-flex;
+  align-items: center;
+  width: calc(var(--space-16) * 5);
+  max-width: 100%;
+  min-height: var(--space-8);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius);
+  background: var(--field);
+  box-shadow: inset 0 var(--border-hairline) 0 var(--card-shade);
+}
+
+.search:focus-within {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--space-6);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  outline: none;
+}
+
+.searchInput::placeholder {
+  color: var(--text-muted);
+}
+
+.searchInput::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.hint,
+.notice {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.notice {
+  flex: 1;
+  color: var(--text);
+  text-align: end;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.failed > p {
+  margin: 0;
+}
+
+/* ---- The list ---- */
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+}
+
+.table th {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  color: var(--text-muted);
+  font-weight: var(--font-weight-medium);
+  text-align: start;
+}
+
+.table td {
+  height: calc(var(--space-12) + var(--space-1));
+  padding: var(--space-1) var(--space-3);
+}
+
+.table tbody tr + tr td {
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.table tbody tr:hover td {
+  background: var(--row-hover);
+}
+
+.table tbody tr:last-child td:first-child {
+  border-end-start-radius: var(--radius-md);
+}
+
+.table tbody tr:last-child td:last-child {
+  border-end-end-radius: var(--radius-md);
+}
+
+.colRole {
+  width: calc(var(--space-16) * 2);
+}
+
+.colStatus {
+  width: calc(var(--space-16) * 3 + var(--space-4));
+}
+
+.colLast {
+  width: calc(var(--space-16) * 2 + var(--space-8));
+}
+
+.colMenu {
+  width: calc(var(--size-control) + var(--space-6));
+  text-align: end;
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.person {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nameLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.name,
+.email {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.name {
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.email {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+}
+
+.watch {
+  color: var(--state-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.narrow {
+  display: none;
+}
+
+.chip,
+.roleTag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--space-5);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-xs);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.chip {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--hairline);
+  color: var(--text-muted);
+}
+
+.tile,
+.roleTag,
+.roleField {
+  --role: var(--text-muted);
+}
+
+.tile[data-role='responder'],
+.roleTag[data-role='responder'],
+.roleField[data-role='responder'] {
+  --role: var(--series-5);
+}
+
+.tile[data-role='editor'],
+.roleTag[data-role='editor'],
+.roleField[data-role='editor'] {
+  --role: var(--series-1);
+}
+
+.tile[data-role='admin'],
+.roleTag[data-role='admin'],
+.roleField[data-role='admin'] {
+  --role: var(--series-7);
+}
+
+/* The text is the theme's own: the hue alone would not be read on its tint in every case. */
+.roleTag {
+  background: color-mix(in srgb, var(--role) 18%, transparent);
+  box-shadow: inset 0 0 0 var(--border-hairline) color-mix(in srgb, var(--role) 40%, transparent);
+  color: var(--text);
+}
+
+.tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(165deg, var(--accent-sheen), transparent 60%),
+    color-mix(in srgb, var(--role) 26%, var(--surface-1));
+  box-shadow:
+    inset 0 0 0 var(--border-hairline) color-mix(in srgb, var(--role) 45%, transparent),
+    var(--elevation-1);
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.table tr[data-disabled] .tile,
+.table tr[data-disabled] .roleTag {
+  --role: var(--text-muted);
+}
+
+.table tr[data-disabled] .name,
+.table tr[data-disabled] .tile,
+.table tr[data-disabled] .roleTag {
+  color: var(--text-muted);
+}
+
+.menu {
+  max-width: calc(var(--space-16) * 4 + var(--space-8));
+}
+
+.hidden {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- Sign-in is off ---- */
+
+.offBody {
+  max-width: calc(var(--space-16) * 8);
+  margin: 0 0 var(--space-3);
+  color: var(--text-muted);
+}
+
+.command {
+  display: inline-block;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--code-surface);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--hairline);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* ---- The dialogs ---- */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.withHint {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.line {
+  margin: 0;
+  line-height: var(--line-height-normal);
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--hairline);
+}
+
+.label {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.roles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* One well with four rows, the chosen one lit in its role's hue. */
+.roleList {
+  overflow: hidden;
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.roleField {
+  display: grid;
+  grid-template-columns: calc(var(--space-16) + var(--space-12)) minmax(0, 1fr);
+  align-items: center;
+  min-height: var(--space-10);
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+}
+
+.roleField + .roleField {
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.roleField[data-selected] {
+  background: color-mix(in srgb, var(--role) 14%, transparent);
+  box-shadow: inset var(--space-0-5) 0 0 var(--role);
+}
+
+.roleField[data-disabled] {
+  cursor: default;
+}
+
+.roleField[data-disabled]:not([data-selected]) {
+  opacity: var(--opacity-dimmed);
+}
+
+.roleField:has([data-focus-visible]) {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.roleButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-target-min);
+  cursor: inherit;
+}
+
+.dot {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: 50%;
+  background: var(--field);
+}
+
+.roleField[data-selected] .dot {
+  border-color: var(--accent);
+  background: var(--accent-fill);
+  box-shadow: inset 0 0 0 calc(var(--border-hairline) * 3) var(--field);
+}
+
+.roleName {
+  font-weight: var(--font-weight-medium);
+}
+
+.roleText {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.error {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--state-text);
+  font-size: var(--font-size-sm);
+}
+
+.error:empty {
+  display: none;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+.secret {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, var(--accent-wash), transparent), var(--code-surface);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+}
+
+.secretText {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-medium);
+  user-select: all;
+}
+
+.copied {
+  min-height: calc(var(--font-size-sm) * 1.5);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 860px) {
+  .table .colLast {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .table .colStatus {
+    display: none;
+  }
+
+  .colRole {
+    width: calc(var(--space-16) + var(--space-10));
+  }
+
+  .narrow {
+    display: block;
+  }
+
+  .narrow > span {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0 var(--space-1);
+  }
+
+  .roleField {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--space-2);
+  }
+
+  .secretText {
+    font-size: var(--font-size-lg);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .table {
+    background: var(--surface-1);
+  }
+}
+
+@media (forced-colors: active) {
+  .table {
+    border: var(--border-hairline) solid CanvasText;
+    background: Canvas;
+  }
+
+  .roleField[data-selected] .dot {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .tile,
+  .chip,
+  .roleTag {
+    border: var(--border-hairline) solid CanvasText;
+  }
+}
