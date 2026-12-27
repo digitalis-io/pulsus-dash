@@ -402,7 +402,8 @@ function clipBar(x0: number, y0: number, x1: number, y1: number, plot: PlotRect)
  * smallest sample spacing; `LONE_BAR_SHARE` of the window for one sample), before, centred on or
  * after the sample time, from its stacked `base` (T27-004) or the axis floor to the value. With
  * more samples in the window than CSS px columns, one bar per column spans the extremes of the
- * column's bars instead (lossless coverage, a bounded count).
+ * column's bars instead (lossless coverage, a bounded count). `floor`: the axis floor in `domain`'s
+ * units, for values projected on to it from another axis (#565).
  */
 export function barRects(
   ts: Float64Array,
@@ -412,6 +413,7 @@ export function barRects(
   plot: PlotRect,
   domain: ValueRange,
   bar: BarStyle,
+  floor = barFloor(domain),
 ): BarRect[] {
   const out: BarRect[] = [];
   const n = columnCount(plot);
@@ -420,7 +422,6 @@ export function barRects(
   const span = w.toMs - w.fromMs;
   const linX = (t: number): number => plot.x + ((t - w.fromMs) / span) * plot.width;
   const y = (v: number): number => rowOf(v, domain, plot);
-  const floor = barFloor(domain);
   const bottomOf = (k: number): number => (base === null ? floor : (base[k] ?? NaN));
   const a = firstAt(ts.subarray(0, len), w.fromMs, false);
   const b = firstAt(ts.subarray(0, len), w.toMs, true);
@@ -465,14 +466,14 @@ export function barRects(
 }
 
 /**
- * The auto value domain's data extent under `style` (T27-005): a negated line keeps 0 on its axis
+ * An auto value domain's data extent (T27-005; `negates`: a series on it is): a negated line keeps 0 on its axis
  * (the top), as an unnegated one keeps it at the bottom, so the picture hangs from 0.
  */
 export function negatedExtent(
   w: { readonly min: number; readonly max: number },
-  style: LineStyle,
+  negates: boolean,
 ): { min: number; max: number } {
-  return style.negateY === true && w.max < 0 ? { min: w.min, max: 0 } : { ...w };
+  return negates && w.max < 0 ? { min: w.min, max: 0 } : { ...w };
 }
 
 const negatedCache = new WeakMap<readonly SeriesFrame[], readonly SeriesFrame[]>();

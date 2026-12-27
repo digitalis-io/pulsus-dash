@@ -2,6 +2,7 @@ package spec
 
 import (
 	"math"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -50,6 +51,8 @@ type FieldProps struct {
 	NoValue       *string    `json:"noValue,omitempty"`
 	DisplayName   *string    `json:"displayName,omitempty"`
 	AxisPlacement *string    `json:"axisPlacement,omitempty"`
+	// Style is a line series' own style (board spec v34, #565): the keys of lineStyleShape.
+	Style *Options `json:"style,omitempty"`
 }
 
 // The field rules (board spec v31, #421, T28 §6, T28-008; the client's boards/fields.ts
@@ -345,11 +348,12 @@ func (v *validator) fieldMatcher(mp string, m FieldMatcher) {
 
 // fieldProps checks an override's properties (T28-003, T28-006, T27-006) in member order: 1 to 24
 // of them; the unit by vis.unit's rules; decimals, min and max; the no-value text; the display
-// name; the axis placement (a line's only).
+// name; the axis placement and the style (a line's only), which sets at least one key, each by its
+// vis.options rule: a key that needs another needs it in the same style.
 func (v *validator) fieldProps(sp string, s FieldProps, stat bool) {
 	n := 0
 	for _, set := range []bool{s.Unit != nil, s.Decimals != nil, s.Min != nil, s.Max != nil, s.NoValue != nil,
-		s.DisplayName != nil, s.AxisPlacement != nil} {
+		s.DisplayName != nil, s.AxisPlacement != nil, s.Style != nil} {
 		if set {
 			n++
 		}
@@ -375,6 +379,16 @@ func (v *validator) fieldProps(sp string, s FieldProps, stat bool) {
 			v.add(sp+"/axisPlacement", keyUnknownKey)
 		} else {
 			v.str(sp+"/axisPlacement", *s.AxisPlacement, oneOf(fieldPlacements, "board.fields.axisPlacement.invalid"))
+		}
+	}
+	if s.Style != nil {
+		switch {
+		case stat:
+			v.add(sp+"/style", keyUnknownKey)
+		case reflect.ValueOf(*s.Style).IsZero():
+			v.add(sp+"/style", "board.fields.style.invalid")
+		default:
+			v.lineStyleRules(sp+"/style", *s.Style)
 		}
 	}
 }

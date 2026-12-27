@@ -195,6 +195,61 @@
   min-width: 0;
 }
 
+/* An override's Style: a well of its own in the card, a strip of its groups over the one shown. */
+.style {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-top: var(--space-2);
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.styleHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--space-5);
+}
+
+.styleName {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.styleDrop {
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  min-height: var(--size-target-min);
+}
+
+/* The six names share the card's width. */
+.styleTabs > [role='radiogroup'] {
+  display: flex;
+}
+
+.styleTabs [role='radio'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--space-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Something is set in the group; the failing colour once a save refused it. */
+.set {
+  width: calc(var(--space-1) + var(--border-hairline));
+  height: calc(var(--space-1) + var(--border-hairline));
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.set[data-refused] {
+  background: var(--state-colour);
+}
+
 /* A choice row is as wide as its choices, with its Remove beside it. */
 .fit {
   justify-self: start;

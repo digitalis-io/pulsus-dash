@@ -265,8 +265,12 @@ describe('editor: the Style section (#411)', () => {
     const f = e.t.engine.frames.findLast((x) => x.disposed === 0 && p.contains(x.canvas));
     return f?.last('setSpec')?.[0] as VisSpec | undefined;
   };
-  const styleRegion = (e: Editor): Promise<HTMLElement> =>
-    within(e.d).findByRole('region', { name: 'Style' });
+  /** The Style section, once its last groups (Axes, Tooltip) are there too, two frames after. */
+  const styleRegion = async (e: Editor): Promise<HTMLElement> => {
+    const region = await within(e.d).findByRole('region', { name: 'Style' });
+    await within(region).findByRole('button', { name: 'Reset Tooltip' });
+    return region;
+  };
   const radio = (e: Editor, group: string, name: string): HTMLElement =>
     within(within(e.d).getByRole('radiogroup', { name: group })).getByRole('radio', { name });
   const COUNT_HINT = 'Log line counts draw a missing step as 0';
@@ -408,5 +412,63 @@ describe('editor: the Style section (#411)', () => {
     await again.t.user.click(radio(again, 'Axis', 'Right'));
     expect(within(again.d).getByRole('textbox', { name: 'Axis label' })).toHaveValue('ms');
     expect(within(styleAgain).getByRole('textbox', { name: 'Decimals' })).toHaveValue('2');
+  });
+});
+
+describe('editor: a change of kind and the overrides (#565, T28 §4.7)', () => {
+  const overrides = [
+    { match: { by: 'name' as const, name: 'a' }, set: { style: { drawStyle: 'bars' as const } } },
+    {
+      match: { by: 'name' as const, name: 'b' },
+      set: { decimals: 1, axisPlacement: 'right' as const },
+    },
+  ];
+  const note = (d: HTMLElement): string | null =>
+    d.querySelector('[data-held-fields]')?.textContent || null;
+
+  it('a change of kind holds overrides', async () => {
+    const e = await editor({ kind: 'line', fields: { overrides } });
+    const { t, d } = e;
+    expect(note(d)).toBeNull();
+    // The status is there before its text, so a screen reader reads that (code review B1, 12).
+    const status = d.querySelector('[data-held-fields]');
+    expect(status).toHaveAttribute('role', 'status');
+    await choose(t, visTrigger(d), 'Stat');
+    await waitFor(() => {
+      expect(note(d)).toBe(
+        'Not used by this chart: Axis, Style (2 overrides). Kept until you save the board.',
+      );
+    });
+    expect(d.querySelector('[data-held-fields]')).toBe(status);
+    await choose(t, visTrigger(d), 'Heatmap');
+    await waitFor(() => {
+      expect(note(d)).toBe(
+        'Not used by this chart: Decimals, Axis, Style (2 overrides). Kept until you save the board.',
+      );
+    });
+    // Back on a line everything is there again, and saved.
+    await choose(t, visTrigger(d), 'Line');
+    await waitFor(() => {
+      expect(note(d)).toBeNull();
+    });
+    await t.user.type(within(d).getByRole('textbox', { name: 'Title' }), 'x');
+    await saveNow(e, 1);
+    expect(e.save()[0]?.fields).toEqual({ overrides });
+  });
+
+  it('a save keeps only what the kind takes and lets the rest go', async () => {
+    const e = await editor({ kind: 'line', fields: { overrides } });
+    await choose(e.t, visTrigger(e.d), 'Stat');
+    await waitFor(() => {
+      expect(note(e.d)).not.toBeNull();
+    });
+    await saveNow(e, 1);
+    expect(e.save()[0]).toEqual({
+      kind: 'stat',
+      fields: { overrides: [{ match: { by: 'name', name: 'b' }, set: { decimals: 1 } }] },
+    });
+    await waitFor(() => {
+      expect(note(document.body)).toBeNull();
+    });
   });
 });

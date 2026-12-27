@@ -24,7 +24,6 @@ pub(super) struct Compute {
     p: ComputePipelines,
     pass_buf: wgpu::Buffer,
     offsets: Grow,
-    pub(super) ranges: Grow,
     pub(super) cols: Grow,
     pub(super) counts: Grow,
     pub(super) starts: Grow,
@@ -45,7 +44,6 @@ impl Compute {
             p: p.clone(),
             pass_buf: create(ctx, "pass", U::UNIFORM | U::COPY_DST, pass_bytes, counters),
             offsets: Grow::new(ctx, "offsets", storage, 16, counters),
-            ranges: Grow::new(ctx, "ranges", storage, 16, counters),
             cols: Grow::new(ctx, "cols", storage, COL_BYTES, counters),
             counts: Grow::new(ctx, "counts", storage, 16, counters),
             starts: Grow::new(ctx, "starts", storage, 16, counters),
@@ -57,7 +55,7 @@ impl Compute {
 impl Renderer {
     /// T1: P1–P3, the total, then P4–P5 and the draw per batch. Under `Defer` with an unknown
     /// total the item is drawn in one window `0..capacity` with an indirect draw, and the header
-    /// is read back without waiting (`self.awaiting`).
+    /// is read back without waiting (`self.awaiting`); each item of a list has its own read-back.
     pub(super) fn draw_line_gpu(
         &mut self,
         ctx: &GpuContext,
@@ -82,17 +80,10 @@ impl Renderer {
             .ensure(ctx, 4 * offsets.len() as u64, &mut self.counters);
         ctx.queue
             .write_buffer(&c.offsets.buf, 0, bytemuck::cast_slice(offsets));
-        let Some(cache) = self.ranges_cache.as_mut() else {
+        let Some(cache) = self.ranges.now_mut() else {
             return false;
         };
-        let words = cache.ranges.words();
-        if cache.uploaded != Some(key) {
-            c.ranges
-                .ensure(ctx, 4 * words.len() as u64, &mut self.counters);
-            ctx.queue
-                .write_buffer(&c.ranges.buf, 0, bytemuck::cast_slice(words));
-            cache.uploaded = Some(key);
-        }
+        cache.upload(ctx, &mut self.counters);
         let per_series = matches!(cache.ranges, ColumnRanges::PerSeries { .. });
         let cells = u64::from(series) * u64::from(n);
         c.cols.ensure(ctx, COL_BYTES * cells, &mut self.counters);
@@ -115,12 +106,8 @@ impl Renderer {
         let tkey = TotalKey {
             ranges: key,
             encoding: line.encoding,
-            guides: g,
         };
-        let known = self
-            .known
-            .filter(|(k, _)| *k == tkey)
-            .map(|(_, total)| total);
+        let known = self.known.get(&tkey, self.fill_frame);
         if self.opts.sync == Sync::Defer && known.is_none() {
             return self.draw_deferred(ctx, f, line, c, vi, guides, (series, n, per_series), tkey);
         }
@@ -162,7 +149,7 @@ impl Renderer {
         };
         let batches = self.batches(ctx, all);
         let single = batches.len() == 1;
-        let passes = plan(line, f.list.dpr);
+        let passes = plan(line, f);
         let c: &Compute = c;
         for (pi, p) in passes.iter().enumerate() {
             if p.kind == PassKind::A3 {
@@ -237,7 +224,7 @@ impl Renderer {
             HEADER_BYTES,
             &mut self.counters,
         );
-        let passes = plan(line, f.list.dpr);
+        let passes = plan(line, f);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
         Self::p1_p3(&mut enc, c, &pass_bg, &data_bg, series, n);
         Self::p4_p5(&mut enc, c, &pass_bg, &data_bg, series, n);
@@ -263,7 +250,8 @@ impl Renderer {
             };
             self.run_pass(ctx, f, line, p, draw, Some(&c.status.buf), |_| {});
         }
-        self.pending = Some(Readback::start(read, tkey, g, cap, !ctx.take_map()));
+        let read = Readback::start(read, tkey, g, cap, !ctx.take_map());
+        self.pending.items.push(read);
         self.awaiting = true;
         self.last = Some(LastLine::Gpu {
             series,
@@ -349,10 +337,11 @@ impl Renderer {
         values: usize,
     ) -> Option<wgpu::BindGroup> {
         let values = self.resident.get(values)?.gpu.as_ref()?;
+        let ranges = self.ranges.now()?.gpu()?;
         let bufs = [
             values,
             &c.offsets.buf,
-            &c.ranges.buf,
+            ranges,
             &c.cols.buf,
             &c.counts.buf,
             &c.starts.buf,

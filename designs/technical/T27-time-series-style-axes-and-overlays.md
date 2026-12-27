@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.42-rc · 2026-12-27 |
+| **Version** | 1.43-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -102,11 +102,16 @@ order per group and axis, on the union of the group's sample times: a series wit
 adds 0 there, while its own band shows its gap. `percent` divides each value by the group's sum of
 absolute values at that time (sum 0 → every share 0) and the axis shows 0–100 %. Negative values stack
 downward from 0 in their own pile. Tooltips, the table view and the CSV show the raw value, plus
-"stacked total" for the group: one for each axis, in its unit, when both have series. A stacked series' fill runs from its base to its top.
+"stacked total" for each stack (axis, mode and group) of two or more series, in its axis's unit (a
+`percent` stack's in its series' unit): the sum of the raw values shown, a negated series' too. Its name
+has the axis only when both have a total, the group when its axis has several, and "100 %" when a
+`percent` stack shares its group's name with another. A stacked series' fill runs from its base to its top.
 
 #### T27-005 — Negative-Y
 **MUST** — `transform: 'negativeY'` draws −v; tooltips, the legend's Last, the table view and the CSV
-show v. Used with stacking it builds the mirrored in/out picture (rx above, tx below).
+show v. Used with stacking it builds the mirrored in/out picture (rx above, tx below). Series of one
+axis may differ in it (T28 `style`): 0 is the axis's top only when its drawn maximum is below 0 and a
+series on it is negated.
 
 #### T27-006 — Axes
 **MUST** — A panel has the default Y axis `left` and an optional `right` axis (`vis.axes`). A series
@@ -131,7 +136,18 @@ and bits, any prefix, each split by per second; time by base; `percent`; `percen
 dimension stays left, the unplaced fields of the second go right, and a third or later stays left with
 the header note "Some series use other units than their axis" (any side mixing dimensions). A field
 an override placed keeps its side. It sets log when the drawn range spans more than 3 decades and the
-axis is not stored.
+axis is not stored. A series' own style never changes how the others are stacked, which axis they are on
+or how they look, and never puts two units into one percent stack: the sides are first those of the
+units alone. Then, with no field on the right, the unplaced fields that their own style takes out of the
+panel's percent stack, or into one, go right (those of the first one's dimension). With the right axis
+taken they stay, and the note shows. Such a field gives its axis only the `min`/`max` set on itself, not those of
+`defaults`, unless its unit is a percent too. With an own style in play each axis's unit is written for it:
+percent when the first visible field on it that stayed as the panel stacks (else the first) is in a
+percent stack.
+
+A right-axis series beside left ones is a plain line of the panel's width, stack, transform and missing
+data: no fill, area, points, dashes or bars, whatever the panel's style, on every renderer. An override's
+`style` (T28) changes just the keys it sets. Alone on its axis it has the panel's style.
 
 #### T27-007 — Thresholds and time regions
 **MUST** — `vis.thresholds.display` `lines` (default, today's dashed lines), `areas`, `linesAndAreas` or
@@ -170,6 +186,15 @@ corners, smooth control points, stack bases, region intervals). T1 and T2 agree 
 vertex. A renderer that cannot draw a resolved style is a defect, never a silent fallback. Interpolation
 and stacking are computed once in TS (`vis/style.ts`) for Canvas 2D and in Rust (`dash-scene::style`)
 for the engine, on the same fixtures.
+
+Series with styles of their own ([ADR-0090](../adr/0090-a-line-style-per-series.md)) are drawn in passes
+over **all** series: (1) fills, then automatic areas; (2) bars; (3) strokes and points, group by group,
+the groups being the series of one side and one style, left before right, then the panel's own style, then
+by first series; (4) the problem series. So no fill or bar covers a line, and a panel of one style is
+drawn as before. The automatic area counts all shown series and is drawn under the plain ones. The
+legend's and tooltip's swatches show each series' look once one has a style: a short line,
+dashes, dots, a disc (points only) or a square (bars, a fill alone); otherwise, and under Colour by, a
+square.
 
 #### T27-011 — Every style has a 3D form
 **MUST** — The 3D form never changes x or y: it adds z and a camera (§4.3). At the front orthographic
@@ -255,7 +280,8 @@ row does too. The pointer's own line wins over a legend row; an active selection
 (T25-006) wins over every hover emphasis; the hover clears when the pointer leaves the plot or the
 line. The crosshair tooltip in `all` mode (T27-016) lists every series at that time, the hovered row
 marked; its 20-row window follows the pointer's height. The draw styles that replace the stroke (dashes, dots, bars) and a solid
-line's points are not emphasised. On the engine no data is uploaded or decimated again: the
+line's points are not emphasised. Where series differ in style, the plain ones on the hovered one's
+axis dim; fills, areas, bars and the styled strokes stay. On the engine no data is uploaded or decimated again: the
 emphasis is the Line item's passes and their uniforms, from the cached layer. Brush, zoom and the
 refresh glide are unchanged. In 3D the keyboard crosshair's selected row, stepped with ↑ and ↓,
 emphasises its lane exactly as the pointer hover does (§4.3 (b)), with its marker and label.
@@ -418,8 +444,8 @@ export interface AxisSpec {
 export interface RegionBand { readonly id: string; readonly label: string; readonly fromMs: number; readonly toMs: number }
 // The line VisSpec gains (all optional; absent = today's picture):
 //   style?: LineStyle; seriesStyle?: Readonly<Record<string, SeriesStyle>>; axes?: readonly AxisSpec[];
-//   (SeriesStyle = Partial<LineStyle>: a series' members over `style`, `axis` among them; each axis
-//   group, left and right, draws in its own axis's scale units)
+//   (SeriesStyle = { axis?; own?: LineStyle }: its side, and its complete style where an override sets
+//   one, ADR-0090; each axis's series draw in that axis's scale units)
 //   thresholdDisplay?: 'lines' | 'areas' | 'linesAndAreas' | 'off'; thresholdDirection?: 'above' | 'below';
 //   regions?: readonly RegionBand[]; breach?: boolean;
 //   tooltip?: { mode: 'single' | 'all' | 'hidden'; sort: 'none' | 'asc' | 'desc' };  // T27-016,
@@ -519,7 +545,7 @@ and the panel keeps its last good spec.
 | S5 | `vis/regions.test.ts` (`unit:overlays`) | Mon–Fri 09:00–17:00 Europe/London across 2026-10-25 starts at local 09:00 both weeks; 22:00–06:00 crosses midnight; threshold areas `above` steps 10, 20 → [10,20) watch, [20,top) failing; `below` → [bottom,10], (10,20] |
 | S6 | `boards/spec.test.ts` + Go (`unit:board-spec-style`) | `vN-style.json` round-trips with one hash in TS and Go; each invalid row of §6 gives its key and pointer; `vis.options.bevel` → `unknownKey`; the previous version upcasts unchanged |
 | S7 | `dash-scene` tests (`unit:engine-fixtures`) | Rust geometry equals `style-*.json` vertex for vertex (T27-010) |
-| S8 | `golden:engine-style`, `golden:tier-parity`, `golden:interim-gallery` | Gallery pages `line-styles`, `line-stacked`, `line-percent`, `line-bars`, `line-log`, `line-two-axes` on T1, T2 and Canvas 2D, both themes; T1 = T2 within threshold; Canvas 2D within ±1 px on fixture vertices |
+| S8 | `golden:engine-style`, `golden:tier-parity`, `golden:interim-gallery` | Gallery pages `line-styles`, `line-stacked`, `line-percent`, `line-bars`, `line-log`, `line-two-axes`, `line-mixed` on T1, T2 and Canvas 2D, both themes; T1 = T2 within threshold; Canvas 2D within ±1 px on fixture vertices |
 | S9 | `golden:engine-breach`, `golden:greyscale` | Steps 80 watch, 95 failing: spans recoloured, hatched ribbon with glyphs, problem series on top, distinct in greyscale |
 | S10 | `e2e:board-cursor-sync` | Hover panel 1 of 4 (line, bars, heatmap, stateTimeline): crosshairs in the other three in the next frame; `tooltip` opens them; `off` none; pointer leave clears |
 | S11 | `golden:3d-style-forms`, `golden:3d-occlusion` | Front orthographic pose equals 2D within threshold for every S8 page; default pose of each §4.3 row matches its golden; a front lane occludes a back one, not after orbiting 180° |
@@ -609,3 +635,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.40-rc | 2026-12-26 | #866: T27-006 an axis shows more decimals than chosen when its ticks need them to differ |
 | 1.41-rc | 2026-12-26 | #565: T27-006 a stored right axis keeps the automatic sides; T27-004 the tooltip's stacked total is each axis's own |
 | 1.42-rc | 2026-12-27 | #883: §4.1 a rule's chip on a bar chart takes the room between two bars too |
+| 1.43-rc | 2026-12-27 | #565 part B: T27-005, T27-006, T27-010, T27-014 series with styles of their own: the passes, a plain right-axis series on every renderer, a series apart from a percent stack moves and the others stay, swatch shapes, the hover's dim per axis; T27-004 a total for each stack of two or more series; §5 `SeriesStyle { axis, own }`; S8 `line-mixed`; ADR-0090 |

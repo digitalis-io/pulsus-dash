@@ -76,6 +76,10 @@ name = "selection_passes"
 required-features = ["gpu"]
 
 [[test]]
+name = "mixed"
+required-features = ["gpu"]
+
+[[test]]
 name = "area"
 required-features = ["gpu"]
 

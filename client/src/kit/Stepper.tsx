@@ -25,6 +25,8 @@ export interface StepperProps {
   placeholder: number;
   /** Shown instead of `placeholder` (a blank that means Auto). */
   placeholderText?: string;
+  /** A value equal to `placeholder` is one of its own, not a blank field (an override, #565). */
+  keepsPlaceholder?: boolean;
   step: number;
   min: number;
   max: number;
@@ -53,7 +55,8 @@ export function Stepper(p: StepperProps) {
   if (seen !== p.value) {
     setSeen(p.value);
     // A blank field that shows a word (Auto) reads as no value.
-    const shown = parseNumber(text) ?? (p.placeholderText === undefined ? p.placeholder : null);
+    const isPlaceholder = p.placeholderText === undefined && p.keepsPlaceholder !== true;
+    const shown = parseNumber(text) ?? (isPlaceholder ? p.placeholder : null);
     if (shown !== p.value) setText(textOf(p.value));
   }
   const stepBy = (dir: 1 | -1): void => {

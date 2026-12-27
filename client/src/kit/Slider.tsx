@@ -11,8 +11,9 @@ import styles from './Slider.module.css';
 
 export interface SliderProps {
   label: string;
-  /** null: 'Auto'. */
+  /** null: 'Auto', or `blankText`. */
   value: number | null;
+  blankText?: string;
   min: number;
   max: number;
   step: number;
@@ -44,7 +45,7 @@ export function Slider(p: SliderProps) {
       type="range"
       className={cx(styles['slider'])}
       aria-label={p.label}
-      aria-valuetext={p.value === null ? t('editor.style.auto') : String(p.value)}
+      aria-valuetext={p.value === null ? (p.blankText ?? t('editor.style.auto')) : String(p.value)}
       data-auto={p.value === null ? '' : undefined}
       min={p.min}
       max={p.max}

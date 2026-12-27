@@ -1,0 +1,118 @@
+{
+  "title": "A style per series",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Requests and errors",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (code) (rate(http_requests_total[5m]))"
+      },
+      "vis": {
+        "kind": "line",
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "regex",
+                "pattern": "^5.*"
+              },
+              "set": {
+                "style": {
+                  "fillOpacity": 60,
+                  "gradientMode": "opacity",
+                  "stack": "none",
+                  "drawStyle": "line",
+                  "lineWidth": 2.5,
+                  "lineStyle": "dash",
+                  "dash": [
+                    6,
+                    3
+                  ],
+                  "lineInterpolation": "smooth"
+                },
+                "axisPlacement": "right"
+              }
+            },
+            {
+              "match": {
+                "by": "name",
+                "name": "200"
+              },
+              "set": {
+                "style": {
+                  "drawStyle": "bars",
+                  "barWidth": 0.7,
+                  "barAlignment": "centre"
+                }
+              }
+            }
+          ]
+        },
+        "options": {
+          "stack": "normal",
+          "stackGroup": "codes"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Traffic by interface",
+      "grid": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (iface) (rate(node_network_bytes_total[5m]))"
+      },
+      "vis": {
+        "kind": "line",
+        "fields": {
+          "overrides": [
+            {
+              "match": {
+                "by": "regex",
+                "pattern": "^tx.*"
+              },
+              "set": {
+                "style": {
+                  "transform": "negativeY",
+                  "showPoints": "always",
+                  "pointSize": 4,
+                  "nulls": "connect",
+                  "connectBelowMs": 120000,
+                  "gapAboveMs": 600000
+                }
+              }
+            },
+            {
+              "match": {
+                "by": "type",
+                "type": "number"
+              },
+              "set": {
+                "style": {
+                  "fillOpacity": 0,
+                  "stackGroup": "B"
+                }
+              }
+            }
+          ]
+        },
+        "unit": {
+          "id": "bytes"
+        }
+      }
+    }
+  ],
+  "sections": []
+}

@@ -278,6 +278,11 @@
 
 /* A choice row never runs past its group: on a narrow card its options share the width and their
    labels end in an ellipsis. */
+.aside {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
 .segmented > [role='radiogroup'] {
   max-width: 100%;
 }

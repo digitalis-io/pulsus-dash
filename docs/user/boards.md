@@ -1257,7 +1257,8 @@ bytes.
    **matches 0 series** is not an error: the override waits for such a series. Selecting always uses the
    series' own name, not one an override gives it.
 2. **Add property** adds a control for **Unit**, **Decimals**, **Min**, **Max**, **No value**,
-   **Display name** and, on a line, **Axis** (Left, Right or Hidden). A property changes nothing until you
+   **Display name** and, on a line, **Axis** (Left, Right or Hidden) and **Style** ([a style per
+   series](#a-style-per-series)). A property changes nothing until you
    give it a value; the cross beside it removes it.
 
 Where two cards set the same property for a series, the lower card wins. The card's menu has
@@ -1269,8 +1270,44 @@ applied when another edit allows it, for example once you raise **Max**.
 
 A card with a dashed edge is not saved yet: it says what it still needs. If you close the editor
 with such a card, the editor stays open once and points at it; close again to drop the card.
-Changing the visualisation between Line and Stat keeps the overrides (a stat has no axis or
-limits for all tiles); any other visualisation drops them.
+Changing the visualisation between Line and Stat keeps the overrides. What the new one does not have
+(a stat has no axis or style; other visualisations have no overrides) is set aside, and the editor
+says so: change back before you save, and it returns. Saving the board drops it.
+
+### A style per series
+
+In a **Line** panel, a series can look different from the rest: requests as bars with the latency as
+a line over them, a limit as a dashed line, last week thin and unfilled beside a filled today.
+
+1. Add an override for the series, for example **Regex** `^errors`.
+2. **Add property**, then **Style**. The card shows the groups of the [Style
+   section](#styling-line-panels), one at a time: **Graph**, **Line**, **Fill**, **Stack**,
+   **Points** and **Missing data**. Choose a group by its name; a dot marks one that sets something.
+3. Change what should differ. Everything else stays as the panel's Style has it, also when you change
+   that later. The outlined choice, or the grey text of a field, is what the series has without this
+   card; **Mixed** means the matched series differ. **Reset** clears a group.
+
+For **bars with a line on the right axis**: give the panel the **Bars** draw style, then add an override
+for the other series with **Axis** Right. A series on the right beside others on the left is a plain
+line in the panel's width; its **Style** can change that too.
+
+However the styles mix, fills lie at the back, then bars, then all lines, so nothing covers a line.
+Series stack with the others of the same axis, stacking and stack group. Once a series has a
+style of its own, the legend and the tooltip draw each series' colour in its shape: a short line,
+dashes, dots, a disc for points or a square for bars. **3D** shows the same styles in its lanes.
+
+A series you take out of a **100 %** stack moves to the right axis, and the rest of the stack stays as it
+was. A series you put into a **100 %** stack moves to the right axis too, and the others stay. Set its
+**Axis** to choose yourself. With both axes in use the series stays on its axis, where the scale may not
+suit it, and the header says that some series use other units than their axis.
+**Min** and **Max** of **All series** do not apply to such a series, unless its unit is percent as well:
+set them on the series itself, or on the right axis.
+
+The tooltip has a **Stacked total** for each stack of two or more series, named by axis or stack group when
+there are several.
+
+A server older than this version refuses such a board with "This server does not support a style per
+series yet", and the board keeps its last saved form.
 
 ### Styling line panels
 
@@ -1340,6 +1377,9 @@ its legend row stay, and a screen reader still reads each value as you move. The
 **Sort** choices are presets-proof (a **Shape** never changes them); the group's **Reset** returns
 to All and Descending. A server older than this version refuses a saved tooltip with "This server
 does not support these style options yet", and the board keeps its last saved style.
+
+The style applies to the panel's series; [Overrides](#a-style-per-series) can give some of them their
+own.
 
 Not yet here: threshold areas, time regions and cursor sync (#409), Colour by (#486), importing a style, and a Style section for **Bars** panels (with #69). Changing a panel
 to Bars drops its line style keys.

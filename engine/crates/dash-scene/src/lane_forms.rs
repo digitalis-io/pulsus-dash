@@ -473,6 +473,7 @@ pub fn fill_lanes(
             runs,
             series,
             follow_item,
+            owner: None,
             below_css: below.into(),
         }),
     })

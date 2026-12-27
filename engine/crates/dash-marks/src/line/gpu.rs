@@ -22,14 +22,14 @@
 //! `passes.rs`, the unmatched series through the dim layer; without one, in one pass as before.
 
 use dash_gpu::{FrameTarget, GpuContext, Tier};
+use dash_scales::ColumnRanges;
 use dash_scales::decimate::{
     ColOut, Decimated, INST_KIND_SHIFT, INST_LANE_SHIFT, INST_SLOT, KIND_HLINE, LineInstance,
 };
 use dash_scales::encode::Encoding;
-use dash_scales::{ColumnRanges, column_ranges};
 use dash_wire::{Chunk, ChunkId};
 
-use super::defer::{Readback, TotalKey};
+use super::defer::{Readbacks, Totals};
 use super::passes::{Composite, CompositePipe, DimLayer, Pass, PassKind, Target, lanes_of};
 use super::pipeline::{ComputePipelines, Pipelines, compute_pipelines, pipelines};
 use super::t1::Compute;
@@ -409,14 +409,6 @@ pub(super) struct RangesKey {
     dpr: u32,
 }
 
-#[derive(Debug)]
-pub(super) struct RangesCache {
-    key: RangesKey,
-    pub(super) ranges: ColumnRanges,
-    /// The key whose table is in the GPU ranges buffer.
-    pub(super) uploaded: Option<RangesKey>,
-}
-
 /// What `read_decimation` reads back.
 #[derive(Debug)]
 pub(super) enum LastLine {
@@ -441,14 +433,16 @@ pub(super) enum Draw {
 /// pass being drawn, and the dim layer's view and whether its next pass clears it.
 pub(super) struct Frame<'a> {
     pub(super) list: &'a DrawList,
-    view: wgpu::TextureView,
+    pub(super) view: wgpu::TextureView,
     size: (u32, u32),
     first: bool,
     pub(super) target: Target,
     /// The pass being drawn is the area pass (`area.wgsl`, ADR-0036).
     pub(super) area: bool,
     dim: Option<wgpu::TextureView>,
-    dim_first: bool,
+    pub(super) dim_first: bool,
+    /// Which of a Line item's passes are drawn now (#565, `mixed.rs`).
+    pub(super) phase: super::mixed::Phase,
     /// #69 Part 1 (plan §3.3): the depth target of a `Test` list, and whether the next pass clears
     /// it.
     pub(super) depth: Option<wgpu::TextureView>,
@@ -534,16 +528,17 @@ pub struct Renderer {
     pub(super) instances: Grow,
     pub(super) resident: Vec<Resident>,
     staging: Vec<u32>,
-    pub(super) ranges_cache: Option<RangesCache>,
+    /// The column ranges of the drawn Line items (`ranges.rs`).
+    pub(super) ranges: super::ranges::RangesCaches,
     pub(super) counters: DebugCounters,
     draws: u32,
     pub(super) last: Option<LastLine>,
     /// The GPU error that ended the last render early, if any.
     pub(super) error: Option<dash_gpu::GpuError>,
-    /// `Defer`: the T1 total of the last line item read back, by what it depends on.
-    pub(super) known: Option<(TotalKey, u64)>,
-    /// `Defer`: the outstanding status read-back of the last render.
-    pub(super) pending: Option<Readback>,
+    /// `Defer`: the T1 totals read back, by what each depends on.
+    pub(super) known: Totals,
+    /// `Defer`: the outstanding status read-backs of the last render.
+    pub(super) pending: Readbacks,
     /// `Defer`: set by a render that left its completeness to the read-back.
     pub(super) awaiting: bool,
     /// `Defer`: read-backs that failed in a row.
@@ -575,8 +570,8 @@ pub struct Renderer {
     /// The phase texture the line pipelines read (a dashed item's scan, else a 1 × 1 stand-in).
     phase_current: Option<usize>,
     phase_none: wgpu::TextureView,
-    /// Renders so far: when each 3D fill was drawn last (#410).
-    fill_frame: u64,
+    /// Renders so far: when each 3D fill (#410) and each total (#565) was used last.
+    pub(super) fill_frame: u64,
     /// The last guides drawn from a resident buffer, and that buffer (#410 r3).
     pub(super) guide_cache: Option<(Vec<LineInstance>, wgpu::Buffer)>,
 }
@@ -623,7 +618,7 @@ impl LineRef<'_> {
 }
 
 impl<'a> LineRef<'a> {
-    fn of(item: &'a MarkItem) -> Option<Self> {
+    pub(super) fn of(item: &'a MarkItem) -> Option<Self> {
         match item {
             MarkItem::Line {
                 chunk,
@@ -646,6 +641,7 @@ impl<'a> LineRef<'a> {
                 colour_morph,
                 dash,
                 dash_start,
+                hover_layer: _,
             } => Some(Self {
                 chunk,
                 series,
@@ -672,6 +668,7 @@ impl<'a> LineRef<'a> {
             | MarkItem::Overlay { .. }
             | MarkItem::Fill { .. }
             | MarkItem::Marks { .. }
+            | MarkItem::Sweep
             | MarkItem::Text { .. }
             | MarkItem::Planes { .. } => None,
         }
@@ -818,13 +815,13 @@ impl Renderer {
             instances,
             resident: Vec::new(),
             staging: Vec::new(),
-            ranges_cache: None,
+            ranges: super::ranges::RangesCaches::default(),
             counters,
             draws: 0,
             last: None,
             error: None,
-            known: None,
-            pending: None,
+            known: Totals::default(),
+            pending: Readbacks::default(),
             awaiting: false,
             read_failures: 0,
             total: None,
@@ -846,6 +843,7 @@ impl Renderer {
                 | MarkItem::Overlay { .. }
                 | MarkItem::Fill { .. }
                 | MarkItem::Marks { .. }
+                | MarkItem::Sweep
                 | MarkItem::Text { .. }
                 | MarkItem::Planes { .. } => false,
             })
@@ -863,8 +861,8 @@ impl Renderer {
         self.release_unreferenced(list);
         self.draws = 0;
         self.error = None;
-        // A newer render drops the previous frame's read-back.
-        self.pending = None;
+        // A newer render drops the previous frame's read-backs.
+        self.pending.clear();
         self.awaiting = false;
         self.passes.clear();
         let size = target.size_px();
@@ -882,6 +880,7 @@ impl Renderer {
             area: false,
             dim: self.dim.as_ref().map(|d| d.view.clone()),
             dim_first: true,
+            phase: super::mixed::Phase::default(),
             depth,
             depth_first: true,
             line3d: crate::desc::LineDepth::default(),
@@ -898,10 +897,10 @@ impl Renderer {
             dpr: f64::from(list.dpr),
         });
         if self.awaiting {
-            // `poll` reports it once the total is read back; an incomplete frame has no check.
-            match (drawn, self.pending.as_mut()) {
-                (Some(d), Some(p)) => p.drawn = Some(d),
-                _ => self.pending = None,
+            // `poll` reports it once every total is read back; an incomplete frame has no check.
+            match drawn {
+                Some(d) => self.pending.drawn = Some(d),
+                None => self.pending.clear(),
             }
             return None;
         }
@@ -931,6 +930,7 @@ impl Renderer {
                 area: false,
                 dim: None,
                 dim_first: true,
+                phase: super::mixed::Phase::default(),
                 depth,
                 depth_first: true,
                 line3d: crate::desc::LineDepth::default(),
@@ -963,7 +963,10 @@ impl Renderer {
         let mut marks_owners: Vec<(&MarkItem, usize, bool)> = Vec::new();
         self.fill_frame += 1;
         let frame = self.fill_frame;
-        for item in &list.items {
+        // #565: under passes swept over several Line items, and their shared dim layers.
+        let mut swept = false;
+        let mut layers = super::mixed::Layers::default();
+        for (at, item) in list.items.iter().enumerate() {
             if let MarkItem::Guides {
                 lines,
                 plot,
@@ -972,6 +975,33 @@ impl Renderer {
             {
                 guides.extend(guide_instances(lines, *baseline));
                 guides_plot = *plot;
+                continue;
+            }
+            if matches!(item, MarkItem::Sweep) {
+                self.flush_guides(ctx, f, &mut guides, guides_plot);
+                // The matched lines of the items before it are drawn under what follows.
+                let lit = std::mem::take(&mut layers.lit);
+                complete &= self.draw_each(ctx, f, &lit, super::mixed::Phase::Lit);
+                complete &= self.sweep(ctx, f, at);
+                swept = true;
+                continue;
+            }
+            // A lanes' fill of a Line item it names (#565): here, under that item's view.
+            if let MarkItem::Fill {
+                vertices,
+                lanes: Some(lanes),
+                ..
+            } = item
+                && f.depth.is_some()
+                && let Some(owner) = lanes.owner
+            {
+                self.flush_guides(ctx, f, &mut guides, guides_plot);
+                if let Some(owner) = super::mixed::line_at(list, owner)
+                    && let Some(geom) = self.fill3d_geom(ctx, vertices, lanes, frame)
+                {
+                    self.fill3d_under(ctx, f, owner, geom, lanes);
+                    fill3d_owners.push((owner, geom, lanes.follow_item));
+                }
                 continue;
             }
             // A lanes' fill in 3D (#410): drawn with the next Line item.
@@ -1025,7 +1055,14 @@ impl Renderer {
             } = item
                 && f.depth.is_some()
             {
-                if let Some(owner) = last_line
+                let owner = match lanes.owner {
+                    Some(k) => {
+                        self.flush_guides(ctx, f, &mut guides, guides_plot);
+                        super::mixed::line_at(list, k)
+                    }
+                    None => last_line,
+                };
+                if let Some(owner) = owner
                     && let Some(line) = LineRef::of(owner)
                     && let Some(geom) = self.marks3d_geom(ctx, shapes, lanes, frame)
                 {
@@ -1077,21 +1114,7 @@ impl Renderer {
                 continue;
             };
             last_line = Some(item);
-            f.dash_geom = None;
-            f.line3d = line.depth;
-            f.ribbon = if f.depth.is_none() {
-                0
-            } else if line.depth.ribbon {
-                1
-            } else if line.area.is_some() {
-                2
-            } else if line.depth.front_lane != u32::MAX {
-                // The waterfall's hidden-line fill (owner decision 2026-11-30).
-                3
-            } else {
-                0
-            };
-            f.fill_alpha = line.area.map_or(0.0, |a| a.alpha_top);
+            f.set_line(&line);
             if let Some((vertices, lanes)) = fill3d.take()
                 && let Some(geom) = self.fill3d_geom(ctx, vertices, lanes, frame)
             {
@@ -1109,11 +1132,7 @@ impl Renderer {
                     );
                     self.draw_guides_resident(ctx, f, &g);
                 }
-                let runs: Vec<usize> = (0..lanes.runs.len()).collect();
-                let keep = (f.line3d, f.ribbon, f.fill_alpha);
-                self.fill3d_view(ctx, f, &line, lanes.follow_item);
-                self.fill3d_pass(ctx, f, geom, &runs, super::fill3d::FillPass::Under);
-                (f.line3d, f.ribbon, f.fill_alpha) = keep;
+                self.fill3d_under(ctx, f, item, geom, lanes);
                 fill3d_owners.push((item, geom, lanes.follow_item));
             }
             let g = std::mem::take(&mut guides);
@@ -1134,6 +1153,25 @@ impl Renderer {
                 }
                 continue;
             }
+            // A Line item of a shared dim layer (#565): the first draws the layer of them all;
+            // their matched series wait for the list's last item.
+            if replace.is_none()
+                && f.depth.is_none()
+                && let Some(id) = super::mixed::layer_of(&line)
+            {
+                let mut g = g;
+                self.flush_guides(ctx, f, &mut g, guides_plot);
+                if layers.start(id) {
+                    complete &= self.dim_together(ctx, f, id, swept);
+                }
+                layers.lit.push(item);
+                continue;
+            }
+            f.phase = if swept {
+                super::mixed::Phase::Strokes
+            } else {
+                super::mixed::Phase::Whole
+            };
             complete &= match replace {
                 Some(raw) => {
                     let mut all = g;
@@ -1150,6 +1188,12 @@ impl Renderer {
                 }
                 None => self.draw_line(ctx, f, &line, &g),
             };
+            f.phase = super::mixed::Phase::Whole;
+        }
+        // #565: the matched series of the shared dim layers, over every other one.
+        complete &= self.draw_each(ctx, f, &layers.lit, super::mixed::Phase::Lit);
+        if swept && f.depth.is_some() {
+            complete &= self.veils(ctx, f);
         }
         if !guides.is_empty() {
             self.write_view(
@@ -1251,6 +1295,7 @@ impl Renderer {
         self.fill3d_trim(frame);
         self.marks3d_trim(frame);
         self.dash_trim(frame);
+        self.ranges.trim(frame);
         // The overlay, text and planes over the lines, unclipped, in item order (plan #68 C2b
         // §3.2; #69 Part 1: the layer's planes and labels, then the hover's overlay last).
         for item in &f.list.items {
@@ -1303,7 +1348,13 @@ impl Renderer {
 
     /// The view of a 3D fill's pass (#410): its Line item's, the fill keeping its own alpha
     /// unless it follows the item's (no ribbon mode, no pattern).
-    fn fill3d_view(&mut self, ctx: &GpuContext, f: &mut Frame, line: &LineRef, follow: bool) {
+    pub(super) fn fill3d_view(
+        &mut self,
+        ctx: &GpuContext,
+        f: &mut Frame,
+        line: &LineRef,
+        follow: bool,
+    ) {
         f.line3d = if follow {
             line.depth
         } else {
@@ -1642,13 +1693,15 @@ impl Renderer {
             // where no core is, so a translucent lane's overlapping segments never add up.
             // The waterfall's veil (ribbon mode 3) last: it dims what lies behind each lane.
             // The halo (owner decision 2026-11-30) before the strokes, so they draw over it.
+            // Swept items (#565) draw them in their phases: the under passes of every item first.
+            let (under, strokes, veil) = f.phase.parts();
             let pipes = [
-                Some(&self.p.line_prepass),
-                matches!(f.ribbon, 1 | 2).then_some(&self.p.ribbon),
-                super::scene::glow_pipeline(&self.p, &f.list.view.scene),
-                Some(&self.p.line_core),
-                Some(&self.p.line_test),
-                (f.ribbon == 3).then_some(&self.p.ribbon),
+                under.then_some(&self.p.line_prepass),
+                (under && matches!(f.ribbon, 1 | 2)).then_some(&self.p.ribbon),
+                super::scene::glow_pipeline(&self.p, &f.list.view.scene).filter(|_| strokes),
+                strokes.then_some(&self.p.line_core),
+                strokes.then_some(&self.p.line_test),
+                (veil && f.ribbon == 3).then_some(&self.p.ribbon),
             ];
             for pipe in pipes.into_iter().flatten() {
                 pass.set_pipeline(pipe);
@@ -1766,15 +1819,8 @@ impl Renderer {
             n: line.n,
             dpr: dpr.to_bits(),
         };
-        if self.ranges_cache.as_ref().is_none_or(|c| c.key != key) {
-            let (from, to) = line.window;
-            let ranges = column_ranges(line.chunk, line.series.clone(), from, to, line.n);
+        if self.ranges.select(key, line, self.fill_frame) {
             self.counters.ranges_builds += 1;
-            self.ranges_cache = Some(RangesCache {
-                key,
-                ranges,
-                uploaded: None,
-            });
         }
         key
     }
@@ -1862,7 +1908,12 @@ impl Renderer {
 
     /// #410 r3: `guides` from a resident buffer, uploaded only when they change, drawn under the
     /// view written last.
-    fn draw_guides_resident(&mut self, ctx: &GpuContext, f: &mut Frame, guides: &[LineInstance]) {
+    pub(super) fn draw_guides_resident(
+        &mut self,
+        ctx: &GpuContext,
+        f: &mut Frame,
+        guides: &[LineInstance],
+    ) {
         if self
             .guide_cache
             .as_ref()
@@ -1893,9 +1944,9 @@ impl Renderer {
         self.resident.get(i).and_then(|r| r.cpu.clone())
     }
 
-    /// The cached column ranges (a copy).
+    /// The column ranges of the item being drawn (a copy).
     pub(super) fn ranges_now(&self) -> Option<ColumnRanges> {
-        self.ranges_cache.as_ref().map(|c| c.ranges.clone())
+        self.ranges.now().map(|c| c.ranges.clone())
     }
 
     /// #410: a dashed item from its resident geometry (its guides first, then its capsules in
@@ -1927,7 +1978,7 @@ impl Renderer {
         let max = self.max_instances(ctx);
         self.phase_current = Some(g);
         f.dash_geom = Some(g);
-        for p in super::passes::plan(line, f.list.dpr) {
+        for p in super::passes::plan(line, f) {
             if p.kind == super::passes::PassKind::A3 {
                 self.run_pass(ctx, f, line, &p, Draw::Direct(0), None, |_| {});
                 continue;
@@ -1955,7 +2006,7 @@ impl Renderer {
         Some(complete)
     }
 
-    fn draw_line(
+    pub(super) fn draw_line(
         &mut self,
         ctx: &GpuContext,
         f: &mut Frame,
@@ -1991,13 +2042,16 @@ impl Renderer {
     ) -> bool {
         let i = self.resident_cpu(line.chunk, line.encoding);
         // Taken out of `self` while the batches draw, and put back below.
-        let (Some(bits), Some(cache)) = (self.resident[i].cpu.take(), self.ranges_cache.take())
-        else {
+        let Some(cache) = self.ranges.take() else {
+            return false;
+        };
+        let Some(bits) = self.resident[i].cpu.take() else {
+            self.ranges.put_back(cache);
             return false;
         };
         let ok = self.draw_cpu_batches(ctx, f, line, guides, &bits, &cache.ranges);
         self.resident[i].cpu = Some(bits);
-        self.ranges_cache = Some(cache);
+        self.ranges.put_back(cache);
         ok
     }
 
@@ -2036,13 +2090,12 @@ impl Renderer {
 
     /// Test hook: the column ranges of the last Line item (read back from the GPU on T1).
     pub fn debug_ranges(&self, ctx: &GpuContext) -> Option<ColumnRanges> {
-        let cache = self.ranges_cache.as_ref()?;
+        let cache = self.ranges.now()?;
         let Some(LastLine::Gpu { .. }) = self.last else {
             return Some(cache.ranges.clone());
         };
         let words = cache.ranges.words().len() as u64;
-        let c = self.compute.as_ref()?;
-        let bytes = ctx.read_buffer(&c.ranges.buf, 0, 4 * words).ok()?;
+        let bytes = ctx.read_buffer(cache.gpu()?, 0, 4 * words).ok()?;
         let table: Vec<u32> = bytemuck::pod_collect_to_vec(&bytes);
         Some(match cache.ranges {
             ColumnRanges::Grid(_) => ColumnRanges::Grid(table),

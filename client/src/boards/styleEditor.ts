@@ -5,7 +5,8 @@
  * with a stack), Missing data's choices (always stored, so a stored choice never follows the query),
  * the value axes (every choice stored, so Linear beats the auto log), the tooltip's mode and sort
  * (#583, T27-016: non-defaults only, presets never touch it), the duration grammar and the
- * validator's new errors. Pure: no React.
+ * validator's new errors. For an override's own style (#565): what it stores (`withOwn`: every choice,
+ * defaults too) and the value its series share without it (`sharedValue`). Pure: no React.
  */
 import type { DataPanelSpec, PanelAxis, VisOptions } from '../api/types';
 import type { TooltipMode, TooltipSort } from '../engine/api';
@@ -68,16 +69,15 @@ export const LINE_DEFAULTS = {
 export type GroupId =
   'graph' | 'line' | 'fill' | 'stack' | 'points' | 'missing' | 'axes' | 'tooltip';
 
-/** Render order. #486 inserts 'colour' first; the Tooltip group (#583) is last. */
-export const STYLE_GROUPS: readonly GroupId[] = [
+/** The groups an override's own style has too (#565), in order; Axes and Tooltip come after them. */
+export type OwnGroupId = Exclude<GroupId, 'axes' | 'tooltip'>;
+export const OWN_GROUPS: readonly OwnGroupId[] = [
   'graph',
   'line',
   'fill',
   'stack',
   'points',
   'missing',
-  'axes',
-  'tooltip',
 ];
 
 export const GROUP_KEYS: Readonly<Record<Exclude<GroupId, 'axes'>, readonly OptionKey[]>> = {
@@ -107,7 +107,10 @@ function filtered<T extends object>(o: T, keep: (k: string, v: unknown) => boole
 }
 
 /** `o` without the keys of `drop`; undefined when none is left. */
-function without(o: VisOptions | undefined, drop: readonly string[]): VisOptions | undefined {
+export function withoutKeys(
+  o: VisOptions | undefined,
+  drop: readonly string[],
+): VisOptions | undefined {
   const kept = filtered(o ?? {}, (k) => !drop.includes(k));
   return Object.keys(kept).length === 0 ? undefined : kept;
 }
@@ -131,9 +134,51 @@ export function withOptions(o: VisOptions | undefined, patch: Patch): VisOptions
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
+/**
+ * An override's own style (#565) with `patch` (undefined removes): every choice is kept as made, a
+ * default too, and only a key without the one it needs beside it goes: `dash` without lineStyle
+ * `dash`, `gradientMode` without `fillOpacity`, `connectBelowMs` without nulls `connect`,
+ * `stackGroup` beside stack `none`. Undefined when empty.
+ */
+export function withOwn(o: VisOptions | undefined, patch: Patch): VisOptions | undefined {
+  const next = patched(o, patch);
+  const drop: OptionKey[] = [];
+  if (next.lineStyle !== 'dash') drop.push('dash');
+  if (next.fillOpacity === undefined) drop.push('gradientMode');
+  if (next.nulls !== 'connect') drop.push('connectBelowMs');
+  if (next.stack === 'none') drop.push('stackGroup');
+  return withoutKeys(next, drop);
+}
+
+/** What several series share: their one value (undefined: each has none), or `mixed`. */
+export interface Shared<V> {
+  readonly value: V | undefined;
+  readonly mixed: boolean;
+}
+
+export function sharedValue<V>(
+  all: readonly VisOptions[],
+  of: (o: VisOptions) => V | null | undefined,
+): Shared<V> {
+  const values = all.map((o) => of(o) ?? undefined);
+  const first = values[0];
+  const same = values.every((v) => JSON.stringify(v) === JSON.stringify(first));
+  return same ? { value: first, mixed: false } : { value: undefined, mixed: true };
+}
+
+/** Whether `o` stores any key of group `g`, a default too (an override's own style). */
+export const groupStored = (g: OwnGroupId, o: VisOptions | undefined): boolean =>
+  GROUP_KEYS[g].some((k) => o?.[k] !== undefined);
+
+/** Whether the panel's options set group `g` away from its defaults. */
+export const ownModified = (g: OwnGroupId, o: VisOptions | undefined): boolean =>
+  g === 'missing'
+    ? groupStored(g, o)
+    : GROUP_KEYS[g].some((k) => o?.[k] !== undefined && !isDefault(k, o[k]));
+
 /** `o` with the preset's keys: every `PRESET_KEYS` key it does not set removed. */
 export function applyPreset(o: VisOptions | undefined, id: PresetId): VisOptions | undefined {
-  const rest = without(o, PRESET_KEYS);
+  const rest = withoutKeys(o, PRESET_KEYS);
   const next = { ...rest, ...PRESETS[id] };
   return Object.keys(next).length === 0 ? undefined : next;
 }
@@ -193,16 +238,20 @@ export const DEFAULT_CONNECT_BELOW_MS = 300_000;
 
 /**
  * Always explicit: gap → {nulls:'gap'}, zero → {nulls:'zero'}, connect → {nulls:'connect'} (each
- * removes connectBelowMs); connectBelow → {nulls:'connect', connectBelowMs: stored ?? 300 000}.
+ * removes connectBelowMs); connectBelow → {nulls:'connect', connectBelowMs: stored ?? `firstSpan`}.
  * Only `resetGroup('missing')` removes `nulls` (back to the query's default).
  */
-export function withNulls(o: VisOptions | undefined, choice: NullsChoice): VisOptions | undefined {
-  const rest = without(o, ['nulls', 'connectBelowMs']);
+export function withNulls(
+  o: VisOptions | undefined,
+  choice: NullsChoice,
+  firstSpan: number = DEFAULT_CONNECT_BELOW_MS,
+): VisOptions {
+  const rest = withoutKeys(o, ['nulls', 'connectBelowMs']);
   if (choice === 'connectBelow') {
     return {
       ...rest,
       nulls: 'connect',
-      connectBelowMs: o?.connectBelowMs ?? DEFAULT_CONNECT_BELOW_MS,
+      connectBelowMs: o?.connectBelowMs ?? firstSpan,
     };
   }
   return { ...rest, nulls: choice };
@@ -246,15 +295,14 @@ export function removeRightAxis(vis: Vis): Vis {
  */
 export function groupModified(g: GroupId, vis: Vis): boolean {
   if (g === 'axes') return vis.axes !== undefined;
-  const o = vis.options;
-  if (g === 'missing') return GROUP_KEYS.missing.some((k) => o?.[k] !== undefined);
-  return GROUP_KEYS[g].some((k) => o?.[k] !== undefined && !isDefault(k, o[k]));
+  if (g === 'tooltip') return vis.options?.tooltip !== undefined;
+  return ownModified(g, vis.options);
 }
 
 /** The group's keys removed: `axes` removes `vis.axes`; `missing` its three keys; `tooltip` it. */
 export function resetGroup(g: GroupId, vis: Vis): Vis {
   if (g === 'axes') return withAxes(vis, undefined);
-  return withVisOptions(vis, without(vis.options, GROUP_KEYS[g]));
+  return withVisOptions(vis, withoutKeys(vis.options, GROUP_KEYS[g]));
 }
 
 const SPAN = /^(?:\d+(?:ms|s|m|h|d))+$/;

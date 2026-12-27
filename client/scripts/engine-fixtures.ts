@@ -21,7 +21,7 @@ import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { layerRows, selectionRows } from './engine-fixtures-layer.ts';
-import { styleBandRows, styleStackRows } from './engine-fixtures-style.ts';
+import { styleBandRows, styleGroupRows, styleStackRows } from './engine-fixtures-style.ts';
 import { styleDrawRows } from './engine-fixtures-draw.ts';
 import { styleInterpRows } from './engine-fixtures-interp.ts';
 import { axesRows } from './engine-fixtures-axes.ts';
@@ -1232,6 +1232,7 @@ export async function fixtures(): Promise<Record<string, string>> {
     'selection.json': json(selectionRows(s, GALLERY_WINDOW, seriesOf)),
     'area-pieces.json': json(areaPiecesRows()),
     'style-stack.json': json(await styleStackRows(CLIENT_ROOT, GALLERY_WINDOW)),
+    'style-groups.json': json(await styleGroupRows(CLIENT_ROOT)),
     'style-bands.json': json(await styleBandRows(CLIENT_ROOT, GALLERY_WINDOW)),
     'style-draw.json': json(await styleDrawRows(CLIENT_ROOT, GALLERY_WINDOW)),
     'style-interp.json': json(await styleInterpRows(CLIENT_ROOT, GALLERY_WINDOW)),

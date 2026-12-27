@@ -24,7 +24,6 @@ import {
   memo,
   useCallback,
   useDeferredValue,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -37,6 +36,7 @@ import { implicitNulls as implicitNullsOf, panelView } from '../../boards/panelR
 import { FIELD_KINDS } from '../../boards/fields';
 import {
   fieldMessage,
+  fieldStyleUnsupported,
   fieldsUnsupported,
   INSTANT_V29_KINDS,
   kindFieldMessage,
@@ -47,8 +47,9 @@ import {
   styleUnsupported,
   unitsUnsupported,
 } from '../../boards/fieldMessages';
-import { isDraft, type FieldCard } from '../../boards/fieldsEditor';
-import { PENDING_KINDS, withKind } from '../../boards/options';
+import { FIELD_PROPS, isDraft, type FieldCard } from '../../boards/fieldsEditor';
+import { changeKind, heldProps, type HeldFields } from '../../boards/heldFields';
+import { PENDING_KINDS } from '../../boards/options';
 import { fieldInfosOf } from '../../boards/panelFields';
 import { usePanelWidth } from '../../boards/panelWidths';
 import {
@@ -78,6 +79,7 @@ import { HistogramOptionsField } from './HistogramOptionsField';
 import { PieOptionsField } from './PieOptionsField';
 import { BargaugeOptionsField } from './BargaugeOptionsField';
 import { BulletOptionsField, GaugeOptionsField } from './GaugeOptionsField';
+import { useAfterFirstFrame } from './afterFirstFrame';
 import styles from './Board.module.css';
 import { FieldsSection } from './FieldsSection';
 import { PanelPreview } from './PanelFrame';
@@ -116,7 +118,10 @@ const VIS_LABELS: Readonly<Record<VisKind, MessageId>> = {
 
 const NO_UNIT: Unit = { kind: 'none' };
 
-type VisEdit = (next: DataPanelSpec['vis'], o?: { typing: true }) => void;
+type VisEdit = (
+  next: DataPanelSpec['vis'],
+  o?: { typing?: true; held?: HeldFields | null },
+) => void;
 
 /** The Scale option of the left axis a line spec draws (VIZ-014's auto log included). */
 function drawnScaleOf(spec: VisSpec): DrawnScale {
@@ -127,29 +132,12 @@ function drawnScaleOf(spec: VisSpec): DrawnScale {
 }
 
 /**
- * False in the task that mounts the editor, true from the next animation frame: the Thresholds and
- * Legend fields mount then, so opening the editor is not one long task (`bench:rooms-long-tasks`;
- * the threshold rows then follow over the next frames).
- */
-function useAfterFirstFrame(): boolean {
-  const [after, setAfter] = useState(false);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      setAfter(true);
-    });
-    return () => {
-      cancelAnimationFrame(id);
-    };
-  }, []);
-  return after;
-}
-
-/**
  * `children` from the animation frame after this mounts: the Unit field appears a frame after a
  * kind change from Logs, so the preview's cached chart still paints in the first frame (#90 E13).
+ * With `frames`, from the frame of that number.
  */
-function AfterFirstFrame({ children }: { children: ReactNode }) {
-  return useAfterFirstFrame() ? children : null;
+function AfterFirstFrame({ frames, children }: { frames?: number; children: ReactNode }) {
+  return useAfterFirstFrame(frames) ? children : null;
 }
 
 /** `value` by its JSON: the same object while the JSON is unchanged, so memoised children skip. */
@@ -222,6 +210,7 @@ interface VisExtrasProps {
   infos: readonly FieldInfo[] | null;
   /** The Overrides section's cards, its drafts included, and whether closing asked about them. */
   cards: readonly FieldCard[];
+  held: HeldFields | null;
   onCards: (next: readonly FieldCard[], kind: DataVisKind) => void;
   asked: boolean;
   /** The panel's primary language: the Query type's Instant is PromQL's (#551). */
@@ -376,6 +365,7 @@ const VisExtras = memo(function VisExtras({
   fields,
   infos,
   cards,
+  held,
   onCards,
   asked,
   pointer,
@@ -383,31 +373,38 @@ const VisExtras = memo(function VisExtras({
   lang,
   onVis,
 }: VisExtrasProps) {
-  const errorAt = (suffix: string): string | null => {
-    const f = fields.find((x) => x.pointer === `${pointer}${suffix}`);
-    if (f === undefined) return null;
-    // An older server's refusal of the unit (#290 §4.4) or of a legend name (#204), as the board
-    // shows it.
-    if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
-    if (fieldsUnsupported(f)) return t('board.save.fieldsUnsupported');
-    if (styleUnsupported(f)) return t('board.save.styleUnsupported');
-    if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
-    if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
-    if (logDisplayRefused(vis, f)) return t('board.save.logDisplayUnsupported');
-    if (statInstantUnsupported(f)) {
-      return t(
-        vis.kind === 'table'
-          ? 'board.save.tableInstantUnsupported'
-          : INSTANT_V29_KINDS.includes(vis.kind)
-            ? 'board.save.instantKindsUnsupported'
-            : 'board.save.statInstantUnsupported',
-      );
-    }
-    return fieldMessage(f.messageKey);
-  };
+  const errorAt = useCallback(
+    (suffix: string): string | null => {
+      const f = fields.find((x) => x.pointer === `${pointer}${suffix}`);
+      if (f === undefined) return null;
+      // An older server's refusal of the unit (#290 §4.4) or of a legend name (#204), as the board
+      // shows it.
+      if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
+      if (fieldsUnsupported(f)) return t('board.save.fieldsUnsupported');
+      if (fieldStyleUnsupported(f)) return t('board.save.fieldStyleUnsupported');
+      if (styleUnsupported(f)) return t('board.save.styleUnsupported');
+      if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
+      if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
+      if (logDisplayRefused(vis, f)) return t('board.save.logDisplayUnsupported');
+      if (statInstantUnsupported(f)) {
+        return t(
+          vis.kind === 'table'
+            ? 'board.save.tableInstantUnsupported'
+            : INSTANT_V29_KINDS.includes(vis.kind)
+              ? 'board.save.instantKindsUnsupported'
+              : 'board.save.statInstantUnsupported',
+        );
+      }
+      return fieldMessage(f.messageKey);
+    },
+    [fields, pointer, vis],
+  );
+  // Stable, so a change of the query's language draws neither section again.
+  const styleErrorAt = useCallback((suffix: string) => errorAt(`/vis${suffix}`), [errorAt]);
+  const fieldsErrorAt = useCallback((suffix: string) => errorAt(`/vis/fields${suffix}`), [errorAt]);
   // After Style on a line, after Thresholds on a stat (T28 §4.2).
   const overrides = FIELD_KINDS.includes(vis.kind) && (
-    <AfterFirstFrame>
+    <AfterFirstFrame frames={2}>
       <div className={cx(styles['editorWide'])}>
         <FieldsSection
           vis={vis}
@@ -415,7 +412,9 @@ const VisExtras = memo(function VisExtras({
           onCards={onCards}
           fields={infos}
           refs={refs}
-          errorAt={(suffix) => errorAt(`/vis/fields${suffix}`)}
+          implicitNulls={implicitNulls}
+          held={held}
+          errorAt={fieldsErrorAt}
           readOnly={readOnly}
           asked={asked}
           onVis={onVis}
@@ -447,7 +446,7 @@ const VisExtras = memo(function VisExtras({
             implicitNulls={implicitNulls}
             drawnLeftScale={drawnLeftScale}
             rightDrawn={rightDrawn}
-            errorAt={(suffix) => errorAt(`/vis${suffix}`)}
+            errorAt={styleErrorAt}
             readOnly={readOnly}
             onVis={onVis}
           />
@@ -625,11 +624,25 @@ export interface PanelEditorProps {
   onDegraded: (degraded: boolean) => void;
   /** Run `texts`: BoardPage sets the run texts, or reruns them when they are already the run texts. */
   onRun: (texts: RunTexts) => void;
-  onChange: (patch: PanelPatch) => void;
+  /** What the panel's kind refuses of its field overrides, held until the draft is saved (#565). */
+  held?: HeldFields | null;
+  /** `held` when the edit changes it. */
+  onChange: (patch: PanelPatch, held?: HeldFields | null) => void;
   onRemove: () => void;
   onClose: () => void;
   /** Asked before the dialog closes: false keeps it open (`ModalDialog`'s `onCloseRequest`). */
   onCloseRequest?: () => boolean;
+}
+
+/** What is held of the overrides, and until when. */
+function heldText(held: HeldFields): string {
+  const names = heldProps(held, FIELD_PROPS)
+    .map((id) => t(`editor.fields.${id}`))
+    .join(', ');
+  const n = held.overrides.length;
+  return n === 0
+    ? t('editor.fields.held', { names })
+    : t(n === 1 ? 'editor.fields.heldOf.one' : 'editor.fields.heldOf', { names, n });
 }
 
 export function PanelEditor({
@@ -644,6 +657,7 @@ export function PanelEditor({
   runDegraded,
   onDegraded,
   onRun,
+  held = null,
   onChange,
   onRemove,
   onClose,
@@ -725,10 +739,12 @@ export function PanelEditor({
   const latestOnChange = useRef(onChange);
   const latestOnRun = useRef(onRun);
   const latestVis = useRef(panel.vis);
+  const latestHeld = useRef(held);
   useLayoutEffect(() => {
     latestOnChange.current = onChange;
     latestOnRun.current = onRun;
     latestVis.current = panel.vis;
+    latestHeld.current = held;
   });
   // Whether the last vis edit was a keystroke in a text field: only then does the preview wait
   // (`usePreviewVis`, #411 §4.1); the draft itself is written at once.
@@ -737,7 +753,8 @@ export function PanelEditor({
     // An edit of the fields that are about to be replaced: never brings their kind back.
     if (next.kind !== latestVis.current.kind) return;
     typing.current = o?.typing === true;
-    latestOnChange.current({ vis: next });
+    if (o?.held === undefined) latestOnChange.current({ vis: next });
+    else latestOnChange.current({ vis: next }, o.held);
   }, []);
   const onCards = useCallback(
     (next: readonly FieldCard[], kind: DataVisKind) => {
@@ -748,7 +765,8 @@ export function PanelEditor({
   );
   const onKind = useCallback((kind: DataVisKind) => {
     typing.current = false;
-    latestOnChange.current({ vis: withKind(latestVis.current, kind) });
+    const to = changeKind(latestVis.current, latestHeld.current, kind);
+    latestOnChange.current({ vis: to.vis }, to.held);
   }, []);
   // The queries' edits: a legend name that moves to the panel goes into the vis of now.
   const onPanelEdit = useCallback((patch: PanelPatch) => {
@@ -887,6 +905,14 @@ export function PanelEditor({
                 {autoBullet}
               </p>
             )}
+            {/* Always there: a screen reader reads a text that comes into a status, not a new one. */}
+            <p
+              className={cx(styles['unitHint'], styles['heldHint'])}
+              role="status"
+              data-held-fields=""
+            >
+              {held === null ? null : heldText(held)}
+            </p>
             {visFields && (
               <VisExtras
                 hold={formKind !== visKind}
@@ -900,6 +926,7 @@ export function PanelEditor({
                 rightDrawn={rightDrawn}
                 infos={infos}
                 cards={cards}
+                held={held}
                 onCards={onCards}
                 asked={askedOf === cards}
                 labels={labels}

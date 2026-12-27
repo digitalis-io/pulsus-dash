@@ -105,7 +105,14 @@ describe('problem pass', () => {
       '(c) a per-series stack group',
       {
         style: { fill: { opacity: 40, gradient: 'none' }, stack: { mode: 'normal', group: 'A' } },
-        seriesStyle: { [K[1]]: { stack: { mode: 'normal', group: 'B' } } },
+        seriesStyle: {
+          [K[1]]: {
+            own: {
+              fill: { opacity: 40, gradient: 'none' },
+              stack: { mode: 'normal', group: 'B' },
+            },
+          },
+        },
       },
     ],
   ];

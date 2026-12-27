@@ -48,6 +48,8 @@ export const ENGINE_SHARED_SPECS = [
   // #583: the tooltip's mode and sort on a board (Canvas 2D) and the engine's card (engine).
   'panel-tooltip.spec.ts',
   'engine-text.spec.ts',
+  // #565: a style per series on a board, on Canvas 2D (both suites) and the engine.
+  'board-field-overrides.spec.ts',
 ] as const;
 
 const escaped = ENGINE_ONLY_SPECS.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));

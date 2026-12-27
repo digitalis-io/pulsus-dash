@@ -2,9 +2,10 @@
  * `bench:frame-line-1e8` (plan #68 C2d1 §3.2, §4.2, §4.3; T05 §4.3; PRF-016, PRF-001, PRF-002;
  * report only), in the probe build (`__dashProbe`, project `bench`, lavapipe WebGL2): a 1118×240
  * probe line frame gets `pulsus-synth`'s F1c (1 000 series × 10⁵ grid points) built in the worker
- * (`synth`, `Frames::set_chunk`), its window the grid's extent, then four cases with a 120 s box
+ * (`synth`, `Frames::set_chunk`), its window the grid's extent, then five cases with a 120 s box
  * each: `1e8` (`SCRIPT`), `1e8-selected` (series 7 selected, m = 1), `1e8-selected-500` (m = 500,
- * #264) and `1e8-hover` (`HOVER`).
+ * #264), `1e8-hover` (`HOVER`) and `1e8-mixed` (#565: a quarter of the series each as bars, dashed
+ * and wide with a fill, by styles of their own, `SCRIPT`).
  *
  * The synthesis outcome decides, first match winning: `ok: false` (the worker's allocation
  * failed) records the cases `skipped: 'memory'`, reloads (a fresh worker) and runs them at 10⁷
@@ -18,7 +19,13 @@
  * nothing; `synth outcomes` drives the precedence with the probe's `synthFault`.
  */
 import { expect, test, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
-import type { FrameSummary, HoverEvent, VisSpec } from '../src/engine/api.ts';
+import type {
+  FrameSummary,
+  HoverEvent,
+  LineStyle,
+  SeriesStyle,
+  VisSpec,
+} from '../src/engine/api.ts';
 import { emptyDrive, summarise, type BenchResult } from '../scripts/lib/benchStats.ts';
 import {
   drive,
@@ -38,7 +45,7 @@ const GATE = 'bench:frame-line-1e8' as const;
 const PROBE_URL = `${GALLERY_URL}&engine=wasm&mode=t2&probe=1`;
 /** Plan #68 C2d2 §4.3: the single-thread engine (its 10⁷-point ceiling, measured). */
 const PROBE_ST_URL = `${GALLERY_URL}&engine=wasm&mode=st&probe=1`;
-const LINE: VisSpec = { kind: 'line', title: 'F1c', unit: { kind: 'none' } };
+const LINE: LineSpec = { kind: 'line', title: 'F1c', unit: { kind: 'none' } };
 /** `pulsus_synth::reference::WINDOW`: the grid's extent. */
 const EXTENT = { fromMs: 0, toMs: 1_000_000 };
 const SIZE: [number, number] = [1118, 240];
@@ -51,6 +58,7 @@ const BOOT_PAUSE_MS = 20_000;
 /** An allocation the worker cannot make (16 GB of values, within `MAX_SAMPLES`). */
 const IMPOSSIBLE = { series: 20_000, points: 100_000 };
 
+type LineSpec = Extract<VisSpec, { kind: 'line' }>;
 type SynthFault = 'alloc' | 'silent' | 'fatal';
 
 interface Ack {
@@ -166,13 +174,14 @@ interface Before {
   timedOut: boolean;
 }
 
-/** The bench frame back on the extent with `keys` selected, quiet, within `boxMs`. */
-async function prepare(page: Page, keys: string[] | null, boxMs: number): Promise<Before> {
+/** The bench frame back on the extent with the case's keys selected and its spec, quiet, within `boxMs`. */
+async function prepare(page: Page, c: Case, boxMs: number): Promise<Before> {
   return page.evaluate(
-    async ({ keys, extent, boxMs }) => {
+    async ({ keys, spec, extent, boxMs }) => {
       const t0 = performance.now();
       const left = (): number => Math.max(0, boxMs - (performance.now() - t0));
       const p = (window as unknown as { __dashProbe: Probe }).__dashProbe;
+      if (spec !== null) p.call(0, 'setSpec', spec);
       p.call(0, 'setSelection', keys === null ? null : { keys, fromMs: null, toMs: null });
       p.call(0, 'setTimeWindow', extent);
       // `settle` gives up after 60 s; a slow frame (m = 500 at 10⁸) gets the whole box.
@@ -208,7 +217,7 @@ async function prepare(page: Page, keys: string[] | null, boxMs: number): Promis
         timedOut: !settled || left() === 0,
       };
     },
-    { keys, extent: EXTENT, boxMs },
+    { keys: c.keys, spec: c.spec ?? null, extent: EXTENT, boxMs },
   );
 }
 
@@ -235,6 +244,25 @@ interface Case {
   name: string;
   keys: string[] | null;
   steps: readonly Step[];
+  /** The frame's spec from this case on; absent = as it is. */
+  spec?: VisSpec;
+}
+
+/** `LINE` with every second, third and fourth of four series in a style of its own (#565). */
+function mixedLine(): LineSpec {
+  const base: LineStyle = { fill: null, stack: null, points: 'auto' };
+  const own: readonly (LineStyle | null)[] = [
+    null,
+    { ...base, draw: 'bars' },
+    { ...base, dash: [8, 4] },
+    { ...base, width: 3, fill: { opacity: 20, gradient: 'none' } },
+  ];
+  const seriesStyle: Record<string, SeriesStyle> = {};
+  for (let i = 0; i < 1000; i++) {
+    const s = own[i % own.length];
+    if (s !== null && s !== undefined) seriesStyle[key(i)] = { own: s };
+  }
+  return { ...LINE, seriesStyle };
 }
 
 const CASES: readonly Case[] = [
@@ -242,6 +270,8 @@ const CASES: readonly Case[] = [
   { name: '-selected', keys: [key(7)], steps: SCRIPT },
   { name: '-selected-500', keys: Array.from({ length: 500 }, (_, i) => key(i)), steps: SCRIPT },
   { name: '-hover', keys: null, steps: HOVER },
+  // Last: the frame keeps its spec.
+  { name: '-mixed', keys: null, steps: SCRIPT, spec: mixedLine() },
 ];
 
 interface Checked {
@@ -371,7 +401,7 @@ async function runGate(
         ready = true;
       }
       const left = (): number => Math.max(1, o.boxMs - (Date.now() - t0));
-      const before = await prepare(page, c.keys, left());
+      const before = await prepare(page, c, left());
       const d = before.timedOut
         ? emptyDrive(true)
         : await drive(page, BENCH, 'probe-0', c.steps, left());

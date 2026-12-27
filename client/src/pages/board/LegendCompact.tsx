@@ -6,10 +6,10 @@
  * §4.5, `data-series`); a threshold state's value is `text` with its glyph and label, never
  * state-coloured text on the tint.
  */
-import { PaintedSwatch } from '../../charts/ColourBar';
 import type { JSX, Ref } from 'react';
 import { DialogTrigger } from 'react-aria-components';
 import { rowHover, SeriesTable, type SeriesTableProps } from '../../charts/SeriesTable';
+import { RowSwatch } from '../../charts/Swatch';
 import tableStyles from '../../charts/SeriesTable.module.css';
 import { formatField, formatOf } from '../../vis/fieldFormat';
 import { t } from '../../i18n/t';
@@ -77,23 +77,7 @@ export function LegendCompact({
         {rows.map((r) => {
           const content = (
             <>
-              {table.swatches &&
-              table.swatchPaint !== undefined &&
-              table.swatchPaint(r) !== null ? (
-                <PaintedSwatch
-                  paint={table.swatchPaint(r) ?? { kind: 'colour', colour: '' }}
-                  className={cx(tableStyles[`swatch${String((r.colourIndex ?? 0) + 1)}`])}
-                />
-              ) : null}
-              {table.swatches &&
-                (table.swatchPaint?.(r) ?? null) === null &&
-                r.colourIndex !== null && (
-                  <span
-                    aria-hidden="true"
-                    data-swatch=""
-                    className={cx(tableStyles[`swatch${String(r.colourIndex + 1)}`])}
-                  />
-                )}
+              <RowSwatch table={table} row={r} />
               <span className={cx(styles['legendName'])}>{r.name}</span>
               <LastValue
                 table={table}
