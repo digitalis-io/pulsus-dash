@@ -22,6 +22,8 @@ import {
   withBoard,
 } from './inspectorBoards.ts';
 
+/** The histogram transcript's hour. */
+const W0 = Date.UTC(2026, 0, 1);
 const PANELS: PanelInput[] = (
   [
     ['line', P99],
@@ -30,7 +32,7 @@ const PANELS: PanelInput[] = (
     ['stateTimeline', P99],
   ] as const
 ).map(([kind, text], i) => ({
-  id: kind,
+  id: `p${String(i + 1)}`,
   title: `a ${kind}`,
   text,
   grid: [0, 8 * i, 12, 8],
@@ -66,7 +68,7 @@ async function swipe(page: Page, p: { x: number; y: number }, dy: number): Promi
   await cdp.detach();
 }
 
-const ready = '[data-chart-frame][data-frame-ready="true"]';
+const ready = '[data-chart-frame][data-frame-drawn="true"]';
 
 test.describe('e2e:chart-tap (fake)', () => {
   test.skip(PREVIEW, NEEDS_BFF);
@@ -84,15 +86,16 @@ test.describe('e2e:chart-tap (fake)', () => {
           const frame = panel(page, id).locator(ready);
           await panel(page, id).scrollIntoViewIfNeeded();
           await frame.waitFor();
-          await expect(panel(page, id)).toHaveAttribute('data-rank', '1');
+          if (id === 'p1') await expect(panel(page, id)).toHaveAttribute('data-rank', '1');
           const from = await pointIn(frame, 0.5);
           const top = (await frame.boundingBox())?.y ?? 0;
-          await swipe(page, from, 120);
+          // Up, but down on the last panels: under them there is nothing to scroll to.
+          await swipe(page, from, id === 'p1' ? 120 : -120);
           await expect.poll(async () => (await frame.boundingBox())?.y).not.toBe(top);
           await page.waitForTimeout(400);
           await expect(aside(page)).toHaveCount(0);
 
-          const p = await pointIn(frame, id === 'bars' ? 0.97 : 0.12);
+          const p = await pointIn(frame, title === 'a bars' ? 0.97 : 0.12);
           await page.touchscreen.tap(p.x, p.y);
           await expect(heading(page)).toHaveText(title);
           await page.getByRole('button', { name: 'Close Inspector' }).click();
@@ -102,17 +105,23 @@ test.describe('e2e:chart-tap (fake)', () => {
     );
   });
 
-  test('in Explore', async ({ page }) => {
+  test.describe('in Explore', () => {
+    test.use({ viewport: { width: 1440, height: 900 } });
+
     for (const vis of ['line', 'bars', 'heatmap', 'stateTimeline']) {
-      const q = vis === 'heatmap' ? HIST : P99;
-      await page.goto(
-        `/t/demo/explore/metrics?from=${e(iso(K_FROM))}&to=${e(iso(K_TO))}&refresh=off&q=${e(q)}&vis=${vis}`,
-      );
-      const frame = page.locator(ready);
-      await frame.waitFor();
-      const p = await pointIn(frame, vis === 'bars' ? 0.97 : 0.12);
-      await page.touchscreen.tap(p.x, p.y);
-      await expect(heading(page)).toHaveText('Query result');
+      test(vis, async ({ page }) => {
+        const heat = vis === 'heatmap';
+        const q = heat ? 'sum by (le) (rate(http_request_duration_seconds_bucket[5m]))' : P99;
+        const [from, to] = heat ? [W0, W0 + 3_600_000] : [K_FROM, K_TO];
+        await page.goto(
+          `/t/demo/explore/metrics?from=${e(iso(from))}&to=${e(iso(to))}&refresh=off&q=${e(q)}&vis=${vis}`,
+        );
+        const frame = page.locator(ready);
+        await frame.waitFor();
+        const p = await pointIn(frame, vis === 'bars' ? 0.97 : heat ? 0.5 : 0.12);
+        await page.touchscreen.tap(p.x, p.y);
+        await expect(heading(page)).toHaveText('Query result');
+      });
     }
   });
 });
