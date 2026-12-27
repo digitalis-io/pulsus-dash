@@ -961,7 +961,7 @@ func (v *validator) options(pointer, kind string, o Options) {
 	if t := o.Target; t != nil && !validTarget(*t, o.Min, o.Max) {
 		v.add(pointer+"/target", optionKey("target"))
 	}
-	// A pie's style (the pie-style version, T22 §6.5.3), last in OPTION_ORDER.
+	// A pie's style (board spec v35, T22 §6.5.3), last in OPTION_ORDER.
 	enum("pieStyle", o.PieStyle, pieStyles)
 }
 

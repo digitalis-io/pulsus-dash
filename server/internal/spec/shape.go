@@ -184,7 +184,7 @@ var (
 		{"colourBy", false, tString},
 		// Board spec v32 (#583, T27-016): a line's tooltip, its mode and sort.
 		{"tooltip", false, valueType{kind: kObject, shape: tooltipShape}},
-		// The pie-style version (T22 §6.5.3): how a pie is drawn.
+		// Board spec v35, the pie-style version (T22 §6.5.3): how a pie is drawn.
 		{"pieStyle", false, tString}}
 	// The table's object keys (the table version, #414; the client's OPTION_OBJECT_MEMBERS): a
 	// column's field, width, visibility, cell, alignment, wrap and footer; a cell's type and the

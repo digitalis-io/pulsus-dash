@@ -2237,3 +2237,45 @@ describe('unit:board-spec-field-style (TS)', () => {
     ).toBe('This server does not support a style per series yet');
   });
 });
+
+// unit:board-spec-pie-style (T22 §6.5.3, T11-016): board spec v35, the pie-style version.
+describe('unit:board-spec-pie-style (TS)', () => {
+  it("the v35 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v35-pie-style.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (piestyle_test.go v35CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'c74c54c8b0450c969ab39290dcf283afecf671b233057d75c1362777327ff001',
+    );
+    expect(checkBoardSpec(fixture('v34-field-style.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('pie style rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('piestyle-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'piestyle-value',
+      'piestyle-type',
+      'piestyle-barchart',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses a pie style', () => {
+    const spec = fixture('v35-pie-style.json') as BoardSpec;
+    expect(
+      saveFieldMessage(spec, {
+        pointer: '/panels/0/vis/options/pieStyle',
+        messageKey: 'board.json.unknownKey',
+      }),
+    ).toBe('This server does not support these style options yet');
+  });
+});

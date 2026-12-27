@@ -45,8 +45,9 @@ import (
 // and stat's vis.fields (#421, T28 §6); 32, the tooltip version, adds a line's options.tooltip,
 // its mode and sort (#583, T27-016); 33, the log-patterns version, adds a Logs panel's options
 // mode (lines or patterns) and patternBaseline (#376, T26 §5.3); 34, the field-style version,
-// adds a line override's set.style (#565, T28 §6). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 34 // adds a style per series, the field-style version (#565)
+// adds a line override's set.style (#565, T28 §6); 35, the pie-style version, adds a pie's
+// options.pieStyle (T22 §6.5.3). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 35 // adds a pie's style, the pie-style version (T22 §6.5.3)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -347,7 +348,7 @@ type Options struct {
 	// Line (v32, the tooltip version, #583, T27-016): the tooltip's mode and sort; at least one
 	// member.
 	Tooltip *TooltipOptions `json:"tooltip,omitempty"`
-	// Pie (the pie-style version, T22 §6.5.3): clean, dial, raised or 3d; absent = dial.
+	// Pie (v35, the pie-style version, T22 §6.5.3): clean, dial, raised or 3d; absent = dial.
 	PieStyle *string `json:"pieStyle,omitempty"`
 }
 

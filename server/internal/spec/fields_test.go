@@ -68,8 +68,8 @@ func TestV31FieldsFixture(t *testing.T) {
 	if _, err := DecodeBoard(raw, 31); err != nil {
 		t.Errorf("DecodeBoard(v31, 31) = %v, want nil", err)
 	}
-	if _, err := DecodeBoard(raw, 35); !errors.Is(err, ErrSchemaTooNew) {
-		t.Errorf("DecodeBoard(v31, 35) = %v, want ErrSchemaTooNew", err)
+	if _, err := DecodeBoard(raw, 36); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoard(v31, 36) = %v, want ErrSchemaTooNew", err)
 	}
 }
 
