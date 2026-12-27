@@ -1,8 +1,8 @@
 /**
  * The SVG paths of a pie's wedges over the canvas (T22-001, T22-004): the hit area and focus ring,
- * and a lit wedge's rim, on the shapes `pie.ts` draws. In `3d` a wedge is its part of the top with
- * what shows of its walls: the outer one under the front half, and the inner one through the hole,
- * down to the hole's near edge.
+ * and a lit wedge's rim, on the shapes `pie.ts` draws. In `3d` and `raised` a wedge is its part of
+ * the top with what shows of its walls: the outer one under the front half, and the inner one through
+ * the hole, down to the hole's near edge.
  */
 import { polar, type PieLayout, type Wedge } from './pieLayout';
 
@@ -11,7 +11,7 @@ type Point = { readonly x: number; readonly y: number };
 const p = (q: Point): string => `${f(q.x)} ${f(q.y)}`;
 const isWhole = (w: Wedge): boolean => w.a1 - w.a0 >= 2 * Math.PI - 1e-9;
 
-/** A ring segment of a level pie, or a sector without a hole. */
+/** A ring segment of a flat pie, or a sector without a hole. */
 function segment(l: PieLayout, w: Wedge, inner: number, r: number): string {
   const arc = (rad: number, large: number, sweep: 0 | 1, to: Point): string =>
     `A ${f(rad)} ${f(rad)} 0 ${String(large)} ${String(sweep)} ${p(to)}`;
@@ -30,7 +30,7 @@ function segment(l: PieLayout, w: Wedge, inner: number, r: number): string {
     : `M ${p({ x: l.cx, y: l.cy })} ${outer} Z`;
 }
 
-/** The step of a tilted outline (radians): its chords stay within 0.05 px of the ellipse. */
+/** The step of an outline with walls (radians): its chords stay within 0.05 px of the ellipse. */
 const STEP = Math.PI / 90;
 
 /** The angles of `w` in steps, with the ellipse's sides (0 and π) among them. */
@@ -67,7 +67,7 @@ const line = (points: readonly Point[]): string => `M ${points.map((q) => p(q)).
 
 /** The outline of `w` as drawn. */
 export function wedgeOutline(l: PieLayout, w: Wedge): string {
-  if (l.squash === 1) return segment(l, w, l.inner, l.r);
+  if (l.depth === 0) return segment(l, w, l.inner, l.r);
   const outer = outerEdge(l, w, l.r);
   if (isWhole(w)) {
     return l.inner > 0 ? `${line(outer)} ${line(innerEdge(l, w).reverse())}` : line(outer);
@@ -83,6 +83,6 @@ const lift = (l: PieLayout): number => (l.style === 'dial' ? 3 : l.style === '3d
 
 /** The rim of a lit wedge: a band along its outer edge, out of the pie. */
 export function rimOutline(l: PieLayout, w: Wedge): string {
-  if (l.squash === 1) return segment(l, w, Math.max(0, l.r - 1), l.r + lift(l));
+  if (l.depth === 0) return segment(l, w, Math.max(0, l.r - 1), l.r + lift(l));
   return line([...outerEdge(l, w, l.r + lift(l)), ...outerEdge(l, w, l.r).reverse()]);
 }

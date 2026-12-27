@@ -216,7 +216,7 @@ function raised(d: PieDraw): void {
   const { ctx, l, parts } = d;
   const { r, inner: n } = l;
   const s = raisedScale(r);
-  const edge = RAISED.edge * s;
+  const edge = l.depth;
   ctx.save();
   ctx.translate(0, edge);
   ctx.beginPath();

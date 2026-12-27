@@ -31,7 +31,7 @@ export interface PieLayout {
   readonly room: number;
   /** The top's height over its width: 1, less when `3d` is seen from above. */
   readonly squash: number;
-  /** The height of the visible wall under the top (`3d`), CSS px; else 0. */
+  /** The height of what shows under the top, CSS px: the wall of `3d`, the edge of `raised`; else 0. */
   readonly depth: number;
   readonly wedges: readonly Wedge[];
 }
@@ -156,9 +156,13 @@ export function pieArcRadius(w: number, h: number, style: PieStyle): number {
   return styleRadius(pieRadius(w, h), style) * (style === '3d' ? SQUASH : 1);
 }
 
-/** Whether a dial of this cell has room for its scale. */
+/** Whether a dial of this cell has room for its scale, in width and in height. */
 export function dialScale(l: PieLayout): boolean {
-  return l.style === 'dial' && l.r >= SCALE_MIN_R - SCALE_PX && l.cx - l.r >= SCALE_PX + space['1'];
+  return (
+    l.style === 'dial' &&
+    l.r >= SCALE_MIN_R - SCALE_PX &&
+    Math.min(l.cx, l.cy) - l.r >= SCALE_PX + space['1']
+  );
 }
 
 /** How large a raised ring's edge and shadow are: whole from a radius of 110 px, less below. */
@@ -181,7 +185,7 @@ export function pieLayout(
 ): PieLayout {
   const room = pieRadius(w, h);
   const r = styleRadius(room, style);
-  const depth = style === '3d' ? r * WALL : 0;
+  const wall = style === '3d' ? r * WALL : 0;
   const whole = pieRowWhole(rows);
   let at = -Math.PI / 2;
   let part = 0;
@@ -193,7 +197,7 @@ export function pieLayout(
       x.members !== null ? OTHER_PATTERN : (CATEGORY_PATTERNS[part++] ?? OTHER_PATTERN);
     return { key: x.key, a0, a1: at, pattern };
   });
-  let cy = h / 2 - depth / 2;
+  let cy = h / 2 - wall / 2;
   if (style === 'raised') {
     // The edge and the shadow under the ring stay in the cell.
     const under = (RAISED.edge + RAISED.blur + RAISED.drop) * raisedScale(r);
@@ -209,7 +213,7 @@ export function pieLayout(
     // A dial's light fades before its hole's edge, so its total may be larger than the hole.
     room: !donut || style === '3d' ? 0 : style === 'dial' ? r * 0.6 : inner,
     squash: style === '3d' ? SQUASH : 1,
-    depth,
+    depth: style === 'raised' ? RAISED.edge * raisedScale(r) : wall,
     wedges,
   };
 }

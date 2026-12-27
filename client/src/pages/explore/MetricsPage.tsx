@@ -285,10 +285,11 @@ export function MetricsPage() {
   );
   // T27-009 (c): a line's problem series lead the table's ties and show ⚠.
   const problem = kind === 'line' ? alertModel?.problemKeys : undefined;
-  const rows = useMemo(
-    () => (shown === null ? [] : problemRows(seriesRows(shown.result), sort, problem)),
-    [shown, sort, problem],
-  );
+  const rows = useMemo(() => {
+    if (shown === null) return [];
+    const parts = pie?.kind === 'pie' ? pie.model.all : [];
+    return problemRows(seriesRows(shown.result, null, parts), sort, problem);
+  }, [shown, sort, problem, pie]);
   const isolatable = shown !== null && canIsolate(vis, shown.result);
   const onIsolate = useMemo(
     () =>

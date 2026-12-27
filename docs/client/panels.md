@@ -588,8 +588,8 @@ all of them before any merge, so neither the values, the sort nor the panel's si
 part that appears or goes can move another that clashes with it. Levels keep their colours, so two
 parts of one level (`error` and `fatal`) share theirs, and a part in a state colour takes none of the
 eight. A pie draws six parts at most, so the palette always lasts; `withPartColours` gives a ninth its own
-colour again. `seriesColourIndex` reads the index, so the canvas, the legend's swatch, the lit rim and
-the Inspector's accent (`barAction` passes it on) agree. Another panel shows the same series in its own colour.
+colour again. `seriesColourIndex` reads the index, so the canvas, the legend's swatch, the lit rim,
+the Inspector's accent (`barAction` passes it on) and Explore's series table under the pie (`seriesRows`) agree. Another panel shows the same series in its own colour.
 
 **Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`, `pieStyles.ts`, `pieFace.ts`). Parts clockwise from
 12 o'clock in draw order: the state colour with thresholds, else the part's colour, the aggregate
@@ -633,7 +633,7 @@ has room; `3d` shows its inner wall there instead.
 
 **The DOM layer** (`charts/PieWedges.tsx`). An SVG over the canvas holds one transparent path per
 wedge on the drawn shape (`pieOutline.ts` over the same `pieLayout`; in `3d` the tilted top with its part of the
-outer wall and of the inner wall seen through the hole); it takes every pointer event over the pie, so the time camera
+outer wall and of the inner wall seen through the hole, in `raised` the top with its edge); it takes every pointer event over the pie, so the time camera
 under it never brushes. Hover lights a wedge and opens the readout card outside the panel. A lit
 wedge (under the pointer, its legend entry hovered or focused, or the keyboard's focus wedge;
 `data-lit` on the path and the SVG) gets a rim (`data-pie-rim`) 5 px out of the pie (3 px on a dial, 4 px in `3d`) in its own
