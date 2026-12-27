@@ -241,7 +241,7 @@ checks the 18 names and compares the copies byte for byte.
 | `json/promql-range-counter.json`, `promql-instant-gauge.json`, `promql-instant-scalar.json` | `go test ./internal/gateway -run Golden -update` (the gateway against the fake, at a fixed `Deps.Now`) | `unit:range-golden` (byte for byte) and the client's `unit:decode-frames` and `HttpApi` tests |
 | `json/logql-streams-backward-{1,2}.json`, `logql-streams-forward-{1,2,3}.json`, `logql-metric.json`, `logql-volume.json` | `go test ./internal/gateway -run 'TestLogqlGolden$' -args -update` (the log routes against the fake, `Deps.Now` 1767229300000) | `unit:logql-golden` (byte for byte) and the client's `unit:decode-logs` |
 | `json/promql-step.json` | by hand (the PromQL step cases, #303) | `unit:promql-step` in Go (`PromGrid`) and TypeScript (`promGrid`) |
-| `json/log-step.json` | by hand (the log routes' step cases, the #62 rule) | `unit:log-step` in Go (`LogGrid`) and TypeScript (`logGrid`) |
+| `json/log-step.json` | by hand (the log routes' step cases, the #62 rule) | `unit:log-step` in Go (`LogGrid`, `LogGridMin` for the rows with `min_step_ms`) and TypeScript (`logGrid`) |
 | `keyhash/labels.json` | `go test ./internal/keyhash -run Corpus -update` (then frozen) | `unit:keyhash-corpus`; the empty set's key is the published XXH3-64 of empty input |
 
 Regenerate a golden file only with a change that means to move it, and review the diff: the first

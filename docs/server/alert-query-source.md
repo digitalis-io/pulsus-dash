@@ -31,6 +31,7 @@ The source plans the query that the rule's `condition.ref` names:
 | Text | A `promql` or `logql` ref is sent as written. An `expression` ref is expanded first, as the client expands it (T07 §4.14 v1): each ref token becomes `(` + that query's text + newline + `)`. `C = A / B` sends `(<A>\n) / (<B>\n)` |
 | Language | The rule's data language, which is the language of its first data query |
 | Step | `planStepMs` of the ref when set, else the rule's `interval` (T16-010). A rule made from a panel stores the panel's step, so the rule sends the panel's text byte for byte |
+| Data interval | `scrapeMs` of the ref when set (#888), else 15 s: the `S` of the rate window `max(step + S, 4 × S)`, as the panel routes' [`scrape_ms`](pulsusdb.md#the-data-interval-and-the-least-step-888). Only the condition's entry is read, so an `expression` ref carries the largest interval of the queries it names; a rule on `C = A / B` with an interval on A alone plans with 15 s |
 | Rate (PromQL) | `rate` absent or `auto` rates a bare counter as a panel does. `off` does not. Any other value is refused (`rule.rate.invalid`) |
 | Variables | Described in [Variables, fan-out and All](#variables-fan-out-and-all) |
 | Filters | Each `filters` entry is added to every selector as an equality matcher, as on the panels |
@@ -312,7 +313,8 @@ is not logged.
 | `cmd/pulsus-dash` (`serve.go`) | builds the source on the gateway's client with the health window, and the prober on the evaluator's binding set and the lease clock; `runEnv.QuerySource` replaces both in tests |
 
 - Unit: `unit:plan-parity` (`TestRulePlanParity`, `TestRuleVarsParity`: the rule plans the panel
-  route's text byte for byte), `TestPlanInputs`, `TestRegexVars`, `TestVarUses`,
+  route's text byte for byte), `TestRulePlansAsPanel` (the same with a data interval, in the tick, the preview
+  and the backtest), `TestPlanInputs`, `TestRegexVars`, `TestVarUses`,
   `unit:rule-spec-links` (`TestVarAllSpec`, `TestFanOutPartialUse`, Go and TS over
   `wire/fixtures/alert-rule-spec/`), `TestExpandFixture`, `TestTypesUnavailable`,
   `TestResultMapping`, `TestHistogramSamples`, `TestChangePast`, `TestRequestCtx`,

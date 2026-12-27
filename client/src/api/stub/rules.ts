@@ -353,7 +353,8 @@ export class StubRules {
     return {
       ...this.summary(r),
       etag: String(r.etag),
-      schemaVersion: 1,
+      // 2 with a data interval, as the server stores it (`rulespec.SchemaVersionOf`, #888).
+      schemaVersion: r.spec.queries.some((q) => q.scrapeMs !== undefined) ? 2 : 1,
       spec: structuredClone(r.spec),
       folder: ROOT_FOLDER.uid,
       linkStatus: this.evals(r.spec).map(({ link: l, ev }) => {

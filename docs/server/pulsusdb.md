@@ -22,13 +22,13 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 
 | Route | Body or parameters | 200 body | Deadline |
 |---|---|---|---|
-| `POST /api/dash/v1/query/promql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "rate"?, "step_ms"?, "range_ms"?, "filters"?}` (ms since the epoch; `query` is the raw text; [Range store inputs](#range-store-inputs-304)) | `PromRangeResponse`, streamed, `planned` first; a DSF body when `Accept` asks for it ([Formats](#formats)) | `timeout_ms`: 200 to 120 000, default 30 000 |
-| `POST /api/dash/v1/query/promql/instant?tenant=<slug>` | `{"query", "at", "timeout_ms"?, "vars"?, "step_ms"?, "range_ms"?, "filters"?}` | `PromInstantResponse`, `planned` first | as above |
+| `POST /api/dash/v1/query/promql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "rate"?, "step_ms"?, "range_ms"?, "scrape_ms"?, "filters"?}` (ms since the epoch; `query` is the raw text; [Range store inputs](#range-store-inputs-304)) | `PromRangeResponse`, streamed, `planned` first; a DSF body when `Accept` asks for it ([Formats](#formats)) | `timeout_ms`: 200 to 120 000, default 30 000 |
+| `POST /api/dash/v1/query/promql/instant?tenant=<slug>` | `{"query", "at", "timeout_ms"?, "vars"?, "step_ms"?, "range_ms"?, "scrape_ms"?, "filters"?}` | `PromInstantResponse`, `planned` first | as above |
 | `GET /api/dash/v1/prom/labels` | `tenant`, `from`, `to`, `match` (repeatable), `limit` (1 to 10 000, default 1 000) | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/prom/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/prom/series` | as labels; at least one `match` | `PromSeriesResponse` | 10 s |
 | `GET /api/dash/v1/prom/metadata` | `tenant`, `metric` (optional), `limit` | `PromMetadataResponse` | 10 s |
-| `POST /api/dash/v1/query/logql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "limit"?, "direction"?, "cursor"?, "timeout_ms"?, "vars"?, "filters"?}` (`query` is the raw text) | `LogqlRangeResponse`: a log page (`kind: streams`) or frames streamed on the grid (`kind: series`), `planned` after `kind` | `timeout_ms`, shared by every upstream request of the page |
+| `POST /api/dash/v1/query/logql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "limit"?, "direction"?, "cursor"?, "timeout_ms"?, "vars"?, "min_step_ms"?, "scrape_ms"?, "filters"?}` (`query` is the raw text) | `LogqlRangeResponse`: a log page (`kind: streams`) or frames streamed on the grid (`kind: series`), `planned` after `kind` | `timeout_ms`, shared by every upstream request of the page |
 | `POST /api/dash/v1/query/logql/volume?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "filters"?}` | `LogqlVolumeResponse`, `planned` first, one frame per level | `timeout_ms` |
 | `POST /api/dash/v1/query/logql/patterns?tenant=<slug>` | `{"query", "from", "to", "baseline", "templates"?, "timeout_ms"?, "vars"?, "filters"?}` | `LogqlPatternsResponse`: `kind` (`patterns`, `statuses` or `pipeline`), then `planned` ([The patterns route](#the-patterns-route-t26-042)) | `timeout_ms`, shared by every upstream call |
 | `GET /api/dash/v1/logs/labels` | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit` | `PromValuesResponse` | 10 s |
@@ -96,6 +96,7 @@ subsections below up to [Fixtures](#fixtures) describe the PromQL module.
 | `step_ms` (instant) | 1 000 to 86 400 000 | the step of `$__interval`, `$__rate_interval` and the rate rewrite; without it an instant query is not rated |
 | `from`, `to` (range) | the route's bounds | the window `to − from` of `$__range`, `$__range_s` and `$__range_ms` ([below](#range-macros)) |
 | `range_ms` (instant) | 1 to 2⁵³ − 1; 400 `/range_ms` `field.range` outside | the window of the range macros (#563): boards and Explore send the panel's `to − from`; absent, a range macro is refused |
+| `scrape_ms` (PromQL range and instant, LogQL range) | 15 000 to 86 400 000; 400 `/scrape_ms` `field.range` outside | the [data interval](#the-data-interval-and-the-least-step-888); absent, 15 s |
 | substituted text | 2 MiB (2 097 152 bytes, the request-body limit) | the processing cap, counted before the text is built: in `Prepare` with the placeholder macros, and again in `Plan` with the macros at the resolved step (a `1500ms` is longer than the `1s` placeholder) |
 | planned text | 65 536 bytes | checked on the final planned text only |
 
@@ -189,13 +190,29 @@ same way. A value written into a string opened by `"` or `'` is encoded so that 
    A wrap sends the selector's exact bytes; bytes outside it (leading comments and blanks) are
    dropped. With `rate: false`, or an instant query without `step_ms`, a candidate is sent as is
    and reported as a candidate. The window is `w = max(step + S, 4 × S)` (#303) with the scrape
-   interval `S` = 15 s until a per-binding one exists: one scrape longer than the step, so
+   interval `S` = `scrape_ms`, else 15 s: one scrape longer than the step, so
    consecutive windows overlap by one scrape and a short spike still shows, and at least four
    scrapes. `$__rate_interval` is the same window. It is written as the largest of `d`, `h`, `m`,
    `s` that divides it, else in `ms`: 5 s to 45 s give `1m`, 60 s gives `75s`, 2 m gives `135s`,
    5 m gives `315s`, 1 h gives `3615s`. Before #303 the window was `max(4 × step, step + S, 4 × S)`
    (4 min at a 60 s step), which smoothed short peaks away.
+   With `scrape_ms` 60 000 a step of 1 min gives `4m`, and one of 5 min `6m`
+   ([the data interval](#the-data-interval-and-the-least-step-888)).
 4. **Size.** A planned text over 65 536 bytes is refused with 413 and the full plan.
+
+### The data interval and the least step (#888)
+
+Both are optional, 15 s to 1 d ([ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md)). A
+request without them is planned as before they existed, byte for byte.
+
+| Member | Routes | What it does |
+|---|---|---|
+| `scrape_ms` | PromQL range and instant, LogQL range | How often the query's data arrives: the `S` of the rate window `max(step + S, 4 × S)`, in `$__rate_interval` and in the rate rewrite of a bare counter or histogram (`Inputs.ScrapeMs`, `RateWindowMs(step, scrape)`). For data that arrives once a minute, 60 000 makes a window hold at least four samples. It changes neither the step nor `$__interval` nor the range macros |
+| `min_step_ms` | LogQL range | The least step of the grid, whose step comes from `width_px`: the first entry of the log ladder that is wide enough and not below it (`pulsusdb.LogGridMin`), so 2 min gives 5 min. A PromQL request names its step itself (`step_ms`) |
+
+The volume route has neither (400 `field.unknown`). A server of the previous release refuses both members
+the same way, so a client sends them only once every server knows them. An alert rule keeps its data interval as
+[`scrapeMs`](alert-query-source.md#what-a-tick-sends).
 
 ### Range macros
 
@@ -621,7 +638,7 @@ its `$` inside `"…"`:
 
 | Reference | Becomes |
 |---|---|
-| `$__interval`, `$__rate_interval` | the step, and PromQL's rate window at the step (`max(step + 15 s, 60 s)`, #303, so one board means one window); `1s` in `Prepare` |
+| `$__interval`, `$__rate_interval` | the step, and PromQL's rate window at the step (`max(step + S, 4 × S)`, #303, `S` the [data interval](#the-data-interval-and-the-least-step-888), else 15 s; one board means one window); `1s` in `Prepare` |
 | `$__range`, `$__range_s`, `$__range_ms` | the window `to − from` of the range or volume request, by the PromQL rule ([range macros](#range-macros)); `1s`, `1` and `1` in `Prepare` |
 | any other `$__…` (`$__auto`), or a name longer than 64 | itself, unchanged; PulsusDB refuses it with a mapped position |
 | a name in `vars`, inside `"…"` | the value, encoded by the table below |
@@ -979,7 +996,7 @@ fake's generator fn `level` answers with the level itself, from the `rollups` of
 The log routes keep that earlier rule (`pulsusdb.LogGrid`, ladder 1 s … 1 d, the first entry with
 `step × width_px ≥ to − from`): their pages, volume and metric charts sit on it, and the log
 transcripts with them. Its cases are `wire/fixtures/json/log-step.json` (Go `LogGrid`, client
-`logGrid`). A LogQL `$__rate_interval` is PromQL's window at the log step.
+`logGrid`); its rows with `min_step_ms` are `LogGridMin`'s. A LogQL `$__rate_interval` is PromQL's window at the log step.
 
 Each upstream point is placed on that grid by `ResultStream` as soon as the body decoder reads it,
 so every decoder shares the placement and the points limit and no series is buffered: a series
@@ -1150,6 +1167,7 @@ The log routes add their own rows ([supported time range](#supported-time-range)
 | `from` < 0 (the log GET routes) | `/from` | `field.range` |
 | `limit` outside 1 to 5 000 (range) | `/limit` | `field.range` (`limit must be between 1 and 5000`) |
 | `direction` not `backward` or `forward` | `/direction` | `field.range` |
+| `min_step_ms` or `scrape_ms` outside 15 000 to 86 400 000 (range) | `/min_step_ms`, `/scrape_ms` | `field.range` |
 | `cursor` not 48 characters of `A-Z a-z 0-9 _ -` | `/cursor` | `field.range` |
 | `query` parameter over 65 536 bytes (labels, label values) | `/query` | `field.range` |
 
@@ -1420,8 +1438,9 @@ The six log routes run Part A's calls (above) for the browser. Their wire names 
 
 `POST /api/dash/v1/query/logql/range` takes `query` (the raw text, 1 to 131 072 bytes), `from` and
 `to` (ms since the epoch), `width_px`, and optionally `vars`, `limit` (1 to 5 000, default 1 000),
-`direction` (`backward`, the default, or `forward`), `cursor` (from the previous page) and
-`timeout_ms`. The text is planned by `logs.Plan` ([LogQL planning](#logql-planning)) and
+`direction` (`backward`, the default, or `forward`), `cursor` (from the previous page),
+`timeout_ms`, and `min_step_ms` and `scrape_ms`
+([the data interval and the least step](#the-data-interval-and-the-least-step-888)). The text is planned by `logs.Plan` ([LogQL planning](#logql-planning)) and
 `planned.query` is sent. The route deadline covers every upstream request of the page.
 
 A log query answers one **page** of the window `(from, to]`: at most `limit` entries, complete

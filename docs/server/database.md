@@ -259,6 +259,7 @@ either missing fails the gate), and runs every `Test*OldBinary` test in `server/
 | `DASH_OLD_BINARY` | the previous release's binary |
 | `DASH_OLD_SPEC_VERSION` | its board spec version (a positive integer, else the tests fail) |
 | `DASH_OLD_FIXTURE` | its own fixture of that version: the first, by name, of `api/fixtures/board-spec/v<P>-*.json` in its tree |
+| `DASH_OLD_RULE_SPEC_VERSION` | its alert rule spec version (`SchemaVersion` in `server/internal/alerting/spec/types.go`; missing in either tree fails the gate) |
 | `DASH_OLD_SCHEMA` | its highest migration number (a positive integer, else the tests that need it fail) |
 
 The selector is `^Test[A-Za-z0-9_]*OldBinary$` (any test name ending in `OldBinary`, digits and
@@ -269,7 +270,8 @@ test fails, at least one `Test*OldBinary` test passes, `TestBoardSpecOldBinary` 
 the previous release's spec version is older than this one's, `TestAnnotationsOldBinary`
 passes whenever the previous release's schema is older than 5 and this one's is 5 or later, and
 `TestTemplatesOldBinary` passes whenever the previous release's schema is older than 15 and this
-one's is 15 or later. A missing or failing binary fails the tests; plain `make itest` skips them (no
+one's is 15 or later, and `TestRuleSpecOldBinary` passes whenever the previous release is at rule spec
+version 1 and this one is not. A missing or failing binary fails the tests; plain `make itest` skips them (no
 `DASH_OLD_BINARY`). It needs `DASH_ITEST_PG_URLS`, and is a required local gate for every change to
 the board schema or spec and to the annotations schema.
 
@@ -391,7 +393,7 @@ The API that uses them is described in [the alert rules API page](alert-rules-ap
 | Table | Key | Columns |
 |---|---|---|
 | `alert_rules` | `(org_id, id)`; unique `(org_id, uid)`; `(org_id, folder_id)` references `folders` | `uid`, `folder_id` (the root folder), `owner_team_id` (null until teams, T10), `owner_sa_id` (the local principal, D12), `title` (1–200), `kind`, `head_version`, `etag`, `paused`, `managed_by`, `shard` (`smallint` 0–255, `xxh3(id) % 256`), `last_eval_at`, `last_eval_status`, `deleted_at` (soft delete) |
-| `alert_rule_versions` | `(org_id, rule_id, version)` | `spec` (`jsonb`, the canonical AlertRuleSpec in camelCase), `schema_version` (1), `content_hash` (SHA-256), `author_kind`, `author_id`, `source`, `created_at` |
+| `alert_rule_versions` | `(org_id, rule_id, version)` | `spec` (`jsonb`, the canonical AlertRuleSpec in camelCase), `schema_version` (2 when a query has a data interval, else 1; #888), `content_hash` (SHA-256), `author_kind`, `author_id`, `source`, `created_at` |
 | `alert_rule_links` | `(org_id, rule_id, board_uid, panel_id)`; indexed on `(org_id, board_uid)` and, partially, `(org_id, link_state) WHERE link_state <> 'inSync'` | `refs` (1–4), `origin`, `source_board_version`, `source_query_hash`, `rule_query_hash`, and the state columns `panel_query_hash`, `link_state` (default `unverified`), `drift`, `unlinked_reason`, `checked_at` |
 
 `alert_rule_links` rows are derived from the head spec's `links` and rewritten by every save.

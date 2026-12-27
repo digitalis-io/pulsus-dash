@@ -643,6 +643,7 @@ server:
 | `dash_alerting_probe_over_capacity` | gauge | 1 while this replica has more than 1,500 PulsusDB bindings to probe, else 0 |
 | `dash_alerting_ticks_total` | counter; `outcome` (`on_time`, `late`, `missed`) | rule ticks on the leader |
 | `dash_alerting_tick_lag_seconds` | histogram, 0.1 s to 120 s | from a tick to its evaluation's start |
+| `dash_alerting_rules_skipped` | gauge; `reason` (`decode`, `schema_too_new`, `unsupported`, `invalid`, `unknown_binding`) | live rules this replica can't evaluate, at its last refresh of the rules (on every save, else every 60 s). Every replica reports its own count, leading or not: use the maximum over replicas, not the sum |
 
 ### The backlog
 
@@ -760,6 +761,7 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | Evaluation behind | `histogram_quantile(0.99, sum by (le) (rate(dash_alerting_tick_lag_seconds_bucket[10m]))) > 10` for 10 min | `late` and `missed` in `rule_eval_stats`; `alerting_query_abandoned`, `alerting_query_source_wedged` |
 | Ticks missed | `sum(increase(dash_alerting_ticks_total{outcome="missed"}[15m])) > 0` | `missed_ranges` in `rule_eval_stats` ([evaluation behind](#evaluation-falling-behind)) |
 | Rules not evaluated | the watchdog's `rule_not_evaluating` and `evaluation_stalled` meta-alerts reach the fallback contact point ([pipeline alerts](#pipeline-meta-alerts)) | `evaluation.neverEvaluated` and `oldestEvalAgeMs`, and `pipeline.alerts` in the status; `alerting_rule_skipped`, `alerting_rule_plan_refused` |
+| Rules a replica can't evaluate | `max by (reason) (dash_alerting_rules_skipped) > 0` for 5 min | `alerting_rule_skipped` with `rule`, `version` and `reason` on that replica ([evaluation behind](#evaluation-falling-behind)). It fires before that replica leads. `schema_too_new` during an upgrade: finish the roll |
 | Watchdog not running | `max(time() - dash_alerting_watchdog_last_pass_timestamp_seconds) > 120`, or `sum(increase(dash_alerting_watchdog_passes_total{outcome="error"}[15m])) > 3` | `alerting_watchdog_org_failed`, `alerting_watchdog_failed` |
 | Meta-alerts cannot be sent | `sum(increase(dash_alerting_pipeline_notifications_total{outcome=~"no_fallback\|no_destination"}[15m])) > 0` | `pipeline.blocked` in the status: set a fallback contact point, or enable one of its integrations |
 | Heartbeat (the external receiver) | the receiver's own alarm: no Watchdog notification for its period (60 s) plus its grace (2 min) | [heartbeat runbook](#heartbeat-runbook) |
@@ -872,7 +874,7 @@ WHERE hour >= now() - interval '6 hours' AND missed > 0;
 | many rules `late`, `slowest_ms` high | PulsusDB is slow, or the alerting lane has too few slots | check PulsusDB; raise `pulsusdb.alerting_concurrency` ([capacity](#capacity)) |
 | `missed_ranges` with `reason: queryRunning` on a few rules | those rules' queries outlive their deadline and ignore cancellation (`alerting_query_abandoned`) | fix the query or PulsusDB; past 4 × 64 abandoned calls the replica abdicates |
 | `missed_ranges` with `reason: notRun` across all rules at one time | no leader, or the leader's commits failed (`alerting_commit_failed`) | see the runbook above; check Postgres |
-| a rule never evaluates (`last_eval_at` old in `alert_rules`) | `alerting_rule_skipped` (`decode`, `schema_too_new`, `unsupported`, `invalid`, `unknown_binding`) or `alerting_rule_plan_refused` | fix the rule; `schema_too_new` means a replica runs an older binary than the one that saved it |
+| a rule never evaluates (`last_eval_at` old in `alert_rules`) | `alerting_rule_skipped` (`decode`, `schema_too_new`, `unsupported`, `invalid`, `unknown_binding`) or `alerting_rule_plan_refused` | `max by (reason) (dash_alerting_rules_skipped)` counts them; fix the rule; `schema_too_new` means a replica runs an older binary than the one that saved it |
 | `errors` high | queries fail at PulsusDB (`alerting_query_failed` with `kind` and `status`) | check PulsusDB and the tenant binding |
 | `errors` on SLO burn rules with `kind` `burn_budget` or `burn_too_large` | a burn read was refused | see [SLO burn buffers](#slo-burn-buffers) |
 
@@ -1873,6 +1875,30 @@ before the upgrade:
   earlier keeps beating with the values stored then, but a new URL or token is not applied. On a new
   deployment there is no heartbeat at all. To fix it, correct the secret on every evaluator replica
   and roll them; the state returns to `provisioned` on the leader's first pass.
+
+## Upgrading: rules with a data interval
+
+Since #888 a query of an alert rule can have a data interval (`scrapeMs`): how often its data arrives, which sets
+the rule's rate windows. A rule with one is stored at rule spec version 2. Every other rule stays at version 1,
+so during the roll replicas of both releases read, save and evaluate it.
+
+A replica of the release before can't read version 2. While a live rule has it, that replica answers the whole
+list of rules, and that rule, with 503 "alert rule saved by a newer server version". If it leads, it doesn't
+evaluate the rule and only logs `alerting_rule_skipped reason=schema_too_new`. Therefore:
+
+- **Roll every replica to this release before any rule gets a data interval.** The app of this release writes none
+  by itself; before the end of the roll, set none through the API or an import.
+- **Roll back past this release only when no live rule has version 2.** This counts and names them (as the
+  organisation, [looking at the tables](#looking-at-the-tables)):
+
+  ```sql
+  SELECT count(*) OVER () AS rules, r.uid, r.title FROM alert_rules r
+  JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+  WHERE r.deleted_at IS NULL AND v.schema_version > 1;
+  ```
+
+  To bring one back to version 1, open it in the rule editor, choose **Remove** beside each **Data interval** and
+  save. Its rate windows are then those of data that arrives every 15 s, so check its preview.
 
 ## Upgrading to schema 40
 
