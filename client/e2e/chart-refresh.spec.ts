@@ -14,7 +14,7 @@
  * new one, the window stays where it is, and the stat counts. Under reduced motion both cut.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { seriesPalette } from '../src/styles/tokens.ts';
+import { colour, seriesPalette } from '../src/styles/tokens.ts';
 import { open, T } from './helpers.ts';
 
 const MIN = 60_000;
@@ -142,7 +142,14 @@ async function sample(frame: Locator, name: string): Promise<void> {
         on = false;
       });
     },
-    [seriesPalette.dark as unknown as string[], name, STAT_HEAD] as const,
+    // A stat's trend is drawn in the text colour of its filled tile (T22 §4.2).
+    [
+      name === 'stat'
+        ? [colour.light['text-on-tint']]
+        : (seriesPalette.dark as unknown as string[]),
+      name,
+      STAT_HEAD,
+    ] as const,
   );
 }
 
