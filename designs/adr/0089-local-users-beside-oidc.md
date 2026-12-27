@@ -48,6 +48,11 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    each at most, and 8 connections. Of the sign-ins' share one address takes half at most, with a line of its own for
    browsers that somebody has signed in on. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
 
+9. **Every route declares who may call it**, in the API file: everyone, whoever is signed in, or a permission. The router wraps
+   each handler with that check as it is registered, and the server doesn't start with a route that declares nothing. The built-in
+   roles are a table from role to permissions. The server's own work, the alerting pass above all, asks no authoriser. A
+   refusal goes to the log and a counter, not to the audit chain, whose lock a caller without permission must not hold.
+
 A second factor stays the provider's (ENT-011).
 
 ## Consequences
@@ -57,7 +62,9 @@ A second factor stays the provider's (ENT-011).
   answer that has begun goes on; the live alert feed ends within 5 seconds.
 - A proxy must pass on `Host`. Otherwise, once sign-in is on, every browser that opens the app over plain `http` is refused
   each `POST`, board queries included, and no board shows data. `sign-in status` names the nodes where that would happen.
-- Until the routes check roles, a server with sign-in on admits administrators only.
+- A server of the release before the roles admits administrators only while sign-in is on.
+- A permission holds for the whole organisation until there are grants (#391). Personal areas are closed to every role by a filter
+  in the SQL, not by a permission.
 - A client behind an address shared by many can use up that address for 15 minutes. Browsers known there go on.
 - A release before migration 48 can't serve while sign-in is on; that is its purpose.
 

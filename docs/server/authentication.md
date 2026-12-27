@@ -1,6 +1,6 @@
 # Authentication
 
-Local users, passwords and sessions (#60 part A). Sign-in is **off** until the last part of #60, and then nothing here is
+Local users, passwords and sessions (#60). Sign-in is **off** until the last part of #60, and then nothing here is
 asked: every request is the local principal, as before.
 
 Design: [ADR-0089](../../designs/adr/0089-local-users-beside-oidc.md);
@@ -18,8 +18,8 @@ do: [authorization](authorization.md).
 
 ## The path of a request
 
-`commonHeaders` → `accessLog` → `recoverer` → `crossOrigin` → `session` → `bodyLimit` → … → the route. Nothing reads a
-body before the session is known.
+`commonHeaders` → `accessLog` → `recoverer` → `crossOrigin` → `session` → `bodyLimit` → … → the route's check of the
+permission → the route. Nothing reads a body before the caller is known and allowed.
 
 1. **`crossOrigin`** refuses every method but `GET`, `HEAD` and `OPTIONS` that comes from another origin
    (`http.CrossOriginProtection`: `Sec-Fetch-Site`, or `Origin` against `Host`). Only CSP reports are exempt. A program
@@ -35,7 +35,6 @@ body before the session is known.
 | A public path: the probes, `csp-report`, `/auth/options`, `/auth/password`, `/auth/logout`, `/assets/…`, the manifest, root files of the client that aren't documents | nobody |
 | On, a live session | its user |
 | On, no session | 401 `unauthenticated`, reason `signed_out` |
-| On, the user isn't an administrator | 403 `forbidden`, reason `admin_only`: this release checks no roles on its routes |
 | The database is away and the session wasn't confirmed in the last 60 s | 503 `unavailable`, never 401 |
 | `X-Pulsus-User` names somebody other than the caller | 401, reason `user_changed`: the page was loaded for another user |
 
@@ -43,7 +42,10 @@ Public paths are compared with the escaped path, so another spelling of one only
 the page's user from the query parameter `user`, since a browser can't add a header to an upgrade. It asks every 5 s
 whether the session still stands and closes with 4401 when it doesn't, or when the switch was moved.
 
-While sign-in is on, `GET /api/dash/v1/bootstrap` has the user as `principal`, `sign_in: true` and `can_sign_out: true`.
+What the caller may do is checked next, by the route itself ([authorization](authorization.md)).
+
+While sign-in is on, `GET /api/dash/v1/bootstrap` has the user as `principal`, `sign_in: true`, `can_sign_out: true` and the
+role's `permissions`.
 While it is off, its bytes are as before.
 
 ## Routes
@@ -128,5 +130,5 @@ declares `sessions_v1` in its `members` row, and `trusted_proxies` when that key
 
 ## Not in this part
 
-Checks of roles and an access rule for each route (part B), the sign-in page (C), the page for users (D), turning the
+The sign-in page and what the client does with the role (part C), the page for users (D), turning the
 switch, and Personal areas that are private in the database (E). `core.PersonalPrivate` stays false. OIDC comes after.

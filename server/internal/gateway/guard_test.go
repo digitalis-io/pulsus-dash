@@ -398,6 +398,32 @@ func TestGuardRefusal(t *testing.T) {
 	}
 }
 
+// oneOnly holds one permission.
+type oneOnly struct {
+	authz.Roles
+	p core.Permission
+}
+
+func (o oneOnly) Holds(_ context.Context, _ *core.RequestCtx, p core.Permission) (bool, error) {
+	return p == o.p, nil
+}
+
+// Any one of either is enough, all needs every one, session none, and an access that says nothing lets nobody in.
+func TestAccessMissing(t *testing.T) {
+	const a, b = core.PermRuleWrite, core.PermBoardWrite
+	for _, x := range []struct {
+		access access
+		held   core.Permission
+		want   core.Permission
+	}{{access{either: []core.Permission{a, b}}, a, ""}, {access{either: []core.Permission{a, b}}, b, ""}, {access{either: []core.Permission{a, b}}, core.PermQueryRead, a + "|" + b},
+		{access{all: []core.Permission{a, b}}, a, b}, {access{all: []core.Permission{a, b}}, b, a}, {access{all: []core.Permission{a}}, a, ""},
+		{access{session: true}, core.PermQueryRead, ""}, {access{}, a, "undeclared"}} {
+		if got, err := x.access.missing(t.Context(), oneOnly{p: x.held}, &core.RequestCtx{}); got != x.want || err != nil {
+			t.Errorf("%+v with %s: %q %v, want %q", x.access, x.held, got, err, x.want)
+		}
+	}
+}
+
 // Without a principal a request is nobody's, never the local user's (row 3 of the first plan review).
 func TestNobody(t *testing.T) {
 	rc := rcFrom(context.Background())
