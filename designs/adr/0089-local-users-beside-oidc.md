@@ -31,8 +31,8 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    when the user signs out, is disabled or gets another password. A process holds an answer for 2 seconds; while the
    database doesn't answer, for 60. Then nobody knows, which is 503 and never 401.
 4. **Guesses are counted before the password is checked**, in the database, for all nodes: per account and address, per
-   address, and per account. A browser the user has signed in on has a counter of its own instead, so nobody can shut
-   a user out of it. No node lets anyone sign in without `server.trusted_proxies`, since behind a proxy that it doesn't
+   address, and per account. A browser the user has signed in on has a counter of its own instead, so no number of
+   wrong passwords shuts a user out of it. No node lets anyone sign in without `server.trusted_proxies`, since behind a proxy that it doesn't
    know all clients share one address, and one of them could shut out all.
 5. **Password hashes and sessions are reached only through definer functions** (T11-027). A session is opened only with
    the version of the password that was checked.
@@ -46,7 +46,8 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    otherwise empty every board of an installation on plain `http`. While it is off such a request is served, with a warning.
 8. **Strangers get a share of the connections, never the pool.** Sign-ins and look-ups of sessions hold a quarter of it
    each at most, and 8 connections. Of the sign-ins' share one address takes half at most, with a line of its own for
-   browsers that somebody has signed in on. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
+   browsers that somebody has signed in on. What a counter refuses is refused from memory for up to 5 seconds and takes none;
+   attempts that only the cookie of a known browser could save share a quarter of them, since anybody can make one up. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
 
 9. **Every route declares who may call it**, in the API file: everyone, whoever is signed in, or a permission. The router wraps
    each handler with that check as it is registered, and the server doesn't start with a route that declares nothing. The built-in
@@ -66,6 +67,8 @@ A second factor stays the provider's (ENT-011).
 - A permission holds for the whole organisation until there are grants (#391). Personal areas are closed to every role by a filter
   in the SQL, not by a permission.
 - A client behind an address shared by many can use up that address for 15 minutes. Browsers known there go on.
+- Somebody with thousands of addresses has 30 counted attempts from each, and those take places and checks of passwords. While
+  that lasts a sign-in may have to be tried again (503), on known browsers too. Sessions, boards and alerts go on.
 - A release before migration 48 can't serve while sign-in is on; that is its purpose.
 
 ## Alternatives considered

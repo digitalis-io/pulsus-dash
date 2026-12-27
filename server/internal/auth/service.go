@@ -42,6 +42,8 @@ type Service struct {
 	// attempts bound the connections of sign-ins, lookups those of questions about sessions.
 	attempts, lookups *places
 	perAddress        *lanes       // of the attempts
+	refusals          *refusals    // of the counters, remembered for a moment
+	doubtful          *places      // attempts with a device cookie, true or made up, that would be refused without it
 	deviceLooks       atomic.Int64 // the questions for known devices
 	hostMismatch      atomic.Int64 // when the last one was seen, in Unix ms; 0 is never
 	cache             *cache
@@ -80,6 +82,12 @@ func New(o Options) (*Service, error) {
 	pool := o.DB.MaxConns()
 	s.attempts, s.lookups = newPlaces(pool, attemptsWaiting), newPlaces(pool, 0)
 	s.perAddress = newLanes(s.attempts)
+	clock := o.Now
+	if clock == nil {
+		clock = o.Elapsed
+	}
+	s.refusals = &refusals{now: clock, m: map[[32]byte]refusal{}}
+	s.doubtful = &places{c: make(chan struct{}, max(cap(s.attempts.c)/4, 1)), most: attemptsWaiting}
 	s.cache = newCache(o, s.lookups)
 	if o.Registerer != nil {
 		if err := o.Registerer.Register(s.results); err != nil {
@@ -153,11 +161,17 @@ func (s *Service) now(ctx context.Context, tx *store.OrgTx) (time.Time, error) {
 }
 
 // firstTx is the transaction that lets an attempt in or refuses it: in one of its address's places, then in one of
-// those for all sign-ins.
-func (s *Service) firstTx(ctx context.Context, addr netip.Addr, device Token, f func(context.Context, *store.OrgTx) error) error {
-	return s.perAddress.do(ctx, addr, device.ok, func() error {
+// those for all sign-ins. A doubtful attempt is one that only its device cookie can save, and anybody can make one up:
+// all of them together have a quarter of the places.
+func (s *Service) firstTx(ctx context.Context, addr netip.Addr, device Token, doubtful bool, f func(context.Context, *store.OrgTx) error) error {
+	run := func() error {
 		return s.attempts.do(ctx, false, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
-	})
+	}
+	if doubtful {
+		all := run
+		run = func() error { return s.doubtful.do(ctx, false, all) }
+	}
+	return s.perAddress.do(ctx, addr, device.ok, run)
 }
 
 // tx is a later transaction of an attempt, in one of the places for sign-ins.
@@ -181,7 +195,11 @@ func (s *Service) knownDevice(ctx context.Context, tx *store.OrgTx, pw store.Pas
 // nothing. An e-mail that nobody has is held to the same counters.
 func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, device Token) (*attempt, error) {
 	a := &attempt{email: email, device: device}
-	err := s.firstTx(ctx, addr, device, func(ctx context.Context, tx *store.OrgTx) error {
+	remembered := s.refusals.wait(countersOf(email, addr, nil))
+	if remembered > 0 && !device.ok {
+		return nil, &ThrottledError{RetryAfter: remembered}
+	}
+	err := s.firstTx(ctx, addr, device, remembered > 0, func(ctx context.Context, tx *store.OrgTx) error {
 		var found bool
 		var err error
 		if a.pw, found, err = tx.Password(ctx, email); err != nil {
@@ -207,7 +225,11 @@ func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, devi
 		}
 		var wait time.Duration
 		for i, c := range a.counters {
-			wait = max(wait, c.wait(rows[i], a.at))
+			w := c.wait(rows[i], a.at)
+			if w > 0 && !a.known {
+				s.refusals.add(c.Key, w)
+			}
+			wait = max(wait, w)
 		}
 		if wait > 0 {
 			return &ThrottledError{RetryAfter: wait}

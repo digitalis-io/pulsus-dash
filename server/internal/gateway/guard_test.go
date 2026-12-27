@@ -370,7 +370,7 @@ func TestGuardRefusal(t *testing.T) {
 	if n := strings.Count(log.String(), `"msg":"permission_denied"`); n != 5 {
 		t.Errorf("%d lines, want 5: %s", n, log)
 	}
-	for _, s := range []string{`"level":"WARN","msg":"permission_denied","user_id":"` + who.ID + `","role":"viewer","permission":"board.write","route":"PUT /api/dash/v1/boards/{uid}","request_id":"`} {
+	for _, s := range []string{`"level":"WARN","msg":"permission_denied","user_id":"` + who.ID + `","role":"viewer","permission":"board.write","route":"PUT /api/dash/v1/boards/{uid}","address":"192.0.2.1","request_id":"`} {
 		if !strings.Contains(log.String(), s) {
 			t.Errorf("the log lacks %s:\n%s", s, log)
 		}

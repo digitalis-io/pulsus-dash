@@ -99,7 +99,14 @@ once, and who waits for 3 s gets it then. An attempt that has been counted may a
 look-up without a place is 503, or served from the 60 seconds' memory. Before that, an attempt waits for one of its own
 address's places (IPv6: its /64), kept in memory: a quarter of the sign-ins' places for attempts with the cookie of a known
 browser and as many for those without. So one client, refused or not, never has all the shared ones, and a known browser
-gets in beside it, behind the same address too (`TestOneClientLeavesPlaces`). `TestPoolShare` blocks both in the database and
+gets in beside it, behind the same address too (`TestOneClientLeavesPlaces`).
+
+A refused attempt counts nothing, so a client with many addresses could go on for ever without using one up. So a process
+remembers for 5 s, or as long as the wait is if that is less, which counters let nothing pass, and answers 429 without a place.
+Not longer, since a count can be cleared or taken back meanwhile. An attempt with a device cookie may be a known browser's, so
+it is still looked up; but as anybody can make up a cookie, all such attempts that would be refused without theirs share a
+quarter of the places (`TestManyAddressesLeavePlaces`). What is left is in
+[the operator's page](../operations/sign-in.md#limits). `TestPoolShare` blocks both in the database and
 shows that other transactions go on.
 
 ## Sessions

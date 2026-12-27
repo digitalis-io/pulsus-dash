@@ -5,6 +5,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"strings"
 	"sync"
@@ -685,6 +686,75 @@ func TestOneClientLeavesPlaces(t *testing.T) {
 			if n := s.perAddress.size(); n != 0 {
 				t.Errorf("%d addresses are still remembered", n)
 			}
+		}
+	})
+}
+
+// A client with many addresses doesn't take the places either (row 1 of #887's review). What a counter refuses is
+// refused from memory for a while and holds nothing; attempts that bring a cookie of a known browser, made up or not,
+// share a quarter of the places. So a known browser gets in beside them.
+func TestManyAddressesLeavePlaces(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+		s, clock := nodeOf(t, tdb.AppURL, Options{}, 32), newClock()
+		s.refusals.now = clock.now
+		device := mustSignIn(t, s, adaMail, adaPass).Device
+		const froms = 25
+		mail := func(i int) string { return fmt.Sprintf("x%d@example.org", i) }
+		storetest.Exec(t, tdb.SuperURL, "DELETE FROM sign_in_failures")
+		for i := range froms { // each has used up what it has for the account; none has used up its 30
+			for range 5 {
+				if _, err := signIn(t, s, mail(i), wrong, addr(i), ""); !errors.Is(err, ErrSignIn) {
+					t.Fatal(err)
+				}
+			}
+		}
+		storetest.Exec(t, tdb.SuperURL, "UPDATE sign_in_failures SET next_at = now() + interval '5 minutes' WHERE account IS NOT NULL")
+		var throttled *ThrottledError
+		for i := range froms {
+			if _, err := signIn(t, s, mail(i), wrong, addr(i), ""); !errors.As(err, &throttled) {
+				t.Fatalf("address %d: %v", i, err)
+			}
+		}
+		commit := storetest.InTx(t, tdb.SuperURL, "SELECT 1 FROM sign_in_failures FOR UPDATE")
+		for i := range froms {
+			start := time.Now()
+			_, err := signIn(t, s, mail(i), wrong, addr(i), "")
+			if !errors.As(err, &throttled) || throttled.RetryAfter < 4*time.Minute || time.Since(start) > time.Second {
+				t.Fatalf("address %d again: %v after %v, want the rest of the 5 minutes at once", i, err, time.Since(start))
+			}
+		}
+		var wg sync.WaitGroup
+		for i := range 4 * froms {
+			cookie, _, _ := newToken()
+			wg.Go(func() {
+				_, err := signIn(t, s, mail(i%froms), wrong, addr(i%froms), cookie)
+				var th *ThrottledError
+				if !errors.Is(err, ErrBusy) && !errors.As(err, &th) {
+					t.Errorf("a made-up cookie: %v", err)
+				}
+			})
+		}
+		const stuck = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+		for deadline := time.Now().Add(10 * time.Second); storetest.QueryInt(t, tdb.SuperURL, stuck) < 2; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the places for made-up cookies aren't taken")
+			}
+		}
+		for range 5 {
+			if _, err := signIn(t, s, adaMail, adaPass, home, device); err != nil {
+				t.Errorf("a known browser beside them: %v", err)
+			}
+		}
+		if n := storetest.QueryInt(t, tdb.SuperURL, stuck); n != 2 {
+			t.Errorf("they hold %d of the 8 places, want 2", n)
+		}
+		commit()
+		wg.Wait()
+		// After a moment the database is asked again: the count may have been cleared.
+		storetest.Exec(t, tdb.SuperURL, "DELETE FROM sign_in_failures")
+		clock.add(askAgain)
+		if _, err := signIn(t, s, mail(0), wrong, addr(0), ""); !errors.Is(err, ErrSignIn) {
+			t.Errorf("once the counters are cleared: %v", err)
 		}
 	})
 }

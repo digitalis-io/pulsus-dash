@@ -10,8 +10,8 @@ import (
 )
 
 // folders implements the board folder routes (#877, IA-006, SRF-026) over Deps.Folders, with the board
-// routes' error answers. Their bodies are checked by boardBody. They ask no permission yet, as the board
-// routes (D12; per folder: ENT-005).
+// routes' error answers. Their bodies are checked by boardBody. The guard asks each route's
+// permission (guard.go); there is none per folder (ENT-005).
 type folders struct{ b boards }
 
 // errNoFolders is returned for a board create into a folder without a folder service.

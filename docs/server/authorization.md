@@ -63,7 +63,7 @@ exists, doesn't, or is somebody's own:
 ```
 
 `reason` is the missing permission (`a|b` when any one would do), `role` the least role that has it. Each refusal logs
-`permission_denied` at WARN with `user_id`, `role`, `permission`, `route` (the pattern) and `request_id`, and counts in
+`permission_denied` at WARN with `user_id`, `role`, `permission`, `route` (the pattern), the client's `address` and `request_id`, and counts in
 `dash_permission_denied_total{permission}`. It isn't in the audit log: that is a chain with one lock for the organisation, and
 somebody without a permission must not be able to hold it, as with failed sign-ins. An authoriser that fails is 503.
 

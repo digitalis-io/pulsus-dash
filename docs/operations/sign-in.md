@@ -52,9 +52,9 @@ Every user has one role. Each holds what the one before it does, and more:
 - Boards, rules and data aren't divided by team: a role holds for the whole organisation.
 - **Alerts don't depend on roles.** Rules are evaluated and notifications sent as before when their author gets another role, is
   disabled, or nobody is signed in at all.
-- A new role holds at once on the node that made the change and within 2 seconds on the others.
+- A new role holds on every node within 2 seconds.
 - Who tries something the role doesn't allow gets a 403 that names the role it needs, and nothing happens. The log has
-  `permission_denied` with the user's id, the role, the permission and the route, and `dash_permission_denied_total{permission}`
+  `permission_denied` with the user's id, the role, the permission, the route and the client's address, and `dash_permission_denied_total{permission}`
   counts them. They aren't in the audit log.
 - While sign-in is off everybody is an administrator, whatever roles you have given.
 
@@ -125,7 +125,14 @@ A node checks at most two passwords at once, with 32 MiB each, one of the places
 wait, the answer is 503 with `Retry-After`. The same answer comes when too many sign-ins wait for the database: they, and the
 look-ups of sessions, each hold at most a quarter of `postgres.pool_max` and never more than 8 connections, so that boards
 and alert rules keep theirs. With `pool_max` below 4 that can't be kept. Of the sign-ins' share one address gets half at
-most, so that a client that tries again and again doesn't keep others from signing in.
+most, and what a limit above refuses is refused from memory for up to 5 seconds, so that a client that tries again and again
+doesn't keep others from signing in, from one address or from many. For the same reason a limit that you clear with
+`users set-password` can hold for 5 seconds more.
+
+What remains: somebody with very many addresses (thousands, or that many IPv6 /64s) has 30 real attempts from each, and those
+do take places and checks of passwords. While that lasts, people may get "too many people are signing in" and have to try
+again, also on a browser they have used before. Who is signed in notices nothing. Shut such a client out at the proxy;
+`sign_in_refused` has the addresses.
 
 `dash_sign_ins_total{result}` counts the outcomes: `ok`, `failed`, `throttled`, `busy`, `change_required`, `weak` and
 `error`. The log line `sign_in_refused` holds the reason and the address, and never what was typed.
