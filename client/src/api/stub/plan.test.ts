@@ -31,6 +31,7 @@ function inputsOf(c: FixtureCase) {
     stepMs: c.inputs.step_ms,
     rate: c.inputs.rate,
     ...(c.inputs.range_ms === undefined ? {} : { rangeMs: c.inputs.range_ms }),
+    ...(c.inputs.scrape_ms === undefined ? {} : { scrapeMs: c.inputs.scrape_ms }),
   };
 }
 
@@ -139,7 +140,7 @@ describe('unit:plan-parity (TS)', () => {
 
   it('rate_window', () => {
     for (const r of FIXTURE.rate_window) {
-      expect(rateWindowMs(r.step_ms)).toBe(r.window_ms);
+      expect(rateWindowMs(r.step_ms, r.scrape_ms)).toBe(r.window_ms);
       expect(formatDuration(r.window_ms)).toBe(r.text);
     }
   });

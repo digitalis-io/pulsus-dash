@@ -91,7 +91,7 @@ func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *sto
 		return err
 	}
 	hash := rulespec.ContentHash(canon)
-	if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: n + 1, SchemaVersion: rulespec.SchemaVersion,
+	if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: n + 1, SchemaVersion: rulespec.SchemaVersionOf(next),
 		Spec: canon, ContentHash: hash[:], Author: rc.Actor, Source: source}); err != nil {
 		return err
 	}
@@ -627,8 +627,8 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 // with board.read only; then the link on the head (else core.ErrNotFound), the link locks and its
 // evaluation: unlinked is core.ErrLinkUnlinked, a board of a newer spec spec.ErrSchemaTooNew, in
 // sync unchanged (Changed false, nothing written). Else each query of the panel's closure of the
-// link's refs replaces the language and text of the rule's query with its ref (its rate and
-// planStepMs kept; a ref the rule lacks is appended) and the link's source becomes the head
+// link's refs replaces the language and text of the rule's query with its ref (its rate,
+// planStepMs and scrapeMs kept; a ref the rule lacks is appended) and the link's source becomes the head
 // version and panel hash; vars, varAll, fanOut and filters are kept. A board variable the rule
 // does not bind used in a changed query is refused (rule.resync.var.unbound); then the rule
 // passes the spec's validation and the data scope (T16-036). Audit alert_rule.resync and a

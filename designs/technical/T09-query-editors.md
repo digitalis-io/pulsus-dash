@@ -459,7 +459,7 @@ metrics page sends the text as typed with the rate chip (`rate`) and, for an ins
 step; the BFF's `prom.Plan` sends a bare counter selector as `rate(<sel>[w])` and a bare histogram
 bucket selector as `sum by (le) (rate(<sel>[w]))` behind the chip (rows 6 and 5), with the rate
 window `w = max(step + S, 4 × S)` (#303; T07-003 v1): `S` is the scrape interval, 15 s by default
-until a per-binding value exists, so a window is one scrape longer than the step and always holds
+until a per-binding value exists, or the query's own data interval (#888), so a window is one scrape longer than the step and always holds
 at least four scrapes. Whether a name is a
 counter or a histogram comes from the server's per-binding metric types. With the chip off the
 selector is sent as written and drawn as a line. The page reads every fact from the response's

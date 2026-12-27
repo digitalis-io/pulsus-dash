@@ -78,8 +78,10 @@ with no navigation under way (`stillOn`); otherwise the write is dropped.
 ## Draft and checks
 
 `RuleDraft` is the spec as typed: queries are `{ref, kind: query | expression, text, rate?,
-planStepMs?}` in the rule's one language; the condition's numbers (`value`, `low`, `high`, `by`)
-stay text. Members the editor does not edit (`vars`, `varAll`, `filters`, `fanOut`) are kept
+planStepMs?, scrapeMs?}` in the rule's one language; the condition's numbers (`value`, `low`, `high`, `by`)
+stay text. `scrapeMs` (#888), the data interval, is only kept and shown: the Queries card has "Data interval 1m: a rate
+spans at least four of it" with **Remove** under a query or expression that has one, and nothing else in the client
+writes it yet. The preview, the backtest and a re-sync send it on. Members the editor does not edit (`vars`, `varAll`, `filters`, `fanOut`) are kept
 verbatim in `keep`. `present` records which optional members (`keepFiringFor`, `noData`, `error`,
 `notify`, `damping`) the loaded spec had, so `specFromDraft(draftFromSpec(s))` equals `s` for every
 valid fixture; a default member is otherwise omitted. A row without a name is dropped, and so is a
@@ -1171,7 +1173,7 @@ only says "Not in rule" or "Not on panel"; an equal ref is shown once, "Unchange
 show when they differ.
 
 The previews are of the exact spec the server would save: `resyncedSpec(head.spec, drift)` (each
-panel side's language and text over the rule's query of its ref, `rate` and `planStepMs` kept,
+panel side's language and text over the rule's query of its ref, `rate`, `planStepMs` and `scrapeMs` kept,
 missing refs appended in ref order, the link's source moved to the drift's board version and panel
 hash). It is checked by `checkRuleSpec` first: a field error (for example
 `rule.queries.lang.mixed` when the panel's query turned LogQL and another rule query is PromQL)

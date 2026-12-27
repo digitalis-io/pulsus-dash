@@ -135,6 +135,8 @@ type fxCase struct {
 		// RangeMs is the request window (to − from); 0 or absent = none.
 		RangeMs int64 `json:"range_ms"`
 		Rate    bool  `json:"rate"`
+		// ScrapeMs is the data interval; 0 or absent = the default.
+		ScrapeMs int64 `json:"scrape_ms"`
 	} `json:"inputs"`
 	Types      map[string]MetricKind `json:"types"`
 	NeedsTypes *bool                 `json:"needs_types"`
@@ -158,7 +160,7 @@ func (c fxCase) inputs() Inputs {
 	if c.Inputs.Kind == "instant" {
 		k = KindInstant
 	}
-	return Inputs{Query: string(c.Inputs.Query), Vars: c.Inputs.Vars, Kind: k, Rate: c.Inputs.Rate, StepMs: c.Inputs.StepMs, RangeMs: c.Inputs.RangeMs}
+	return Inputs{Query: string(c.Inputs.Query), Vars: c.Inputs.Vars, Kind: k, Rate: c.Inputs.Rate, StepMs: c.Inputs.StepMs, RangeMs: c.Inputs.RangeMs, ScrapeMs: c.Inputs.ScrapeMs}
 }
 
 type fxFunction struct {
@@ -186,6 +188,7 @@ type fixture struct {
 	} `json:"from_metadata"`
 	RateWindow []struct {
 		StepMs   int64  `json:"step_ms"`
+		ScrapeMs int64  `json:"scrape_ms"`
 		WindowMs int64  `json:"window_ms"`
 		Text     string `json:"text"`
 	} `json:"rate_window"`

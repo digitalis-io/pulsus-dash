@@ -25,9 +25,11 @@ import (
 // prom.Prepare, plan #112 §3.1); the body limit is maxRequestBody (T06-021). maxQueryBytes is the
 // limit of a completion route's match value.
 const (
-	maxQueryBytes    = 65536
-	minStepMs        = 1_000
-	maxStepMs        = 86_400_000
+	maxQueryBytes = 65536
+	minStepMs     = 1_000
+	maxStepMs     = 86_400_000
+	// minIntervalMs is the least scrape_ms and min_step_ms (#888); maxStepMs is the largest.
+	minIntervalMs    = 15_000
 	maxTimeMs        = 253402300799999
 	minTimeoutMs     = 200
 	maxTimeoutMs     = 120_000
@@ -81,6 +83,8 @@ type rangeRequest struct {
 	Rate      *bool    `json:"rate"`
 	StepMs    *int64   `json:"step_ms"`
 	RangeMs   *int64   `json:"range_ms"`
+	// ScrapeMs is the query's data interval (#888), of the rate window alone; absent = 15 s.
+	ScrapeMs *int64 `json:"scrape_ms"`
 	// Filters are the label filters (#193), checked by the planner.
 	Filters []labelfilter.Filter `json:"filters"`
 	// Rank is a stable top-k's statistic (#543, T07-032); absent = per step.
@@ -97,8 +101,10 @@ type instantRequest struct {
 	Vars      vars.Map `json:"vars"`
 	StepMs    *int64   `json:"step_ms"`
 	// RangeMs is the panel's window length, for the range macros (#563); absent = no window.
-	RangeMs *int64               `json:"range_ms"`
-	Filters []labelfilter.Filter `json:"filters"`
+	RangeMs *int64 `json:"range_ms"`
+	// ScrapeMs is the query's data interval (#888), of the rate window alone; absent = 15 s.
+	ScrapeMs *int64               `json:"scrape_ms"`
+	Filters  []labelfilter.Filter `json:"filters"`
 }
 
 // queryHolder is a body with a query member, for readBody's UTF-8 pointer.
@@ -177,6 +183,15 @@ func timeoutOf(ms *int64) (time.Duration, *reqError) {
 	return time.Duration(v) * time.Millisecond, nil
 }
 
+// intervalOf is an optional scrape_ms or min_step_ms (#888), 0 when absent, checked against 15 s to
+// 1 d at its pointer.
+func intervalOf(name string, ms *int64) (int64, *reqError) {
+	if ms == nil {
+		return 0, nil
+	}
+	return *ms, rangeIf(*ms < minIntervalMs || *ms > maxStepMs, "/"+name, name+" must be between 15000 and 86400000")
+}
+
 func firstError(es ...*reqError) *reqError {
 	for _, e := range es {
 		if e != nil {
@@ -235,8 +250,10 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 	if req.RangeMs != nil {
 		rangeMs = *req.RangeMs
 	}
+	scrapeMs, se := intervalOf("scrape_ms", req.ScrapeMs)
 	if e := firstError(rangeIf(rangeMs < 1 || rangeMs > maxRangeMs, "/range_ms", "range_ms must be between 1 and 9007199254740991"),
-		rangeIf(req.StepMs != nil && (*req.StepMs < pulsusdb.PromLadder[0] || *req.StepMs > maxStepMs), "/step_ms", "step_ms must be between 15000 and 86400000")); e != nil {
+		rangeIf(req.StepMs != nil && (*req.StepMs < pulsusdb.PromLadder[0] || *req.StepMs > maxStepMs), "/step_ms", "step_ms must be between 15000 and 86400000"),
+		se); e != nil {
 		writeReqError(w, e)
 		return
 	}
@@ -261,7 +278,7 @@ func (q *dataRoutes) serveRange(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	in := promplan.Inputs{Query: *req.Query, Vars: req.Vars, Kind: promplan.KindRange, Rate: rate, StepMs: grid.Step,
-		RangeMs: rangeMs, Filters: req.Filters, Rank: rank}
+		RangeMs: rangeMs, ScrapeMs: scrapeMs, Filters: req.Filters, Rank: rank}
 	pr, e := q.planFor(ctx, w, tenant, in)
 	if e != nil || pr == nil {
 		if e != nil {
@@ -479,9 +496,10 @@ func (q *dataRoutes) serveInstant(w http.ResponseWriter, r *http.Request) {
 	if req.RangeMs != nil {
 		rangeMs = *req.RangeMs
 	}
+	scrapeMs, se := intervalOf("scrape_ms", req.ScrapeMs)
 	if e := firstError(rangeIf(*req.At < 0 || *req.At > maxTimeMs, "/at", "at is out of range"), te,
 		rangeIf(req.StepMs != nil && (stepMs < minStepMs || stepMs > maxStepMs), "/step_ms", "step_ms must be between 1000 and 86400000"),
-		rangeIf(req.RangeMs != nil && (rangeMs < 1 || rangeMs > maxRangeMs), "/range_ms", "range_ms must be between 1 and 9007199254740991")); e != nil {
+		rangeIf(req.RangeMs != nil && (rangeMs < 1 || rangeMs > maxRangeMs), "/range_ms", "range_ms must be between 1 and 9007199254740991"), se); e != nil {
 		writeReqError(w, e)
 		return
 	}
@@ -489,7 +507,7 @@ func (q *dataRoutes) serveInstant(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	// The range macros take range_ms, the panel's window (#563); without it they are refused (#291).
 	pr, e := q.planFor(ctx, nil, tenant, promplan.Inputs{Query: *req.Query, Vars: req.Vars, Kind: promplan.KindInstant, Rate: true, StepMs: stepMs,
-		RangeMs: rangeMs, Filters: req.Filters})
+		RangeMs: rangeMs, ScrapeMs: scrapeMs, Filters: req.Filters})
 	if e != nil || pr == nil {
 		if e != nil {
 			writeReqError(w, e)

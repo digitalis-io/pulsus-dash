@@ -61,3 +61,6 @@ func (s *Source) BurnOrphans() int {
 	defer s.burn.mu.Unlock()
 	return s.burn.orphans
 }
+
+// DataInterval is dataInterval (tests).
+var DataInterval = dataInterval

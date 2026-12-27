@@ -68,11 +68,17 @@ func PromGridStep(fromMs, toMs, stepMs int64) (Grid, error) {
 // first Ladder entry with entry × widthPx ≥ toMs − fromMs (else 1 d), start is fromMs floored to
 // the step and end is toMs raised to it. Integer arithmetic only.
 func LogGrid(fromMs, toMs int64, widthPx int) (Grid, error) {
+	return LogGridMin(fromMs, toMs, widthPx, 0)
+}
+
+// LogGridMin is LogGrid with a least step (min_step_ms, #888): the first Ladder entry that is wide
+// enough and at least minMs, else 1 d. minMs 0 is no minimum.
+func LogGridMin(fromMs, toMs int64, widthPx int, minMs int64) (Grid, error) {
 	span := max(toMs-fromMs, 0)
 	w := int64(max(widthPx, 1))
 	step := Ladder[len(Ladder)-1]
 	for _, e := range Ladder {
-		if e*w >= span {
+		if e*w >= span && e >= minMs {
 			step = e
 			break
 		}

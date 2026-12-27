@@ -80,26 +80,31 @@ export function promGridAt(fromMs: number, toMs: number, stepMs: number): Grid |
   return (g.endMs - g.startMs) / g.stepMs > MAX_STEPS ? null : g;
 }
 
-/** The grid at the first entry of `ladder` with `entry × w ≥ span` (else its last); `null` past `MAX_STEPS`. */
+/**
+ * The grid at the first entry of `ladder` with `entry × w ≥ span` and at least `minMs` (else its
+ * last); `null` past `MAX_STEPS`.
+ */
 function fitGrid(
   ladder: readonly number[],
   fromMs: number,
   toMs: number,
   widthPx: number,
+  minMs = 0,
 ): Grid | null {
   const span = Math.max(toMs - fromMs, 0);
   const w = Math.max(widthPx, 1);
-  const g = align(fromMs, toMs, ladder.find((e) => e * w >= span) ?? 86400e3);
+  const g = align(fromMs, toMs, ladder.find((e) => e * w >= span && e >= minMs) ?? 86400e3);
   return (g.endMs - g.startMs) / g.stepMs > MAX_STEPS ? null : g;
 }
 
 /**
  * The log routes' grid (#62, unchanged by #303): the step is the first ladder entry with
- * `entry × widthPx ≥ toMs − fromMs` (else 1 d); the start is floored and the end raised to it.
+ * `entry × widthPx ≥ toMs − fromMs` and at least `minMs` (the route's `min_step_ms`, #888; Go's
+ * `LogGridMin`), else 1 d; the start is floored and the end raised to it.
  * `null` when the range needs more than 11 000 steps.
  */
-export function logGrid(fromMs: number, toMs: number, widthPx: number): Grid | null {
-  return fitGrid(LOG_LADDER_MS, fromMs, toMs, widthPx);
+export function logGrid(fromMs: number, toMs: number, widthPx: number, minMs = 0): Grid | null {
+  return fitGrid(LOG_LADDER_MS, fromMs, toMs, widthPx, minMs);
 }
 
 /** The least CSS px of plot a time bar's step is asked for (#849). */

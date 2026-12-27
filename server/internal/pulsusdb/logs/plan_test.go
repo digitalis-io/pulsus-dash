@@ -220,8 +220,8 @@ func TestLogsPlanTables(t *testing.T) {
 		t.Error("logql.json's rate_window and durations differ from promql.json's")
 	}
 	for _, r := range f.RateWindow {
-		if got := RateWindowMs(r.StepMs); got != r.WindowMs || FormatDuration(got) != r.Text {
-			t.Errorf("RateWindowMs(%d) = %d %q, want %d %q", r.StepMs, got, FormatDuration(got), r.WindowMs, r.Text)
+		if got := RateWindowMs(r.StepMs, r.ScrapeMs); got != r.WindowMs || FormatDuration(got) != r.Text {
+			t.Errorf("RateWindowMs(%d, %d) = %d %q, want %d %q", r.StepMs, r.ScrapeMs, got, FormatDuration(got), r.WindowMs, r.Text)
 		}
 	}
 	for _, d := range f.Durations {
@@ -263,5 +263,26 @@ func TestRewriteAtByte(t *testing.T) {
 		if got := RewriteAtByte(c.msg, c.off); got != c.want {
 			t.Errorf("RewriteAtByte(%q, %d) = %q, want %q", c.msg, c.off, got, c.want)
 		}
+	}
+}
+
+// TestRateWindowScrape (#888 A3d): $__rate_interval is max(step + S, 4 × S) for the data interval S,
+// 15 s without one; the volume template ignores it.
+func TestRateWindowScrape(t *testing.T) {
+	for _, c := range []struct {
+		step, scrape int64
+		want         string
+	}{{15_000, 0, "1m"}, {60_000, 0, "75s"}, {60_000, 60_000, "4m"}, {300_000, 60_000, "6m"}, {60_000, DefaultScrapeMs, "75s"}} {
+		for _, k := range []Kind{KindRange, KindInstant} {
+			pl, perr := Plan(Inputs{Query: `rate({a="b"}[$__rate_interval])`, Kind: k, StepMs: c.step, ScrapeMs: c.scrape})
+			if want := `rate({a="b"}[` + c.want + `])`; perr != nil || pl.Query != want {
+				t.Errorf("step %d, S %d: planned %q %v, want %q", c.step, c.scrape, pl.Query, perr, want)
+			}
+		}
+	}
+	v0, _ := Plan(Inputs{Query: `{a="b"}`, Kind: KindVolume, StepMs: 60_000})
+	v1, _ := Plan(Inputs{Query: `{a="b"}`, Kind: KindVolume, StepMs: 60_000, ScrapeMs: 60_000})
+	if v0.Query == "" || v0.Query != v1.Query {
+		t.Errorf("volume with a data interval %q, want %q", v1.Query, v0.Query)
 	}
 }

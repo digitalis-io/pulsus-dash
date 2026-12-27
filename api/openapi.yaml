@@ -497,7 +497,7 @@ paths:
     post:
       operationId: previewAlertRule
       tags: [alerting]
-      description: "Plans the draft's condition ref as the evaluator's tick does (the same planner: expansion, rate, the fan-out regex, filters, step = the ref's planStepMs or the interval; in the interactive class) and runs that exact text as a range query over [from, to] on the rule's own step grid (#528 Part A, T16 §5.1). No verdict: the backtest is #627. Every refusal before the run makes no PulsusDB call: the body (at most 256 KiB, exactly draft, from and to, integers), the draft (every check of a save; fields at /draft pointers), the window (0 ≤ from < to; to at most the PromQL or LogQL bound), the step (at most 7 d, rule.preview.stepTooLarge) and the grid (at most 11 000 steps, range.too_long), the tenant binding of the organisation (rule.tenant.unknown) and the data scope (T16-036). A planner refusal is at /draft/queries/<i>/text with its key; a LogQL query that answers log lines is rule.preview.notMetric. Hand-written handler; excluded from server generation."
+      description: "Plans the draft's condition ref as the evaluator's tick does (the same planner: expansion, rate, the fan-out regex, filters, step = the ref's planStepMs or the interval, rate window by its scrapeMs; in the interactive class) and runs that exact text as a range query over [from, to] on the rule's own step grid (#528 Part A, T16 §5.1). No verdict: the backtest is #627. Every refusal before the run makes no PulsusDB call: the body (at most 256 KiB, exactly draft, from and to, integers), the draft (every check of a save; fields at /draft pointers), the window (0 ≤ from < to; to at most the PromQL or LogQL bound), the step (at most 7 d, rule.preview.stepTooLarge) and the grid (at most 11 000 steps, range.too_long), the tenant binding of the organisation (rule.tenant.unknown) and the data scope (T16-036). A planner refusal is at /draft/queries/<i>/text with its key; a LogQL query that answers log lines is rule.preview.notMetric. Hand-written handler; excluded from server generation."
       x-permission: alert.rule.write
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRulePreviewRequest' } } } }
       responses:
@@ -707,7 +707,7 @@ paths:
     post:
       operationId: resyncAlertRuleLink
       tags: [alerting]
-      description: "Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate and planStepMs kept; a ref the rule lacks is appended), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation."
+      description: "Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate, planStepMs and scrapeMs kept; a ref the rule lacks is appended), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation."
       x-permission: alert.rule.write
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -1731,6 +1731,7 @@ components:
         rate: { type: boolean, default: true }   # the rate rewrite of a bare counter or histogram selector
         step_ms: { type: integer, format: int64, minimum: 15000, maximum: 86400000 }   # a PromQL ladder step (#304); absent = from width_px
         range_ms: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }   # the window of the range macros (#304); absent = to − from
+        scrape_ms: { type: integer, format: int64, minimum: 15000, maximum: 86400000 }   # how often the data arrives (#888): the rate window is max(step + S, 4 × S), of $__rate_interval and of the rate rewrite; absent = 15 s
         filters: { $ref: '#/components/schemas/LabelFilters' }   # the board's f= (#193): equality matchers on every selector
         # Stable top-k (#543, SRF-079, T07-032): a topk or bottomk at the top of the query (under
         # parentheses, sort, sort_desc, unary minus and arithmetic with a number) selects one set
@@ -1751,6 +1752,7 @@ components:
         vars: { $ref: '#/components/schemas/QueryVars' }
         step_ms: { type: integer, format: int64, minimum: 1000, maximum: 86400000 }   # macros and the rate rewrite apply only with it
         range_ms: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }   # the panel's window, to − from, for the range macros (#563); absent = a range macro is refused (query.no_window)
+        scrape_ms: { type: integer, format: int64, minimum: 15000, maximum: 86400000 }   # as the range route's (#888); absent = 15 s
         filters: { $ref: '#/components/schemas/LabelFilters' }   # the board's f= (#193): equality matchers on every selector
     LabelFilters:
       description: Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
@@ -1958,6 +1960,8 @@ components:
         from: { type: integer, format: int64, minimum: 0 }                    # ms since the epoch
         to: { type: integer, format: int64, maximum: 9223372036854 }          # and the aligned grid end must not pass it
         width_px: { type: integer, minimum: 1, maximum: 10000 }
+        min_step_ms: { type: integer, format: int64, minimum: 15000, maximum: 86400000 }   # the least step (#888): the step is the first of the log ladder that is wide enough and not below it; absent = from width_px alone
+        scrape_ms: { type: integer, format: int64, minimum: 15000, maximum: 86400000 }   # how often the data arrives (#888): $__rate_interval is max(step + S, 4 × S); absent = 15 s
         limit: { type: integer, minimum: 1, maximum: 5000, default: 1000 }
         direction: { $ref: '#/components/schemas/LogDirection' }             # default backward
         cursor: { type: string, pattern: '^[A-Za-z0-9_-]{48}$' }             # from the previous page of the same request
@@ -2862,6 +2866,7 @@ components:
         text: { type: string, maxLength: 16384 }
         rate: { type: string }
         planStepMs: { type: integer, format: int64, minimum: 1000, maximum: 9007199254740991 }
+        scrapeMs: { type: integer, format: int64, minimum: 15000, maximum: 86400000, description: "How often the query's data arrives, in ms (#888): the rate window spans at least four of it; absent = 15 s, or on an expression the largest of the queries it names. A rule with it is stored at schemaVersion 2, any other at 1" }
     RuleCondition:
       type: object
       additionalProperties: false

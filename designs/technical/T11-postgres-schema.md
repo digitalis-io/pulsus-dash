@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.64-rc · 2026-12-27 |
+| **Version** | 1.65-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -151,6 +151,9 @@ accelerate a feature; every feature MUST work without them. Dash MUST NOT depend
   *Note (#64 Part B):* board spec schema version 2 adds `vis.thresholds` and `vis.legend`; a v1
   board upcasts unchanged (v1 is a subset of v2, T11-016), and every write stores version 2. A
   server of the previous release refuses a v2 row as too new, and writes nothing.
+  *Note (#888, [ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)):* an alert rule is written at the
+  oldest version that has its fields: 2 when a query has a data interval (`scrapeMs`), else 1 with the bytes and
+  hash of before, so the previous release evaluates it. The API names the version of the spec it answers.
 - **Timestamps** are `timestamptz`. **Soft delete** uses `deleted_at` on content (trash kept 30
   days). Hard delete is used for identity and secrets.
 
@@ -807,10 +810,12 @@ CREATE TABLE alert_rule_versions (org_id uuid, rule_id uuid, version int, spec j
 -- .import.restore (#682; versions with source 'import'). A restore brings a deleted rule back
 -- under its id (uids stay unique, deleted rules included): version n+1, paused, a new pause span,
 -- eval_epoch + 1; its instance rows are kept.
--- spec: the canonical JSON of T16 §5.3 AlertRuleSpec (camelCase), schema_version 1 (#524 Part A);
+-- spec: the canonical JSON of T16 §5.3 AlertRuleSpec (camelCase), schema_version 1 (#524 Part A),
+-- or 2 when a query has scrapeMs (#888, T11-001);
 -- links are optional (ADR-0069): absent or [] is a standalone rule. Panels never hold rules.
 -- queries[].text is the raw query and vars, rate, planStepMs its planning inputs (ADR-0021,
--- T16 §4.2): a rule created from a panel stores the panel's planning step in planStepMs; a rule
+-- T16 §4.2), scrapeMs (#888) the data interval of its rate window (absent = 15 s): a rule created
+-- from a panel stores the panel's planning step in planStepMs; a rule
 -- written by hand omits it and plans with its evaluation interval.
 -- Derived from the head spec's links (T16 §4.17): rewritten by every rule save, and link_state
 -- recomputed by every board create, save, delete and restore in the same transaction (T16-032),
@@ -2547,6 +2552,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.65-rc | 2026-12-27 | #888 part A3d ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T11-001 note and §4.6: an alert rule with a data interval (`scrapeMs`) is stored at `schema_version` 2, any other at 1 |
 | 1.64-rc | 2026-12-27 | #888 part A1 (migration 49, [ADR-0091](../adr/0091-one-dashboard-converter-in-the-client.md)): §4.3 `board_imports`, recognition and replace; §4.10 the dashboard converter is the client's; §3 SRF-025 |
 | 1.63-rc | 2026-12-26 | #60 part A (migration 48, [ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.2 `users`, `user_passwords`, `sessions`, `known_devices`, `sign_in_failures` and the switch as built, the two forms of `pulsus_bind_org`, `job_leases_sign_in_bar`; T11-027 the password hashes |
 | 1.62-rc | 2026-12-26 | #879 part A, code review: §4.3 one lock order for rules in any locale, at most 10 000 boards in a move between areas |

@@ -125,6 +125,8 @@ type fxCase struct {
 		StepMs int64                 `json:"step_ms"`
 		// RangeMs is the request window (to − from); 0 or absent = none.
 		RangeMs int64 `json:"range_ms"`
+		// ScrapeMs is the data interval; 0 or absent = the default.
+		ScrapeMs int64 `json:"scrape_ms"`
 	} `json:"inputs"`
 	Substituted *text      `json:"substituted"`
 	Want        *fxWant    `json:"want"`
@@ -142,7 +144,7 @@ func (c fxCase) inputs() Inputs {
 	if c.Inputs.Kind == "volume" {
 		k = KindVolume
 	}
-	return Inputs{Query: string(c.Inputs.Query), Vars: c.Inputs.Vars, Kind: k, StepMs: c.Inputs.StepMs, RangeMs: c.Inputs.RangeMs}
+	return Inputs{Query: string(c.Inputs.Query), Vars: c.Inputs.Vars, Kind: k, StepMs: c.Inputs.StepMs, RangeMs: c.Inputs.RangeMs, ScrapeMs: c.Inputs.ScrapeMs}
 }
 
 type fxClassify struct {
@@ -164,6 +166,7 @@ type fxClassify struct {
 
 type fxRateWindow struct {
 	StepMs   int64  `json:"step_ms"`
+	ScrapeMs int64  `json:"scrape_ms"`
 	WindowMs int64  `json:"window_ms"`
 	Text     string `json:"text"`
 }

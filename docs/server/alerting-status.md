@@ -132,6 +132,7 @@ The registry carries the Go runtime (`go_*`) and process (`process_*`) collector
 |---|---|---|
 | `dash_alerting_leader`, `dash_alerting_lease_fencing`, `dash_alerting_leader_changes_total{reason}`, `dash_alerting_lease_renew_seconds`, `dash_alerting_fenced_writes_rejected_total`, `dash_alerting_clock_offset_seconds` | the lease, on every process | [below](#lease-and-tick-metrics) |
 | `dash_alerting_ticks_total{outcome}`, `dash_alerting_tick_lag_seconds` | the evaluator, counted while the process leads | [below](#lease-and-tick-metrics) |
+| `dash_alerting_rules_skipped{reason}` | the evaluator's rule cache, on every process | [below](#lease-and-tick-metrics) |
 | `dash_alerting_burn_buffer_bytes`, `dash_alerting_burn_refused_total{reason}`, `dash_alerting_burn_evicted_total` | the query source's SLO burn buffers (#684), on the process evaluating | [alert query source](alert-query-source.md#slo-burn-rules) |
 | `dash_alerting_outbox_pending`, `dash_alerting_outbox_oldest_pending_seconds`, `dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds` | the backlog refresher, on every process | [below](#the-backlog-gauges) |
 | `dash_alerting_dispatch_*`, `dash_alerting_notifications_total` | the dispatcher, with delivery enabled | [alert dispatcher](alert-dispatcher.md#metrics) |
@@ -149,10 +150,11 @@ The registry carries the Go runtime (`go_*`) and process (`process_*`) collector
 | `dash_alerting_clock_offset_seconds` | gauge | Postgres clock minus this process's wall clock, from the lowest-latency recent sample |
 | `dash_alerting_ticks_total` | counter; `outcome` (`on_time`, `late`, `missed`) | committed rule ticks, `late` when started more than 10 s after the tick or after missed ticks (as `rule_eval_stats` counts them), and the ticks skipped as `missed` |
 | `dash_alerting_tick_lag_seconds` | histogram, 0.1 s to 120 s | from a rule tick to the start of its evaluation, on the Postgres clock |
+| `dash_alerting_rules_skipped` | gauge; `reason` (`decode`, `schema_too_new`, `unsupported`, `invalid`, `unknown_binding`) | live rules this process can't evaluate, at its last refresh of the rules, leading or not (#888). Every reason is exported from 0. Take the maximum over replicas, not the sum |
 
 `yielded` stays at 0 until the PulsusDB-partition yield
-([#593](https://github.com/digitalis-io/pulsus-dash/issues/593)). The tick metrics count only on the
-leader, so sum them over replicas.
+([#593](https://github.com/digitalis-io/pulsus-dash/issues/593)). The tick counter and
+histogram count only on the leader, so sum them over replicas.
 
 ### The backlog gauges
 

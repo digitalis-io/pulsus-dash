@@ -4,6 +4,7 @@
 |---|---|
 | **Status** | Proposed |
 | **Amends** | [ADR-0038](0038-page-range-store-and-scope-lease.md) §1 (a value also depends on the length of its request; one request is a fixed number of buckets and a pad, not up to 42), §2 (a bucket that is still fresh is kept when an answer brings it again), §4 (a bucket is settled after the longer of 5 min and the pad) |
+| **Amended by** | [ADR-0092](0092-a-minimum-step-and-a-data-interval.md) (the store's identity: a query's data interval is part of it, left out at 15 s) |
 | **Applies** | [ADR-0039](0039-data-crossfade-on-the-seam.md) (ranks), [ADR-0075](0075-board-context-waits-for-the-foreground.md) (the context gate) |
 | **Source** | #811, #819 (decision 10); #811's plan reviews r1 and r2 (the pad, the first picture of a cold board, requests that a view waits for) |
 | **See** | [T04](../technical/T04-wire-format-and-data-plane.md) §6.1, [T07](../technical/T07-scene-query-planner.md) §4.3, §4.6; [09](../product/09-performance-contract.md) PRF-026, PRF-027, PRF-028; `e2e:board-one-level`, `unit:range-store` ([T05](../technical/T05-testing-and-performance.md) §7.1) |

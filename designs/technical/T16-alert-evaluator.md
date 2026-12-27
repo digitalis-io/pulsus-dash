@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.84-rc · 2026-12-26 |
+| **Version** | 1.85-rc · 2026-12-27 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -399,6 +399,10 @@ and a planning step:
 - A rule created from a panel stores the panel's raw query, its inputs and the panel's planning
   step (`plan_step_ms`), not its planned text. The evaluator plans with `plan_step_ms`, not with the
   rule's evaluation interval.
+- A query's data interval (`scrapeMs`, 15 s to 1 d, #888, [ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)) is the
+  `S` of its rate window, as the panel's `scrape_ms`; absent, `S` is 15 s. An expression
+  without one takes the largest of the queries it names, through expressions too; its own comes first. The planner
+  decides it, so the tick, the preview and the backtest agree whatever wrote the rule.
 - The planning step sets the rate window and the macros (`$__interval`, `$__rate_interval`). The
   evaluation interval only sets how often the rule runs.
 - A rule written by hand, with no stored step, plans with its evaluation interval as the step.
@@ -428,6 +432,12 @@ four or more live rules, or no leader collapse into one `evaluation_stalled`. Th
 raises `no_leader` (the bootstrap organisation, leader gap above 30 s), `outbox_stalled` (oldest
 pending event visible more than 60 s ago) and `dispatch_stalled` (a capable progress stamp of the
 current leader's term older than 120 s); detection and enqueue bounds are those of ADR-0078.
+
+*Rules that can't be evaluated (#888).* Every serving process keeps the rule cache, leading or not, and at each
+refresh sets `dash_alerting_rules_skipped{reason}` to the number of live rules it leaves out, for each reason:
+`decode`, `schema_too_new`, `unsupported`, `invalid`, `unknown_binding`. So a server that can't evaluate a rule,
+such as one of the previous release after the next spec version, shows it before it leads. Alert on the maximum
+over the servers.
 
 *Clarification (#577):* the `alerting/watchdog` lease row stays seeded and unused. The leader gap
 is 0 while the lease is held, else `now − job_leases.vacant_since` (stamped by a graceful release
@@ -2744,7 +2754,7 @@ limit), its handle committing the Condition's value with no new read, a Fired la
 linked rule (its first link's board), and a condition the core cannot simulate shown with the
 preview instead. Save paused is one create with `?paused=true` (§5.3). Re-sync (`…/resync`) replaces the language and text of each rule query whose
 ref is in the panel's closure of the link's refs (a missing ref is appended), keeps `rate`,
-`planStepMs`, `vars`, `varAll`, `fanOut` and `filters`, and sets the link's source to the head; a
+`planStepMs`, `scrapeMs`, `vars`, `varAll`, `fanOut` and `filters`, and sets the link's source to the head; a
 board variable the rule does not bind in a changed query is refused (`rule.resync.var.unbound`).
 The request MAY carry `expect {boardVersion, panelHash}`, the board head version and panel hash of
 the drift the caller compared (#674): under the link lock, a drifted link whose head version or
@@ -2775,7 +2785,8 @@ transition. Links MAY reach templates only as `.Rule.Links` (board and panel URL
 #### T16-031 — A rule owns its queries
 **MUST** — A rule created from a panel MUST store the panel's refs needed by its condition (each
 expression with the refs it names, T07 §4.14), the bound variables (`vars`), the board filters in
-effect (`filters`) and the panel's `plan_step_ms`. Evaluation MUST NOT read `boards` or
+effect (`filters`), the panel's `plan_step_ms` and each query's data interval (`scrapeMs`, where it has one).
+Evaluation MUST NOT read `boards` or
 `board_versions`. Expression refs are expanded server-side by the v1 rule of
 [T07](T07-scene-query-planner.md) §4.14, sharing `wire/fixtures/expressions/expand.json`.
 
@@ -3030,6 +3041,7 @@ components:
         text: { type: string, maxLength: 16384 }
         rate: { type: string }
         planStepMs: { type: integer, minimum: 1000 }     # from a panel; absent = plan with interval
+        scrapeMs: { type: integer, minimum: 15000, maximum: 86400000 }   # the data interval (#888); absent = 15 s; a rule with it is stored at version 2 (T11-001)
     RuleCondition:
       type: object
       additionalProperties: false
@@ -3121,7 +3133,8 @@ run the same three passes over the same fixtures (`wire/fixtures/alert-rule-spec
 the later ones: a raw pass on the bytes (invalid UTF-8, a leading BOM or an unpaired surrogate
 escape → `"" rule.text.malformed`); a shape pass in document order (`rule.json.{invalid,
 duplicateKey,unknownKey,required,null,type}`, `rule.text.nul` for U+0000 in any key or string,
-`rule.queries.planStepMs.{notInteger,outOfRange}` and `rule.links.source.boardVersion.{notInteger,
+`rule.queries.planStepMs.{notInteger,outOfRange}`, `rule.queries.scrapeMs.{notInteger,outOfRange}` (15 000 to
+86 400 000) and `rule.links.source.boardVersion.{notInteger,
 outOfRange}` on the raw token within [minimum, 2^53 − 1], `rule.fanout.tooMany` for a second
 `fanOut`); then the rules, keyed `rule.<member>.<reason>` (`title.invalid`, `kind.unsupported`,
 `queries.lang.mixed`, `queries.expression.chained`, `condition.kind.mismatch`,
@@ -3454,6 +3467,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.85-rc | 2026-12-27 | #888 part A3d ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): §4.2, T16-031 and §5.3: a query's data interval `scrapeMs`, spec version 2 only with it; the gauge `dash_alerting_rules_skipped` |
 | 1.84-rc | 2026-12-26 | #879: §5.3 personal boards are missing boards to alerting, personal folders unknown ones |
 | 1.83-rc | 2026-12-26 | #877: §5.3 the import refuses a new rule for a deleted board folder (`unknownFolder`) |
 | 1.82-rc | 2026-12-26 | #856: T16-035 the Explore read runs for every chart with a time axis (line, bars, heatmap, state timeline); the board keeps the last answer while a refreshed window's is read |

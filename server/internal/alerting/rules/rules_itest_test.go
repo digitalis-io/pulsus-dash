@@ -823,3 +823,91 @@ func TestRuleListState(t *testing.T) {
 		})
 	}
 }
+
+// TestRuleVersionOnlyWithInterval (#888 A3d, T11-015): every write stores a rule without a data
+// interval at spec version 1 with the canonical bytes and hash it always had, and one with it at
+// version 2: create, save, re-sync and import. The answers name the version stored.
+func TestRuleVersionOnlyWithInterval(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			h := handler(e.svc, e.org)
+			versions := func(uid string) string {
+				return storetest.QueryString(t, e.db.SuperURL, `SELECT string_agg(v.version || ':' || v.schema_version, ',' ORDER BY v.version)
+					FROM alert_rule_versions v JOIN alert_rules r ON r.org_id = v.org_id AND r.id = v.rule_id WHERE r.uid = $1`, uid)
+			}
+			interval := func(m map[string]any) {
+				m["queries"].([]any)[0].(map[string]any)["scrapeMs"] = 60_000
+			}
+			answered := func(what string, r resp, wantStatus int, wantVersion float64) {
+				t.Helper()
+				rule := r.body
+				if inner, ok := r.body["rule"].(map[string]any); ok {
+					rule = inner
+				}
+				if r.status != wantStatus || rule["schemaVersion"] != wantVersion {
+					t.Errorf("%s: %d schemaVersion %v, want %d and %v: %s", what, r.status, rule["schemaVersion"], wantStatus, wantVersion, r.raw)
+				}
+			}
+			plain := specMap(t, func(map[string]any) {})
+			r := do(t, h, http.MethodPost, rulesPath, envelope(plain), "")
+			answered("create without", r, http.StatusCreated, 1)
+			uid, _ := r.body["uid"].(string)
+			parsed, err := rulespec.Parse(plain)
+			if err != nil {
+				t.Fatal(err)
+			}
+			canon, _ := rulespec.Canonical(parsed)
+			hash := rulespec.ContentHash(canon)
+			if got := storetest.QueryString(t, e.db.SuperURL, `SELECT encode(v.content_hash, 'hex') FROM alert_rule_versions v
+				JOIN alert_rules r ON r.org_id = v.org_id AND r.id = v.rule_id WHERE r.uid = $1`, uid); got != fmt.Sprintf("%x", hash) ||
+				got != "f6cdea6de5ef0798bb842f0a87b37b7dfeedde9f05eb7118bf175776aa0875b4" {
+				t.Errorf("content hash %s, want the one of version 1", got)
+			}
+			// Save: with the interval, then without it again.
+			answered("save with", do(t, h, http.MethodPut, rulesPath+"/"+uid, envelope(specMap(t, interval)), e.etagOf(t, uid)), http.StatusOK, 2)
+			answered("get with", do(t, h, http.MethodGet, rulesPath+"/"+uid, nil, ""), http.StatusOK, 2)
+			answered("save without", do(t, h, http.MethodPut, rulesPath+"/"+uid, envelope(plain), e.etagOf(t, uid)), http.StatusOK, 1)
+			for n, v := range map[int]float64{1: 1, 2: 2, 3: 1} {
+				answered("version "+strconv.Itoa(n), do(t, h, http.MethodGet, rulesPath+"/"+uid+"/versions/"+strconv.Itoa(n), nil, ""), http.StatusOK, v)
+			}
+			if got := versions(uid); got != "1:1,2:2,3:1" {
+				t.Errorf("stored versions %s, want 1:1,2:2,3:1", got)
+			}
+			// Create with it.
+			if got := versions(e.createRule(t, e.org, specMap(t, interval))); got != "1:2" {
+				t.Errorf("a rule created with an interval is stored at %s, want 1:2", got)
+			}
+			// Re-sync keeps the interval, and with it version 2.
+			b := e.boardAt(t, e.org, 42)
+			linked := e.linkedRule(t, b, interval)
+			e.saveBoard(t, b, boardJSON(t, "Checkout 43", []any{panelJSON("p-1", "rate(x[1m])")}, nil))
+			r = do(t, h, http.MethodPost, linkPath(linked, b, "p-1", "/resync"), nil, e.etagOf(t, linked))
+			answered("re-sync", r, http.StatusOK, 2)
+			if !bytes.Contains(r.raw, []byte(`"scrapeMs":60000`)) || versions(linked) != "1:2,2:2" {
+				t.Errorf("re-sync: %s at %s, want scrapeMs kept at 1:2,2:2", r.raw, versions(linked))
+			}
+			// Export and import: a document with it into a new rule and over the plain one.
+			for uid, want := range map[string]string{"imported": "1:2", uid: "1:1,2:2,3:1,4:2"} {
+				body := []byte(yamlDoc(t, uid, "root", specMap(t, interval)))
+				dry, err := e.svc.ImportRules(itestCtx(t), e.rc(e.org), body, core.RuleImportRequest{DryRun: true})
+				if err != nil || !dry.Committable {
+					t.Fatalf("dry run of %s: %+v %v", uid, dry, err)
+				}
+				if _, err := e.svc.ImportRules(itestCtx(t), e.rc(e.org), body, core.RuleImportRequest{Digest: dry.Digest}); err != nil {
+					t.Fatalf("import of %s: %v", uid, err)
+				}
+				if got := versions(uid); got != want {
+					t.Errorf("imported %s is stored at %s, want %s", uid, got, want)
+				}
+				if doc := e.headDoc(t, uid); !strings.Contains(doc, "scrapeMs: 60000") {
+					t.Errorf("export of %s lacks the interval:\n%s", uid, doc)
+				}
+			}
+			if n := storetest.QueryInt(t, e.db.SuperURL, `SELECT count(*) FROM alert_rule_versions
+				WHERE (schema_version = 2) <> (jsonb_path_exists(spec, '$.queries[*].scrapeMs'))`); n != 0 {
+				t.Errorf("%d versions are not at the version of their fields", n)
+			}
+		})
+	}
+}

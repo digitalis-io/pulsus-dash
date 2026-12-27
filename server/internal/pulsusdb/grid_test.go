@@ -9,9 +9,11 @@ import (
 )
 
 type stepCase struct {
-	From    int64  `json:"from"`
-	To      int64  `json:"to"`
-	WidthPx int    `json:"width_px"`
+	From    int64 `json:"from"`
+	To      int64 `json:"to"`
+	WidthPx int   `json:"width_px"`
+	// MinStep is the least step (min_step_ms, the log routes); 0 or absent = none.
+	MinStep int64  `json:"min_step_ms"`
 	Step    int64  `json:"step"`
 	Start   int64  `json:"start"`
 	End     int64  `json:"end"`
@@ -112,8 +114,23 @@ func TestPromGridProperties(t *testing.T) {
 // unit:log-step: LogGrid keeps the #62 rule (first entry of 1 s … 1 d at least range / width)
 // for the log routes, whose pages, volume and transcripts sit on it (#303 leaves it unchanged).
 func TestLogGridCases(t *testing.T) {
-	if !checkStepCases(t, loadStepCases(t, "log-step.json", 14), LogGrid) {
-		t.Error("the corpus lacks the 14 610-day case")
+	cases := loadStepCases(t, "log-step.json", 21)
+	i := slices.IndexFunc(cases, func(c stepCase) bool { return c.MinStep != 0 })
+	if i != 14 || !checkStepCases(t, cases[:i], LogGrid) {
+		t.Errorf("the first case with a minimum is %d, want 14, after the 14 610-day case", i)
+	}
+	// With a minimum (#888) the step is the least entry that is wide enough and not below it.
+	for _, c := range cases {
+		g, err := LogGridMin(c.From, c.To, c.WidthPx, c.MinStep)
+		if c.Error == "range" {
+			if !errors.Is(err, ErrRangeTooLong) {
+				t.Errorf("%d..%d @%d min %d: err %v, want ErrRangeTooLong", c.From, c.To, c.WidthPx, c.MinStep, err)
+			}
+			continue
+		}
+		if err != nil || g != (Grid{Start: c.Start, End: c.End, Step: c.Step}) {
+			t.Errorf("%d..%d @%d min %d: %+v %v, want step %d start %d end %d", c.From, c.To, c.WidthPx, c.MinStep, g, err, c.Step, c.Start, c.End)
+		}
 	}
 }
 

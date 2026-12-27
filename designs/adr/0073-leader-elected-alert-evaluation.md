@@ -234,7 +234,7 @@ waits for the old lease to expire and then the expiry-timed try (§2): leader wi
 
 | Surface | Content |
 |---|---|
-| Metrics (admin port, T19-018) | `dash_alerting_leader` (0/1), `dash_alerting_lease_fencing`, `dash_alerting_leader_changes_total{reason=acquired\|lost\|released\|fenced\|yielded}`, `dash_alerting_lease_renew_seconds`, `dash_alerting_fenced_writes_rejected_total`, `dash_alerting_clock_offset_seconds`, `dash_alerting_ticks_total{outcome=on_time\|late\|missed}`, `dash_alerting_tick_lag_seconds`, `dash_alerting_outbox_pending`, `dash_alerting_delivery_jobs_pending` |
+| Metrics (admin port, T19-018) | `dash_alerting_leader` (0/1), `dash_alerting_lease_fencing`, `dash_alerting_leader_changes_total{reason=acquired\|lost\|released\|fenced\|yielded}`, `dash_alerting_lease_renew_seconds`, `dash_alerting_fenced_writes_rejected_total`, `dash_alerting_clock_offset_seconds`, `dash_alerting_ticks_total{outcome=on_time\|late\|missed}`, `dash_alerting_tick_lag_seconds`, `dash_alerting_rules_skipped{reason}` (every replica, #888), `dash_alerting_outbox_pending`, `dash_alerting_delivery_jobs_pending` |
 | `GET /api/dash/v1/alerting/status` | Served by any replica from Postgres: mode, shard count, leader (instance, name, version, since, token, lease expiry), members, the leader's last stats, clock offset; T16 §5.1 |
 | Logs | One line per leadership change with the token and the reason |
 | Shipped alerts | No leader for > 30 s; more than one for > 20 s; clock offset > 2 s for 5 min; outbox oldest pending > 60 s |

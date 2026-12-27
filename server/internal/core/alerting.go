@@ -84,7 +84,7 @@ type AlertRule struct {
 const MaxExportDocs = 500
 
 // RuleExportDoc is one exported rule: its uid, its folder uid and its head spec, canonical at
-// rulespec.SchemaVersion.
+// rulespec.SchemaVersionOf it.
 type RuleExportDoc struct {
 	UID, Folder string
 	Spec        []byte

@@ -51,6 +51,9 @@ type Inputs struct {
 	StepMs int64 // the grid step
 	// RangeMs is the request window, to − from, for $__range, $__range_s and $__range_ms; 0 = none.
 	RangeMs int64
+	// ScrapeMs is the data interval S of the query (scrape_ms): 0 is DefaultScrapeMs. It sets the
+	// rate window of $__rate_interval alone (RateWindowMs).
+	ScrapeMs int64
 	// Filters are the label filters (#193): every stream selector gains each as an equality matcher.
 	Filters []labelfilter.Filter
 	// RegexVars are the variables an alert rule fans out over (T16-034); panels never set it. Each
@@ -103,10 +106,13 @@ func (p Planned) ToSource(sentByte int) (rawByte int, ok bool) {
 	return at(p.sub, len(p.Expanded), e)
 }
 
-// RateWindowMs is max(step + DefaultScrapeMs, 4 × DefaultScrapeMs), PromQL's window at the same
-// step (#303), so one board means one window.
-func RateWindowMs(stepMs int64) int64 {
-	return max(stepMs+DefaultScrapeMs, 4*DefaultScrapeMs)
+// RateWindowMs is max(step + S, 4 × S) for the data interval S = scrapeMs (#888), or DefaultScrapeMs
+// when scrapeMs is 0: PromQL's window at the same step (#303), so one board means one window.
+func RateWindowMs(stepMs, scrapeMs int64) int64 {
+	if scrapeMs <= 0 {
+		scrapeMs = DefaultScrapeMs
+	}
+	return max(stepMs+scrapeMs, 4*scrapeMs)
 }
 
 var durationUnits = []struct {
@@ -336,7 +342,7 @@ func (p *Prepared) Class() Class { return p.class }
 // Prepare counted, so the substituted length is counted again, without building the text. Plan
 // repeats it.
 func (p *Prepared) CheckCap(stepMs int64) *PlanError {
-	if substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), false, scanOptions{regexVars: p.in.RegexVars}).size > MaxExpandedBytes {
+	if substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.ScrapeMs, p.in.RangeMs), false, scanOptions{regexVars: p.in.RegexVars}).size > MaxExpandedBytes {
 		return processingCap()
 	}
 	return nil
@@ -353,7 +359,7 @@ func (p *Prepared) Plan(stepMs int64) (Planned, *PlanError) {
 	if pe := p.CheckCap(stepMs); pe != nil {
 		return Planned{}, pe
 	}
-	sub := substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.RangeMs), true, scanOptions{regexVars: p.in.RegexVars})
+	sub := substitute(p.in.Query, p.in.Vars, macrosAt(stepMs, p.in.ScrapeMs, p.in.RangeMs), true, scanOptions{regexVars: p.in.RegexVars})
 	expanded := sub.text
 	// The label filters (#193) go on every stream selector before the volume template; Expanded
 	// stays the substituted text.

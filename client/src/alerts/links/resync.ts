@@ -44,8 +44,8 @@ export type ResyncOutcome =
 
 /**
  * The spec the server saves on a re-sync (its steps 2 to 4 without the refusals): each drift ref
- * with a panel side overwrites the language and text of the rule's query of that ref (its rate and
- * planStepMs kept); refs the rule lacks are appended in ref order; the link's source becomes the
+ * with a panel side overwrites the language and text of the rule's query of that ref (its rate,
+ * planStepMs and scrapeMs kept); refs the rule lacks are appended in ref order; the link's source becomes the
  * drift's board version and panel hash. Everything else is kept, each query with its own language.
  */
 export function resyncedSpec(spec: AlertRuleSpec, drift: LinkDrift): AlertRuleSpec {
@@ -80,6 +80,7 @@ export function specPreviewDraft(spec: AlertRuleSpec): PreviewDraft {
       text: q.text,
       ...(q.rate === undefined ? {} : { rate: q.rate }),
       ...(q.planStepMs === undefined ? {} : { planStepMs: q.planStepMs }),
+      ...(q.scrapeMs === undefined ? {} : { scrapeMs: q.scrapeMs }),
     })),
     condition: { ref: spec.condition.ref ?? spec.queries[0]?.ref ?? 'A' },
     interval: spec.interval,

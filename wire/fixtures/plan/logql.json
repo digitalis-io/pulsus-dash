@@ -5464,6 +5464,60 @@
     "bytes": 34,
     "step_ms": 5000
    }
+  },
+  {
+   "name": "SC1 rate interval, a data interval of 1m",
+   "from": "#888 A3d",
+   "inputs": {
+    "query": "sum(rate({app=\"x\"}[$__rate_interval]))",
+    "vars": {},
+    "kind": "range",
+    "step_ms": 60000,
+    "scrape_ms": 60000
+   },
+   "substituted": "sum(rate({app=\"x\"}[1s]))",
+   "planned": {
+    "query": "sum(rate({app=\"x\"}[4m]))",
+    "expanded": "sum(rate({app=\"x\"}[4m]))",
+    "bytes": 24,
+    "step_ms": 60000
+   }
+  },
+  {
+   "name": "SC2 rate interval, a data interval of 1m at a 5m step",
+   "from": "#888 A3d",
+   "inputs": {
+    "query": "sum(rate({app=\"x\"}[$__rate_interval]))",
+    "vars": {},
+    "kind": "range",
+    "step_ms": 300000,
+    "scrape_ms": 60000
+   },
+   "substituted": "sum(rate({app=\"x\"}[1s]))",
+   "planned": {
+    "query": "sum(rate({app=\"x\"}[6m]))",
+    "expanded": "sum(rate({app=\"x\"}[6m]))",
+    "bytes": 24,
+    "step_ms": 300000
+   }
+  },
+  {
+   "name": "SC3 $__interval ignores the data interval",
+   "from": "#888 A3d",
+   "inputs": {
+    "query": "sum(rate({app=\"x\"}[$__interval]))",
+    "vars": {},
+    "kind": "range",
+    "step_ms": 60000,
+    "scrape_ms": 60000
+   },
+   "substituted": "sum(rate({app=\"x\"}[1s]))",
+   "planned": {
+    "query": "sum(rate({app=\"x\"}[1m]))",
+    "expanded": "sum(rate({app=\"x\"}[1m]))",
+    "bytes": 24,
+    "step_ms": 60000
+   }
   }
  ],
  "reserved": [
@@ -5582,6 +5636,30 @@
    "step_ms": 300000,
    "window_ms": 315000,
    "text": "315s"
+  },
+  {
+   "step_ms": 15000,
+   "scrape_ms": 15000,
+   "window_ms": 60000,
+   "text": "1m"
+  },
+  {
+   "step_ms": 60000,
+   "scrape_ms": 60000,
+   "window_ms": 240000,
+   "text": "4m"
+  },
+  {
+   "step_ms": 300000,
+   "scrape_ms": 60000,
+   "window_ms": 360000,
+   "text": "6m"
+  },
+  {
+   "step_ms": 15000,
+   "scrape_ms": 60000,
+   "window_ms": 240000,
+   "text": "4m"
   }
  ],
  "durations": [
