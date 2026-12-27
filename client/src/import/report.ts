@@ -1,7 +1,7 @@
 /**
  * The report of an import (#888; VIZ-142, SRF-025): what the converter says of a source board, as data. Each
  * note has a code; its text is in `i18n/messages.import.ts`. The report is stored with the board for good, so
- * a code or level is never given another meaning: `CONVERTER` (`convert.ts`) goes up instead.
+ * a code or level is never given another meaning: `CONVERTER` goes up instead.
  *
  * The rank of a note is what may differ (plan #888, review r2 B9):
  * - `missing`: the panel couldn't be converted; it is a text panel with its query.
@@ -11,6 +11,9 @@
  */
 import { shown } from './json';
 import { scrub } from './links';
+
+/** Raised when the output of the converter changes; stored with each import. */
+export const CONVERTER = 1;
 
 export type NoteLevel = 'info' | 'look' | 'approximated' | 'missing';
 export type Verdict = 'exact' | 'approximated' | 'missing';

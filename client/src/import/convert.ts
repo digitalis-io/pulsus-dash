@@ -52,8 +52,7 @@ import {
 
 export type { Answers, VariableQuestion } from './variables';
 
-/** Raised when the output of the converter changes; stored with each import. */
-export const CONVERTER = 1;
+export { CONVERTER } from './report';
 
 export interface ConvertedBoard {
   readonly spec: BoardSpec;

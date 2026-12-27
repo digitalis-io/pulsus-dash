@@ -3,23 +3,23 @@
  * files, the network and the terminal are its caller's (`scripts/import-boards.ts`).
  */
 import { noteText, readMessages } from '../i18n/messages.import';
-import { flag, own, shown, text } from './json';
+import { answersFor, jobsOf, timeOf, type Job, type SourceFile } from './jobs';
+import { shown, text } from './json';
 import { readSource } from './read';
 import type { Note } from './report';
 import {
-  answersFor,
+  asker,
   importAll,
-  jobsOf,
+  MAX_FILES,
+  MAX_TOTAL_BYTES,
   readRun,
   RecordError,
   refusal,
+  sender,
   undo,
-  type Ask,
-  type Job,
+  type Send,
   type Outcome,
   type RunRecord,
-  type Send,
-  type SourceFile,
   type UndoStep,
 } from './run';
 
@@ -111,10 +111,6 @@ export interface World {
   readonly tracked: (name: string) => boolean;
 }
 
-/** The most values that the server lists for a question. */
-const MAX_LISTED = 10_000;
-const MAX_FILES = 200;
-const MAX_TOTAL = 64 * 1024 * 1024;
 const TIMEOUT_MS = 60_000;
 
 /** The base address of a server: http or https, no user, no query. */
@@ -134,46 +130,17 @@ function baseOf(server: string): string | null {
   }
 }
 
-function sender(base: string, w: World): Send {
-  return async (method, path, body, etag) => {
-    const r = await w.fetch(`${base}/api/dash/v1${path}`, {
-      method,
-      redirect: 'error',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: {
-        Accept: 'application/json',
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        ...(etag === undefined ? {} : { 'If-Match': etag }),
-        ...(w.cookie === '' ? {} : { Cookie: w.cookie }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    const s = await r.text();
-    let v: unknown = null;
-    try {
-      v = s === '' ? null : JSON.parse(s);
-    } catch {
-      // Not this API's answer: the status tells.
-    }
-    return { status: r.status, body: v };
-  };
-}
+/** The requests of the command: with its time limit, and the session's cookie. */
+const sendTo = (base: string, w: World): Send =>
+  sender((url, init) => w.fetch(url, init), base, {
+    timeoutMs: TIMEOUT_MS,
+    headers: w.cookie === '' ? {} : { Cookie: w.cookie },
+  });
 
 const basename = (path: string): string =>
   path.slice(path.replaceAll('\\', '/').lastIndexOf('/') + 1);
 
 const plural = (n: number, one: string): string => `${String(n)} ${n === 1 ? one : `${one}s`}`;
-
-/** `now-6h` and the other times of a board, in ms. */
-function atMs(s: string, now: number): number {
-  if (s === 'now') return now;
-  if (s === 'now/d') return new Date(now).setUTCHours(0, 0, 0, 0);
-  const m = /^now-(\d+)([smhdw])$/.exec(s);
-  const unit = { s: 1e3, m: 6e4, h: 36e5, d: 864e5, w: 6048e5 }[m?.[2] ?? ''] ?? 0;
-  if (m !== null) return now - Number(m[1]) * unit;
-  const t = Date.parse(s);
-  return Number.isNaN(t) ? now : t;
-}
 
 /** What a header may hold: `fetch` refuses anything else with a message that quotes it. */
 const HEADER = /^[\x20-\x7e]*$/;
@@ -229,7 +196,7 @@ async function undoRun(a: Args, path: string, w: World): Promise<number> {
     w.print(`${path} is not the file of an import run`);
     return 2;
   }
-  const steps: UndoStep[] = await undo(r, sender(base, w), !a.yes);
+  const steps: UndoStep[] = await undo(r, sendTo(base, w), !a.yes);
   const word = { delete: a.yes ? 'deleted' : 'would delete', gone: 'gone already', keep: 'kept' };
   if (a.json) w.print(JSON.stringify(steps));
   else {
@@ -241,6 +208,8 @@ async function undoRun(a: Args, path: string, w: World): Promise<number> {
   }
   return 0;
 }
+
+const noAnswer = (): Promise<null> => Promise.resolve(null);
 
 interface Read1 {
   readonly path: string;
@@ -258,7 +227,7 @@ function readAll(a: Args, w: World): { path: string; source: string }[] | string
   if (files.length > MAX_FILES) {
     return `${String(files.length)} files; at most ${String(MAX_FILES)} in one run`;
   }
-  if (files.reduce((n, f) => n + f.size, 0) > MAX_TOTAL) return 'more than 64 MiB in one run';
+  if (files.reduce((n, f) => n + f.size, 0) > MAX_TOTAL_BYTES) return 'more than 64 MiB in one run';
   return files.map(({ path }) => ({ path, source: w.read(path) }));
 }
 
@@ -296,7 +265,7 @@ async function importFiles(a: Args, w: World): Promise<number> {
     }
   }
 
-  const send = base === null ? null : sender(base, w);
+  const send = base === null ? null : sendTo(base, w);
   let tenant = '';
   if (send !== null) {
     try {
@@ -308,38 +277,11 @@ async function importFiles(a: Args, w: World): Promise<number> {
       return 1;
     }
   }
-  const ask =
-    (from: string, to: string): Ask =>
-    async (q) => {
-      if (send === null) return null;
-      const now = w.now();
-      try {
-        const r = await send('POST', `/variables/values?tenant=${encodeURIComponent(tenant)}`, {
-          lang: q.lang,
-          query: q.query,
-          from: Math.floor(atMs(from, now)),
-          to: Math.floor(atMs(to, now)),
-          vars: q.vars,
-          limit: MAX_LISTED,
-        });
-        // A list that was cut says nothing of a saved value that isn't on it.
-        if (r.status !== 200 || flag(r.body, 'completeness', 'truncated')) return null;
-        const values = own(r.body, 'values');
-        return Array.isArray(values) ? values.filter((v) => typeof v === 'string') : null;
-      } catch {
-        return null;
-      }
-    };
-
   const jobs: Job[] = [];
   const failedOf = new Map<Job, readonly string[]>();
   for (const { path, file } of files) {
-    // The board's own time, as the converted board has it.
-    const time = jobsOf(file, basename(path), new Map())[0]?.spec.time ?? {
-      from: 'now-1h',
-      to: 'now',
-    };
-    const got = await answersFor(file, ask(time.from, time.to), a.write);
+    const ask = send === null ? noAnswer : asker(send, tenant, w.now, timeOf(file));
+    const got = await answersFor(file, ask, a.write);
     for (const j of jobsOf(file, basename(path), got.answers)) {
       jobs.push(j);
       if (send !== null) failedOf.set(j, got.failed);
