@@ -1,5 +1,5 @@
 /**
- * `npm run import-boards`: imports dashboards of the source format from files (#888, SRF-025, ADR-0090). Without
+ * `npm run import-boards`: imports dashboards of the source format from files (#888, SRF-025, ADR-0091). Without
  * `--import` it writes nothing to a server. Use: docs/user/import.md. The command itself is
  * `src/import/command.ts`, the same modules that the browser runs; here are its files and its terminal.
  */

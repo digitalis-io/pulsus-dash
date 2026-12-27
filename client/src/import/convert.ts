@@ -1,5 +1,5 @@
 /**
- * A source board as a board spec with its report (#888; PRN-013, SRF-025, T28-009, ADR-0090). Pure: what it needs to
+ * A source board as a board spec with its report (#888; PRN-013, SRF-025, T28-009, ADR-0091). Pure: what it needs to
  * know of the data are questions, which its caller asks the server (`variableQuestions`). It never throws, and
  * what it returns passes the board's own check: a member that doesn't is taken out, with a note.
  */

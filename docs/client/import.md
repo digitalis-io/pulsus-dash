@@ -3,7 +3,7 @@
 `client/src/import/` turns a dashboard of the common open format into a board spec and a report (#888). It is pure
 TypeScript without any request of its own: the command line runs it in Node, and the browser can load it as a lazy
 chunk. It isn't part of the initial load. The server never reads a source file
-([ADR-0090](../../designs/adr/0090-one-dashboard-converter-in-the-client.md)). For its user there is
+([ADR-0091](../../designs/adr/0091-one-dashboard-converter-in-the-client.md)). For its user there is
 [Importing dashboards](../user/import.md).
 
 **The leading rule: a number, a state's colour or a selection that may differ from the source is never reported as
