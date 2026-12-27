@@ -65,7 +65,8 @@ export type IconName =
   | 'send'
   | 'history'
   | 'eye'
-  | 'trash-2';
+  | 'trash-2'
+  | 'import';
 
 const CLASS: Readonly<Record<IconName, string | undefined>> = {
   activity: styles['activity'],
@@ -129,6 +130,7 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   history: styles['history'],
   eye: styles['eye'],
   'trash-2': styles['trash2'],
+  import: styles['import'],
 };
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {

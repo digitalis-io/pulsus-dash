@@ -23,14 +23,15 @@ switches. The width is kept in this browser.
 
 The boards are in two areas, **Shared** and **Personal** ([below](#shared-and-personal)). An area opens and closes as a folder does.
 
-**+** beside **Boards** makes a **New board** or a **New folder** in Shared; **Folder** in the dialog chooses another place. Everything else is in the menu of
+**+** beside **Boards** makes a **New board** or a **New folder** in Shared; **Folder** in the dialog chooses another place. **Import
+dashboards…** makes boards of dashboard files from another tool: see [Importing dashboards](import.md). Everything else is in the menu of
 a row: point at the row and press **…**, right-click it, or hold it on a touch screen.
 
 | Row | Menu |
 |---|---|
-| Shared, Personal | **New board here**, **New folder here** |
-| Folder | **New board here**, **New folder here**, **Rename**, **Move to…**, **Delete…** |
-| Board | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Delete…** |
+| Shared, Personal | **New board here**, **New folder here**, **Import dashboards here…** |
+| Folder | **New board here**, **New folder here**, **Import dashboards here…**, **Rename**, **Move to…**, **Delete…** |
+| Board | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Delete…**; **Import report** if it was imported |
 
 - **Moving** a board keeps its link, its versions, its stars and its alert rules. **Move to…** shows all folders of both areas; one that
   can't take it says why ("Too deep", "Name in use"). **Undo** shows for 8 seconds after a move, longer while you point at it.

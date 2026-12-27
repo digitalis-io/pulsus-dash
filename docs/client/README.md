@@ -989,7 +989,7 @@ trusted-types pulsus-sanitised pulsus-engine pulsus-app-workers
 |---|---|---|
 | `pulsus-sanitised` | `src/security/trusted-types.ts` | sanitised HTML only (`createHTML`) |
 | `pulsus-engine` | `src/engine/wasm/workers.ts` | the chart engine's three worker scripts of the build (render, pool, ST render; `src/engine/wasm/workerUrls.ts`) |
-| `pulsus-app-workers` | `src/workers/policy.ts` | the application worker scripts of the build (`src/workers/urls.ts`): the table view worker, the histogram worker and the backtest's shard worker |
+| `pulsus-app-workers` | `src/workers/policy.ts` | the application worker scripts of the build (`src/workers/urls.ts`): the table view worker, the histogram worker, the backtest's shard worker and the dashboard importer |
 
 `new Worker` is a Trusted Types sink, so under the production CSP a worker starts only from a URL
 one of the two worker policies admits. Each worker policy has only `createScriptURL`. It resolves
@@ -1019,10 +1019,11 @@ worker cannot hide a broken CSP.
 ```ts
 // src/workers/urls.ts
 import backtest from '../alerts/sim/backtest.worker.ts?worker&url';
+import importer from '../import/importer.worker.ts?worker&url';
 import table from '../vis/table/table.worker.ts?worker&url';
 import histogram from '../vis/transforms/histogram.worker.ts?worker&url';
 
-export const APP_WORKERS = { table, histogram, backtest } as const satisfies Readonly<
+export const APP_WORKERS = { table, histogram, backtest, importer } as const satisfies Readonly<
   Record<string, string>
 >;
 ```

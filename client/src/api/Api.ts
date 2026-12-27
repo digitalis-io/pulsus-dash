@@ -114,6 +114,11 @@ export interface Api {
   deleteFolder(tenant: string, uid: string): Promise<FolderDeleted>;
   /** The board's version, etag and link stay. */
   moveBoard(tenant: string, uid: string, folder: string, confirm?: boolean): Promise<void>;
+  /**
+   * One request to the server as it is, held and named as every other (#60). For the importer (#888), whose
+   * rules also run on the command line, without this client (`import/run.ts`).
+   */
+  raw(request: Request): Promise<Response>;
   /** Starred boards of the principal, in the server's order (title, then uid). */
   listStarred(tenant: string, signal?: AbortSignal): Promise<RefPage>;
   /** Star: unknown or deleted board → `notFound`. Unstar: idempotent, never `notFound`. */

@@ -9,11 +9,17 @@ export const boardTreeMessages = {
   add: 'New board or folder',
   newBoard: 'New board',
   newFolder: 'New folder',
+  import: 'Import dashboards…',
+  'import.title': 'Import dashboards',
+  'import.have': 'Have a dashboard file?',
+  'import.it': 'Import it',
+  'import.report': 'Import report',
   actions: 'Actions for {title}',
 
   // The rows' menus.
   newBoardHere: 'New board here',
   newFolderHere: 'New folder here',
+  importHere: 'Import dashboards here…',
   tooDeep: 'Folders go five levels deep',
   openTab: 'Open in new tab',
   star: 'Star',

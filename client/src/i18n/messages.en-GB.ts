@@ -1026,6 +1026,7 @@ export const messages = {
   'boards.personal': 'Personal',
   'boards.new': 'New board',
   'boards.newTitle': 'New board',
+  'boards.import': 'Import dashboards…',
   'boards.name': 'Name',
   'boards.create': 'Create',
   'boards.folder': 'Folder',

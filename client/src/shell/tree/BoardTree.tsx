@@ -83,6 +83,10 @@ function dialogTitle(ask: TreeAsk): string {
       return tt('move.title', { title: ask.node.title });
     case 'newBoard':
       return t('boards.newTitle');
+    case 'import':
+      return tt('import.title');
+    case 'importReport':
+      return tt('import.report');
     case 'renameBoard':
       return t('boards.renameTitle');
     case 'deleteBoard':
@@ -168,6 +172,14 @@ export function AddButton({
             }}
           >
             {tt('newFolder')}
+          </MenuItem>
+          <MenuItem
+            icon={<Icon name="import" className={cx(styles['menuIcon'])} />}
+            onAction={() => {
+              onAsk({ kind: 'import', parent: EMPTY_MODEL.areas[0] });
+            }}
+          >
+            {tt('import')}
           </MenuItem>
         </Menu>
       </Popover>
@@ -730,6 +742,9 @@ export function BoardTree(p: BoardTreeProps) {
         <LazyDialog
           loader={treeDialogsLoader}
           title={dialogTitle(ask)}
+          size={
+            ask.kind === 'import' ? 'sheet' : ask.kind === 'importReport' ? 'editor' : 'default'
+          }
           failed={t('lazy.failed')}
           onClose={closeAsk}
           props={{

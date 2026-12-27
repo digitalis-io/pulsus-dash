@@ -103,7 +103,11 @@ describe('unit:tree-areas', () => {
     await user.keyboard('{Shift>}{F10}{/Shift}');
     const menu = await screen.findByRole('menu', { name: 'Actions for Personal' });
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((x) => x.textContent)).toEqual(['New board here', 'New folder here']);
+    expect(items.map((x) => x.textContent)).toEqual([
+      'New board here',
+      'New folder here',
+      'Import dashboards here…',
+    ]);
   });
 
   it('a new folder: both areas to choose from, and a notice for Personal', async () => {

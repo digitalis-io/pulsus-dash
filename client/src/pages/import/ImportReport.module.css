@@ -1,0 +1,267 @@
+/* What became of a dashboard (#888 part B): the small board, then its panels by verdict. */
+.report {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.mark {
+  flex: none;
+  width: var(--space-3);
+  color: var(--state-text);
+  text-align: center;
+}
+
+/* A sunken well, as a board's sections are. */
+.mapFrame {
+  flex: none;
+  max-height: calc(var(--size-chart) + var(--space-4));
+  overflow: hidden auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--section-well);
+  box-shadow:
+    inset 0 var(--border-hairline) var(--space-0-5) var(--section-shade),
+    inset 0 0 0 var(--border-hairline) var(--hairline);
+  scrollbar-width: thin;
+}
+
+.mapFrame:focus-visible,
+.panel:focus-visible,
+.queries pre:focus-visible,
+.partTitle:focus-visible,
+.queries summary:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--size-focus-ring));
+}
+
+.map {
+  --px: var(--border-hairline);
+  --band: var(--space-5);
+
+  position: relative;
+  height: calc(var(--rows) * var(--row) * var(--px) + var(--all-bands) * var(--band));
+}
+
+.cell,
+.band {
+  position: absolute;
+  top: calc(var(--y) * var(--row) * var(--px) + var(--bands) * var(--band));
+}
+
+.band {
+  inset-inline: 0;
+  height: var(--band);
+  overflow: hidden;
+  padding: 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--band);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cell {
+  left: calc(var(--x) / 12 * 100%);
+  width: calc(var(--w) / 12 * 100%);
+  height: calc(var(--h) * var(--row) * var(--px));
+  overflow: hidden;
+  cursor: pointer;
+}
+
+/* The panel: a tint of its state inside a finer edge, a hairline apart from its neighbours. */
+.cell::before,
+.cell::after {
+  position: absolute;
+  inset: var(--border-hairline);
+  border-radius: var(--radius-xs);
+  content: '';
+}
+
+.cell::before {
+  background: linear-gradient(180deg, var(--state-colour), transparent 260%);
+  opacity: var(--opacity-plane);
+}
+
+.cell::after {
+  border: var(--border-hairline) solid var(--state-colour);
+  opacity: var(--opacity-glow-selected);
+  transition: opacity var(--motion-hover) var(--motion-easing-out);
+}
+
+/* Hollow, so that it isn't told by its colour alone. */
+.cell[data-verdict='missing']::before {
+  display: none;
+}
+
+.cell[data-verdict='missing']::after {
+  border-style: dashed;
+  opacity: 1;
+}
+
+.cell[data-hot]::after,
+.cell:hover::after {
+  border-width: var(--space-0-5);
+  opacity: 1;
+}
+
+.cellName {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  padding: 0 var(--space-2);
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  line-height: var(--space-5);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.part {
+  border-radius: var(--radius-md);
+}
+
+.partTitle {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  list-style: none;
+}
+
+.partTitle::-webkit-details-marker {
+  display: none;
+}
+
+.partTitle::before {
+  flex: none;
+  width: var(--space-2);
+  color: var(--text-muted);
+  content: '›';
+  transition: transform var(--motion-hover) var(--motion-easing-out);
+}
+
+.part[open] > .partTitle::before {
+  transform: rotate(90deg);
+}
+
+.partTitle:hover {
+  background: var(--row-hover);
+}
+
+.number {
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.means {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.panels {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+
+.panel {
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-8);
+  border-radius: var(--radius);
+  font-size: var(--font-size-md);
+}
+
+.panel + .panel {
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.panel:hover {
+  background: var(--row-hover);
+}
+
+.panelName {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.panelName strong {
+  font-weight: var(--font-weight-medium);
+}
+
+.kind {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.notes {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+
+/* What may change a number stands out from what is only drawn otherwise. */
+.notes li[data-level='missing'],
+.notes li[data-level='approximated'] {
+  color: var(--text);
+}
+
+.queries {
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.queries summary {
+  width: fit-content;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.queries pre {
+  max-height: var(--size-chart-stat);
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border-radius: var(--radius-xs);
+  background: var(--code-surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.line {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+@media (forced-colors: active) {
+  .cell::after {
+    border-color: CanvasText;
+  }
+}

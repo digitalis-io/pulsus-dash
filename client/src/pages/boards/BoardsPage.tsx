@@ -3,7 +3,7 @@
  * API returns them, with New board, Rename and Delete. Board links apply the board's saved time.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type DragEvent } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, useNavigate } from 'react-router';
 import { useCan } from '../../app/can';
@@ -42,6 +42,8 @@ const preloadDialogs = (): void => {
 
 const DIALOG_TITLES = {
   new: 'boards.newTitle',
+  import: 'boards.import',
+  report: 'boards.import',
   rename: 'boards.renameTitle',
   delete: 'boards.deleteTitle',
 } as const satisfies Record<BoardDialog['kind'], MessageId>;
@@ -71,6 +73,43 @@ export function BoardsPage() {
     void navigate(boardPath(board.uid), { state: NEW_BOARD_STATE });
   };
 
+  const add = (kind: 'new' | 'import', files?: readonly File[]): void => {
+    setNotice('');
+    const folder = { uid: ROOT_FOLDER, title: '', area: ROOT_FOLDER };
+    setOpen(kind === 'new' ? { kind, folder } : { kind, folder, ...(files && { files }) });
+  };
+  /** Dashboard files that are dropped here are offered for import (#888); an open dialog takes its own. */
+  const dropped = (e: DragEvent): void => {
+    if (!mayWrite || open !== null || !e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    if (e.type === 'drop') add('import', [...e.dataTransfer.files]);
+  };
+  const adders = mayWrite && (
+    <div className={cx(styles['header'])}>
+      <Button
+        onHoverStart={preloadDialogs}
+        onFocus={preloadDialogs}
+        onPress={() => {
+          add('import');
+        }}
+      >
+        <Icon name="import" />
+        {t('boards.import')}
+      </Button>
+      <Button
+        variant="primary"
+        onHoverStart={preloadDialogs}
+        onFocus={preloadDialogs}
+        onPress={() => {
+          add('new');
+        }}
+      >
+        <Icon name="plus" />
+        {t('boards.new')}
+      </Button>
+    </div>
+  );
+
   let body;
   if (boards.isPending)
     body = (
@@ -83,6 +122,7 @@ export function BoardsPage() {
     body = (
       <EmptyState title={t('boards.empty')}>
         <p className={cx(pages['muted'])}>{t('boards.emptyDetail')}</p>
+        {adders}
       </EmptyState>
     );
   } else {
@@ -174,23 +214,9 @@ export function BoardsPage() {
   }
 
   return (
-    <div className={cx(pages['page'])}>
-      <div className={cx(styles['header'])}>
-        {mayWrite && (
-          <Button
-            variant="primary"
-            onHoverStart={preloadDialogs}
-            onFocus={preloadDialogs}
-            onPress={() => {
-              setNotice('');
-              setOpen({ kind: 'new', folder: { uid: ROOT_FOLDER, title: '', area: ROOT_FOLDER } });
-            }}
-          >
-            <Icon name="plus" />
-            {t('boards.new')}
-          </Button>
-        )}
-      </div>
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the buttons are the way for keys
+    <div className={cx(pages['page'])} onDragOver={dropped} onDrop={dropped}>
+      {boards.data?.items.length !== 0 && adders}
       <p role="status" aria-label={t('boards.status')} className={cx(styles['notice'])}>
         {notice}
       </p>
@@ -202,6 +228,7 @@ export function BoardsPage() {
         <LazyDialog
           loader={boardDialogsLoader}
           title={t(DIALOG_TITLES[open.kind])}
+          size={open.kind === 'import' ? 'sheet' : 'default'}
           failed={t('lazy.failed')}
           onClose={close}
           props={{

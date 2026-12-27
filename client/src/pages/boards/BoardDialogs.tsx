@@ -23,6 +23,9 @@ import { Button } from '../../kit/Button';
 import { ModalDialog } from '../../kit/Dialog';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
+import type { ImportDialogProps } from '../import/ImportDialog';
+import type { BoardReportDialogProps } from '../import/BoardReportDialog';
+import { LazyDialog, dialogLoader } from '../board/lazyDialog';
 import { cx } from '../../kit/cx';
 import styles from './BoardsPage.module.css';
 import { invalidateBoardFolders, invalidateBoardLists } from '../../boards/queries';
@@ -37,6 +40,16 @@ import {
   type Chosen,
 } from '../../shell/tree/model';
 import { tt } from '../../shell/tree/text';
+
+/** Importing (#888) is a chunk of its own, with its worker and its texts. */
+const importLoader = dialogLoader<ImportDialogProps>(async () => {
+  const m = await import('../import/ImportDialog');
+  return m.ImportDialog;
+});
+const reportLoader = dialogLoader<BoardReportDialogProps>(async () => {
+  const m = await import('../import/BoardReportDialog');
+  return m.BoardReportDialog;
+});
 
 /** False once the dialog is gone: an answer that comes later must not close the next one. */
 function useLive(): RefObject<boolean> {
@@ -103,12 +116,15 @@ function NewBoardDialog({
   from,
   onClose,
   onCreated,
+  onImport,
 }: {
   tenant: string;
   /** The folder it was opened from. */
   from: Chosen;
   onClose: () => void;
   onCreated: (board: Board) => void;
+  /** A dashboard file instead, into the folder chosen here. */
+  onImport: (folder: Chosen) => void;
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -203,6 +219,20 @@ function NewBoardDialog({
         <Failure text={failure ?? (folders.options.length === 0 ? folderError : null)} />
         <Actions onCancel={onClose} primary={t('boards.create')} onPrimary={create} busy={busy} />
       </form>
+      <p className={cx(styles['instead'])}>
+        {tt('import.have')}{' '}
+        <Button
+          variant="ghost"
+          onHoverStart={() => {
+            importLoader.load().catch(() => undefined);
+          }}
+          onPress={() => {
+            onImport(folder);
+          }}
+        >
+          {tt('import.it')}
+        </Button>
+      </p>
     </ModalDialog>
   );
 }
@@ -358,7 +388,9 @@ function DeleteBoardDialog({
 
 export type BoardDialog =
   | { readonly kind: 'new'; readonly folder: Chosen }
-  | { readonly kind: 'rename' | 'delete'; readonly board: BoardRef };
+  /** Import dashboards (#888), with the files that were dropped. */
+  | { readonly kind: 'import'; readonly folder: Chosen; readonly files?: readonly File[] }
+  | { readonly kind: 'rename' | 'delete' | 'report'; readonly board: BoardRef };
 
 export interface BoardDialogsProps {
   readonly open: BoardDialog;
@@ -373,7 +405,36 @@ export interface BoardDialogsProps {
 const nothing = (): void => undefined;
 
 export function BoardDialogs(p: BoardDialogsProps) {
-  const { open, tenant, onClose } = p;
+  const { tenant, onClose } = p;
+  const [instead, setInstead] = useState<BoardDialog | null>(null);
+  const open = instead ?? p.open;
+  if (open.kind === 'import')
+    return (
+      <LazyDialog
+        loader={importLoader}
+        title={tt('import.title')}
+        size="sheet"
+        failed={t('lazy.failed')}
+        onClose={onClose}
+        props={{
+          tenant,
+          from: open.folder,
+          onClose,
+          ...(open.files === undefined ? {} : { files: open.files }),
+        }}
+      />
+    );
+  if (open.kind === 'report')
+    return (
+      <LazyDialog
+        loader={reportLoader}
+        title={tt('import.report')}
+        size="editor"
+        failed={t('lazy.failed')}
+        onClose={onClose}
+        props={{ tenant, board: open.board, onClose }}
+      />
+    );
   if (open.kind === 'new')
     return (
       <NewBoardDialog
@@ -381,6 +442,9 @@ export function BoardDialogs(p: BoardDialogsProps) {
         from={open.folder}
         onClose={onClose}
         onCreated={p.onCreated ?? nothing}
+        onImport={(folder) => {
+          setInstead({ kind: 'import', folder });
+        }}
       />
     );
   const { board } = open;
