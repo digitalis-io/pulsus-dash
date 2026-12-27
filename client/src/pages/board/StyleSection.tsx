@@ -35,6 +35,7 @@ import { SegmentedControl } from '../../kit/SegmentedControl';
 import { AxesGroup } from './AxesGroup';
 import { ControlError, Segmented, StyleGroup } from './StyleFields';
 import { choices, StyleGroups } from './StyleGroups';
+import { useAfterFirstFrame } from './afterFirstFrame';
 import styles from './StyleSection.module.css';
 
 type Vis = DataPanelSpec['vis'];
@@ -68,6 +69,8 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
   const o = vis.options;
   const headerId = useId();
   const [open, setOpen] = useState(true);
+  // The Axes and Tooltip groups mount a frame later, so opening the editor is not one long task.
+  const rest = useAfterFirstFrame();
   const [chip, setChip] = useState<PresetId | null>(() => presetOf(o));
   // The Axes' resets: its controls remount, so their text shows the reset draft (#411 r1).
   const [axesResets, setAxesResets] = useState(0);
@@ -201,41 +204,45 @@ export const StyleSection = memo(function StyleSection(p: StyleSectionProps): JS
                 return refused;
               }}
             />
-            <StyleGroup
-              id="axes"
-              modified={groupModified('axes', vis)}
-              readOnly={readOnly}
-              onReset={() => {
-                if (!apply(resetGroup('axes', vis), 'reset')) return;
-                setChip(null);
-                setAxesResets((n) => n + 1);
-              }}
-            >
-              <AxesGroup
-                key={axesResets}
-                vis={vis}
-                readOnly={readOnly}
-                drawnLeftScale={p.drawnLeftScale}
-                rightDrawn={p.rightDrawn}
-                errorAt={saveError}
-                onEdit={(next, _control, x) => {
-                  setChip(null);
-                  p.onVis(next, x);
-                }}
-              />
-            </StyleGroup>
-            <StyleGroup
-              id="tooltip"
-              modified={groupModified('tooltip', vis)}
-              readOnly={readOnly}
-              onReset={() => {
-                if (!apply(resetGroup('tooltip', vis), 'reset')) return;
-                setChip(null);
-                setErrors({});
-              }}
-            >
-              {tooltip}
-            </StyleGroup>
+            {rest && (
+              <>
+                <StyleGroup
+                  id="axes"
+                  modified={groupModified('axes', vis)}
+                  readOnly={readOnly}
+                  onReset={() => {
+                    if (!apply(resetGroup('axes', vis), 'reset')) return;
+                    setChip(null);
+                    setAxesResets((n) => n + 1);
+                  }}
+                >
+                  <AxesGroup
+                    key={axesResets}
+                    vis={vis}
+                    readOnly={readOnly}
+                    drawnLeftScale={p.drawnLeftScale}
+                    rightDrawn={p.rightDrawn}
+                    errorAt={saveError}
+                    onEdit={(next, _control, x) => {
+                      setChip(null);
+                      p.onVis(next, x);
+                    }}
+                  />
+                </StyleGroup>
+                <StyleGroup
+                  id="tooltip"
+                  modified={groupModified('tooltip', vis)}
+                  readOnly={readOnly}
+                  onReset={() => {
+                    if (!apply(resetGroup('tooltip', vis), 'reset')) return;
+                    setChip(null);
+                    setErrors({});
+                  }}
+                >
+                  {tooltip}
+                </StyleGroup>
+              </>
+            )}
           </div>
         </div>
       )}

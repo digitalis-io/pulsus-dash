@@ -265,8 +265,12 @@ describe('editor: the Style section (#411)', () => {
     const f = e.t.engine.frames.findLast((x) => x.disposed === 0 && p.contains(x.canvas));
     return f?.last('setSpec')?.[0] as VisSpec | undefined;
   };
-  const styleRegion = (e: Editor): Promise<HTMLElement> =>
-    within(e.d).findByRole('region', { name: 'Style' });
+  /** The Style section, once its last groups (Axes, Tooltip) are there too, a frame after. */
+  const styleRegion = async (e: Editor): Promise<HTMLElement> => {
+    const region = await within(e.d).findByRole('region', { name: 'Style' });
+    await within(region).findByRole('button', { name: 'Reset Tooltip' });
+    return region;
+  };
   const radio = (e: Editor, group: string, name: string): HTMLElement =>
     within(within(e.d).getByRole('radiogroup', { name: group })).getByRole('radio', { name });
   const COUNT_HINT = 'Log line counts draw a missing step as 0';

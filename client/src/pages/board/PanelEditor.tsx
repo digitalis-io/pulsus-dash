@@ -24,7 +24,6 @@ import {
   memo,
   useCallback,
   useDeferredValue,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -80,6 +79,7 @@ import { HistogramOptionsField } from './HistogramOptionsField';
 import { PieOptionsField } from './PieOptionsField';
 import { BargaugeOptionsField } from './BargaugeOptionsField';
 import { BulletOptionsField, GaugeOptionsField } from './GaugeOptionsField';
+import { useAfterFirstFrame } from './afterFirstFrame';
 import styles from './Board.module.css';
 import { FieldsSection } from './FieldsSection';
 import { PanelPreview } from './PanelFrame';
@@ -129,24 +129,6 @@ function drawnScaleOf(spec: VisSpec): DrawnScale {
   if (s === undefined || s.kind === 'linear') return 'linear';
   if (s.kind === 'log') return s.base === 2 ? 'log2' : 'log10';
   return 'symlog';
-}
-
-/**
- * False in the task that mounts the editor, true from the next animation frame: the Thresholds and
- * Legend fields mount then, so opening the editor is not one long task (`bench:rooms-long-tasks`;
- * the threshold rows then follow over the next frames).
- */
-function useAfterFirstFrame(): boolean {
-  const [after, setAfter] = useState(false);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      setAfter(true);
-    });
-    return () => {
-      cancelAnimationFrame(id);
-    };
-  }, []);
-  return after;
 }
 
 /**
@@ -390,29 +372,35 @@ const VisExtras = memo(function VisExtras({
   lang,
   onVis,
 }: VisExtrasProps) {
-  const errorAt = (suffix: string): string | null => {
-    const f = fields.find((x) => x.pointer === `${pointer}${suffix}`);
-    if (f === undefined) return null;
-    // An older server's refusal of the unit (#290 §4.4) or of a legend name (#204), as the board
-    // shows it.
-    if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
-    if (fieldsUnsupported(f)) return t('board.save.fieldsUnsupported');
-    if (fieldStyleUnsupported(f)) return t('board.save.fieldStyleUnsupported');
-    if (styleUnsupported(f)) return t('board.save.styleUnsupported');
-    if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
-    if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
-    if (logDisplayRefused(vis, f)) return t('board.save.logDisplayUnsupported');
-    if (statInstantUnsupported(f)) {
-      return t(
-        vis.kind === 'table'
-          ? 'board.save.tableInstantUnsupported'
-          : INSTANT_V29_KINDS.includes(vis.kind)
-            ? 'board.save.instantKindsUnsupported'
-            : 'board.save.statInstantUnsupported',
-      );
-    }
-    return fieldMessage(f.messageKey);
-  };
+  const errorAt = useCallback(
+    (suffix: string): string | null => {
+      const f = fields.find((x) => x.pointer === `${pointer}${suffix}`);
+      if (f === undefined) return null;
+      // An older server's refusal of the unit (#290 §4.4) or of a legend name (#204), as the board
+      // shows it.
+      if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
+      if (fieldsUnsupported(f)) return t('board.save.fieldsUnsupported');
+      if (fieldStyleUnsupported(f)) return t('board.save.fieldStyleUnsupported');
+      if (styleUnsupported(f)) return t('board.save.styleUnsupported');
+      if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
+      if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
+      if (logDisplayRefused(vis, f)) return t('board.save.logDisplayUnsupported');
+      if (statInstantUnsupported(f)) {
+        return t(
+          vis.kind === 'table'
+            ? 'board.save.tableInstantUnsupported'
+            : INSTANT_V29_KINDS.includes(vis.kind)
+              ? 'board.save.instantKindsUnsupported'
+              : 'board.save.statInstantUnsupported',
+        );
+      }
+      return fieldMessage(f.messageKey);
+    },
+    [fields, pointer, vis],
+  );
+  // Stable, so a change of the query's language draws neither section again.
+  const styleErrorAt = useCallback((suffix: string) => errorAt(`/vis${suffix}`), [errorAt]);
+  const fieldsErrorAt = useCallback((suffix: string) => errorAt(`/vis/fields${suffix}`), [errorAt]);
   // After Style on a line, after Thresholds on a stat (T28 §4.2).
   const overrides = FIELD_KINDS.includes(vis.kind) && (
     <AfterFirstFrame>
@@ -425,7 +413,7 @@ const VisExtras = memo(function VisExtras({
           refs={refs}
           implicitNulls={implicitNulls}
           held={held}
-          errorAt={(suffix) => errorAt(`/vis/fields${suffix}`)}
+          errorAt={fieldsErrorAt}
           readOnly={readOnly}
           asked={asked}
           onVis={onVis}
@@ -457,7 +445,7 @@ const VisExtras = memo(function VisExtras({
             implicitNulls={implicitNulls}
             drawnLeftScale={drawnLeftScale}
             rightDrawn={rightDrawn}
-            errorAt={(suffix) => errorAt(`/vis${suffix}`)}
+            errorAt={styleErrorAt}
             readOnly={readOnly}
             onVis={onVis}
           />
