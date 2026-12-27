@@ -109,6 +109,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
     'The query reads {name}, a name that is reserved here for the alerts of this product',
   minStepWindow:
     'The minimum step {step} is not kept: on short ranges the window differs from the source’s',
+  logWindow: 'The window $__rate_interval of a log query may be another one than in the source',
   stepFactor: 'The step factor is not kept, and the query text uses the step',
   bareSelector:
     'The query is in parentheses, so that a counter is shown as it is and not as a rate',

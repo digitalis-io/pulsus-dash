@@ -287,7 +287,7 @@ function queryMembers(part: Part): Pick<DataPanelSpec, 'query' | 'queries'> {
 function asText(title: string, was: string, queries: readonly string[], sql: boolean): Draft {
   const mark = sql ? '--' : '#';
   const content = [`${mark} ${was}`, ...queries].join('\n\n');
-  const cut = size(content) <= 60_000 ? content : content.slice(0, 15_000);
+  const cut = size(content) <= 60_000 ? content : `${content.slice(0, 15_000)}\n\n(cut)`;
   return {
     title,
     vis: {
@@ -749,9 +749,7 @@ export function convertPanel(p: SourcePanel, c: PanelContext): ConvertedPanel {
     if (coloured && paints && (mode === '' || mode === 'thresholds'))
       steps = own1 ?? fieldThresholds(defaults, false);
     else if (coloured && own1 !== null) steps = own1;
-    if (as !== 'line') for (const code of steps.codes) to.say(code);
-    else if (steps.thresholds !== undefined || steps.codes.length > 0)
-      for (const code of steps.codes) if (code !== 'thresholdDefault') to.say(code);
+    for (const code of steps.codes) to.say(code);
     const instantKind = ['stat', 'gauge', 'barchart', 'pie', 'bargauge', 'histogram'].includes(as);
     if (instantKind && instant) options.queryType = 'instant';
     else if (

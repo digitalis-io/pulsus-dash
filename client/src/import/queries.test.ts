@@ -142,6 +142,7 @@ describe('references', () => {
       notes: [],
     });
     expect(codes('sum(x) * $__interval_ms')).toEqual(['macro']);
+    expect(codes('sum(rate({a="b"}[$__rate_interval]))', 'logql')).toEqual(['logWindow']);
   });
 });
 

@@ -158,6 +158,9 @@ function steps(
       if (own === null) continue;
       edits.push({ from: r.from, to: r.to, text: duration(own) });
       say('minStepInterval', { step: duration(own) });
+    } else if (r.name === '__rate_interval' && lang === 'logql') {
+      macro = true;
+      say('logWindow');
     } else if (r.name === '__rate_interval') {
       macro = true;
       if (min.query !== null) {

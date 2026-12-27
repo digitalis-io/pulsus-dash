@@ -111,6 +111,7 @@ export const NOTES = {
   minStepRateLeft: 'approximated',
   reservedMetric: 'missing',
   minStepWindow: 'approximated',
+  logWindow: 'approximated',
   stepFactor: 'approximated',
   bareSelector: 'info',
   instantOnLine: 'approximated',
@@ -198,7 +199,7 @@ export interface ImportReport {
   readonly board: readonly Note[];
   readonly variables: readonly VariableReport[];
   readonly panels: readonly PanelReport[];
-  /** Original queries left out to keep the report under its limit. */
+  /** Original queries, and parts of lesser notes, left out to keep the report under its limit. */
   readonly cut?: number;
 }
 
@@ -250,7 +251,15 @@ export const MAX_REPORT_BYTES = 480 * 1024;
 
 const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
 
-/** The report of its parts; one over the limit loses its longest original queries first. */
+type Cut = (n: Note) => Note | null;
+/** What goes when the queries weren't enough: the arguments of lesser notes, then the lesser notes. */
+const SHORTER: readonly Cut[] = [
+  (n) => (n.level === 'info' ? null : n),
+  (n) => (n.level === 'look' ? { code: n.code, level: n.level, at: n.at } : n),
+  (n) => (n.level === 'look' ? null : { code: n.code, level: n.level, at: n.at }),
+];
+
+/** The report of its parts; one over the limit loses its longest original queries first, then lesser notes. */
 export function makeReport(
   board: readonly Note[],
   variables: readonly VariableReport[],
@@ -273,7 +282,7 @@ export function makeReport(
     gone.add(`${String(x.i)}/${String(x.k)}`);
     size -= x.n;
   }
-  return {
+  let out: ImportReport = {
     ...all,
     panels: panels.map((p, i) => {
       if (p.queries === undefined) return p;
@@ -284,4 +293,17 @@ export function makeReport(
     }),
     cut: gone.size,
   };
+  for (const shorter of SHORTER) {
+    if (bytes(out) <= MAX_REPORT_BYTES) break;
+    let n = 0;
+    const cut = (xs: readonly Note[]): Note[] =>
+      xs.flatMap((x) => {
+        const y = shorter(x);
+        if (y !== x) n += 1;
+        return y === null ? [] : [y];
+      });
+    out = { ...out, panels: out.panels.map((p) => ({ ...p, notes: cut(p.notes) })) };
+    out = { ...out, cut: (out.cut ?? 0) + n };
+  }
+  return out;
 }

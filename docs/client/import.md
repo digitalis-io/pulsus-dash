@@ -58,7 +58,7 @@ several boards, "Title (1)", "Title (2)", …; the key of the second is `<key>#2
 
 A panel is exact without a note of the first two ranks. The report counts those with a `look` note apart. A variable's note stands
 once, at the variable, with the number of panels that use it; each of those panels has the note `variable`. Original
-texts of queries that were changed or dropped are in `queries`. Over 480 KiB the longest of them go first, and `cut` says how many.
+texts of queries that were changed or dropped are in `queries`. Over 480 KiB the longest of them go first, then lesser notes, and `cut` says how many.
 
 Reports are stored for good. So a code keeps its meaning and its rank; for another output raise `CONVERTER`.
 
@@ -112,7 +112,8 @@ panel's only raises the step.
 | Query's minimum under 15 s | `m` written in | stays; the source's window is shorter |
 | Panel's minimum `m` over 15 s | `m` written in | stays; while the step here is under `m`, the source's window is longer |
 
-All of them are approximated. A minimum step without a macro is only noted.
+All of them are approximated. A minimum step without a macro is only noted. In a log query `$__rate_interval` always is approximated:
+the source's window there isn't certain.
 
 ### Tables
 
