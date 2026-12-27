@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,8 +29,8 @@ func oldRuleSpecVersion(t *testing.T) int64 {
 // TestRuleSpecOldBinary (#888 A3d, T11-015, T11-016): the previous release, at rule spec version 1,
 // leads beside two servers of this one on one database. A rule without a data interval is stored as
 // before by either release, and both read, save and evaluate it. A rule with one is version 2: the
-// previous release refuses the member on its own writes, and cannot read, list or overwrite the
-// stored rule, nor evaluate it while it leads. It can again once the field is removed, and this
+// previous release refuses the member on its own writes, and cannot read, export, pause or overwrite
+// the stored rule, nor evaluate it while it leads; its list, which reads no spec, still shows it. It can again once the field is removed, and this
 // release evaluates the rule once it leads.
 func TestRuleSpecOldBinary(t *testing.T) {
 	bin := oldBinary(t)
@@ -120,15 +121,22 @@ func TestRuleSpecOldBinary(t *testing.T) {
 			if v != float64(2) || stored(w) != "1:2" {
 				t.Errorf("the rule with the field is at %v, stored %s, want 2 and 1:2", v, stored(w))
 			}
-			for what, r := range map[string][2]string{"get": {"GET", rulesURL + "/" + w}, "list": {"GET", rulesURL}, "save": {"PUT", rulesURL + "/" + w}} {
+			for what, r := range map[string][2]string{"get": {"GET", rulesURL + "/" + w}, "export": {"GET", rulesURL + "/export"},
+				"pause": {"POST", rulesURL + "/" + w + "/pause"}, "save": {"PUT", rulesURL + "/" + w}} {
 				var body []byte
 				var hdr []string
+				if r[0] != "GET" {
+					hdr = []string{"If-Match", etag(w)}
+				}
 				if r[0] == "PUT" {
-					body, hdr = spec("Overwritten", ""), []string{"If-Match", etag(w)}
+					body = spec("Overwritten", "")
 				}
 				if code, _, b := doAt(t, old, r[0], r[1], body, hdr...); code != 503 || errMsg(t, b) != tooNew {
 					t.Errorf("the previous release's %s: %d %s, want 503 %s", what, code, b, tooNew)
 				}
+			}
+			if code, _, b := doAt(t, old, "GET", rulesURL, nil); code != 200 || !strings.Contains(string(b), `"uid":"`+w+`"`) {
+				t.Errorf("the previous release's list with W: %d %s, want 200 and W listed", code, b)
 			}
 			if stored(w) != "1:2" {
 				t.Errorf("stored %s after the refused save, want 1:2", stored(w))
@@ -152,11 +160,11 @@ func TestRuleSpecOldBinary(t *testing.T) {
 				t.Errorf("%d evaluations of W while the previous release leads, want 0", got)
 			}
 
-			// 5 without the field W is version 1 again, and the previous release has its list back.
+			// 5 without the field W is version 1 again, and the previous release reads and exports it again.
 			if code, _, b := do(t, n, "PUT", rulesURL+"/"+w, spec("Interval", ""), "If-Match", etag(w)); code != 200 || stored(w) != "1:2,2:1" {
 				t.Errorf("save without the field: %d %s, stored %s", code, b, stored(w))
 			}
-			for _, path := range []string{rulesURL + "/" + w, rulesURL} {
+			for _, path := range []string{rulesURL + "/" + w, rulesURL + "/export"} {
 				if code, _, b := doAt(t, old, "GET", path, nil); code != 200 {
 					t.Errorf("the previous release's GET %s: %d %s, want 200", path, code, b)
 				}

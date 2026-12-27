@@ -44,8 +44,8 @@ of such data per query, and often a least step per panel. Boards made by hand ne
 
 - Boards, requests and rules without the settings are what they were: step, window, keys, bytes.
 - The server's part (5, 7 to 9) runs on every server before the boards' part (1 to 3, 6) is released.
-- While a rule has version 2, a server of the previous release answers the whole list of rules with 503 and, if
-  it leads, leaves the rule out. A roll back past version 2 waits until no rule's head has it.
+- While a rule has version 2, a server of the previous release lists it, but answers every read and write of the
+  rule itself, and an export that holds it, with 503; if it leads, it leaves the rule out. A roll back past version 2 waits until no rule's head has it.
 - **Limits.** An interval below 15 s isn't offered: the ladder starts there. Changing a panel's data interval is no
   drift for a linked rule, as with the plan step (T16-032's hash stays).
 
@@ -57,4 +57,4 @@ of such data per query, and often a least step per panel. Boards made by hand ne
 | A step per query | Stacks, joins and tables over time need one grid |
 | The data interval from the data source | The API doesn't name it, and it differs by metric within one source (T07 open question 10) |
 | Version 2 for every rule | During an upgrade a leader of the previous release would skip every rule that is saved |
-| A mark on the skipped rules in the list | The older server can't answer the list, and the newer one would need stored state |
+| A mark on the skipped rules in the list | The server that skips the rule is the one that doesn't know the mark, and the newer one would need stored state |

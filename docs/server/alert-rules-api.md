@@ -136,8 +136,8 @@ The client mirrors the three passes in `client/src/alerts/spec.ts` (`checkRuleSp
 dropped, so `links: []` and `labels: {}` are not stored) with its SHA-256 `content_hash`, at
 `schema_version` 2 when a query has `scrapeMs` and at 1 otherwise (`rulespec.SchemaVersionOf`, #888).
 So a rule without the field is stored as every release before stored it, and `schemaVersion` in an answer is the
-version of the spec it holds. A server of the previous release answers 503 for a rule of version 2 and for a list
-that has one ([upgrading](../operations/alerting.md#upgrading-rules-with-a-data-interval)). A save whose canonical spec equals the head is unchanged. `varAll` and
+version of the spec it holds. A server of the previous release lists a rule of version 2, and answers 503 for
+the rule itself and for an export that holds it ([upgrading](../operations/alerting.md#upgrading-rules-with-a-data-interval)). A save whose canonical spec equals the head is unchanged. `varAll` and
 `fanOut.allValue` (#570) are optional: a spec without them keeps its canonical form and hash, and
 `schema_version` 1. There is no compatibility shim for `$__all`: rule specs shipped only in
 #585 and no release carried them, so a stored `$__all` value is a literal.
