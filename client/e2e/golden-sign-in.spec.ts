@@ -116,7 +116,7 @@ for (const theme of ['dark', 'light'] as const) {
         `menu-${theme}.png`,
       );
       await menu.getByRole('menuitem', { name: 'Change password…' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Change password…' });
+      const dialog = page.getByRole('dialog', { name: 'Change password' });
       await expect(dialog.getByLabel('Current password')).toBeVisible();
       await axe(page);
       await expect(dialog).toHaveScreenshot(`change-password-${theme}.png`);

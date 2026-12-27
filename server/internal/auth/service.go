@@ -48,7 +48,8 @@ type Service struct {
 	refusals          *refusals    // of the counters, remembered for a moment
 	doubtful          *places      // attempts with a device cookie, but no tag, that would be refused without it
 	vouched           *places      // attempts whose cookie has a true tag: beside the others' places, for all of an attempt
-	perDevice         *lanes       // of those
+	perDevice         *lanes       // of those, for the whole attempt
+	perAccount        *lanes       // the same
 	deviceLooks       atomic.Int64 // the questions for known devices
 	hostMismatch      atomic.Int64 // when the last one was seen, in Unix ms; 0 is never
 	cache             *cache
@@ -94,6 +95,7 @@ func New(o Options) (*Service, error) {
 	s.refusals = &refusals{now: clock, m: map[[32]byte]refusal{}}
 	s.vouched = &places{c: make(chan struct{}, max(cap(s.attempts.c)/4, 1)), most: attemptsWaiting}
 	s.perDevice = &lanes{each: 1, most: deviceWaiting, m: map[laneKey]*lane{}}
+	s.perAccount = &lanes{each: accountAttempts, most: accountWaiting, m: map[laneKey]*lane{}}
 	s.doubtful = &places{c: make(chan struct{}, max(cap(s.attempts.c)/4, 1)), most: attemptsWaiting}
 	s.cache = newCache(o, s.lookups)
 	if o.Registerer != nil {
@@ -141,7 +143,8 @@ type SignIn struct {
 	RequestID            string
 }
 
-// SignedIn is an opened session: the values of the two cookies. Device is "" when the browser keeps its own.
+// SignedIn is an opened session: the values of the two cookies. Device is what the browser had,
+// tagged for the user, or a new one.
 type SignedIn struct {
 	User            uuid.UUID
 	Session, Device string
@@ -173,14 +176,11 @@ func (s *Service) now(ctx context.Context, tx *store.OrgTx) (time.Time, error) {
 // those for all sign-ins. A doubtful attempt is one that only its device cookie can save, and anybody can make one up:
 // all of them together have a quarter of the places.
 //
-// An attempt with a true tag passes all of that by: it has places of its own, one at a time for each browser and
-// two that wait. So a stolen cookie takes one place, whoever and however many use it.
+// An attempt with a true tag passes all of that by: it has places of its own (inTurn).
 func (s *Service) firstTx(ctx context.Context, a *attempt, addr netip.Addr, vouched, doubtful bool, f func(context.Context, *store.OrgTx) error) error {
 	if vouched {
 		a.places = s.vouched
-		return s.perDevice.do(ctx, laneKey{address: string(a.device.hash[:])}, func() error {
-			return s.vouched.do(ctx, false, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
-		})
+		return s.vouched.do(ctx, false, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
 	}
 	run := func() error {
 		return s.attempts.do(ctx, false, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
@@ -190,6 +190,30 @@ func (s *Service) firstTx(ctx context.Context, a *attempt, addr netip.Addr, vouc
 		run = func() error { return s.doubtful.do(ctx, false, all) }
 	}
 	return s.perAddress.do(ctx, laneKey{addressKey(addr), a.device.ok}, run)
+}
+
+// inTurn runs a whole attempt, its password check too. One with a true tag waits for its turn first: one at a time for
+// each browser, so that a stolen cookie takes one place however many use it, and two for each person, who can get
+// tagged cookies without end by signing in. What its counter refuses needs no turn: begin says so at once. An error
+// before the attempt has begun is ErrBusy or ctx's, and is reported here.
+func (s *Service) inTurn(ctx context.Context, email string, device Device, addr netip.Addr, requestID string, f func() (SignedIn, error)) (SignedIn, error) {
+	if !device.vouched(s.o.DeviceKeys, s.o.Org, email) || s.refusals.wait(countersOf(email, addr, &device.hash)) > 0 {
+		return f()
+	}
+	var out SignedIn
+	began := false
+	err := s.perDevice.do(ctx, laneKey{address: string(device.hash[:])}, func() error {
+		return s.perAccount.do(ctx, laneKey{address: email}, func() error {
+			began = true
+			var err error
+			out, err = f()
+			return err
+		})
+	})
+	if err != nil && !began {
+		return SignedIn{}, s.refused(ctx, err, "", addr, requestID)
+	}
+	return out, err
 }
 
 // tx is a later transaction of the attempt, in one of the places that its first one had.
@@ -391,6 +415,11 @@ func (s *Service) SignIn(ctx context.Context, in SignIn) (SignedIn, error) {
 		return SignedIn{}, ErrNoProxies
 	}
 	in.Email = NormalEmail(in.Email)
+	return s.inTurn(ctx, in.Email, in.Device, in.Address, in.RequestID, func() (SignedIn, error) { return s.tries(ctx, in) })
+}
+
+// tries is SignIn, once more if something changed meanwhile.
+func (s *Service) tries(ctx context.Context, in SignIn) (SignedIn, error) {
 	for try := 0; ; try++ {
 		a, err := s.begin(ctx, in.Email, in.Address, in.Device)
 		if err != nil {
@@ -584,6 +613,10 @@ func (s *Service) ChangePassword(ctx context.Context, in Change) (SignedIn, erro
 	if !s.o.Proxies.Set() {
 		return SignedIn{}, ErrNoProxies
 	}
+	return s.inTurn(ctx, in.Session.Email, in.Device, in.Address, in.RequestID, func() (SignedIn, error) { return s.changeOnce(ctx, in) })
+}
+
+func (s *Service) changeOnce(ctx context.Context, in Change) (SignedIn, error) {
 	a, err := s.begin(ctx, in.Session.Email, in.Address, in.Device)
 	if err != nil {
 		return SignedIn{}, s.refused(ctx, err, "", in.Address, in.RequestID)

@@ -50,9 +50,9 @@ function noise(x: number, y: number): number {
 /** The signal of ridge `k` at `x`, 0..1: slow swells, and bursts that last for some ridges. */
 function signal(x: number, k: number): number {
   const swell = noise(x * 1.1 + 7, k * 0.09);
-  const burst = noise(x * 2.6 + 31, k * 0.16) ** 4;
+  const burst = noise(x * 2.3 + 31, k * 0.13) ** 3;
   const grain = noise(x * 13, k * 0.7) * 0.6 + noise(x * 29, k * 1.3) * 0.4;
-  return Math.min(1, 0.32 * swell ** 2 + 1.15 * burst * (0.72 + 0.28 * grain) + 0.05 * grain);
+  return Math.min(1, 0.26 * swell ** 2 + 1.2 * burst * (0.72 + 0.28 * grain) + 0.05 * grain);
 }
 
 interface Look {
@@ -65,7 +65,7 @@ interface Look {
   readonly page: Rgba;
 }
 
-function look(): Look {
+function look(phone: boolean): Look {
   const root = getComputedStyle(document.documentElement);
   const v = (name: string): Rgba => parse(root.getPropertyValue(name).trim());
   const dark = document.documentElement.dataset['theme'] !== 'light';
@@ -77,13 +77,13 @@ function look(): Look {
     line: [thin(v('--ramp-3'), dark ? 0.35 : 0.5), v(dark ? '--ramp-7' : '--ramp-6')],
     crest: v('--ramp-9'),
     shade: v('--scene-vignette'),
-    page: v('--canvas'),
+    page: v(phone ? '--surface-1' : '--canvas'),
   };
 }
 
 function draw(c: CanvasRenderingContext2D, w: number, hgt: number, at: number, l: Look): void {
   const band = hgt < 240;
-  const horizon = band ? 60 : hgt * 0.46;
+  const horizon = band ? Math.min(60, hgt * 0.42) : hgt * 0.46;
   const ridges = band ? 18 : 40;
   const size = band ? 0.62 : 1;
   const sky = c.createLinearGradient(0, 0, 0, horizon);
@@ -101,7 +101,7 @@ function draw(c: CanvasRenderingContext2D, w: number, hgt: number, at: number, l
     const shown = i < 0 ? part : 1;
     const apart = lerp(5, 36, f * f) * size;
     y += i < 0 ? apart * part : apart;
-    const tall = lerp(8, 90, f ** 1.25) * size;
+    const tall = lerp(12, 130, f ** 1.1) * size;
     const wide = lerp(3.4, 1.15, f);
     const xs = (p: number): number => (p / points) * w;
     const ys: number[] = [];
@@ -135,7 +135,7 @@ function draw(c: CanvasRenderingContext2D, w: number, hgt: number, at: number, l
     trace(0);
     c.lineWidth = lerp(0.75, 1.5, f);
     c.lineJoin = 'round';
-    c.strokeStyle = css(mix(l.line[0], l.line[1], f), shown);
+    c.strokeStyle = css(mix(l.line[0], l.line[1], f ** 0.8), shown);
     c.stroke();
     if (l.dark && i >= ridges - LIT) {
       // Only where the signal is high: the light lies on the crests.
@@ -148,6 +148,10 @@ function draw(c: CanvasRenderingContext2D, w: number, hgt: number, at: number, l
         on = high;
       });
       c.strokeStyle = css(l.crest, 0.6);
+      c.stroke();
+      // And glows a little.
+      c.lineWidth = 5;
+      c.strokeStyle = css(l.crest, 0.07);
       c.stroke();
     }
   }
@@ -163,7 +167,7 @@ function draw(c: CanvasRenderingContext2D, w: number, hgt: number, at: number, l
   const side = Math.min(w * 0.22, 320);
   fade(0, 0, side, 0, 0.92);
   fade(w, 0, w - side, 0, 0.92);
-  fade(0, hgt, 0, hgt - Math.min(hgt * 0.3, 260), 1);
+  fade(0, hgt, 0, hgt - Math.min(hgt * 0.3, 200), 1);
 }
 
 export interface Scene {
@@ -178,7 +182,13 @@ export function startScene(canvas: HTMLCanvasElement): Scene {
     canvas.remove();
     return { hold: () => undefined, destroy: () => undefined };
   }
-  const colours = look();
+  // As `signin.module.css`: the band at the top of a phone ends in the card's own surface.
+  const phone = matchMedia('(max-width: 479px)');
+  let colours = look(phone.matches);
+  const recolour = (): void => {
+    colours = look(phone.matches);
+  };
+  phone.addEventListener('change', recolour);
   let held = false;
   let frame = 0;
   let last = 0;
@@ -222,6 +232,7 @@ export function startScene(canvas: HTMLCanvasElement): Scene {
     destroy() {
       cancelAnimationFrame(frame);
       resized.disconnect();
+      phone.removeEventListener('change', recolour);
       off();
     },
   };

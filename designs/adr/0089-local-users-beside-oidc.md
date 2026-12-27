@@ -49,8 +49,8 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    browsers that somebody has signed in on. What a counter refuses is refused from memory for up to 5 seconds and takes none;
    attempts that only the cookie of a known browser could save share a quarter of them, since anybody can make one up. **A cookie
    that this server gave out is told apart without the database**: it has a tag over its value and the person's e-mail, an HMAC under
-   a key made from the KEK for this alone. Attempts with a true tag have places of their own, a sixteenth of the pool and 2 at most,
-   one at a time for each browser. The tag gives a place, no access: whether the browser is known is still asked of the database. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
+   a key made from the KEK for this alone. Attempts with a true tag have places of their own, a sixteenth of the pool and 2 at most.
+   From first to last there is one such attempt at a time for each browser and two for each person. The tag gives a place, no access: whether the browser is known is still asked of the database. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
 
 9. **Every route declares who may call it**, in the API file: everyone, whoever is signed in, or a permission. The router wraps
    each handler with that check as it is registered, and the server doesn't start with a route that declares nothing. The built-in
@@ -79,7 +79,8 @@ A second factor stays the provider's (ENT-011).
   password, whoever tries that account from wherever.
 - **Not promised:** somebody on a new browser may have to wait up to an hour while their account is under attack, and some tens of
   addresses are enough to keep them out with 503. Who has a copy of a known browser's cookie can make that browser wait too, with ten
-  wrong passwords. Many insiders with known browsers of their own could crowd the places for them. Sessions, boards and alerts
+  wrong passwords. Many insiders together, each with a known browser, could crowd the places for them; one can't, however many
+  tagged cookies they collect. Sessions, boards and alerts
   go on through all of it.
 - Without a KEK there are no tags, and a known browser queues with the made-up cookies: some tens of addresses can keep it out. After a
   KEK is lost, or taken out of the configuration, tags are made anew at the next sign-in. A rotation keeps them while the old KEK is

@@ -75,24 +75,18 @@ func (d Device) vouched(keys [][]byte, org core.OrgID, email string) bool {
 	return ok
 }
 
-// tagged is the cookie to set after the person has signed in: value with their tag first, under the first key, and the
-// others' that d has. "" when d has it already.
+// tagged is the cookie to set after the person has signed in: value with their tag first, under the first key, then the
+// others' that d has, the last who signed in first. It is set anew each time, so that its age counts from there.
 func (d Device) tagged(value string, keys [][]byte, org core.OrgID, email string) string {
 	fresh := Device{Token: ParseToken(value), value: value}
 	if len(keys) == 0 {
-		if value == d.value {
-			return ""
-		}
 		return value
 	}
-	mine := fresh.tag(keys[0], org, email)
-	out := []string{value, mine}
+	out := []string{value, fresh.tag(keys[0], org, email)}
 	if value == d.value {
 		for _, t := range d.tags {
-			if hmac.Equal([]byte(t), []byte(mine)) {
-				return ""
-			}
-			if len(out) <= maxTags {
+			mine := Device{Token: d.Token, tags: []string{t}}.vouched(keys, org, email)
+			if !mine && len(out) <= maxTags {
 				out = append(out, t)
 			}
 		}

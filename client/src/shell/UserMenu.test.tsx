@@ -312,7 +312,7 @@ describe('change password (#60)', () => {
     const { user } = renderApp('/t/demo/boards', { api: new StubApi() });
     await user.click(await screen.findByRole('button', { name: 'AA, user menu: Ada Admin' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Change password…' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Change password…' });
+    const dialog = await screen.findByRole('dialog', { name: 'Change password' });
     const field = (name: string) => within(dialog).findByLabelText(name);
     await user.type(await field('Current password'), 'old one');
     return { user, field, send: () => user.keyboard('{Enter}') };

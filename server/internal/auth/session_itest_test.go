@@ -165,7 +165,7 @@ func TestSessionFixation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if second.Session == first.Session || second.Device != "" {
+		if second.Session == first.Session || second.Device != first.Device {
 			t.Error("the second sign-in reuses the session, or replaces the device's cookie")
 		}
 		_, err = s.Session(itestCtx(t), ParseToken(first.Session))
@@ -859,6 +859,46 @@ func TestStolenCookieHasOnePlace(t *testing.T) {
 		}
 		if h := ParseDevice(stolen).hash; s.refusals.wait(countersOf(adaMail, home, &h)) == 0 {
 			t.Error("its refusal isn't remembered")
+		}
+	})
+}
+
+// One insider can get as many tagged cookies as they like by signing in again. With 100 of them in use at once, right
+// password or wrong, somebody else's known browser still gets in every time (row 2 of #894's second review).
+func TestInsiderLeavesOthers(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+		s := nodeOf(t, tdb.AppURL, Options{}, 32)
+		adas := mustSignIn(t, s, adaMail, adaPass).Device
+		cookies := make([]string, 100)
+		for i := range cookies {
+			cookies[i] = mustSignIn(t, s, benMail, benPass).Device
+		}
+		for _, password := range []string{benPass, wrong} {
+			ctx, stop := context.WithCancel(itestCtx(t))
+			var wg sync.WaitGroup
+			for _, c := range cookies {
+				wg.Go(func() {
+					for ctx.Err() == nil {
+						_, _ = s.SignIn(ctx, SignIn{Email: benMail, Password: password, Address: addr(1), Device: ParseDevice(c)})
+					}
+				})
+			}
+			time.Sleep(200 * time.Millisecond)
+			in, worst := 0, time.Duration(0)
+			for end := time.Now().Add(3 * time.Second); time.Now().Before(end); in++ {
+				start := time.Now()
+				if _, err := signIn(t, s, adaMail, adaPass, home, adas); err != nil {
+					t.Errorf("Ada beside him, after %d times: %v", in, err)
+					break
+				}
+				worst = max(worst, time.Since(start))
+			}
+			stop()
+			wg.Wait()
+			t.Logf("Ada got in %d times, %v at most", in, worst)
+			if n := s.perDevice.size() + s.perAccount.size(); n != 0 {
+				t.Errorf("%d lanes are left", n)
+			}
 		}
 	})
 }

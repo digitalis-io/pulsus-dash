@@ -222,7 +222,8 @@ export function signInCard(o: CardOptions): Card {
     pass.label.textContent = text.temporary;
     pass.input.readOnly = true;
     email.input.readOnly = true;
-    pass.box.after(own.box, again.box, rules);
+    own.box.append(rules);
+    pass.box.after(own.box, again.box);
     submit.textContent = text.ownSubmit;
     forgotten.remove();
     own.input.focus();

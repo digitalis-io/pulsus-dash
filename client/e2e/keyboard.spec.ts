@@ -522,7 +522,7 @@ async function shellLoops(s: Script): Promise<void> {
 
   await test.step('L13b Change password (#60)', async () => {
     await s.goto('/t/demo/boards');
-    const dialog = page.getByRole('dialog', { name: 'Change password…' });
+    const dialog = page.getByRole('dialog', { name: 'Change password' });
     const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
     await s.menuItem('button "AA, user menu: Ada Admin"', 'Change password…');
     await expect(dialog).toBeVisible();

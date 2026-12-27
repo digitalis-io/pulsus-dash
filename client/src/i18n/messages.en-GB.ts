@@ -1273,6 +1273,7 @@ export const messages = {
   'user.patterns': 'Patterns on charts',
   'user.about': 'About Pulsus Dash',
   'user.changePassword': 'Change password…',
+  'user.changeTitle': 'Change password',
   'user.passwordChanged': 'Password changed',
   'user.signOut': 'Sign out',
   'user.signOutEverywhere': 'Sign out everywhere',

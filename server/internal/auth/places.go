@@ -15,6 +15,9 @@ const (
 	placeWait       = 3 * time.Second
 	// deviceWaiting is how many attempts may wait behind another of the same known browser.
 	deviceWaiting = 2
+	// accountAttempts and accountWaiting bound the attempts of one person on known browsers, whichever they are.
+	accountAttempts = 2
+	accountWaiting  = 8
 )
 
 // places bounds the connections that people who aren't signed in can hold at once. Boards and the evaluation of
@@ -74,7 +77,7 @@ type lanes struct {
 }
 
 type laneKey struct {
-	address string // or a browser's hash
+	address string // or a browser's hash, or an e-mail
 	device  bool
 }
 

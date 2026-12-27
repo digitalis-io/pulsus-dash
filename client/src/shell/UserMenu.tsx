@@ -75,7 +75,7 @@ function ChangePassword({ email, onClose }: { email: string; onClose: () => void
   }
   return (
     <ModalDialog
-      title={t('user.changePassword')}
+      title={t('user.changeTitle')}
       icon="lock"
       isOpen
       busy={chunk.kind === 'loading'}

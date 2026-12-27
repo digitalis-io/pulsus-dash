@@ -184,7 +184,7 @@ describe('unit:sign-in-card', () => {
   it('no administrator yet: the command to run', async () => {
     status = { sign_in: true, ready: false };
     show();
-    expect(await screen.findByText(text.command)).toBeInTheDocument();
+    expect((await screen.findByText(/users add/)).textContent).toBe(text.command);
     expect(screen.queryByLabelText('E-mail')).toBeNull();
   });
 

@@ -41,7 +41,8 @@ export const text = {
 
   nobodyTitle: 'No administrator yet',
   nobody: 'Somebody with access to the server adds the first one with this command:',
-  command: 'pulsus-dash users add --email you@example.org --name "Your name" --role admin',
+  command:
+    'pulsus-dash users add --role admin \\\n  --email you@example.org \\\n  --name "Your name"',
   nobodyAgain: 'Look again',
 
   offTitle: 'Sign-in was turned off',

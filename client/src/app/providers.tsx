@@ -5,11 +5,19 @@
  */
 import {
   QueryClientProvider,
-  useQuery,
+  useQueryClient,
   useSuspenseQuery,
   type QueryClient,
 } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { I18nProvider } from 'react-aria-components';
 import type { Api } from '../api/Api';
 import { StubApi } from '../api/StubApi';
@@ -141,10 +149,21 @@ export function useOptionalRangeStore(): RangeStore | null {
   return useContext(RangeStoreContext)?.current() ?? null;
 }
 
-/** What the user may do (`useCan`), as soon as the session is there. It asks for none itself. */
-function HeldProvider({ api, children }: { api: Api; children: ReactNode }) {
-  const { data } = useQuery({ ...sessionQuery(api), enabled: false });
-  return <HeldContext.Provider value={data?.permissions}>{children}</HeldContext.Provider>;
+/**
+ * What the user may do (`useCan`), as soon as the session is there. It only looks at the cache: an observer
+ * of the query, mounted twice by StrictMode, would cancel the session's request.
+ */
+function HeldProvider({ children }: { children: ReactNode }) {
+  const client = useQueryClient();
+  const subscribe = useCallback(
+    (changed: () => void) => client.getQueryCache().subscribe(changed),
+    [client],
+  );
+  const held = useSyncExternalStore(
+    subscribe,
+    () => client.getQueryData<Session>(['session'])?.permissions,
+  );
+  return <HeldContext.Provider value={held}>{children}</HeldContext.Provider>;
 }
 
 export function Providers({
@@ -185,7 +204,7 @@ export function Providers({
               <ShellFocusContext.Provider value={focus}>
                 <BoardPrefsContext.Provider value={prefs}>
                   <RangeStoreContext.Provider value={slot}>
-                    <HeldProvider api={deps.api}>{children}</HeldProvider>
+                    <HeldProvider>{children}</HeldProvider>
                   </RangeStoreContext.Provider>
                 </BoardPrefsContext.Provider>
               </ShellFocusContext.Provider>

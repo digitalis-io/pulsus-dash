@@ -104,7 +104,7 @@ export function ChangePasswordDialog({
   );
   return (
     <ModalDialog
-      title={t(done ? 'user.passwordChanged' : 'user.changePassword')}
+      title={t(done ? 'user.passwordChanged' : 'user.changeTitle')}
       icon="lock"
       isOpen
       onOpenChange={onClose}

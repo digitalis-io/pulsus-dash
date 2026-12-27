@@ -156,9 +156,12 @@ sign-ins have connections of their own, up to 2 more on a node.
 - **It needs the KEK** (`kek.provider`, `kek.key_ref`), the same on every node. Without one there are no tags, and some tens of
   addresses can keep people out on their known browsers too. [Rotating the KEK](secrets-kek.md#rotating-the-kek) keeps the tags
   as long as the old one is in `kek.extra_key_refs`; after that a browser gets a new tag at its next sign-in.
+- It holds for the last four people who signed in on a browser.
 - **It doesn't cover new browsers.** While an account is under attack, its owner may have to wait up to an hour on a browser that isn't
   known, or be told that too many people are signing in.
 - Whoever copies a browser's cookies can make that browser wait, with ten wrong passwords. Clearing the site's data ends it.
+- One user can't crowd the others out, whatever they do with cookies of their own; many who work together could. `sign_in_refused`
+  and the audit log name the address and the user: disable them.
 
 Who is signed in notices nothing of an attack. Shut the client out at the proxy;
 `sign_in_refused` has the addresses.

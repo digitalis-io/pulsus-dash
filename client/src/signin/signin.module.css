@@ -221,13 +221,20 @@
   cursor: progress;
 }
 
+.form > :last-child,
+.body > :last-child {
+  margin-bottom: 0;
+}
+
+.intro,
+.hint,
+.said {
+  text-wrap: pretty;
+}
+
 .hint {
   color: var(--text-muted);
   font-size: var(--font-size-sm);
-}
-
-.field + .hint {
-  margin: calc(var(--space-2) * -1) 0 var(--space-4);
 }
 
 .said {
@@ -244,7 +251,8 @@
   background: var(--code-surface);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  overflow-wrap: anywhere;
+  white-space: pre;
+  overflow-x: auto;
   user-select: all;
 }
 

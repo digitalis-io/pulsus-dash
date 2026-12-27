@@ -37,11 +37,14 @@ func TestDeviceTags(t *testing.T) {
 			t.Errorf("%s: vouched for", what)
 		}
 	}
-	if s := d.tagged(value, keys, org, "ada@example.org"); s != "" {
-		t.Errorf("signed in again: a new cookie %q", s)
+	if s := d.tagged(value, keys, org, "ada@example.org"); s != ada {
+		t.Errorf("signed in again: %q, want the same cookie again", s)
 	}
 	// A rotation of the KEK: yesterday's tag still holds, and is replaced.
 	old := ParseDevice(Device{}.tagged(value, [][]byte{before}, org, "ada@example.org"))
+	if x := ParseDevice(old.tagged(value, keys, org, "ada@example.org")); len(x.tags) != 1 {
+		t.Errorf("her old tag stays beside the new one: %v", x.tags)
+	}
 	if !old.vouched(keys, org, "ada@example.org") || !ParseDevice(old.tagged(value, keys, org, "ada@example.org")).vouched([][]byte{now}, org, "ada@example.org") {
 		t.Error("after a rotation")
 	}
@@ -60,6 +63,14 @@ func TestDeviceTags(t *testing.T) {
 		if x := ParseDevice(bad); x.ok || len(x.tags) != 0 {
 			t.Errorf("%q is read as %+v", bad, x)
 		}
+	}
+	// Who has signed in last stands first, so the one who uses the browser most keeps theirs.
+	often := d
+	for _, p := range []string{"b@example.org", "c@example.org", "d@example.org", people[0], "e@example.org"} {
+		often = ParseDevice(often.tagged(value, keys, org, p))
+	}
+	if !often.vouched(keys, org, people[0]) || often.vouched(keys, org, "b@example.org") {
+		t.Error("the order isn't that of the last sign-in")
 	}
 	// A server without a KEK makes none.
 	if s := (Device{}).tagged(value, nil, org, "ada@example.org"); s != value {
