@@ -151,7 +151,7 @@ function AreaRow({ node, id, open }: { node: AreaNode; id: string; open: boolean
       {inPage && (
         <div className={cx(styles['unfold'])} data-phase={phase}>
           {node.items.length === 0 ? (
-            <div className={cx(styles['none'])}>
+            <div role="group" className={cx(styles['none'])}>
               {tt(node.personal ? 'noPersonal' : 'none')}
               {/* The keyboard has it in the row's menu: the tree is one tab stop. */}
               <button type="button" tabIndex={-1} className={cx(styles['quiet'])} data-tree-new="">
@@ -204,7 +204,9 @@ function FolderRow({ node, id, open }: { node: FolderNode; id: string; open: boo
       {inPage && (
         <div className={cx(styles['unfold'])} data-phase={phase}>
           {node.items.length === 0 ? (
-            <p className={cx(styles['empty'])}>{tt('empty')}</p>
+            <div role="group" className={cx(styles['empty'])}>
+              {tt('empty')}
+            </div>
           ) : (
             <div
               role="group"
