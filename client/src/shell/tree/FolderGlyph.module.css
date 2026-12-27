@@ -73,6 +73,10 @@
   mask-image: url('../person.svg');
 }
 
+[aria-selected='true'] > .area[data-personal] {
+  background: currentcolor;
+}
+
 @media (forced-colors: active) {
   .area {
     forced-color-adjust: none;

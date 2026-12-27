@@ -216,3 +216,24 @@ export function moveBlock(node: TreeNode, target: ParentNode): MoveBlock | null 
   const taken = target.items.some((n) => n.kind === 'folder' && n.title.toLowerCase() === title);
   return taken ? 'nameTaken' : null;
 }
+
+/** The folder or area `uid`. */
+export const parentAt = (model: TreeModel, uid: string): ParentNode | undefined =>
+  model.areas.find((a) => a.uid === uid) ?? model.folders.get(uid);
+
+/** What was chosen to hold something new, as it was then. */
+export interface Chosen {
+  readonly uid: string;
+  readonly title: string;
+  readonly area: string;
+}
+export const chosen = (n: ParentNode): Chosen => ({
+  uid: n.uid,
+  title: n.title,
+  area: areaOf(n).uid,
+});
+/** The folder is still there, in the area it was chosen in: nothing goes to the other by itself. */
+export function stands(model: TreeModel, { uid, area }: Chosen): boolean {
+  const at = parentAt(model, uid);
+  return at !== undefined && areaOf(at).uid === area;
+}

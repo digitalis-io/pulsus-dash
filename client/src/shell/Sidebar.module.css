@@ -190,9 +190,9 @@
   font-size: var(--font-size-sm);
 }
 
-/* The space of the rows that are still loading. */
+/* The space of the rows that are still loading, with the air above Personal. */
 .space {
-  height: min(calc(var(--rows) * var(--size-control)), var(--tree-height));
+  height: min(calc(var(--rows) * var(--size-control) + var(--space-2)), var(--tree-height));
 }
 
 .link > [aria-hidden='true'],

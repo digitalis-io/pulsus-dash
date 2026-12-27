@@ -39,7 +39,7 @@ import { useShellRoute } from '../useShellRoute';
 import { rowOf, type TreeAsk } from './asks';
 import { preloadTreeDialogs, treeDialogsLoader } from './dialogs';
 import { AreaGlyph, FolderGlyph } from './FolderGlyph';
-import { around, buildModel, EMPTY_MODEL, pathText, type RowNode } from './model';
+import { around, buildModel, EMPTY_MODEL, parentAt, pathText, type RowNode } from './model';
 import type { Moved } from './moves';
 import { TreeView } from './openState';
 import { tt } from './text';
@@ -118,6 +118,15 @@ const keysFrom = (node: RowNode): string[] => [
 ];
 
 const NO_NOTE: Note = { text: '' };
+
+/** An Undo that waits for an answer nobody was asked for: it is offered again. */
+const unfinished = (undo: Moved): Note => ({
+  text: tt('did.undoLater', { title: undo.node.title }),
+  undo,
+});
+
+/** What an Undo said once the menu was collapsed: the tree says it when it is back. */
+let unsaid: { readonly tenant: string; readonly note: Note } | null = null;
 
 /** The "+" on the Boards row, once there is a tree to add to. */
 export function AddButton({
@@ -329,22 +338,56 @@ export function BoardTree(p: BoardTreeProps) {
     };
   }, [marked, onMarked]);
 
-  const [note, setNote] = useState(NO_NOTE);
-  const say = useCallback((text: string): void => {
-    setNote({ text });
-  }, []);
+  const [note, setNote] = useState(() => (unsaid?.tenant === tenant ? unsaid.note : NO_NOTE));
+  const here = useRef(false);
+  /** The move that the open question would take back: it goes with the menu, unanswered. */
+  const undoing = useRef<Moved | null>(null);
+  useEffect(() => {
+    here.current = true;
+    unsaid = null;
+    return () => {
+      here.current = false;
+      if (undoing.current !== null) unsaid = { tenant, note: unfinished(undoing.current) };
+    };
+  }, [tenant]);
+  const tell = useCallback(
+    (next: Note): void => {
+      if (here.current) setNote(next);
+      else unsaid = { tenant, note: next };
+    },
+    [tenant],
+  );
+  const say = useCallback(
+    (text: string): void => {
+      tell({ text });
+    },
+    [tell],
+  );
   const endNote = useCallback((): void => {
     setNote(NO_NOTE);
   }, []);
   const askUndo = useCallback(
-    (a: TreeAsk): void => {
-      // The server's question may come late: a dialog opened meanwhile stays.
-      if (asked.current === null) onAsk(a);
-      else say(tt('failed'));
+    (a: TreeAsk, moved: Moved): void => {
+      // The server's question may come late: a dialog opened meanwhile stays, and a menu that was
+      // collapsed offers the Undo again.
+      if (here.current && asked.current === null) {
+        undoing.current = moved;
+        onAsk(a);
+      } else tell(unfinished(moved));
     },
-    [onAsk, say],
+    [onAsk, tell],
   );
   const undo = useUndo(tenant, say, askUndo);
+  /** The note stands over the end of the list, but not over the row with the focus: then over its start. */
+  const placeNote = useCallback((): void => {
+    const el = document.querySelector('[data-tree-note]');
+    const line = document.activeElement?.closest('[data-tree-key]')?.firstElementChild;
+    const list = line?.closest('[data-tree-area]');
+    if (!el || !line || !list) return;
+    const end = list.getBoundingClientRect().bottom - el.clientHeight - space[2];
+    el.toggleAttribute('data-at-start', line.getBoundingClientRect().bottom > end);
+  }, []);
+  useLayoutEffect(placeNote, [note, placeNote]);
 
   // The hint: the row's full path, once the pointer or the keyboard's focus rests on it.
   const [hint, setHint] = useState<{ readonly text: string; readonly el: Element } | null>(null);
@@ -536,6 +579,7 @@ export function BoardTree(p: BoardTreeProps) {
   const onFocus = (e: FocusEvent): void => {
     const node = nodeAt(e.target);
     if (node === null) return;
+    requestAnimationFrame(placeNote);
     view.setActive(node.key);
     held.current = keysFrom(node);
     if (e.target.matches(':focus-visible')) startHint(node);
@@ -558,6 +602,7 @@ export function BoardTree(p: BoardTreeProps) {
   /** After a dialog: the focus goes back to its row, else the folder around it, else Boards. */
   const closeAsk = (): void => {
     const from = ask === null ? null : rowOf(ask);
+    undoing.current = null;
     onAsk(null);
     const settle = (): void => {
       // A menu or dialog that is on its way out still holds the focus, and then gives it back.
@@ -588,6 +633,7 @@ export function BoardTree(p: BoardTreeProps) {
   };
 
   const personal = model.areas[1];
+  const personalOpen = useSyncExternalStore(view.subscribe, () => view.isOpen(personal.uid));
   /** Personal's row while its own is below the rows in view: for the pointer only. */
   const standIn = (
     <button
@@ -596,11 +642,17 @@ export function BoardTree(p: BoardTreeProps) {
       aria-hidden="true"
       className={cx(styles['standIn'])}
       data-tree-pin=""
+      data-open={personalOpen ? '' : undefined}
       onMouseDown={(e) => {
         // It is hidden from assistive technology, so it never takes the focus.
         e.preventDefault();
       }}
-      onClick={() => {
+      onClick={(e) => {
+        const about = (e.target as Element).closest('[data-pin-about]');
+        if (about !== null && notice !== null) {
+          setHint({ text: notice, el: about });
+          return;
+        }
         const item = row(personal.key);
         const area = item?.closest('[data-tree-area]');
         if (!item || !area) return;
@@ -610,6 +662,12 @@ export function BoardTree(p: BoardTreeProps) {
     >
       <AreaGlyph personal />
       {personal.title}
+      {notice !== null && (
+        <span className={cx(styles['about'])} data-pin-about="">
+          <Icon name="info" />
+        </span>
+      )}
+      <Icon name="chevron-down" className={cx(styles['areaChevron'])} />
     </button>
   );
 
@@ -681,7 +739,8 @@ export function BoardTree(p: BoardTreeProps) {
               if (folder === undefined) return;
               // A new folder shows, and takes the focus, once the tree has it.
               if (asked.current === ask) wanted.current = `f:${folder.uid}`;
-              view.setOpen([folder.parent], true);
+              const at = parentAt(model, folder.parent);
+              view.setOpen(at === undefined ? [] : [...around(at), at].map((n) => n.uid), true);
               onShow();
             },
           }}

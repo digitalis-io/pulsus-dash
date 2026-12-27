@@ -10,7 +10,6 @@ import { useApi } from '../../app/providers';
 import {
   BoardConflictError,
   PERSONAL_FOLDER,
-  ROOT_FOLDER,
   isApiError,
   type Board,
   type BoardSpec,
@@ -29,7 +28,15 @@ import styles from './BoardsPage.module.css';
 import { invalidateBoardFolders, invalidateBoardLists } from '../../boards/queries';
 import { useBoardTree } from '../../shell/SidebarBoards';
 import { NotPrivate } from '../../shell/NotPrivate';
-import { areaOf, buildModel, folderOptions } from '../../shell/tree/model';
+import {
+  buildModel,
+  chosen,
+  folderOptions,
+  parentAt,
+  stands,
+  type Chosen,
+} from '../../shell/tree/model';
+import { tt } from '../../shell/tree/text';
 
 /** False once the dialog is gone: an answer that comes later must not close the next one. */
 function useLive(): RefObject<boolean> {
@@ -84,13 +91,9 @@ function useFolders(tenant: string) {
   return useMemo(() => {
     const model = buildModel(tree ?? { folders: [], boards: [], truncated: false });
     return {
-      private: model.private,
+      model,
+      loaded: tree !== undefined,
       options: tree === undefined ? [] : folderOptions(model.areas),
-      /** The top level of the area that `uid` is in. */
-      top: (uid: string): string => {
-        const at = model.areas.find((a) => a.uid === uid) ?? model.folders.get(uid);
-        return at === undefined ? ROOT_FOLDER : areaOf(at).uid;
-      },
     };
   }, [tree]);
 }
@@ -103,7 +106,7 @@ function NewBoardDialog({
 }: {
   tenant: string;
   /** The folder it was opened from. */
-  from: string;
+  from: Chosen;
   onClose: () => void;
   onCreated: (board: Board) => void;
 }) {
@@ -112,8 +115,17 @@ function NewBoardDialog({
   const live = useLive();
   const folders = useFolders(tenant);
   const [folder, setFolder] = useState(from);
-  const inPersonal = folders.top(folder) === PERSONAL_FOLDER;
   const [folderError, setFolderError] = useState<string | null>(null);
+  /** The folder is gone: the board goes to the top level of the area it was meant for. */
+  const toArea = (why: string): void => {
+    const area = parentAt(folders.model, folder.area);
+    if (area !== undefined) setFolder(chosen(area));
+    setFolderError(why);
+  };
+  if (folders.loaded && !stands(folders.model, folder)) {
+    const area = parentAt(folders.model, folder.area)?.title ?? '';
+    toArea(tt('folder.left', { title: folder.title, area }));
+  }
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -128,7 +140,7 @@ function NewBoardDialog({
     setFailure(null);
     if (fields.length > 0) return;
     setBusy(true);
-    api.createBoard(tenant, spec, folder).then(
+    api.createBoard(tenant, spec, folder.uid).then(
       (board) => {
         setBusy(false);
         if (live.current) onCreated(board);
@@ -139,10 +151,9 @@ function NewBoardDialog({
         const at = (pointer: string) =>
           isApiError(e, 'invalid') ? errorAt(e.fields, pointer) : null;
         setError(at('/title'));
-        setFolderError(at('/folder'));
-        if (at('/folder') !== null) {
-          // It is gone: the folders are read again, and the next try goes to the top level of its area.
-          setFolder(folders.top(folder));
+        const gone = at('/folder');
+        if (gone !== null) {
+          toArea(gone);
           void invalidateBoardFolders(queryClient);
         }
         if (at('/title') === null && at('/folder') === null) setFailure(t('boards.failed'));
@@ -177,13 +188,17 @@ function NewBoardDialog({
         {folders.options.length > 0 && (
           <Select
             label={t('boards.folder')}
-            value={folder}
+            value={folder.uid}
             options={folders.options}
-            onChange={setFolder}
+            onChange={(uid) => {
+              const to = parentAt(folders.model, uid);
+              if (to !== undefined) setFolder(chosen(to));
+              setFolderError(null);
+            }}
             error={folderError}
           />
         )}
-        {inPersonal && !folders.private && <NotPrivate />}
+        {folder.area === PERSONAL_FOLDER && !folders.model.private && <NotPrivate />}
         {/* Without a field for the folder, its error is here. */}
         <Failure text={failure ?? (folders.options.length === 0 ? folderError : null)} />
         <Actions onCancel={onClose} primary={t('boards.create')} onPrimary={create} busy={busy} />
@@ -342,7 +357,7 @@ function DeleteBoardDialog({
 }
 
 export type BoardDialog =
-  | { readonly kind: 'new'; readonly folder: string }
+  | { readonly kind: 'new'; readonly folder: Chosen }
   | { readonly kind: 'rename' | 'delete'; readonly board: BoardRef };
 
 export interface BoardDialogsProps {

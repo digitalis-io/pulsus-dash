@@ -33,6 +33,10 @@
   --folder-front: var(--section-hue-3);
   --folder-back:
     linear-gradient(var(--shadow-ambient), var(--shadow-ambient)), var(--section-hue-3);
+  --guide: var(--section-hue-3);
+
+  /* Some air between the areas; the space the menu keeps while it loads has it too. */
+  margin-top: var(--space-2);
 }
 
 :global(:root[data-theme='light']) .item[data-area='personal'] {
@@ -103,7 +107,7 @@
 }
 
 .group > .item[data-lit]::after {
-  background: var(--accent);
+  background: var(--guide, var(--accent));
   opacity: var(--opacity-glow-selected);
 }
 
@@ -233,7 +237,7 @@
   right: calc(var(--size-target-min) + var(--space-0-5));
 }
 
-/* Personal's row at the lower edge while its own is below. */
+/* Personal's row at the lower edge while its own is below: the same row, and the list ends at its line. */
 .standIn {
   position: absolute;
   right: var(--space-2);
@@ -241,13 +245,11 @@
   left: var(--space-2);
   display: none;
   align-items: center;
-  gap: var(--space-2);
   height: var(--size-control);
-  padding: 0 var(--space-3);
+  padding: 0 0 0 var(--space-3);
   border: 0;
-  border-radius: var(--radius);
-  background: var(--sidebar-top);
-  box-shadow: var(--elevation-1);
+  border-top: var(--border-hairline) solid var(--border-control);
+  background: transparent;
   color: var(--text-muted);
   font: inherit;
   font-size: var(--font-size-xs);
@@ -255,7 +257,16 @@
   cursor: pointer;
 }
 
+.standIn > :first-child {
+  margin-right: var(--space-2);
+}
+
+.standIn:not([data-open]) > .areaChevron {
+  transform: rotate(-90deg);
+}
+
 .standIn:hover {
+  background: var(--row-hover);
   color: var(--text);
 }
 
@@ -508,15 +519,15 @@
   background: var(--row-hover);
 }
 
-/* What a change did: a small lifted note under the list, where the next heading is, so the row that moved
-   and has the focus stays in sight. */
+/* What a change did: a small lifted note over the end of the list, or over its start while the row that
+   moved, and has the focus, is at the end. */
 .note {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   position: absolute;
-  top: 100%;
   right: 0;
+  bottom: 0;
   left: 0;
   margin: 0;
   z-index: 4;
@@ -529,6 +540,11 @@
   line-height: var(--line-height-tight);
   overflow-wrap: anywhere;
   animation: appear var(--motion-standard) var(--motion-easing-out);
+}
+
+.note[data-at-start] {
+  top: calc(var(--size-control) + var(--space-0-5));
+  bottom: auto;
 }
 
 .note > p,

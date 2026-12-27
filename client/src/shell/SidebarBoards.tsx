@@ -50,15 +50,16 @@ export function useStarred(tenant: string, read = true) {
 
 /**
  * Every folder and board (#877), for the tree and the folder fields; refetched as Starred is. Without
- * `read` it only looks: it has what another reader got.
+ * `read` it only looks: it has what another reader got. `every`: read again so often (ms) while it is used.
  */
-export function useBoardTree(tenant: string, read = true) {
+export function useBoardTree(tenant: string, read = true, every: number | false = false) {
   const api = useApi();
   return useQuery({
     queryKey: ['boardTree', tenant],
     queryFn: ({ signal }) => api.getBoardTree(tenant, signal),
     refetchOnWindowFocus: 'always',
-    enabled: read,
+    refetchInterval: every,
+    enabled: read || every !== false,
   });
 }
 

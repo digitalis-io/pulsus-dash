@@ -12,14 +12,15 @@
  * rule at once (no retry), although the cache keeps the last answer.
  *
  * To alerting a board in Personal is a missing one (#879, ALR-101): it is not asked about. A board that
- * is not known to be there may be, as at first on its own link: the answer is then `notFound`, which is no
- * failure, and tells the page to look.
+ * is not known to be there may be, as at first on its own link: the answer is then `notFound`, which tells
+ * the page to read the tree again. Only a board that isn't in Personal then has failed.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -34,6 +35,7 @@ import {
   type Tenant,
 } from '../api/types';
 import { usePersonal } from '../boards/usePersonal';
+import { useBoardTree } from '../shell/SidebarBoards';
 import { useTimeContext } from '../state/useTimeContext';
 import { orderRules } from './states';
 
@@ -95,6 +97,8 @@ export const AlertShownContext = createContext<AlertShown | null>(null);
 
 /** The poll until the alert feed (#640) pushes changes. */
 export const ALERTS_POLL_MS = 15_000;
+/** How often the tree is read again for a board in Personal. */
+const PERSONAL_LOOK_MS = 60_000;
 /** An entry of a window no longer shown is dropped after this long. */
 const ALERTS_GC_MS = 60_000;
 /** An answer that ends so long before the new window still stands for it: a refresh every minute, a little late. */
@@ -194,23 +198,49 @@ const sinceRead = (last: BoardAlertOverlays, readTo: number): BoardAlertOverlays
 /** The board's linked rules in the shown window; no request while `enabled` is false. */
 export function useBoardAlerts(tenant: Tenant, boardUid: string, enabled: boolean): BoardAlerts {
   const api = useApi();
-  // The board whose overlays the server didn't find: the tree says why, and is read for it.
-  const [unfound, setUnfound] = useState('');
-  const known = usePersonal(tenant.slug, boardUid, unfound === boardUid);
-  const personal = known ?? unfound === boardUid;
+  const slug = tenant.slug;
+  const queryClient = useQueryClient();
+  // The board whose overlays the server didn't find: the tree says why, and is read for it. `looked`: it
+  // has been, so a board that isn't in Personal is a failure: it was deleted, or its alerts are lost.
+  const [unfound, setUnfound] = useState({ uid: '', looked: false });
+  const lost = unfound.uid === boardUid;
+  const known = usePersonal(slug, boardUid);
+  const personal = known ?? (lost && !unfound.looked);
+  // Someone may share it from another browser: a page that nobody touches finds out too.
+  useBoardTree(slug, false, enabled && known === true && PERSONAL_LOOK_MS);
   const read = useOverlayRead<BoardAlertOverlays>(
     [tenant.slug, tenant.scopeEpoch ?? '', boardUid],
     (w, prior, signal) => api.getBoardAlertOverlays(boardUid, w, prior, signal),
     enabled && boardUid !== '' && known !== true,
     sinceRead,
   );
-  if (read.missing && unfound !== boardUid) setUnfound(boardUid);
-  const failed = read.failed && !read.missing && !personal;
+  if (read.missing && !lost) setUnfound({ uid: boardUid, looked: false });
+  else if (lost && !read.failed && read.data !== undefined) setUnfound({ uid: '', looked: false });
+  useEffect(() => {
+    if (!lost) return undefined;
+    let live = true;
+    const done = (): void => {
+      if (live) setUnfound({ uid: boardUid, looked: true });
+    };
+    queryClient
+      .query({
+        queryKey: ['boardTree', slug],
+        queryFn: ({ signal }) => api.getBoardTree(slug, signal),
+        staleTime: 0,
+      })
+      .then((tree) => {
+        // A cut tree may not list it.
+        if (!tree.truncated || tree.boards.some((b) => b.uid === boardUid)) done();
+      }, done);
+    return () => {
+      live = false;
+    };
+  }, [lost, boardUid, slug, api, queryClient]);
+  const failed = read.failed && !personal && (!read.missing || (lost && unfound.looked));
   const data = read.missing || personal ? undefined : read.data;
   // Stable across renders: the panels write their format and title in, the list reads them.
   const [formats] = useState(() => new Map<string, (v: number) => string>());
   const [titles] = useState(() => new Map<string, string>());
-  const slug = tenant.slug;
   return useMemo(
     (): BoardAlerts => ({
       byPanel: failed || data === undefined ? NO_BOARD_ALERTS.byPanel : rulesByPanel(data.rules),

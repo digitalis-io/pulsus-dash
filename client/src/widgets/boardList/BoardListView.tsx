@@ -354,6 +354,7 @@ function LiveView({ ref, ...p }: BoardListViewProps): ReactElement {
                   {r.current && (
                     <span className={cx(styles['muted'])}>{`, ${t('boardList.thisBoard')}`}</span>
                   )}
+                  {r.personal && <PersonalMark />}
                 </Link>
                 {meta && <Meta row={r} id={`${metaId}-${String(i)}`} tz={tz} />}
               </li>

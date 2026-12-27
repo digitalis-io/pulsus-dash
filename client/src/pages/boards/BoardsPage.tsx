@@ -178,7 +178,7 @@ export function BoardsPage() {
           onFocus={preloadDialogs}
           onPress={() => {
             setNotice('');
-            setOpen({ kind: 'new', folder: ROOT_FOLDER });
+            setOpen({ kind: 'new', folder: { uid: ROOT_FOLDER, title: '', area: ROOT_FOLDER } });
           }}
         >
           <Icon name="plus" />

@@ -92,6 +92,8 @@ export interface PanelAlertEditorProps {
   readonly body: ReactNode;
   /** An `auto` panel's resolved kind: the backtest's (#673 §4.2a). */
   readonly resolved?: VisKind | null;
+  /** What to know before saving: the board is in Personal now (#879). */
+  readonly notice?: string | null;
   readonly onClose: () => void;
   readonly clocks?: Clocks;
 }
@@ -473,6 +475,9 @@ function AlertWindow(
             </span>
           )}
         </div>
+        <p role="status" className={cx(styles['personal'])}>
+          {p.notice ?? ''}
+        </p>
         <RuleSwitcher
           panelId={src.panel.id}
           current={head?.uid ?? null}

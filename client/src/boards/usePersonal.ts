@@ -5,9 +5,8 @@
 import { PERSONAL_FOLDER } from '../api/types';
 import { useBoardTree, useRecent, useStarred } from '../shell/SidebarBoards';
 
-export function usePersonal(tenant: string, uid: string, read: boolean): boolean | undefined {
-  // `read`: ask for the tree here, where a collapsed menu doesn't.
-  const tree = useBoardTree(tenant, read).data;
+export function usePersonal(tenant: string, uid: string): boolean | undefined {
+  const tree = useBoardTree(tenant, false).data;
   const recent = useRecent(tenant, false).data;
   const starred = useStarred(tenant, false).data;
   let at = tree?.boards.find((b) => b.uid === uid)?.folder;

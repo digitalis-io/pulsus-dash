@@ -92,7 +92,11 @@ export function FolderPicker({
               {r.kind === 'area' ? (
                 <AreaGlyph personal={r.personal} />
               ) : (
-                <FolderGlyph open={value === r.uid} personal={areaOf(r).personal} />
+                // Chosen, it has the colour of the text on the row's fill.
+                <FolderGlyph
+                  open={value === r.uid}
+                  personal={areaOf(r).personal && value !== r.uid}
+                />
               )}
               <span className={cx(styles['name'])}>{r.title}</span>{' '}
               {why !== null && <span className={cx(styles['why'])}>{why}</span>}

@@ -1,5 +1,6 @@
 /** The areas Shared and Personal in the menu (#879, IA-029): `unit:tree-areas`. */
 import { act, screen, waitFor, within } from '@testing-library/react';
+import type { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
@@ -175,5 +176,79 @@ describe('unit:tree-areas', () => {
     expect(d).toHaveTextContent(NOTICE);
     await user.click(within(d).getByRole('treeitem', { name: 'Shop' }));
     expect(d).not.toHaveTextContent(NOTICE);
+  });
+
+  const reread = async (qc: QueryClient) => {
+    await act(() => qc.invalidateQueries({ queryKey: ['boardTree'] }));
+    await settle(50);
+  };
+  const folderIn = (d: HTMLElement) => within(d).getByRole('button', { name: /Folder/ });
+
+  it.each(['deleted', 'moved to Shared'])(
+    'a new board for a folder of Personal that is %s stays in Personal, and the dialog says so',
+    async (what) => {
+      const { user, api: a, queryClient } = await show('/t/demo/admin', [], personalApi());
+      const create = vi.spyOn(a, 'createBoard');
+      const d = await pick(user, 'Drafts', 'New board here');
+      if (what === 'deleted') await a.deleteFolder('demo', 'drafts');
+      else await a.updateFolder('demo', 'drafts', { parent: 'root' });
+      await reread(queryClient);
+      expect(folderIn(d)).toHaveTextContent('Personal');
+      expect(folderIn(d)).not.toHaveTextContent('Drafts');
+      expect(d).toHaveTextContent('“Drafts” is no longer in Personal');
+      expect(d).toHaveTextContent(NOTICE);
+      await user.type(within(d).getByRole('textbox', { name: 'Name' }), 'Notes{Enter}');
+      await noDialog();
+      expect(create.mock.calls.map((c) => c[2])).toEqual(['personal']);
+    },
+  );
+
+  it('a new folder, the same: its area stays, and one more Create makes it', async () => {
+    const { user, api: a, queryClient } = await show('/t/demo/admin', [], personalApi());
+    const create = vi.spyOn(a, 'createFolder');
+    let d = await pick(user, 'Drafts', 'New folder here');
+    await a.deleteFolder('demo', 'drafts');
+    // Refused, with the tree that still has the folder.
+    await user.type(within(d).getByRole('textbox', { name: 'Name' }), 'Redis{Enter}');
+    await waitFor(() => {
+      expect(folderIn(d)).toHaveTextContent(/^Personal/);
+    });
+    expect(d).toHaveTextContent('deleted meanwhile');
+    await user.click(within(d).getByRole('button', { name: 'Create' }));
+    await noDialog();
+    expect(create.mock.calls.map((c) => c[2])).toEqual(['drafts', 'personal']);
+
+    d = await pick(user, 'Redis', 'New folder here');
+    await a.updateFolder('demo', 'f-1', { parent: 'root' });
+    await reread(queryClient);
+    expect(folderIn(d)).toHaveTextContent('Personal');
+    expect(d).toHaveTextContent('“Redis” is no longer in Personal');
+  });
+
+  it('a new folder in one whose own folder is closed shows, with the focus', async () => {
+    const { user } = await show('/t/demo/admin', [], personalApi());
+    await user.click(area('Shared'));
+    await user.click(within(nav()).getByRole('button', { name: 'New board or folder' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'New folder' }));
+    const d = await dialog('New folder');
+    await user.click(folderIn(d));
+    await user.click(await screen.findByRole('option', { name: 'Infra / Kafka' }));
+    await user.type(within(d).getByRole('textbox', { name: 'Name' }), 'Redis{Enter}');
+    await noDialog();
+    await waitFor(() => {
+      expect(focused()).toBe('Redis');
+    });
+  });
+
+  it('Personal’s row at the lower edge is as its own: the arrow and the ⓘ', async () => {
+    const { user } = await show('/t/demo/admin', [], personalApi());
+    const pin = document.querySelector('[data-tree-pin]');
+    expect(pin).toHaveAttribute('data-open', '');
+    const about = pin?.querySelector('[data-pin-about]');
+    if (!about) throw new Error('no ⓘ');
+    await user.click(about);
+    expect(await screen.findByText(NOTICE)).toBeInTheDocument();
+    await user.click(area('Personal'));
+    expect(pin).not.toHaveAttribute('data-open');
   });
 });

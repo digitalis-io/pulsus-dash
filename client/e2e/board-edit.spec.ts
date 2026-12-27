@@ -368,7 +368,7 @@ test.describe('e2e:board-sections', () => {
       expect((await stored()).map((s) => s.collapsed)).toEqual([true, false]);
 
       // 4. Copy link reproduces the view in a fresh context.
-      await page.getByRole('button', { name: 'Share' }).click();
+      await page.getByRole('button', { name: 'Share', exact: true }).click();
       const share = page.getByRole('dialog', { name: 'Share board' });
       // The checkbox's input is visually hidden: press its label.
       await share.getByText('Keep relative', { exact: true }).click();

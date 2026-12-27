@@ -1,5 +1,6 @@
 /** Moves between Shared and Personal (#879, plan §7): `unit:area-moves` and `unit:privacy-words`. */
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/types';
 import type { StubApi } from '../../api/StubApi';
@@ -16,6 +17,7 @@ import {
   show,
   slowTree,
 } from '../../test/boardTree';
+import { invalidateMoved } from '../../boards/queries';
 import { boardTreeLoader } from '../BoardsNav';
 import { boardTreeMessages as messages } from '../../i18n/messages.boardTree';
 import { buildModel } from './model';
@@ -204,21 +206,96 @@ describe('unit:area-moves', () => {
     const d = await pick(user, 'Shop', 'Rename');
     await settle(500);
     expect(screen.getByRole('dialog')).toBe(d);
-    expect(status()).toBe('The change could not be saved. Try again.');
+    expect(status()).toBe('“Mine” was not moved back yet');
   });
 
-  it('Undo of a move to Shared that someone has moved on asks', async () => {
+  it.each([
+    ['nothing to ask', {}],
+    ['alert rules', { links: { count: 1, hidden: false } }],
+  ])('Undo leaves a board that someone has moved on, and says so: %s', async (_what, loss) => {
     const a = personalApi({ private: true });
     const { user } = await show('/t/demo/admin', [], a);
     await move(user, 'Mine', 'Shared');
     await noDialog();
     await a.moveBoard('demo', 'mine', 'shop');
-    asks(a, {});
+    const sent = asks(a, loss);
     await user.click(undo());
-    expect(await dialog('Move “Mine” to Personal?')).toHaveTextContent(
-      'Other people can no longer open it.',
-    );
+    await waitFor(() => {
+      expect(status()).toBe('“Mine” has been moved to Shop since, and stays there');
+    });
+    expect(sent).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(await places(a, 'mine')).toBe('shop');
+  });
+
+  it('Undo of a board that is gone says so', async () => {
+    const a = api();
+    const { user } = await show('/t/demo/admin', [], a);
+    await move(user, 'Overview', 'Personal');
+    await noDialog();
+    const { etag } = await a.getBoard('demo', 'over');
+    await a.deleteBoard('demo', 'over', etag);
+    const sent = vi.spyOn(a, 'moveBoard');
+    await user.click(undo());
+    await waitFor(() => {
+      expect(status()).toBe('This was deleted meanwhile.');
+    });
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('the question says that Personal is not private, while it is not', async () => {
+    const a = api();
+    asks(a, { links: { count: 1, hidden: false } });
+    const { user } = await show('/t/demo/admin', [], a);
+    await move(user, 'Overview', 'Personal');
+    expect(await dialog('Move “Overview” to Personal?')).toHaveTextContent('Not private yet.');
+    cleanup();
+    const b = personalApi({ private: true });
+    asks(b, {});
+    const next = await show('/t/demo/admin', [], b);
+    await move(next.user, 'Overview', 'Personal');
+    expect(await dialog('Move “Overview” to Personal?')).not.toHaveTextContent('Not private yet.');
+  });
+
+  it('an Undo whose question comes after the menu was collapsed is offered again', async () => {
+    const a = personalApi();
+    const { user } = await show('/t/demo/admin', [], a);
+    await move(user, 'Mine', 'Shared');
+    await noDialog();
+    vi.spyOn(a, 'moveBoard').mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+      throw confirm({ links: { count: 1, hidden: false } });
+    });
+    await user.click(undo());
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    await settle(400);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+    await waitFor(() => {
+      expect(status()).toBe('“Mine” was not moved back yet');
+    });
+    await user.click(undo());
+    expect(await dialog('Move “Mine” to Personal?')).toHaveTextContent('1 alert rule');
+  });
+
+  it('after a move between the areas a rule seen before is read again; an open one stays', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(['alertRule', 'closed'], { title: 'closed' });
+    qc.setQueryData(['alertRule', 'open'], { title: 'open' });
+    const read = vi.fn(() => Promise.resolve({ title: 'new' }));
+    const open = new QueryObserver(qc, {
+      queryKey: ['alertRule', 'open'],
+      queryFn: read,
+      staleTime: Infinity,
+    });
+    const end = open.subscribe(() => undefined);
+    await invalidateMoved(qc, false);
+    expect(qc.getQueryData(['alertRule', 'closed'])).toBeDefined();
+    await invalidateMoved(qc, true);
+    expect(qc.getQueryData(['alertRule', 'closed'])).toBeUndefined();
+    expect(qc.getQueryData(['alertRule', 'open'])).toEqual({ title: 'open' });
+    expect(read).not.toHaveBeenCalled();
+    end();
   });
 
   it('Undo when the old folder is gone changes nothing and says so', async () => {

@@ -28,16 +28,19 @@ import type { TreeAsk } from './asks';
 import { FolderPicker } from './FolderPicker';
 import {
   areaOf,
+  chosen,
   FOLDER_DEPTH_MAX,
   folderOptions,
   moveBlock,
+  parentAt,
   pathText,
+  stands,
   type FolderNode,
   type ParentNode,
   type TreeModel,
 } from './model';
 import { lossOf, lossTexts, movedText, sendMove, type Loss, type Moved } from './moves';
-import { countText, refusal, tt } from './text';
+import { countText, isGone, refusal, tt } from './text';
 import styles from './TreeDialogs.module.css';
 
 export interface TreeDialogsProps {
@@ -139,6 +142,12 @@ function FolderNameDialog({
   const [parent, setParent] = useState<ParentNode>(from);
   const [name, setName] = useState(renamed?.title ?? '');
   const [error, setError] = useState({ at: '', text: '' });
+  // What it was chosen as is gone: the folder goes to the top level of the same area.
+  if (renamed === null && !stands(p.model, chosen(parent))) {
+    const area = areaOf(parent);
+    setParent(area);
+    setError({ at: '/parent', text: tt('folder.left', { title: parent.title, area: area.title }) });
+  }
   const send = async (): Promise<void> => {
     setError({ at: '', text: '' });
     try {
@@ -154,7 +163,7 @@ function FolderNameDialog({
       const refused = refusal(e, parent.title);
       setError(refused);
       // Its folder is gone: the next try goes to the top level of the same area.
-      if (refused.at === '/parent' && !p.model.folders.has(parent.uid)) setParent(areaOf(parent));
+      if (isGone(e)) setParent(areaOf(parent));
       throw e;
     } finally {
       void invalidateBoardFolders(queryClient);
@@ -186,8 +195,9 @@ function FolderNameDialog({
             disabled: (p.model.folders.get(o.id)?.level ?? 0) >= FOLDER_DEPTH_MAX,
           }))}
           onChange={(uid) => {
-            const to = [...p.model.areas, ...p.model.folders.values()].find((n) => n.uid === uid);
+            const to = parentAt(p.model, uid);
             if (to !== undefined) setParent(to);
+            setError({ at: '', text: '' });
           }}
           error={error.at === '/parent' ? error.text : null}
         />
@@ -335,6 +345,7 @@ function MoveDialog({
         onClose={p.onClose}
       >
         <Question texts={lossTexts(loss, node, p.model.private)} />
+        {warns(p, to) && <NotPrivate />}
         <Failure text={error} />
       </ChangeDialog>
     );
@@ -388,7 +399,7 @@ export function TreeDialogs(p: TreeDialogsProps) {
     case 'newBoard':
       return (
         <BoardDialogs
-          open={{ kind: 'new', folder: ask.parent.uid }}
+          open={{ kind: 'new', folder: chosen(ask.parent) }}
           tenant={tenant}
           onClose={onClose}
           onCreated={(board: Board) => {
