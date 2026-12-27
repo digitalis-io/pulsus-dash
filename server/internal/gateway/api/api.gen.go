@@ -6454,8 +6454,55 @@ type BoardConflict struct {
 // BoardCreate defines model for BoardCreate.
 type BoardCreate struct {
 	// Folder The uid of the folder the board goes into, root or personal; absent, root (#877)
-	Folder *string         `json:"folder,omitempty"`
-	Spec   json.RawMessage `json:"spec"`
+	Folder *string `json:"folder,omitempty"`
+
+	// Import A BoardImport of a new board
+	Import *BoardImportCreate `json:"import,omitempty"`
+	Spec   json.RawMessage    `json:"spec"`
+}
+
+// BoardImport Where an imported board came from
+type BoardImport struct {
+	Converter int32 `json:"converter"`
+
+	// Hash SHA-256 of the board at its source
+	Hash string `json:"hash"`
+
+	// Key Names the board at its source
+	Key string `json:"key"`
+
+	// Name The name of the file
+	Name string `json:"name"`
+
+	// Report At most 512 KiB
+	Report json.RawMessage `json:"report"`
+}
+
+// BoardImportCreate A BoardImport of a new board
+type BoardImportCreate struct {
+	// Again Make another board of a key that has one in the area
+	Again     *bool           `json:"again,omitempty"`
+	Converter int32           `json:"converter"`
+	Hash      string          `json:"hash"`
+	Key       string          `json:"key"`
+	Name      string          `json:"name"`
+	Report    json.RawMessage `json:"report"`
+}
+
+// BoardImportLookup defines model for BoardImportLookup.
+type BoardImportLookup struct {
+	Keys []string `json:"keys"`
+}
+
+// BoardImportRecord defines model for BoardImportRecord.
+type BoardImportRecord struct {
+	Converter int64           `json:"converter"`
+	CreatedAt time.Time       `json:"created_at"`
+	Name      string          `json:"name"`
+	Report    json.RawMessage `json:"report"`
+
+	// Version The version the import wrote
+	Version int64 `json:"version"`
 }
 
 // BoardList defines model for BoardList.
@@ -6550,6 +6597,8 @@ type BoardTree struct {
 
 // BoardUpdate defines model for BoardUpdate.
 type BoardUpdate struct {
+	// Import Where an imported board came from
+	Import  *BoardImport    `json:"import,omitempty"`
 	Message *string         `json:"message,omitempty"`
 	Spec    json.RawMessage `json:"spec"`
 }
@@ -7295,6 +7344,27 @@ type HealthStatus string
 type Http2Limits struct {
 	InFlight    int32 `json:"in_flight"`
 	LowInFlight int32 `json:"low_in_flight"`
+}
+
+// ImportedBoard defines model for ImportedBoard.
+type ImportedBoard struct {
+	Converter int64 `json:"converter"`
+
+	// Edited The board changed since its import
+	Edited bool   `json:"edited"`
+	Etag   string `json:"etag"`
+
+	// Folder The uid of its folder; root or personal at the top level
+	Folder string `json:"folder"`
+	Hash   string `json:"hash"`
+	Key    string `json:"key"`
+	Title  string `json:"title"`
+	Uid    string `json:"uid"`
+}
+
+// ImportedBoardList defines model for ImportedBoardList.
+type ImportedBoardList struct {
+	Items []ImportedBoard `json:"items"`
 }
 
 // Incident An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R's latest leave, with resolvedBy for a human resolve); severity is R's highest head severity; title and firstEntity are R's earliest-joined member's (redacted); entityIds R's redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R's active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0); mergedInto (the detail only) the incident this one merged into, always the survivor (#693: a merged incident is resolved and never listed); originEntity the entity of R's earliest-joined member with role origin (redacted), absent when none.
@@ -10279,6 +10349,9 @@ type GetPromSeriesParams struct {
 	Limit *Limit   `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// LookupBoardImportsJSONRequestBody defines body for LookupBoardImports for application/json ContentType.
+type LookupBoardImportsJSONRequestBody = BoardImportLookup
+
 // CreateBoardJSONRequestBody defines body for CreateBoard for application/json ContentType.
 type CreateBoardJSONRequestBody = BoardCreate
 
@@ -12322,6 +12395,9 @@ func (t *VisOptions_Sort) UnmarshalJSON(b []byte) error {
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
+	// (POST /api/dash/v1/board-imports/lookup)
+	LookupBoardImports(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/dash/v1/board-tree)
 	GetBoardTree(w http.ResponseWriter, r *http.Request)
 
@@ -12342,6 +12418,9 @@ type ServerInterface interface {
 
 	// (PUT /api/dash/v1/boards/{uid}/folder)
 	MoveBoard(w http.ResponseWriter, r *http.Request, uid string)
+
+	// (GET /api/dash/v1/boards/{uid}/import)
+	GetBoardImport(w http.ResponseWriter, r *http.Request, uid string)
 
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request)
@@ -12411,6 +12490,11 @@ type ServerInterface interface {
 
 type Unimplemented struct{}
 
+// (POST /api/dash/v1/board-imports/lookup)
+func (_ Unimplemented) LookupBoardImports(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (GET /api/dash/v1/board-tree)
 func (_ Unimplemented) GetBoardTree(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -12443,6 +12527,11 @@ func (_ Unimplemented) UpdateBoard(w http.ResponseWriter, r *http.Request, uid s
 
 // (PUT /api/dash/v1/boards/{uid}/folder)
 func (_ Unimplemented) MoveBoard(w http.ResponseWriter, r *http.Request, uid string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (GET /api/dash/v1/boards/{uid}/import)
+func (_ Unimplemented) GetBoardImport(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12559,6 +12648,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// LookupBoardImports operation middleware
+func (siw *ServerInterfaceWrapper) LookupBoardImports(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LookupBoardImports(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetBoardTree operation middleware
 func (siw *ServerInterfaceWrapper) GetBoardTree(w http.ResponseWriter, r *http.Request) {
@@ -12777,6 +12880,32 @@ func (siw *ServerInterfaceWrapper) MoveBoard(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.MoveBoard(w, r, uid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBoardImport operation middleware
+func (siw *ServerInterfaceWrapper) GetBoardImport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBoardImport(w, r, uid)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13830,6 +13959,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/api/dash/v1/boards/{uid}/folder", wrapper.MoveBoard)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/boards/{uid}/import", wrapper.GetBoardImport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/dash/v1/board-imports/lookup", wrapper.LookupBoardImports)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/dash/v1/board-tree", wrapper.GetBoardTree)
 	})
 	r.Group(func(r chi.Router) {
@@ -13891,6 +14026,70 @@ type RateLimitedJSONResponse struct {
 	Body ErrorEnvelope
 
 	Headers RateLimitedResponseHeaders
+}
+
+type LookupBoardImportsRequestObject struct {
+	Body *LookupBoardImportsJSONRequestBody
+}
+
+type LookupBoardImportsResponseObject interface {
+	VisitLookupBoardImportsResponse(w http.ResponseWriter) error
+}
+
+type LookupBoardImports200JSONResponse ImportedBoardList
+
+func (response LookupBoardImports200JSONResponse) VisitLookupBoardImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LookupBoardImports400JSONResponse ErrorEnvelope
+
+func (response LookupBoardImports400JSONResponse) VisitLookupBoardImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LookupBoardImports413JSONResponse ErrorEnvelope
+
+func (response LookupBoardImports413JSONResponse) VisitLookupBoardImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LookupBoardImports503JSONResponse ErrorEnvelope
+
+func (response LookupBoardImports503JSONResponse) VisitLookupBoardImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetBoardTreeRequestObject struct {
@@ -14024,6 +14223,20 @@ func (response CreateBoard400JSONResponse) VisitCreateBoardResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBoard409JSONResponse ErrorEnvelope
+
+func (response CreateBoard409JSONResponse) VisitCreateBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -14397,6 +14610,56 @@ func (response MoveBoard413JSONResponse) VisitMoveBoardResponse(w http.ResponseW
 type MoveBoard503JSONResponse ErrorEnvelope
 
 func (response MoveBoard503JSONResponse) VisitMoveBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardImportRequestObject struct {
+	Uid string `json:"uid"`
+}
+
+type GetBoardImportResponseObject interface {
+	VisitGetBoardImportResponse(w http.ResponseWriter) error
+}
+
+type GetBoardImport200JSONResponse BoardImportRecord
+
+func (response GetBoardImport200JSONResponse) VisitGetBoardImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardImport404JSONResponse ErrorEnvelope
+
+func (response GetBoardImport404JSONResponse) VisitGetBoardImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardImport503JSONResponse ErrorEnvelope
+
+func (response GetBoardImport503JSONResponse) VisitGetBoardImportResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -15472,6 +15735,9 @@ func (response GetStartupz200JSONResponse) VisitGetStartupzResponse(w http.Respo
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
+	// (POST /api/dash/v1/board-imports/lookup)
+	LookupBoardImports(ctx context.Context, request LookupBoardImportsRequestObject) (LookupBoardImportsResponseObject, error)
+
 	// (GET /api/dash/v1/board-tree)
 	GetBoardTree(ctx context.Context, request GetBoardTreeRequestObject) (GetBoardTreeResponseObject, error)
 
@@ -15492,6 +15758,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/dash/v1/boards/{uid}/folder)
 	MoveBoard(ctx context.Context, request MoveBoardRequestObject) (MoveBoardResponseObject, error)
+
+	// (GET /api/dash/v1/boards/{uid}/import)
+	GetBoardImport(ctx context.Context, request GetBoardImportRequestObject) (GetBoardImportResponseObject, error)
 
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
@@ -15594,6 +15863,37 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// LookupBoardImports operation middleware
+func (sh *strictHandler) LookupBoardImports(w http.ResponseWriter, r *http.Request) {
+	var request LookupBoardImportsRequestObject
+
+	var body LookupBoardImportsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.LookupBoardImports(ctx, request.(LookupBoardImportsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LookupBoardImports")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LookupBoardImportsResponseObject); ok {
+		if err := validResponse.VisitLookupBoardImportsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetBoardTree operation middleware
@@ -15790,6 +16090,32 @@ func (sh *strictHandler) MoveBoard(w http.ResponseWriter, r *http.Request, uid s
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(MoveBoardResponseObject); ok {
 		if err := validResponse.VisitMoveBoardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBoardImport operation middleware
+func (sh *strictHandler) GetBoardImport(w http.ResponseWriter, r *http.Request, uid string) {
+	var request GetBoardImportRequestObject
+
+	request.Uid = uid
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetBoardImport(ctx, request.(GetBoardImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBoardImport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBoardImportResponseObject); ok {
+		if err := validResponse.VisitGetBoardImportResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
