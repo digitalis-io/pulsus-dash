@@ -39,6 +39,26 @@ describe('grid', () => {
     expect(got[1]?.y).toBe(6);
   });
 
+  it('closes the gaps that the source closes when it opens a board', () => {
+    // Each panel moves up until it touches one above it, in the source's own grid.
+    const got = placeAll([
+      p(0, 4, 12, 8),
+      p(12, 9, 12, 8),
+      p(0, 30, 24, 8),
+      p(0, 40, 6, 4),
+      p(6, 60, 6, 4),
+    ]);
+    expect(got.map((g) => g.y)).toEqual([0, 0, 6, 12, 12]);
+    // Two that overlap in the file: the later one goes below.
+    expect(placeAll([p(0, 0, 12, 8), p(6, 4, 12, 8)]).map((g) => g.y)).toEqual([0, 6]);
+    // The parts of a split panel move together.
+    const from = { x: 0, y: 20, w: 24, h: 8 };
+    const parts = [0, 1].map((part) => ({ from, min: 3, part }));
+    expect(placeAll([p(0, 0, 24, 8), ...parts, p(0, 28, 24, 8)]).map((g) => g.y)).toEqual([
+      0, 6, 12, 18,
+    ]);
+  });
+
   it('never lets two overlap and keeps their order', () => {
     let seed = 7;
     const rnd = (n: number): number => {

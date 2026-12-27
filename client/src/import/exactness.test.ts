@@ -577,6 +577,36 @@ describe('what a source speaks is decided once (third review, 4)', () => {
   });
 });
 
+it('a value that is written into the query stands in the title and the name too', async () => {
+  const group = {
+    name: 'group',
+    type: 'custom',
+    query: 'namespace,pod',
+    current: { value: 'namespace' },
+  };
+  const names = { displayName: 'By $group' };
+  const p = {
+    ...panel(
+      'timeseries',
+      [target('A', 'sum by ($group) (x)', { legendFormat: '$group' })],
+      field(names),
+    ),
+    title: 'Lines by $group, ${group}',
+  };
+  const r = await convert(p, vars(group));
+  expect(r.spec.panels[0]?.title).toBe('Lines by namespace, namespace');
+  expect(JSON.stringify(r.vis)).not.toContain('$group');
+  expect(r.codes).not.toContain('titleVariable');
+  // One that stays a variable, here or in another query, can still change.
+  const both = {
+    ...p,
+    targets: [target('A', 'sum by ($group) (x)'), target('B', 'sum(x{a="$group"})')],
+  };
+  expect((await convert(both, vars(group))).spec.panels[0]?.title).toBe(
+    'Lines by $group, ${group}',
+  );
+});
+
 it('9: few points and a macro of the step', async () => {
   const few = (expr: string, more: Json = { maxDataPoints: 1 }) =>
     convert(panel('timeseries', [target('A', expr)], more));

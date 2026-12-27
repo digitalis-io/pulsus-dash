@@ -62,7 +62,7 @@
           "h": 8
         },
         "datasource": {
-          "type": "pyroscope-datasource",
+          "type": "acme-pyroscope-datasource",
           "uid": "p"
         },
         "targets": [
