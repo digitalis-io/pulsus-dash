@@ -56,6 +56,11 @@ type ImportEditedError struct{ Current Board }
 
 func (e *ImportEditedError) Error() string { return "board edited since its import" }
 
+// ImportKeyError refuses a replace: the board's record is of another source board.
+type ImportKeyError struct{}
+
+func (e *ImportKeyError) Error() string { return "this board was imported from another board" }
+
 // BoardImports is the import half of the boards service. A record of a board moved to Shared from before that
 // move is there for its author alone (IA-029).
 type BoardImports interface {
