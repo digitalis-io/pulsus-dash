@@ -31,8 +31,9 @@ of such data per query, and often a least step per panel. Boards made by hand ne
    `min_step_ms`. The log volume has neither.
 6. **Identity.** `S` is part of the range store's identity and family key, left out at 15 s: two windows at one
    step never share an entry, and every entry of before keeps its key.
-7. **An alert rule keeps it** as `scrapeMs` beside `planStepMs`, on an expression too, since the evaluator plans
-   the condition's entry alone.
+7. **An alert rule keeps it** as `scrapeMs` beside `planStepMs`, and may on an expression too.
+   An expression without one takes the largest of the queries it names, through expressions too: the planner decides
+   it, so the editor, the API, a document, the preview, the backtest and the evaluator agree. Its own comes first.
 8. **A document gets a new version only if it needs it.** A rule with `scrapeMs` is stored at spec version 2, any
    other at 1 with its bytes and hash of before. A server of the previous release therefore reads, saves and
    evaluates every rule without the field during an upgrade. It can't evaluate one with it, so no client writes the
@@ -44,9 +45,10 @@ of such data per query, and often a least step per panel. Boards made by hand ne
 
 - Boards, requests and rules without the settings are what they were: step, window, keys, bytes.
 - The server's part (5, 7 to 9) runs on every server before the boards' part (1 to 3, 6) is released.
-- While a rule has version 2, a server of the previous release lists it, but answers every read and write of the
-  rule itself, and an export that holds it, with 503; if it leads, it leaves the rule out. A roll back past version 2 waits until no rule's head has it.
-- **Limits.** An interval below 15 s isn't offered: the ladder starts there. Changing a panel's data interval is no
+- While a rule has version 2, a server of the previous release lists it, but answers a read or write of the
+  rule itself (all but its list of versions), and an export that holds it, with 503; if it leads, it leaves the rule out. A roll back past version 2 waits until no rule's head has it.
+- **Limits.** A page loaded before the upgrade doesn't know the field, and its save of a rule drops it without a word:
+  open pages are loaded again before the first interval is set. An interval below 15 s isn't offered: the ladder starts there. Changing a panel's data interval is no
   drift for a linked rule, as with the plan step (T16-032's hash stays).
 
 ## Alternatives considered

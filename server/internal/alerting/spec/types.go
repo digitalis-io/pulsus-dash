@@ -76,8 +76,8 @@ type Query struct {
 	Rate       *string `json:"rate,omitempty"`
 	PlanStepMs *int64  `json:"planStepMs,omitempty"`
 	// ScrapeMs is the data interval in ms (#888), 15 s to 1 d, of the rate window alone; absent is
-	// 15 s. The evaluator reads the condition's entry alone, so an expression has the largest of its
-	// inputs' (its writer's part: any value in range is accepted).
+	// 15 s, or on an expression the largest of the queries it names (decided by the planner,
+	// pdbsource).
 	ScrapeMs *int64 `json:"scrapeMs,omitempty"`
 }
 

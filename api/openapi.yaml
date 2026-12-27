@@ -2865,7 +2865,7 @@ components:
         text: { type: string, maxLength: 16384 }
         rate: { type: string }
         planStepMs: { type: integer, format: int64, minimum: 1000, maximum: 9007199254740991 }
-        scrapeMs: { type: integer, format: int64, minimum: 15000, maximum: 86400000, description: "How often the query's data arrives, in ms (#888): the rate window spans at least four of it; absent = 15 s. The condition's entry is the one planned with, so an expression has the largest of its inputs'. A rule with it is stored at schemaVersion 2, any other at 1" }
+        scrapeMs: { type: integer, format: int64, minimum: 15000, maximum: 86400000, description: "How often the query's data arrives, in ms (#888): the rate window spans at least four of it; absent = 15 s, or on an expression the largest of the queries it names. A rule with it is stored at schemaVersion 2, any other at 1" }
     RuleCondition:
       type: object
       additionalProperties: false

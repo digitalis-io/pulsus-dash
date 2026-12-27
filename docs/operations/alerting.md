@@ -1882,12 +1882,14 @@ Since #888 a query of an alert rule can have a data interval (`scrapeMs`): how o
 the rule's rate windows. A rule with one is stored at rule spec version 2. Every other rule stays at version 1,
 so during the roll replicas of both releases read, save and evaluate it.
 
-A replica of the release before can't read version 2. It still lists such a rule, but answers every read and write
-of the rule, and an export that holds it, with 503 "alert rule saved by a newer server version". If it leads, it
+A replica of the release before can't read version 2. It still lists such a rule, but answers a read or write
+of the rule (all but its list of versions), and an export that holds it, with 503 "alert rule saved by a newer server version". If it leads, it
 doesn't evaluate the rule and only logs `alerting_rule_skipped reason=schema_too_new`. Therefore:
 
 - **Roll every replica to this release before any rule gets a data interval.** The app of this release writes none
   by itself; before the end of the roll, set none through the API or an import.
+- **Then have open pages reloaded.** A tab opened before the upgrade doesn't know the field: when someone saves a
+  rule in it, the interval is dropped without a word, and the rule is back at version 1. Its history shows the change.
 - **Roll back past this release only when no live rule has version 2.** This counts and names them (as the
   organisation, [looking at the tables](#looking-at-the-tables)):
 

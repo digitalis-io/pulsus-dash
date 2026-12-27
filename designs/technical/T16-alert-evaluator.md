@@ -400,9 +400,9 @@ and a planning step:
   step (`plan_step_ms`), not its planned text. The evaluator plans with `plan_step_ms`, not with the
   rule's evaluation interval.
 - A query's data interval (`scrapeMs`, 15 s to 1 d, #888, [ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)) is the
-  `S` of its rate window, as the panel's `scrape_ms`; absent, `S` is 15 s. The condition's entry alone is planned
-  with, so on an expression its writer stores the largest interval of the queries it names. The tick, the preview
-  and the backtest plan with it.
+  `S` of its rate window, as the panel's `scrape_ms`; absent, `S` is 15 s. An expression
+  without one takes the largest of the queries it names, through expressions too; its own comes first. The planner
+  decides it, so the tick, the preview and the backtest agree whatever wrote the rule.
 - The planning step sets the rate window and the macros (`$__interval`, `$__rate_interval`). The
   evaluation interval only sets how often the rule runs.
 - A rule written by hand, with no stored step, plans with its evaluation interval as the step.

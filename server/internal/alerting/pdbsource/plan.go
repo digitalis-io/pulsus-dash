@@ -93,12 +93,30 @@ func (s *Source) plan(ctx context.Context, r *eval.Rule, rc *core.RequestCtx) (P
 	return Planned{}, refused(ref, "queries.data.none", "the rule has no PromQL or LogQL query")
 }
 
-// dataInterval is q's data interval in ms (#888), 0 = the default.
-func dataInterval(_ []rulespec.Query, q rulespec.Query) int64 {
-	if q.ScrapeMs != nil {
-		return *q.ScrapeMs
+// dataInterval is q's data interval in ms (#888, ADR-0092): its own scrapeMs, else, for an
+// expression, the largest of the queries of qs it names, through expressions too; 0, the default,
+// when none has one. Whatever wrote the rule (the editor, the API, a document), its tick, preview
+// and backtest get the same.
+func dataInterval(qs []rulespec.Query, q rulespec.Query) int64 {
+	seen := map[string]bool{}
+	var of func(q rulespec.Query) int64
+	of = func(q rulespec.Query) int64 {
+		switch {
+		case q.ScrapeMs != nil:
+			return *q.ScrapeMs
+		case q.Lang != "expression" || seen[q.Ref]:
+			return 0
+		}
+		seen[q.Ref] = true // a circle ends here; the expansion refuses it
+		var ms int64
+		for _, ref := range alertlinks.ReferencedRefs(q.Text) {
+			if i := slices.IndexFunc(qs, func(d rulespec.Query) bool { return d.Ref == ref }); i >= 0 {
+				ms = max(ms, of(qs[i]))
+			}
+		}
+		return ms
 	}
-	return 0
+	return of(q)
 }
 
 // expansionError is the refusal of an expression the expansion cannot write.

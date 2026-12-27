@@ -26,7 +26,7 @@ export interface RuleQuery {
   readonly text: string;
   readonly rate?: string;
   readonly planStepMs?: number;
-  /** The data interval of the query in ms (#888); on an expression the largest of its inputs. */
+  /** The data interval of the query in ms (#888); an expression without one takes the largest of the queries it names. */
   readonly scrapeMs?: number;
 }
 

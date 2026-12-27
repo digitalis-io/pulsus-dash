@@ -555,9 +555,10 @@ data interval (`scrapeMs` in the rule's YAML and in the API, in milliseconds, fr
 window is at least 4 minutes.
 
 - The rule, its preview and its backtest all use it, and a re-sync keeps it.
-- The condition reads one entry. If that is an expression such as C = `A / B`, the interval that counts is C's own:
-  it should be the largest of A's and B's. The editor shows each, and **Remove** takes away that one only.
-- A query without one is as it always was.
+- An expression such as C = `A / B` takes the largest interval of the queries it names, unless it has one of its own.
+  The editor shows an interval under the query or expression that has it, and **Remove** takes away that one only:
+  C then takes A's or B's again.
+- A rule without one anywhere is as it always was.
 
 ### Rules as code
 
