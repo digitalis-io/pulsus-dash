@@ -922,7 +922,6 @@ async function shellLoops(s: Script): Promise<void> {
   });
 }
 
-/** Operates every sidebar and header control on `url`, including each overlay's controls. */
 /** `act` ends in a new document, so nothing of the old one is left (#60). */
 async function leaves(page: Page, act: () => Promise<void>): Promise<void> {
   await page.evaluate(() => {
@@ -932,6 +931,7 @@ async function leaves(page: Page, act: () => Promise<void>): Promise<void> {
   await expect(page.locator('html[data-shell-ready="true"]:not([data-old])')).toBeAttached();
 }
 
+/** Operates every sidebar and header control on `url`, including each overlay's controls. */
 async function chrome(s: Script, url: string): Promise<void> {
   const { page, h } = s;
   const { press } = h;
