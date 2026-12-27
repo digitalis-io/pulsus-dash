@@ -119,7 +119,6 @@ const ROUTES: readonly (readonly [RegExp, string])[] = [
   [/^\/t\/[^/]+\/alerts\/contact-points\/new$/, '/t/:tenant/alerts/contact-points/new'],
   [/^\/t\/[^/]+\/alerts\/contact-points\/[^/]+$/, '/t/:tenant/alerts/contact-points/:uid'],
   [/^\/t\/[^/]+\/dev\/gallery$/, '/t/:tenant/dev/gallery'],
-  [/^\/signed-out$/, '/signed-out'],
 ];
 
 /** The route pattern of `path` (§3.4), or `not-found` / `session-error` from the page heading. */

@@ -38,7 +38,7 @@ var cspDirectives = []string{
 // cspRoutes are the client's route patterns; a report's document path is logged as the pattern it
 // matches, never as the path.
 var cspRoutes = []string{
-	"/", "/signed-out", "/t/:tenant", "/t/:tenant/boards", "/t/:tenant/board/:uid",
+	"/", "/t/:tenant", "/t/:tenant/boards", "/t/:tenant/board/:uid",
 	"/t/:tenant/explore/metrics", "/t/:tenant/explore/logs", "/t/:tenant/admin",
 }
 
