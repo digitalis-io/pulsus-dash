@@ -70,10 +70,15 @@ widget never reaches anything on this page.
 - **A move to Personal** may be answered with 409 and `hint.reason: "confirm"`: nothing was written. `lossOf` reads its numbers, the Move
   dialog turns into the question, and only its own button sends `confirm: true`; for 400 ms it takes no press, so that a double click answers nothing.
   The question says that other people can no longer open the boards only if `private` is true or no rule is concerned; else that they leave Shared.
-- **Undo** is the opposite move without `confirm`. If the server asks about boards alone and the board is still where the move left it, it is sent again
-  with `confirm`; with alert rules concerned the question shows.
+- **Undo** reads the tree first: a row that someone has moved on, or deleted, is left alone, and the note says so. Else it is the opposite move
+  without `confirm`. If the server asks about boards alone, it is sent again with `confirm`; with alert rules concerned the question shows. If the
+  menu is collapsed meanwhile, the note with Undo is there again when the menu opens.
+- **The note** stands over the end of the list, or over its start while the row with the focus is at the end (`data-at-start`). It moves nothing.
+- **A chosen folder** (`Chosen` in `model.ts`) is kept with its area. If it is deleted or goes to the other area while New board or New folder is
+  open, the choice falls back to the top level of **that** area and the field says why: nothing meant for Personal goes to Shared by itself.
 - **What is personal.** `boards/usePersonal.ts` reads it from the tree, else from Recent and Starred. `useBoardAlerts` asks nothing for a personal
-  board. A board opened by its link may not be known yet: a 404 of its overlays is then no failure, and the tree is read to learn why. `PersonalMark` and
+  board. A board opened by its link may not be known yet: a 404 of its overlays makes the page read the tree again, and is a failure only if the board isn't in Personal then. While a board is
+  personal its page reads the tree every minute, so it finds its alerts again when someone shares it. `PersonalMark` and
   `NotPrivate` are the mark and the notice; the notice depends on `private` of `GET /board-tree` alone.
 - Strings are in `i18n/messages.boardTree.ts`, read with `tt`, so they are not in the initial load.
 

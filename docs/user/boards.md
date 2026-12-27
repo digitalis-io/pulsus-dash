@@ -85,9 +85,13 @@ The ⓘ beside Personal says so, and so does every dialog that puts something th
 - Alerts link to shared boards only. When you move a board to Personal, alert rules on it go on firing but lose their
   link; it returns when you move the board back. Alert rules kept in a folder you move go to the top level of Shared, and stay
   there. You are asked first, with the number of rules; rules you can't see are mentioned without a number.
-- **Undo** takes a move back in both directions. Alert rules that went to the top level of Shared stay there.
+- **Undo** takes a move back in both directions. Alert rules that went to the top level of Shared stay there. If someone has moved the
+  board on in the meantime, it stays where they put it, and the menu says so.
+- If the folder you chose for a new board or folder is deleted while the dialog is open, the area stays: something meant for Personal
+  doesn't go to Shared unless you choose that.
 - **Add alert…** on a personal board asks: **Create without a link** makes a rule with the panel's queries that stands alone, and
   **Move the board to Shared…** moves the board first and then links the rule to the panel.
+- If a board goes to Personal while its alert window is open, the window stays with what you typed, and says that the rule will have no link.
 
 ## Viewing a board
 
