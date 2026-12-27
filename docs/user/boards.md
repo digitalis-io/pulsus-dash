@@ -1606,6 +1606,9 @@ elsewhere), the board and your unsaved changes stay on screen with a note: "Coul
 board. Your changes are kept." or "This board was deleted elsewhere. Your changes are kept here
 but cannot be saved." Leaving the page still asks first.
 
+If their version has settings of a newer version of the app, yours can't be saved over it, since that would remove them.
+**Keep editing** closes the question and leaves your changes open, so you can note them before you reload.
+
 ## Keys
 
 | Key | Where | What it does |

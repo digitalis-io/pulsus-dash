@@ -300,7 +300,7 @@ export function HistogramChart({
         )}
         {!table && result === null && run.error === null && (
           <div className={cx(styles['notice'])} data-hist-pending="">
-            {before?.node ?? t('panel.loading')}
+            {before === null ? t('panel.loading') : before.node}
           </div>
         )}
         {run.error !== null && (

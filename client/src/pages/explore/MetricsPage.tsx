@@ -270,7 +270,9 @@ export function MetricsPage() {
   const tenantInfo = useSessionTenant(tenant);
   // Bound to the run: only the current key's settled answer (its text, window and run) in 2D.
   const [flat, onView3d] = useFlat();
-  const kind = plan?.data == null ? undefined : plan.spec.kind;
+  // An answer without series is still the query's (#888): its rules are listed, on no chart.
+  const kind =
+    plan !== null && (plan.data !== null || plan.notice === 'noData') ? plan.spec.kind : undefined;
   const timed = flat && kind !== undefined && marksTime(kind);
   const alerts = useExploreAlerts(
     tenantInfo,

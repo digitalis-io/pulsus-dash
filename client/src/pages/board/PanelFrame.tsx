@@ -72,7 +72,7 @@ import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewportRef } from '../../boards/visibility';
 import { GaugePanel } from './GaugePanel';
 import { CategoryChart } from '../../charts/CategoryChart';
-import { BeforeDrawContext, type BeforeDraw } from '../../charts/beforeDraw';
+import { BeforeDrawContext, SETTLE_MS, type BeforeDraw } from '../../charts/beforeDraw';
 import { HistogramChart } from '../../charts/HistogramChart';
 import { PieChart } from '../../charts/PieChart';
 import { CoverageMeter } from '../../charts/CoverageMeter';
@@ -940,21 +940,38 @@ export function PanelBody(p: PanelBodyProps) {
   const { view } = p;
   const empty = view.kind === 'message' && view.state === 'noData' ? view : null;
   const [was, setWas] = useState<MessageView | null>(null);
+  // The chart has drawn over it, and settles.
+  const [settling, setSettling] = useState(false);
   if (empty !== null) {
     if (was?.text !== empty.text || was.detail !== empty.detail) setWas(empty);
-  } else if (was !== null && !CHARTS.has(view.kind)) setWas(null);
+    if (settling) setSettling(false);
+  } else if (was !== null && !CHARTS.has(view.kind)) {
+    setWas(null);
+    setSettling(false);
+  }
   const before = useMemo<BeforeDraw | null>(
     () =>
       was === null
         ? null
         : {
-            node: <MessageBody view={was} />,
+            node: settling ? null : <MessageBody view={was} />,
             drawn: () => {
-              setWas(null);
+              setSettling(true);
             },
           },
-    [was],
+    [was, settling],
   );
+  const settles = settling && was !== null;
+  useEffect(() => {
+    if (!settles) return;
+    const id = setTimeout(() => {
+      setWas(null);
+      setSettling(false);
+    }, SETTLE_MS);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [settles]);
   return (
     <BeforeDrawContext.Provider value={before}>
       <ViewBody {...p} />

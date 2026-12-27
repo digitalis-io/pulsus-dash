@@ -54,7 +54,7 @@ sight and stays for a screen reader. It is no live region, or every refresh woul
 
 | What | Where |
 |---|---|
-| Is there nothing? | `noDataOf(kind, result)` (`vis/noData.ts`): `series` for none at all; `values` for a line or bars without a finite value in the **visible** result, not the held span |
+| Is there nothing? | `noDataOf(kind, result)` (`vis/noData.ts`): `series` for none at all; `values` for a line or bars without a finite value, or a histogram with NaN only, in the **visible** result, not the held span |
 | Is that the answer? | `isAnswered(run)`: an outcome that is not `partial` and not `moved` |
 | `PanelOutcome.partial` | From `Assembled.partial`, which the range store sets on what `peekFilled` fills in, as placeholder and as the data of a load that was let go; a merge has it when a part does |
 | `PanelRun.moved` | The outcome was given to another question (`data/answered.ts`): the key's head and the range as written |
@@ -66,7 +66,12 @@ sight and stays for a screen reader. It is no live region, or every refresh woul
   stream's refresh is a new pager; `logs/useKeptEmpty.ts` shows the older one after an empty answer until
   the new one has answered the same question.
 - **Data come back:** `BeforeDrawContext` (`charts/beforeDraw.ts`) gives the chart the "No data" that stood
-  there as its cover until its first draw, in place of "Loading".
+  there as its cover until its first draw, in place of "Loading". That draw makes a pager, a meter line or a
+  legend, which resize the chart: for `SETTLE_MS` after it such a cover has no text.
+- **Single values are an answer.** A merge leaves scalars and strings out (`PanelOutcome.leftOut`): with nothing
+  else in it the message is `notSeries`, not "No data". A table joins the queries' own answers; a string there is
+  the message `string`.
+- **Explore's alert badge** stays: an answer without series still binds the rules of its query.
 - A table and a map stay their own views, with `noData`; they and an empty log list draw `NoData`
   themselves. `data-panel-state` is `noData` for all. A table whose filters hide every row keeps its grid.
 - An alert's chart (backtest, rule preview) keeps its axes without series (`framePlan`'s `emptyAxes`):

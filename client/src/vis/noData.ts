@@ -1,6 +1,6 @@
 /**
  * What makes a complete answer "No data" (#888, VIZ-151): no series at all on any kind, or on a line
- * or bars, whose axes would stand empty, no finite value. The tiles, state timelines and the rest
+ * or bars, whose axes would stand empty, no finite value (a histogram: no value). The tiles, state timelines and the rest
  * say themselves what a series without a value is.
  */
 import type { DataVisKind } from '../api/types';
@@ -13,6 +13,12 @@ export type NoDataReason = 'series' | 'values';
 export function noDataOf(vis: DataVisKind, r: ExploreResult): NoDataReason | null {
   if (r.kind === 'string') return null;
   if (r.kind === 'series' && r.series.length === 0) return 'series';
+  // A histogram counts what it can't place (an infinite value): only NaN is nothing to it.
+  if (vis === 'histogram') {
+    return r.kind === 'series' && !r.series.some((s) => s.values.some((v) => !Number.isNaN(v)))
+      ? 'values'
+      : null;
+  }
   if (vis !== 'line' && vis !== 'bars') return null;
   const finite =
     r.kind === 'scalar'

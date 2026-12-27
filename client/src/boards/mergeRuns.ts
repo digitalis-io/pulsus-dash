@@ -157,6 +157,7 @@ export function mergeOutcomes(
     ...(first.outcome.logKind === undefined ? {} : { logKind: first.outcome.logKind }),
     ...(baseline === undefined ? {} : { baseline }),
     ...(parts.some((p) => p.outcome.partial === true) ? { partial: true as const } : {}),
+    ...(parts.some((p) => p.outcome.result.kind !== 'series') ? { leftOut: true as const } : {}),
     sources: {
       all: { ref: first.ref, rateApplied: first.outcome.planned.rateApplied },
       byKey,

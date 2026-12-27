@@ -186,9 +186,9 @@ test.describe('e2e:panel-no-data', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    // Nobody has answered for the new range yet.
+    // Nobody has answered for the new range yet: a week is nothing the page holds or asked ahead.
     answers.delayMs = 1_500;
-    await page.keyboard.press('[');
+    await page.getByRole('radio', { name: /Last 7 days/ }).click();
     await expect(line).toHaveAttribute('data-panel-state', 'loading');
     await expect(line.locator('[data-no-data]')).toHaveCount(0);
     await expect(line).toHaveAttribute('data-panel-state', 'noData');

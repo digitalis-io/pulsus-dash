@@ -1263,7 +1263,8 @@ newer version. Reload the page." above the panels, which draw what they can. `No
 `board.write` and `alert.rule.write` from what everything on the page may do (`HeldContext`), so Edit
 board, the panel menu's edits, Shift+E, a link into Edit mode, Add alert, Promote thresholds, the
 threshold handles and the linked rules' edits are off; Edit mode ends when such a head comes in. The
-spec is kept as it came.
+spec is kept as it came. When a save meets such a version (409), `BoardConflict` offers **Keep editing** in place
+of the overwrite, which would remove what this version doesn't know.
 
 ### Multi-query panels (#204)
 

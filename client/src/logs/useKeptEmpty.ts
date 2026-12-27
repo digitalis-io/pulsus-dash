@@ -6,10 +6,14 @@
 import { useState } from 'react';
 import type { LogPager, LogPagerState } from './logPager';
 
-/** The whole answer is in and has no line, or no series. */
+/** The whole answer is in and has no line, or no series with a value (`noDataOf`'s rule for a line). */
 export function nothingIn(s: LogPagerState | null): boolean {
   if (s?.phase === 'streams') return s.atEnd && s.total === 0;
-  return s?.phase === 'series' && s.series?.series.length === 0;
+  return (
+    s?.phase === 'series' &&
+    s.series !== null &&
+    !s.series.series.some((x) => x.values.some(Number.isFinite))
+  );
 }
 
 interface Shown {

@@ -1183,6 +1183,7 @@ describe('no data (#888)', () => {
       planned,
       kind: 'string',
       value: 'hello',
+      timestampMs: 1,
       atMs: 1,
       completeness: EC,
     });

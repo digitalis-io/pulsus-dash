@@ -2057,11 +2057,13 @@ function ChartFrameBody({
       {unsupported && <p className={cx(styles['notice'])}>{t('chart.unsupported')}</p>}
       {!isStat && !isGeo && !isBar && !isPie && !isHist && wheelHint.hint}
       {spec.kind === 'line' && fixedViewHint.hint}
-      {(before !== null || pending !== undefined) && !drawn && !unsupported && (
-        <div className={cx(styles['pending'])} data-chart-pending="">
-          {before?.node ?? pending}
-        </div>
-      )}
+      {(before === null ? pending !== undefined : before.node !== null) &&
+        !drawn &&
+        !unsupported && (
+          <div className={cx(styles['pending'])} data-chart-pending="">
+            {before === null ? pending : before.node}
+          </div>
+        )}
     </div>
   );
 }

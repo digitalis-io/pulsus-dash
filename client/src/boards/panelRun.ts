@@ -113,6 +113,8 @@ export interface PanelOutcome {
   readonly transition?: 'crossfade';
   /** Requests for the window are still out (a fill, or a merge with one): nothing in it is not yet "No data" (#888). */
   readonly partial?: true;
+  /** A merge without the single values (scalars, strings) that some of its queries answered (#888). */
+  readonly leftOut?: true;
   /** Store-backed: the visible part's identity (`Assembled.vsig`). */
   readonly vsig?: string;
   /**
@@ -303,7 +305,7 @@ export type PanelState =
   | 'expression'
   /** A multi-query LogQL Auto panel with a log-lines answer: lines are not overlaid (#204). */
   | 'logLines'
-  /** A histogram over a scalar answer: it bins series values only (T21-012). */
+  /** A histogram over a scalar answer (it bins series values only, T21-012), or a merge of single values. */
   | 'notSeries';
 
 /** The head: indices 0–7 (through `kind`). */
@@ -664,6 +666,12 @@ export function seriesFrameView(
 ): PanelView {
   return frameView(kind, r, false, panelVis, title, undefined, undefined, false, true);
 }
+
+const stringView = (value: string): PanelView =>
+  message('string', t('explore.result.string', { value }));
+
+/** Several queries that all answer single values, which the overlay leaves out: not "No data". */
+const singleValues = (): PanelView => message('notSeries', tp('panel.singleValues'));
 
 /** "No data" (#888, VIZ-151), or the panel's own text for no value when there is no series at all. */
 function noDataView(why: NoDataReason, panelVis: DataPanelSpec['vis']): PanelView {
@@ -1219,10 +1227,12 @@ function viewOf(
   if (vis === 'geomap' || vis === 'table') {
     const streams = run.outcome?.logKind === 'streams' || run.stream?.state?.phase === 'streams';
     if (streams) return message('notMetric', t('panel.logs.notMetric'));
-    const none = run.error === null && isAnswered(run) && run.outcome !== null;
-    return none && noDataOf(vis, run.outcome.result) !== null
-      ? { kind: vis, noData: true }
-      : { kind: vis };
+    const o = run.error === null ? run.outcome : null;
+    if (o?.result.kind === 'string') return stringView(o.result.value);
+    const none = o !== null && isAnswered(run) && noDataOf(vis, o.result) !== null;
+    // A table joins the queries' own answers; a map places the merge.
+    if (none && o.leftOut === true && vis === 'geomap') return singleValues();
+    return none && o.leftOut !== true ? { kind: vis, noData: true } : { kind: vis };
   }
   if (run.error !== null) {
     const ev = errorView(run.error, run.diagnostics) ?? { text: t('error.generic'), narrow: false };
@@ -1265,8 +1275,9 @@ function viewOf(
       volume: true,
     };
   }
-  if (r.kind === 'string') return message('string', t('explore.result.string', { value: r.value }));
+  if (r.kind === 'string') return stringView(r.value);
   const answered = isAnswered(run);
+  if (answered && o.leftOut === true && noDataOf(vis, r) === 'series') return singleValues();
   const nothing = emptyView(vis, r, answered, panelVis);
   if (nothing !== null) return nothing;
   // A saved histogram (#208, T21 §5): its series go to the panel's worker (T21-016).
