@@ -3,7 +3,8 @@
  * into one table model, the panel's stored options as the grid's state, and the rows as
  * selection sources through the T25 host. In Edit mode a sort, filter, resize, move, hide or
  * freeze writes the panel's `vis.options` (saved with the board), and a header's Rename, Unit and
- * Decimals its `vis.fields` (#888); in View mode a change is the session's only. `Show issues only` is always the session's (T22-023).
+ * Decimals its `vis.fields` (#888); in View mode a change is the session's only. `Show issues only`
+ * is always the session's (T22-023).
  *
  * A row click or Enter selects the row's keys (a joined row's members, a time row its interval)
  * and opens the Inspector on its `tableRow` target; Shift and Ctrl/Cmd select ranges and sets of

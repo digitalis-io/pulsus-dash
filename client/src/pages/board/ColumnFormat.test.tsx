@@ -84,6 +84,9 @@ describe('unit:column-format-editor', () => {
     await waitFor(() => {
       expect(headerNames(preview)[at]).toBe('Memory');
     });
+    // Taken back at once, before the preview has caught up: nothing of it stays.
+    const none = within(dialog).getByRole('textbox', { name: 'When empty' });
+    await t.user.type(none, 'x{Backspace}');
     const decimals = within(dialog).getByRole('textbox', { name: 'Decimals' });
     await t.user.type(decimals, '11');
     expect(within(dialog).getByText('Use a whole number from 0 to 10.')).toBeInTheDocument();

@@ -5,7 +5,7 @@
  * (`boards/columnFormat.ts`), so nothing here needs a word about overrides. A text column has a name and a
  * no-value text only.
  */
-import { useEffect, useId, useRef, type JSX, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type JSX, type RefObject } from 'react';
 import type { DataPanelSpec } from '../../api/types';
 import { formatColumn, ownFormat, type ColumnPatch } from '../../boards/columnFormat';
 import { MAX_FIELD_NAME, MAX_FIELD_OVERRIDES } from '../../boards/fields';
@@ -39,7 +39,8 @@ export function ColumnFormatPopover(p: {
   const { vis, column, onPatch } = p;
   const titleId = useId();
   const form = useRef<HTMLFormElement>(null);
-  const own = ownFormat(vis.fields, column);
+  // The form's own state: the preview's `vis` is behind while a text is typed.
+  const [own, setOwn] = useState(() => ownFormat(vis.fields, column));
   // A new override may find no room, or a name no matcher takes.
   const room = formatColumn(vis, null, column, { displayName: 'x' }) !== null;
   const edits = usePropEdits({
@@ -49,7 +50,9 @@ export function ColumnFormatPopover(p: {
       const patch = Object.fromEntries(
         NUMBER.filter((id) => next[id] !== own[id]).map((id) => [id, next[id] ?? null]),
       );
-      if (Object.keys(patch).length > 0) onPatch(patch, typing);
+      if (Object.keys(patch).length === 0) return;
+      setOwn(next);
+      onPatch(patch, typing);
     },
   });
   const part = p.part;
@@ -141,6 +144,7 @@ export function ColumnFormatPopover(p: {
               variant="ghost"
               isDisabled={!set || !room}
               onPress={() => {
+                setOwn({});
                 onPatch({ displayName: null, unit: null, decimals: null, noValue: null }, false);
               }}
             >
