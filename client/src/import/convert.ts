@@ -40,14 +40,7 @@ import {
   type VariableReport,
 } from './report';
 import { mayHoldSecret } from './links';
-import {
-  runsHere,
-  sourceLang,
-  sourceType,
-  sourceVariable,
-  typeName,
-  type SourceTypes,
-} from './sources';
+import { sourceLang, sourceType, sourceVariable, typeName, type SourceTypes } from './sources';
 import {
   planVariables,
   type Answers,
