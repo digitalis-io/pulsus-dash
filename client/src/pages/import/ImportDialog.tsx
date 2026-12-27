@@ -101,7 +101,8 @@ function useFilesFromOutside(add: (files: readonly File[]) => void): {
   readonly over: boolean;
   readonly pasteText: (text: string) => void;
 } {
-  const over = useFileDrop(add, true);
+  const [over, setOver] = useState(false);
+  useFileDrop(add, true, setOver);
   const pasted = useRef(0);
   const pasteText = useCallback(
     (text: string): void => {

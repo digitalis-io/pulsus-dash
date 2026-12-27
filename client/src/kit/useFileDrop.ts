@@ -1,38 +1,36 @@
 /**
  * Files that are dropped anywhere on the document (#888). Without it a browser opens them in place of the app, so
- * they are taken also where nothing can be done with them. A dialog passes `first`: it hears of them before the
- * page beneath, which leaves alone what is taken already.
+ * they are taken also where nothing is done with them. A dialog passes `first`: it hears of them before the page
+ * beneath, which leaves alone what is taken already. `over`: files are over the window, or gone from it.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
-/** `take` null: they are only kept from the browser. True while files are over the window. */
+const EVENTS = ['dragover', 'dragleave', 'drop'] as const;
+
 export function useFileDrop(
-  take: ((files: readonly File[]) => void) | null,
+  take: (files: readonly File[]) => void,
   first = false,
-): boolean {
-  const [over, setOver] = useState(false);
-  const latest = useRef(take);
+  over?: (on: boolean) => void,
+): void {
+  const latest = useRef({ take, over });
   useEffect(() => {
-    latest.current = take;
+    latest.current = { take, over };
   });
   useEffect(() => {
     const on = (e: DragEvent): void => {
+      const now = latest.current;
       if (e.type === 'dragleave') {
-        if (e.relatedTarget === null) setOver(false);
+        if (e.relatedTarget === null) now.over?.(false);
         return;
       }
-      if (e.defaultPrevented || e.dataTransfer?.types.includes('Files') !== true) return;
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
-      const drop = e.type === 'drop';
-      setOver(!drop && latest.current !== null);
-      if (drop) latest.current?.([...e.dataTransfer.files]);
-      else if (latest.current === null) e.dataTransfer.dropEffect = 'none';
+      now.over?.(e.type !== 'drop');
+      if (e.type === 'drop') now.take([...e.dataTransfer.files]);
     };
-    const events = ['dragover', 'dragleave', 'drop'] as const;
-    for (const x of events) document.addEventListener(x, on, first);
+    for (const x of EVENTS) document.addEventListener(x, on, first);
     return () => {
-      for (const x of events) document.removeEventListener(x, on, first);
+      for (const x of EVENTS) document.removeEventListener(x, on, first);
     };
   }, [first]);
-  return over;
 }
