@@ -1,6 +1,7 @@
 /** Mounting the Overrides section with its draft held in state (#565 part A). */
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { expect } from 'vitest';
 import { useState } from 'react';
 import type { DataPanelSpec } from '../api/types';
 import type { HeldFields } from '../boards/heldFields';
@@ -73,14 +74,21 @@ export function mountFields(vis: Vis, o: MountOpts = {}) {
     screen.getByRole('group', { name: new RegExp(`^Override ${String(n)}\\b`) });
   const cards = (): HTMLElement[] => screen.queryAllByRole('group', { name: /^Override \d+/ });
   const add = (): Promise<void> => user.click(screen.getByRole('button', { name: 'Add override' }));
+  /** The menu has gone: while it closes, the page behind is inert and the next one doesn't open. */
+  const closed = (): Promise<void> =>
+    waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
   /** Adds property `p` to card `n` from its menu. */
   const property = async (n: number, p: string): Promise<void> => {
     await user.click(within(card(n)).getByRole('button', { name: 'Add property' }));
     await user.click(await screen.findByRole('menuitem', { name: p }));
+    await closed();
   };
   const menu = async (n: number, item: string): Promise<void> => {
     await user.click(within(card(n)).getByRole('button', { name: `Override ${String(n)} menu` }));
     await user.click(await screen.findByRole('menuitem', { name: item }));
+    await closed();
   };
   const choose = async (within_: HTMLElement, trigger: RegExp, option: RegExp): Promise<void> => {
     await user.click(within(within_).getByRole('button', { name: trigger }));
