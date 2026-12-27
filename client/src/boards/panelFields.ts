@@ -14,11 +14,18 @@
  * field placed right (a stored right axis gives that side its scale, limits and label only, #565), the visible left fields' unit dimensions in field
  * order: the first stays left, the second's unplaced fields go right, a third and later stay left.
  *
+ * An override's `style` (#565) becomes the series' `own` style, resolved here once over what the series
+ * is drawn with otherwise (`resolveOwn`). The sides are first those of the units alone, so a style
+ * never puts two units into one stack nor moves another series; then a series whose style takes it out
+ * of the panel's percent stack, or into one of its own, goes to the right axis when that is free
+ * (`sidesOf`). Each axis's unit is written with it, percent included, so the renderers take the units
+ * as they are.
+ *
  * Without a configuration (`vis.fields` absent, `{}` or no overrides) nothing changes: the inputs
  * are returned as they are.
  */
-import type { DataPanelSpec } from '../api/types';
-import type { AxisSpec, FieldFormat, LineStyle, VisSpec } from '../engine/api';
+import type { DataPanelSpec, VisOptions } from '../api/types';
+import type { AxisSpec, FieldFormat, SeriesStyle, VisSpec } from '../engine/api';
 import type { ExploreResult } from '../vis/autovis';
 import {
   fieldFormatOf,
@@ -32,6 +39,7 @@ import {
   type ResolvedField,
 } from '../vis/fields';
 import type { Unit } from '../i18n/format';
+import { implicitNulls, plainOptions, resolveOwn, ZERO_NULLS } from '../vis/style';
 import type { PanelView } from './panelRun';
 
 type FrameView = Extract<PanelView, { kind: 'frame' }>;
@@ -47,6 +55,8 @@ export function defaultSources(rateApplied: boolean): FieldSources {
   return rateApplied ? RATED : UNRATED;
 }
 
+type Limits = Pick<ResolvedField, 'min' | 'max'>;
+
 /** What a line's field configuration does to its view (see the module comment). */
 interface LineFields {
   readonly resolved: readonly ResolvedField[];
@@ -54,6 +64,12 @@ interface LineFields {
   readonly names: ReadonlyMap<string, string>;
   /** Each field's side. */
   readonly sides: readonly Side[];
+  /** Each field's: drawn in a percent stack beside own styles (`percentOf`). */
+  readonly percent: readonly boolean[];
+  /** Each field's: its own style takes it out of the panel's percent stack, or into one. */
+  readonly apart: readonly boolean[];
+  /** Each field's limits for its axis (`limitsOf`). */
+  readonly limits: readonly Limits[];
   readonly unitsNote: boolean;
   /** Renamed results by their input (the result, the held span, the visible slice). */
   readonly renamedOf: WeakMap<ExploreResult, ExploreResult>;
@@ -64,29 +80,99 @@ const cache = new WeakMap<ExploreResult, WeakMap<FieldSources, Map<string, LineF
 /** A renamed result → the input it was renamed from (`withFields` resolves the input's fields). */
 const originOf = new WeakMap<ExploreResult, ExploreResult>();
 
+const PERCENT: Unit = { kind: 'percent' };
 const sameUnit = (a: Unit, b: Unit): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** Each field's side (§4.1a) and whether a side mixes unit dimensions. */
-function sidesOf(resolved: readonly ResolvedField[]): { sides: Side[]; unitsNote: boolean } {
+/**
+ * Whether each field is drawn in a percent stack, once an override styles a series (#565, T27-006).
+ * None without an own style, where the one style of the panel decides for both axes.
+ */
+function percentOf(resolved: readonly ResolvedField[], options: VisOptions | undefined): boolean[] {
+  const styled = resolved.some((f) => f.style !== null);
+  return resolved.map((f) => styled && (f.style?.stack ?? options?.stack) === 'percent');
+}
+
+/** Whether the fields are drawn on both axes. */
+const isSplit = (sides: readonly Side[]): boolean =>
+  sides.includes('right') && sides.some((s) => s !== 'right');
+
+/**
+ * Each field's side (§4.1a), whether a side mixes unit dimensions, and the fields apart from the
+ * panel's stack: shares of 100 % beside values, or values beside shares (T27-006). Those move, the
+ * others stay with their look, whatever the order; with series on the right already they stay too.
+ */
+function sidesOf(
+  resolved: readonly ResolvedField[],
+  options: VisOptions | undefined,
+): Omit<LineFields, 'resolved' | 'names' | 'limits' | 'renamedOf'> {
+  const percent = percentOf(resolved, options);
+  const apart = resolved.map(
+    (f, i) => f.style !== null && percent[i] !== (options?.stack === 'percent'),
+  );
+  const dimension = resolved.map((f) => unitDimension(f.unit));
   const sides: Side[] = resolved.map((f) => (f.placementSet ? f.axisPlacement : 'left'));
   const explicitRight = resolved.some((f) => f.placementSet && f.axisPlacement === 'right');
   if (!explicitRight) {
     const dims: string[] = [];
-    resolved.forEach((f, i) => {
-      const d = unitDimension(f.unit);
+    dimension.forEach((d, i) => {
       if (sides[i] === 'left' && !dims.includes(d)) dims.push(d);
     });
     const second = dims[1];
     if (second !== undefined) {
       resolved.forEach((f, i) => {
-        if (!f.placementSet && unitDimension(f.unit) === second) sides[i] = 'right';
+        if (!f.placementSet && dimension[i] === second) sides[i] = 'right';
+      });
+    }
+    if (!sides.includes('right') && sides.some((x, i) => x === 'left' && apart[i] !== true)) {
+      const first = resolved.findIndex((f, i) => apart[i] === true && !f.placementSet);
+      resolved.forEach((f, i) => {
+        if (first >= 0 && !f.placementSet && apart[i] && dimension[i] === dimension[first]) {
+          sides[i] = 'right';
+        }
       });
     }
   }
   const mixed = (side: Side): boolean =>
-    new Set(resolved.filter((_, i) => sides[i] === side).map((f) => unitDimension(f.unit))).size >
-    1;
-  return { sides, unitsNote: mixed('left') || mixed('right') };
+    new Set(dimension.flatMap((d, i) => (sides[i] === side ? [`${String(percent[i])} ${d}`] : [])))
+      .size > 1;
+  return { sides, percent, apart, unitsNote: mixed('left') || mixed('right') };
+}
+
+/**
+ * What each field asks of its axis's scale. The limits of all series (`defaults`) are in the unit the
+ * panel draws in: a field apart from its stack, shares beside values of another unit or the other way,
+ * has its own alone (T27-006).
+ */
+function limitsOf(
+  panelVis: DataPanelSpec['vis'],
+  infos: readonly FieldInfo[],
+  resolved: readonly ResolvedField[],
+  apart: readonly boolean[],
+): readonly Limits[] {
+  const { min, max, ...defaults } = panelVis.fields?.defaults ?? {};
+  if (!apart.includes(true) || (min === undefined && max === undefined)) return resolved;
+  const own = resolveFields(
+    { ...panelVis, fields: { ...panelVis.fields, defaults } },
+    'line',
+    infos,
+  );
+  const share = unitDimension(PERCENT);
+  return resolved.map((f, i) =>
+    apart[i] === true && unitDimension(f.unit) !== share ? (own[i] ?? f) : f,
+  );
+}
+
+/**
+ * Whether each field of a line panel is drawn as a plain line on the right, beside left ones
+ * (T27-010): what an own style starts from there.
+ */
+export function lineSides(
+  panelVis: DataPanelSpec['vis'],
+  resolved: readonly ResolvedField[],
+): readonly boolean[] {
+  const { sides } = sidesOf(resolved, panelVis.options);
+  const split = isSplit(sides);
+  return sides.map((s) => split && s === 'right');
 }
 
 /** The fields of `input` under `panelVis` and `sources`, cached; null without a configuration. */
@@ -107,7 +193,8 @@ function lineFields(
     bySources.set(sources, byKey);
   }
   const legendFormat = panelVis.legendFormat ?? null;
-  const k = JSON.stringify([panelVis.fields, panelVis.unit ?? null, legendFormat]);
+  const stack = panelVis.options?.stack ?? null;
+  const k = JSON.stringify([panelVis.fields, panelVis.unit ?? null, legendFormat, stack]);
   let lf = byKey.get(k);
   if (lf === undefined) {
     const infos = lineFieldInfos(input, legendFormat, sources);
@@ -116,10 +203,12 @@ function lineFields(
     resolved.forEach((f, i) => {
       if (f.displayName !== infos[i]?.shownName) names.set(f.key, f.displayName);
     });
+    const sided = sidesOf(resolved, panelVis.options);
     lf = {
       resolved,
       names,
-      ...sidesOf(resolved),
+      ...sided,
+      limits: limitsOf(panelVis, infos, resolved, sided.apart),
       renamedOf: new WeakMap(),
     };
     byKey.set(k, lf);
@@ -184,17 +273,33 @@ function greatest(vs: readonly (number | null)[]): number | null {
   return out;
 }
 
-/** `spec` with `lf`'s formats, sides, axis units and limits (see the module comment). */
-function applyLine(spec: LineSpec, lf: LineFields, panelVis: DataPanelSpec['vis']): LineSpec {
-  const { resolved, sides } = lf;
+/**
+ * `spec` with `lf`'s formats, sides, own styles, axis units and limits (see the module comment);
+ * `r` the panel's result.
+ */
+function applyLine(
+  spec: LineSpec,
+  lf: LineFields,
+  panelVis: DataPanelSpec['vis'],
+  r: ExploreResult,
+): LineSpec {
+  const { resolved, sides, percent, apart } = lf;
   const formats: Record<string, FieldFormat> = {};
-  const styles: Record<string, Partial<LineStyle>> = { ...spec.seriesStyle };
+  const styles: Record<string, SeriesStyle> = { ...spec.seriesStyle };
+  // What an own style starts from: what the series is drawn with otherwise (T28-001).
+  const split = isSplit(sides);
+  const nulls = implicitNulls(r) === 'zero' ? ZERO_NULLS : null;
   resolved.forEach((f, i) => {
     if (f.decimals !== null || f.noValue !== null || !sameUnit(f.unit, spec.unit)) {
       formats[f.key] = fieldFormatOf(f);
     }
     const side = sides[i] ?? 'left';
     if (side !== 'left') styles[f.key] = { ...styles[f.key], axis: side };
+    if (f.style !== null) {
+      const { options } = panelVis;
+      const base = split && side === 'right' ? plainOptions(options) : options;
+      styles[f.key] = { ...styles[f.key], own: resolveOwn(base, f.style, nulls) };
+    }
   });
   let axes: AxisSpec[] = [...(spec.axes ?? [])];
   const touch = (side: 'left' | 'right', change: (a: AxisSpec) => AxisSpec): void => {
@@ -206,12 +311,15 @@ function applyLine(spec: LineSpec, lf: LineFields, panelVis: DataPanelSpec['vis'
   };
   if (sides.includes('right') && panelVis.axes?.right === undefined) touch('right', (a) => a);
   for (const side of ['left', 'right'] as const) {
-    const onScale = resolved.filter((_, i) =>
+    const onScale = lf.limits.filter((_, i) =>
       side === 'left' ? sides[i] !== 'right' : sides[i] === 'right',
     );
     const visible = resolved.filter((_, i) => sides[i] === side);
     const stored = panelVis.axes?.[side];
-    const unit = visible[0]?.unit;
+    // The axis reads as the series in the panel's own stack do, beside one that had to stay.
+    const stays = resolved.findIndex((_, i) => sides[i] === side && apart[i] !== true);
+    const first = stays >= 0 ? stays : sides.indexOf(side);
+    const unit = percent[first] === true ? PERCENT : resolved[first]?.unit;
     const min = stored?.min === undefined ? least(onScale.map((f) => f.min)) : null;
     const max = stored?.max === undefined ? greatest(onScale.map((f) => f.max)) : null;
     const lo = min ?? stored?.min ?? null;
@@ -256,7 +364,7 @@ export function withFields(
   if (lf === null) return v;
   return {
     ...v,
-    spec: applyLine(v.spec, lf, panelVis),
+    spec: applyLine(v.spec, lf, panelVis, v.result),
     ...(lf.unitsNote ? { unitsNote: true as const } : {}),
   };
 }

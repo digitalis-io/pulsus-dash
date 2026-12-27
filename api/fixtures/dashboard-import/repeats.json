@@ -1,0 +1,421 @@
+{
+  "about": "Repeated panels and rows: once, with the whole selection; a note of its own when the query adds the values up.",
+  "source": {
+    "uid": "fix-repeats",
+    "title": "Repeats",
+    "schemaVersion": 39,
+    "time": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "type": "row",
+        "title": "Team $team",
+        "collapsed": false,
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 24,
+          "h": 1
+        },
+        "repeat": "team",
+        "panels": []
+      },
+      {
+        "id": 2,
+        "title": "Requests of $team",
+        "type": "timeseries",
+        "gridPos": {
+          "x": 0,
+          "y": 1,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (team) (x{team=\"$team\"})",
+            "legendFormat": "{{team}}"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Total",
+        "type": "stat",
+        "gridPos": {
+          "x": 12,
+          "y": 1,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(x{team=~\"$team\"})"
+          }
+        ],
+        "repeat": "team",
+        "options": {
+          "colorMode": "none"
+        }
+      },
+      {
+        "id": 4,
+        "type": "row",
+        "title": "Closed",
+        "collapsed": true,
+        "gridPos": {
+          "x": 0,
+          "y": 9,
+          "w": 24,
+          "h": 1
+        },
+        "panels": [
+          {
+            "id": 5,
+            "title": "Inside",
+            "type": "timeseries",
+            "gridPos": {
+              "x": 0,
+              "y": 10,
+              "w": 24,
+              "h": 8
+            },
+            "datasource": {
+              "type": "prometheus",
+              "uid": "metrics"
+            },
+            "targets": [
+              {
+                "refId": "A",
+                "expr": "sum(y)"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "type": "row",
+        "title": "Empty",
+        "collapsed": false,
+        "gridPos": {
+          "x": 0,
+          "y": 10,
+          "w": 24,
+          "h": 1
+        },
+        "panels": []
+      },
+      {
+        "id": 7,
+        "type": "row",
+        "title": "Team b",
+        "collapsed": false,
+        "gridPos": {
+          "x": 0,
+          "y": 11,
+          "w": 24,
+          "h": 1
+        },
+        "repeatPanelId": 1
+      },
+      {
+        "id": 8,
+        "title": "Copy",
+        "type": "stat",
+        "gridPos": {
+          "x": 0,
+          "y": 12,
+          "w": 12,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "1"
+          }
+        ],
+        "repeatPanelId": 3
+      }
+    ],
+    "templating": {
+      "list": [
+        {
+          "name": "team",
+          "type": "query",
+          "query": "label_values(x, team)",
+          "current": {
+            "value": [
+              "$__all"
+            ]
+          },
+          "multi": true,
+          "includeAll": true,
+          "allValue": ".*"
+        }
+      ]
+    }
+  },
+  "answers": {
+    "team": [
+      "a",
+      "b"
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Repeats",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        },
+        "variables": [
+          {
+            "name": "team",
+            "label": "team",
+            "kind": "query",
+            "query": {
+              "lang": "promql",
+              "text": "label_values(x, team)"
+            },
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".*",
+            "default": [
+              "$__all"
+            ],
+            "sort": "none",
+            "refresh": "load"
+          }
+        ],
+        "panels": [],
+        "sections": [
+          {
+            "id": "s1",
+            "title": "Team $team",
+            "collapsed": false,
+            "panels": [
+              {
+                "title": "Requests of $team",
+                "query": {
+                  "lang": "promql",
+                  "text": "sum by (team) (x{team=~\"$team\"})"
+                },
+                "vis": {
+                  "kind": "line",
+                  "legend": {
+                    "mode": "list",
+                    "placement": "bottom",
+                    "value": "none"
+                  },
+                  "legendFormat": "{{team}}",
+                  "options": {
+                    "lineWidth": 1,
+                    "fillOpacity": 0
+                  }
+                },
+                "id": "p2",
+                "grid": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 6,
+                  "h": 6
+                }
+              },
+              {
+                "title": "Total",
+                "query": {
+                  "lang": "promql",
+                  "text": "sum(x{team=~\"$team\"})"
+                },
+                "vis": {
+                  "kind": "stat",
+                  "options": {
+                    "reducer": "last",
+                    "sort": "none",
+                    "layout": "single",
+                    "colourMode": "none",
+                    "graphMode": "sparkline"
+                  }
+                },
+                "id": "p3",
+                "grid": {
+                  "x": 6,
+                  "y": 0,
+                  "w": 6,
+                  "h": 6
+                }
+              }
+            ]
+          },
+          {
+            "id": "s2",
+            "title": "Closed",
+            "collapsed": true,
+            "panels": [
+              {
+                "title": "Inside",
+                "query": {
+                  "lang": "promql",
+                  "text": "sum(y)"
+                },
+                "vis": {
+                  "kind": "line",
+                  "legend": {
+                    "mode": "list",
+                    "placement": "bottom",
+                    "value": "none"
+                  },
+                  "options": {
+                    "lineWidth": 1,
+                    "fillOpacity": 0
+                  }
+                },
+                "id": "p5",
+                "grid": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 12,
+                  "h": 6
+                }
+              }
+            ]
+          },
+          {
+            "id": "s3",
+            "title": "Empty",
+            "collapsed": false,
+            "panels": []
+          }
+        ]
+      },
+      "report": {
+        "verdicts": {
+          "exact": 1,
+          "approximated": 2,
+          "missing": 0
+        },
+        "look": 0,
+        "board": [
+          {
+            "code": "titleVariable",
+            "level": "look",
+            "at": "/panels/0",
+            "args": {
+              "names": "team"
+            }
+          },
+          {
+            "code": "repeatCopy",
+            "level": "info",
+            "at": "/panels/5",
+            "args": {
+              "id": "7",
+              "title": "Team b"
+            }
+          },
+          {
+            "code": "repeatCopy",
+            "level": "info",
+            "at": "/panels/6",
+            "args": {
+              "id": "8",
+              "title": "Copy"
+            }
+          }
+        ],
+        "variables": [
+          {
+            "name": "team",
+            "verdict": "exact",
+            "notes": [],
+            "panels": 2
+          }
+        ],
+        "panels": [
+          {
+            "source": "2",
+            "title": "Requests of $team",
+            "kind": "timeseries",
+            "target": [
+              "p2"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "repeat",
+                "level": "approximated",
+                "at": "/panels/1",
+                "args": {
+                  "name": "team"
+                }
+              },
+              {
+                "code": "titleVariable",
+                "level": "look",
+                "at": "/panels/1",
+                "args": {
+                  "names": "team"
+                }
+              }
+            ]
+          },
+          {
+            "source": "3",
+            "title": "Total",
+            "kind": "stat",
+            "target": [
+              "p3"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "repeat",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "name": "team"
+                }
+              },
+              {
+                "code": "repeatTotal",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "name": "team"
+                }
+              }
+            ]
+          },
+          {
+            "source": "5",
+            "title": "Inside",
+            "kind": "timeseries",
+            "target": [
+              "p5"
+            ],
+            "verdict": "exact",
+            "notes": []
+          }
+        ]
+      }
+    }
+  ]
+}

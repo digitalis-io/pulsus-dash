@@ -112,7 +112,9 @@ impl Pass {
 
 /// The passes of `line` (§3.3): one without an emphasis (or with no series matched), else A1, A2,
 /// A3, then B_r and C_r for each matched series in shown order.
-pub(super) fn plan(line: &LineRef, dpr: f32) -> Vec<Pass> {
+/// Only the passes of the frame's phase (#565, `mixed.rs`).
+pub(super) fn plan(line: &LineRef, f: &Frame) -> Vec<Pass> {
+    let dpr = f.list.dpr;
     let reveal = line.reveal.map_or(NO_REVEAL, |r| {
         let trail = if r.head {
             crate::desc::REVEAL_TRAIL_CSS * dpr
@@ -122,6 +124,7 @@ pub(super) fn plan(line: &LineRef, dpr: f32) -> Vec<Pass> {
         [r.x_css * dpr, trail]
     });
     let mut out = plan_passes(line);
+    out.retain(|p| f.phase.draws(p.kind, f.depth.is_some()));
     for p in &mut out {
         p.reveal = reveal;
     }
@@ -416,12 +419,18 @@ impl Renderer {
         draw: Draw,
         status: Option<&wgpu::Buffer>,
     ) {
-        if self.passes.last() != Some(&p.kind) {
+        let first = self.passes.last() != Some(&p.kind);
+        if first {
             self.passes.push(p.kind);
         }
         if p.kind == PassKind::A3 {
             self.composite(ctx, enc, f, p.dimmed);
             return;
+        }
+        // Each item dimmed on its own clears the layer; the items of a shared one clear it once
+        // (`mixed.rs`), so no layer holds what another drew.
+        if p.kind == PassKind::A2 && f.phase == super::mixed::Phase::Whole && first {
+            f.dim_first = true;
         }
         self.write_view(ctx, f, line.plot, line.axis, p, line.paint());
         f.target = p.target;
@@ -503,7 +512,7 @@ impl Renderer {
                 far,
             })
         };
-        let passes = plan(line, f.list.dpr);
+        let passes = plan(line, f);
         let mut first = Some(run(0..max));
         let all = g + first.as_ref().map_or(0, |d| d.total);
         self.size_instances(ctx, all);

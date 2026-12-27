@@ -92,10 +92,13 @@ describe('the Overrides section in the panel editor (#565)', () => {
       await user.click(await screen.findByRole('option', { name: to }));
     };
     await kind(/^Line .*Visualisation/, 'Stat');
+    // The section mounts two frames after the kind's fields.
+    await within(d).findByRole('group', { name: /^Override 1\b/ });
     expect(within(card()).getByRole('combobox', { name: 'Name' })).toHaveValue('a');
     await kind(/^Stat .*Visualisation/, 'Bars');
     expect(within(d).queryByRole('group', { name: /^Override 1\b/ })).toBeNull();
     await kind(/^Bars .*Visualisation/, 'Line');
+    await within(d).findByRole('group', { name: /^Override 1\b/ });
     expect(within(card()).getByRole('combobox', { name: 'Name' })).toHaveValue('a');
   });
 

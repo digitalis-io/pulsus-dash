@@ -16,7 +16,13 @@
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
  * suites compare them with `api/fixtures/board-spec/option-keys.json`.
  */
-import type { DataPanelSpec, DataVisKind, PanelVisKind, VisOptions } from '../api/types';
+import type {
+  DataPanelSpec,
+  DataVisKind,
+  LineStyleOptions,
+  PanelVisKind,
+  VisOptions,
+} from '../api/types';
 import type { Reducer } from '../data/frames';
 import type { GeomapOptions } from '../vis/geo/frame';
 import type { LocationOption } from '../vis/geo/locate';
@@ -418,6 +424,15 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'target',
   ],
 });
+
+/**
+ * The keys of one line series' own style (`FieldProps.style`, board spec v34, #565), in
+ * `OPTION_ORDER`: a line's options but `colourBy` and `tooltip`, which are the panel's (the Go
+ * `lineStyleShape`).
+ */
+export const LINE_STYLE_KEYS: readonly (keyof LineStyleOptions)[] = OPTION_KEYS.line.filter(
+  (k): k is keyof LineStyleOptions & OptionKey => k !== 'colourBy' && k !== 'tooltip',
+);
 
 /** The kinds whose OPTION_KEYS hold queryType (T22-020; the last 4 from v29, #551). */
 export const INSTANT_KINDS = [

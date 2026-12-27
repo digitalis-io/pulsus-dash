@@ -1,14 +1,88 @@
-# Authorization of the alert rule routes
+# Authorization
 
-Who may read, write, link and detach an alert rule is decided at one seam, `core.Authorizer`
-(#530). Every alert rule, history and board overlay route asks it the questions T16-036 lists
-before it reads or writes anything. Who the caller is comes from [authentication](authentication.md), which is off in this
-release; when it is on, the gateway admits administrators only, since the routes check no roles yet. Roles on the
-routes, grants and teams are not built yet (#60 part B, #391, #392, #393), so production answers
-those questions with `authz.Local`: the local principal holds every permission and nothing changes
-for a user. What #530 adds is the enforcement points, the detach route that board editors use
-(`DELETE …/rules/{uid}/links/{board}/{panel}`), the author's name on every rule version, and a
-test-only authoriser that proves each point against fixture principals.
+What a caller may do is decided twice (#60, #530). **Every route** first checks the permission it declares, against the
+caller's built-in role, before anything of the request is read. The alert rule, history and board overlay routes then ask
+about the rule, the team or the board itself, at the same seam, `core.Authorizer`. Who the caller is comes from
+[authentication](authentication.md). While sign-in is off, as in this release, everybody is the local principal, an
+administrator, and nothing is refused. Grants for single teams, folders or boards are not built yet (#391, #392, #393).
+
+## The built-in roles
+
+`authz.RolePermissions` is the one table (ENT-003). A role holds what the one before it does, on everything of the
+organisation. A role the release doesn't know, or none, holds nothing.
+
+| Permission | Viewer | Responder | Editor | Admin |
+|---|---|---|---|---|
+| `query.read`, `board.read`, `annotation.read`, `alert.rule.read` | x | x | x | x |
+| `alert.ack` | | x | x | x |
+| `board.write`, `annotation.write`, `alert.rule.write`, `alert.contact.read`, `alert.policy.read` | | | x | x |
+| `alert.contact.write`, `alert.policy.write`, `redaction.write`, `retention.write`, `user.manage` | | | | x |
+
+- `board.write` covers the caller's own Personal area too: a Viewer can't make boards there. Starring a board and the
+  list of recent boards need a session only.
+- **No role opens somebody else's Personal area**, Admin included. That isn't asked here, but filtered in the SQL
+  ([below](#boards-and-folders-who-a-statement-is-for)): such a board looks as if it didn't exist.
+- `user.manage` has no route yet.
+
+What each role is for, in an operator's words: [sign-in for operators](../operations/sign-in.md#roles).
+
+## Every route declares its access
+
+In `api/openapi.yaml` an operation has exactly one of:
+
+| Declaration | Who passes |
+|---|---|
+| `x-access: public` | everyone, without a session: the probes, `csp-report`, `/auth/options`, `/auth/password`, `/auth/logout` |
+| `x-access: session` | whoever is signed in, with any role: `version`, `bootstrap`, the stars, the recent boards, the own password |
+| `x-permission: a` or `a, b` | who holds it, or all of them |
+| `x-permission-any: [a, b]`, beside `x-permission` | who holds any one of them |
+
+`make api-gen` writes them to `internal/gateway/access.gen.go` (`internal/gateway/accessgen`). It fails on an operation
+without a declaration, with two, or with a permission that no role holds, and `make api-gen-check` does too. Two patterns
+aren't operations and stand in `handAccess`: `/assets/*` (public) and `/a/*` (`alert.rule.read`).
+
+`gateway.New` registers every route through a `guard` (`guard.go`), which wraps the handler itself. So the check is about the
+route that really runs, however its path was spelled (`%2F` in a parameter). **A route without a declaration panics in
+`New`: the server doesn't start, and every test of the gateway fails.** The guard implements each method of `chi.Router`
+itself, without embedding, so a new way to register a route doesn't compile until it is guarded too. Middlewares added
+through it run after the check; `Mount`, `NotFound` and `MethodNotAllowed` panic on it.
+
+```
+commonHeaders → accessLog → recoverer → crossOrigin → session → bodyLimit → router → [ check → boardBody → handler ]
+```
+
+To add a route: declare it in `api/openapi.yaml`, run `make api-gen`, and enter it in `leastRoles` of `guard_test.go`, a list
+of all routes by hand that the test compares with the declarations.
+
+**A refusal** comes before the body is read and before anything is looked up. So it is the same whether what the request names
+exists, doesn't, or is somebody's own:
+
+```json
+{"error": {"code": "forbidden", "message": "this needs the role Editor",
+  "hint": {"reason": "board.write", "request_access": {"role": "editor"}}}}
+```
+
+`reason` is the missing permission (`a|b` when any one would do), `role` the least role that has it. Each refusal logs
+`permission_denied` at WARN with `user_id`, `role`, `permission`, `route` (the pattern) and `request_id`, and counts in
+`dash_permission_denied_total{permission}`. It isn't in the audit log: that is a chain with one lock for the organisation, and
+somebody without a permission must not be able to hold it, as with failed sign-ins. An authoriser that fails is 503.
+
+**Nobody.** A request without a principal is 401. `rcFrom` returns a context that holds no permission when there is none; it never
+falls back to the local user.
+
+**The live alert feed** is checked when it is opened, and every 5 s with its session: it closes with 1008 when its user may no
+longer read alert rules. A change of role holds at once on the node where it was made and within 2 s on the others.
+
+**The bootstrap** has `permissions`, the list for the caller's role, while sign-in is on. The client doesn't use it yet.
+
+## The server's own work asks nobody
+
+The evaluation of alert rules, incidents, dispatch, delivery, the watchdog, the link sweeper and retention run without a request.
+Their packages don't import `authz` or `auth` at all (`TestAlertingKnowsNoRoles`), so no role, disabled user or ended session can
+stop an alert. Requests to PulsusDB that they make are the principal `system`. PulsusDB is never told who asks, neither here nor for
+a person's queries. `authz.Roles` lets `core.ActorSystem` do everything; no request can have that actor.
+
+## Checks about one rule, team or board
 
 The rule routes themselves are in the [alert rules API](alert-rules-api.md); the history routes in
 the [alert state and history API](alert-history-api.md). The user's view is in
@@ -52,16 +126,17 @@ the old team (`TestRBACReadRacesMove`). Write checks run in the rule service, in
 row-locked transaction, so a permission and the write it allows see the same head. A foreign organisation's rule is `ErrNotFound` before any authoriser
 call (RLS and the organisation-bound transaction).
 
-**`authz.Local`** (`server/internal/authz`) returns `AllRules` and `true` everywhere. `serve` builds
+**`authz.Roles`** (`server/internal/authz`) answers all of them from the role: every rule, team and board of the organisation,
+or none. `Holds(ctx, rc, perm)` is the question of the routes. `serve` builds
 one and hands it to the rule service (`rules.NewWith(db, logger, rules.Options{Authz: az})`), the
 gateway (`Deps.Authz`) and the overlay read (`overlays.New(db, loader, authz.ReadFilter(az))`).
-A nil authoriser anywhere means `Local`. `authz.ReadFilter(a)` turns an authoriser into a rule
+A nil authoriser anywhere means `Roles`. `authz.ReadFilter(a)` turns an authoriser into a rule
 filter (`core.RuleReadFilter`): given rules as a read saw them (`RuleAuthzRef`, the head's owner
 team from the read's own snapshot), it keeps the ids `RuleAllowed(alert.rule.read)` allows. The
 overlay read and the list re-checks use it.
 
-**The principal.** `Deps.Identify` names the principal and the actor of a request. It is nil in
-`serve`, which keeps the fixed local principal (D12). A user's actor (`core.ActorUser`) carries
+**The principal.** It is the session's user, or the local principal while sign-in is off. Only tests set
+`Deps.Identify`, which names another. A user's actor (`core.ActorUser`) carries
 its display name, `Actor.Name`.
 
 ## Boards and folders: who a statement is for
@@ -86,11 +161,10 @@ answers nothing to a person.
 A lock may wait while the board goes to another area. So `LockBoard` and `LockSharedBoard` look before the lock,
 which keeps them from waiting on a board the caller may not see, and again after it.
 
-## Route permissions
+## Checks of the alert rule routes
 
-Each operation declares `x-permission` in `api/openapi.yaml` (T06-023;
-`TestRulePermissionDeclared` checks every one below). `x-permission-any` lists alternative
-permissions, any one of which allows the operation.
+They follow the check of the route's permission. With the built-in roles they can't refuse what that one let through; they
+are for grants (#391).
 
 | Operation | `x-permission` | Checks, in order | A denied caller gets |
 |---|---|---|---|
@@ -118,7 +192,7 @@ the board (T16-036 as revised by #530).
 `ListRules`, `RuleFacets`, `InstanceKeys` and `ActiveInstanceKeys` take `read_all`, `read_ids` and
 `read_teams`, and keep a rule when `read_all` holds or a pair matches its id and its head's owner
 team in the query's own snapshot. Filtering in SQL keeps pages, the keyset and the facet counts
-right; filtering in Go after the page would break them. `Local` sets `read_all`, which needs no
+right; filtering in Go after the page would break them. `Roles` sets `read_all`, which needs no
 pairs. A set whose ids and teams differ in length is refused (503).
 
 **Ownership moving during a list (review r2, r3).** `ReadableRules` answers before the list's
@@ -208,6 +282,11 @@ stored name reads "Unknown". Names are never rewritten. `Author.kind` is `local`
 characters (a `CHECK` added `NOT VALID` and validated by `migrate` afterwards). Audit rows are
 unchanged, which keeps the T11-017 chain.
 
+**Everywhere else** only the id is stored, and answers add the user's name as it is now, also of a disabled user (#60;
+`internal/store/names.go`): the author of a board, a notification policy and the redaction policy; `ackedByName` and
+`resolvedByName` beside `ackedBy` and `resolvedBy` of instances, events and incidents; `actor.name` in histories and in the
+feed's `alerts.ack`. What the local user did has none of these, so its answers are as they were, and no name is looked up.
+
 ## The test fixture and its guard
 
 `server/internal/authz/authztest` is a test-only authoriser. `Fixture.By` maps a principal id to
@@ -217,14 +296,15 @@ for the fixture principals of 07 Table 4.4 and maps anything else, `local` inclu
 with no grant. `itest:rule-link-rbac` (`server/internal/gateway/rulelinkrbac_itest_test.go`) runs
 the full gateway over the real services with them: each Table 4.4 row's allow and deny, detach by a
 board editor authored as them, the no-reveal 404s, managed rules, replays, and the local principal
-passing everything.
+passing everything. The fixture lets every route through (`Holds`), so what these tests see is the rules' own checks.
 
 The binary never links the fixture: `TestFixtureNotInBinary` runs `go list -deps` on
 `cmd/pulsus-dash` and fails if `authztest` appears, and `Deps.Identify` is nil in `serve`.
 
 ## Handover to #391–#393
 
-When roles and grants land, #393 swaps `authz.Local` for an authoriser over the grant tables; the
+When grants land, #393 swaps `authz.Roles` for an authoriser over the grant tables, whose `Holds` says whether somebody holds
+a permission on anything; the
 enforcement points, the SQL predicate and the error envelope stay. `ReadableRules` may then return
 a large set of pairs; a grants predicate can replace `read_ids` and `read_teams` behind the same
 `RuleSet`. Because
@@ -234,17 +314,22 @@ same seam. `listJobAttempts` spans a group's rules, so #393 decides its check.
 
 ## Configuration
 
-None. There is no setting: every request is the local principal's until authentication lands.
+None. Roles are given with [`users add` and `users set-role`](../operations/sign-in.md#the-commands).
 
 ## Tests
 
 | Test | What it proves |
 |---|---|
+| `unit:route-access` (`TestRouteAccess`, `TestGuardUndeclared`, `TestGuardChecksFirst`, `TestGuardRefusal`, `TestNobody`, `TestEveryRouteWhileOff`) | Every route has one declared access, the one of the list by hand; one without panics, in whatever way it is registered; what a refusal says and logs; nobody holds nothing; off, everybody passes everywhere |
+| `itest:rbac-builtin-roles` (`TestRolesEveryRoute`, `TestRolesInUse`, `TestRolesFeed`) | Every route, signed out and as each role, with plain and encoded parameters: refused without reading the body, writing a row or reaching PulsusDB; what each role is for works; Personal areas stay closed to administrators; the feed |
+| `itest:alerting-without-session` (`TestAlertingWithoutSession`), `TestAlertingKnowsNoRoles` | A rule by an editor fires, notifies and resolves after every user was disabled and every session ended; so does the heartbeat; PulsusDB hears of no user |
+| `itest:actor-names` (`TestActorNames`) | The names, also after a renaming and a disabling; the local user's answers unchanged |
+| `TestGenerate` | An operation without one valid access stops the generator |
 | `itest:rule-link-rbac` (`TestRBAC…`) | 07 Table 4.4 rows over fixture principals, on PostgreSQL 15 and 16 |
 | `TestRBACReadRacesMove` | A move to another team landing inside a rule read: all six reads answer 404, never the moved head, its versions or its history |
 | `TestDetachRouteUnit` | The detach route's paths, 200 and 204, the 403 envelope with and without a pointer, 409 managed, 428 |
 | `TestRulePermissionDeclared` | Every operation above declares its `x-permission`; detach its `x-permission-any`; detach is excluded from generation |
-| `TestAuthzLocalAndReadFilter` | `Local` allows everything; `ReadFilter` keeps the rules the authoriser allows (all with `All`, none for the zero set) and fails with the authoriser |
+| `TestRoles`, `TestReadFilter` | Each role holds exactly the table above; `ReadFilter` keeps the rules the authoriser allows (all with `All`, none for the zero set) and fails with the authoriser |
 | `TestRBACListRacesMove` | A team move inside the rule list (rows and facets), the instance list, the overlays and the push link, in both directions: no moved or restricted content, no count |
 | `TestRBACListSkipsDroppedPage` | A page whose rows the re-check drops is read past to the next readable rule; the cursor is never a dropped row |
 | `TestFixtureNotInBinary` | The binary links `authz`, never `authztest` |

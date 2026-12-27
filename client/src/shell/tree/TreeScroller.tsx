@@ -2,7 +2,8 @@
  * The tree's own scrolling area (#877): rows fade into the menu at an edge with more rows beyond it,
  * and a thin thumb over the menu's margin shows where the list is while the pointer is there or it
  * scrolls. The thumb takes no space, so rows keep their width; it can be dragged. The keyboard
- * scrolls by moving over the rows.
+ * scrolls by moving over the rows. `pinned` stands over the lower edge while Personal's own row is below
+ * it (#879), so both areas are always in sight.
  */
 import { useCallback, useLayoutEffect, useRef, type PointerEvent, type ReactNode } from 'react';
 import { cx } from '../../kit/cx';
@@ -13,7 +14,10 @@ const THUMB_LINGER_MS = 900;
 /** The shortest thumb, in px. */
 const THUMB_MIN = 24;
 
-export function TreeScroller({ children }: { children: ReactNode }) {
+/** Personal's own row. */
+const PINNED = '[data-area="personal"] > [data-tree-row]';
+
+export function TreeScroller({ children, pinned }: { children: ReactNode; pinned: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
@@ -25,6 +29,8 @@ export function TreeScroller({ children }: { children: ReactNode }) {
     const [shown, all, top] = [a.clientHeight, a.scrollHeight, a.scrollTop];
     b.toggleAttribute('data-above', top > 0);
     b.toggleAttribute('data-below', top + shown < all - 1);
+    const own = a.querySelector(PINNED)?.getBoundingClientRect().bottom ?? 0;
+    b.toggleAttribute('data-pinned', own > a.getBoundingClientRect().bottom + 1);
     const size = Math.max(THUMB_MIN, (shown * shown) / Math.max(all, 1));
     // On the thumb, not the box: a property that changes there restyles every row.
     t.style.setProperty('--thumb-size', String(size));
@@ -77,6 +83,7 @@ export function TreeScroller({ children }: { children: ReactNode }) {
       <div ref={area} className={cx(styles['area'])} data-tree-area="">
         <div>{children}</div>
       </div>
+      {pinned}
       <span
         ref={thumb}
         className={cx(styles['thumb'])}

@@ -49,7 +49,7 @@ type boards struct{ deps Deps }
 type requestCtxKey struct{}
 
 // boardRequest returns the envelope a request's body must have: a BoardCreate, a BoardUpdate, and of
-// the folder routes (#877) a FolderCreate, a FolderUpdate or a BoardMove.
+// the folder routes (#877) a FolderCreate, a FolderUpdate or a BoardMove, or the lookup of imports (#888).
 func boardRequest(r *http.Request) (spec.Envelope, bool) {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/api/dash/v1/")
 	if !ok {
@@ -63,6 +63,8 @@ func boardRequest(r *http.Request) (spec.Envelope, bool) {
 		return spec.UpdateEnvelope, true
 	case r.Method == http.MethodPut && parts[0] == "boards" && len(parts) == 3 && parts[2] == "folder":
 		return spec.BoardMoveEnvelope, true
+	case r.Method == http.MethodPost && rest == "board-imports/lookup":
+		return spec.ImportLookupEnvelope, true
 	case r.Method == http.MethodPost && rest == "folders":
 		return spec.FolderCreateEnvelope, true
 	case r.Method == http.MethodPatch && parts[0] == "folders" && len(parts) == 2:
@@ -127,13 +129,11 @@ func requestCtx(d Deps) func(http.Handler) http.Handler {
 			id, _ := r.Context().Value(requestIDKey{}).(string)
 			// The principal's data scope is built once here and carried as it is to every service
 			// (#576 review r1 #1).
-			principal, actor := core.LocalPrincipal, core.LocalActor()
-			if c, ok := callerFrom(r.Context()); ok && !c.local {
-				principal, actor = core.Principal{}, core.Actor{} // a public path: nobody
-				if c.session != nil {
-					principal, actor = c.session.Principal(), c.session.Actor()
-				}
+			c, asked := callerFrom(r.Context())
+			if !asked { // only a server without sign-in doesn't ask
+				c.local = d.Auth == nil
 			}
+			principal, actor := c.who()
 			if d.Identify != nil {
 				principal, actor = d.Identify(r)
 			}
@@ -147,12 +147,13 @@ func requestCtx(d Deps) func(http.Handler) http.Handler {
 	}
 }
 
-// rcFrom returns the request's core.RequestCtx.
+// rcFrom returns the request's core.RequestCtx. Without one it is nobody's, who holds no permission: never the local
+// user's (#60).
 func rcFrom(ctx context.Context) *core.RequestCtx {
 	if rc, ok := ctx.Value(requestCtxKey{}).(*core.RequestCtx); ok {
 		return rc
 	}
-	return &core.RequestCtx{Actor: core.LocalActor()}
+	return &core.RequestCtx{}
 }
 
 // errResponse is an error answer of any board operation: the error envelope, or the
@@ -301,7 +302,16 @@ func (b *boards) fail(ctx context.Context, op string, err error, submitted json.
 	var ce *core.ConflictError
 	var fe *core.FolderError
 	var me *core.MoveConfirmError
+	var ie *core.ImportedError
+	var ee *core.ImportEditedError
+	var ke *core.ImportKeyError
 	switch {
+	case errors.As(err, &ie):
+		return errResponse{status: http.StatusConflict, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Conflict, Message: ie.Error(), Hint: hint("reason", "imported", "uid", ie.UID)}}}
+	case errors.As(err, &ee):
+		return errResponse{status: http.StatusConflict, body: api.BoardConflict{Error: api.ErrorBody{Code: api.Conflict, Message: ee.Error(), Hint: hint("reason", "edited")}, Current: toAPIBoard(ee.Current)}}
+	case errors.As(err, &ke):
+		return *invalidFields([]spec.FieldError{{Pointer: "/import/key", MessageKey: importKeyOther}})
 	case errors.As(err, &me):
 		return moveConflict(me)
 	case errors.As(err, &fe):
@@ -356,6 +366,9 @@ func (b *boards) CreateBoard(ctx context.Context, req api.CreateBoardRequestObje
 	if !b.available() {
 		return errUnavailable, nil
 	}
+	if bad := createImportFaults(req.Body.Import); bad != nil {
+		return *bad, nil
+	}
 	board, err := b.createIn(ctx, req.Body)
 	if err != nil {
 		return b.fail(ctx, "create", err, nil), nil
@@ -397,7 +410,10 @@ func (b *boards) UpdateBoard(ctx context.Context, req api.UpdateBoardRequestObje
 	if utf8.RuneCountInString(message) > maxMessageRunes || !utf8.ValidString(message) || containsNUL(message) {
 		return envelope(http.StatusBadRequest, api.Invalid, "message must be valid text of at most 500 characters"), nil
 	}
-	res, err := b.deps.Boards.SaveBoard(ctx, rcFrom(ctx), req.Uid, ifMatch, req.Body.Spec, message)
+	if bad := importFaults(req.Body.Import); bad != nil {
+		return *bad, nil
+	}
+	res, err := b.saveAs(ctx, req.Uid, ifMatch, req.Body, message)
 	if err != nil {
 		return b.fail(ctx, "save", err, req.Body.Spec), nil
 	}

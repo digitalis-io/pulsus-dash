@@ -13,6 +13,7 @@ import type {
   FrameSummary,
   HoverEvent,
   HoverRow,
+  LineStyle,
   VisSpec,
 } from '../engine/api';
 import { ChartEngineContext } from '../engine/index';
@@ -581,6 +582,27 @@ describe('component hover', () => {
     act(() => {
       f.emit('hover', null);
     });
+    fireEvent.keyDown(slider, { key: 'Escape' });
+    expect(outer).toEqual(['Escape']);
+    document.removeEventListener('keydown', listen);
+  });
+
+  it('Escape right after End, before the crosshair is shown, stays in the chart too', async () => {
+    await ready(LINE7);
+    const outer: string[] = [];
+    const listen = (e: KeyboardEvent): void => {
+      outer.push(e.key);
+    };
+    document.addEventListener('keydown', listen);
+    const slider = screen.getByRole('slider');
+    // As the engine does, which has the crosshair at once and shows it a frame later.
+    const engineKey = (e: KeyboardEvent): void => {
+      e.preventDefault();
+    };
+    slider.addEventListener('keydown', engineKey);
+    fireEvent.keyDown(slider, { key: 'Escape' });
+    expect(outer).toEqual([]);
+    slider.removeEventListener('keydown', engineKey);
     fireEvent.keyDown(slider, { key: 'Escape' });
     expect(outer).toEqual(['Escape']);
     document.removeEventListener('keydown', listen);
@@ -1200,6 +1222,63 @@ describe('unit:area-allowed (#282 Part 2b §4.3, T08-019)', () => {
     } finally {
       globalThis.matchMedia = saved;
     }
+  });
+
+  it('no fill when not allowed (#565)', () => {
+    const FORCED = '(forced-colors: active)';
+    const media = fakeMedia({ [FORCED]: true });
+    const saved = globalThis.matchMedia;
+    globalThis.matchMedia = media.mm as unknown as typeof globalThis.matchMedia;
+    try {
+      const engine = fakeEngine();
+      const filled: LineStyle = {
+        fill: { opacity: 40, gradient: 'none' },
+        stack: null,
+        points: 'auto',
+      };
+      const key = DATA.series[0]?.key ?? '';
+      const own: LineStyle = { ...filled, width: 0 };
+      const spec: VisSpec = { ...LINE7, style: filled, seriesStyle: { [key]: { own } } };
+      renderFrame(engine, spec, DATA);
+      const sent = (): Extract<VisSpec, { kind: 'line' }> =>
+        lastFrame(engine).last('setSpec')?.[0] as Extract<VisSpec, { kind: 'line' }>;
+      expect(sent().style?.fill).toBeNull();
+      // A series that was its fill alone is a line.
+      expect(sent().seriesStyle?.[key]?.own).toMatchObject({ fill: null, width: 1.5 });
+      act(() => {
+        media.set(FORCED, false);
+      });
+      expect(sent().style).toEqual(filled);
+      expect(sent().seriesStyle?.[key]?.own).toEqual(own);
+    } finally {
+      globalThis.matchMedia = saved;
+    }
+  });
+});
+
+describe('the right axis and the corner (#883)', () => {
+  it.each([
+    ['its title', { label: 'p99 latency' }, '24px'],
+    ['no title', {}, ''],
+    ['its title hidden', { label: 'p99 latency', placement: 'hidden' as const }, ''],
+  ])('%s: what lies in the corner stands under it', async (_, axis, want) => {
+    const engine = fakeEngine();
+    renderFrame(
+      engine,
+      { ...LINE7, axes: [{ side: 'right', ...axis }], seriesStyle: { k1: { axis: 'right' } } },
+      DATA,
+    );
+    await waitFor(() => {
+      expect(engine.frames).toHaveLength(1);
+    });
+    act(() => {
+      lastFrame(engine).emit('a11y', {
+        ...summary('line', 3, 7, 7, 7),
+        plot: { x: 40, y: 24, width: 200, height: 100 },
+      });
+    });
+    const host = document.querySelector<HTMLElement>('[data-chart-frame]');
+    expect(host?.style.getPropertyValue('--right-title')).toBe(want);
   });
 });
 

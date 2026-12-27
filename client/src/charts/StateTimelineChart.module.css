@@ -14,7 +14,9 @@
   min-height: 0;
 }
 
+/* Without a host's height (Explore): `flex: 1` would leave it none. */
 .fixed {
+  flex: none;
   height: var(--size-chart);
 }
 

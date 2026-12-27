@@ -74,7 +74,12 @@ pub fn apply_view(list: &mut DrawList, camera: &Camera, p: f64, css: Size64, inf
 /// The series `idx` of `chunk` as a chunk of their own (the right axis's split, §4.6), with an id
 /// derived from the chunk's and `tag`, so a rebuild hits the renderer's resident buffers.
 pub fn subset(chunk: &Chunk, idx: &[usize], tag: u64) -> Chunk {
-    let mut b = ChunkBuilder::explicit(ChunkId(chunk.id.0 ^ (tag << 52)));
+    subset_as(chunk, idx, ChunkId(chunk.id.0 ^ (tag << 52)))
+}
+
+/// [`subset`] with the id `id`.
+pub(crate) fn subset_as(chunk: &Chunk, idx: &[usize], id: ChunkId) -> Chunk {
+    let mut b = ChunkBuilder::explicit(id);
     for &s in idx {
         let vs = chunk.series_values(s);
         let ts: Vec<f64> = (0..vs.len()).map(|k| chunk.t_ms(s, k)).collect();

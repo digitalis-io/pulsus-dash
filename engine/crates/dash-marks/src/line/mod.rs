@@ -5,8 +5,10 @@ mod defer;
 mod fill3d;
 mod gpu;
 mod marks3d;
+mod mixed;
 mod passes;
 mod pipeline;
+mod ranges;
 mod scene;
 mod t1;
 

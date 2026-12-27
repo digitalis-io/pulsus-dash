@@ -9,8 +9,7 @@ import (
 
 // The local users (#60, ENT-001, T11 §4.2, ADR-0089).
 
-// The built-in roles (ENT-003). Until the routes know them, only RoleAdmin gets past the gateway while
-// sign-in is on.
+// The built-in roles (ENT-003); what each may do is authz.RolePermissions.
 const (
 	RoleViewer    = "viewer"
 	RoleResponder = "responder"

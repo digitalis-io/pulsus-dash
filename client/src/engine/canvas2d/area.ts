@@ -201,13 +201,14 @@ export function hasSelection(sel: FrameSelection | null | undefined): boolean {
 
 /**
  * ADR-0036: every shown series' area, clipped to the plot, before any stroke: when the spec asks
- * for it, 1–4 series are shown and there is no selection; each at `chart-area` ÷ shown.
+ * for it, 1–4 series are shown (`of`, whatever their style; `series` are those with an area) and
+ * there is no selection; each at `chart-area` ÷ shown.
  */
 export function drawAreas(
   ctx: Ctx2D,
   spec: VisSpec,
   selection: FrameSelection | null | undefined,
-  shown: readonly SeriesFrame[],
+  shown: { readonly series: readonly SeriesFrame[]; readonly of: number },
   window: TimeWindow,
   plot: PlotRect,
   domain: ValueRange,
@@ -215,13 +216,13 @@ export function drawAreas(
   paint?: AreaPaint,
 ): void {
   if (spec.kind !== 'line' || spec.area !== true) return;
-  if (shown.length < 1 || shown.length > MAX_AREA_SERIES || hasSelection(selection)) return;
-  const alpha = opacity['chart-area'] / shown.length;
+  if (shown.of < 1 || shown.of > MAX_AREA_SERIES || hasSelection(selection)) return;
+  const alpha = opacity['chart-area'] / shown.of;
   ctx.save();
   ctx.beginPath();
   ctx.rect(plot.x, plot.y, plot.width, plot.height);
   ctx.clip();
-  for (const s of shown) {
+  for (const s of shown.series) {
     const cols = lineColumns(s.timestamps, s.values, window, plot);
     // On to the samples past the plot's edges (clipped), with the line (`edgeSegments.ts`).
     fillArea(ctx, cols, plot, domain, colourOf(s), alpha, edgeJoins(s, window, plot), paint);

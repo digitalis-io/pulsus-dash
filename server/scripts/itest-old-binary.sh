@@ -36,7 +36,8 @@
 # TestOldVersionsOldBinary whenever it predates migration 44 (the delete that looks only at policy versions that can still send, #771) and this one has it, and
 # TestFoldersOldBinary whenever it predates migration 46 (board folders, #877) and this one has it, and
 # TestPersonalOldBinary whenever its schema is 46 and this one has migration 47 (the areas of the boards, #879), and
-# TestUsersOldBinary and TestSignInSwitchOldBinary whenever its schema is 47 and this one has migration 48 (users and sessions, #60). A required local gate for every change to the board schema or spec (hosted CI is
+# TestUsersOldBinary and TestSignInSwitchOldBinary whenever its schema is 47 and this one has migration 48 (users and sessions, #60), and
+# TestImportsOldBinary whenever its schema is 48 and this one has migration 49 (the import records, #888). A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -235,4 +236,7 @@ for t in TestUsersOldBinary TestSignInSwitchOldBinary; do
     fail "$t did not pass for schema $OLD_SCHEMA < 48 <= $CUR_SCHEMA"
   fi
 done
+if [ "$OLD_SCHEMA" -eq 48 ] && [ "$CUR_SCHEMA" -ge 49 ] && ! grep -qE -- '^--- PASS: TestImportsOldBinary \(' "$LOG"; then
+  fail "TestImportsOldBinary did not pass for schema $OLD_SCHEMA < 49 <= $CUR_SCHEMA"
+fi
 echo "itest-old-binary: PASS"

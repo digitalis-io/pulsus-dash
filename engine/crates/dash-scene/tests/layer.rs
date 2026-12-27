@@ -303,6 +303,7 @@ fn build_layer_items() {
                 MarkItem::Overlay { .. } => "Overlay",
                 MarkItem::Fill { .. } => "Fill",
                 MarkItem::Marks { .. } => "Marks",
+                MarkItem::Sweep => "Sweep",
                 MarkItem::Text { .. } => "Text",
                 MarkItem::Planes { .. } => "Planes",
             })

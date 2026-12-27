@@ -156,6 +156,22 @@ describe('pin and detach (#528, ALR-101)', () => {
     expect(screen.getByText('Save your changes first')).toBeTruthy();
   });
 
+  it('a board in Personal is apart and can’t be chosen (#879)', async () => {
+    const api = stub();
+    await api.moveBoard('demo', 'checkout', 'personal');
+    const r = await api.createAlertRule(SPEC);
+    const { user } = open(api, r.uid);
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Pin to a board…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Pin to a board' });
+    await user.click(within(dialog).getByRole('button', { name: /Board/ }));
+    const group = await screen.findByRole('group', { name: 'Personal' });
+    expect(within(group).getByRole('option', { name: 'Checkout overview' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
   it('re-applies a pin on the rule another user saved', async () => {
     const api = stub();
     const r = await api.createAlertRule(SPEC);

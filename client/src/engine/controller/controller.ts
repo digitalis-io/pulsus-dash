@@ -125,6 +125,8 @@ export class FrameController {
   private readonly tileHandlers: readonly Handler[];
   private tileListening = false;
   private readonly canvasHandlers: readonly Handler[];
+  /** The last press was a finger's. */
+  private touched = false;
   /** In 3D (#69 Part 1): the view controller has the input. */
   private suspended = false;
   private readonly keyHandlers: readonly Handler[];
@@ -144,6 +146,7 @@ export class FrameController {
       listen('pointercancel', this.cancelPress.bind(this)),
       listen('lostpointercapture', this.cancelPress.bind(this)),
       listen('pointerleave', this.onPointerLeave.bind(this)),
+      listen('click', this.onClick.bind(this)),
       listen('dblclick', this.onDoubleClick.bind(this)),
       listen('contextmenu', this.onContextMenu.bind(this)),
       listen('wheel', this.onWheel.bind(this), active),
@@ -842,6 +845,7 @@ export class FrameController {
   }
 
   private onPointerDown(e: PointerEvent): void {
+    this.touched = e.pointerType === 'touch';
     if (this.isBar()) {
       if (this.bar?.down(e, this.local(e)) === true) this.capture(e.pointerId);
       return;
@@ -975,6 +979,16 @@ export class FrameController {
     this.rightPress = false;
     if (this.rightTimer !== null) this.deps.clearTimer(this.rightTimer);
     this.rightTimer = null;
+  }
+
+  /**
+   * A finger's tap selects what is under it (#871). Its press is the page's, to scroll by, and the browser tells
+   * the two apart: only a tap ends in a click. A mouse's click has selected at its release.
+   */
+  private onClick(e: MouseEvent): void {
+    if (this.isBar() || !this.touched) return;
+    const p = this.local(e);
+    if (this.zoneAt(p) === 'plot') this.host.select(p);
   }
 
   private onDoubleClick(e: MouseEvent): void {

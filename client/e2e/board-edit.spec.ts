@@ -218,6 +218,8 @@ test.describe('e2e:board-tall', () => {
       const container = page.locator('[data-board-grid]').first();
       const check = async (): Promise<void> => {
         await far.scrollIntoViewIfNeeded();
+        // In view, the panel takes the place of its placeholder: another element.
+        await expect(far).not.toHaveAttribute('data-panel-placeholder');
         const g = await container.boundingBox();
         const b = await far.boundingBox();
         if (g === null || b === null) throw new Error('no box');
@@ -368,7 +370,7 @@ test.describe('e2e:board-sections', () => {
       expect((await stored()).map((s) => s.collapsed)).toEqual([true, false]);
 
       // 4. Copy link reproduces the view in a fresh context.
-      await page.getByRole('button', { name: 'Share' }).click();
+      await page.getByRole('button', { name: 'Share', exact: true }).click();
       const share = page.getByRole('dialog', { name: 'Share board' });
       // The checkbox's input is visually hidden: press its label.
       await share.getByText('Keep relative', { exact: true }).click();

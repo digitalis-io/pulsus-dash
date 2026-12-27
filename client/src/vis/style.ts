@@ -11,7 +11,8 @@
  * are negated and stacked, `connect` and the break-above on the series as drawn). The axis lands
  * with #408.
  */
-import type { VisOptions } from '../api/types';
+import { overStyle } from './overStyle';
+import type { LineStyleOptions, VisOptions } from '../api/types';
 import type { SeriesFrame } from '../data/frames';
 import type {
   DashStyle,
@@ -22,9 +23,12 @@ import type {
   Unit,
   VisSpec,
 } from '../engine/api';
-import { DEFAULT_BAR, DEFAULT_DASH, negatedSeries } from './drawStyle';
+import type { ExploreResult } from './autovis';
+import { size } from '../styles/tokens';
+import { DEFAULT_BAR, DEFAULT_DASH, DEFAULT_POINT_SIZE, negatedSeries } from './drawStyle';
 import {
   gapAboveOf,
+  interpolationOf,
   missingData,
   missingKey,
   nullsOf,
@@ -136,22 +140,171 @@ export function resolveStyle(
 }
 
 /**
- * One `LineStyle` per series key (T27 §5): the panel's style, then each key's override (T28, #158;
- * none until then) member by member.
+ * A line's missing-data default from its answer (T27-002, plan #411 §4.2): `zero` for a LogQL
+ * count of log lines, else `gap`. The renderer (`withStyle`), a series' own style (#565) and the
+ * editor's Missing data read this one rule; a stored `nulls` always wins over it.
  */
-export function resolveStyles(
-  _kind: 'line',
-  options: VisOptions | undefined,
-  overrides: ReadonlyMap<string, Partial<LineStyle>>,
-  keys: readonly string[],
-): ReadonlyMap<string, LineStyle> {
-  const base = resolveStyle(options);
-  return new Map(keys.map((k) => [k, { ...base, ...overrides.get(k) }]));
+export function implicitNulls(r: ExploreResult | undefined): 'gap' | 'zero' {
+  return r?.kind === 'series' && r.countLike === true ? 'zero' : 'gap';
+}
+
+/**
+ * The panel options a right-axis series beside left ones is drawn with (#565, T27-010): a plain
+ * line, of the panel's width, stack, transform and missing data; no fill, no points, solid, linear.
+ */
+export function plainOptions(o: VisOptions | undefined): VisOptions {
+  const out: VisOptions = { fillOpacity: 0, showPoints: 'never' };
+  if (o === undefined) return out;
+  if (o.lineWidth !== undefined && o.lineWidth > 0) out.lineWidth = o.lineWidth;
+  if (o.stack !== undefined) out.stack = o.stack;
+  if (o.stackGroup !== undefined) out.stackGroup = o.stackGroup;
+  if (o.transform !== undefined) out.transform = o.transform;
+  if (o.nulls !== undefined) out.nulls = o.nulls;
+  if (o.connectBelowMs !== undefined) out.connectBelowMs = o.connectBelowMs;
+  if (o.gapAboveMs !== undefined) out.gapAboveMs = o.gapAboveMs;
+  return out;
+}
+
+/** `plainOptions` of a resolved style: what the renderers draw such a series with. */
+export function plainOf(s: LineStyle): LineStyle {
+  return {
+    fill: null,
+    stack: s.stack,
+    points: 'never',
+    ...(s.width === undefined || s.width === 0 ? {} : { width: s.width }),
+    ...(s.negateY === true ? { negateY: true } : {}),
+    ...(s.nulls === undefined ? {} : { nulls: s.nulls }),
+    ...(s.gapAboveMs === undefined ? {} : { gapAboveMs: s.gapAboveMs }),
+  };
+}
+
+/**
+ * One series' own style (`SeriesStyle.own`, #565): the option keys its overrides set (`set`) over
+ * the options it is drawn with otherwise (`base`: the panel's, or `plainOptions` of them), resolved
+ * as a panel's are. A fill of opacity 0 is no fill.
+ */
+export function resolveOwn(
+  base: VisOptions | undefined,
+  set: LineStyleOptions,
+  defaultNulls: NullsStyle | null = null,
+): LineStyle {
+  const s = resolveStyle(overStyle<VisOptions>(base, set), defaultNulls);
+  const none = s.fill !== null && s.fill !== 'auto' && s.fill.opacity === 0;
+  return none ? { ...s, fill: null } : s;
+}
+
+/**
+ * `s` where no fill may be drawn (forced colours, reduced transparency; ADR-0036 decision 5): no
+ * fill, bars solid, and a series that was its fill alone (width 0) a line.
+ */
+export function withoutFill(s: LineStyle): LineStyle {
+  if (s.fill === null) return s;
+  const lost = s.fill !== 'auto' && s.fill.opacity > 0 && s.width === 0 && s.draw !== 'bars';
+  return { ...s, fill: null, ...(lost ? { width: size['chart-line'] } : {}) };
 }
 
 /** The style a line spec draws with: its `style`, else the ADR-0036 picture. */
 export function styleOf(spec: VisSpec): LineStyle {
   return spec.kind === 'line' ? (spec.style ?? AUTO_STYLE) : AUTO_STYLE;
+}
+
+/** The side a series is drawn on: right when a right axis is specified and its style says so. */
+export function seriesSide(spec: VisSpec, key: string): 'left' | 'right' {
+  if (spec.kind !== 'line' || spec.axes?.some((a) => a.side === 'right') !== true) return 'left';
+  return spec.seriesStyle?.[key]?.axis === 'right' ? 'right' : 'left';
+}
+
+/** Whether any series of `spec` has a style of its own (#565). */
+export function hasOwnStyles(spec: VisSpec): boolean {
+  if (spec.kind !== 'line' || spec.seriesStyle === undefined) return false;
+  return Object.values(spec.seriesStyle).some((s) => s.own !== undefined);
+}
+
+/**
+ * The style series `key` is drawn with (#565, T27-010): its own; else the panel's on the left or on
+ * the only axis in use, and a plain line on the right of a `split` spec (series on both axes).
+ */
+export function styleFor(spec: VisSpec, key: string, split: boolean): LineStyle {
+  const own = spec.kind === 'line' ? spec.seriesStyle?.[key]?.own : undefined;
+  if (own !== undefined) return own;
+  const panel = styleOf(spec);
+  return split && seriesSide(spec, key) === 'right' ? plainOf(panel) : panel;
+}
+
+/** The members of `s` with every default written out: equal texts draw the same. */
+function styleText(s: LineStyle): string {
+  const nulls = nullsOf(s);
+  const bar = s.bar ?? DEFAULT_BAR;
+  return JSON.stringify([
+    s.fill !== null && s.fill !== 'auto' ? [s.fill.opacity, s.fill.gradient] : s.fill,
+    s.stack === null ? null : [s.stack.mode, s.stack.group],
+    s.draw ?? 'line',
+    s.width ?? size['chart-line'],
+    s.dash ?? null,
+    s.points ?? 'never',
+    s.pointSize ?? DEFAULT_POINT_SIZE,
+    s.negateY === true,
+    [bar.width, bar.align],
+    interpolationOf(s),
+    [nulls.mode, nulls.mode === 'connect' ? nulls.belowMs : null],
+    gapAboveOf(s),
+  ]);
+}
+
+/** Series drawn together: one axis, one style; `series` are their indices, ascending. */
+export interface StyleGroup {
+  readonly side: 'left' | 'right';
+  readonly style: LineStyle;
+  readonly series: readonly number[];
+}
+
+/**
+ * The series `keys` (in legend order) by axis and style (#565, T27-010; the engine's
+ * `style_groups`): left before right, then the group the side draws without an own style, then by
+ * first series. An own style equal to its side's joins that group; one style on one axis is one
+ * group.
+ */
+export function styleGroups(spec: VisSpec, keys: readonly string[]): readonly StyleGroup[] {
+  const panel = styleOf(spec);
+  if (spec.kind !== 'line' || spec.seriesStyle === undefined) {
+    return [{ side: 'left', style: panel, series: keys.map((_, i) => i) }];
+  }
+  const sides = keys.map((k) => seriesSide(spec, k));
+  const split = sides.includes('left') && sides.includes('right');
+  const groups = new Map<string, { side: 'left' | 'right'; style: LineStyle; series: number[] }>();
+  const base = {
+    left: styleText(panel),
+    right: styleText(split ? plainOf(panel) : panel),
+  };
+  keys.forEach((k, i) => {
+    const side = sides[i] ?? 'left';
+    const style = styleFor(spec, k, split);
+    const id = `${side}${styleText(style)}`;
+    const g = groups.get(id);
+    if (g === undefined) groups.set(id, { side, style, series: [i] });
+    else g.series.push(i);
+  });
+  const rank = (id: string, g: StyleGroup): number =>
+    (g.side === 'right' ? 2 : 0) + (id === `${g.side}${base[g.side]}` ? 0 : 1);
+  return [...groups.entries()]
+    .sort(
+      ([ia, a], [ib, b]) => rank(ia, a) - rank(ib, b) || (a.series[0] ?? 0) - (b.series[0] ?? 0),
+    )
+    .map(([, g]) => g);
+}
+
+/**
+ * The series of `spec` as drawn, each in its own style (`styleFor`) and each axis's stacks apart:
+ * `stackedOf` with one style for all when no series has another.
+ */
+export function drawnOf(series: readonly SeriesFrame[], spec: VisSpec): StackedFrame {
+  if (spec.kind !== 'line' || spec.seriesStyle === undefined)
+    return stackedOf(series, styleOf(spec));
+  const right = (key: string): boolean => seriesSide(spec, key) === 'right';
+  const n = series.filter((s) => right(s.key)).length;
+  const split = n > 0 && n < series.length;
+  if (!split && !hasOwnStyles(spec)) return stackedOf(series, styleOf(spec), right);
+  return stackedOf(series, (key) => styleFor(spec, key, split), right);
 }
 
 /**
@@ -278,7 +431,8 @@ export function stackSeries(
  */
 export function axisUnitOf(spec: VisSpec, side: 'left' | 'right' = 'left'): Unit {
   if (spec.kind !== 'line') return spec.unit;
-  if (spec.style?.stack?.mode === 'percent') return { kind: 'percent' };
+  // With an own style in play the host writes each axis's unit, percent included (#565, T27-006).
+  if (!hasOwnStyles(spec) && spec.style?.stack?.mode === 'percent') return { kind: 'percent' };
   return spec.axes?.find((a) => a.side === side)?.unit ?? spec.unit;
 }
 
@@ -296,20 +450,19 @@ export function transformsValues(style: LineStyle): boolean {
 }
 
 /**
- * `out` with `connect` and the break-above (T27-002) applied to each drawn series, its base and
- * its raw values kept parallel; `out` itself when `style` has neither.
+ * `out` with `connect` and the break-above (T27-002) of its style applied to each drawn series, its
+ * base and its raw values kept parallel; `out` itself when no style has either.
  */
-function withMissing(out: StackedFrame, style: LineStyle): StackedFrame {
-  const nulls = nullsOf(style);
-  const gap = gapAboveOf(style);
-  if (nulls.mode !== 'connect' && gap === null) return out;
+function withMissing(out: StackedFrame, styles: readonly LineStyle[]): StackedFrame {
+  if (!styles.some((s) => nullsOf(s).mode === 'connect' || gapAboveOf(s) !== null)) return out;
   const series: SeriesFrame[] = [];
   const bases: (Float64Array | null)[] = [];
   const raw: Float64Array[] = [];
   out.series.forEach((s, k) => {
     const base = out.bases[k] ?? null;
     const r = out.raw[k] ?? s.values;
-    const m = missingData(s.timestamps, s.values, base, r, nulls, gap);
+    const style = styles[k] ?? AUTO_STYLE;
+    const m = missingData(s.timestamps, s.values, base, r, nullsOf(style), gapAboveOf(style));
     series.push(m.ts === s.timestamps ? s : { ...s, timestamps: m.ts, values: m.top });
     bases.push(m.base);
     raw.push(m.raw);
@@ -319,20 +472,25 @@ function withMissing(out: StackedFrame, style: LineStyle): StackedFrame {
 
 const stacked = new WeakMap<readonly SeriesFrame[], Map<string, StackedFrame>>();
 
+/** What of `s` changes the values drawn: the cache key of its stacked frame. */
+const valuesKey = (s: LineStyle): string =>
+  `${s.stack === null ? '' : `${s.stack.mode}\u0000${s.stack.group}`}\u0000${s.negateY === true ? 'neg' : ''}\u0000${missingKey(s)}`;
+
 /**
- * `stackSeries` of `series` under one panel-level `style`, each axis on its own (`right`, T27-004),
- * cached per series list, style and sides; the series as they are (null bases) when the style
- * neither stacks nor transforms the values. The order (T27-002, T27-004, T27-005): `zero` draws a NaN as 0, the values are negated, stacked,
- * and then `connect` and the break-above apply to the series as drawn; the raw values stay the
- * data's (a zeroed NaN stays NaN: the tooltip reads "no value").
+ * `stackSeries` of `series` under `style`, one for all or one per key (#565), each axis on its own
+ * (`right`, T27-004), cached per series list, styles and sides; the series as they are (null bases)
+ * when no style stacks or transforms the values. The order (T27-002, T27-004, T27-005), per series:
+ * `zero` draws a NaN as 0, the values are negated, stacked, and then `connect` and the break-above
+ * apply to the series as drawn; the raw values stay the data's (a zeroed NaN stays NaN: the tooltip
+ * reads "no value").
  */
 export function stackedOf(
   series: readonly SeriesFrame[],
-  style: LineStyle,
+  style: LineStyle | ((key: string) => LineStyle),
   right?: (key: string) => boolean,
 ): StackedFrame {
-  const negate = style.negateY === true;
-  if (!transformsValues(style)) {
+  const styles = series.map((s) => (typeof style === 'function' ? style(s.key) : style));
+  if (!styles.some(transformsValues)) {
     return {
       series,
       bases: series.map(() => null),
@@ -345,41 +503,83 @@ export function stackedOf(
     byStyle = new Map();
     stacked.set(series, byStyle);
   }
-  const st = style.stack;
   // Only a stack depends on the sides.
   const sides =
-    st === null || right === undefined ? '' : series.map((s) => (right(s.key) ? 1 : 0)).join('');
-  const k = `${sides}\u0000${st === null ? '' : `${st.mode}\u0000${st.group}`}\u0000${negate ? 'neg' : ''}\u0000${missingKey(style)}`;
+    right === undefined || !styles.some((s) => s.stack !== null)
+      ? ''
+      : series.map((s) => (right(s.key) ? 1 : 0)).join('');
+  const k = `${sides}\u0001${typeof style === 'function' ? styles.map(valuesKey).join('\u0001') : valuesKey(style)}`;
   let f = byStyle.get(k);
   if (f === undefined) {
-    const zero = nullsOf(style).mode === 'zero';
-    const zeroed = zero ? series.map((s) => ({ ...s, values: zeroNulls(s.values) })) : series;
+    const negate = styles.map((s) => s.negateY === true);
+    const zero = styles.map((s) => nullsOf(s).mode === 'zero');
+    const zeroed = zero.includes(true)
+      ? series.map((s, i) => (zero[i] === true ? { ...s, values: zeroNulls(s.values) } : s))
+      : series;
     // T27-005: the values are negated before they stack.
-    const src = negate ? negatedSeries(zeroed) : zeroed;
-    const out = stackSeries(src, () => style, right);
+    const flipped = negate.includes(true) ? negatedSeries(zeroed) : zeroed;
+    const src = negate.includes(false)
+      ? zeroed.map((s, i) => (negate[i] === true ? (flipped[i] ?? s) : s))
+      : flipped;
+    const byKey = new Map(series.map((s, i) => [s.key, styles[i] ?? AUTO_STYLE]));
+    const out = stackSeries(src, (key) => byKey.get(key) ?? AUTO_STYLE, right);
     // The raw values are the data's own on the drawn times: never zeroed, never negated.
-    const own =
-      zero || negate
-        ? {
-            ...out,
-            raw: out.series.map((d, i) => {
-              const data = series[i];
-              return data === undefined ? d.values : onTimes(data, d.timestamps);
-            }),
-          }
-        : out;
-    f = withMissing(own, style);
+    const raw = out.raw.map((r, i) => {
+      const [data, drawn] = [series[i], out.series[i]];
+      if ((zero[i] !== true && negate[i] !== true) || data === undefined || drawn === undefined) {
+        return r;
+      }
+      return onTimes(data, drawn.timestamps);
+    });
+    f = withMissing({ ...out, raw }, styles);
     byStyle.set(k, f);
   }
   return f;
 }
 
+/** Whether any of `series` is drawn negated (T27-005). */
+export function negatesAny(spec: VisSpec, series: readonly SeriesFrame[]): boolean {
+  if (!hasOwnStyles(spec)) return styleOf(spec).negateY === true;
+  return series.some((s) => styleFor(spec, s.key, false).negateY === true);
+}
+
+/** How a series' swatch draws its style: a stroke's pattern, points alone, or bars. */
+export type SwatchShape = 'line' | 'dash' | 'dot' | 'disc' | 'square';
+
 /**
- * The JSON of a line frame spec's `{style, axes}` (absent: null); null for any other kind. The
+ * The swatch shape of each of `spec`'s series `keys` (#565, T28 §4.3); null when no series has a
+ * style of its own, where a swatch is a plain square.
+ */
+export function swatchShapes(
+  spec: VisSpec,
+  keys: readonly string[],
+): ((key: string) => SwatchShape) | null {
+  if (!hasOwnStyles(spec)) return null;
+  const sides = new Set(keys.map((k) => seriesSide(spec, k)));
+  return (key) => {
+    const s = styleFor(spec, key, sides.size > 1);
+    if (s.draw === 'bars') return 'square';
+    if (s.draw === 'points') return 'disc';
+    // Its fill alone.
+    if (s.width === 0 && s.fill !== null) return 'square';
+    return s.dash === undefined || s.dash === null ? 'line' : s.dash === 'dot' ? 'dot' : 'dash';
+  };
+}
+
+/**
+ * The JSON of a line frame spec's `{style, axes}` (absent: null), and its `own` styles by series
+ * key when it has any (#565); null for any other kind. The
  * editor's preview and the board panel carry it as `data-panel-style` (plan #411 §4.4), so a test
  * can see the preview draw what the saved spec draws.
  */
 export function styleSignature(spec: VisSpec): string | null {
   if (spec.kind !== 'line') return null;
-  return JSON.stringify({ style: spec.style ?? null, axes: spec.axes ?? null });
+  const own = Object.entries(spec.seriesStyle ?? {}).flatMap(([k, s]) =>
+    s.own === undefined ? [] : [[k, s.own] as const],
+  );
+  return JSON.stringify({
+    style: spec.style ?? null,
+    axes: spec.axes ?? null,
+    ...(own.length === 0 ? {} : { own: Object.fromEntries(own) }),
+  });
 }

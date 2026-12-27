@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -133,6 +134,11 @@ func (a *btAuthz) RuleAllowed(_ context.Context, _ *core.RequestCtx, p core.Perm
 
 func (a *btAuthz) TeamRulesWritable(_ context.Context, _ *core.RequestCtx, team string) (bool, error) {
 	return slices.Contains(a.writable, team), a.err
+}
+
+// Holds lets every route through: the tests ask about the rule and the board.
+func (*btAuthz) Holds(context.Context, *core.RequestCtx, core.Permission) (bool, error) {
+	return true, nil
 }
 
 func (a *btAuthz) BoardAllowed(context.Context, *core.RequestCtx, core.Permission, string) (bool, error) {
@@ -557,6 +563,65 @@ func TestBacktestLogQL(t *testing.T) {
 	rec := postAccept(btGateway(&btUpstream{Server: up}, btDeps{}), backtestPath, btBody(lines, btT0, btT0, ""), "")
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "rule.preview.notMetric") {
 		t.Errorf("log lines at one tick: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestBacktestDSFOffGrid: a chunk whose from is off the rule's grid (a saved rule's offset, a from
+// between ticks, a pastMs) answers in DSF with the grid and the values of the JSON answer.
+func TestBacktestDSFOffGrid(t *testing.T) {
+	const logql = `{"kind":"threshold","queries":[{"ref":"A","lang":"logql","text":"sum(count_over_time({app=\"x\"}[1m]))"}],"condition":{"ref":"A"},"interval":"1m"}`
+	saved := ruleWithOffset(t, 17_000)
+	uid := `,"ruleUid":"` + saved.UID + `"`
+	for _, l := range []struct{ lang, draft string }{{"promql", promDraft("x", "1m", "")}, {"logql", logql}} {
+		for _, c := range []struct {
+			name  string
+			from  int64
+			extra string
+			start int64
+		}{
+			{"on ticks", btT0, "", btT0},
+			{"from off a tick", btT0 + 1, "", btT0 + minute},
+			{"a saved rule's offset", btT0, uid, btT0 + 17_000},
+			{"a saved rule, from past its tick", btT0 + 17_001, uid, btT0 + minute + 17_000},
+			{"pastMs", btT0, `,"pastMs":90000`, btT0 - 90_000},
+			{"pastMs, from off a tick", btT0 + 1, `,"pastMs":90000`, btT0 + minute - 90_000},
+			{"pastMs of a saved rule", btT0, uid + `,"pastMs":90000`, btT0 + 17_000 - 90_000},
+		} {
+			t.Run(l.lang+"/"+c.name, func(t *testing.T) {
+				u := newBtUpstream(t, 2, func(ms int64) float64 { return float64(ms / 1000 % 97) })
+				h := btGateway(u, btDeps{rules: &fakeRules{rule: saved}})
+				body := btBody(l.draft, c.from, btT0+10*minute, c.extra)
+				want := decodeBt(t, "json", postAccept(h, backtestPath, body, ""))
+				if want.Start != c.start || len(want.Frames) != 2 {
+					t.Fatalf("json: start %d, %d frames; want %d and 2", want.Start, len(want.Frames), c.start)
+				}
+				dsf := readDSF(t, "dsf", postAccept(h, backtestPath, body, dsfAccept))
+				if len(dsf.Errors) != 0 {
+					t.Fatalf("refused in band: %+v", dsf.Errors)
+				}
+				part := onePart(t, "dsf", dsf)
+				end := part.StartMs + int64(part.Len-1)*part.StepMs
+				if part.StartMs != want.Start || end != want.End || part.StepMs != want.Step {
+					t.Errorf("dsf grid %d..%d step %d; json %d..%d step %d", part.StartMs, end, part.StepMs, want.Start, want.End, want.Step)
+				}
+				if part.RequestedStartMs != part.StartMs {
+					t.Errorf("requested start %d, want the grid's first tick %d", part.RequestedStartMs, part.StartMs)
+				}
+				if part.Error != nil || !part.Closed || len(part.Series) != len(want.Frames) {
+					t.Fatalf("dsf part: error %+v, closed %v, %d series", part.Error, part.Closed, len(part.Series))
+				}
+				for i, f := range want.Frames {
+					got := part.Series[i]
+					labels := map[string]string{}
+					for _, kv := range got.Labels {
+						labels[kv[0]] = kv[1]
+					}
+					if !maps.Equal(labels, f.Labels) || !slices.Equal(got.Values, valuesOf(t, f.Values)) || slices.Contains(got.Valid, false) {
+						t.Errorf("series %d: dsf %v %v; json %v %s", i, labels, got.Values, f.Labels, f.Values)
+					}
+				}
+			})
+		}
 	}
 }
 

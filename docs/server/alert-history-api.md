@@ -45,10 +45,10 @@ use the same scope. Times are ms since the Unix epoch.
 
 The schemas are in `api/openapi.yaml`. An instance is `{rule, instance, isPlaceholder, state, since,
 activeAt?, firedAt?, resolvedAt?, lastEvalAt?, value?, flags, dataStatus, severity, entityId?,
-ackedBy?, ackedAt?, labels, annotations}`: `value` is the last sample as its shortest decimal text
+ackedBy?, ackedByName?, ackedAt?, labels, annotations}`: `value` is the last sample as its shortest decimal text
 (`"0.125"`), absent when the sample was not a finite number (the evaluator stores NaN and ±Inf as
 NULL); `flags` names the bits `acked`, `silenced`, `maintenance`, `flapping`, `stale`; `acked`,
-`ackedBy` and `ackedAt` appear only while the ack is effective (its episode, below); `severity`
+`ackedBy`, `ackedByName` (when a user did it: the name as it is now, #60) and `ackedAt` appear only while the ack is effective (its episode, below); `severity`
 and `annotations` are the rule head's. The history's `summary` is `{fired, flaps, acked, mttaMs?,
 lastEvalAt?, lastEvalStatus?}`. A transition is `{at, kind, from?, to, flagsBefore,
 flagsAfter, instance, ruleVersion, severity, dataStatus, value?, threshold?, entityId?, actor?,
@@ -101,7 +101,7 @@ events. Deleted rules are listed too.
 and still ran when it started, at most 2,000 of them (more: `beforeCapped`).
 
 An event is `{rule: {uid, title, deleted}, instance, at, start, startsBefore, state, end?, endedBy?,
-severity, value?, threshold?, ruleVersion, silenced, isPlaceholder, labels, ackedAt?, ackedBy?}`.
+severity, value?, threshold?, ruleVersion, silenced, isPlaceholder, labels, ackedAt?, ackedBy?, ackedByName?}`.
 `at` is its address, a time inside it: its start, except when `startsBefore` says that it is over and
 began before the kept history; `start` is then only the latest it can have begun. Severity, value,
 threshold and version are those of the start; `silenced` is now, or at the end. The ack is the one

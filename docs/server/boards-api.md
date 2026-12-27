@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v33
+## Board spec v34
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 33. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 34. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -68,7 +68,9 @@ groups](#bar-chart-groups-v30)); version 31, the field-config version (#421), ad
 stat's `vis.fields` ([field configuration](#field-configuration-v31)); version 32, the tooltip
 version (#583), adds a line's option `tooltip`, its tooltip's mode and sort ([line
 tooltip](#line-tooltip-v32)); version 33, the log-patterns version (#376), adds a Logs panel's
-options `mode` and `patternBaseline` ([log patterns](#log-patterns-v33)).
+options `mode` and `patternBaseline` ([log patterns](#log-patterns-v33)); version 34, the
+series-style version (#565), adds `style` to a line's overrides ([a style per
+series](#a-style-per-series-v34)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -475,11 +477,35 @@ checked here by `portableRegexIssue`: the rules, then Go's `regexp.Compile("^(?:
 | `axisPlacement` unlisted | the member | `board.fields.axisPlacement.invalid` |
 | `axisPlacement`, `defaults.min` or `defaults.max` on a stat | the member | `board.json.unknownKey` |
 | `set.unit` | `…/set/unit…` | the `vis.unit` keys |
-| a key of a later part (`colour`, `mappings`, `links`, `hideFrom`, `style`, `thresholds`) | the key | `board.json.unknownKey` |
+| a key of a later part (`colour`, `mappings`, `links`, `hideFrom`, `thresholds`) | the key | `board.json.unknownKey` |
 
 The defaults are checked first, then the override count, then each override's matcher and its
 properties in member order. A kind change in the client keeps `fields` between line and stat (on a
 stat without what it refuses) and drops it for any other kind.
+
+#### A style per series (v34)
+
+On a `line`, an override's `set` may hold `style`, the style of the series it matches (#565, [T28
+§6](../../designs/technical/T28-field-configuration-and-import.md#6-data--storage)). Its keys and
+their rules are those of the panel's `vis.options`: `fillOpacity`, `gradientMode`, `stack`,
+`stackGroup`, `drawStyle`, `lineWidth`, `lineStyle`, `dash`, `showPoints`, `pointSize`,
+`transform`, `barWidth`, `barAlignment`, `lineInterpolation`, `nulls`, `connectBelowMs` and
+`gapAboveMs`. A key that is not there leaves what the series has. `style` counts as one of the 24
+properties, whatever it holds.
+
+```json
+{ "match": { "by": "regex", "pattern": "^errors" }, "set": { "style": { "drawStyle": "bars", "fillOpacity": 60 } } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `style` on a stat, or in `defaults` | the member | `board.json.unknownKey` |
+| `tooltip`, `colourBy` or an unknown key in it | `…/set/style/<key>` | `board.json.unknownKey` |
+| `{}` | `…/set/style` | `board.fields.style.invalid` |
+| a value its option refuses | `…/set/style/<key>` | `board.options.<key>.invalid` |
+
+`gradientMode` needs `fillOpacity`, `dash` needs `lineStyle` `dash`, and `connectBelowMs` needs
+`nulls` `connect`, each in the same `style`. `style` is checked after the other members of `set`.
 
 #### Line fill and stacking (v20)
 
@@ -1045,7 +1071,7 @@ sorted by label, and `v31-fields.json` with a line of regex, name and type overr
 defaults and a renamed scalar, and a two-query line with query overrides, and `v32-tooltip.json`
 with a line in `single` mode, one sorted `asc` and one `hidden` in draw order, and
 `v33-log-patterns.json` with a Logs panel in `patterns` with the `1d` baseline and one with the
-`prev` baseline), the option table `option-keys.json`, the unit ids
+`prev` baseline, and `v34-field-style.json` with lines whose overrides set styles), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1069,25 +1095,27 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 33 is the current
-version; a version 1 to 32 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 33 decode unchanged; a one-query panel keeps its `query`). Every write stores version 33. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 34 is the current
+version; a version 1 to 33 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 34 decode unchanged; a one-query panel keeps its `query`). Every write stores version 34. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v32 row | Reads a v33 row | Writes |
+| Server | Reads a v1 to v33 row | Reads a v34 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 33 |
-| the previous release (v32), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 32 |
+| this release | unchanged | parsed | `schema_version` 34 |
+| the previous release (v33), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 33 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v33 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a Logs panel's `vis.options.mode` or `patternBaseline` sent to the previous release (`POST`,
-or `PUT` over a board it can read) is 400, the first field `board.json.unknownKey` at
-`/panels/<i>/vis/options/mode` (or `…/patternBaseline`), so nothing is written. The web client
-shows that refusal as "This server does not support saved log display options yet"
-(`logDisplayUnsupported`), and the editor keeps the last good spec. The v32 → v31 upgrade behaved
+v34 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with an override's `style` sent to the previous release (`POST`, or `PUT` over a board it can read)
+is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/fields/overrides/<j>/set/style`,
+so nothing is written. The web client shows that refusal as "This server does not support a style
+per series yet" (`fieldStyleUnsupported`), and the editor keeps the last good spec. The v33 → v32
+upgrade behaved the same way for a Logs panel's `vis.options.mode` or `patternBaseline`, at
+`/panels/<i>/vis/options/mode` (or `…/patternBaseline`; "This server does not support saved log
+display options yet", `logDisplayUnsupported`). The v32 → v31 upgrade behaved
 the same way for a line's `vis.options.tooltip`, at `/panels/<i>/vis/options/tooltip` ("This
 server does not support these style options yet", `styleUnsupported`). The v31 → v30 upgrade
 behaved the same way for a panel's `vis.fields`, at `/panels/<i>/vis/fields` ("This server does not
@@ -1204,11 +1232,13 @@ match `^[a-z0-9-]{1,40}$`, an unknown or deleted board, or a board of another or
 | Route | Request | Success | Errors |
 |---|---|---|---|
 | `GET /api/dash/v1/boards?q=…&tag=…` | `q`, `tag` optional ([listing and search](#listing-and-search)) | 200 `BoardList` `{"items":[BoardSummary…],"truncated":false,"applied":{},"tagsStale":0}`, most recently updated first, at most 1000 (`truncated` is true when more matched) | 400, 503 |
-| `POST /api/dash/v1/boards` | `{"spec":{…},"folder":"…"}` (`folder` optional: a folder's uid, `root` or `personal`) | 201 `Board`, headers `ETag` and `Location: /api/dash/v1/boards/<uid>` | 400, 413, 503 |
+| `POST /api/dash/v1/boards` | `{"spec":{…},"folder":"…","import":{…}}` (`folder` optional: a folder's uid, `root` or `personal`; `import` only for an [imported board](#imported-boards)) | 201 `Board`, headers `ETag` and `Location: /api/dash/v1/boards/<uid>` | 400, 409 (imports), 413, 503 |
 | `GET /api/dash/v1/boards/{uid}` | — | 200 `Board`, header `ETag` | 404, 503 |
-| `PUT /api/dash/v1/boards/{uid}` | `If-Match`; `{"spec":{…},"message":"…"}` (`message` optional, at most 500 characters) | 200 `{"board":Board,"changed":true}`, header `ETag` | 400, 404, 409, 413, 428, 503 |
+| `PUT /api/dash/v1/boards/{uid}` | `If-Match`; `{"spec":{…},"message":"…","import":{…}}` (`message` optional, at most 500 characters; `import` for the replace of an [imported board](#imported-boards)) | 200 `{"board":Board,"changed":true}`, header `ETag` | 400, 404, 409, 413, 428, 503 |
 | `DELETE /api/dash/v1/boards/{uid}` | `If-Match` | 204 | 400, 404, 409, 428, 503 |
 | `PUT /api/dash/v1/boards/{uid}/folder` | `{"folder":"…","confirm":true}` (`confirm` optional) | 204; the board's version and ETag stay | 400, 404, 409, 503 |
+| `GET /api/dash/v1/boards/{uid}/import` | — | 200 `{"version","name","converter","created_at","report"}` ([imported boards](#imported-boards)) | 404, 503 |
+| `POST /api/dash/v1/board-imports/lookup` | `{"keys":["…"]}`, 1 to 200 | 200 `{"items":[…]}` | 400, 413, 503 |
 | `GET /api/dash/v1/board-tree` | — | 200 `{"folders":[{"uid","title","parent"}…],"boards":[{"uid","title","folder"}…],"truncated":false,"private":false}` ([folders](#folders)) | 503 |
 | `POST /api/dash/v1/folders` | `{"title":"…","parent":"…"}` | 201 `Folder` `{"uid","title","parent"}` | 400, 503 |
 | `PATCH /api/dash/v1/folders/{uid}` | `{"title":"…","parent":"…","confirm":true}`, at least one of the first two | 200 `Folder` | 400, 404, 409, 503 |
@@ -1391,6 +1421,42 @@ the move. A move to Shared never asks.
 
 To alerting a personal board is a missing board, for its owner too ([alert rules](alert-rules-api.md#personal-boards)).
 
+### Imported boards
+
+The server doesn't convert dashboards of other tools; the client does
+([ADR-0091](../../designs/adr/0091-one-dashboard-converter-in-the-client.md)). It stores such a board like any other and
+beside it a record: where the board came from, and the report of the conversion (#888, SRF-025). The code is in
+`boards/imports.go`, `store/board_imports.go` and `gateway/imports.go`.
+
+`import` in a create or a save:
+
+| Member | |
+|---|---|
+| `key` | names the board at its source, 1 to 200 characters |
+| `hash` | the SHA-256 of the board at its source, 64 lower-case hex digits |
+| `name` | the file's name, at most 200 characters |
+| `converter` | the version of the converter, from 1 |
+| `report` | a JSON object of at most 512 KiB, not deeper than 32. It is stored and answered as data, its values as they were sent, never read. With the spec it must fit the 2 MiB of a body |
+| `again` | creates only: `true` makes another board of a key that has one |
+
+Board, version (`source` is `import`) and record are written in one transaction, or none of them. A bad member is
+400 at `/import/<member>` (`imports.<member>.invalid`, `imports.report.tooLarge`).
+
+- **Create.** 409 `conflict` with `hint.reason` `imported` and `hint.uid` when a live board that the caller may see, in the same
+  [area](#shared-and-personal), has the key, unless `again` is true. Two imports of one key at once make one board.
+- **Replace.** A `PUT` with `import` is a new version with its own record. 409 with `hint.reason` `edited` when somebody has
+  saved the board since its last import, or it was never imported; a stale `If-Match` is the usual
+  409. An unchanged spec writes nothing: `changed` is false, and the record stays as it was, report included.
+  A `key` that isn't the one of the board's record is 400 at `/import/key` (`imports.key.other`).
+- **Lookup.** `POST /board-imports/lookup` answers which of the keys have live boards that the caller may see, at most
+  1,000, in both areas: `{"key","hash","converter","uid","title","folder","etag","edited"}`. A key can have several.
+- **Report.** `GET /boards/{uid}/import` is the newest record. A board without one is 404 like an unknown board.
+
+**After a move to Shared** the records written before it are their author's alone: for everyone else the board has none, in the
+report, the lookup and the refusals. They were written in private (IA-029). So it is with every import of a board that somebody moves to Personal and
+back: it becomes private to its author with the second move, and for others the board counts as edited though nobody has saved it. A replace after the move writes one that
+all can read. A release before migration 49 refuses `import` with `board.json.unknownKey` and writes nothing.
+
 ### Delete
 
 A delete is a soft delete: the board gets `deleted_at` and a new ETag, and its versions and audit
@@ -1502,7 +1568,8 @@ multi-query version, §6.6; SRF-030, gate `unit:board-spec-queries`) and board s
 grouped-bars version, §4.9.2; gates `unit:board-spec-grouped`, `itest:board-spec-old-binary`) in
 [T22](../../designs/technical/T22-value-categorical-and-table-panels.md); board spec v31 (the
 field-config version, §6, T28-008; gates `unit:board-spec-fields`, `itest:board-spec-old-binary`)
-in [T28](../../designs/technical/T28-field-configuration-and-import.md); board spec v32 (the tooltip
+in [T28](../../designs/technical/T28-field-configuration-and-import.md), as is board spec v34 (the
+series-style version, #565; the same gates); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md); board spec v33 (the
 log-patterns version, T26-051, §5.3; gates `unit:board-spec-log-patterns`,

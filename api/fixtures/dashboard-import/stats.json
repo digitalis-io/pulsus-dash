@@ -1,0 +1,899 @@
+{
+  "about": "Tiles and gauges: thresholds that rise and fall, at 0, in percent, in colours without a state; reducers; one series or several.",
+  "source": {
+    "uid": "fix-stats",
+    "title": "Stats",
+    "schemaVersion": 39,
+    "time": {
+      "from": "now-6h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "title": "Up",
+        "type": "stat",
+        "gridPos": {
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 4
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "min(up)"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "red",
+                  "value": null
+                },
+                {
+                  "color": "green",
+                  "value": 1
+                }
+              ]
+            },
+            "mappings": [
+              {
+                "type": "special",
+                "options": {
+                  "match": "null",
+                  "result": {
+                    "text": "no data"
+                  }
+                }
+              }
+            ]
+          },
+          "overrides": []
+        },
+        "options": {
+          "colorMode": "background",
+          "graphMode": "none",
+          "textMode": "value",
+          "reduceOptions": {
+            "calcs": [
+              "lastNotNull"
+            ],
+            "fields": "",
+            "values": false
+          }
+        }
+      },
+      {
+        "id": 2,
+        "title": "Score",
+        "type": "stat",
+        "gridPos": {
+          "x": 4,
+          "y": 0,
+          "w": 4,
+          "h": 4
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (team) (score)",
+            "legendFormat": "{{team}}",
+            "instant": true
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "red",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 70
+                },
+                {
+                  "color": "green",
+                  "value": 90
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "textMode": "value_and_name",
+          "reduceOptions": {
+            "calcs": [
+              "last"
+            ]
+          }
+        }
+      },
+      {
+        "id": 3,
+        "title": "Balance",
+        "type": "stat",
+        "gridPos": {
+          "x": 8,
+          "y": 0,
+          "w": 4,
+          "h": 4
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(balance)"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "red",
+                  "value": null
+                },
+                {
+                  "color": "green",
+                  "value": 0
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "colorMode": "value",
+          "reduceOptions": {
+            "calcs": [
+              "mean"
+            ]
+          }
+        }
+      },
+      {
+        "id": 4,
+        "title": "Mixed",
+        "type": "stat",
+        "gridPos": {
+          "x": 12,
+          "y": 0,
+          "w": 4,
+          "h": 4
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(mixed)"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 1
+                },
+                {
+                  "color": "green",
+                  "value": 2
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "colorMode": "value"
+        }
+      },
+      {
+        "id": 5,
+        "title": "Decorated",
+        "type": "stat",
+        "gridPos": {
+          "x": 16,
+          "y": 0,
+          "w": 4,
+          "h": 4
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(orders)"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "blue",
+                  "value": null
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "colorMode": "background"
+        }
+      },
+      {
+        "id": 6,
+        "title": "Blue then red",
+        "type": "stat",
+        "gridPos": {
+          "x": 20,
+          "y": 0,
+          "w": 4,
+          "h": 4
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(orders)"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "blue",
+                  "value": null
+                },
+                {
+                  "color": "#F2495C",
+                  "value": 80
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "colorMode": "background",
+          "reduceOptions": {
+            "calcs": [
+              "diff"
+            ]
+          }
+        }
+      },
+      {
+        "id": 7,
+        "title": "Used",
+        "type": "gauge",
+        "gridPos": {
+          "x": 0,
+          "y": 4,
+          "w": 8,
+          "h": 6
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (disk) (used)",
+            "legendFormat": "{{disk}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "min": 0,
+            "max": 200,
+            "thresholds": {
+              "mode": "percentage",
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "red",
+                  "value": 70
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "reduceOptions": {
+            "calcs": [
+              "max"
+            ]
+          },
+          "showThresholdMarkers": false
+        }
+      },
+      {
+        "id": 8,
+        "title": "Top",
+        "type": "bargauge",
+        "gridPos": {
+          "x": 8,
+          "y": 4,
+          "w": 8,
+          "h": 6
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "topk(5, sum by (pod) (cpu))",
+            "legendFormat": "{{pod}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "milicpu"
+          },
+          "overrides": []
+        },
+        "options": {
+          "displayMode": "lcd",
+          "orientation": "horizontal",
+          "showUnfilled": false,
+          "reduceOptions": {
+            "calcs": [
+              "sum"
+            ]
+          }
+        }
+      },
+      {
+        "id": 9,
+        "title": "No thresholds in the file",
+        "type": "stat",
+        "gridPos": {
+          "x": 16,
+          "y": 4,
+          "w": 8,
+          "h": 6
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(orders)"
+          }
+        ],
+        "options": {
+          "colorMode": "value"
+        }
+      }
+    ]
+  },
+  "boards": [
+    {
+      "spec": {
+        "title": "Stats",
+        "time": {
+          "from": "now-6h",
+          "to": "now"
+        },
+        "panels": [
+          {
+            "title": "Up",
+            "query": {
+              "lang": "promql",
+              "text": "min(up)"
+            },
+            "vis": {
+              "kind": "stat",
+              "fields": {
+                "defaults": {
+                  "noValue": "no data"
+                }
+              },
+              "thresholds": {
+                "direction": "below",
+                "steps": [
+                  {
+                    "value": 0.9999999999999999,
+                    "state": "failing",
+                    "label": "< 1"
+                  }
+                ]
+              },
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "single",
+                "colourMode": "background",
+                "textMode": "value",
+                "graphMode": "none"
+              }
+            },
+            "id": "p1",
+            "grid": {
+              "x": 0,
+              "y": 0,
+              "w": 2,
+              "h": 3
+            }
+          },
+          {
+            "title": "Score",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (team) (score)"
+            },
+            "vis": {
+              "kind": "stat",
+              "unit": {
+                "id": "percent"
+              },
+              "thresholds": {
+                "direction": "below",
+                "steps": [
+                  {
+                    "value": 69.99999999999999,
+                    "state": "failing",
+                    "label": "< 70"
+                  },
+                  {
+                    "value": 89.99999999999999,
+                    "state": "watch",
+                    "label": "< 90"
+                  }
+                ]
+              },
+              "legendFormat": "{{team}}",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "grid",
+                "colourMode": "value",
+                "textMode": "valueAndName",
+                "graphMode": "sparkline",
+                "queryType": "instant"
+              }
+            },
+            "id": "p2",
+            "grid": {
+              "x": 2,
+              "y": 0,
+              "w": 2,
+              "h": 3
+            }
+          },
+          {
+            "title": "Balance",
+            "query": {
+              "lang": "promql",
+              "text": "sum(balance)"
+            },
+            "vis": {
+              "kind": "stat",
+              "thresholds": {
+                "direction": "below",
+                "steps": [
+                  {
+                    "value": -1e-9,
+                    "state": "failing",
+                    "label": "< 0"
+                  }
+                ]
+              },
+              "options": {
+                "reducer": "mean",
+                "sort": "none",
+                "layout": "single",
+                "colourMode": "value",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p3",
+            "grid": {
+              "x": 4,
+              "y": 0,
+              "w": 2,
+              "h": 3
+            }
+          },
+          {
+            "title": "Mixed",
+            "query": {
+              "lang": "promql",
+              "text": "sum(mixed)"
+            },
+            "vis": {
+              "kind": "stat",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "single",
+                "colourMode": "value",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p4",
+            "grid": {
+              "x": 6,
+              "y": 0,
+              "w": 2,
+              "h": 3
+            }
+          },
+          {
+            "title": "Decorated",
+            "query": {
+              "lang": "promql",
+              "text": "sum(orders)"
+            },
+            "vis": {
+              "kind": "stat",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "single",
+                "colourMode": "background",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p5",
+            "grid": {
+              "x": 8,
+              "y": 0,
+              "w": 2,
+              "h": 3
+            }
+          },
+          {
+            "title": "Blue then red",
+            "query": {
+              "lang": "promql",
+              "text": "sum(orders)"
+            },
+            "vis": {
+              "kind": "stat",
+              "thresholds": {
+                "direction": "above",
+                "steps": [
+                  {
+                    "value": 80,
+                    "state": "failing",
+                    "label": ""
+                  }
+                ]
+              },
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "single",
+                "colourMode": "background",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p6",
+            "grid": {
+              "x": 10,
+              "y": 0,
+              "w": 2,
+              "h": 3
+            }
+          },
+          {
+            "title": "Used",
+            "query": {
+              "lang": "promql",
+              "text": "sum by (disk) (used)"
+            },
+            "vis": {
+              "kind": "gauge",
+              "thresholds": {
+                "direction": "above",
+                "steps": [
+                  {
+                    "value": 140,
+                    "state": "failing",
+                    "label": ""
+                  }
+                ]
+              },
+              "legendFormat": "{{disk}}",
+              "options": {
+                "reducer": "max",
+                "sort": "none",
+                "min": 0,
+                "max": 200,
+                "layout": "grid",
+                "bands": false
+              }
+            },
+            "id": "p7",
+            "grid": {
+              "x": 0,
+              "y": 3,
+              "w": 4,
+              "h": 5
+            }
+          },
+          {
+            "title": "Top",
+            "query": {
+              "lang": "promql",
+              "text": "topk(5, sum by (pod) (cpu))",
+              "rankBy": "step"
+            },
+            "vis": {
+              "kind": "bargauge",
+              "unit": {
+                "id": "custom",
+                "suffix": "milicpu"
+              },
+              "legendFormat": "{{pod}}",
+              "options": {
+                "reducer": "sum",
+                "sort": "none",
+                "orientation": "horizontal",
+                "mode": "lcd",
+                "track": false
+              }
+            },
+            "id": "p8",
+            "grid": {
+              "x": 4,
+              "y": 3,
+              "w": 4,
+              "h": 5
+            }
+          },
+          {
+            "title": "No thresholds in the file",
+            "query": {
+              "lang": "promql",
+              "text": "sum(orders)"
+            },
+            "vis": {
+              "kind": "stat",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "single",
+                "colourMode": "value",
+                "graphMode": "sparkline"
+              }
+            },
+            "id": "p9",
+            "grid": {
+              "x": 8,
+              "y": 3,
+              "w": 4,
+              "h": 5
+            }
+          }
+        ],
+        "sections": []
+      },
+      "report": {
+        "verdicts": {
+          "exact": 4,
+          "approximated": 5,
+          "missing": 0
+        },
+        "look": 1,
+        "board": [],
+        "variables": [],
+        "panels": [
+          {
+            "source": "1",
+            "title": "Up",
+            "kind": "stat",
+            "target": [
+              "p1"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "2",
+            "title": "Score",
+            "kind": "stat",
+            "target": [
+              "p2"
+            ],
+            "verdict": "exact",
+            "notes": []
+          },
+          {
+            "source": "3",
+            "title": "Balance",
+            "kind": "stat",
+            "target": [
+              "p3"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "thresholdZero",
+                "level": "approximated",
+                "at": "/panels/2"
+              }
+            ]
+          },
+          {
+            "source": "4",
+            "title": "Mixed",
+            "kind": "stat",
+            "target": [
+              "p4"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "thresholdsDropped",
+                "level": "approximated",
+                "at": "/panels/3"
+              }
+            ]
+          },
+          {
+            "source": "5",
+            "title": "Decorated",
+            "kind": "stat",
+            "target": [
+              "p5"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "fixedColour",
+                "level": "look",
+                "at": "/panels/4"
+              }
+            ]
+          },
+          {
+            "source": "6",
+            "title": "Blue then red",
+            "kind": "stat",
+            "target": [
+              "p6"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "reducer",
+                "level": "approximated",
+                "at": "/panels/5",
+                "args": {
+                  "reducer": "diff"
+                }
+              },
+              {
+                "code": "thresholdColours",
+                "level": "approximated",
+                "at": "/panels/5"
+              }
+            ]
+          },
+          {
+            "source": "7",
+            "title": "Used",
+            "kind": "gauge",
+            "target": [
+              "p7"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "thresholdsPercent",
+                "level": "info",
+                "at": "/panels/6"
+              }
+            ]
+          },
+          {
+            "source": "8",
+            "title": "Top",
+            "kind": "bargauge",
+            "target": [
+              "p8"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "reducerPoints",
+                "level": "approximated",
+                "at": "/panels/7",
+                "args": {
+                  "reducer": "sum"
+                }
+              },
+              {
+                "code": "thresholdDefault",
+                "level": "approximated",
+                "at": "/panels/7"
+              },
+              {
+                "code": "unit",
+                "level": "look",
+                "at": "/panels/7",
+                "args": {
+                  "unit": "milicpu",
+                  "shown": "milicpu"
+                }
+              }
+            ]
+          },
+          {
+            "source": "9",
+            "title": "No thresholds in the file",
+            "kind": "stat",
+            "target": [
+              "p9"
+            ],
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "thresholdDefault",
+                "level": "approximated",
+                "at": "/panels/8"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

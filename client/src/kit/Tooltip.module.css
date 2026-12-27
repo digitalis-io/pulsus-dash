@@ -21,6 +21,12 @@
   font-size: var(--font-size-sm);
 }
 
+/* Beside a list: a sentence or a long path in short lines. */
+.beside {
+  max-width: calc(var(--size-control) * 10);
+  overflow-wrap: anywhere;
+}
+
 /* The material where the browser can blur (VL-017 as amended, #282). A browser without the
    reduced-transparency query (Safari, Firefox) keeps it; an explicit `reduce` or forced colours
    override it back to the opaque base below. */

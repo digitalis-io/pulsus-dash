@@ -217,6 +217,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/boards/{uid}/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The newest import of a board with its report (#888). Records from before a move to Shared are their author's alone. */
+        get: operations["getBoardImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/board-imports/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The live boards the caller may see that were imported from the given keys, at most 1000, by key, then uid (#888). */
+        post: operations["lookupBoardImports"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/board-tree": {
         parameters: {
             query?: never;
@@ -1645,7 +1679,7 @@ export interface components {
             name: string;
             email: string;
             /** @enum {string} */
-            role: "admin" | "editor" | "viewer";
+            role: "admin" | "editor" | "responder" | "viewer";
         };
         SignInOptions: {
             /** @description Whether sign-in is required */
@@ -2061,6 +2095,8 @@ export interface components {
             can_sign_out: boolean;
             /** @description Present and true while sign-in is required (#60); principal is then the signed-in user. */
             sign_in?: boolean;
+            /** @description Present while sign-in is required (#60): what the user's role allows, as in x-permission. */
+            permissions?: string[];
             http2_limits?: components["schemas"]["Http2Limits"];
         };
         Http2Limits: {
@@ -2186,6 +2222,35 @@ export interface components {
             displayName?: string;
             /** @enum {string} */
             axisPlacement?: "left" | "right" | "hidden";
+            style?: components["schemas"]["LineStyleOptions"];
+        };
+        LineStyleOptions: {
+            fillOpacity?: number;
+            /** @enum {string} */
+            gradientMode?: "none" | "opacity" | "hue" | "scheme";
+            /** @enum {string} */
+            stack?: "none" | "normal" | "percent";
+            stackGroup?: string;
+            /** @enum {string} */
+            drawStyle?: "line" | "bars" | "points";
+            lineWidth?: number;
+            /** @enum {string} */
+            lineStyle?: "solid" | "dash" | "dot";
+            dash?: number[];
+            /** @enum {string} */
+            showPoints?: "auto" | "always" | "never";
+            pointSize?: number;
+            /** @enum {string} */
+            transform?: "none" | "negativeY";
+            barWidth?: number;
+            /** @enum {string} */
+            barAlignment?: "before" | "centre" | "after";
+            /** @enum {string} */
+            lineInterpolation?: "linear" | "smooth" | "stepBefore" | "stepAfter";
+            /** @enum {string} */
+            nulls?: "gap" | "connect" | "zero";
+            connectBelowMs?: number;
+            gapAboveMs?: number;
         };
         Axes: {
             left?: components["schemas"]["Axis"];
@@ -2467,7 +2532,7 @@ export interface components {
             /** @enum {string} */
             value?: "last" | "none";
         };
-        /** @description The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system */
+        /** @description The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system */
         Author: {
             /** @enum {string} */
             kind: "local" | "user" | "service_account" | "system";
@@ -2516,10 +2581,68 @@ export interface components {
             spec: components["schemas"]["BoardSpec"];
             /** @description The uid of the folder the board goes into, root or personal; absent, root (#877) */
             folder?: string;
+            import?: components["schemas"]["BoardImportCreate"];
         };
         BoardUpdate: {
             spec: components["schemas"]["BoardSpec"];
             message?: string;
+            import?: components["schemas"]["BoardImport"];
+        };
+        /** @description Where an imported board came from */
+        BoardImport: {
+            /** @description Names the board at its source */
+            key: string;
+            /** @description SHA-256 of the board at its source */
+            hash: string;
+            /** @description The name of the file */
+            name: string;
+            /** Format: int32 */
+            converter: number;
+            /** @description At most 512 KiB */
+            report: Record<string, never>;
+        };
+        /** @description A BoardImport of a new board */
+        BoardImportCreate: {
+            key: string;
+            hash: string;
+            name: string;
+            /** Format: int32 */
+            converter: number;
+            report: Record<string, never>;
+            /** @description Make another board of a key that has one in the area */
+            again?: boolean;
+        };
+        BoardImportLookup: {
+            keys: string[];
+        };
+        ImportedBoard: {
+            key: string;
+            hash: string;
+            /** Format: int64 */
+            converter: number;
+            uid: string;
+            title: string;
+            /** @description The uid of its folder; root or personal at the top level */
+            folder: string;
+            etag: string;
+            /** @description The board changed since its import */
+            edited: boolean;
+        };
+        ImportedBoardList: {
+            items: components["schemas"]["ImportedBoard"][];
+        };
+        BoardImportRecord: {
+            /**
+             * Format: int64
+             * @description The version the import wrote
+             */
+            version: number;
+            name: string;
+            /** Format: int64 */
+            converter: number;
+            /** Format: date-time */
+            created_at: string;
+            report: Record<string, never>;
         };
         BoardSaveResult: {
             board: components["schemas"]["Board"];
@@ -3096,6 +3219,8 @@ export interface components {
             ackedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
         };
         /** @description An alert event with what its page shows (#792, T16-043). headVersion is absent for a deleted rule. log is the rows of the run, newest first: a pending row before its start, its state and flag rows, its acks, and the row that ended it. */
         AlertEventDetail: {
@@ -3135,6 +3260,8 @@ export interface components {
             ackedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
             /** @description The rule's newest evaluation */
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @description The rule should run and is overdue for an evaluation: what is said here is as of lastEvalAt */
@@ -3230,6 +3357,8 @@ export interface components {
             entityId?: string;
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
             ackedAt?: components["schemas"]["EpochMs"];
             labels: {
                 [key: string]: string;
@@ -3259,6 +3388,8 @@ export interface components {
             entityId?: string;
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
             ackedAt?: components["schemas"]["EpochMs"];
             labels: {
                 [key: string]: string;
@@ -3327,6 +3458,8 @@ export interface components {
                 kind: string;
                 /** Format: uuid */
                 id: string;
+                /** @description A user's name, as it is now (#60) */
+                name?: string;
             };
             at: components["schemas"]["EpochMs"];
         } | {
@@ -3379,9 +3512,13 @@ export interface components {
             resolvedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             resolvedBy?: string;
+            /** @description The name of the user who resolved it, as it is now (#60); absent for the local user */
+            resolvedByName?: string;
             ackedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
             unownedSince?: components["schemas"]["EpochMs"];
             careScore: number;
             alertCount: number;
@@ -3447,9 +3584,13 @@ export interface components {
             resolvedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             resolvedBy?: string;
+            /** @description The name of the user who resolved it, as it is now (#60); absent for the local user */
+            resolvedByName?: string;
             ackedAt?: components["schemas"]["EpochMs"];
             /** Format: uuid */
             ackedBy?: string;
+            /** @description The name of the user who acknowledged it, as it is now (#60); absent for the local user */
+            ackedByName?: string;
             unownedSince?: components["schemas"]["EpochMs"];
             careScore: number;
             alertCount: number;
@@ -3495,6 +3636,8 @@ export interface components {
                 kind: string;
                 /** Format: uuid */
                 id: string;
+                /** @description A user's name, as it is now (#60) */
+                name?: string;
             };
             labels: {
                 [key: string]: string;
@@ -6340,6 +6483,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description An import of a board that is imported already in the area, without again (hint.reason imported, hint.uid the board); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Request body too large */
             413: {
                 headers: {
@@ -6448,7 +6600,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Board changed since it was read */
+            /** @description Board changed since it was read; or, of an import, edited since its last one (hint.reason edited) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6600,6 +6752,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MoveConflict"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getBoardImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardImportRecord"];
+                };
+            };
+            /** @description No such board or no record */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    lookupBoardImports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardImportLookup"];
+            };
+        };
+        responses: {
+            /** @description The boards */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedBoardList"];
+                };
+            };
+            /** @description Invalid keys */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
             /** @description Request body too large */

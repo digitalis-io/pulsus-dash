@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PanelVis } from '../api/types';
 import { resolveFields, type FieldInfo } from './fields';
-import { compileRegex, fullMatch } from './regexVm';
+import { capture, compileCapture, compileRegex, fullMatch } from './regexVm';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -58,5 +58,48 @@ describe('unit:field-config regex VM (T28 §7)', () => {
     const r = resolveFields(vis, 'line', fields);
     expect(spy).not.toHaveBeenCalled();
     expect(r.map((f) => f.decimals)).toEqual([1, 2, null]);
+  });
+});
+
+describe('capture', () => {
+  const first = (p: string, s: string): string | null => {
+    const c = compileCapture(p);
+    return c === null ? null : capture(c.program, s);
+  };
+
+  it('answers as the platform matcher does, leftmost and as greedy as written', () => {
+    const cases: [string, string][] = [
+      ['instance="([^"]+)"', 'up{instance="a:9100",job="n"} 1 1700000000'],
+      ['(.*):.*', 'a:b:c'],
+      ['(.*?):.*', 'a:b:c'],
+      ['(a+)(b+)', 'xaabbb'],
+      ['^pod-(\\w+)$', 'pod-x1'],
+      ['^pod-(\\w+)$', 'my-pod-x1'],
+      ['(a|ab)(c|bcd)', 'abcd'],
+      ['(\\d{2,3})', 'v12345'],
+      ['x(y)?z', 'xz'],
+      ['(é.)', 'caé𝒳!'],
+      ['(a*)', 'baa'],
+      ['(?:a|b)(c)', 'acbc'],
+    ];
+    for (const [p, s] of cases) {
+      const m = new RegExp(p, 'u').exec(s);
+      expect(first(p, s), `${p} on ${s}`).toBe(m === null ? null : (m[1] ?? ''));
+    }
+  });
+
+  it('counts the groups, refuses what the subset refuses, and leaves fullMatch alone', () => {
+    expect(compileCapture('(a)(?:b)(c)')?.groups).toBe(2);
+    expect(compileCapture('a+')?.groups).toBe(0);
+    for (const p of ['(?=a)', '(?<v>a)', '\\s', '(a']) expect(compileCapture(p)).toBeNull();
+    const lazy = compileRegex('a(b*?)c');
+    expect(lazy !== null && fullMatch(lazy, 'abbc')).toBe(true);
+    expect(compileRegex('(a)b')?.size).toBe(3);
+  });
+
+  it('is linear on a pattern that makes a backtracking matcher explode', () => {
+    const t0 = performance.now();
+    expect(first('(a*a*a*a*a*a*a*a*)b', 'a'.repeat(3000))).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(3000);
   });
 });

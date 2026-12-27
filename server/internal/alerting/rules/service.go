@@ -76,7 +76,7 @@ var _ core.AlertRules = (*Service)(nil)
 // local principal's authoriser (D12); a nil logger discards.
 func New(db *store.Db, logger *slog.Logger) *Service { return NewWith(db, logger, Options{}) }
 
-// Options are the seams of NewWith: Scope (nil: ScopeGate) and Authz (nil: authz.Local).
+// Options are the seams of NewWith: Scope (nil: ScopeGate) and Authz (nil: authz.Roles).
 // AfterLinkLock, when set, runs in every rule write's transaction right after it took its boards'
 // link locks (tests only, #579).
 type Options struct {

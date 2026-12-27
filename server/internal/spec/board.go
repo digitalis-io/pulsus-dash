@@ -44,9 +44,9 @@ import (
 // options groupBy and groupMode (#434, T22 §4.9.2); 31, the field-config version, adds a line's
 // and stat's vis.fields (#421, T28 §6); 32, the tooltip version, adds a line's options.tooltip,
 // its mode and sort (#583, T27-016); 33, the log-patterns version, adds a Logs panel's options
-// mode (lines or patterns) and patternBaseline (#376, T26 §5.3). Each version is a subset of the
-// next.
-const BoardSchemaVersion int64 = 33 // adds a Logs panel's mode and patternBaseline, the log-patterns version (#376)
+// mode (lines or patterns) and patternBaseline (#376, T26 §5.3); 34, the field-style version,
+// adds a line override's set.style (#565, T28 §6). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 34 // adds a style per series, the field-style version (#565)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).

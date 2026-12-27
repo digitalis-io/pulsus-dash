@@ -42,6 +42,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (instantKindsUnsupported(spec, f)) return t('board.save.instantKindsUnsupported');
   if (groupedBarsUnsupported(spec, f)) return t('board.save.groupedBarsUnsupported');
   if (fieldsUnsupported(f)) return t('board.save.fieldsUnsupported');
+  if (fieldStyleUnsupported(f)) return t('board.save.fieldStyleUnsupported');
   if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
   if (styleUnsupported(f)) return t('board.save.styleUnsupported');
@@ -298,6 +299,17 @@ const FIELDS_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/fields$/;
  */
 export function fieldsUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && FIELDS_POINTER.test(f.pointer);
+}
+
+const FIELD_STYLE_POINTER =
+  /^(?:\/sections\/\d+)?\/panels\/\d+\/vis\/fields\/overrides\/\d+\/set\/style$/;
+
+/**
+ * Whether `f` is an older server's refusal (before v34, the field-style version, #565) of one
+ * series' own style, shown as "This server does not support a style per series yet".
+ */
+export function fieldStyleUnsupported(f: FieldError): boolean {
+  return f.messageKey === 'board.json.unknownKey' && FIELD_STYLE_POINTER.test(f.pointer);
 }
 
 const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;

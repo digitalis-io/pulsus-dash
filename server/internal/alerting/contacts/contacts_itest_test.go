@@ -906,7 +906,7 @@ func TestContactPointInUse(t *testing.T) {
 			e := newEnv(t, c, envOpts{})
 			pol := policy.NewService(policy.Options{DB: e.db})
 			ctx := itestCtx(t)
-			prc := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest"}
+			prc := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "itest"}
 			e.create(t, newCP("x", 5, map[string]any{"url": value("https://hook.example.test/x")}))
 			if _, err := pol.Save(ctx, prc, 0, []byte(`{"routes":[{"receiver":"x"}]}`)); err != nil {
 				t.Fatal(err)

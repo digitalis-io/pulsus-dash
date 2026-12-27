@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
@@ -56,6 +57,9 @@ type Deps struct {
 	// Folders is the folder half of the boards service (#877); nil (or a zero Org) answers every
 	// folder route, and a board create into a folder, with 503.
 	Folders core.Folders
+	// BoardImports is the import half of the boards service (#888); nil (or a zero Org) answers the import
+	// routes, and a create or save with an import, with 503.
+	BoardImports core.BoardImports
 	// Annotations is the annotations service; nil (or a zero Org) answers every annotation route
 	// with 503.
 	Annotations core.Annotations
@@ -97,12 +101,14 @@ type Deps struct {
 	// Incidents is the incident history of the backtest context (#578): incidents.Source in
 	// production (#678); nil is backtestinc.Unavailable.
 	Incidents core.IncidentSource
-	// Authz answers the permission checks of the alert rule, history and overlay routes
-	// (T16-036, #530 §3.5); nil is authz.Local (D12). The push link route (#630) keeps the rule
-	// through authz.ReadFilter of it.
+	// Authz answers what a caller may do: the check of every route (#60, T06-023), then those of the alert rule,
+	// history and overlay routes (T16-036, #530 §3.5); nil is authz.Roles. The push link route (#630) keeps the
+	// rule through authz.ReadFilter of it.
 	Authz core.Authorizer
 	// Auth is sign-in (#60); nil is a server without it, where everyone is the local principal.
 	Auth *auth.Service
+	// Registerer takes dash_permission_denied_total; nil registers nothing.
+	Registerer prometheus.Registerer
 	// Identify is the principal and the actor of a request; nil is the session's, or the local principal.
 	// Only tests set it (authztest.Identify).
 	Identify func(*http.Request) (core.Principal, core.Actor)
@@ -140,15 +146,21 @@ const statusClientClosed = 499
 
 // New returns the HTTP handler of every route: the generated operations, POST csp-report, the
 // PulsusDB data routes (plans #62 and #65), the variable values route (#289), the annotations routes (plan #64 Part C), the verified client assets and the document fallback (plan
-// #59 §3.4).
+// #59 §3.4). Every route goes through a guard, which checks its declared access first (guard.go); a route that
+// declares none panics here.
 func New(d Deps) http.Handler {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
-	r := chi.NewRouter()
+	root := chi.NewRouter()
 	a := assets{set: d.Assets}
-	r.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), crossOrigin(d), session(d, a), bodyLimit, boardBody, requestCtx(d))
-	r.NotFound(a.fallback)
+	root.Use(commonHeaders, accessLog(d.Logger), recoverer(d.Logger), crossOrigin(d), session(d, a), bodyLimit, requestCtx(d))
+	// What no route takes: files of the client, the document, or 404.
+	root.NotFound(boardBody(http.HandlerFunc(a.fallback)).ServeHTTP)
+	root.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		WriteError(w, http.StatusMethodNotAllowed, api.Invalid, "method not allowed")
+	})
+	r := newGuard(root, d, boardBody)
 	r.Handle("/assets/*", http.HandlerFunc(a.serveAsset))
 	if d.Types == nil && d.PulsusDB != nil {
 		d.Types = promplan.NewTypesCache(promplan.MetadataFetch(d.PulsusDB), promplan.CacheOptions{Now: d.Now, Logger: d.Logger})
@@ -185,9 +197,6 @@ func New(d Deps) http.Handler {
 	(&policyRoutes{d: d}).mount(r)
 	(&retentionRoutes{d: d}).mount(r)
 	(&pushKeyRoutes{d: d}).mount(r)
-	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
-		WriteError(w, http.StatusMethodNotAllowed, api.Invalid, "method not allowed")
-	})
 	badRequest := func(w http.ResponseWriter, _ *http.Request, err error) {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -200,7 +209,7 @@ func New(d Deps) http.Handler {
 		}
 		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
 	}
-	strict := api.NewStrictHandlerWithOptions(&routes{health: health{deps: d}, meta: meta{deps: d}, boards: boards{deps: d}, folders: folders{boards{deps: d}}, prom: prom{deps: d}, logs: logs{deps: d}, datasource: datasource{deps: d}}, nil, api.StrictHTTPServerOptions{
+	strict := api.NewStrictHandlerWithOptions(&routes{health: health{deps: d}, meta: meta{deps: d}, boards: boards{deps: d}, folders: folders{boards{deps: d}}, imports: imports{boards{deps: d}}, prom: prom{deps: d}, logs: logs{deps: d}, datasource: datasource{deps: d}}, nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: badRequest,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			d.Logger.ErrorContext(r.Context(), "response error", "error", err.Error())
@@ -210,13 +219,14 @@ func New(d Deps) http.Handler {
 	return api.HandlerWithOptions(strict, api.ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: badRequest})
 }
 
-// routes implements every generated operation: the probes, the meta routes, the boards, their folders, the
+// routes implements every generated operation: the probes, the meta routes, the boards, their folders and imports, the
 // PulsusDB completion routes (PromQL and LogQL) and the data-source check.
 type routes struct {
 	health
 	meta
 	boards
 	folders
+	imports
 	prom
 	logs
 	datasource

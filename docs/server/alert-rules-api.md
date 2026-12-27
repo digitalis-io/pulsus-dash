@@ -822,7 +822,7 @@ the owner team and link summary of each list item, and the [filter options](#fil
 
 **Shipped with #530.** The detach route (`DELETE …/rules/{uid}/links/{board}/{panel}`, used by the
 panel list's Detach) and the permission checks of every rule, history and overlay route behind the
-`core.Authorizer` seam, answered by `authz.Local` until roles land ([Authorization](authorization.md)).
+`core.Authorizer` seam, answered by the built-in roles (`authz.Roles`, #60) ([Authorization](authorization.md)).
 
 **Shipped with #579.** Link states and their checked head (migration 27), the recompute on board
 create, save and delete, the link sweeper, the pin, drift and re-sync routes, and the `unlinked` and
@@ -894,7 +894,7 @@ ALR-060 to ALR-063):
 `server/internal/alerting/spec/validate_test.go`, TS `client/src/alerts/spec.test.ts`);
 `unit:rule-preview-route` and the preview pre-checks (`server/internal/gateway/rulepreview_test.go`),
 the backtest routes (`server/internal/gateway/backtest_test.go`: `TestBacktestRoute`,
-`TestBacktestOffsetGrid`, `TestBacktestPastMatchesEval`, `TestBacktestZeroTicks`,
+`TestBacktestOffsetGrid`, `TestBacktestDSFOffGrid`, `TestBacktestPastMatchesEval`, `TestBacktestZeroTicks`,
 `TestBacktestPreChecks`, `TestBacktestSeriesCap`, `TestBacktestPriority`, `TestBacktestContext`),
 `TestOffsetGrid` and `TestBacktestNeverAlertingLane` (`server/internal/pulsusdb`), `TestRouteSets`
 (`server/internal/alerting/policy/service_itest_test.go`, PostgreSQL 15 and 16), `unit:rule-preview-plan-parity` and the preview priority (`server/internal/alerting/pdbsource/preview_test.go`), `unit:exact-grid` and `unit:prom-step-seconds` (`server/internal/pulsusdb`), `itest:rule-preview` (`server/internal/gateway/rulepreview_itest_test.go`);

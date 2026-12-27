@@ -234,6 +234,24 @@ async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(300);
 }
 
+/** The panel shows exactly these rules' labels, each in its plot. */
+async function expectChips(page: Page, id: string, texts: string[]): Promise<void> {
+  const p = panel(page, id);
+  const chips = p.locator('[data-alert-chip]');
+  await expect(chips).toContainText(texts);
+  const { frame, x, y, w, h } = await plotOf(p);
+  const at = await frame.boundingBox();
+  for (const chip of await chips.all()) {
+    await expect(chip).toBeVisible();
+    const c = await chip.boundingBox();
+    if (at === null || c === null) throw new Error(`no label on ${id}`);
+    expect(c.x).toBeGreaterThanOrEqual(at.x + x - 1);
+    expect(c.x + c.width).toBeLessThanOrEqual(at.x + x + w + 1);
+    expect(c.y).toBeGreaterThanOrEqual(at.y + y - 1);
+    expect(c.y + c.height).toBeLessThanOrEqual(at.y + y + h + 1);
+  }
+}
+
 /** The panel's chart frame and its plot rect (frame-relative CSS px). */
 async function plotOf(p: Locator) {
   const frame = p.locator('[data-chart-frame][data-frame-ready="true"]');
@@ -341,6 +359,8 @@ test.describe('golden:panel-alert-overlays (fake)', () => {
         const p3 = panel(page, 'p3');
         await expect(p1.locator('[data-alert-layer]')).toHaveCount(1, { timeout: 30_000 });
         await expect(p3.locator('[data-alert-layer]')).toHaveCount(1);
+        await expectChips(page, 'p1', ['SEV2 > 1.5 s · 5m']);
+        await expectChips(page, 'p3', ['SEV1']);
         for (const theme of ['dark', 'light', 'greyscale', 'forced'] as const) {
           await page.emulateMedia({ forcedColors: theme === 'forced' ? 'active' : 'none' });
           await page.evaluate((t) => {
@@ -441,6 +461,8 @@ test.describe('golden:panel-alert-overlays (fake)', () => {
         // A stack has no line, a bar chart no time.
         await expect(panel(page, 'b1').locator('[data-alert-line]')).toHaveCount(0);
         await expect(panel(page, 'b1').locator('[data-alert-lane]')).toHaveCount(1);
+        // The rule's label is on each (#883): a picture's tolerance lets one through that is gone.
+        for (const id of ['b1', 'b2', 'b3']) await expectChips(page, id, ['SEV2 > 500 ms · 5m']);
         for (const id of ['b2', 'b3']) {
           await expect(panel(page, id).locator('[data-alert-line]')).toHaveCount(1);
           await expect(panel(page, id).locator('[data-alert-lane]')).toHaveCount(0);

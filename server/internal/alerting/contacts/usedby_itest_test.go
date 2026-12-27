@@ -46,6 +46,11 @@ func (scopedAuthz) TeamRulesWritable(context.Context, *core.RequestCtx, string) 
 	return false, nil
 }
 
+// Holds lets every route through: the tests ask about the rule and the board.
+func (scopedAuthz) Holds(context.Context, *core.RequestCtx, core.Permission) (bool, error) {
+	return true, nil
+}
+
 func (scopedAuthz) BoardAllowed(context.Context, *core.RequestCtx, core.Permission, string) (bool, error) {
 	return true, nil
 }
@@ -82,7 +87,7 @@ func (u *usedEnv) rule(t *testing.T, org core.OrgID, uid, title string, labels m
 // route saves tree as org's next version and records it as routed (as a switch does).
 func (u *usedEnv) route(t *testing.T, org core.OrgID, tree string) *policy.Compiled {
 	t.Helper()
-	rc := &core.RequestCtx{Org: org, Actor: core.LocalActor(), RequestID: "itest"}
+	rc := &core.RequestCtx{Org: org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "itest"}
 	v, err := u.pol.Get(itestCtx(t), rc)
 	if err != nil {
 		t.Fatal(err)

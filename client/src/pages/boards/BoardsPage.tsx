@@ -18,6 +18,7 @@ import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { usePageTitle } from '../../shell/PageTitle';
+import { PersonalMark } from '../../shell/PersonalMark';
 import { BOARD_LINK_STATE, NEW_BOARD_STATE, useBoards } from '../../shell/SidebarBoards';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
@@ -116,6 +117,12 @@ export function BoardsPage() {
                     }}
                   >
                     {b.title}
+                    {b.personal && (
+                      <>
+                        {' '}
+                        <PersonalMark />
+                      </>
+                    )}
                   </Link>
                 </td>
                 <td className={cx(styles['meta'])}>
@@ -171,7 +178,7 @@ export function BoardsPage() {
           onFocus={preloadDialogs}
           onPress={() => {
             setNotice('');
-            setOpen({ kind: 'new', folder: ROOT_FOLDER });
+            setOpen({ kind: 'new', folder: { uid: ROOT_FOLDER, title: '', area: ROOT_FOLDER } });
           }}
         >
           <Icon name="plus" />

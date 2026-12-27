@@ -59,6 +59,11 @@
   --level: 6;
 }
 
+.row[data-depth='0'] {
+  color: var(--text-muted);
+  font-weight: var(--font-weight-semibold);
+}
+
 .row:hover {
   background: var(--row-hover);
 }

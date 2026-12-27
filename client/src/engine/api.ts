@@ -178,11 +178,6 @@ export interface LineStyle {
   readonly nulls?: NullsStyle;
   /** Break a join between finite samples further apart than this, ms; absent or null = never. */
   readonly gapAboveMs?: number | null;
-  /**
-   * The value axis the series is drawn on (T27-006): `hidden` draws it on the left scale. Absent
-   * = `left`. Set per series in `seriesStyle`.
-   */
-  readonly axis?: 'left' | 'right' | 'hidden';
 }
 
 /** A value axis's scale (T27-006): linear, log base 2 or 10, or symlog with threshold c > 0. */
@@ -228,10 +223,16 @@ export interface AxisSpec {
 }
 
 /**
- * A series' style in `seriesStyle` (T27 §5): its members over the spec's `style`; until field
- * overrides (T28, #158) the renderers read its `axis`.
+ * A series' entry in `seriesStyle` (T27 §5, T28 §5; #565, ADR-0090): the axis it is drawn on, and
+ * its own style when an override sets one, complete (resolved by the host over what the series is
+ * drawn with otherwise). Without `own` a series on the left, or on the only axis in use, takes the
+ * spec's `style`; one on the right beside left ones is a plain line (`plainOf`, `vis/style.ts`).
  */
-export type SeriesStyle = Partial<LineStyle>;
+export interface SeriesStyle {
+  /** `hidden` draws on the left scale; absent = `left`. */
+  readonly axis?: 'left' | 'right' | 'hidden';
+  readonly own?: LineStyle;
+}
 
 /**
  * How a pie looks (T22 §4.2, owner decision 2026-12-27): flat parts with fine gaps (`clean`), a
@@ -615,7 +616,7 @@ export type VisSpec =
        * series whose `seriesStyle` names it, each group drawn on its own axis's scale.
        */
       readonly axes?: readonly AxisSpec[];
-      /** Per series key (16 lower-case hex digits), its style; the renderers read its axis. */
+      /** Per series key (16 lower-case hex digits), its axis and its own style. */
       readonly seriesStyle?: Readonly<Record<string, SeriesStyle>>;
       /** The 3D lines' halo (owner decision 2026-11-30); absent = on. False under forced colours. */
       readonly glow?: boolean;
@@ -967,9 +968,13 @@ export interface FrameSummary {
   readonly binned?: { readonly steps: number; readonly by: 'sum' | 'highest' };
   /**
    * Barchart: how far each bar and its value reach to the axis's high end, in draw order: an x of bars that
-   * lie (`along`), else a y.
+   * lie (`along`), else a y; and how much of its row or column the thicker of the two takes, around its middle.
    */
-  readonly bars?: { readonly along: boolean; readonly ends: readonly number[] };
+  readonly bars?: {
+    readonly along: boolean;
+    readonly ends: readonly number[];
+    readonly across: readonly number[];
+  };
   /** Barchart: no category names were drawn (T22-004). */
   readonly namesHidden?: true;
   /** Barchart: no value labels were drawn (the spec's `valueLabels` is false). */

@@ -31,6 +31,7 @@ type feedRowJSON struct {
 	Severity      string            `json:"severity"`
 	EntityID      *uuid.UUID        `json:"entityId,omitempty"`
 	AckedBy       *uuid.UUID        `json:"ackedBy,omitempty"`
+	AckedByName   string            `json:"ackedByName,omitempty"`
 	AckedAt       *int64            `json:"ackedAt,omitempty"`
 	Labels        map[string]string `json:"labels"`
 	Incident      string            `json:"incident,omitempty"`
@@ -40,7 +41,7 @@ type feedRowJSON struct {
 func refFeedRow(i core.AlertInstance) ([]byte, error) {
 	return json.Marshal(feedRowJSON{Rule: i.Rule, Instance: i.Instance, IsPlaceholder: i.IsPlaceholder, State: i.State, Since: i.Since.UnixMilli(),
 		ActiveAt: msPtr(i.ActiveAt), FiredAt: msPtr(i.FiredAt), ResolvedAt: msPtr(i.ResolvedAt), LastEvalAt: msPtr(i.LastEvalAt),
-		Value: numText(i.Value), Flags: i.Flags, DataStatus: i.DataStatus, Severity: i.Severity, EntityID: i.EntityID, AckedBy: i.AckedBy,
+		Value: numText(i.Value), Flags: i.Flags, DataStatus: i.DataStatus, Severity: i.Severity, EntityID: i.EntityID, AckedBy: i.AckedBy, AckedByName: i.AckedByName,
 		AckedAt: msPtr(i.AckedAt), Labels: i.Labels, Incident: i.Incident})
 }
 

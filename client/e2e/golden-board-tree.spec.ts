@@ -89,8 +89,9 @@ const SCENES: Readonly<Record<string, Scene>> = {
     act: async (page) => {
       // The stub's own three.
       for (let left = 3; left > 0; left--) {
-        await expect(tree(page).getByRole('treeitem')).toHaveCount(left);
-        await tree(page).getByRole('treeitem').first().focus();
+        // And the two areas.
+        await expect(tree(page).getByRole('treeitem')).toHaveCount(left + 2);
+        await item(page, 'Shared').getByRole('treeitem').first().focus();
         await page.keyboard.press('Delete');
         await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
       }

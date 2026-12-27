@@ -14,6 +14,7 @@ function alerts(rules: readonly PanelRule[], failed = false): BoardAlerts {
   return {
     byPanel: new Map(failed ? [] : [['p-1', rules]]),
     failed,
+    personal: false,
     board: 'b-1',
     tenant: 'demo',
     formats: new Map(),

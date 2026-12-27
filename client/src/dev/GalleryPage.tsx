@@ -25,7 +25,7 @@ import { GALLERY_SEED, galleryEntries, type GalleryId } from './gallery';
  * Entries drawn after every other chart: a page added there leaves the pixel positions (and the
  * baselines) of the pages above it as they were.
  */
-const LAST: ReadonlySet<GalleryId> = new Set(['line-alerts']);
+const LAST: ReadonlySet<GalleryId> = new Set(['line-alerts', 'line-mixed']);
 import { galleryBarcharts, type BarchartGalleryEntry } from './galleryBars';
 import { galleryPies, type PieGalleryEntry } from './galleryPies';
 import { PieChart } from '../charts/PieChart';

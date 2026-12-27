@@ -72,6 +72,8 @@ test.describe('e2e:board-tree', () => {
     const dialog = page.getByRole('dialog', { name: 'Move “Kafka”' });
     await dialog.getByRole('treeitem', { name: 'Infrastructure' }).focus();
     await page.keyboard.press('End');
+    // Above Personal.
+    await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
     await expect(dialog).toHaveCount(0);
     // Shop is closed: it has the focus of the folder that went into it.
@@ -79,7 +81,7 @@ test.describe('e2e:board-tree', () => {
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     await expect(item(page, 'Kafka')).toBeFocused();
-    await expect(item(page, 'Kafka')).toHaveAttribute('aria-level', '2');
+    await expect(item(page, 'Kafka')).toHaveAttribute('aria-level', '3');
   });
 
   test('folders: make, move into, rename, delete', async ({ page }) => {
@@ -106,10 +108,10 @@ test.describe('e2e:board-tree', () => {
     await page.keyboard.press('Enter');
     await expect(item(page, 'Weekly')).toBeFocused();
     await page.keyboard.press('Delete');
-    await expect(dialog).toContainText('Its 1 board moves to “Boards”. No board is deleted.');
+    await expect(dialog).toContainText('Its 1 board moves to “Shared”. No board is deleted.');
     await dialog.getByRole('button', { name: 'Delete folder' }).click();
     await expect(item(page, 'Weekly')).toHaveCount(0);
-    await expect(item(page, 'Release health')).toHaveAttribute('aria-level', '1');
+    await expect(item(page, 'Release health')).toHaveAttribute('aria-level', '2');
   });
 });
 

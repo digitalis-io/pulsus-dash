@@ -2187,3 +2187,53 @@ describe('unit:board-spec-log-patterns (TS)', () => {
     }
   });
 });
+
+// unit:board-spec-field-style (#565; T28-001, T28-008, T11-016): board spec v34, the field-style
+// version.
+describe('unit:board-spec-field-style (TS)', () => {
+  it("the v34 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v34-field-style.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (fields_test.go v34CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      'e6c6717a0ef60c0e3272b832499886f69baadb51b09f38e4cca6c48e5ea4b0a6',
+    );
+    expect(checkBoardSpec(fixture('v33-log-patterns.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('style rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('fieldstyle-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'fieldstyle-on-stat',
+      'fieldstyle-in-defaults',
+      'fieldstyle-colour-by',
+      'fieldstyle-tooltip',
+      'fieldstyle-unknown',
+      'fieldstyle-type',
+      'fieldstyle-empty',
+      'fieldstyle-order',
+      'fieldstyle-dependent',
+      'fieldstyle-parent-in-panel',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+  });
+
+  it('the save text: an old server refuses a style', () => {
+    const spec = fixture('v34-field-style.json') as BoardSpec;
+    expect(
+      saveFieldMessage(spec, {
+        pointer: '/panels/0/vis/fields/overrides/0/set/style',
+        messageKey: 'board.json.unknownKey',
+      }),
+    ).toBe('This server does not support a style per series yet');
+  });
+});

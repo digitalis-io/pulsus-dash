@@ -59,7 +59,7 @@ type Service struct {
 
 var _ core.Boards = (*Service)(nil)
 
-// Options are a service's options: Authz, nil for authz.Local.
+// Options are a service's options: Authz, nil for authz.Roles.
 type Options struct{ Authz core.Authorizer }
 
 // New returns the service over db (the pulsus_app pool); a nil logger discards.
@@ -153,6 +153,11 @@ func (s *Service) CreateBoard(ctx context.Context, rc *core.RequestCtx, raw []by
 
 // CreateBoardIn is CreateBoard in a folder; one that doesn't exist is a *core.FolderError at /folder.
 func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []byte, in string) (core.Board, error) {
+	return s.create(ctx, rc, raw, in, nil)
+}
+
+// create is CreateBoardIn, of an import when i is set (#888).
+func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, in string, i *core.BoardImport) (core.Board, error) {
 	b, err := spec.ParseNewBoard(raw)
 	if err != nil {
 		return core.Board{}, err
@@ -168,8 +173,16 @@ func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []
 	}
 	var out core.Board
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		if i != nil {
+			if err := tx.LockImportKey(ctx, i.Key); err != nil {
+				return err
+			}
+		}
 		folder, personal, err := s.boardFolder(ctx, tx, rc.Actor.ID, in)
 		if err != nil {
+			return err
+		}
+		if err := s.unimported(ctx, tx, rc, i, personal); err != nil {
 			return err
 		}
 		id, err := core.NewID()
@@ -195,8 +208,13 @@ func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []
 			return errNoFreeUID
 		}
 		if err := tx.InsertBoardVersion(ctx, store.NewBoardVersion{BoardID: id, Version: 1, SchemaVersion: spec.BoardSchemaVersion,
-			Spec: canon, ContentHash: hash[:], Author: rc.Actor}); err != nil {
+			Spec: canon, ContentHash: hash[:], Author: rc.Actor, Source: sourceOf(i)}); err != nil {
 			return err
+		}
+		if i != nil {
+			if err := tx.InsertBoardImport(ctx, id, 1, *i); err != nil {
+				return err
+			}
 		}
 		if s.afterInsert != nil {
 			s.afterInsert()
@@ -232,6 +250,11 @@ func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []
 // clock zone the head does not hold must exist in this build (spec.Board.CheckZones, T24-003); one
 // the head holds is kept even if this build no longer knows it.
 func (s *Service) SaveBoard(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, raw []byte, message string) (core.SaveResult, error) {
+	return s.save(ctx, rc, uid, ifMatch, raw, message, nil)
+}
+
+// save is SaveBoard, of an import when i is set (#888).
+func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, raw []byte, message string, i *core.BoardImport) (core.SaveResult, error) {
 	b, err := spec.ParseBoard(raw)
 	if err != nil {
 		return core.SaveResult{}, err
@@ -258,6 +281,11 @@ func (s *Service) SaveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 			}
 			return &core.ConflictError{Current: cur}
 		}
+		if i != nil {
+			if err := s.replaceable(ctx, tx, rc, head, i.Key); err != nil {
+				return err
+			}
+		}
 		old, err := spec.DecodeBoardUpTo(head.Spec, head.SchemaVersion, s.schemaMax)
 		if err != nil {
 			return err
@@ -279,8 +307,13 @@ func (s *Service) SaveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 		}
 		next := head.Version + 1
 		if err := tx.InsertBoardVersion(ctx, store.NewBoardVersion{BoardID: at.ID, Version: next, SchemaVersion: spec.BoardSchemaVersion,
-			Spec: canon, ContentHash: hash[:], Author: rc.Actor, Message: message}); err != nil {
+			Spec: canon, ContentHash: hash[:], Author: rc.Actor, Message: message, Source: sourceOf(i)}); err != nil {
 			return err
+		}
+		if i != nil {
+			if err := tx.InsertBoardImport(ctx, at.ID, next, *i); err != nil {
+				return err
+			}
 		}
 		if err := tx.MoveBoardHead(ctx, at.ID, next, b.Title, b.Tags); err != nil {
 			return err

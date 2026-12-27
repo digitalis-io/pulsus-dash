@@ -1223,7 +1223,8 @@ figure, not a failure.
   - `1e8`: the script;
   - `1e8-selected`: series 7 selected (m = 1);
   - `1e8-selected-500`: 500 keys (m = 500, #264);
-  - `1e8-hover`: the hover sweep.
+  - `1e8-hover`: the hover sweep;
+  - `1e8-mixed`: the script with bars, dashes and wide filled lines among the series (#565).
 
   The synthesis outcome decides what happens next, the first match winning:
   - `ok: false` from the worker (its allocation failed): each case left is recorded

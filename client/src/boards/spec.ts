@@ -39,6 +39,7 @@ import type {
   ClockZone,
   FieldError,
   GridPos,
+  LineStyleOptions,
   PanelAxes,
   PanelAxis,
   PanelSpec,
@@ -78,6 +79,7 @@ import {
   OPTION_NULLABLE,
   OPTION_OBJECT_MEMBERS,
   OPTION_TYPES,
+  LINE_STYLE_KEYS,
   OPTION_VALUES,
   STACK_GROUP,
   TABLE_LIMITS,
@@ -210,6 +212,15 @@ const obj = (shape: readonly Field[]): ValueType => ({ kind: 'object', shape });
 const req = (name: string, type: ValueType): Field => ({ name, required: true, type });
 const opt = (name: string, type: ValueType): Field => ({ name, required: false, type });
 
+let lineStyleShape: readonly Field[] | null = null;
+/** A line series' own style (`shape.go` `lineStyleShape`), built at first use as the options are. */
+const tLineStyle: ValueType = {
+  kind: 'object',
+  get shape() {
+    return (lineStyleShape ??= LINE_STYLE_KEYS.map((k) => opt(k, optionValueType(k))));
+  },
+};
+
 /** A state timeline value mapping (board spec v18; the Go `mappingShape`). */
 const MAPPING_SHAPE: readonly Field[] = [
   req(
@@ -282,6 +293,8 @@ const visShape = [
               opt('noValue', tString),
               opt('displayName', tString),
               opt('axisPlacement', tString),
+              // Board spec v34 (#565, T28 §6): a line series' own style.
+              opt('style', tLineStyle),
             ]),
           ),
         ]),
@@ -914,6 +927,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
         unit: (p, u) => {
           unit(p, u, false);
         },
+        style: lineStyleRules,
       },
       `${pointer}/fields`,
       v,
@@ -1082,6 +1096,50 @@ function checkRules(c: Collector, b: BoardSpec): void {
     // A Logs panel's patterns baseline (board spec v33, #376).
     enumOf('patternBaseline', o.patternBaseline, OPTION_VALUES.patternBaseline);
     stateOptions(pointer, o);
+    lineStyleRules(pointer, o);
+    // What colours a line (board spec v27, the colour-by version, #484, T30-001).
+    enumOf('colourBy', o.colourBy, OPTION_VALUES.colourBy);
+    // A line's tooltip (board spec v32, the tooltip version, #583, T27-016): at least one member,
+    // each of its set.
+    const tip = o.tooltip;
+    if (tip !== undefined) {
+      if (tip.mode === undefined && tip.sort === undefined) {
+        c.add(`${pointer}/tooltip`, invalid('tooltip'));
+      }
+      const tipOf = (m: 'mode' | 'sort', s: string | undefined, set: readonly string[]): void => {
+        if (s !== undefined) str(`${pointer}/tooltip/${m}`, s, oneOf(set, invalid('tooltip')));
+      };
+      tipOf('mode', tip.mode, OPTION_VALUES.tooltipMode);
+      tipOf('sort', tip.sort, OPTION_VALUES.tooltipSort);
+    }
+    // The table's own keys (the table version, #414), in OPTION_ORDER.
+    if (kind === 'table') tableOptions(pointer, o);
+    // A bullet's target (the gauge version, #430), after the table's keys in OPTION_ORDER; bands
+    // has no rule.
+    if (o.target !== undefined && !validTarget(o.target, o.min, o.max)) {
+      c.add(`${pointer}/target`, invalid('target'));
+    }
+    // A pie's style (board spec v35, T22 §6.5.3), last in OPTION_ORDER.
+    enumOf('pieStyle', o.pieStyle, OPTION_VALUES.pieStyle);
+  };
+  // A table's sort (`validate.go` `tableSort`): 1 to 3 keys of a field id and asc or desc, any
+  // problem reported once at the list.
+  const tableSort = (pointer: string, keys: readonly { field: string; dir: string }[]): void => {
+    const ok =
+      keys.length >= 1 &&
+      keys.length <= TABLE_LIMITS.sorts &&
+      keys.every(
+        (k) => fieldId(k.field) && (OPTION_VALUES.sortDir as readonly string[]).includes(k.dir),
+      );
+    if (!ok) c.add(pointer, 'board.options.sort.invalid');
+  };
+  // A line's style in OPTION_ORDER (`validate.go` `lineStyleRules`): a panel's vis.options, or one
+  // series' own (an override's set.style, board spec v34, #565).
+  const lineStyleRules = (pointer: string, o: LineStyleOptions): void => {
+    const invalid = (k: string): string => `board.options.${k}.invalid`;
+    const enumOf = (k: string, s: string | undefined, set: readonly string[]): void => {
+      if (s !== undefined) str(`${pointer}/${k}`, s, oneOf(set, invalid(k)));
+    };
     // A line's fill and stacking (board spec v20, the style version, #405, T27 §6): an integer
     // opacity 0–100; a gradient only with it; the stack mode and its group.
     const fo = o.fillOpacity;
@@ -1143,41 +1201,6 @@ function checkRules(c: Collector, b: BoardSpec): void {
     if (ga !== undefined && !(Number.isInteger(ga) && ga >= 1)) {
       c.add(`${pointer}/gapAboveMs`, invalid('gapAboveMs'));
     }
-    // What colours a line (board spec v27, the colour-by version, #484, T30-001).
-    enumOf('colourBy', o.colourBy, OPTION_VALUES.colourBy);
-    // A line's tooltip (board spec v32, the tooltip version, #583, T27-016): at least one member,
-    // each of its set.
-    const tip = o.tooltip;
-    if (tip !== undefined) {
-      if (tip.mode === undefined && tip.sort === undefined) {
-        c.add(`${pointer}/tooltip`, invalid('tooltip'));
-      }
-      const tipOf = (m: 'mode' | 'sort', s: string | undefined, set: readonly string[]): void => {
-        if (s !== undefined) str(`${pointer}/tooltip/${m}`, s, oneOf(set, invalid('tooltip')));
-      };
-      tipOf('mode', tip.mode, OPTION_VALUES.tooltipMode);
-      tipOf('sort', tip.sort, OPTION_VALUES.tooltipSort);
-    }
-    // The table's own keys (the table version, #414), in OPTION_ORDER.
-    if (kind === 'table') tableOptions(pointer, o);
-    // A bullet's target (the gauge version, #430), after the table's keys in OPTION_ORDER; bands
-    // has no rule.
-    if (o.target !== undefined && !validTarget(o.target, o.min, o.max)) {
-      c.add(`${pointer}/target`, invalid('target'));
-    }
-    // A pie's style (the pie-style version, T22 §6.5.3), last in OPTION_ORDER.
-    enumOf('pieStyle', o.pieStyle, OPTION_VALUES.pieStyle);
-  };
-  // A table's sort (`validate.go` `tableSort`): 1 to 3 keys of a field id and asc or desc, any
-  // problem reported once at the list.
-  const tableSort = (pointer: string, keys: readonly { field: string; dir: string }[]): void => {
-    const ok =
-      keys.length >= 1 &&
-      keys.length <= TABLE_LIMITS.sorts &&
-      keys.every(
-        (k) => fieldId(k.field) && (OPTION_VALUES.sortDir as readonly string[]).includes(k.dir),
-      );
-    if (!ok) c.add(pointer, 'board.options.sort.invalid');
   };
   // A table's own keys (`validate.go` `tableOptions`): see there.
   const tableOptions = (pointer: string, o: VisOptions): void => {

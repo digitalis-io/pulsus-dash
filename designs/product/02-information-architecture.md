@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-26 |
+| **Version** | 1.18-rc · 2026-12-26 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -417,6 +417,10 @@ A board MUST be movable between the areas, with its link, versions and stars. A 
 rule's link or its folder from others MUST ask first, with their numbers and without naming what the
 mover may not see. The version history of a board moved to Shared MUST start at that move (IA-006).
 
+The sidebar's tree MUST show both areas as its first level, told apart by glyph and colour, and one of their rows or its
+stand-in MUST stay in sight for each while the tree scrolls. In a list that holds boards of both, a personal board MUST have a mark that is read as "Personal".
+A move between the areas MUST offer Undo.
+
 While people don't sign in ([11](11-enterprise.md), D12) all share one Personal area, and the product MUST say that it is not private.
 
 *Acceptance:* Given a board in one user's Personal area, when a second user opens its link, searches its title
@@ -637,3 +641,4 @@ tenant table, with the acceptance unchanged.
 | 1.15-rc | 2026-12-26 | #877: IA-006 folders nest, up to five levels |
 | 1.16-rc | 2026-12-26 | #879: IA-029 the areas Shared and Personal; IA-021 names them |
 | 1.17-rc | 2026-12-26 | #877: IA-021 Boards is a tree of folders and boards |
+| 1.18-rc | 2026-12-26 | #879 part B: IA-029 the areas in the sidebar, the mark of a personal board, Undo of a move |

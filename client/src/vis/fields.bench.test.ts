@@ -15,7 +15,11 @@ type Override = NonNullable<NonNullable<PanelVis['fields']>['overrides']>[number
 /** T28 §7: the main thread's time for one resolve, unchanged by #598. */
 const BUDGET_MS = 2;
 describe('bench:field-resolve', () => {
-  it('1 000 fields × 32 overrides in ≤ 2 ms (median, warm)', async () => {
+  // #565: `styled` gives every third override a style per series, which merges key by key.
+  it.each([
+    ['', false],
+    [', a third of them with a style', true],
+  ])('1 000 fields × 32 overrides%s in ≤ 2 ms (median, warm)', async (_, styled) => {
     const fields: FieldInfo[] = Array.from({ length: 1000 }, (_, i) => ({
       key: i.toString(16).padStart(16, '0'),
       shownName: `${i % 2 === 0 ? 'rx' : 'tx'}${String(i)}`,
@@ -34,6 +38,16 @@ describe('bench:field-resolve', () => {
       if (i < 26) return { match: { by: 'query', ref: 'B' }, set: { unit: { id: 'bytes' } } };
       return { match: { by: 'type', type: 'number' }, set: { min: 0, max: 100 + i } };
     });
+    const styles = [
+      { drawStyle: 'bars' },
+      { lineWidth: 3, fillOpacity: 20 },
+      { lineStyle: 'dot' },
+    ] as const;
+    if (styled)
+      overrides.forEach((o, i) => {
+        const s = styles[(i / 3) % styles.length];
+        if (s !== undefined) o.set.style = s;
+      });
     const vis: PanelVis = { kind: 'line', unit: { id: 'bits' }, fields: { overrides } };
     const r = resolveFields(vis, 'line', fields);
     expect(r).toHaveLength(1000);
@@ -42,7 +56,9 @@ describe('bench:field-resolve', () => {
       budgetMs: BUDGET_MS,
       batch: 10,
     });
-    console.info(`bench:field-resolve median ${median.toFixed(3)} ms per call`);
+    console.info(
+      `bench:field-resolve${styled ? ' (styles)' : ''} median ${median.toFixed(3)} ms per call`,
+    );
     expect(median).toBeLessThanOrEqual(BUDGET_MS);
   });
 });

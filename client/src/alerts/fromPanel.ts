@@ -31,6 +31,8 @@ export interface PanelSource {
   readonly vars: ReadonlyMap<string, VarValue>;
   /** The board's label filters. */
   readonly filters: readonly { readonly label: string; readonly value: string }[];
+  /** The board is in Personal (#879): the rule takes the panel's queries and stands alone. */
+  readonly unlinked?: boolean;
 }
 
 /** A display threshold step offered for promotion. */
@@ -179,16 +181,17 @@ export function draftFromPanel(base: RuleDraft, src: PanelSource, seed: AlertSee
 /**
  * The spec a new linked rule saves (§3.3): the draft's queries pruned to the closure of its
  * condition's ref, and one link to the panel at the board version seen, with the panel's query
- * hash over that ref (T16-032).
+ * hash over that ref (T16-032). From a board in Personal it has no link.
  */
 export function linkedSpec(d: RuleDraft, src: PanelSource): AlertRuleSpec {
   const spec = specFromDraft(d);
   const ref = d.condition.ref;
   const kept = closure(spec.queries, [ref]).map((q) => q.ref);
+  const alone = { ...spec, queries: spec.queries.filter((q) => kept.includes(q.ref)) };
+  if (src.unlinked === true) return alone;
   const pq = panelQueries(src.panel).map((q) => ({ ref: q.ref, lang: q.lang, text: q.text }));
   return {
-    ...spec,
-    queries: spec.queries.filter((q) => kept.includes(q.ref)),
+    ...alone,
     links: [
       {
         board: src.board.uid,

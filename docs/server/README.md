@@ -531,9 +531,10 @@ Every record passes a scrub handler first (T18-030): URL credentials, bearer tok
 | `internal/alertcore` | the alert instance state machine: `Step`, `FromSpec`, the health map; pure, run against the shared corpus ([alert evaluator core](alert-core.md)) |
 | `internal/alertlinks` | the query hash of a rule's links to board panels (T16-032) |
 | `internal/auth` | local users, passwords, sessions and the switch ([authentication](authentication.md)) |
-| `internal/authz` | the authoriser of the alert rule, history and overlay routes: `Local` (D12) and `ReadFilter`; `authz/authztest` is the tests' fixture, never linked into the binary ([authorization](authorization.md)) |
+| `internal/authz` | what the built-in roles may do (`Roles`) and `ReadFilter`; `authz/authztest` is the tests' fixture, never linked into the binary ([authorization](authorization.md)) |
 | `internal/annotations` | the annotations service: list by window, create and delete with an audit event each ([annotations API](annotations-api.md)) |
 | `internal/gateway` | router, error envelope, headers, access log, panic recovery, body limit, health, version and bootstrap routes, board routes, the annotations routes, the alert rule routes, the redaction policy routes, the PulsusDB routes and JSON frames, CSP reports, asset and document serving, the public-URL self-check; `api/` is generated |
+| `internal/gateway/accessgen` | writes who may call each route (`access.gen.go`) from the API file, for `make api-gen` ([authorization](authorization.md#every-route-declares-its-access)) |
 | `internal/keyhash` | the series key (T04-004) |
 | `internal/pulsusdb` | the only PulsusDB client ([PulsusDB page](pulsusdb.md)) |
 | `internal/pulsusfake`, `cmd/pulsus-fake` | the PulsusDB stand-in for tests and the dev stack ([testing against PulsusDB](../development/testing-pulsusdb.md)) |

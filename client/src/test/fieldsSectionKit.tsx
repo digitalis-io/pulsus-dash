@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import type { DataPanelSpec } from '../api/types';
+import type { HeldFields } from '../boards/heldFields';
 import { useFieldCards } from '../boards/useFieldCards';
 import { FieldsSection } from '../pages/board/FieldsSection';
 import type { FieldInfo } from '../vis/fields';
@@ -23,17 +24,21 @@ export interface MountOpts {
   readonly refs?: readonly string[];
   readonly errorAt?: (suffix: string) => string | null;
   readonly readOnly?: boolean;
+  readonly held?: HeldFields;
+  readonly implicitNulls?: 'gap' | 'zero';
 }
 
 /** The section on `vis`; every `onVis` call is recorded and applied. */
 export function mountFields(vis: Vis, o: MountOpts = {}) {
   const calls: Vis[] = [];
+  const helds: (HeldFields | null)[] = [];
   let setOutside: (v: Vis) => void = () => undefined;
   let ask: () => void = () => undefined;
   const fields = o.fields === undefined ? ['rx0', 'rx1', 'tx0'].map(info) : o.fields;
   function Caller() {
     const [v, setV] = useState<Vis>(vis);
     const [asked, setAsked] = useState(false);
+    const [held, setHeld] = useState<HeldFields | null>(o.held ?? null);
     const [cards, setCards] = useFieldCards(v);
     setOutside = setV;
     ask = () => {
@@ -49,7 +54,13 @@ export function mountFields(vis: Vis, o: MountOpts = {}) {
         errorAt={o.errorAt ?? (() => null)}
         readOnly={o.readOnly ?? false}
         asked={asked}
-        onVis={(next) => {
+        held={held}
+        implicitNulls={o.implicitNulls ?? 'gap'}
+        onVis={(next, x) => {
+          if (x?.held !== undefined) {
+            helds.push(x.held);
+            setHeld(x.held);
+          }
           calls.push(next);
           setV(next);
         }}
@@ -77,6 +88,7 @@ export function mountFields(vis: Vis, o: MountOpts = {}) {
   };
   return {
     calls,
+    helds,
     user,
     card,
     cards,

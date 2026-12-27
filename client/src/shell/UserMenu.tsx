@@ -27,6 +27,7 @@ import { cx } from '../kit/cx';
 const ROLE_LABEL: Readonly<Record<Role, MessageId>> = {
   admin: 'role.admin',
   editor: 'role.editor',
+  responder: 'role.responder',
   viewer: 'role.viewer',
 };
 

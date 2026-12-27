@@ -43,7 +43,7 @@ func newOVEnv(t *testing.T, c storetest.Cluster) *ovEnv {
 // save saves one version per receiver uid ("" the default contact point).
 func (o *ovEnv) save(t *testing.T, receivers ...string) {
 	t.Helper()
-	rc := &core.RequestCtx{Org: o.org, Actor: core.LocalActor(), RequestID: "itest"}
+	rc := &core.RequestCtx{Org: o.org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "itest"}
 	for _, to := range receivers {
 		v, err := o.pol.Get(itestCtx(t), rc)
 		if err != nil {

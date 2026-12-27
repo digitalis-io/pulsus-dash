@@ -1099,7 +1099,7 @@ func TestTestJobExpiry(t *testing.T) {
 				MaxAttempts: 1, TimeoutMs: 30000, Lifetime: time.Hour})
 			a := e.anchorAtClaim(t, id, anchoredLifetime)
 			svc := contacts.New(e.db, e.sec, e.logger, true, nil)
-			rcx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor()}
+			rcx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), Principal: core.LocalPrincipal}
 			// ErrTestTimeout (the API's own deadline passed before it could enqueue, on a loaded
 			// host) decides nothing about admission: the test is asked again.
 			testSend := func() error {

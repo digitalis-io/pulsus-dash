@@ -15,28 +15,31 @@ lighter mark.
 
 A folder with nothing in it is drawn as an outline.
 
-**+** beside **Boards** makes a **New board** or a **New folder** at the top level. Everything else is in the menu of
+The boards are in two areas, **Shared** and **Personal** ([below](#shared-and-personal)). An area opens and closes as a folder does.
+
+**+** beside **Boards** makes a **New board** or a **New folder** in Shared; **Folder** in the dialog chooses another place. Everything else is in the menu of
 a row: point at the row and press **…**, right-click it, or hold it on a touch screen.
 
 | Row | Menu |
 |---|---|
+| Shared, Personal | **New board here**, **New folder here** |
 | Folder | **New board here**, **New folder here**, **Rename**, **Move to…**, **Delete…** |
 | Board | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Delete…** |
 
-- **Moving** a board keeps its link, its versions, its stars and its alert rules. **Move to…** shows all folders; one that
-  can't take it says why ("Too deep", "Name in use").
+- **Moving** a board keeps its link, its versions, its stars and its alert rules. **Move to…** shows all folders of both areas; one that
+  can't take it says why ("Too deep", "Name in use"). **Undo** shows for 8 seconds after a move, longer while you point at it.
 - **Deleting a folder deletes no board.** What is in it moves to the folder around it, and the dialog says how much
   that is. If that folder already has a folder with the same name as one inside, rename or move one of the two first.
 - Folder names have at most 100 characters and are unique within their folder, whatever the case. There can be
-  500 folders. An alert rule has a folder name of its own, which these folders don't change.
+  500 folders in each area. An alert rule has a folder name of its own, which these folders don't change.
 
 **With the keyboard** the tree is one Tab stop:
 
 | Key | What it does |
 |---|---|
 | **↑** **↓**, **Home**, **End** | The row above or below, the first, the last |
-| **→** | Opens a folder; on an open one, goes to its first row |
-| **←** | Closes a folder; else goes to the folder around the row |
+| **→** | Opens an area or a folder; on an open one, goes to its first row |
+| **←** | Closes an area or a folder; else goes to the folder or area around the row |
 | **Enter** | Opens the board, or opens or closes the folder. With Ctrl (⌘), the board opens in a new tab |
 | **Space** | As Enter |
 | A letter, or several | The next row whose name starts so; a space typed right after a letter is part of the name |
@@ -58,7 +61,7 @@ it, and an **Actions for `<name>`** menu with:
 - **Delete**: **Delete** removes the board and its versions from the list. If the board changed
   since you opened the dialog, the dialog asks you to confirm; **Delete** again removes it.
 
-**New board** (above the table) asks for a **Name** and, once there are folders, a **Folder**, and **Create**s an empty board, which opens in
+**New board** (above the table) asks for a **Name** and a **Folder** in either area, and **Create**s an empty board, which opens in
 Edit mode. A name is required and can be at most 200 characters.
 
 The list shows at most the 1 000 most recently updated boards; when there are more, a note under the
@@ -70,15 +73,25 @@ and its main button is disabled while the request runs.
 ## Shared and Personal
 
 Boards and their folders are in one of two areas. **Shared** is for everyone in the organisation. **Personal** is
-your own, for drafts and copies. Today you reach Personal through the [API](../server/boards-api.md#shared-and-personal); the menu
-follows.
+your own, for drafts and copies. Both are in the menu under **Boards**: Shared with two people beside its name, Personal with one person
+and violet folders. While you scroll, the row of the area you are in stays at the top, and Personal at the bottom until you reach it;
+click it to go there. Personal opens by itself once something is in it.
 
 **Personal is not private yet.** Until people sign in, everyone who can open this site sees the same Personal area.
+The ⓘ beside Personal says so, and so does every dialog that puts something there.
 
-- Move a board or a folder between the areas at any time. Its link and its versions stay.
+- Move a board or a folder between the areas at any time with **Move to…**. Its link and its versions stay.
+- A small person after a board's name marks a personal board in Starred, Recent, the board list and board list panels.
 - Alerts link to shared boards only. When you move a board to Personal, alert rules on it go on firing but lose their
   link; it returns when you move the board back. Alert rules kept in a folder you move go to the top level of Shared, and stay
-  there. You are asked first.
+  there. You are asked first, with the number of rules; rules you can't see are mentioned without a number.
+- **Undo** takes a move back in both directions. Alert rules that went to the top level of Shared stay there. If someone has moved the
+  board on in the meantime, it stays where they put it, and the menu says so.
+- If the folder you chose for a new board or folder is deleted while the dialog is open, the area stays: something meant for Personal
+  doesn't go to Shared unless you choose that.
+- **Add alert…** on a personal board asks: **Create without a link** makes a rule with the panel's queries that stands alone, and
+  **Move the board to Shared…** moves the board first and then links the rule to the panel.
+- If a board goes to Personal while its alert window is open, the window stays with what you typed, and says that the rule will have no link.
 
 ## Viewing a board
 
@@ -116,7 +129,7 @@ crosshair.
 
 ### Inspect and select
 
-**Click** a point on a line, a bar segment, a heatmap cell or a log line, or **Inspect `<panel>`**
+**Click** (or tap) a point on a line, a bar segment, a heatmap cell or a log line, or **Inspect `<panel>`**
 on a stat tile, and the **Inspector** opens over the right of the board: a floating sheet that
 never moves the panels. It shows, in order:
 
@@ -1247,7 +1260,8 @@ bytes.
    **matches 0 series** is not an error: the override waits for such a series. Selecting always uses the
    series' own name, not one an override gives it.
 2. **Add property** adds a control for **Unit**, **Decimals**, **Min**, **Max**, **No value**,
-   **Display name** and, on a line, **Axis** (Left, Right or Hidden). A property changes nothing until you
+   **Display name** and, on a line, **Axis** (Left, Right or Hidden) and **Style** ([a style per
+   series](#a-style-per-series)). A property changes nothing until you
    give it a value; the cross beside it removes it.
 
 Where two cards set the same property for a series, the lower card wins. The card's menu has
@@ -1259,8 +1273,44 @@ applied when another edit allows it, for example once you raise **Max**.
 
 A card with a dashed edge is not saved yet: it says what it still needs. If you close the editor
 with such a card, the editor stays open once and points at it; close again to drop the card.
-Changing the visualisation between Line and Stat keeps the overrides (a stat has no axis or
-limits for all tiles); any other visualisation drops them.
+Changing the visualisation between Line and Stat keeps the overrides. What the new one does not have
+(a stat has no axis or style; other visualisations have no overrides) is set aside, and the editor
+says so: change back before you save, and it returns. Saving the board drops it.
+
+### A style per series
+
+In a **Line** panel, a series can look different from the rest: requests as bars with the latency as
+a line over them, a limit as a dashed line, last week thin and unfilled beside a filled today.
+
+1. Add an override for the series, for example **Regex** `^errors`.
+2. **Add property**, then **Style**. The card shows the groups of the [Style
+   section](#styling-line-panels), one at a time: **Graph**, **Line**, **Fill**, **Stack**,
+   **Points** and **Missing data**. Choose a group by its name; a dot marks one that sets something.
+3. Change what should differ. Everything else stays as the panel's Style has it, also when you change
+   that later. The outlined choice, or the grey text of a field, is what the series has without this
+   card; **Mixed** means the matched series differ. **Reset** clears a group.
+
+For **bars with a line on the right axis**: give the panel the **Bars** draw style, then add an override
+for the other series with **Axis** Right. A series on the right beside others on the left is a plain
+line in the panel's width; its **Style** can change that too.
+
+However the styles mix, fills lie at the back, then bars, then all lines, so nothing covers a line.
+Series stack with the others of the same axis, stacking and stack group. Once a series has a
+style of its own, the legend and the tooltip draw each series' colour in its shape: a short line,
+dashes, dots, a disc for points or a square for bars. **3D** shows the same styles in its lanes.
+
+A series you take out of a **100 %** stack moves to the right axis, and the rest of the stack stays as it
+was. A series you put into a **100 %** stack moves to the right axis too, and the others stay. Set its
+**Axis** to choose yourself. With both axes in use the series stays on its axis, where the scale may not
+suit it, and the header says that some series use other units than their axis.
+**Min** and **Max** of **All series** do not apply to such a series, unless its unit is percent as well:
+set them on the series itself, or on the right axis.
+
+The tooltip has a **Stacked total** for each stack of two or more series, named by axis or stack group when
+there are several.
+
+A server older than this version refuses such a board with "This server does not support a style per
+series yet", and the board keeps its last saved form.
 
 ### Styling line panels
 
@@ -1330,6 +1380,9 @@ its legend row stay, and a screen reader still reads each value as you move. The
 **Sort** choices are presets-proof (a **Shape** never changes them); the group's **Reset** returns
 to All and Descending. A server older than this version refuses a saved tooltip with "This server
 does not support these style options yet", and the board keeps its last saved style.
+
+The style applies to the panel's series; [Overrides](#a-style-per-series) can give some of them their
+own.
 
 Not yet here: threshold areas, time regions and cursor sync (#409), Colour by (#486), importing a style, and a Style section for **Bars** panels (with #69). Changing a panel
 to Bars drops its line style keys.

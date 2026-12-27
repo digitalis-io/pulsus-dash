@@ -32,6 +32,7 @@ describe('unit:board-tree-keys', () => {
   it('the markup: levels, positions, one tab stop, a real link in a board', async () => {
     await show('/t/demo/admin?from=now-6h&to=now', ['infra', 'kafka']);
     expect(names()).toEqual([
+      'Shared',
       'Infra',
       'Empty one',
       'Kafka',
@@ -40,9 +41,10 @@ describe('unit:board-tree-keys', () => {
       'Shop',
       'Overview',
       'Payments',
+      'Personal',
     ]);
     const lag = row('Lag');
-    expect(lag).toHaveAttribute('aria-level', '3');
+    expect(lag).toHaveAttribute('aria-level', '4');
     expect(lag).toHaveAttribute('aria-setsize', '2');
     expect(lag).toHaveAttribute('aria-posinset', '1');
     expect(lag).not.toHaveAttribute('aria-expanded');
@@ -75,10 +77,10 @@ describe('unit:board-tree-keys', () => {
     await press('{ArrowLeft}', 'Infra');
     await press('{ArrowLeft}', 'Infra');
     expect(row('Infra')).toHaveAttribute('aria-expanded', 'false');
-    await press('{End}', 'Payments');
-    await press('{ArrowDown}', 'Payments');
-    await press('{ArrowUp}', 'Overview');
-    await press('{Home}', 'Infra');
+    await press('{End}', 'Personal');
+    await press('{ArrowDown}', 'Personal');
+    await press('{ArrowUp}', 'Payments');
+    await press('{Home}', 'Shared');
     await press('s', 'Shop');
     await press('*', 'Shop');
     expect(row('Infra')).toHaveAttribute('aria-expanded', 'true');
@@ -283,7 +285,7 @@ describe('unit:folder-dialogs', () => {
   it('a new folder: a refusal by its field, then the folder has the focus', async () => {
     const { user } = await show('/t/demo/admin');
     const d = await pick(user, 'Infra', 'New folder here');
-    expect(d).toHaveTextContent('Boards / Infra');
+    expect(within(d).getByRole('button', { name: /Folder/ })).toHaveTextContent('Infra');
     const name = within(d).getByRole('textbox', { name: 'Name' });
     await user.type(name, 'kafka{Enter}');
     await waitFor(() => {
@@ -315,6 +317,7 @@ describe('unit:folder-dialogs', () => {
       expect(focused()).toBe('Infra');
     });
     expect(names()).toEqual([
+      'Shared',
       'Infra',
       'Empty one',
       'Lag',
@@ -322,6 +325,7 @@ describe('unit:folder-dialogs', () => {
       'Shop',
       'Overview',
       'Payments',
+      'Personal',
     ]);
   });
 
@@ -335,11 +339,11 @@ describe('unit:folder-dialogs', () => {
     });
     const { user } = await show('/t/demo/admin', ['infra'], a);
     const d = await pick(user, 'Infra', 'Delete…');
-    expect(d).toHaveTextContent('Its 2 folders move to “Boards”.');
+    expect(d).toHaveTextContent('Its 2 folders move to “Shared”.');
     expect(await within(d).findByText('2 alert rules keep this folder’s name.')).toBeVisible();
     await user.click(within(d).getByRole('button', { name: 'Delete folder' }));
     expect(await within(d).findByRole('alert')).toHaveTextContent(
-      '“Boards” already has a folder “Kafka”. Rename or move one of the two first.',
+      '“Shared” already has a folder “Kafka”. Rename or move one of the two first.',
     );
     await user.click(within(d).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
@@ -361,7 +365,7 @@ describe('unit:folder-dialogs', () => {
     act(() => {
       at('Infra It is here').focus();
     });
-    await user.keyboard('{End}');
+    await user.keyboard('{End}{ArrowUp}');
     expect(at('Shop')).toHaveAttribute('aria-selected', 'true');
     expect(go).toBeEnabled();
     await user.keyboard('{Enter}');

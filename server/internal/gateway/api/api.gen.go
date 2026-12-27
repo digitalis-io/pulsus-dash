@@ -2087,6 +2087,198 @@ func (e LegendValue) Valid() bool {
 	}
 }
 
+// Defines values for LineStyleOptionsBarAlignment.
+const (
+	LineStyleOptionsBarAlignmentAfter  LineStyleOptionsBarAlignment = "after"
+	LineStyleOptionsBarAlignmentBefore LineStyleOptionsBarAlignment = "before"
+	LineStyleOptionsBarAlignmentCentre LineStyleOptionsBarAlignment = "centre"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsBarAlignment enum.
+func (e LineStyleOptionsBarAlignment) Valid() bool {
+	switch e {
+	case LineStyleOptionsBarAlignmentAfter:
+		return true
+	case LineStyleOptionsBarAlignmentBefore:
+		return true
+	case LineStyleOptionsBarAlignmentCentre:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsDrawStyle.
+const (
+	LineStyleOptionsDrawStyleBars   LineStyleOptionsDrawStyle = "bars"
+	LineStyleOptionsDrawStyleLine   LineStyleOptionsDrawStyle = "line"
+	LineStyleOptionsDrawStylePoints LineStyleOptionsDrawStyle = "points"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsDrawStyle enum.
+func (e LineStyleOptionsDrawStyle) Valid() bool {
+	switch e {
+	case LineStyleOptionsDrawStyleBars:
+		return true
+	case LineStyleOptionsDrawStyleLine:
+		return true
+	case LineStyleOptionsDrawStylePoints:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsGradientMode.
+const (
+	LineStyleOptionsGradientModeHue     LineStyleOptionsGradientMode = "hue"
+	LineStyleOptionsGradientModeNone    LineStyleOptionsGradientMode = "none"
+	LineStyleOptionsGradientModeOpacity LineStyleOptionsGradientMode = "opacity"
+	LineStyleOptionsGradientModeScheme  LineStyleOptionsGradientMode = "scheme"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsGradientMode enum.
+func (e LineStyleOptionsGradientMode) Valid() bool {
+	switch e {
+	case LineStyleOptionsGradientModeHue:
+		return true
+	case LineStyleOptionsGradientModeNone:
+		return true
+	case LineStyleOptionsGradientModeOpacity:
+		return true
+	case LineStyleOptionsGradientModeScheme:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsLineInterpolation.
+const (
+	LineStyleOptionsLineInterpolationLinear     LineStyleOptionsLineInterpolation = "linear"
+	LineStyleOptionsLineInterpolationSmooth     LineStyleOptionsLineInterpolation = "smooth"
+	LineStyleOptionsLineInterpolationStepAfter  LineStyleOptionsLineInterpolation = "stepAfter"
+	LineStyleOptionsLineInterpolationStepBefore LineStyleOptionsLineInterpolation = "stepBefore"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsLineInterpolation enum.
+func (e LineStyleOptionsLineInterpolation) Valid() bool {
+	switch e {
+	case LineStyleOptionsLineInterpolationLinear:
+		return true
+	case LineStyleOptionsLineInterpolationSmooth:
+		return true
+	case LineStyleOptionsLineInterpolationStepAfter:
+		return true
+	case LineStyleOptionsLineInterpolationStepBefore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsLineStyle.
+const (
+	LineStyleOptionsLineStyleDash  LineStyleOptionsLineStyle = "dash"
+	LineStyleOptionsLineStyleDot   LineStyleOptionsLineStyle = "dot"
+	LineStyleOptionsLineStyleSolid LineStyleOptionsLineStyle = "solid"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsLineStyle enum.
+func (e LineStyleOptionsLineStyle) Valid() bool {
+	switch e {
+	case LineStyleOptionsLineStyleDash:
+		return true
+	case LineStyleOptionsLineStyleDot:
+		return true
+	case LineStyleOptionsLineStyleSolid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsNulls.
+const (
+	LineStyleOptionsNullsConnect LineStyleOptionsNulls = "connect"
+	LineStyleOptionsNullsGap     LineStyleOptionsNulls = "gap"
+	LineStyleOptionsNullsZero    LineStyleOptionsNulls = "zero"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsNulls enum.
+func (e LineStyleOptionsNulls) Valid() bool {
+	switch e {
+	case LineStyleOptionsNullsConnect:
+		return true
+	case LineStyleOptionsNullsGap:
+		return true
+	case LineStyleOptionsNullsZero:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsShowPoints.
+const (
+	LineStyleOptionsShowPointsAlways LineStyleOptionsShowPoints = "always"
+	LineStyleOptionsShowPointsAuto   LineStyleOptionsShowPoints = "auto"
+	LineStyleOptionsShowPointsNever  LineStyleOptionsShowPoints = "never"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsShowPoints enum.
+func (e LineStyleOptionsShowPoints) Valid() bool {
+	switch e {
+	case LineStyleOptionsShowPointsAlways:
+		return true
+	case LineStyleOptionsShowPointsAuto:
+		return true
+	case LineStyleOptionsShowPointsNever:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsStack.
+const (
+	LineStyleOptionsStackNone    LineStyleOptionsStack = "none"
+	LineStyleOptionsStackNormal  LineStyleOptionsStack = "normal"
+	LineStyleOptionsStackPercent LineStyleOptionsStack = "percent"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsStack enum.
+func (e LineStyleOptionsStack) Valid() bool {
+	switch e {
+	case LineStyleOptionsStackNone:
+		return true
+	case LineStyleOptionsStackNormal:
+		return true
+	case LineStyleOptionsStackPercent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LineStyleOptionsTransform.
+const (
+	LineStyleOptionsTransformNegativeY LineStyleOptionsTransform = "negativeY"
+	LineStyleOptionsTransformNone      LineStyleOptionsTransform = "none"
+)
+
+// Valid indicates whether the value is a known member of the LineStyleOptionsTransform enum.
+func (e LineStyleOptionsTransform) Valid() bool {
+	switch e {
+	case LineStyleOptionsTransformNegativeY:
+		return true
+	case LineStyleOptionsTransformNone:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogDirection.
 const (
 	Backward LogDirection = "backward"
@@ -2638,9 +2830,10 @@ func (e PreviewPayload2Kind) Valid() bool {
 
 // Defines values for PrincipalRole.
 const (
-	Admin  PrincipalRole = "admin"
-	Editor PrincipalRole = "editor"
-	Viewer PrincipalRole = "viewer"
+	Admin     PrincipalRole = "admin"
+	Editor    PrincipalRole = "editor"
+	Responder PrincipalRole = "responder"
+	Viewer    PrincipalRole = "viewer"
 )
 
 // Valid indicates whether the value is a known member of the PrincipalRole enum.
@@ -2649,6 +2842,8 @@ func (e PrincipalRole) Valid() bool {
 	case Admin:
 		return true
 	case Editor:
+		return true
+	case Responder:
 		return true
 	case Viewer:
 		return true
@@ -3904,19 +4099,19 @@ func (e VisKind) Valid() bool {
 
 // Defines values for VisOptionsBarAlignment.
 const (
-	After  VisOptionsBarAlignment = "after"
-	Before VisOptionsBarAlignment = "before"
-	Centre VisOptionsBarAlignment = "centre"
+	VisOptionsBarAlignmentAfter  VisOptionsBarAlignment = "after"
+	VisOptionsBarAlignmentBefore VisOptionsBarAlignment = "before"
+	VisOptionsBarAlignmentCentre VisOptionsBarAlignment = "centre"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsBarAlignment enum.
 func (e VisOptionsBarAlignment) Valid() bool {
 	switch e {
-	case After:
+	case VisOptionsBarAlignmentAfter:
 		return true
-	case Before:
+	case VisOptionsBarAlignmentBefore:
 		return true
-	case Centre:
+	case VisOptionsBarAlignmentCentre:
 		return true
 	default:
 		return false
@@ -4333,19 +4528,19 @@ func (e VisOptionsLineInterpolation) Valid() bool {
 
 // Defines values for VisOptionsLineStyle.
 const (
-	Dash  VisOptionsLineStyle = "dash"
-	Dot   VisOptionsLineStyle = "dot"
-	Solid VisOptionsLineStyle = "solid"
+	VisOptionsLineStyleDash  VisOptionsLineStyle = "dash"
+	VisOptionsLineStyleDot   VisOptionsLineStyle = "dot"
+	VisOptionsLineStyleSolid VisOptionsLineStyle = "solid"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsLineStyle enum.
 func (e VisOptionsLineStyle) Valid() bool {
 	switch e {
-	case Dash:
+	case VisOptionsLineStyleDash:
 		return true
-	case Dot:
+	case VisOptionsLineStyleDot:
 		return true
-	case Solid:
+	case VisOptionsLineStyleSolid:
 		return true
 	default:
 		return false
@@ -4399,19 +4594,19 @@ func (e VisOptionsMode) Valid() bool {
 
 // Defines values for VisOptionsNulls.
 const (
-	Connect VisOptionsNulls = "connect"
-	Gap     VisOptionsNulls = "gap"
-	Zero    VisOptionsNulls = "zero"
+	VisOptionsNullsConnect VisOptionsNulls = "connect"
+	VisOptionsNullsGap     VisOptionsNulls = "gap"
+	VisOptionsNullsZero    VisOptionsNulls = "zero"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsNulls enum.
 func (e VisOptionsNulls) Valid() bool {
 	switch e {
-	case Connect:
+	case VisOptionsNullsConnect:
 		return true
-	case Gap:
+	case VisOptionsNullsGap:
 		return true
-	case Zero:
+	case VisOptionsNullsZero:
 		return true
 	default:
 		return false
@@ -4909,6 +5104,9 @@ type AlertEvent struct {
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
 
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName *string `json:"ackedByName,omitempty"`
+
 	// At ms since the Unix epoch
 	At EpochMs `json:"at"`
 
@@ -4958,6 +5156,9 @@ type AlertEventDetail struct {
 	// AckedAt ms since the Unix epoch
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName *string `json:"ackedByName,omitempty"`
 
 	// At ms since the Unix epoch
 	At EpochMs `json:"at"`
@@ -5142,6 +5343,9 @@ type AlertFeedRow struct {
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
 
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName *string `json:"ackedByName,omitempty"`
+
 	// ActiveAt ms since the Unix epoch
 	ActiveAt   *EpochMs               `json:"activeAt,omitempty"`
 	DataStatus AlertFeedRowDataStatus `json:"dataStatus"`
@@ -5218,6 +5422,9 @@ type AlertFeedServer2 struct {
 	Actor struct {
 		Id   openapi_types.UUID `json:"id"`
 		Kind string             `json:"kind"`
+
+		// Name A user's name, as it is now (#60)
+		Name *string `json:"name,omitempty"`
 	} `json:"actor"`
 
 	// At ms since the Unix epoch
@@ -5329,6 +5536,9 @@ type AlertInstance struct {
 	// AckedAt ms since the Unix epoch
 	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
 	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName *string `json:"ackedByName,omitempty"`
 
 	// ActiveAt ms since the Unix epoch
 	ActiveAt    *EpochMs                `json:"activeAt,omitempty"`
@@ -5625,7 +5835,7 @@ type AlertRule struct {
 	Uid           string        `json:"uid"`
 	UpdatedAt     time.Time     `json:"updatedAt"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
@@ -5785,7 +5995,7 @@ type AlertRuleListItem struct {
 	Uid       string    `json:"uid"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
@@ -5979,14 +6189,14 @@ type AlertRuleSummary struct {
 	Uid       string    `json:"uid"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
 
 // AlertRuleVersion defines model for AlertRuleVersion.
 type AlertRuleVersion struct {
-	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	Author        Author                 `json:"author"`
 	CreatedAt     time.Time              `json:"createdAt"`
 	SchemaVersion int64                  `json:"schemaVersion"`
@@ -6000,7 +6210,7 @@ type AlertRuleVersionSource string
 
 // AlertRuleVersionInfo defines model for AlertRuleVersionInfo.
 type AlertRuleVersionInfo struct {
-	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	Author    Author                     `json:"author"`
 	CreatedAt time.Time                  `json:"createdAt"`
 	Source    AlertRuleVersionInfoSource `json:"source"`
@@ -6033,6 +6243,9 @@ type AlertTransition struct {
 	Actor *struct {
 		Id   openapi_types.UUID `json:"id"`
 		Kind string             `json:"kind"`
+
+		// Name A user's name, as it is now (#60)
+		Name *string `json:"name,omitempty"`
 	} `json:"actor,omitempty"`
 
 	// At ms since the Unix epoch
@@ -6380,7 +6593,7 @@ type AttemptPage struct {
 	NextCursor *string   `json:"nextCursor,omitempty"`
 }
 
-// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 type Author struct {
 	Id   *openapi_types.UUID `json:"id,omitempty"`
 	Kind AuthorKind          `json:"kind"`
@@ -6430,7 +6643,7 @@ type Board struct {
 	Uid           string          `json:"uid"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updated_by"`
 	Version   int64  `json:"version"`
 }
@@ -6457,8 +6670,55 @@ type BoardConflict struct {
 // BoardCreate defines model for BoardCreate.
 type BoardCreate struct {
 	// Folder The uid of the folder the board goes into, root or personal; absent, root (#877)
-	Folder *string         `json:"folder,omitempty"`
-	Spec   json.RawMessage `json:"spec"`
+	Folder *string `json:"folder,omitempty"`
+
+	// Import A BoardImport of a new board
+	Import *BoardImportCreate `json:"import,omitempty"`
+	Spec   json.RawMessage    `json:"spec"`
+}
+
+// BoardImport Where an imported board came from
+type BoardImport struct {
+	Converter int32 `json:"converter"`
+
+	// Hash SHA-256 of the board at its source
+	Hash string `json:"hash"`
+
+	// Key Names the board at its source
+	Key string `json:"key"`
+
+	// Name The name of the file
+	Name string `json:"name"`
+
+	// Report At most 512 KiB
+	Report json.RawMessage `json:"report"`
+}
+
+// BoardImportCreate A BoardImport of a new board
+type BoardImportCreate struct {
+	// Again Make another board of a key that has one in the area
+	Again     *bool           `json:"again,omitempty"`
+	Converter int32           `json:"converter"`
+	Hash      string          `json:"hash"`
+	Key       string          `json:"key"`
+	Name      string          `json:"name"`
+	Report    json.RawMessage `json:"report"`
+}
+
+// BoardImportLookup defines model for BoardImportLookup.
+type BoardImportLookup struct {
+	Keys []string `json:"keys"`
+}
+
+// BoardImportRecord defines model for BoardImportRecord.
+type BoardImportRecord struct {
+	Converter int64           `json:"converter"`
+	CreatedAt time.Time       `json:"created_at"`
+	Name      string          `json:"name"`
+	Report    json.RawMessage `json:"report"`
+
+	// Version The version the import wrote
+	Version int64 `json:"version"`
 }
 
 // BoardList defines model for BoardList.
@@ -6534,7 +6794,7 @@ type BoardSummary struct {
 	Uid       string           `json:"uid"`
 	UpdatedAt time.Time        `json:"updated_at"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy Author `json:"updated_by"`
 	Version   int64  `json:"version"`
 }
@@ -6553,6 +6813,8 @@ type BoardTree struct {
 
 // BoardUpdate defines model for BoardUpdate.
 type BoardUpdate struct {
+	// Import Where an imported board came from
+	Import  *BoardImport    `json:"import,omitempty"`
 	Message *string         `json:"message,omitempty"`
 	Spec    json.RawMessage `json:"spec"`
 }
@@ -6587,8 +6849,11 @@ type Bootstrap struct {
 	DefaultTenant string       `json:"default_tenant"`
 	Http2Limits   *Http2Limits `json:"http2_limits,omitempty"`
 	Org           OrgInfo      `json:"org"`
-	Principal     Principal    `json:"principal"`
-	Server        Version      `json:"server"`
+
+	// Permissions Present while sign-in is required (#60): what the user's role allows, as in x-permission.
+	Permissions *[]string `json:"permissions,omitempty"`
+	Principal   Principal `json:"principal"`
+	Server      Version   `json:"server"`
 
 	// SignIn Present and true while sign-in is required (#60); principal is then the signed-in user.
 	SignIn  *bool        `json:"sign_in,omitempty"`
@@ -7195,6 +7460,7 @@ type FieldProps struct {
 	Max           *float32                 `json:"max,omitempty"`
 	Min           *float32                 `json:"min,omitempty"`
 	NoValue       *string                  `json:"noValue,omitempty"`
+	Style         *LineStyleOptions        `json:"style,omitempty"`
 	Unit          *PanelUnit               `json:"unit,omitempty"`
 }
 
@@ -7297,16 +7563,40 @@ type Http2Limits struct {
 	LowInFlight int32 `json:"low_in_flight"`
 }
 
+// ImportedBoard defines model for ImportedBoard.
+type ImportedBoard struct {
+	Converter int64 `json:"converter"`
+
+	// Edited The board changed since its import
+	Edited bool   `json:"edited"`
+	Etag   string `json:"etag"`
+
+	// Folder The uid of its folder; root or personal at the top level
+	Folder string `json:"folder"`
+	Hash   string `json:"hash"`
+	Key    string `json:"key"`
+	Title  string `json:"title"`
+	Uid    string `json:"uid"`
+}
+
+// ImportedBoardList defines model for ImportedBoardList.
+type ImportedBoardList struct {
+	Items []ImportedBoard `json:"items"`
+}
+
 // Incident An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R's latest leave, with resolvedBy for a human resolve); severity is R's highest head severity; title and firstEntity are R's earliest-joined member's (redacted); entityIds R's redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R's active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0); mergedInto (the detail only) the incident this one merged into, always the survivor (#693: a merged incident is resolved and never listed); originEntity the entity of R's earliest-joined member with role origin (redacted), absent when none.
 type Incident struct {
 	// AckedAt ms since the Unix epoch
-	AckedAt          *EpochMs            `json:"ackedAt,omitempty"`
-	AckedBy          *openapi_types.UUID `json:"ackedBy,omitempty"`
-	ActiveAlertCount int                 `json:"activeAlertCount"`
-	AlertCount       int                 `json:"alertCount"`
-	CareScore        float32             `json:"careScore"`
-	EntityIds        []string            `json:"entityIds"`
-	FirstEntity      *string             `json:"firstEntity,omitempty"`
+	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
+	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName      *string  `json:"ackedByName,omitempty"`
+	ActiveAlertCount int      `json:"activeAlertCount"`
+	AlertCount       int      `json:"alertCount"`
+	CareScore        float32  `json:"careScore"`
+	EntityIds        []string `json:"entityIds"`
+	FirstEntity      *string  `json:"firstEntity,omitempty"`
 
 	// Id An incident id: INC-n, n the organisation's incident number (#678, #695)
 	Id IncidentId `json:"id"`
@@ -7330,9 +7620,12 @@ type Incident struct {
 	// ResolvedAt ms since the Unix epoch
 	ResolvedAt *EpochMs            `json:"resolvedAt,omitempty"`
 	ResolvedBy *openapi_types.UUID `json:"resolvedBy,omitempty"`
-	Severity   string              `json:"severity"`
-	Status     IncidentStatus      `json:"status"`
-	Title      string              `json:"title"`
+
+	// ResolvedByName The name of the user who resolved it, as it is now (#60); absent for the local user
+	ResolvedByName *string        `json:"resolvedByName,omitempty"`
+	Severity       string         `json:"severity"`
+	Status         IncidentStatus `json:"status"`
+	Title          string         `json:"title"`
 
 	// UnownedSince ms since the Unix epoch
 	UnownedSince *EpochMs `json:"unownedSince,omitempty"`
@@ -7344,13 +7637,16 @@ type IncidentStatus string
 // IncidentDetail An Incident with at most 200 members of R (the active ones first) and their lanes (lanes[i] is members[i]'s) over [timelineFrom, timelineTo].
 type IncidentDetail struct {
 	// AckedAt ms since the Unix epoch
-	AckedAt          *EpochMs            `json:"ackedAt,omitempty"`
-	AckedBy          *openapi_types.UUID `json:"ackedBy,omitempty"`
-	ActiveAlertCount int                 `json:"activeAlertCount"`
-	AlertCount       int                 `json:"alertCount"`
-	CareScore        float32             `json:"careScore"`
-	EntityIds        []string            `json:"entityIds"`
-	FirstEntity      *string             `json:"firstEntity,omitempty"`
+	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
+	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// AckedByName The name of the user who acknowledged it, as it is now (#60); absent for the local user
+	AckedByName      *string  `json:"ackedByName,omitempty"`
+	ActiveAlertCount int      `json:"activeAlertCount"`
+	AlertCount       int      `json:"alertCount"`
+	CareScore        float32  `json:"careScore"`
+	EntityIds        []string `json:"entityIds"`
+	FirstEntity      *string  `json:"firstEntity,omitempty"`
 
 	// Id An incident id: INC-n, n the organisation's incident number (#678, #695)
 	Id    IncidentId     `json:"id"`
@@ -7375,10 +7671,13 @@ type IncidentDetail struct {
 	OriginEntity *string `json:"originEntity,omitempty"`
 
 	// ResolvedAt ms since the Unix epoch
-	ResolvedAt *EpochMs             `json:"resolvedAt,omitempty"`
-	ResolvedBy *openapi_types.UUID  `json:"resolvedBy,omitempty"`
-	Severity   string               `json:"severity"`
-	Status     IncidentDetailStatus `json:"status"`
+	ResolvedAt *EpochMs            `json:"resolvedAt,omitempty"`
+	ResolvedBy *openapi_types.UUID `json:"resolvedBy,omitempty"`
+
+	// ResolvedByName The name of the user who resolved it, as it is now (#60); absent for the local user
+	ResolvedByName *string              `json:"resolvedByName,omitempty"`
+	Severity       string               `json:"severity"`
+	Status         IncidentDetailStatus `json:"status"`
 
 	// TimelineFrom ms since the Unix epoch
 	TimelineFrom EpochMs `json:"timelineFrom"`
@@ -7734,6 +8033,54 @@ type LegendPlacement string
 // LegendValue defines model for Legend.Value.
 type LegendValue string
 
+// LineStyleOptions defines model for LineStyleOptions.
+type LineStyleOptions struct {
+	BarAlignment      *LineStyleOptionsBarAlignment      `json:"barAlignment,omitempty"`
+	BarWidth          *float32                           `json:"barWidth,omitempty"`
+	ConnectBelowMs    *float32                           `json:"connectBelowMs,omitempty"`
+	Dash              *[]float32                         `json:"dash,omitempty"`
+	DrawStyle         *LineStyleOptionsDrawStyle         `json:"drawStyle,omitempty"`
+	FillOpacity       *float32                           `json:"fillOpacity,omitempty"`
+	GapAboveMs        *float32                           `json:"gapAboveMs,omitempty"`
+	GradientMode      *LineStyleOptionsGradientMode      `json:"gradientMode,omitempty"`
+	LineInterpolation *LineStyleOptionsLineInterpolation `json:"lineInterpolation,omitempty"`
+	LineStyle         *LineStyleOptionsLineStyle         `json:"lineStyle,omitempty"`
+	LineWidth         *float32                           `json:"lineWidth,omitempty"`
+	Nulls             *LineStyleOptionsNulls             `json:"nulls,omitempty"`
+	PointSize         *float32                           `json:"pointSize,omitempty"`
+	ShowPoints        *LineStyleOptionsShowPoints        `json:"showPoints,omitempty"`
+	Stack             *LineStyleOptionsStack             `json:"stack,omitempty"`
+	StackGroup        *string                            `json:"stackGroup,omitempty"`
+	Transform         *LineStyleOptionsTransform         `json:"transform,omitempty"`
+}
+
+// LineStyleOptionsBarAlignment defines model for LineStyleOptions.BarAlignment.
+type LineStyleOptionsBarAlignment string
+
+// LineStyleOptionsDrawStyle defines model for LineStyleOptions.DrawStyle.
+type LineStyleOptionsDrawStyle string
+
+// LineStyleOptionsGradientMode defines model for LineStyleOptions.GradientMode.
+type LineStyleOptionsGradientMode string
+
+// LineStyleOptionsLineInterpolation defines model for LineStyleOptions.LineInterpolation.
+type LineStyleOptionsLineInterpolation string
+
+// LineStyleOptionsLineStyle defines model for LineStyleOptions.LineStyle.
+type LineStyleOptionsLineStyle string
+
+// LineStyleOptionsNulls defines model for LineStyleOptions.Nulls.
+type LineStyleOptionsNulls string
+
+// LineStyleOptionsShowPoints defines model for LineStyleOptions.ShowPoints.
+type LineStyleOptionsShowPoints string
+
+// LineStyleOptionsStack defines model for LineStyleOptions.Stack.
+type LineStyleOptionsStack string
+
+// LineStyleOptionsTransform defines model for LineStyleOptions.Transform.
+type LineStyleOptionsTransform string
+
 // LogDirection defines model for LogDirection.
 type LogDirection string
 
@@ -7988,7 +8335,7 @@ type NotificationPolicy struct {
 	RoutedVersion int64      `json:"routedVersion"`
 	UpdatedAt     *time.Time `json:"updatedAt,omitempty"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy *Author `json:"updatedBy,omitempty"`
 	Version   int64   `json:"version"`
 }
@@ -8838,7 +9185,7 @@ type RedactionPolicy struct {
 	Policy    RedactionPolicyDocument `json:"policy"`
 	UpdatedAt *time.Time              `json:"updatedAt,omitempty"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
 	UpdatedBy *Author `json:"updatedBy,omitempty"`
 	Version   int64   `json:"version"`
 }
@@ -10270,6 +10617,9 @@ type GetPromSeriesParams struct {
 	Match []string `form:"match" json:"match"`
 	Limit *Limit   `form:"limit,omitempty" json:"limit,omitempty"`
 }
+
+// LookupBoardImportsJSONRequestBody defines body for LookupBoardImports for application/json ContentType.
+type LookupBoardImportsJSONRequestBody = BoardImportLookup
 
 // CreateBoardJSONRequestBody defines body for CreateBoard for application/json ContentType.
 type CreateBoardJSONRequestBody = BoardCreate
@@ -12314,6 +12664,9 @@ func (t *VisOptions_Sort) UnmarshalJSON(b []byte) error {
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
+	// (POST /api/dash/v1/board-imports/lookup)
+	LookupBoardImports(w http.ResponseWriter, r *http.Request)
+
 	// (GET /api/dash/v1/board-tree)
 	GetBoardTree(w http.ResponseWriter, r *http.Request)
 
@@ -12334,6 +12687,9 @@ type ServerInterface interface {
 
 	// (PUT /api/dash/v1/boards/{uid}/folder)
 	MoveBoard(w http.ResponseWriter, r *http.Request, uid string)
+
+	// (GET /api/dash/v1/boards/{uid}/import)
+	GetBoardImport(w http.ResponseWriter, r *http.Request, uid string)
 
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request)
@@ -12403,6 +12759,11 @@ type ServerInterface interface {
 
 type Unimplemented struct{}
 
+// (POST /api/dash/v1/board-imports/lookup)
+func (_ Unimplemented) LookupBoardImports(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (GET /api/dash/v1/board-tree)
 func (_ Unimplemented) GetBoardTree(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -12435,6 +12796,11 @@ func (_ Unimplemented) UpdateBoard(w http.ResponseWriter, r *http.Request, uid s
 
 // (PUT /api/dash/v1/boards/{uid}/folder)
 func (_ Unimplemented) MoveBoard(w http.ResponseWriter, r *http.Request, uid string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (GET /api/dash/v1/boards/{uid}/import)
+func (_ Unimplemented) GetBoardImport(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12551,6 +12917,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// LookupBoardImports operation middleware
+func (siw *ServerInterfaceWrapper) LookupBoardImports(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LookupBoardImports(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetBoardTree operation middleware
 func (siw *ServerInterfaceWrapper) GetBoardTree(w http.ResponseWriter, r *http.Request) {
@@ -12769,6 +13149,32 @@ func (siw *ServerInterfaceWrapper) MoveBoard(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.MoveBoard(w, r, uid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBoardImport operation middleware
+func (siw *ServerInterfaceWrapper) GetBoardImport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBoardImport(w, r, uid)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13822,6 +14228,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/api/dash/v1/boards/{uid}/folder", wrapper.MoveBoard)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/boards/{uid}/import", wrapper.GetBoardImport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/dash/v1/board-imports/lookup", wrapper.LookupBoardImports)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/dash/v1/board-tree", wrapper.GetBoardTree)
 	})
 	r.Group(func(r chi.Router) {
@@ -13883,6 +14295,70 @@ type RateLimitedJSONResponse struct {
 	Body ErrorEnvelope
 
 	Headers RateLimitedResponseHeaders
+}
+
+type LookupBoardImportsRequestObject struct {
+	Body *LookupBoardImportsJSONRequestBody
+}
+
+type LookupBoardImportsResponseObject interface {
+	VisitLookupBoardImportsResponse(w http.ResponseWriter) error
+}
+
+type LookupBoardImports200JSONResponse ImportedBoardList
+
+func (response LookupBoardImports200JSONResponse) VisitLookupBoardImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LookupBoardImports400JSONResponse ErrorEnvelope
+
+func (response LookupBoardImports400JSONResponse) VisitLookupBoardImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LookupBoardImports413JSONResponse ErrorEnvelope
+
+func (response LookupBoardImports413JSONResponse) VisitLookupBoardImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LookupBoardImports503JSONResponse ErrorEnvelope
+
+func (response LookupBoardImports503JSONResponse) VisitLookupBoardImportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetBoardTreeRequestObject struct {
@@ -14016,6 +14492,20 @@ func (response CreateBoard400JSONResponse) VisitCreateBoardResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBoard409JSONResponse ErrorEnvelope
+
+func (response CreateBoard409JSONResponse) VisitCreateBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -14389,6 +14879,56 @@ func (response MoveBoard413JSONResponse) VisitMoveBoardResponse(w http.ResponseW
 type MoveBoard503JSONResponse ErrorEnvelope
 
 func (response MoveBoard503JSONResponse) VisitMoveBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardImportRequestObject struct {
+	Uid string `json:"uid"`
+}
+
+type GetBoardImportResponseObject interface {
+	VisitGetBoardImportResponse(w http.ResponseWriter) error
+}
+
+type GetBoardImport200JSONResponse BoardImportRecord
+
+func (response GetBoardImport200JSONResponse) VisitGetBoardImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardImport404JSONResponse ErrorEnvelope
+
+func (response GetBoardImport404JSONResponse) VisitGetBoardImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardImport503JSONResponse ErrorEnvelope
+
+func (response GetBoardImport503JSONResponse) VisitGetBoardImportResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -15464,6 +16004,9 @@ func (response GetStartupz200JSONResponse) VisitGetStartupzResponse(w http.Respo
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
+	// (POST /api/dash/v1/board-imports/lookup)
+	LookupBoardImports(ctx context.Context, request LookupBoardImportsRequestObject) (LookupBoardImportsResponseObject, error)
+
 	// (GET /api/dash/v1/board-tree)
 	GetBoardTree(ctx context.Context, request GetBoardTreeRequestObject) (GetBoardTreeResponseObject, error)
 
@@ -15484,6 +16027,9 @@ type StrictServerInterface interface {
 
 	// (PUT /api/dash/v1/boards/{uid}/folder)
 	MoveBoard(ctx context.Context, request MoveBoardRequestObject) (MoveBoardResponseObject, error)
+
+	// (GET /api/dash/v1/boards/{uid}/import)
+	GetBoardImport(ctx context.Context, request GetBoardImportRequestObject) (GetBoardImportResponseObject, error)
 
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
@@ -15586,6 +16132,37 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// LookupBoardImports operation middleware
+func (sh *strictHandler) LookupBoardImports(w http.ResponseWriter, r *http.Request) {
+	var request LookupBoardImportsRequestObject
+
+	var body LookupBoardImportsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.LookupBoardImports(ctx, request.(LookupBoardImportsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LookupBoardImports")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LookupBoardImportsResponseObject); ok {
+		if err := validResponse.VisitLookupBoardImportsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetBoardTree operation middleware
@@ -15782,6 +16359,32 @@ func (sh *strictHandler) MoveBoard(w http.ResponseWriter, r *http.Request, uid s
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(MoveBoardResponseObject); ok {
 		if err := validResponse.VisitMoveBoardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBoardImport operation middleware
+func (sh *strictHandler) GetBoardImport(w http.ResponseWriter, r *http.Request, uid string) {
+	var request GetBoardImportRequestObject
+
+	request.Uid = uid
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetBoardImport(ctx, request.(GetBoardImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBoardImport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBoardImportResponseObject); ok {
+		if err := validResponse.VisitGetBoardImportResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

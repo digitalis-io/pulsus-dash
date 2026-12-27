@@ -488,7 +488,7 @@ height: h − statHead(h) }`, the window across it; the finite values' max is at
 ### Style and overlays
 
 A line spec's `style` ([T27 §5](../../designs/technical/T27-time-series-style-axes-and-overlays.md#5-interfaces),
-[ADR-0043](../../designs/adr/0043-line-spec-style.md)) is one `LineStyle` for every series: its
+[ADR-0043](../../designs/adr/0043-line-spec-style.md)) is one `LineStyle` for every series without one of its own ([a style per series](#a-style-per-series)): its
 `fill` and its `stack` (T27 I-1, #405), its draw members (T27 I-2, #406: below, [Draw
 styles](#draw-styles)) and its interpolation and missing data (T27 I-3, #407: below,
 [Interpolation and missing data](#interpolation-and-missing-data)); the value axes are #408 (below,
@@ -514,8 +514,10 @@ max and last, the auto domain and the range morph's target are read from them. A
 value axis is in `percent` (0–100 %), its minimum band too (`axisUnitOf`); the tooltip keeps the
 panel's unit. The hover rows carry each series' own value (`value`) and, stacked, the top it is
 drawn at (`drawn`: the dots and the click's nearest row use it); the tooltip adds a **Stacked
-total** row, the sum of the rows' own values, or one for each axis in its unit when both have rows
-(`stackSides`).
+total** row, the sum of the rows' own values, one for each stack (axis, mode and group;
+`stackedTotals`, `stackSides`) of two or more series. A negated series counts with the value its row
+shows. A name says only what tells it apart: the axis when both have a total, the group when an axis
+has several, "100 %" when two stacks have one group name.
 
 **Fill** (T27-003, `canvas2d/fill.ts`). With a value, every shown series is filled (no 1–4 cap, no
 selection cut-off; under a selection the unmatched fills dim to `opacity.dimmed` with their lines)
@@ -727,8 +729,8 @@ and placement of #408. Every member but `side` is optional, and an absent member
 An axis with the defaults only is **plain**, and draws today's axis.
 
 A series binds to an axis through its style's `axis`, set per series in the spec's `seriesStyle`.
-A `seriesStyle` entry is a `SeriesStyle`, the members of `LineStyle` that override the spec's
-`style` for that series; until field overrides (T28, #158) the renderers read only its `axis`. A
+A `seriesStyle` entry is a `SeriesStyle`: its `axis`, and its `own` complete style where an override
+sets one ([a style per series](#a-style-per-series)). A
 series is on the **right** when a right axis is specified and its style says `right`; any other
 series (`left`, `hidden` or none) is on the left.
 
@@ -795,6 +797,36 @@ fixed range" (`axisNoteText`).
 A line with axes does not tween its value domain on a range morph (`lineAutoDomain` is null).
 Value-axis gestures still move the pin in data units, linearly, so a drag on a log axis is not even
 along the screen.
+
+#### A style per series
+
+[ADR-0090](../../designs/adr/0090-a-line-style-per-series.md) (#565); where `own` comes from is in
+[Field configuration](fields.md#a-style-per-series). `vis/style.ts`, mirrored in `dash-scene::style` on
+`engine/fixtures/style-groups.json`:
+
+- `styleFor(spec, key, split)` is the style a series is drawn in: its `own`; else, on the right axis
+  while series are on both (`split`), `plainOf(spec.style)`; else `spec.style`.
+- `styleGroups(spec, keys)` splits the shown series by side and equal style: left before right, then
+  the group without an `own`, then by first series.
+- **Passes** run over all groups: styled fills, then automatic areas; bars; strokes and points group by
+  group; the problem series. One group per axis draws exactly as before.
+- **Automatic area:** the 1 to 4 series rule counts every shown series; it is drawn under a plain
+  stroke whose fill is `auto`, on the left axis or by an `own`.
+- **Dimming:** a selection dims every group's unmatched series, the plain lines in one layer; the
+  matched plain lines come last. A hover dims the other plain lines of the hovered one's axis.
+- **Forced colours, reduced transparency:** `withoutFill` clears the fill of every `own`; a series that
+  was its fill alone gets a line.
+- **Isolating** a right-axis series keeps its plain line (`sameStyle`): as the spec's `style` when no
+  series has an `own`, so the panel still counts as one without; else as its `own`. The legend's
+  swatches come from the whole panel's spec.
+- **Bars on the second axis** stand on its own 0 (`secondFloor`), projected like their values.
+- **Swatches:** with any `own`, `swatchShapes(spec, keys)` gives each series' shape, `line`, `dash`,
+  `dot`, `disc` (points alone) or `square` (bars, a fill alone). `Swatch.tsx` draws it (`data-shape`) in
+  the legend table, the list and compact legends and the tooltip. The Inspector's stays a square:
+  the series' colour beside its name. Without an `own`, and
+  under a colour scale, a swatch is the square of before.
+
+The gallery page is `line-mixed`.
 
 The gallery pages are `line-log` (rates five decades apart, two zeros not shown) and
 `line-two-axes` (a rate on the left and a latency on the right).
@@ -1259,7 +1291,8 @@ which drops a running gesture when the stage is withdrawn and restores the commi
 | Double-click (y-axis band; line, bars)                                       | Value axis back to auto, when pinned                                                                                                               | `{ value: 'auto', gesture: 'fit' }`                               |
 | Reset Y axis button                                                          | Value axis back to auto; focus moves to the crosshair slider                                                                                       | None (`ChartFrame` state)                                         |
 | `Escape` on the slider, `pointercancel`, `lostpointercapture` during a press | Cancel: the view and value range are restored, no commit, no box                                                                                   | —                                                                 |
-| Left press with `Ctrl` and not `⌘` (macOS secondary click), touch pointers   | Ignored                                                                                                                                            | —                                                                 |
+| Left press with `Ctrl` and not `⌘` (macOS secondary click)                   | Ignored                                                                                                                                            | —                                                                 |
+| A finger's tap (plot)                                                        | Selects, as a click: taken from the browser's `click`, so a scroll or any other touch is the page's                                                | —                                                                 |
 
 A time chart zooms only with `Alt`/`⌘` held or a pinch (owner decisions 2026-11-27 and 2026-11-28,
 #324: `Ctrl`+wheel is the browser's page zoom on Linux and Windows; `hasZoomModifier` and
@@ -1682,6 +1715,7 @@ FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 | `line-smooth`     | Latency smoothed with every point, 2 series × 30 points (ms) (#407)                                                                                                                                                 |
 | `line-log`        | Request rates five decades apart (×1, ×100, ×10 000) on a log 10 axis; two zeros of the first counted as not shown (#408) |
 | `line-two-axes`   | A request rate on the left axis and a p99 latency bound right, each axis in its first series' colour, both labelled (#408) |
+| `line-mixed`      | A request rate in the panel's style, last week dashed and failed requests as bars, on the left; a p99 latency filled and smooth on the right (#565) |
 | `line-missing`    | Consumer lag at 1 min: a 3 min NaN run bridged (`connect` below 5 min), a 12 min one kept, and 12 min without samples broken by `gapAboveMs` 5 min (#407)                                                         |
 | `line-alerts`     | Checkout latency (s), 3 series × 240 points, with a board panel's alerts: a degraded tint over 20–35 % of the window, a failing one from 70 % to the edge, a watch range area over 0.8–1.4 s, three lanes reserved and the first series a problem series (#526 part B) |
 
