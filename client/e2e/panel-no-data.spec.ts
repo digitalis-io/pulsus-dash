@@ -94,13 +94,16 @@ test.describe('e2e:panel-no-data', () => {
   for (const theme of ['light', 'dark'] as const) {
     test(`data, empty, empty, data by refresh, ${theme}`, async ({ page, request }) => {
       test.setTimeout(120_000);
-      await page.emulateMedia({ colorScheme: theme });
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
       const answers = await answerAll(page, 'data');
       uid = await createBoard(request, `No data ${crypto.randomUUID()}`, KINDS);
       await open(page, `/t/demo/board/${uid}?from=now-15m&to=now&refresh=off`);
       await expect(page.locator('[data-panel]')).toHaveCount(TITLES.length);
       await expect(page.locator('[data-panel-state="frame"]')).toHaveCount(TITLES.length - 1);
       await expect(panelOf(page, LOGS)).toHaveAttribute('data-panel-state', 'stream');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await expect(page.locator('[data-chart-pending]')).toHaveCount(0);
       // The map's renderer is a chunk of its own.
       await expect(panelOf(page, 'Map').locator('[data-geo-state="ok"]')).toBeVisible();
@@ -136,6 +139,31 @@ test.describe('e2e:panel-no-data', () => {
       for (const title of TITLES) expect(boxes[title], `${title}: one box`).toHaveLength(1);
     });
   }
+
+  test('low panels: "No data" in sight on each', async ({ page, request }) => {
+    await answerAll(page, 'empty');
+    const low = KINDS.map((k, i) => ({
+      ...k,
+      grid: [(i % 6) * 2, Math.floor(i / 6) * 2, 2, 2] as (typeof k)['grid'],
+    }));
+    uid = await createBoard(request, `No data ${crypto.randomUUID()}`, low);
+    await open(page, `/t/demo/board/${uid}?from=now-15m&to=now&refresh=off`);
+    await states(page, 'noData');
+    for (const title of TITLES) {
+      const text = panelOf(page, title).locator('[data-no-data] > p').first();
+      const [box, card] = [await text.boundingBox(), await panelOf(page, title).boundingBox()];
+      if (box === null || card === null) throw new Error(`${title}: not shown`);
+      expect(box.height, title).toBeGreaterThan(10);
+      expect(box.y + box.height, title).toBeLessThanOrEqual(card.y + card.height);
+      expect(
+        await text.evaluate((e) => {
+          const r = e.getBoundingClientRect();
+          return document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).length;
+        }),
+        title,
+      ).toBeGreaterThan(0);
+    }
+  });
 
   test('full screen, and another range', async ({ page, request }) => {
     const answers = await answerAll(page, 'empty');

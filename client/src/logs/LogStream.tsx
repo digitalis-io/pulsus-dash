@@ -771,8 +771,14 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     );
   }
 
+  const nothing = nothingIn(state) && !patterns;
   return (
-    <div className={cx(styles['root'])} data-wrap={wrap ? 'true' : 'false'} data-log-stream="">
+    <div
+      className={cx(styles['root'])}
+      data-wrap={wrap ? 'true' : 'false'}
+      data-log-stream=""
+      data-empty={nothing ? '' : undefined}
+    >
       <LogToolbar
         filterText={filterText}
         onFilterText={onFilterText}
@@ -874,7 +880,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
             />
           )}
         </div>
-        {nothingIn(state) && !patterns && (
+        {nothing && (
           <div className={cx(styles['noData'])}>
             <NoData detail={t('logs.empty')} />
           </div>

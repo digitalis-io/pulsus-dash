@@ -22,7 +22,7 @@ import type { ChartEngine, GeoView } from '../engine/api';
 import { ChartEngineContext } from '../engine/index';
 import { GeoMapBody } from '../pages/board/GeoMapBody';
 import { fakeEngine, type FakeFrame } from '../test/fakeEngine';
-import { installResizeObserver } from '../test/fakeResizeObserver';
+import { installResizeObserver, resizeOf } from '../test/fakeResizeObserver';
 import { frameOf } from '../test/geoKit';
 import { GEO_DATA, hostProps, installGridLayout, runOf } from '../test/geoHostKit';
 import { renderHost, stubReducedMotion, type HostHarness } from '../test/inspectorKit';
@@ -388,6 +388,26 @@ describe('unit:geo-states', () => {
     k.set({ run: { ...run({}, []), error: new ApiError('unavailable', '500') } });
     expect(status()).toHaveTextContent("Couldn't load data");
     expect(document.querySelector('[data-no-data]')).toBeNull();
+  });
+
+  it('(g) 0 series in a cell too small for a map: "No data", not its size (#888)', () => {
+    const k = okG();
+    const cell = document.querySelector('[data-geomap]')?.firstElementChild;
+    if (cell == null) throw new Error('no cell');
+    act(() => {
+      resizeOf(cell, 150, 60);
+    });
+    k.set({ run: run({}, []) });
+    expect(document.querySelector('[data-geo-state]')).toHaveAttribute(
+      'data-geo-state',
+      'tooSmall',
+    );
+    expect(status()).toHaveTextContent('No data');
+    expect(document.querySelector('[data-geo-show-table]')).toBeNull();
+    // The harness keeps the size for the next test.
+    act(() => {
+      resizeOf(cell, 640, 400);
+    });
   });
 
   it('(h) only k09–k11, k15: the <p> with the parts', () => {

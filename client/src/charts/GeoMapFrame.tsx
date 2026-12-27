@@ -470,7 +470,7 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
       }
       case 'mapDataUnavailable':
       case 'tooSmall':
-        q('[data-geo-show-table]')?.focus();
+        (q('[data-geo-show-table]') ?? q('[data-geo-status]'))?.focus();
         announce(q('[data-geo-status] p')?.textContent ?? '');
         return;
       case 'ok':
@@ -551,6 +551,11 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
     </span>
   );
 
+  const emptyText = answered ? (
+    <NoData />
+  ) : (
+    t(run.error === null ? 'geo.state.loading' : 'geo.state.error')
+  );
   let body: JSX.Element | null = null;
   if (showTable && tableRows !== null) {
     body = (
@@ -608,6 +613,15 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
         body = status(<p>{t('geo.state.mapDataUnavailable')}</p>, showTableButton);
         break;
       case 'tooSmall':
+        if (plan.rows.rows.length === 0) {
+          // Without a series, its size is not what a small map has to say (#888).
+          body = (
+            <div className={cx(styles['state'])} tabIndex={-1} data-geo-status="">
+              {emptyText}
+            </div>
+          );
+          break;
+        }
         body = status(
           <p>{t('geo.state.tooSmall', { n: plan.rows.rows.length })}</p>,
           showTableButton,
@@ -652,11 +666,7 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
             {framed.state === 'empty' ? (
               // No live region (#888): a refresh would read it out again and again.
               <div className={cx(styles['overEmpty'])} tabIndex={-1} data-geo-status="">
-                {answered ? (
-                  <NoData />
-                ) : (
-                  t(run.error === null ? 'geo.state.loading' : 'geo.state.error')
-                )}
+                {emptyText}
               </div>
             ) : (
               <p className={cx(styles['over'])} role="status" tabIndex={-1} data-geo-status="">
@@ -686,7 +696,11 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
         )}
         {body}
       </div>
-      <div className={cx(styles['under'])}>
+      <div
+        className={cx(styles['under'])}
+        // A small map without a series: "No data" has the whole cell (#888).
+        hidden={state === 'tooSmall' && rows?.rows.length === 0}
+      >
         {rows !== null && (
           <GeoLegend
             title={title}

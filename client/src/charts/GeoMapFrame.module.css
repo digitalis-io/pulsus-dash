@@ -69,9 +69,8 @@
   box-sizing: border-box;
   display: grid;
   place-items: center;
-  width: min(100%, calc(var(--space-16) * 4));
+  width: min(100%, calc(var(--space-16) * 3));
   height: min(100%, calc(var(--space-16) + var(--space-4)));
-  padding: var(--space-2);
   border-radius: var(--radius-md);
   background: var(--surface-float);
   color: var(--text-muted);
