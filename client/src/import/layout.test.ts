@@ -29,7 +29,8 @@ describe('grid', () => {
   });
 
   it('starts a group at its first panel, and stacks the parts of a split one', () => {
-    const got = placeAll([p(0, 40, 24, 8, 3, 0), p(0, 40, 24, 8, 3, 1), p(0, 48, 24, 8)]);
+    const from = { x: 0, y: 40, w: 24, h: 8 };
+    const got = placeAll([{ from, min: 3, part: 0 }, { from, min: 3, part: 1 }, p(0, 48, 24, 8)]);
     expect(got.map((g) => g.y)).toEqual([0, 6, 12]);
   });
 

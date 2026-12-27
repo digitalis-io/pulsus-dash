@@ -6,10 +6,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, PanelSpec, PlannedQuery } from '../api/types';
-import { logPanelPath } from '../boards/logPanel';
+import { logPanelPath } from '../boards/logPath';
 import { panelQueries } from '../boards/panelQueries';
 import { panelView } from '../boards/panelRun';
-import type { PanelRun, PanelStream } from '../boards/usePanelRun';
+import type { PanelStream } from '../boards/panelRun';
+import type { PanelRun } from '../boards/usePanelRun';
 import type { ExploreResult } from '../vis/autovis';
 import { convertBoard, type Answers } from './convert';
 import { promShape } from './promShape';
@@ -58,8 +59,7 @@ const BASE: PanelRun = {
 /** The answer that the server gives to `text`: two series with its labels, or a scalar. */
 function answer(text: string, instant: boolean): ExploreResult {
   const shape = promShape(text.replace(/\$\{?__\w+\}?/g, '1m'));
-  if (shape.scalar)
-    return { kind: 'scalar', scalar: { timestampMs: 0, value: 1 }, completeness } as ExploreResult;
+  if (shape.scalar) return { kind: 'scalar', scalar: { timestampMs: 0, value: 1 }, completeness };
   const labels = shape.labels ?? (/_bucket\b/.test(text) ? ['le'] : ['a']);
   const n = instant ? 1 : 3;
   const series = [1, 2].map((k) => ({
@@ -74,7 +74,7 @@ function answer(text: string, instant: boolean): ExploreResult {
     series: labels.length === 0 ? series.slice(0, 1) : series,
     stepMs: instant ? null : 15_000,
     completeness,
-  } as ExploreResult;
+  };
 }
 
 /** A log query answers with lines when it is no more than a selector and its pipeline. */
@@ -106,7 +106,7 @@ function shown(p: DataPanelSpec): string {
         },
       };
     }
-    const view = panelView(run, p.vis, p.title ?? '');
+    const view = panelView(run, p.vis, p.title);
     if (view.kind === 'message' || view.kind === 'error') return `${kind}: ${view.text}`;
   }
   return 'drawn';

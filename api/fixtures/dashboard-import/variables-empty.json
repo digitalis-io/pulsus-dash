@@ -689,7 +689,7 @@
             }
           },
           {
-            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*$search.*\"}",
+            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*ab+.*\"}",
             "query": {
               "lang": "promql",
               "text": "(up{a=~\"a.*|b\", team=\"$team\", path=~\"[shop]x\", s=~\".*ab+.*\"}\n)"
@@ -1188,7 +1188,7 @@
           },
           {
             "source": "6",
-            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*$search.*\"}",
+            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*ab+.*\"}",
             "kind": "timeseries",
             "target": [
               "p6"
@@ -1209,14 +1209,6 @@
                 "at": "/panels/5",
                 "args": {
                   "name": "filters"
-                }
-              },
-              {
-                "code": "titleVariable",
-                "level": "look",
-                "at": "/panels/5",
-                "args": {
-                  "names": "search"
                 }
               },
               {

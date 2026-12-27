@@ -38,6 +38,7 @@ export const NOTES = {
   boardMember: 'look',
   // Panels.
   otherKind: 'approximated',
+  kindChanged: 'approximated',
   noPanel: 'missing',
   sqlOnly: 'missing',
   libraryPanel: 'missing',

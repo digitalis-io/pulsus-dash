@@ -26,6 +26,8 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   boardMember: '"{member}" was refused and left out ({error})',
 
   otherKind: 'The kind "{kind}" does not exist here; its queries are shown as a table',
+  kindChanged:
+    'A "{kind}" can’t draw what the query answers with here; the panel is of the kind "{to}", without its columns and other settings',
   noPanel: 'The kind "{kind}" does not exist here, and the panel has no query',
   sqlOnly: 'A "{kind}" panel of {what} queries has no equivalent; its queries are kept as text',
   libraryPanel: 'The shared panel "{name}" is not in the file; only its name is',
@@ -90,7 +92,8 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   fieldFilter: 'The panel showed only the fields "{fields}"; here it shows all',
   statOption: 'Not kept: {what}',
   gaugeScale: 'The file has no minimum or maximum: the scale may differ',
-  heatmapRaw: 'The heatmap needs series with the label "le"; the source made the buckets itself',
+  heatmapRaw:
+    'A heatmap here needs series with the label "le", where the source can make the buckets itself; without them its series are lines',
   statusHistory:
     'A status history is drawn as a state timeline: neighbours of one state are joined',
   stateColours: 'States may be coloured otherwise at an edge or without a text: {what}',

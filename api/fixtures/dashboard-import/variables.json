@@ -715,7 +715,7 @@
             }
           },
           {
-            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*$search.*\"}",
+            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*ab+.*\"}",
             "query": {
               "lang": "promql",
               "text": "(up{a=~\"a.*|b\", team=\"$team\", path=~\"[shop]x\", s=~\".*ab+.*\"}\n)"
@@ -741,7 +741,7 @@
             }
           },
           {
-            "title": "Uses ${metric}_total",
+            "title": "Uses shop_a_total",
             "query": {
               "lang": "promql",
               "text": "(shop_a_total\n)"
@@ -767,7 +767,7 @@
             }
           },
           {
-            "title": "Uses label_replace(up{x=\"$undefined\"}, \"a\", \"$namespace\", \"\", \"\") # $pod",
+            "title": "Uses label_replace(up{x=\"$undefined\"}, \"a\", \"shop-b\", \"\", \"\") # $pod",
             "query": {
               "lang": "promql",
               "text": "label_replace(up{x=\"\\x24undefined\"}, \"a\", \"shop-b\", \"\", \"\") # pod"
@@ -1195,7 +1195,7 @@
           },
           {
             "source": "6",
-            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*$search.*\"}",
+            "title": "Uses up{a=~\"a.*|b\", team=\"shop\", path=~\"[shop]x\", s=~\".*ab+.*\"}",
             "kind": "timeseries",
             "target": [
               "p6"
@@ -1216,14 +1216,6 @@
                 "at": "/panels/5",
                 "args": {
                   "name": "filters"
-                }
-              },
-              {
-                "code": "titleVariable",
-                "level": "look",
-                "at": "/panels/5",
-                "args": {
-                  "names": "search"
                 }
               },
               {
@@ -1251,7 +1243,7 @@
           },
           {
             "source": "7",
-            "title": "Uses ${metric}_total",
+            "title": "Uses shop_a_total",
             "kind": "timeseries",
             "target": [
               "p7"
@@ -1276,14 +1268,6 @@
                 }
               },
               {
-                "code": "titleVariable",
-                "level": "look",
-                "at": "/panels/6",
-                "args": {
-                  "names": "metric"
-                }
-              },
-              {
                 "code": "bareSelector",
                 "level": "info",
                 "at": "/panels/6"
@@ -1295,7 +1279,7 @@
           },
           {
             "source": "8",
-            "title": "Uses label_replace(up{x=\"$undefined\"}, \"a\", \"$namespace\", \"\", \"\") # $pod",
+            "title": "Uses label_replace(up{x=\"$undefined\"}, \"a\", \"shop-b\", \"\", \"\") # $pod",
             "kind": "timeseries",
             "target": [
               "p8"
@@ -1332,7 +1316,7 @@
                 "level": "look",
                 "at": "/panels/7",
                 "args": {
-                  "names": "undefined, namespace, pod"
+                  "names": "undefined, pod"
                 }
               }
             ],

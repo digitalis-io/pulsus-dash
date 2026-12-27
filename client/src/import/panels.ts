@@ -13,6 +13,8 @@ import type {
   VisOptions,
 } from '../api/types';
 import { MAX_QUERY_BYTES } from '../boards/spec';
+import { logPanelPath } from '../boards/logPath';
+import { referencedVariables } from '../boards/variableRefs';
 import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../boards/panelQueries';
 import { convertImportedText } from '../security/sanitise/importText';
 import { portableRegexIssue } from '../vis/fields';
@@ -52,7 +54,7 @@ import {
 import type { SourcePanel } from './read';
 import { quoteRegex } from './regex';
 import { mayHoldSecret, safeLink, scrub, scrubAll, scrubQuery } from './links';
-import { ordered, type Note } from './report';
+import { note, ordered, type Note } from './report';
 import { catalogueOf, unread, unreadOld } from './settings';
 import { blanked, scan } from './refs';
 import {
@@ -469,6 +471,23 @@ function isTotal(q: Query, name: string, kept: string): boolean {
   return by.length > 0 && labels !== null && !by.some((l) => labels.includes(l));
 }
 
+/** Whether a query answers with log lines: a selector and its pipeline, without a function around them. */
+const logLines = (q: Ready): boolean => q.source.lang === 'logql' && /^[\s(]*\{/.test(q.text);
+
+/** Whether a query has the buckets of a histogram, as far as its text tells. */
+function buckets(q: Ready): boolean {
+  const { labels, scalar } = promShape(q.text);
+  return !scalar && (labels === null ? /_bucket\b/.test(q.text) : labels.includes('le'));
+}
+
+/** The kind that the board draws the answers of `qs` with: `kind`, or the nearest one that shows them. */
+function drawnAs(kind: DataVisKind, qs: readonly Ready[]): DataVisKind {
+  if (qs.some(logLines)) return logPanelPath(kind) === 'logs-frame' ? 'logs' : kind;
+  if (kind === 'logs') return 'line';
+  if (kind === 'heatmap' && !qs.every(buckets)) return 'line';
+  return kind;
+}
+
 const minRows = (kind: string): number => (['stat', 'text', 'gauge'].includes(kind) ? 2 : 3);
 
 /** The members of a panel but those that are only read by people. */
@@ -498,12 +517,12 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     raw: { ...rest.value, ...(targets === undefined ? {} : { targets }) },
   };
   const m: Modern = modernise(p.raw);
-  const { raw } = m;
+  let { raw } = m;
   const kind = text(p.raw, 'type');
   const uses = new Set<string>();
   const queries = new Set<string>();
   const named = fillIn(clean(text(raw, 'title')), c.plans, (v) => v.fixed);
-  const title = line(named.text, 200);
+  let title = line(named.text, 200);
   if (named.left.length > 0) n.say('titleVariable', { names: [...new Set(named.left)].join(', ') });
   general(raw, n);
   const done = (drafts: readonly Draft[], shown: string): ConvertedPanel => ({
@@ -678,11 +697,18 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     if (l.filled.length + l.left.length > 0) n.say('legendVariable', { legend: q.legend });
     let legend = Array.from(l.text).slice(0, 256).join('');
     if (!isLegendFormat(legend)) legend = '';
-    ready.push({ source: q, text: got.text, legend });
+    // A histogram is of series: a number is one with the function that makes it one.
+    const number1 = m.type === 'histogram' && lang === 'promql' && promShape(got.text).scalar;
+    ready.push({ source: q, text: number1 ? `vector(${got.text}\n)` : got.text, legend });
   }
 
+  retitle();
+
   const known = Object.hasOwn(KINDS, m.type);
-  const as: DataVisKind = KINDS[m.type] ?? 'table';
+  const first: DataVisKind = KINDS[m.type] ?? 'table';
+  /** The kind of the panels that are made now: `drawnAs` of the queries at hand. */
+  let as = first;
+  if (first === 'line' || first === 'stat') raw = named1(raw);
   if (!known) n.say('otherKind', { kind: shown });
   if (m.lost.length > 0) {
     // Small slices joined into one are another set of slices; nulls read as zero are other numbers.
@@ -701,9 +727,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     if (left.values.length > 0) n.say('settingValues', { what: left.values.join(', ') });
   }
   if (as !== 'table') {
-    for (const t of list(raw, 'transformations')) {
-      if (!flag(t, 'disabled')) n.say('transformation', { id: text(t, 'id') });
-    }
+    lostTransformations();
   }
   if (
     catalogueOf(as).read.includes('c.hideFrom.viz') &&
@@ -737,18 +761,26 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     if (mine.some((q) => isTotal(q.source, name, q.text))) n.say('repeatTotal', { name });
   }
 
-  const langs = [...new Set(ready.map((q) => q.source.lang))];
-  if (langs.length > 1) {
+  // Queries that one panel can hold: of one language, and all with lines or all with values.
+  const groups = new Map<string, Ready[]>();
+  for (const q of ready) {
+    const key = `${q.source.lang ?? ''}${logLines(q) ? ' lines' : ''}`;
+    groups.set(key, [...(groups.get(key) ?? []), q]);
+  }
+  if (groups.size > 1) {
     n.say('languagesSplit');
     dropMath(math);
   }
-  const drafts = langs.flatMap((l) =>
-    build(
-      ready.filter((q) => q.source.lang === l),
-      l === 'logql' ? 'logql' : 'promql',
-      langs.length > 1 ? [] : math,
-    ),
-  );
+  const drafts = [...groups.values()].flatMap((qs) => {
+    as = drawnAs(first, qs);
+    if (as !== first && !(first === 'heatmap' && as === 'line'))
+      n.say('kindChanged', { kind: shown, to: as });
+    // A table's own transformations are read by `tablePlan` only.
+    if (first === 'table' && as !== first) lostTransformations();
+    if (first === 'heatmap' && as === 'line') n.say('heatmapRaw');
+    const lang = qs[0]?.source.lang === 'logql' ? 'logql' : 'promql';
+    return build(qs, lang, groups.size > 1 ? [] : math);
+  });
   const count = drafts.length;
   return done(
     count === 1
@@ -763,7 +795,65 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     as,
   );
 
-  /** The panels of the queries of one language. */
+  /** The title with the values that stand in the queries for good; a variable that stays one can still change. */
+  function retitle(): void {
+    const stay = new Set(ready.flatMap((q) => referencedVariables(q.text)));
+    const got = fillIn(
+      clean(text(raw, 'title')),
+      new Map([...c.plans].filter(([name]) => uses.has(name))),
+      (v) => v.fixed || !stay.has(v.name),
+    );
+    // Constants that no query uses are filled in already.
+    const whole1 = fillIn(got.text, c.plans, (v) => v.fixed);
+    title = line(whole1.text, 200);
+    const at = n.all.findIndex((x) => x.code === 'titleVariable');
+    if (at < 0) return;
+    const left = [...new Set(whole1.left)].join(', ');
+    n.all.splice(at, 1, ...(left === '' ? [] : [note('titleVariable', p.at, { names: left })]));
+  }
+
+  function lostTransformations(): void {
+    for (const t of list(raw, 'transformations')) {
+      if (!flag(t, 'disabled')) n.say('transformation', { id: text(t, 'id') });
+    }
+  }
+
+  /** The names that the settings give, with the values of now: a name here has no variables. */
+  function named1(from: Rec): Rec {
+    const fill = (v: unknown): unknown => {
+      if (typeof v !== 'string') return v;
+      // Only the board's variables: `${__field.labels.a}` is a name's own.
+      const got = v.replace(
+        /\$\{(\w+)(?::[^{}]*)?\}|\$(\w+)|\[\[(\w+)\]\]/g,
+        (w, x?: string, y?: string, z?: string) => c.plans.get(x ?? y ?? z ?? '')?.value ?? w,
+      );
+      if (got !== v) n.say('legendVariable', { legend: v });
+      return got;
+    };
+    const config = rec(from, 'fieldConfig');
+    const defaults = rec(config, 'defaults');
+    const overrides = list(config, 'overrides').map((o) =>
+      isRec(o)
+        ? {
+            ...o,
+            properties: list(o, 'properties').map((x) =>
+              isRec(x) && x['id'] === 'displayName' ? { ...x, value: fill(x['value']) } : x,
+            ),
+          }
+        : o,
+    );
+    const name = own(defaults, 'displayName');
+    return {
+      ...from,
+      fieldConfig: {
+        ...config,
+        defaults: name === undefined ? defaults : { ...defaults, displayName: fill(name) },
+        overrides,
+      },
+    };
+  }
+
+  /** The panels of the queries of one group. */
   function build(qs: readonly Ready[], lang: QueryLang, maths: readonly Query[]): Draft[] {
     const instant = lang === 'promql' && qs.every((q) => q.source.instant);
     const line1 = as === 'line';
@@ -942,12 +1032,8 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
         if (m.type === 'status-history') to.say('statusHistory');
         break;
       case 'heatmap': {
-        const buckets = part.refs.every((r) => promShape(r.text).labels?.includes('le') === true);
-        if (
-          !buckets ||
-          flag(raw, 'options', 'calculate') ||
-          text(raw, 'dataFormat') === 'timeseries'
-        )
+        const sure = part.refs.every((r) => promShape(r.text).labels?.includes('le') === true);
+        if (!sure || flag(raw, 'options', 'calculate') || text(raw, 'dataFormat') === 'timeseries')
           to.say('heatmapRaw');
         break;
       }

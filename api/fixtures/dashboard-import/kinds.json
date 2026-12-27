@@ -604,7 +604,16 @@
               "text": "(latency\n)"
             },
             "vis": {
-              "kind": "heatmap"
+              "kind": "line",
+              "legend": {
+                "mode": "list",
+                "placement": "bottom",
+                "value": "none"
+              },
+              "options": {
+                "lineWidth": 1,
+                "fillOpacity": 0
+              }
             },
             "id": "p8",
             "grid": {
