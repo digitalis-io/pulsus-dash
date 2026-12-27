@@ -657,7 +657,7 @@ func TestRollbackDrain(t *testing.T) {
 			svc := contacts.New(e.db, e.sec, e.logger, true, nil)
 			body := `{"name":"cp-a","isDefault":true,"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"keep":true}}}],` +
 				`"delivery":{"retries":2,"timeoutSeconds":10,"sendResolved":true}}`
-			rc := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "rollback"}
+			rc := &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "rollback"}
 			if _, err := svc.SaveContactPoint(itestCtx(t), rc, "cp-a", 1, []byte(body)); err != nil {
 				t.Fatalf("save: %v", err)
 			}

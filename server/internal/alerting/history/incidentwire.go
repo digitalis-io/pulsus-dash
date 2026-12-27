@@ -23,8 +23,10 @@ type (
 		LastActivityAt   int64      `json:"lastActivityAt"`
 		ResolvedAt       *int64     `json:"resolvedAt,omitempty"`
 		ResolvedBy       *uuid.UUID `json:"resolvedBy,omitempty"`
+		ResolvedByName   string     `json:"resolvedByName,omitempty"`
 		AckedAt          *int64     `json:"ackedAt,omitempty"`
 		AckedBy          *uuid.UUID `json:"ackedBy,omitempty"`
+		AckedByName      string     `json:"ackedByName,omitempty"`
 		UnownedSince     *int64     `json:"unownedSince,omitempty"`
 		CareScore        float64    `json:"careScore"`
 		AlertCount       int        `json:"alertCount"`
@@ -86,6 +88,7 @@ func incidentImage(i core.AlertIncident) incidentJSON {
 	}
 	return incidentJSON{ID: i.ID, Number: i.Number, Title: i.Title, Severity: i.Severity, Status: i.Status, OpenedAt: i.OpenedAt.UnixMilli(),
 		LastOnsetAt: i.LastOnsetAt.UnixMilli(), LastActivityAt: i.LastActivityAt.UnixMilli(), ResolvedAt: msPtr(i.ResolvedAt), ResolvedBy: i.ResolvedBy,
+		ResolvedByName: i.ResolvedByName, AckedByName: i.AckedByName,
 		AckedAt: msPtr(i.AckedAt), AckedBy: i.AckedBy, UnownedSince: msPtr(i.UnownedSince), CareScore: i.CareScore, AlertCount: i.AlertCount,
 		ActiveAlertCount: i.ActiveAlertCount, EntityIDs: ents, FirstEntity: i.FirstEntity, MergedInto: i.MergedInto, OriginEntity: i.OriginEntity}
 }

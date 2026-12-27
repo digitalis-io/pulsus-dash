@@ -104,6 +104,10 @@ func ackFrame(id string, r store.AckLogRow, instance string) []byte {
 	appendJSONString(&b, string(r.Actor.Kind))
 	b.WriteString(`,"id":`)
 	appendJSONString(&b, r.Actor.ID.String())
+	if r.Actor.Name != "" {
+		b.WriteString(`,"name":`)
+		appendJSONString(&b, r.Actor.Name)
+	}
 	b.WriteString(`},"at":` + strconv.FormatInt(r.At.UnixMilli(), 10) + `}`)
 	return b.Bytes()
 }

@@ -130,15 +130,15 @@ var (
 	ErrHistogramUnsupported = errors.New("pdbsource: native histogram samples are not supported (query.histogramUnsupported)")
 )
 
-// requestCtx is the request context of a rule's queries: its organisation, the local actor and
-// principal (D12), its tenant binding, its owner's scope, the alerting priority and the request
+// requestCtx is the request context of a rule's queries: its organisation, the server as actor and
+// principal (#60), its tenant binding, its owner's scope, the alerting priority and the request
 // id alert/<uid>/<what>. A binding of another organisation is refused.
 func (s *Source) requestCtx(r *eval.Rule, what string) (*core.RequestCtx, error) {
 	if r.Tenant.OrgID != r.Org {
 		return nil, &PlanError{Ref: condRef(r), Key: "rule.binding.org", Message: "the rule's tenant binding belongs to another organisation"}
 	}
-	return &core.RequestCtx{Org: r.Org, Actor: core.LocalActor(), Tenant: core.TenantCtx{Org: r.Org, Binding: r.Tenant},
-		Principal: core.LocalPrincipal, Scope: s.o.Scope(r.OwnerSA), Priority: core.PriorityAlerting,
+	return &core.RequestCtx{Org: r.Org, Actor: core.SystemActor(), Tenant: core.TenantCtx{Org: r.Org, Binding: r.Tenant},
+		Principal: core.SystemPrincipal, Scope: s.o.Scope(r.OwnerSA), Priority: core.PriorityAlerting,
 		RequestID: "alert/" + r.UID + "/" + what}, nil
 }
 

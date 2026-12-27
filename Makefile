@@ -112,6 +112,7 @@ server-build:
 
 api-gen:
 	go -C server tool oapi-codegen -config oapi-codegen.yaml ../api/openapi.yaml
+	go -C server run ./internal/gateway/accessgen
 	go -C server tool sqlc generate
 	npm --prefix tools/api-gen run gen
 

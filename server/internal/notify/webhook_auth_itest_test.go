@@ -296,7 +296,7 @@ func TestWebhookMTLSDelivery(t *testing.T) {
 					{"uid": "a2", "kind": "webhook", "settings": map[string]any{"url": map[string]any{"value": rc.URL + "/hook"},
 						"tls": map[string]any{"caCertPem": ca}}}}})
 			svc := contacts.New(e.db, e.sec, e.logger, true, nil)
-			cpv, err := svc.CreateContactPoint(itestCtx(t), &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), RequestID: "itest"}, body)
+			cpv, err := svc.CreateContactPoint(itestCtx(t), &core.RequestCtx{Org: e.org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "itest"}, body)
 			if err != nil {
 				t.Fatalf("create: %v", err)
 			}

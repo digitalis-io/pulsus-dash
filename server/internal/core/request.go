@@ -77,11 +77,16 @@ func (s DataScope) AnnotationScope() (full bool, clauses []ScopeClause, err erro
 	return s.full, s.clauses, nil
 }
 
-// Principal is the caller: a signed-in user (ID is the user's id), or LocalPrincipal while sign-in is off.
+// Principal is the caller: a signed-in user (ID is the user's id), LocalPrincipal while sign-in is off, or
+// SystemPrincipal for the server's own work. The zero value is nobody, who holds no permission.
 type Principal struct{ ID, Name, Email, Role string }
 
 // LocalPrincipal is the fixed principal of every request while sign-in is off (D12, #60).
 var LocalPrincipal = Principal{ID: "local", Name: "Local user", Role: "admin"}
+
+// SystemPrincipal is the server in the requests it makes for itself: the evaluation of alert rules and the probe of
+// PulsusDB. They depend on nobody's role (#60).
+var SystemPrincipal = Principal{ID: "system", Name: "System"}
 
 // TenantCtx is the organisation and the tenant binding resolved for the request (T06 §4.7).
 type TenantCtx struct {

@@ -209,3 +209,21 @@ type nopFenced struct{}
 func (nopFenced) FencedTx(context.Context, core.OrgID, core.Fence, func(context.Context, *store.OrgTx) error) error {
 	return nil
 }
+
+// Alerts don't depend on anybody's role (#60): the packages that evaluate rules, group incidents, dispatch and deliver
+// notifications, lead and watch don't even know the authoriser or the sessions, so no permission can stop them.
+func TestAlertingKnowsNoRoles(t *testing.T) {
+	const module = "github.com/digitalis-io/pulsus-dash/server/internal/"
+	for _, p := range []string{"alerting/eval", "alerting/pdbsource", "alerting/incidents", "alerting/dispatch", "alerting/leader", "alerting/watchdog",
+		"alerting/backlog", "notify", "linkstate", "retention"} {
+		out, err := exec.Command("go", "list", "-deps", module+p).Output() // #nosec G204 -- the names above
+		if err != nil {
+			t.Fatalf("go list -deps %s: %v", p, err)
+		}
+		for _, d := range strings.Fields(string(out)) {
+			if d == module+"authz" || d == module+"auth" || d == module+"gateway" {
+				t.Errorf("%s depends on %s", p, d)
+			}
+		}
+	}
+}

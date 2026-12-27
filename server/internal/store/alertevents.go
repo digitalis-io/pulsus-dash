@@ -59,6 +59,7 @@ type EventAck struct {
 	At    time.Time
 	Acked bool
 	By    *uuid.UUID
+	Name  string // By's, when it is a user's
 }
 
 // RuleDeletion is a past deletion of a restored rule.
@@ -229,9 +230,21 @@ func (t *OrgTx) EventAcks(ctx context.Context, keys []core.InstanceKey, from, to
 	if err != nil {
 		return nil, fmt.Errorf("store: event acks: %w", err)
 	}
+	by := make([]*uuid.UUID, len(rows))
+	for i, r := range rows {
+		by[i] = uuidPtr(r.ActorID)
+	}
+	names, err := t.UserNames(ctx, by...)
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[int]EventAck, len(rows))
-	for _, r := range rows {
-		out[int(r.Ord)-1] = EventAck{At: r.At.Time.UTC(), Acked: r.Acked, By: uuidPtr(r.ActorID)}
+	for i, r := range rows {
+		a := EventAck{At: r.At.Time.UTC(), Acked: r.Acked, By: by[i]}
+		if a.By != nil {
+			a.Name = names[*a.By]
+		}
+		out[int(r.Ord)-1] = a
 	}
 	return out, nil
 }
@@ -243,13 +256,12 @@ func (t *OrgTx) EventInstances(ctx context.Context, keys []core.InstanceKey) (ma
 	if err != nil {
 		return nil, fmt.Errorf("store: event instances: %w", err)
 	}
-	out := make(map[core.InstanceKey]InstanceRecord, len(rows))
+	out := make([]InstanceRecord, 0, len(rows))
 	for _, r := range rows {
-		rec := InstanceRecord{Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), State: r.State, StateSince: r.StateSince.Time.UTC(),
-			Flags: r.Flags, AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt), Episode: r.Episode, AckedEpisode: i8Ptr(r.AckedEpisode)}
-		out[core.InstanceKey{Rule: rec.Rule, LabelsHash: rec.LabelsHash}] = rec
+		out = append(out, InstanceRecord{Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), State: r.State, StateSince: r.StateSince.Time.UTC(),
+			Flags: r.Flags, AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt), Episode: r.Episode, AckedEpisode: i8Ptr(r.AckedEpisode)})
 	}
-	return out, nil
+	return t.byKey(ctx, out)
 }
 
 // EventsLive reads a batch of the alerts that fire now and began before to, newest first.
@@ -396,7 +408,7 @@ func (t *OrgTx) EventLog(ctx context.Context, f EventLogFilter) ([]TransitionRec
 	for i, r := range rows {
 		out[i] = transitionRecord(dbgen.RuleTransitionsRow(r))
 	}
-	return out, nil
+	return t.namedTransitions(ctx, out)
 }
 
 // EventPanel is a panel that a rule is linked to.

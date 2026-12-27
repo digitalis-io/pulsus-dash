@@ -30,7 +30,7 @@ import (
 
 // rc is the itests' request context of org.
 func rcOf(org core.OrgID) *core.RequestCtx {
-	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), RequestID: "itest"}
+	return &core.RequestCtx{Org: org, Actor: core.LocalActor(), Principal: core.LocalPrincipal, RequestID: "itest"}
 }
 
 // head is the organisation's head policy version (0 before the first save).

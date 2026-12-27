@@ -90,7 +90,7 @@ type Service struct {
 	now      func() time.Time
 	hooks    hooks
 	delivery bool
-	// authz is the caller's rule scope for used-by and delete (#635; nil: Local); policies the
+	// authz is the caller's rule scope for used-by and delete (#635; nil: Roles); policies the
 	// compiled policy versions used-by reads.
 	authz    core.Authorizer
 	policies *policy.Cache
