@@ -404,6 +404,41 @@ describe('from a mark to its alert', () => {
     await goes(t, ONE);
   });
 
+  it('a tap on a mark opens the alert alone: the click that follows it inspects nothing (#871)', async () => {
+    const t = await open([ONE]);
+    const point = { kind: 'point', key: 'k', tMs: at(12, 20), value: 1 } as const;
+    const click = (): void => {
+      act(() => {
+        frameOf(t, 'Latency')?.emit('select', { source: 'pointer', item: point });
+      });
+    };
+    press(t, xOf(at(12, 20)), 206, { x: xOf(at(12, 20)) + 10, y: 206 }, 'touch');
+    click();
+    expect(document.querySelector('[data-inspector]')).toBeNull();
+    await goes(t, ONE);
+    expect(document.querySelector('[data-inspector]')).toBeNull();
+  });
+
+  it('a tap beside the marks inspects (#871)', async () => {
+    const t = await open([ONE]);
+    press(t, xOf(at(12, 5)), PLOT_Y, { x: xOf(at(12, 5)) + 1, y: PLOT_Y }, 'touch');
+    act(() => {
+      frameOf(t, 'Latency')?.emit('select', {
+        source: 'pointer',
+        item: { kind: 'point', key: 'k', tMs: at(12, 5), value: 1 },
+      });
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-inspector]')).not.toBeNull();
+    });
+  });
+
+  it('a tap whose finger slips a little is still the alert’s, as it is a tap to the browser (#871)', async () => {
+    const t = await open([ONE]);
+    press(t, xOf(at(12, 20)), 206, { x: xOf(at(12, 20)) + 10, y: 206 }, 'touch');
+    await goes(t, ONE);
+  });
+
   it.each([
     ['over', at(12, 20), {}, 'checkout p99 · Firing 12:20–12:30'],
     ['firing now', at(12, 48), {}, 'checkout p99 · Firing since 12:48'],
