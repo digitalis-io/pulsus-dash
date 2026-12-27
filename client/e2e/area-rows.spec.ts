@@ -94,7 +94,8 @@ test.describe('e2e:area-rows', () => {
     await rowOf(page, 'Shared').click();
     await expect(item(page, 'Shared')).toHaveAttribute('aria-expanded', 'false');
     await expect.poll(() => below(page, rowOf(page, 'Shared'))).toBe(0);
-    await expect.poll(() => below(page, rowOf(page, 'Personal'))).toBe(28);
+    // Shared's row, and the air above Personal.
+    await expect.poll(() => below(page, rowOf(page, 'Personal'))).toBe(28 + 8);
     // It is remembered.
     await page.reload();
     await tree(page).waitFor();
