@@ -41,6 +41,7 @@ type Service struct {
 	gate *gate
 	// attempts bound the connections of sign-ins, lookups those of questions about sessions.
 	attempts, lookups *places
+	perAddress        *lanes       // of the attempts
 	deviceLooks       atomic.Int64 // the questions for known devices
 	hostMismatch      atomic.Int64 // when the last one was seen, in Unix ms; 0 is never
 	cache             *cache
@@ -78,6 +79,7 @@ func New(o Options) (*Service, error) {
 		Help: "Sign-ins and password changes, by result."}, []string{"result"})}
 	pool := o.DB.MaxConns()
 	s.attempts, s.lookups = newPlaces(pool, attemptsWaiting), newPlaces(pool, 0)
+	s.perAddress = newLanes(s.attempts)
 	s.cache = newCache(o, s.lookups)
 	if o.Registerer != nil {
 		if err := o.Registerer.Register(s.results); err != nil {
@@ -150,9 +152,17 @@ func (s *Service) now(ctx context.Context, tx *store.OrgTx) (time.Time, error) {
 	return t.UTC(), err
 }
 
-// tx is a transaction of a sign-in, in one of the places for them.
-func (s *Service) tx(ctx context.Context, finishing bool, f func(context.Context, *store.OrgTx) error) error {
-	return s.attempts.do(ctx, finishing, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
+// firstTx is the transaction that lets an attempt in or refuses it: in one of its address's places, then in one of
+// those for all sign-ins.
+func (s *Service) firstTx(ctx context.Context, addr netip.Addr, device Token, f func(context.Context, *store.OrgTx) error) error {
+	return s.perAddress.do(ctx, addr, device.ok, func() error {
+		return s.attempts.do(ctx, false, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
+	})
+}
+
+// tx is a later transaction of an attempt, in one of the places for sign-ins.
+func (s *Service) tx(ctx context.Context, f func(context.Context, *store.OrgTx) error) error {
+	return s.attempts.do(ctx, true, func() error { return s.o.DB.Tx(ctx, s.o.Org, f) })
 }
 
 // knownDevice says whether the user has signed in on the browser. It always asks the database, also for nobody and
@@ -171,7 +181,7 @@ func (s *Service) knownDevice(ctx context.Context, tx *store.OrgTx, pw store.Pas
 // nothing. An e-mail that nobody has is held to the same counters.
 func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, device Token) (*attempt, error) {
 	a := &attempt{email: email, device: device}
-	err := s.tx(ctx, false, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.firstTx(ctx, addr, device, func(ctx context.Context, tx *store.OrgTx) error {
 		var found bool
 		var err error
 		if a.pw, found, err = tx.Password(ctx, email); err != nil {
@@ -252,7 +262,7 @@ func (a *attempt) settle(ctx context.Context, tx *store.OrgTx, success bool) err
 func (s *Service) takeBack(ctx context.Context, a *attempt, success bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
 	defer cancel()
-	if err := s.tx(ctx, true, func(ctx context.Context, tx *store.OrgTx) error { return a.settle(ctx, tx, success) }); err != nil {
+	if err := s.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error { return a.settle(ctx, tx, success) }); err != nil {
 		s.o.Logger.WarnContext(ctx, "sign_in_counters", "error", err.Error())
 	}
 }
@@ -367,7 +377,7 @@ func (s *Service) signIn(ctx context.Context, a *attempt, in SignIn) (SignedIn, 
 		}
 	}
 	var out SignedIn
-	err = s.tx(ctx, true, func(ctx context.Context, tx *store.OrgTx) error {
+	err = s.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := a.settle(ctx, tx, true); err != nil {
 			return err
 		}
@@ -445,7 +455,7 @@ func (s *Service) ownPassword(ctx context.Context, a *attempt, password, tempora
 
 func (s *Service) nameOf(ctx context.Context, user uuid.UUID) (string, error) {
 	var name string
-	err := s.tx(ctx, true, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		u, err := tx.UserForUpdate(ctx, user)
 		name = u.Name
 		return err
@@ -492,7 +502,7 @@ func (s *Service) rehash(ctx context.Context, a *attempt, password string) {
 	}
 	h, err := s.hash(ctx, a.known, password)
 	if err == nil {
-		err = s.tx(ctx, true, func(ctx context.Context, tx *store.OrgTx) error {
+		err = s.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 			_, _, err := tx.SetPassword(ctx, a.pw.User, h, nil, a.pw.Version)
 			return err
 		})
@@ -552,7 +562,7 @@ func (s *Service) change(ctx context.Context, a *attempt, in Change) (SignedIn, 
 		return SignedIn{}, err
 	}
 	var out SignedIn
-	err = s.tx(ctx, true, func(ctx context.Context, tx *store.OrgTx) error {
+	err = s.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := a.settle(ctx, tx, true); err != nil {
 			return err
 		}

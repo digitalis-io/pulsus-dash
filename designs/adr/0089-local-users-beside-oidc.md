@@ -45,7 +45,8 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    send `Sec-Fetch-Site` only to HTTPS and `localhost`, so behind a proxy that sets its own `Host` an update would
    otherwise empty every board of an installation on plain `http`. While it is off such a request is served, with a warning.
 8. **Strangers get a share of the connections, never the pool.** Sign-ins and look-ups of sessions hold a quarter of it
-   each at most, and 8 connections. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
+   each at most, and 8 connections. Of the sign-ins' share one address takes half at most, with a line of its own for
+   browsers that somebody has signed in on. Boards and the evaluation of alert rules, which use the same pool, keep the rest.
 
 A second factor stays the provider's (ENT-011).
 

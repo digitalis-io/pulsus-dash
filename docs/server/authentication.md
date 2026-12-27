@@ -94,7 +94,10 @@ counter of its account and address, or of its device, but not the totals. The li
 the same pool. So sign-ins have a set of places, and look-ups of sessions, `/auth/options` and signing out another
 (`places.go`): a quarter of the pool each, 8 at most. 64 sign-ins may wait for a place; the next gets `sign_in.busy` at
 once, and who waits for 3 s gets it then. An attempt that has been counted may always wait, so that its count is settled. A
-look-up without a place is 503, or served from the 60 seconds' memory. `TestPoolShare` blocks both in the database and
+look-up without a place is 503, or served from the 60 seconds' memory. Before that, an attempt waits for one of its own
+address's places (IPv6: its /64), kept in memory: a quarter of the sign-ins' places for attempts with the cookie of a known
+browser and as many for those without. So one client, refused or not, never has all the shared ones, and a known browser
+gets in beside it, behind the same address too (`TestOneClientLeavesPlaces`). `TestPoolShare` blocks both in the database and
 shows that other transactions go on.
 
 ## Sessions

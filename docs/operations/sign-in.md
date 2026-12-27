@@ -99,7 +99,8 @@ They hold for all nodes together. A user who is kept out can use a browser they 
 A node checks at most two passwords at once, with 32 MiB each, one of the places being for known browsers. When too many
 wait, the answer is 503 with `Retry-After`. The same answer comes when too many sign-ins wait for the database: they, and the
 look-ups of sessions, each hold at most a quarter of `postgres.pool_max` and never more than 8 connections, so that boards
-and alert rules keep theirs. With `pool_max` below 4 that can't be kept.
+and alert rules keep theirs. With `pool_max` below 4 that can't be kept. Of the sign-ins' share one address gets half at
+most, so that a client that tries again and again doesn't keep others from signing in.
 
 `dash_sign_ins_total{result}` counts the outcomes: `ok`, `failed`, `throttled`, `busy`, `change_required`, `weak` and
 `error`. The log line `sign_in_refused` holds the reason and the address, and never what was typed.
