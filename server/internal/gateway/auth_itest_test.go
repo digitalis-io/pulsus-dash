@@ -449,6 +449,7 @@ func TestDocumentChoice(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.assets = set
+		e.log = &bytes.Buffer{} // the server before goes on writing to its own
 		e.svc, e.srv = e.serve(auth.NewProxies(nil))
 		html := []string{"Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"}
 		app := string(statictest.IndexHTML)
@@ -512,6 +513,7 @@ func TestDocumentChoice(t *testing.T) {
 		if e.assets, err = static.Verify(statictest.Build(files, statictest.Key()), []ed25519.PublicKey{statictest.Public(statictest.Key())}); err != nil {
 			t.Fatal(err)
 		}
+		e.log = &bytes.Buffer{} // the server before goes on writing to its own
 		e.svc, e.srv = e.serve(auth.NewProxies(nil))
 		e.turn(true)
 		open(nil, "/t/default/boards", 200, app, "no-store")
