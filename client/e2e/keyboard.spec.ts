@@ -184,6 +184,9 @@ function writeCoverage(info: TestInfo, id: KeyboardPart, h: KeyboardHarness): vo
   );
 }
 
+const EDGE = 'separator "Sidebar width"';
+const sidebarEdge = (page: Page) => page.getByRole('separator', { name: 'Sidebar width' });
+
 /** L1–L19, L21, L20, L22: the shell, the time controls, every page's chrome and the chart frames. */
 async function shellLoops(s: Script): Promise<void> {
   const { page, h } = s;
@@ -214,6 +217,8 @@ async function shellLoops(s: Script): Promise<void> {
       'link "Service overview"',
       'link "Admin"',
       'button "Collapse sidebar"',
+      'button "Show whole names"',
+      EDGE,
       // The inline quick ranges (#282 Part 2a): one tab stop, the group's first preset.
       'radio "15m (Last 15 minutes)"',
       TRIGGER,
@@ -225,7 +230,9 @@ async function shellLoops(s: Script): Promise<void> {
     ];
     for (const [i, name] of want.entries()) {
       await press('Tab');
-      expect(await h.focusName(), `Tab ${String(i + 1)}`).toBe(name);
+      // The script names only controls with a value or an action; a window splitter is neither.
+      if (name === EDGE) await expect(sidebarEdge(page)).toBeFocused();
+      else expect(await h.focusName(), `Tab ${String(i + 1)}`).toBe(name);
       if (name === TRIGGER) await expect(timeTrigger(page)).toHaveText(/^Last 1 hour/);
     }
   });
@@ -309,6 +316,24 @@ async function shellLoops(s: Script): Promise<void> {
     const again = page.getByRole('button', { name: 'Collapse sidebar' });
     await expect(again).toBeFocused();
     await expect(again).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  await test.step('L3b Sidebar width', async () => {
+    await s.goto('/t/demo/boards');
+    await s.on('button "Show whole names"');
+    await expect.poll(navWidth).toBeGreaterThan(212);
+    await press('Enter');
+    await expect.poll(navWidth).toBe(212);
+    await press('Tab');
+    await expect(sidebarEdge(page)).toBeFocused();
+    await press('ArrowRight');
+    await expect.poll(navWidth).toBe(220);
+    await press('Enter');
+    await expect.poll(navWidth).toBeGreaterThan(220);
+    await press('Enter');
+    await expect.poll(navWidth).toBe(220);
+    await press('ArrowLeft');
+    await expect.poll(navWidth).toBe(212);
   });
 
   await test.step('L4 Quick ranges', async () => {

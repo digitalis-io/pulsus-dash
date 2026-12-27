@@ -12,6 +12,7 @@ export type IconName =
   | 'settings'
   | 'panel-left-close'
   | 'panel-left-open'
+  | 'move-horizontal'
   | 'clock'
   | 'refresh-cw'
   | 'chevron-down'
@@ -74,6 +75,7 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   settings: styles['settings'],
   'panel-left-close': styles['panelLeftClose'],
   'panel-left-open': styles['panelLeftOpen'],
+  'move-horizontal': styles['moveHorizontal'],
   clock: styles['clock'],
   'refresh-cw': styles['refreshCw'],
   'chevron-down': styles['chevronDown'],

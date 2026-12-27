@@ -22,6 +22,7 @@ import type { SidebarState } from './sidebarState';
 import { BoardsNav } from './BoardsNav';
 import { DataSourceStatus } from './DataSourceStatus';
 import { SidebarBoards } from './SidebarBoards';
+import { SidebarWidth } from './SidebarWidth';
 import { TenantSwitcher } from './TenantSwitcher';
 import { useShellRoute } from './useShellRoute';
 import styles from './Sidebar.module.css';
@@ -303,6 +304,7 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           <Icon name={collapsed ? 'panel-left-open' : 'panel-left-close'} />
           {showLabel && <span className={cx(styles['label'])}>{t('nav.collapse')}</span>}
         </Button>
+        {!collapsed && <SidebarWidth onCollapse={onToggle} />}
       </div>
     </aside>
   );
