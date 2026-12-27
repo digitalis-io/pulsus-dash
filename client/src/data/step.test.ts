@@ -20,6 +20,8 @@ interface StepCase {
   from: number;
   to: number;
   width_px: number;
+  /** The least step (the log routes' `min_step_ms`, #888). */
+  min_step_ms?: number;
   step?: number;
   start?: number;
   end?: number;
@@ -59,7 +61,16 @@ describe('unit:promql-step (TS half)', () => {
   });
 
   it('matches every case of log-step.json (unit:log-step)', () => {
-    check(logCasesRaw, 14, logGrid);
+    const cases = JSON.parse(logCasesRaw) as StepCase[];
+    expect(cases).toHaveLength(21);
+    const plain = cases.filter((c) => c.min_step_ms === undefined);
+    check(JSON.stringify(plain), 14, logGrid);
+    for (const c of cases) {
+      const g = logGrid(c.from, c.to, c.width_px, c.min_step_ms);
+      const name = `${String(c.from)}..${String(c.to)} min ${String(c.min_step_ms)}`;
+      if (c.error !== undefined) expect(g, name).toBeNull();
+      else expect(g, name).toEqual({ startMs: c.start, endMs: c.end, stepMs: c.step });
+    }
   });
 });
 

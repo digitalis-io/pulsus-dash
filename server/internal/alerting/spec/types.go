@@ -11,6 +11,12 @@ import (
 // SchemaVersion is the rule spec version this build writes and reads.
 const SchemaVersion int64 = 1
 
+// SchemaVersionOf is the schema version r is stored at.
+func SchemaVersionOf(r Rule) int64 {
+	_ = r
+	return 1
+}
+
 // ErrSchemaTooNew is returned for a stored spec of a newer schema version than this build's.
 var ErrSchemaTooNew = errors.New("rulespec: schema version too new")
 
@@ -63,6 +69,7 @@ type Query struct {
 	Text       string  `json:"text"`
 	Rate       *string `json:"rate,omitempty"`
 	PlanStepMs *int64  `json:"planStepMs,omitempty"`
+	ScrapeMs   *int64  `json:"scrapeMs,omitempty"`
 }
 
 // Condition is RuleCondition (product 07 Table 4.3).

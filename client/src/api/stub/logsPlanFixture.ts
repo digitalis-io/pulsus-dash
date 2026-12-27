@@ -44,6 +44,7 @@ export interface LogsPlanCase {
     readonly kind: 'range' | 'volume';
     readonly step_ms: number;
     readonly range_ms?: number;
+    readonly scrape_ms?: number;
   };
   readonly substituted?: Text;
   readonly want?: {
@@ -75,7 +76,12 @@ export interface LogsFixture {
   readonly classify: readonly LogsClassifyCase[];
   readonly plan: readonly LogsPlanCase[];
   readonly reserved: readonly { readonly text: Text; readonly want: string | null }[];
-  readonly rate_window: readonly { step_ms: number; window_ms: number; text: string }[];
+  readonly rate_window: readonly {
+    step_ms: number;
+    scrape_ms?: number;
+    window_ms: number;
+    text: string;
+  }[];
   readonly durations: readonly { ms: number; text: string }[];
   readonly volume_range: readonly { step_ms: number; text: string }[];
 }

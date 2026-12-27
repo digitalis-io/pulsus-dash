@@ -216,6 +216,13 @@ func (f *fakeDB) addRaw(id uuid.UUID, canon []byte, schema int64) uuid.UUID {
 	return id
 }
 
+// removeRule deletes rule id: its ref is no longer live.
+func (f *fakeDB) removeRule(id uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.refs, id)
+}
+
 func (f *fakeDB) setRef(id uuid.UUID, mod func(r *core.EvalRuleRef)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -24,7 +24,7 @@ const SPEC: AlertRuleSpec = {
   ownerTeam: 'payments',
   kind: 'threshold',
   queries: [
-    { ref: 'A', lang: 'promql', text: 'rate(x[5m])', rate: '1m', planStepMs: 60_000 },
+    { ref: 'A', lang: 'promql', text: 'rate(x[5m])', rate: '1m', planStepMs: 60_000, scrapeMs: 60_000 },
     { ref: 'D', lang: 'promql', text: 'up' },
   ],
   condition: { type: 'threshold', ref: 'A', op: 'above', value: 1.5 },
@@ -78,7 +78,7 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
   it("copies each panel side's lang and text, appends missing refs, moves the source", () => {
     const next = resyncedSpec(SPEC, drift());
     expect(next.queries).toEqual([
-      { ref: 'A', lang: 'promql', text: 'rate(x[1m])', rate: '1m', planStepMs: 60_000 },
+      { ref: 'A', lang: 'promql', text: 'rate(x[1m])', rate: '1m', planStepMs: 60_000, scrapeMs: 60_000 },
       { ref: 'D', lang: 'promql', text: 'up' },
       { ref: 'B', lang: 'promql', text: 'rate(y[1m])' },
     ]);

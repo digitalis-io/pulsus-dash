@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -378,4 +379,58 @@ func TestPlanAuthorityRanked(t *testing.T) {
 			t.Errorf("%s: %d, upstream %q, planned %+v", c.name, rec.Code, q, b.Planned)
 		}
 	}
+}
+
+// TestScrapeBounds (#888 A3d): scrape_ms is 15 s to 1 d on the PromQL range and instant routes and the
+// LogQL range route, refused at its pointer before any upstream request; in bounds it sets the rate
+// window, and 15 s is the plan without the member, byte for byte. The volume route has no such member.
+func TestScrapeBounds(t *testing.T) {
+	fake, url := fakeharness.Start(t)
+	h := plannedGateway(t, url, fixedNow)
+	up := newLogUpstream(t, func(w http.ResponseWriter, _ *http.Request) { writeJSONBody(w, emptyStreams) })
+	lh, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	const macro = "rate(x[$__rate_interval])"
+	routes := []struct {
+		name string
+		post func(extra ...string) *httptest.ResponseRecorder
+		sent func() int
+		text string // the planned text with a window of %s
+	}{
+		{"range", func(e ...string) *httptest.ResponseRecorder { return postJSON(h, rangePath, rangeBody(macro, e...)) },
+			func() int { return len(fake.Requests()) }, "rate(x[%s])"},
+		{"range, bare counter", func(e ...string) *httptest.ResponseRecorder {
+			return postJSON(h, rangePath, rangeBody("x_total", e...))
+		},
+			func() int { return len(fake.Requests()) }, "rate(x_total[%s])"},
+		{"instant", func(e ...string) *httptest.ResponseRecorder {
+			return postJSON(h, instantPath, instantBody(macro, append([]string{`"step_ms":15000`}, e...)...))
+		}, func() int { return len(fake.Requests()) }, "rate(x[%s])"},
+		{"logs", func(e ...string) *httptest.ResponseRecorder {
+			return postJSON(lh, logRangePath, logBody(`{app="x"} | duration > $__rate_interval`, strings.Join(append([]string{""}, e...), ",")))
+		}, func() int { return len(up.requests()) }, `{app="x"} | duration > %s`},
+	}
+	for _, r := range routes {
+		before := r.sent()
+		for _, bad := range []string{"14999", "86400001", "0", "-1"} {
+			wantError(t, r.name+" "+bad, r.post(`"scrape_ms":`+bad), 400, "invalid", "/scrape_ms", "field.range")
+		}
+		wantError(t, r.name+" text", r.post(`"scrape_ms":"1m"`), 400, "invalid", "/scrape_ms", "field.type")
+		if n := r.sent() - before; n != 0 {
+			t.Errorf("%s: %d upstream requests for refusals", r.name, n)
+		}
+		plain := r.post()
+		for ms, window := range map[string]string{"15000": "1m", "60000": "4m", "86400000": "4d"} {
+			rec := r.post(`"scrape_ms":` + ms)
+			if b := planBodyOf(t, rec); rec.Code != 200 || b.Planned == nil || b.Planned.Query != fmt.Sprintf(r.text, window) {
+				t.Errorf("%s, S %s: %d %.200s, want the window %s", r.name, ms, rec.Code, rec.Body.String(), window)
+			}
+			if ms == "15000" && rec.Body.String() != plain.Body.String() {
+				t.Errorf("%s: S 15 s answers\n%.300s\nwithout it\n%.300s", r.name, rec.Body.String(), plain.Body.String())
+			}
+		}
+	}
+	for _, m := range []string{"scrape_ms", "min_step_ms"} {
+		wantError(t, "volume "+m, postJSON(lh, logVolumePath, logBody(`{app="x"}`, `,"`+m+`":60000`)), 400, "invalid", "/"+m, "field.unknown")
+	}
+	wantError(t, "PromQL range min_step_ms", postJSON(h, rangePath, rangeBody("x", `"min_step_ms":60000`)), 400, "invalid", "/min_step_ms", "field.unknown")
 }

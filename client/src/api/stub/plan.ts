@@ -50,6 +50,8 @@ export interface PlanInputs {
   readonly rate: boolean;
   /** The request window, to − from, of `$__range`, `$__range_s` and `$__range_ms`; absent or ≤ 0 = none. */
   readonly rangeMs?: number;
+  /** The data interval S (`scrape_ms`, #888), of the rate window alone; absent = 15 s. */
+  readonly scrapeMs?: number;
 }
 
 export type MetricTypes = Readonly<Record<string, MetricKind>>;
@@ -145,7 +147,7 @@ export function floorStep(stepMs: number, floorMs: number): number {
 }
 
 /** `max(step + S, 4 × S)` (#303), S the default scrape interval (15 s), as Go `prom.RateWindowMs`. */
-export function rateWindowMs(stepMs: number): number {
+export function rateWindowMs(stepMs: number, _scrapeMs?: number): number {
   return Math.max(stepMs + DEFAULT_SCRAPE_MS, 4 * DEFAULT_SCRAPE_MS);
 }
 

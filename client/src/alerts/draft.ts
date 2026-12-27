@@ -44,6 +44,8 @@ export interface DraftQuery {
   readonly text: string;
   readonly rate?: string;
   readonly planStepMs?: number;
+  /** The data interval in ms (#888): written by a panel, kept by the editor. */
+  readonly scrapeMs?: number;
 }
 
 /** The condition as typed: numbers are text until `checkDraft` reads them. */

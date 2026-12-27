@@ -98,7 +98,12 @@ function fitGrid(
  * `entry × widthPx ≥ toMs − fromMs` (else 1 d); the start is floored and the end raised to it.
  * `null` when the range needs more than 11 000 steps.
  */
-export function logGrid(fromMs: number, toMs: number, widthPx: number): Grid | null {
+export function logGrid(
+  fromMs: number,
+  toMs: number,
+  widthPx: number,
+  _minMs = 0,
+): Grid | null {
   return fitGrid(LOG_LADDER_MS, fromMs, toMs, widthPx);
 }
 

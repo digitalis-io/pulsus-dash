@@ -12,6 +12,7 @@ import {
   type ConditionType,
   type RuleDraft,
 } from './draft';
+import { previewDraft } from './preview';
 import type { AlertRuleSpec } from './spec';
 
 /** `wire/fixtures/alert-rule-spec/` (vitest runs in `client/`). */
@@ -52,6 +53,21 @@ describe('draft round trip (#528 §3.2, ALR-099)', () => {
     // A new rule's untouched placeholder rows are still not saved.
     const fresh = emptyDraft('demo', 'demo', 'payments');
     expect(specFromDraft({ ...fresh, title: 'New' })).not.toHaveProperty('annotations');
+  });
+
+  it('keeps the data interval of a query and of an expression (#888 A3d)', () => {
+    const base = fixture('valid-standalone.json');
+    const s: AlertRuleSpec = {
+      ...base,
+      queries: base.queries.map((q, i) => (i === 1 ? q : { ...q, scrapeMs: 60_000 })),
+    };
+    const d = draftFromSpec(s);
+    expect(checkDraft(d)).toEqual([]);
+    expect(specFromDraft({ ...d, title: 'Renamed' })).toEqual({ ...s, title: 'Renamed' });
+    // The preview and the backtest send it too, and only where it is set.
+    expect(previewDraft(d).queries.map((q) => q.scrapeMs)).toEqual([60_000, undefined, 60_000]);
+    expect(previewDraft(d).queries[1]).not.toHaveProperty('scrapeMs');
+    expect(isDirty(d, draftFromSpec(base))).toBe(true);
   });
 
   it('keeps a default member that was present', () => {

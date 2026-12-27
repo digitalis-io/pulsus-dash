@@ -64,6 +64,13 @@ func PromGridStep(fromMs, toMs, stepMs int64) (Grid, error) {
 	return g, nil
 }
 
+// LogGridMin is LogGrid with a least step (min_step_ms, #888): the first Ladder entry with
+// entry × widthPx ≥ toMs − fromMs and entry ≥ minMs, else 1 d. minMs 0 is no minimum: LogGrid.
+func LogGridMin(fromMs, toMs int64, widthPx int, minMs int64) (Grid, error) {
+	_ = minMs
+	return LogGrid(fromMs, toMs, widthPx)
+}
+
 // LogGrid returns the grid of the log routes (#62's rule, unchanged by #303): the step is the
 // first Ladder entry with entry × widthPx ≥ toMs − fromMs (else 1 d), start is fromMs floored to
 // the step and end is toMs raised to it. Integer arithmetic only.

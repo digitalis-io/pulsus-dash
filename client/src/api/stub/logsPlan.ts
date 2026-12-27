@@ -44,6 +44,8 @@ export interface LogsPlanInputs {
   readonly stepMs: number;
   /** The request window, to − from, of `$__range`, `$__range_s` and `$__range_ms`; absent or ≤ 0 = none. */
   readonly rangeMs?: number;
+  /** The data interval S (`scrape_ms`, #888), of the rate window alone; absent = 15 s. */
+  readonly scrapeMs?: number;
 }
 
 /** A stream selector: UTF-8 offsets into the text classified. */
@@ -95,7 +97,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 /** `max(step + 15 s, 60 s)` (#303): PromQL's window at the same step. */
-export function logsRateWindowMs(stepMs: number): number {
+export function logsRateWindowMs(stepMs: number, _scrapeMs?: number): number {
   return rateWindowMs(stepMs);
 }
 

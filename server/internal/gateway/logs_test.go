@@ -128,3 +128,36 @@ func TestLogsCompletionErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestLogMinStep (#888 A3d): min_step_ms is a least step of the LogQL range route, on the log ladder;
+// absent it is the width's step. Out of 15 s to 1 d it is refused at its pointer.
+func TestLogMinStep(t *testing.T) {
+	up := newLogUpstream(t, func(w http.ResponseWriter, _ *http.Request) { writeJSONBody(w, emptyStreams) })
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	post := func(extra string) *httptest.ResponseRecorder {
+		return postJSON(h, logRangePath, `{"query":"{app=\"x\"} | d > $__interval","from":1767225600000,"to":1767229200000,"width_px":600`+extra+`}`)
+	}
+	for _, c := range []struct {
+		extra  string
+		stepMs int64
+		text   string
+	}{
+		{"", 10_000, "10s"},
+		{`,"min_step_ms":15000`, 15_000, "15s"},
+		{`,"min_step_ms":120000`, 300_000, "5m"}, // 2 min is no step of the log ladder
+		{`,"min_step_ms":86400000`, 86_400_000, "1d"},
+	} {
+		rec := post(c.extra)
+		b := planBodyOf(t, rec)
+		if rec.Code != 200 || b.Planned == nil || b.Planned.StepMs != c.stepMs || b.Planned.Query != `{app="x"} | d > `+c.text {
+			t.Errorf("%q: %d %.300s, want step %d", c.extra, rec.Code, rec.Body.String(), c.stepMs)
+		}
+	}
+	up.reset()
+	for _, bad := range []string{"14999", "86400001"} {
+		wantError(t, bad, post(`,"min_step_ms":`+bad), 400, "invalid", "/min_step_ms", "field.range")
+	}
+	if n := len(up.requests()); n != 0 {
+		t.Errorf("%d upstream requests for refusals", n)
+	}
+}
