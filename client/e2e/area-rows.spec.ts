@@ -41,7 +41,7 @@ test.describe('e2e:area-rows', () => {
     await expect.poll(() => below(page, rowOf(page, 'Shared'))).toBe(0);
     expect(await covered(rowOf(page, 'Shared'))).toBe(false);
     // A click goes to the area; its own row then has the top, and the copy is gone.
-    await standIn(page).click();
+    await standIn(page).click({ position: { x: 40, y: 14 } });
     await expect.poll(() => below(page, rowOf(page, 'Personal'))).toBe(0);
     await expect(standIn(page)).toBeHidden();
     await area(page).evaluate((a) => {

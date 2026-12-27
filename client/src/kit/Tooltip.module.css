@@ -25,6 +25,7 @@
 .beside {
   max-width: calc(var(--size-control) * 10);
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 /* The material where the browser can blur (VL-017 as amended, #282). A browser without the

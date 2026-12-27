@@ -53,7 +53,8 @@ const SCENES: Readonly<Record<string, Scene>> = {
       ],
     },
     act: async (page) => {
-      await page.locator('[data-tree-pin]').click();
+      // On its name: the ⓘ beside it opens the notice.
+      await page.locator('[data-tree-pin]').click({ position: { x: 40, y: 14 } });
       await page.mouse.move(700, 500);
       const area = page.locator('[data-tree-area]');
       const top = (): Promise<number> => area.evaluate((a) => a.scrollTop);
