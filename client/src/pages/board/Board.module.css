@@ -1741,6 +1741,30 @@ li[data-hovered] > .legendItem {
   font-size: var(--font-size-sm);
 }
 
+/* A renamed column: its name over the one it goes by. */
+.tableNamed {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tableOf {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+/* Name and format…, under the column's name. */
+.tableFormat {
+  grid-column: 2 / -1;
+  justify-self: start;
+  min-height: var(--size-target-min);
+  margin-inline-start: var(--space-4);
+  padding: 0 var(--space-2);
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+}
+
 .tableCellMore {
   display: grid;
   grid-column: 2 / -1;

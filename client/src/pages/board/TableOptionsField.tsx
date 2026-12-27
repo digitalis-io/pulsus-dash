@@ -2,7 +2,8 @@
  * The table's options in the panel editor (T22 §4.7.9; #414): `Rows` (Series, Time), `Reducers`,
  * `Labels` (Columns, Name), `Join by` (two or more refs), `Columns` and `Frozen`. Each writes its
  * own key of `vis.options`; a key back at its default is removed. The columns are the stored
- * entries and the fields the preview's labels and the options give; each has a visibility
+ * entries and the preview's (before a result, what its labels and the options give); each has its name
+ * as shown, `Name and format…` (its card in the Overrides section, #888), a visibility
  * checkbox, a drag handle that Alt+↑/↓ moves (the move animates for 120 ms, cut under reduced
  * motion), a `Cell` select with its own settings in an inline disclosure, and `Width`. A cell type
  * that needs thresholds says so inline. Group by and the footer are #418's.
@@ -12,7 +13,9 @@ import type { VisOptions } from '../../api/types';
 import { OPTION_VALUES, TABLE_LIMITS, type OptionKey } from '../../boards/options';
 import type { Reducer } from '../../data/frames';
 import type { MessageId } from '../../i18n/messages.en-GB';
+import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
+import { Button } from '../../kit/Button';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
@@ -20,6 +23,7 @@ import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import { motion } from '../../styles/tokens';
 import { cellNote, type CellOption, type CellType } from '../../vis/table/cells';
+import type { TableField } from '../../vis/table/model';
 import styles from './Board.module.css';
 import { reducedMotion } from '../../theme/motion';
 
@@ -31,6 +35,10 @@ export interface TableOptionsFieldProps {
   readonly labels: readonly string[];
   /** The panel's refs: `Join by` shows with two or more. */
   readonly refs: readonly string[];
+  /** The columns as the preview shows them; null before a result: what the options give (`editorFields`). */
+  readonly columns: readonly TableField[] | null;
+  /** Shows a column's name and format in the Overrides section (#888). */
+  readonly onFormat: (field: string) => void;
   /** The panel has thresholds (a cell type that needs them says so otherwise). */
   readonly thresholds: boolean;
   readonly errorAt: (key: OptionKey) => string | null;
@@ -64,6 +72,9 @@ const REDUCER_ID: Readonly<Record<Reducer, string>> = {
   count: 'Count',
 };
 
+/** The most columns listed that nothing is stored of. */
+const MAX_LISTED = 50;
+
 /** The cell types this part draws (T22-025); the rest arrive with #416 and #417. */
 const CELL_TYPES: readonly CellType[] = ['auto', 'colorText', 'colorBackground', 'state', 'link'];
 
@@ -95,6 +106,9 @@ function FieldError({ error }: { readonly error: string | null }): JSX.Element |
 /** One column entry: visibility, the handle (Alt+↑/↓), the cell and its settings, the width. */
 function ColumnRow(p: {
   readonly entry: ColumnOption;
+  /** What its header shows. */
+  readonly header: string;
+  readonly onFormat: () => void;
   readonly thresholds: boolean;
   readonly readOnly: boolean;
   readonly first: boolean;
@@ -143,7 +157,14 @@ function ColumnRow(p: {
           p.onEntry(on ? rest : { ...rest, hidden: true });
         }}
       >
-        <span className={cx(styles['tableField'])}>{e.field}</span>
+        {p.header === e.field ? (
+          <span className={cx(styles['tableField'])}>{e.field}</span>
+        ) : (
+          <span className={cx(styles['tableNamed'])}>
+            <span>{p.header}</span>
+            <span className={cx(styles['tableOf'])}>{e.field}</span>
+          </span>
+        )}
       </Checkbox>
       <Select<CellType>
         label={t('editor.table.cell')}
@@ -172,6 +193,15 @@ function ColumnRow(p: {
             p.onEntry({ ...rest, width: v });
         }}
       />
+      <Button
+        variant="ghost"
+        className={cx(styles['tableFormat'])}
+        aria-label={tp('column.format', { column: p.header })}
+        isDisabled={p.readOnly}
+        onPress={p.onFormat}
+      >
+        {tp('column.formatOf')}
+      </Button>
       {type === 'colorBackground' && (
         <details className={cx(styles['tableCellMore'])} open>
           <summary>{t('editor.table.cell.backgroundSettings')}</summary>
@@ -270,12 +300,18 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
   const set = <K extends OptionKey>(key: K, v: VisOptions[K] | undefined): void => {
     p.onChange(withKey(o, key, v));
   };
-  const fields = editorFields(o, p.labels, p.refs);
+  const fields = p.columns?.map((f) => f.id) ?? editorFields(o, p.labels, p.refs);
   const stored = o?.columns ?? [];
   const seen = new Set(stored.map((c) => c.field));
+  const headers = new Map((p.columns ?? []).map((f) => [f.id, f.header]));
+  // A table over time can have hundreds of columns, one for each series.
+  const cut = fields.length > MAX_LISTED ? fields.length : null;
   const entries: ColumnOption[] = [
     ...stored,
-    ...fields.filter((f) => !seen.has(f)).map((field) => ({ field })),
+    ...fields
+      .slice(0, MAX_LISTED)
+      .filter((f) => !seen.has(f))
+      .map((field) => ({ field })),
   ];
   const writeColumns = (next: readonly ColumnOption[]): void => {
     const plain = next.every((c) => Object.keys(c).length === 1);
@@ -407,6 +443,10 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
             <ColumnRow
               key={e.field}
               entry={e}
+              header={headers.get(e.field) ?? e.field}
+              onFormat={() => {
+                p.onFormat(e.field);
+              }}
               thresholds={p.thresholds}
               readOnly={p.readOnly}
               first={i === 0}
@@ -432,6 +472,11 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
             />
           ))}
         </ul>
+        {cut !== null && (
+          <p className={cx(styles['optionsHint'])}>
+            {tp('editor.table.columnsShown', { n: MAX_LISTED, total: cut })}
+          </p>
+        )}
         <FieldError error={p.errorAt('columns')} />
       </div>
     </fieldset>

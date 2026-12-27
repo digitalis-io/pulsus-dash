@@ -1,6 +1,6 @@
 /**
- * The panel editor's Overrides section (#565 part A; T28 §4.2, VIZ-140, VIZ-144) on a line or stat
- * panel: the defaults of every field, then one card per override of chosen fields, in the order
+ * The panel editor's Overrides section (#565 part A; T28 §4.2, VIZ-140, VIZ-144) on a line, stat or
+ * table panel: the defaults of every field, then one card per override of chosen fields, in the order
  * they apply. A card selects its fields (a name, a pattern, a type or a query), says how many of
  * the preview's fields it matches, in their colours, and sets the properties added to it.
  *
@@ -52,9 +52,9 @@ import {
   withFieldConfig,
   withoutProp,
   type FieldCard,
-  type FieldPropId,
 } from '../../boards/fieldsEditor';
 import { seriesColourIndex } from '../../engine/canvas2d/seriesColour';
+import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
 import { usePoliteAnnouncer } from '../../kit/announce';
 import { Button } from '../../kit/Button';
@@ -63,24 +63,21 @@ import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
-import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
-import { Stepper } from '../../kit/Stepper';
 import { SuggestField } from '../../kit/SuggestField';
-import type { FieldInfo } from '../../vis/fields';
+import { fieldsKindOf, type FieldInfo, type FieldsKind } from '../../vis/fields';
 import { StateEncoding } from '../../theme/stateEncoding';
-import { unitEntry, type UnitId } from '../../vis/units';
 import styles from './FieldsSection.module.css';
-import { ControlError, parseNumberText, Segmented, TextControl, type Parsed } from './StyleFields';
+import { PropControl, propName, usePropEdits } from './FieldControls';
+import { TextControl } from './StyleFields';
 import { OwnStyle } from './OwnStyle';
 import section from './StyleSection.module.css';
-import { unitChoices } from './UnitField';
 
 type Vis = DataPanelSpec['vis'];
 type By = FieldMatcher['by'];
 
 export interface FieldsSectionProps {
-  /** A `line` or `stat` panel's vis. */
+  /** The vis of a panel of a kind with fields (`FIELD_KINDS`). */
   readonly vis: Vis;
   /** The cards (`useFieldCards`): the stored overrides and the drafts between them. */
   readonly cards: readonly FieldCard[];
@@ -95,6 +92,8 @@ export interface FieldsSectionProps {
   readonly readOnly: boolean;
   /** The user asked to close the editor while a card is a draft. */
   readonly asked: boolean;
+  /** A card to go to, on its name: the Columns list asked for it (a new object each time). */
+  readonly goTo?: { readonly card: number } | null;
   /** The query's missing-data default from the preview's answer; null before one. */
   readonly implicitNulls: 'gap' | 'zero' | null;
   /** What the panel's kind refuses of its overrides (#565): goes and comes back with its card. */
@@ -105,141 +104,19 @@ export interface FieldsSectionProps {
 
 const BY: readonly By[] = ['name', 'regex', 'type', 'query'];
 const TYPES = ['number', 'string', 'time', 'boolean'] as const;
-const SIDES = ['left', 'right', 'hidden'] as const;
 /** The most colours a card shows of its fields. */
 const MAX_HUES = 4;
 
-const propName = (id: FieldPropId): string => t(`editor.fields.${id}`);
+/** The texts that name what the kind's fields are: series, tiles or columns. */
+const kindText = (
+  id: 'all' | 'closingMatch' | 'draftMatch' | 'empty' | 'matchesNone' | 'with',
+  kind: FieldsKind,
+): string =>
+  kind === 'table' ? tp(`editor.fields.${id}.table`) : t(`editor.fields.${id}.${kind}`);
 
 /** The colours of `fields` in the chart (1 to 8), each once, in order. */
 function huesOf(fields: readonly FieldInfo[]): readonly number[] {
   return [...new Set(fields.map((f) => seriesColourIndex(f) + 1))].slice(0, MAX_HUES);
-}
-
-/** An override's unit: one of the catalogue, or a custom one, which waits for its suffix. */
-function UnitControl(p: {
-  readonly value: FieldProps['unit'];
-  readonly error: string | null;
-  readonly readOnly: boolean;
-  readonly onCommit: (v: FieldProps['unit'] | 'invalid', typing: boolean) => void;
-}): JSX.Element {
-  const choices = useMemo(() => unitChoices(), []);
-  const [custom, setCustom] = useState(p.value?.id === 'custom');
-  const [seen, setSeen] = useState(p.value);
-  if (seen !== p.value) {
-    setSeen(p.value);
-    setCustom(p.value?.id === 'custom');
-  }
-  // What the chart shows while the suffix is missing.
-  const kept =
-    !custom || p.value === undefined
-      ? null
-      : p.value.id !== 'custom'
-        ? t(unitEntry(p.value.id)?.label ?? 'unit.id.custom')
-        : p.error === null
-          ? null
-          : (p.value.suffix ?? null);
-  return (
-    <>
-      <Select<UnitId>
-        label={propName('unit')}
-        value={custom ? 'custom' : ((p.value?.id ?? null) as UnitId | null)}
-        placeholder={t('editor.fields.choose')}
-        options={choices}
-        isDisabled={p.readOnly}
-        error={custom ? null : p.error}
-        onChange={(id) => {
-          setCustom(id === 'custom');
-          if (id !== 'custom') p.onCommit({ id }, false);
-        }}
-      />
-      {custom && (
-        <TextControl<string>
-          label={t('editor.unit.suffix')}
-          value={p.value?.suffix ?? null}
-          format={(v) => v}
-          parse={(s) => (s === '' ? null : s)}
-          error={p.error}
-          readOnly={p.readOnly}
-          onCommit={(v) => {
-            p.onCommit(v === null ? 'invalid' : { id: 'custom', suffix: v }, true);
-          }}
-        />
-      )}
-      {kept !== null && (
-        <p className={cx(styles['note'])}>{t('editor.fields.unitKept', { unit: kept })}</p>
-      )}
-    </>
-  );
-}
-
-/** A value that was not applied: its message, the value when it can be one, and what it replaces. */
-interface Refused {
-  readonly message: string;
-  readonly value?: unknown;
-  readonly at: unknown;
-}
-
-/**
- * The edits of one list of properties: a valid value goes to `onSet`; a refused one keeps its
- * message and waits, and is applied with the next edit that makes it valid (Min 20 over Max 10,
- * once Max is raised or removed).
- */
-function usePropEdits(p: {
-  readonly set: FieldProps;
-  readonly check: (next: FieldProps) => string | null;
-  /** `removed`: the property whose control goes with this edit. */
-  readonly onSet: (next: FieldProps, typing: boolean, removed?: FieldPropId) => void;
-}) {
-  const { set } = p;
-  const [refused, setRefused] = useState<Partial<Record<FieldPropId, Refused>>>({});
-  /** The refusals but `id`'s, without those whose stored value has changed since. */
-  const others = (id: FieldPropId): [FieldPropId, Refused][] =>
-    (Object.entries(refused) as [FieldPropId, Refused][]).filter(
-      ([k, r]) => k !== id && r.at === set[k],
-    );
-  const settle = (
-    start: FieldProps,
-    left: [FieldPropId, Refused][],
-    typing: boolean,
-    removed?: FieldPropId,
-  ): void => {
-    let next = start;
-    const still = left.filter(([k, r]) => {
-      if (r.value === undefined) return true;
-      const tried: FieldProps = { ...next, [k]: r.value };
-      if (p.check(tried) !== null) return true;
-      next = tried;
-      return false;
-    });
-    setRefused(Object.fromEntries(still));
-    p.onSet(next, typing, removed);
-  };
-  return {
-    errorOf: (id: FieldPropId): string | null => {
-      const r = refused[id];
-      return r !== undefined && r.at === set[id] ? r.message : null;
-    },
-    commit: (id: FieldPropId, v: unknown, typing: boolean): void => {
-      const left = others(id);
-      const refuse = (r: Omit<Refused, 'at'>): void => {
-        setRefused(Object.fromEntries([...left, [id, { ...r, at: set[id] }]]));
-      };
-      if (v === 'invalid') {
-        refuse({
-          message: t(id === 'unit' ? 'field.board.unit.suffix.invalid' : 'editor.options.number'),
-        });
-        return;
-      }
-      const next: FieldProps = v === null ? withoutProp(set, id) : { ...set, [id]: v };
-      const message = v === null ? null : p.check(next);
-      if (message === null) settle(next, left, typing);
-      else refuse({ message, value: v });
-    },
-    remove: (id: FieldPropId): void => {
-      settle(withoutProp(set, id), others(id), false, id);
-    },
-  };
 }
 
 /** Says that a newer version set something here, as an error once a save was refused for it. */
@@ -252,93 +129,6 @@ function NewerNote(p: { readonly refused: boolean }): JSX.Element {
       {t('editor.fields.newer')}
     </p>
   );
-}
-
-/** One property's control; the style has its own (`OwnStyle`). */
-function PropControl(p: {
-  readonly id: Exclude<FieldPropId, 'style'>;
-  readonly set: FieldProps;
-  readonly error: string | null;
-  readonly readOnly: boolean;
-  readonly onCommit: (id: FieldPropId, v: unknown, typing: boolean) => void;
-}): JSX.Element {
-  const { id, set, readOnly, error: shown } = p;
-  const commit = (v: unknown, typing: boolean): void => {
-    p.onCommit(id, v, typing);
-  };
-  const label = propName(id);
-  const text = { label, error: shown, readOnly } as const;
-  switch (id) {
-    case 'unit':
-      return <UnitControl value={set.unit} error={shown} readOnly={readOnly} onCommit={commit} />;
-    case 'decimals':
-      return (
-        <Stepper
-          label={label}
-          value={set.decimals ?? null}
-          placeholder={0}
-          placeholderText={t('editor.style.auto')}
-          step={1}
-          min={0}
-          max={10}
-          error={shown}
-          isDisabled={readOnly}
-          onCommit={(v, x) => {
-            commit(v, x.typing);
-          }}
-        />
-      );
-    case 'min':
-    case 'max':
-      return (
-        <TextControl<number>
-          {...text}
-          value={set[id] ?? null}
-          format={String}
-          parse={parseNumberText}
-          placeholder={t('editor.style.auto')}
-          onCommit={(v: Parsed<number>) => {
-            commit(v, true);
-          }}
-        />
-      );
-    case 'noValue':
-    case 'displayName':
-      return (
-        <TextControl<string>
-          {...text}
-          value={set[id] ?? null}
-          format={(v) => v}
-          parse={(s) => (s === '' ? null : s)}
-          placeholder={id === 'noValue' ? '—' : t('editor.fields.namePattern')}
-          onCommit={(v) => {
-            commit(v, true);
-          }}
-        />
-      );
-    case 'axisPlacement':
-      return (
-        <>
-          <Segmented label={label}>
-            <SegmentedControl
-              label={label}
-              options={SIDES.map((side) => ({
-                id: side,
-                label: t(
-                  side === 'hidden' ? 'editor.fields.axis.hidden' : `editor.style.axis.${side}`,
-                ),
-              }))}
-              value={set.axisPlacement ?? null}
-              isDisabled={readOnly}
-              onChange={(v) => {
-                commit(v, false);
-              }}
-            />
-          </Segmented>
-          <ControlError error={shown} />
-        </>
-      );
-  }
 }
 
 /** The matcher's value: a name of the preview or any other, a pattern, a type or a ref. */
@@ -455,7 +245,7 @@ function Card(p: {
 }): JSX.Element {
   const { card, vis, readOnly, matched } = p;
   const n = p.index + 1;
-  const kind = vis.kind === 'stat' ? 'stat' : 'line';
+  const kind = fieldsKindOf(vis.kind);
   const known = knownMatcher(card.match.by);
   // While the matcher is edited: its count is read out, and an emptied field goes back to `before`.
   const [editing, setEditing] = useState(false);
@@ -489,11 +279,11 @@ function Card(p: {
   const note =
     p.asked && draft ? (
       <p id={noteId} role="alert" className={cx(styles['closing'])}>
-        {t(card.valid === null ? `editor.fields.closingMatch.${kind}` : 'editor.fields.closing')}
+        {card.valid === null ? kindText('closingMatch', kind) : t('editor.fields.closing')}
       </p>
     ) : draft ? (
       <p id={noteId} className={cx(styles['note'])}>
-        {t(card.valid === null ? `editor.fields.draftMatch.${kind}` : 'editor.fields.draft')}
+        {card.valid === null ? kindText('draftMatch', kind) : t('editor.fields.draft')}
       </p>
     ) : null;
   return (
@@ -514,7 +304,7 @@ function Card(p: {
       </span>
       <div className={cx(styles['head'])}>
         <Select<By>
-          label={t(`editor.fields.with.${kind}`)}
+          label={kindText('with', kind)}
           value={known ? card.match.by : null}
           placeholder={t('editor.fields.choose')}
           options={BY.map((id) => ({ id, label: t(`editor.fields.by.${id}`) }))}
@@ -561,7 +351,7 @@ function Card(p: {
           {matched === null || !known
             ? '—'
             : matched.length === 0
-              ? t(`editor.fields.matchesNone.${kind}`)
+              ? kindText('matchesNone', kind)
               : t('editor.fields.matches', { n: matched.length })}
         </span>
         <MenuTrigger>
@@ -608,6 +398,10 @@ function Card(p: {
               <PropControl
                 id={id}
                 set={card.set}
+                column={kind === 'table'}
+                {...(kind === 'table' && id === 'displayName'
+                  ? { placeholder: matched?.length === 1 ? (matched[0]?.shownName ?? '') : '' }
+                  : {})}
                 error={
                   edits.errorOf(id) ??
                   p.errorAt(`/set/${id}`) ??
@@ -699,7 +493,7 @@ const storedIds = (cards: readonly FieldCard[]): number[] =>
 
 export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps): JSX.Element {
   const { vis, cards, fields, readOnly, onCards, onVis } = p;
-  const kind = vis.kind === 'stat' ? 'stat' : 'line';
+  const kind = fieldsKindOf(vis.kind);
   const headerId = useId();
   const allId = useId();
   const root = useRef<HTMLElement>(null);
@@ -726,6 +520,11 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     focusOn(draft.id, draft.valid === null ? 'match' : (draft.rows[0] ?? 'add'));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per question
   }, [p.asked]);
+  // The Columns list's card: on its name.
+  const goTo = p.goTo ?? null;
+  useEffect(() => {
+    if (goTo !== null) focusOn(goTo.card, 'displayName');
+  }, [goTo, focusOn]);
   useEffect(() => {
     const to = target.current;
     if (to === null) return;
@@ -740,6 +539,11 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     if (to.menu) requestAnimationFrame(() => setTimeout(go, 0));
     else go();
   });
+  const [seenGoTo, setSeenGoTo] = useState(goTo);
+  if (seenGoTo !== goTo) {
+    setSeenGoTo(goTo);
+    if (goTo !== null) setOpen(true);
+  }
   const [seenAsked, setSeenAsked] = useState(false);
   if (seenAsked !== p.asked) {
     setSeenAsked(p.asked);
@@ -778,6 +582,8 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
   const bySeries =
     vis.options?.colourBy !== 'value' &&
     vis.options?.colourBy !== 'thresholds' &&
+    // A table has no colour of a column's own.
+    kind !== 'table' &&
     !(kind === 'stat' && vis.thresholds !== undefined);
   const full = cards.length >= MAX_FIELD_OVERRIDES;
 
@@ -956,7 +762,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
           <div role="group" aria-labelledby={allId} className={cx(styles['card'])}>
             <span className={cx(styles['rail'])} aria-hidden="true" />
             <p className={cx(styles['allTitle'])}>
-              <span id={allId}>{t(`editor.fields.all.${kind}`)}</span>
+              <span id={allId}>{kindText('all', kind)}</span>
               <span className={cx(styles['note'])}>{t('editor.fields.allHint')}</span>
             </p>
             <div className={cx(styles['props'])}>
@@ -978,9 +784,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
             {newer.length > 0 && <NewerNote refused={newer.some((s) => p.errorAt(s) !== null)} />}
           </div>
           {items}
-          {items.length === 0 && (
-            <p className={cx(styles['note'])}>{t(`editor.fields.empty.${kind}`)}</p>
-          )}
+          {items.length === 0 && <p className={cx(styles['note'])}>{kindText('empty', kind)}</p>}
           {cards.length > 1 && !full && (
             <p className={cx(styles['note'])}>{t('editor.fields.order')}</p>
           )}

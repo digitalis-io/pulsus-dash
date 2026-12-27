@@ -1,0 +1,72 @@
+/**
+ * The panel editor's two ways to a table column's own settings (#888 A3b; T28 §4.2, VIZ-140): its header's
+ * menu in the preview, which stores a value at once, and "Name and format…" in the Columns list, which
+ * goes to the column's card in the Overrides section, or to a new one that waits for a name. Both go
+ * through the cards, so the section's drafts stay as they are.
+ */
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { DataPanelSpec } from '../../api/types';
+import { cardOf, columnCard, formatCards, storeCards } from '../../boards/columnFormat';
+import { MAX_FIELD_OVERRIDES } from '../../boards/fields';
+import type { FieldCard, FieldPropId } from '../../boards/fieldsEditor';
+import type { HeldFields } from '../../boards/heldFields';
+import type { FieldInfo } from '../../vis/fields';
+import type { PanelTableBody } from './TablePanelBody';
+
+type Vis = DataPanelSpec['vis'];
+
+export interface ColumnFormatInput {
+  readonly cards: readonly FieldCard[];
+  readonly setCards: (next: readonly FieldCard[]) => void;
+  /** The preview's columns; null before a result. */
+  readonly infos: readonly FieldInfo[] | null;
+  readonly vis: Vis;
+  readonly held: HeldFields | null;
+  /** `typing` when it came from a keystroke in a text field. */
+  readonly onVis: (vis: Vis, held: HeldFields | null, typing: boolean) => void;
+}
+
+/** A column that no result has named: the Columns list has it before one, or from the stored options. */
+const unseen = (id: string): FieldInfo => ({
+  key: id,
+  shownName: id,
+  labelText: id,
+  labels: {},
+  type: 'number',
+  source: { ref: null, rateApplied: false },
+});
+
+/** Stable callbacks over the latest `input`, and the card to go to (a new object each time). */
+export function useColumnFormat(input: ColumnFormatInput) {
+  const latest = useRef(input);
+  useLayoutEffect(() => {
+    latest.current = input;
+  });
+  const [goTo, setGoTo] = useState<{ readonly card: number } | null>(null);
+  const onColumn = useCallback<NonNullable<PanelTableBody['onColumn']>>(
+    (_id, column, patch, typing) => {
+      const { cards, setCards, vis, held, onVis } = latest.current;
+      const next = formatCards(vis, cards, column, patch);
+      if (next === null) return;
+      const to = storeCards(vis, held, cards, next);
+      setCards(next);
+      onVis(to.vis, to.held, typing);
+    },
+    [],
+  );
+  const onColumnCard = useCallback((field: string) => {
+    const { cards, setCards, infos, vis } = latest.current;
+    const column = infos?.find((c) => c.key === field) ?? unseen(field);
+    const own = cardOf(cards, column);
+    const card = own ?? columnCard(vis, column);
+    if (card === null || (own === undefined && cards.length >= MAX_FIELD_OVERRIDES)) return;
+    const wanted: readonly FieldPropId[] =
+      own !== undefined || column.type !== 'number'
+        ? ['displayName']
+        : ['displayName', 'unit', 'decimals'];
+    const open: FieldCard = { ...card, rows: [...new Set([...card.rows, ...wanted])] };
+    setCards(own === undefined ? [...cards, open] : cards.map((c) => (c === own ? open : c)));
+    setGoTo({ card: card.id });
+  }, []);
+  return { onColumn, onColumnCard, goTo };
+}

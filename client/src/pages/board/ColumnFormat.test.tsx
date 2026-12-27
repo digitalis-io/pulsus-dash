@@ -1,0 +1,185 @@
+/**
+ * unit:column-format-editor (#888 A3b; T22-026, T28 §4.2, VIZ-140, VIZ-144): a table column's name, unit
+ * and decimals are set from its header in the editor's preview and on a board being edited, and from
+ * "Name and format…" in the Columns list; all of them store one override of the column's id.
+ */
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DataPanelSpec } from '../../api/types';
+import { resetQueryLanguages } from '../../boards/useQueryLanguage';
+import { editorInEdit, openBoard, ready, show, type Board } from '../../test/boardPanelKit';
+import { panel } from '../../test/boardTestKit';
+import { fakeEditorSource } from '../../test/fakeEditor';
+import {
+  installIntersectionObserver,
+  uninstallIntersectionObserver,
+} from '../../test/fakeIntersectionObserver';
+import { F } from '../../test/fakePromSource';
+import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { R_A } from '../../test/rangeFixtures';
+
+vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
+vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
+
+beforeEach(() => {
+  installResizeObserver();
+  installIntersectionObserver();
+  resetQueryLanguages();
+  fakeEditorSource.data = F;
+});
+afterEach(() => {
+  cleanup();
+  uninstallIntersectionObserver();
+});
+
+type Vis = DataPanelSpec['vis'];
+
+async function open(vis: Vis = { kind: 'table' }) {
+  const t = openBoard([{ ...panel('p-1', 'Hosts', 'http_requests_total'), vis }]);
+  t.range.mockResolvedValue(R_A);
+  const spy = vi.spyOn(t.api, 'saveBoard');
+  await ready('Hosts');
+  show('Hosts');
+  await screen.findByRole('grid', { name: 'Hosts' });
+  const saved = async (n: number): Promise<unknown> => {
+    await t.user.keyboard('{Control>}s{/Control}');
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(n);
+    });
+    return spy.mock.calls.at(-1)?.[3].panels[0]?.vis;
+  };
+  return { t, saved };
+}
+
+const headerNames = (el: HTMLElement): (string | null)[] =>
+  within(el)
+    .getAllByRole('columnheader', { hidden: true })
+    .map((h) => h.querySelector('[data-text]')?.textContent ?? null);
+
+async function fromMenu(t: Board, el: HTMLElement, header: string, item: string) {
+  await t.user.click(within(el).getByRole('button', { name: `Column menu: ${header}` }));
+  await t.user.click(await screen.findByRole('menuitem', { name: item }));
+  return screen.findByRole('dialog', { name: /^Last/ });
+}
+
+const by = (name: string) => ({ by: 'name', name });
+
+describe('unit:column-format-editor', () => {
+  it('Rename…, Unit… and Decimals… in the preview: the header changes, the id does not', async () => {
+    const { t, saved } = await open();
+    const d = await editorInEdit(t, 'Hosts');
+    const preview = await waitFor(() => {
+      const el = d.querySelector<HTMLElement>('[data-panel-preview]');
+      if (el?.querySelector('[role="grid"]') == null) throw new Error('no grid yet');
+      return el;
+    });
+    const at = headerNames(preview).indexOf('Last');
+    expect(at).toBeGreaterThan(0);
+    const dialog = await fromMenu(t, preview, 'Last', 'Rename…');
+    const name = within(dialog).getByRole('textbox', { name: 'Name' });
+    await waitFor(() => {
+      expect(name).toHaveFocus();
+    });
+    await t.user.type(name, 'Memory');
+    await waitFor(() => {
+      expect(headerNames(preview)[at]).toBe('Memory');
+    });
+    const decimals = within(dialog).getByRole('textbox', { name: 'Decimals' });
+    await t.user.type(decimals, '11');
+    expect(within(dialog).getByText('Use a whole number from 0 to 10.')).toBeInTheDocument();
+    await t.user.clear(decimals);
+    await t.user.type(decimals, '1');
+    await t.user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /^Last/ })).toBeNull();
+    });
+    // Its header has the focus again.
+    await waitFor(() => {
+      expect(preview.querySelector('[data-field="Last"]')).toHaveFocus();
+    });
+    expect(await saved(1)).toEqual({
+      kind: 'table',
+      fields: { overrides: [{ match: by('Last'), set: { displayName: 'Memory', decimals: 1 } }] },
+    });
+    // The section shows the same override.
+    expect(within(d).getByRole('group', { name: 'Override 1: Last' })).toHaveTextContent(
+      'matches 1',
+    );
+  });
+
+  it('on the board in Edit mode too; Reset takes everything back', async () => {
+    const { t, saved } = await open({
+      kind: 'table',
+      fields: { overrides: [{ match: by('Last') as never, set: { displayName: 'CPU' } }] },
+    });
+    const body = screen.getByRole('grid', { name: 'Hosts' });
+    // Only to look at: nothing to rename.
+    await t.user.click(within(body).getByRole('button', { name: 'Column menu: CPU' }));
+    expect(screen.queryByRole('menuitem', { name: 'Rename…' })).toBeNull();
+    await t.user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
+    const dialog = await fromMenu(t, body, 'CPU', 'Unit…');
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue('CPU');
+    await t.user.click(within(dialog).getByRole('button', { name: /Unit$/ }));
+    await t.user.click(await screen.findByRole('option', { name: /^Date from seconds/ }));
+    expect(await saved(1)).toMatchObject({
+      fields: {
+        overrides: [
+          { match: by('Last'), set: { displayName: 'CPU', unit: { id: 'dateTimeSeconds' } } },
+        ],
+      },
+    });
+    await t.user.click(within(dialog).getByRole('button', { name: 'Reset' }));
+    expect(await saved(2)).toEqual({ kind: 'table' });
+  });
+
+  it('a text column has a name and a text for empty cells only', async () => {
+    const { t } = await open();
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
+    const body = screen.getByRole('grid', { name: 'Hosts' });
+    const text = headerNames(body)[0] ?? '';
+    await t.user.click(within(body).getByRole('button', { name: `Column menu: ${text}` }));
+    await screen.findByRole('menuitem', { name: 'Rename…' });
+    expect(screen.queryByRole('menuitem', { name: 'Unit…' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Decimals…' })).toBeNull();
+  });
+
+  it('"Name and format…" beside a column goes to its card, and makes one of its own', async () => {
+    const { t, saved } = await open();
+    const d = await editorInEdit(t, 'Hosts');
+    const button = await within(d).findByRole('button', { name: 'Name and format of Last' });
+    await t.user.click(button);
+    const card = await within(d).findByRole('group', { name: 'Override 1: Last' });
+    const name = within(card).getByRole('textbox', { name: 'Display name' });
+    await waitFor(() => {
+      expect(name).toHaveFocus();
+    });
+    expect(card).toHaveTextContent('Not saved yet');
+    await t.user.type(name, 'Load');
+    expect(await saved(1)).toEqual({
+      kind: 'table',
+      fields: { overrides: [{ match: by('Last'), set: { displayName: 'Load' } }] },
+    });
+    // The list names it as the header does; the same card again, no second one.
+    await t.user.click(await within(d).findByRole('button', { name: 'Name and format of Load' }));
+    expect(within(d).queryByRole('group', { name: /^Override 2/ })).toBeNull();
+    await waitFor(() => {
+      expect(name).toHaveFocus();
+    });
+  });
+
+  it('the section speaks of columns, and offers a date', async () => {
+    const { t } = await open();
+    const d = await editorInEdit(t, 'Hosts');
+    expect(await within(d).findByText('All columns')).toBeInTheDocument();
+    await t.user.click(within(d).getByRole('button', { name: 'Add override' }));
+    const card = within(d).getByRole('group', { name: /^Override 1/ });
+    expect(within(card).getByRole('button', { name: /Columns with$/ })).toBeInTheDocument();
+    await t.user.click(within(card).getByRole('button', { name: 'Add property' }));
+    const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
+    expect(items).toEqual(['Unit', 'Decimals', 'No value', 'Display name']);
+  });
+});
