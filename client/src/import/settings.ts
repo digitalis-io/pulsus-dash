@@ -8,7 +8,7 @@
  * is lost of it, for that kind; `settings.test.ts` changes each one and looks for the change.
  */
 import type { DataVisKind } from '../api/types';
-import { isRec, line, rec, type Rec } from './json';
+import { isRec, line, number, rec, type Rec } from './json';
 
 /** Paths from the panel; a path stands for all that is under it. `o.` options, `d.` field defaults, `c.` their custom. */
 export interface Catalogue {
@@ -113,9 +113,7 @@ const KINDS: Readonly<Partial<Record<DataVisKind, Catalogue>>> = {
     read: [
       ...LEGEND,
       ...REDUCE,
-      ...words(
-        'o.xField o.bySeries o.orientation o.stacking o.showValue d.min d.max c.hideFrom.viz',
-      ),
+      ...words('o.xField o.orientation o.stacking o.showValue d.min d.max c.hideFrom.viz'),
     ],
     look: [
       ...words(
@@ -129,7 +127,8 @@ const KINDS: Readonly<Partial<Record<DataVisKind, Catalogue>>> = {
       ...TOOLTIP,
       ...HIDE,
     ],
-    inert: [],
+    // Of an old graph by series: `legacy.ts` sets it.
+    inert: words('o.bySeries'),
   },
   histogram: {
     read: [
@@ -166,7 +165,7 @@ const KINDS: Readonly<Partial<Record<DataVisKind, Catalogue>>> = {
     inert: words('c d.min d.max o.controlsStorageKey'),
   },
   heatmap: {
-    read: words('o.calculate o.yAxis.unit o.filterValues c.hideFrom.viz'),
+    read: words('o.calculate o.yAxis.unit c.hideFrom.viz'),
     look: [
       ...words('o.yAxis.decimals o.yAxis.min o.yAxis.max o.yAxis.reverse o.yAxis.axisLabel'),
       ...words(
@@ -192,14 +191,16 @@ const KINDS: Readonly<Partial<Record<DataVisKind, Catalogue>>> = {
   },
   table: {
     read: words(
-      'o.showHeader o.sortBy o.frameIndex o.footer c.cellOptions c.displayMode c.align c.width c.hidden c.hideFrom.viz',
+      'o.showHeader o.sortBy o.frameIndex o.footer.show o.footer.reducer c.cellOptions.type c.cellOptions.mode c.displayMode c.hideFrom.viz',
     ),
     look: [
       ...words('o.cellHeight o.showTypeIcons o.enablePagination o.frozenColumns o.maxRowHeight'),
       ...words(
         'o.disableKeyboardEvents c.minWidth c.filterable c.inspect c.wrapText c.wrapHeaderText',
       ),
-      ...words('c.footer c.tooltip d.min d.max d.filterable'),
+      ...words(
+        'c.footer c.tooltip c.align c.width c.cellOptions o.footer d.min d.max d.filterable',
+      ),
       ...HIDE,
     ],
     inert: [],
@@ -229,8 +230,10 @@ const DEFAULTS: Readonly<Record<string, readonly unknown[]>> = {
   'o.valueMode': ['color'],
   'o.effects.barGlow': [false],
   'o.shape': ['circle'],
-  'o.minVizWidth': [0, 8, 75],
-  'o.minVizHeight': [0, 10, 16, 75],
+  'gauge:o.minVizWidth': [75],
+  'o.minVizWidth': [8],
+  'gauge:o.minVizHeight': [75],
+  'o.minVizHeight': [16],
   'o.maxVizHeight': [300],
   'o.xTickLabelRotation': [0],
   'o.xTickLabelMaxLength': [0],
@@ -257,7 +260,6 @@ const DEFAULTS: Readonly<Record<string, readonly unknown[]>> = {
   'o.showValue': ['auto', 'never'],
   'o.rowsFrame.layout': ['auto'],
   'o.rowsFrame.value': ['Value'],
-  'o.exemplars.color': ['rgba(255,0,255,0.7)'],
   'o.filterValues.le': [1e-9],
   'o.selectionMode': ['x'],
   'o.alignValue': ['left', 'center'],
@@ -275,11 +277,37 @@ const DEFAULTS: Readonly<Record<string, readonly unknown[]>> = {
   'c.stacking.mode': ['none'],
   'c.stacking.group': ['A'],
   'c.barMaxWidth': [100],
-  'c.fillOpacity': [80, 70],
+  'c.fillOpacity': [80],
   'c.lineWidth': [0, 1],
   'c.pointSymbol': ['circle'],
   'c.minWidth': [150, 50],
   'c.showValues': [false],
+  't.legend.show': [true],
+  't.tooltip.value_type': ['individual'],
+  't.tooltip.show': [true],
+  't.showHeader': [true],
+  't.xaxis.show': [true],
+  't.xAxis.show': [true],
+  't.yAxis.show': [true],
+  't.yAxis.logBase': [1],
+  't.scroll': [true],
+  't.fontSize': ['100%', '80%'],
+  't.prefixFontSize': ['50%'],
+  't.postfixFontSize': ['50%'],
+  't.valueFontSize': ['80%'],
+  't.strokeWidth': [1, '1', ''],
+  't.breakPoint': ['50%'],
+  't.combine.label': ['Others'],
+  't.color.mode': ['spectrum'],
+  't.color.exponent': [0.5],
+  't.color.colorScale': ['sqrt'],
+  't.color.colorScheme': ['interpolateOranges'],
+  't.highlightCards': [true],
+  't.yBucketBound': ['auto'],
+  't.filterNull': [false],
+  // Where a kind has another default than the rest.
+  'stateTimeline:c.fillOpacity': [70],
+  'histogram:o.showValue': ['none'],
 };
 /** Settings that say nothing without another one. */
 const ONLY_WITH: Readonly<Record<string, (raw: Rec) => boolean>> = {
@@ -287,6 +315,8 @@ const ONLY_WITH: Readonly<Record<string, (raw: Rec) => boolean>> = {
   'c.scaleDistribution.linearThreshold': (raw) =>
     own2(raw, 'scaleDistribution', 'type') === 'symlog',
   'o.yAxis.log': (raw) => rec(raw, 'options')['calculate'] === true,
+  'o.footer.fields': (raw) => rec(raw, 'options', 'footer')['show'] === true,
+  'o.footer.countRows': (raw) => rec(raw, 'options', 'footer')['show'] === true,
 };
 const own2 = (raw: Rec, a: string, b: string): unknown =>
   rec(raw, 'fieldConfig', 'defaults', 'custom', a)[b] ?? 'linear';
@@ -324,11 +354,13 @@ function under(path: string, set: ReadonlySet<string>): boolean {
   return false;
 }
 
-function idle({ path, value }: Leaf, raw: Rec): boolean {
-  const own = Object.hasOwn(DEFAULTS, path) ? DEFAULTS[path] : undefined;
+function idle({ path, value }: Leaf, raw: Rec, kind: string): boolean {
+  const key = Object.hasOwn(DEFAULTS, `${kind}:${path}`) ? `${kind}:${path}` : path;
+  const own = Object.hasOwn(DEFAULTS, key) ? DEFAULTS[key] : undefined;
   if (value === null || value === undefined || own?.includes(value) === true) return true;
   if (Object.hasOwn(ONLY_WITH, path) && ONLY_WITH[path]?.(raw) === false) return true;
-  if (own !== undefined && typeof value === 'boolean') return false;
+  // Off, where the source has it on.
+  if (own?.includes(true) === true && value === false) return false;
   return IDLE.includes(value) || (Array.isArray(value) && value.length === 0);
 }
 
@@ -336,14 +368,20 @@ function idle({ path, value }: Leaf, raw: Rec): boolean {
 function named({ path, value }: Leaf): string {
   const name = path.slice(2);
   if (value === true) return name;
-  const s = typeof value === 'object' ? JSON.stringify(value) : String(value);
+  const s = typeof value === 'string' ? value : JSON.stringify(value);
   return `${name} ${line(s, 60)}`;
 }
 
-function sorted(found: readonly Leaf[], raw: Rec, c: Catalogue, other: 'look' | 'values'): Unread {
+function sorted(
+  found: readonly Leaf[],
+  raw: Rec,
+  c: Catalogue,
+  kind: string,
+  other: 'look' | 'values',
+): Unread {
   const known = new Set([...c.read, ...c.inert]);
   const drawn = new Set(c.look);
-  const left = found.filter((x) => !under(x.path, known) && !idle(x, raw));
+  const left = found.filter((x) => !under(x.path, known) && !idle(x, raw, kind));
   const is = (x: Leaf): 'look' | 'values' => (under(x.path, drawn) ? 'look' : other);
   const names = (as: string): string[] =>
     left
@@ -369,7 +407,7 @@ export function unread(raw: Rec, kind: DataVisKind): Unread {
   leaves(rec(raw, 'options'), 'o', found);
   leaves(defaults, 'd', found);
   leaves(isRec(custom) ? custom : {}, 'c', found);
-  return sorted(found, raw, catalogueOf(kind), 'values');
+  return sorted(found, raw, catalogueOf(kind), kind, 'values');
 }
 
 /** Members that a panel of any kind has, and what editors and old releases left in files. */
@@ -421,58 +459,20 @@ export const OLD: Readonly<Record<string, Catalogue>> = {
     inert: [],
   },
 };
-const OLD_DEFAULTS: Readonly<Record<string, readonly unknown[]>> = {
-  't.legend.show': [true],
-  't.tooltip.value_type': ['individual'],
-  't.tooltip.show': [true],
-  't.xaxis.show': [true],
-  't.xAxis.show': [true],
-  't.yAxis.show': [true],
-  't.yAxis.logBase': [1],
-  't.scroll': [true],
-  't.fontSize': ['100%', '80%'],
-  't.prefixFontSize': ['50%'],
-  't.postfixFontSize': ['50%'],
-  't.valueFontSize': ['80%'],
-  't.strokeWidth': [1, '1', ''],
-  't.breakPoint': ['50%'],
-  't.combine.label': ['Others'],
-  't.color.mode': ['spectrum'],
-  't.color.exponent': [0.5],
-  't.color.colorScale': ['sqrt'],
-  't.color.cardColor': ['#b4ff00'],
-  't.color.colorScheme': ['interpolateOranges'],
-  't.highlightCards': [true],
-  't.yBucketBound': ['auto'],
-  't.filterNull': [false],
-};
 /** Colours that only another switch turns on. */
 const OLD_ONLY_WITH: Readonly<Record<string, (raw: Rec) => boolean>> = {
   't.sparkline': (raw) => rec(raw, 'sparkline')['show'] === true,
   't.gauge': (raw) => rec(raw, 'gauge')['show'] === true,
-  't.combine.label': (raw) => Number(rec(raw, 'combine')['threshold'] ?? 0) > 0,
+  't.combine.label': (raw) => (number(raw, 'combine', 'threshold') ?? 0) > 0,
+  't.pointradius': (raw) => raw['points'] === true,
 };
 
 /** The same of the settings beside `type` of an old kind (a member of `OLD`). */
-export function unreadOld(raw: Rec, old: string): string[] {
+export function unreadOld(raw: Rec, old: string): readonly string[] {
   const c = Object.hasOwn(OLD, old) ? OLD[old] : undefined;
   if (c === undefined) return [];
-  const all: Leaf[] = [];
-  leaves(raw, 't', all);
-  const off = new Set(Object.keys(OLD_ONLY_WITH).filter((k) => OLD_ONLY_WITH[k]?.(raw) === false));
-  const found = all.filter((x) => {
-    const own = Object.hasOwn(OLD_DEFAULTS, x.path) ? OLD_DEFAULTS[x.path] : undefined;
-    if (own?.includes(x.value) === true || under(x.path, off)) return false;
-    // `false` says something where the source has the setting on.
-    return true;
-  });
-  const quiet = { ...c, inert: [...c.inert, ...GENERAL] };
-  const on = found.filter((x) => x.value === false && Object.hasOwn(OLD_DEFAULTS, x.path));
-  const got = sorted(found, raw, quiet, 'look').look;
-  return [
-    ...got,
-    ...on
-      .filter((x) => OLD_DEFAULTS[x.path]?.includes(true) && !under(x.path, new Set(c.read)))
-      .map(named),
-  ];
+  const found: Leaf[] = [];
+  leaves(raw, 't', found);
+  const off = Object.keys(OLD_ONLY_WITH).filter((k) => OLD_ONLY_WITH[k]?.(raw) === false);
+  return sorted(found, raw, { ...c, inert: [...c.inert, ...GENERAL, ...off] }, old, 'look').look;
 }

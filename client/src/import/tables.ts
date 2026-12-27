@@ -66,6 +66,19 @@ const REDUCER_IDS: Readonly<Record<Reducer, string>> = {
   count: 'Count',
 };
 
+/** What the source calls the column of a calculation. */
+const CALC_NAMES: Readonly<Record<string, string>> = {
+  last: 'Last',
+  lastNotNull: 'Last *',
+  first: 'First',
+  firstNotNull: 'First *',
+  mean: 'Mean',
+  min: 'Min',
+  max: 'Max',
+  sum: 'Total',
+  count: 'Count',
+};
+
 /** A source's value column: `Value`, `Value #A`, or one with the reducer it was grouped by. */
 const VALUE = /^Value(?: #([A-Za-z0-9_-]+))?(?: \([A-Za-z]+\))?$/;
 
@@ -104,6 +117,8 @@ class Shape {
   group: string[] | null = null;
   names = false;
   reducers: Reducer[] = [];
+  /** The names of the columns of calculations; none when a value keeps its own name. */
+  readonly named = new Map<Reducer, string[]>();
   readonly hidden = new Set<string>();
   only: Set<string> | null = null;
   readonly order = new Map<string, number>();
@@ -126,6 +141,18 @@ class Shape {
   first(name: string): string {
     const plain = name.replace(/ \([A-Za-z]+\)$/, '');
     return this.renamed.get(name) ?? this.renamed.get(plain) ?? (VALUE.test(name) ? plain : name);
+  }
+
+  /** A column for each calculation, under the source's name of it. */
+  calculate(xs: readonly { readonly id: string; readonly name: string }[]): void {
+    for (const { id, name } of xs) {
+      const r = reducerOf(id);
+      if (r === null) this.say('reducer', { reducer: id });
+      else this.named.set(r, [...(this.named.get(r) ?? []), name]);
+    }
+    this.reducers = [...this.named.keys()].slice(0, TABLE_LIMITS.reducers);
+    if (this.named.size > this.reducers.length || xs.length > this.named.size)
+      this.say('columnOption', { what: 'two columns of one calculation' });
   }
 
   read(t: unknown): void {
@@ -167,28 +194,27 @@ class Shape {
       case 'groupBy': {
         const fields = Object.entries(rec(o, 'fields'));
         const values = new Set<string>();
+        const calcs: string[] = [];
         const keys: string[] = [];
         for (const [k, f] of fields) {
           const name = this.first(k);
           if (text(f, 'operation') === 'groupby') keys.push(name);
-          else if (list(f, 'aggregations').length > 0) {
+          else if (text(f, 'operation') === 'aggregate' && list(f, 'aggregations').length > 0) {
             values.add(name);
+            calcs.push(...list(f, 'aggregations').map((x) => `${word(x)} of ${name}`));
             const r = reducerOf(word(list(f, 'aggregations')[0]));
             if (r !== null && VALUE.test(name)) this.reducers = [r];
           }
         }
         this.group = keys;
         this.only = new Set([...keys, ...values]);
-        this.say('grouped', { by: keys.join(', ') });
+        this.say('grouped', { by: keys.join(', '), calcs: calcs.join(', ') || 'no value' });
         return;
       }
       case 'reduce': {
-        const rs = list(o, 'reducers').map((r) => reducerOf(word(r)));
-        this.reducers = [...new Set(rs.filter((r): r is Reducer => r !== null))].slice(
-          0,
-          TABLE_LIMITS.reducers,
+        this.calculate(
+          list(o, 'reducers').map((r) => ({ id: word(r), name: CALC_NAMES[word(r)] ?? word(r) })),
         );
-        if (rs.includes(null)) this.say('reducer', { reducer: list(o, 'reducers').join(', ') });
         if (text(o, 'mode') === 'reduceFields') this.say('transformation', { id });
         else if (!flag(o, 'labelsToFields')) this.names = true;
         return;
@@ -218,19 +244,18 @@ interface Own {
   hidden: boolean;
   steps: boolean;
 }
-/** The properties of a column that `settings` reads. */
-const READ_PROPERTIES = new Set([
+/** Properties of a column that change what it says, so that losing them is no matter of looks. */
+const TELLING = new Set([
   'unit',
-  'custom.width',
-  'custom.align',
-  'custom.hidden',
-  'custom.hideFrom',
+  'thresholds',
+  'mappings',
   'custom.cellOptions',
   'custom.displayMode',
-  'thresholds',
-  'displayName',
-  'mappings',
+  'custom.hidden',
+  'custom.hideFrom',
 ]);
+/** The other properties of a column that `settings` reads. */
+const READ_LOOKS = new Set(['custom.width', 'custom.align', 'displayName']);
 const nothing = (): Own => ({
   unit: null,
   cell: null,
@@ -247,36 +272,91 @@ function width(v: unknown): number | null {
 const alignOf = (v: unknown): Column['align'] | null =>
   v === 'left' || v === 'right' || v === 'center' ? v : null;
 
+/** One override: its matcher and its properties; `first` for an old style, of which a column takes the first. */
+interface Override {
+  readonly id: string;
+  readonly options: string;
+  readonly first: boolean;
+  readonly properties: readonly { readonly id: string; readonly value: unknown }[];
+}
+
+const nowOverrides = (raw: Rec): Override[] =>
+  list(raw, 'fieldConfig', 'overrides').map((o) => ({
+    id: text(o, 'matcher', 'id'),
+    options: text(o, 'matcher', 'options'),
+    first: false,
+    properties: list(o, 'properties').map((p) => ({ id: text(p, 'id'), value: own(p, 'value') })),
+  }));
+
 /** The styles of the oldest tables as overrides. */
-function oldStyles(raw: Rec): Rec[] {
+function oldStyles(raw: Rec): Override[] {
   return list(raw, 'styles')
     .filter(isRec)
     .map((s) => {
       const pattern = text(s, 'pattern');
-      const re = pattern.startsWith('/') && pattern.lastIndexOf('/') > 0;
+      const type = text(s, 'type');
       const properties: { id: string; value: unknown }[] = [];
-      if (text(s, 'type') === 'hidden') properties.push({ id: 'custom.hidden', value: true });
-      if (text(s, 'type') === 'number' && text(s, 'unit') !== '')
-        properties.push({ id: 'unit', value: own(s, 'unit') });
-      if (text(s, 'alias') !== '' && text(s, 'alias') !== pattern)
-        properties.push({ id: 'displayName', value: own(s, 'alias') });
-      if ([...list(s, 'valueMaps'), ...list(s, 'rangeMaps')].some((m) => text(m, 'text') !== '')) {
-        properties.push({ id: 'mappings', value: [{}] });
+      const add = (id: string, value: unknown): void => {
+        properties.push({ id, value });
+      };
+      if (type === 'hidden') add('custom.hidden', true);
+      if (type === 'number') {
+        if (text(s, 'unit') !== '') add('unit', own(s, 'unit'));
+        if (typeof own(s, 'colorMode') === 'string') add('thresholds', {});
+        if ((number(s, 'decimals') ?? 2) !== 2) add('decimals', own(s, 'decimals'));
       }
-      if (own(s, 'link') === true) properties.push({ id: 'links', value: [] });
-      if (typeof own(s, 'colorMode') === 'string') properties.push({ id: 'thresholds', value: {} });
-      return { matcher: { id: re ? 'byRegexp' : 'byName', options: pattern }, properties };
+      if (type === 'date' && !['', 'YYYY-MM-DD HH:mm:ss'].includes(text(s, 'dateFormat')))
+        add('dateFormat', own(s, 'dateFormat'));
+      if (text(s, 'alias') !== '' && text(s, 'alias') !== pattern)
+        add('displayName', own(s, 'alias'));
+      if (type === 'string') {
+        const maps = [...list(s, 'valueMaps'), ...list(s, 'rangeMaps')];
+        if (maps.some((m) => text(m, 'text') !== '')) add('mappings', [{}]);
+        if (typeof own(s, 'colorMode') === 'string') add('thresholds', {});
+      }
+      if (own(s, 'link') === true) add('links', []);
+      if (alignOf(own(s, 'align')) !== null) add('custom.align', own(s, 'align'));
+      return { id: 'byRegexp', options: pattern, first: true, properties };
     });
 }
 
-function matches(m: unknown, names: readonly string[]): boolean {
-  const o = own(m, 'options');
-  if (typeof o !== 'string') return false;
-  if (text(m, 'id') === 'byName') return names.includes(o);
-  if (text(m, 'id') !== 'byRegexp') return false;
-  const p = portable(o);
-  const prog = p === null ? null : compileRegex(p);
-  return prog !== null && names.some((n) => fullMatch(prog, n));
+/** The most overrides of a table that are read. */
+const MAX_OVERRIDES = 500;
+
+/** Which overrides are for a column of these names, by their place; each pattern is compiled once. */
+class Matcher {
+  /** Those that some column had. */
+  readonly used = new Set<Override>();
+  private readonly overrides: readonly Override[];
+  private readonly programs = new Map<string, ReturnType<typeof compileRegex>>();
+
+  constructor(overrides: readonly Override[]) {
+    this.overrides = overrides;
+  }
+
+  private matches(o: Override, names: readonly string[]): boolean {
+    if (o.id === 'byName') return names.includes(o.options);
+    if (o.id !== 'byRegexp') return false;
+    let prog = this.programs.get(o.options);
+    if (prog === undefined) {
+      const p = portable(o.options);
+      prog = p === null ? null : compileRegex(p);
+      this.programs.set(o.options, prog);
+    }
+    const compiled = prog;
+    return compiled !== null && names.some((n) => fullMatch(compiled, n));
+  }
+
+  of(names: readonly string[]): Override[] {
+    let styled = false;
+    const mine = this.overrides.filter((o) => {
+      if ((o.first && styled) || !this.matches(o, names)) return false;
+      styled ||= o.first;
+      return true;
+    });
+    for (const o of mine) this.used.add(o);
+    return mine;
+  }
 }
 
 /** `overTime`: a range query is shown point by point, as the source's own table does. */
@@ -289,9 +369,13 @@ export function tablePlan(
   const s = new Shape(at);
   for (const t of list(raw, 'transformations')) if (!flag(t, 'disabled')) s.read(t);
   const old = text(raw, 'transform');
-  const oldReducers = list(raw, 'columns').map((c) => reducerOf(text(c, 'value')));
   if (old === 'timeseries_aggregations') {
-    s.reducers = [...new Set(oldReducers.filter((r): r is Reducer => r !== null))];
+    s.calculate(
+      list(raw, 'columns').map((c) => ({
+        id: text(c, 'value'),
+        name: text(c, 'text') || text(c, 'value'),
+      })),
+    );
     s.names = true;
   } else if (old === 'table' && queries.length > 1) s.merge = true;
 
@@ -334,19 +418,19 @@ export function tablePlan(
 
   // The columns' own settings, by the name the source shows or the one the column came with.
   const defaults = rec(raw, 'fieldConfig', 'defaults');
-  const overrides = [...list(raw, 'fieldConfig', 'overrides'), ...oldStyles(raw)];
-  const shownNames = (name: string): string[] => [
-    name,
-    ...[...s.renamed].filter(([, from]) => from === name).map(([to]) => to),
-  ];
+  const given = [...nowOverrides(raw), ...oldStyles(raw)];
+  const overrides = given.slice(0, MAX_OVERRIDES);
+  if (given.length > overrides.length)
+    s.say('overridesCut', { count: given.length - overrides.length });
+  const matcher = new Matcher(overrides);
   const lostLook: string[] = [];
-  const settings = (name: string): Own => {
+  const settings = (name: string, names: readonly string[] = [name]): Own => {
     const out = nothing();
-    for (const o of overrides) {
-      if (!matches(own(o, 'matcher'), shownNames(name))) continue;
-      for (const p of list(o, 'properties')) {
-        const v = own(p, 'value');
-        switch (text(p, 'id')) {
+    const shown = [...names];
+    for (const [to, from] of s.renamed) if (names.includes(from)) shown.push(to);
+    for (const o of matcher.of(shown)) {
+      for (const { id, value: v } of o.properties) {
+        switch (id) {
           case 'unit':
             out.unit = typeof v === 'string' ? v : null;
             break;
@@ -361,16 +445,18 @@ export function tablePlan(
             out.hidden = v === true || flag(v, 'viz');
             break;
           case 'custom.cellOptions':
-            out.cell = cellOf({ cellOptions: v });
-            break;
           case 'custom.displayMode':
-            out.cell = cellOf({ displayMode: v });
+            out.cell = cellOf(
+              id === 'custom.cellOptions' ? { cellOptions: v } : { displayMode: v },
+            );
+            if (out.cell === null) unknownCell(v);
             break;
           case 'thresholds':
             out.steps = true;
             break;
           case 'displayName':
-            if (typeof v === 'string' && v !== name) lostLook.push(`${name} → ${v}`);
+            if (typeof v === 'string' && v !== '' && !names.includes(v))
+              lostLook.push(`${name} → ${v}`);
             break;
           case 'mappings':
             if (Array.isArray(v) && v.length > 0) s.say('mappings', { count: v.length });
@@ -380,13 +466,65 @@ export function tablePlan(
     }
     return out;
   };
+  const unknownCell = (v: unknown): void => {
+    const type = typeof v === 'string' ? v : text(v, 'type');
+    if (type !== '' && type !== 'auto') s.say('columnOption', { what: `cell ${type}` });
+  };
   const rest = overrides
-    .flatMap((o) => list(o, 'properties').map((p) => text(p, 'id')))
-    .filter((id) => !READ_PROPERTIES.has(id));
+    .flatMap((o) => o.properties.map((p) => p.id))
+    .filter((id) => !TELLING.has(id) && !READ_LOOKS.has(id));
   if (rest.length > 0) s.say('columnOption', { what: [...new Set(rest)].join(', ') });
-  const valueName = (q: TableQuery): string => (several ? `Value #${q.source}` : 'Value');
-  const values = queries.map((q) => ({ q, name: valueName(q), own: settings(valueName(q)) }));
+
+  /** The value columns: one for each query, or one for each calculation of all of them. */
+  const calculated = s.named.size > 0;
+  const values: readonly {
+    readonly name: string;
+    /** The queries whose column it is. */
+    readonly of: (refs: ReadonlyMap<string, QueryRef>) => boolean;
+    readonly reducer: Reducer | null;
+    readonly own: Own;
+  }[] = calculated
+    ? s.reducers.map((r) => {
+        const names = s.named.get(r) ?? [];
+        const name = names[0] ?? r;
+        return { name, of: () => true, reducer: r, own: settings(name, names) };
+      })
+    : queries.map((q) => {
+        const name = several ? `Value #${q.source}` : 'Value';
+        return { name, of: (refs) => refs.has(q.source), reducer: null, own: settings(name) };
+      });
   const shownValues = values.filter((v) => s.shown(v.name) && !v.own.hidden);
+
+  // The other columns. Of those that the queries don't name nobody knows whether they are there.
+  const labels = new Set<string>([...joinBy, ...(several ? [] : (all?.[0] ?? []))]);
+  if (!several) {
+    const asked = [
+      ...s.hidden,
+      ...s.order.keys(),
+      ...(s.only ?? []),
+      ...(all === null
+        ? overrides.filter((o) => o.id === 'byName').map((o) => s.first(o.options))
+        : []),
+    ];
+    for (const k of asked)
+      if (!VALUE.test(k) && k !== 'Time' && FILTER_LABEL.test(k)) labels.add(k);
+  }
+  const labelOwn = new Map(calculated ? [] : [...labels].map((l) => [l, settings(l)]));
+  // Those of a query that a join leaves out are lost as whole columns, which is said above.
+  for (const l of new Set((all ?? []).flat())) if (!labels.has(l)) matcher.of([l, `${l} 1`]);
+  const timeOwn = settings('Time');
+  const nameOwn = calculated ? settings('Metric', ['Metric', 'Field']) : nothing();
+  const texts = [...labelOwn, ['Time', timeOwn] as const, ['Metric', nameOwn] as const];
+  const painted = texts.filter(([, o]) => o.steps || COLOURED.has(o.cell?.type ?? ''));
+  if (painted.length > 0)
+    s.say('columnThresholds', { columns: painted.map(([name]) => name).join(', ') });
+  for (const o of overrides) {
+    if (matcher.used.has(o) || o.properties.length === 0) continue;
+    const ids = o.properties.map((p) => p.id);
+    const what = `${o.options}: ${ids.join(', ')}`;
+    if (ids.some((id) => TELLING.has(id))) s.say('overrideMatcher', { matcher: what });
+    else s.say('columnOption', { what });
+  }
 
   const base = text(defaults, 'unit');
   const units = [...new Set(shownValues.map((v) => v.own.unit ?? base))];
@@ -399,12 +537,21 @@ export function tablePlan(
   const unit: UnitResult = plain ? { unit: { id: 'none' } } : importUnit(units[0] ?? base);
   if (unit.note !== undefined) s.say(unit.note.code, unit.note.args);
 
-  const common = cellOf(rec(defaults, 'custom'));
+  const custom = rec(defaults, 'custom');
+  const common = cellOf(custom);
+  if (common === null)
+    unknownCell(text(custom, 'cellOptions', 'type') || text(custom, 'displayMode'));
   const coloured = shownValues.filter((v) => COLOURED.has((v.own.cell ?? common)?.type ?? ''));
   let thresholds: PanelVis['thresholds'];
   if (coloured.length > 0) {
     // The table has one set of steps for all its values, so only a table that colours all of them has any.
-    if (coloured.length === shownValues.length && shownValues.every((v) => !v.own.steps)) {
+    const mode = text(defaults, 'color', 'mode');
+    const byState = mode === '' || mode === 'thresholds';
+    if (
+      byState &&
+      coloured.length === shownValues.length &&
+      shownValues.every((v) => !v.own.steps)
+    ) {
       const got = fieldThresholds(defaults, false);
       thresholds = got.thresholds;
       for (const c of got.codes) s.say(c);
@@ -423,14 +570,16 @@ export function tablePlan(
     .map(([to, from]) => `${from} → ${to}`);
   if (renames.length + lostLook.length > 0)
     s.say('columnNames', { names: [...renames, ...new Set(lostLook)].join(', ') });
-  if (own(rec(raw, 'options'), 'showHeader') === false)
+  if (own(rec(raw, 'options'), 'showHeader') === false || own(raw, 'showHeader') === false)
     s.say('columnOption', { what: 'showHeader' });
 
   const footer = rec(raw, 'options', 'footer');
-  const sum = flag(footer, 'show') ? word(list(footer, 'reducer')[0]) : '';
+  const sum = flag(footer, 'show') ? word(list(footer, 'reducer')[0]) || 'none' : '';
   const foot = (OPTION_VALUES.footer as readonly string[]).find(
     (f) => f === (reducerOf(sum) ?? sum),
   );
+  if (sum !== '' && (foot === undefined || list(footer, 'reducer').length > 1))
+    s.say('columnOption', { what: `footer ${list(footer, 'reducer').map(word).join(', ')}` });
   const sorts = [
     ...s.sort,
     ...list(raw, 'options', 'sortBy').map((x) => ({
@@ -438,20 +587,37 @@ export function tablePlan(
       desc: flag(x, 'desc'),
     })),
   ];
-  const labels = new Set<string>([...joinBy, ...(several ? [] : (all?.[0] ?? []))]);
-  for (const k of [...s.hidden, ...s.order.keys(), ...(s.only ?? [])])
-    if (!several && !VALUE.test(k) && k !== 'Time') labels.add(k);
+  const oldSort = number(raw, 'sort', 'col');
+  if (oldSort !== null) s.say('columnOption', { what: `sort ${String(oldSort)}` });
 
-  // A column of a single query that only an override names: its width and the like are for that label.
-  for (const o of several ? [] : overrides) {
-    const name = s.first(text(o, 'matcher', 'options'));
-    if (
-      text(o, 'matcher', 'id') === 'byName' &&
-      name !== 'Time' &&
-      FILTER_LABEL.test(name) &&
-      !VALUE.test(name)
-    )
-      labels.add(name);
+  if (time) {
+    // One row for each moment, whose columns are the series: the source's label columns are in their names.
+    s.say('timeRows');
+    const hidden = [...labelOwn].filter(([l, o]) => o.hidden || !s.shown(l)).map(([l]) => l);
+    if (timeOwn.hidden || !s.shown('Time')) hidden.unshift('Time');
+    for (const v of values) if (v.own.hidden || !s.shown(v.name)) hidden.push(v.name);
+    const gone = hidden.map((h) => `hidden ${h}`);
+    if (!several && s.join !== null && s.join !== 'Time') gone.push(`joined by ${s.join}`);
+    if (gone.length > 0) s.say('timeTable', { what: gone.join(', ') });
+    const owns = [...labelOwn.values(), timeOwn, ...values.map((v) => v.own)];
+    const by = sorts.map((x) => x.name).filter((x) => x !== 'Time');
+    const look = [
+      ...(s.order.size > 0 ? ['order'] : []),
+      ...(owns.some((o) => o.width !== null) ? ['width'] : []),
+      ...(owns.some((o) => o.align !== null) ? ['align'] : []),
+      ...(owns.some((o) => o.cell !== null) || common !== null ? ['cells'] : []),
+      ...(foot === undefined ? [] : [`footer ${foot}`]),
+      ...(by.length > 0 ? [`sort ${by.join(', ')}`] : []),
+    ];
+    if (look.length > 0) s.say('columnOption', { what: look.join(', ') });
+  } else if (
+    overTime &&
+    !calculated &&
+    s.group === null &&
+    s.shownLabel('Time') &&
+    !timeOwn.hidden
+  ) {
+    s.say('columnOption', { what: 'column Time' });
   }
 
   const part = (refs: ReadonlyMap<string, QueryRef>): VisOptions => {
@@ -459,6 +625,15 @@ export function tablePlan(
     const reducers: readonly Reducer[] = s.reducers.length > 0 ? s.reducers : ['last'];
     const head = instant ? 'Value' : REDUCER_IDS[reducers[0] ?? 'last'];
     const idOf = (name: string): string | null => {
+      if (calculated) {
+        const v = values.find(
+          (x) => x.name === name || s.named.get(x.reducer ?? 'last')?.includes(name),
+        );
+        const id = v === undefined ? null : instant ? 'Value' : REDUCER_IDS[v.reducer ?? 'last'];
+        if (id !== null) return id;
+        // One value column is enough to be meant by the plain name.
+        return VALUE.test(name) ? head : null;
+      }
       const m = VALUE.exec(name);
       if (m === null) {
         const l = name.replace(/ 1$/, '');
@@ -481,7 +656,7 @@ export function tablePlan(
       for (const [name] of [...s.order].sort((a, b) => a[1] - b[1])) if (s.shown(name)) place(name);
       for (const l of labels) {
         const shown = several ? s.shownLabel(l) : s.shown(l);
-        const mine = settings(l);
+        const mine = labelOwn.get(l) ?? nothing();
         const c =
           shown && mine.width === null && mine.align === null && !mine.hidden ? null : place(l);
         if (c === null) continue;
@@ -490,7 +665,7 @@ export function tablePlan(
         if (mine.align != null) c.align = mine.align;
       }
       for (const v of values) {
-        if (!refs.has(v.q.source)) continue;
+        if (!v.of(refs)) continue;
         const shown = s.shown(v.name) && !v.own.hidden;
         const cell = v.own.cell ?? common;
         const useful =
@@ -529,7 +704,13 @@ export function tablePlan(
   };
   if (
     sorts.some(
-      (x) => x.name !== '' && x.name !== 'Time' && !VALUE.test(x.name) && !labels.has(x.name),
+      (x) =>
+        !time &&
+        x.name !== '' &&
+        x.name !== 'Time' &&
+        !VALUE.test(x.name) &&
+        !labels.has(x.name) &&
+        !values.some((v) => v.name === x.name),
     )
   ) {
     s.say('sortDropped', { columns: line(sorts.map((x) => x.name).join(', '), 200) });

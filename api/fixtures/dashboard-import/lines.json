@@ -550,6 +550,14 @@
                 "at": "/dashboard/panels/0"
               },
               {
+                "code": "lineOption",
+                "level": "look",
+                "at": "/dashboard/panels/0",
+                "args": {
+                  "what": "thresholdsStyle line+area"
+                }
+              },
+              {
                 "code": "bareSelector",
                 "level": "info",
                 "at": "/dashboard/panels/0"
@@ -569,6 +577,14 @@
                 "code": "thresholdBand",
                 "level": "approximated",
                 "at": "/dashboard/panels/1"
+              },
+              {
+                "code": "lineOption",
+                "level": "look",
+                "at": "/dashboard/panels/1",
+                "args": {
+                  "what": "thresholdsStyle area"
+                }
               },
               {
                 "code": "bareSelector",

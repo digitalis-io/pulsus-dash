@@ -12,6 +12,8 @@ export interface Modern {
   readonly thresholds?: ThresholdResult;
   /** Members that have no place, by name. */
   readonly lost: readonly string[];
+  /** Its entry in `OLD` of `settings.ts`: a kind with its settings beside `type`. */
+  readonly old?: string;
 }
 
 const REDUCERS: Readonly<Record<string, string>> = {
@@ -95,6 +97,23 @@ function graph(raw: Rec): Modern {
   const fill = number(raw, 'fill') ?? 1;
   const nulls = NULLS[text(raw, 'nullPointMode')];
   const calcs = legendOf(rec(raw, 'legend'));
+  const type = mode === 'series' ? 'barchart' : mode === 'histogram' ? 'histogram' : 'timeseries';
+  /** How a time chart draws; bars by series and a histogram have none of it. */
+  const drawn = {
+    drawStyle: bars ? 'bars' : lines ? 'line' : 'points',
+    lineWidth: lines || bars ? (number(raw, 'linewidth') ?? 1) : 0,
+    fillOpacity: bars ? 80 : fill * 10,
+    gradientMode: (number(raw, 'fillGradient') ?? 0) > 0 ? 'opacity' : 'none',
+    lineInterpolation: flag(raw, 'steppedLine') ? 'stepAfter' : 'linear',
+    showPoints: points ? 'always' : 'never',
+    pointSize: (number(raw, 'pointradius') ?? 2) * 2,
+    spanNulls: nulls === true,
+    zeroNulls: nulls === 'zero',
+    stacking: {
+      mode: flag(raw, 'stack') ? (flag(raw, 'percentage') ? 'percent' : 'normal') : 'none',
+      group: 'A',
+    },
+  };
   const defaults: Rec = {
     unit,
     ...limit(left),
@@ -102,29 +121,17 @@ function graph(raw: Rec): Modern {
     links: [...list(raw, 'fieldConfig', 'defaults', 'links'), ...list(raw, 'options', 'dataLinks')],
     color: { mode: 'palette-classic' },
     custom: {
-      drawStyle: bars ? 'bars' : lines ? 'line' : 'points',
-      lineWidth: lines || bars ? (number(raw, 'linewidth') ?? 1) : 0,
-      fillOpacity: bars ? 80 : fill * 10,
-      gradientMode: (number(raw, 'fillGradient') ?? 0) > 0 ? 'opacity' : 'none',
-      lineInterpolation: flag(raw, 'steppedLine') ? 'stepAfter' : 'linear',
-      showPoints: points ? 'always' : 'never',
-      pointSize: (number(raw, 'pointradius') ?? 2) * 2,
-      spanNulls: nulls === true,
-      zeroNulls: nulls === 'zero',
-      stacking: {
-        mode: flag(raw, 'stack') ? (flag(raw, 'percentage') ? 'percent' : 'normal') : 'none',
-        group: 'A',
-      },
+      ...(type === 'timeseries' ? drawn : {}),
       axisLabel: text(left, 'label'),
       axisPlacement: own(left, 'show') === false ? 'hidden' : 'auto',
       ...(log === 1 ? {} : { scaleDistribution: { type: 'log', log } }),
     },
   };
   const tip = rec(raw, 'tooltip');
-  const type = mode === 'series' ? 'barchart' : mode === 'histogram' ? 'histogram' : 'timeseries';
   return {
     type,
     lost,
+    old: 'graph',
     thresholds: graphThresholds(list(raw, 'thresholds')),
     raw: {
       ...raw,
@@ -138,10 +145,14 @@ function graph(raw: Rec): Modern {
       },
       options: {
         legend: calcs,
-        tooltip: {
-          mode: own(tip, 'shared') === false ? 'single' : 'multi',
-          sort: ['none', 'asc', 'desc'][number(tip, 'sort') ?? 0] ?? 'none',
-        },
+        ...(type === 'timeseries'
+          ? {
+              tooltip: {
+                mode: own(tip, 'shared') === false ? 'single' : 'multi',
+                sort: ['none', 'asc', 'desc'][number(tip, 'sort') ?? 0] ?? 'none',
+              },
+            }
+          : {}),
         ...(mode === 'series'
           ? {
               bySeries: true,
@@ -183,9 +194,11 @@ function singleStat(raw: Rec): Modern {
   const min = number(raw, 'gauge', 'minValue') ?? 0;
   const max = number(raw, 'gauge', 'maxValue') ?? 100;
   const type = gauge ? 'gauge' : 'stat';
+  if (text(raw, 'nullPointMode') === 'null as zero') lost.push('nullPointMode');
   return {
     type,
     lost,
+    old: 'singlestat',
     thresholds: coloured
       ? listThresholds(text(raw, 'thresholds'), list(raw, 'colors'))
       : { codes: [] },
@@ -226,7 +239,11 @@ function pie(raw: Rec): Modern {
   const legend = rec(raw, 'legend');
   return {
     type: 'piechart',
-    lost: share > 0 ? ['combine'] : [],
+    old: 'pie',
+    lost: [
+      ...(share > 0 ? ['combine'] : []),
+      ...(text(raw, 'nullPointMode') === 'null as zero' ? ['nullPointMode'] : []),
+    ],
     raw: {
       ...raw,
       type: 'piechart',
@@ -254,6 +271,7 @@ function oldOptions(raw: Rec): Rec {
   const defaults: Record<string, unknown> = { ...rec(f, 'defaults'), ...now };
   const old = own(defaults, 'thresholds') ?? own(f, 'thresholds');
   if (Array.isArray(old)) defaults['thresholds'] = { mode: 'absolute', steps: old as unknown[] };
+  if (list(defaults, 'mappings').length === 0) defaults['mappings'] = list(f, 'mappings');
   const xs = list(raw, 'fieldConfig', 'overrides');
   return {
     ...raw,
@@ -270,11 +288,32 @@ function oldOptions(raw: Rec): Rec {
   };
 }
 
+/** The first heatmap: its unit is that of its axis. */
+function heatmap(raw: Rec): Modern {
+  return {
+    type: 'heatmap',
+    lost: [],
+    old: 'heatmap',
+    raw: {
+      ...raw,
+      options: {
+        calculate: text(raw, 'dataFormat') !== 'tsbuckets',
+        yAxis: { unit: text(raw, 'yAxis', 'format') || 'short' },
+      },
+      fieldConfig: { defaults: {}, overrides: list(raw, 'fieldConfig', 'overrides') },
+    },
+  };
+}
+
 /** `raw` as a panel of the current kinds; one that is current already is as it was. */
 export function modernise(raw: Rec): Modern {
   const type = text(raw, 'type');
   if (type === 'graph' || type === 'graph-old') return graph(raw);
   if (type === 'singlestat') return singleStat(raw);
   if (type.endsWith('piechart-panel')) return pie(raw);
-  return { type, raw: oldOptions(raw), lost: [] };
+  const bare = Object.keys(rec(raw, 'options')).length === 0;
+  if (type === 'heatmap' && bare && (isRec(own(raw, 'yAxis')) || text(raw, 'dataFormat') !== ''))
+    return heatmap(raw);
+  const table = type === 'table-old' || (type === 'table' && Array.isArray(own(raw, 'styles')));
+  return { type, raw: oldOptions(raw), lost: [], ...(table ? { old: 'table' } : {}) };
 }

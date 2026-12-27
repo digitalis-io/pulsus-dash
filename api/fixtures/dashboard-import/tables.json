@@ -820,7 +820,7 @@
           "approximated": 5,
           "missing": 0
         },
-        "look": 1,
+        "look": 3,
         "board": [],
         "variables": [],
         "panels": [
@@ -904,6 +904,14 @@
                 "args": {
                   "labels": "name"
                 }
+              },
+              {
+                "code": "columnOption",
+                "level": "look",
+                "at": "/panels/2",
+                "args": {
+                  "what": "column Time"
+                }
               }
             ]
           },
@@ -915,7 +923,16 @@
               "p4"
             ],
             "verdict": "exact",
-            "notes": []
+            "notes": [
+              {
+                "code": "columnOption",
+                "level": "look",
+                "at": "/panels/3",
+                "args": {
+                  "what": "column Time"
+                }
+              }
+            ]
           },
           {
             "source": "5",
@@ -930,6 +947,14 @@
                 "code": "rowsAfter",
                 "level": "approximated",
                 "at": "/panels/4"
+              },
+              {
+                "code": "columnOption",
+                "level": "look",
+                "at": "/panels/4",
+                "args": {
+                  "what": "column Time"
+                }
               }
             ]
           },
@@ -941,7 +966,13 @@
               "p6"
             ],
             "verdict": "exact",
-            "notes": []
+            "notes": [
+              {
+                "code": "timeRows",
+                "level": "look",
+                "at": "/panels/5"
+              }
+            ]
           },
           {
             "source": "7",
@@ -958,6 +989,14 @@
                 "at": "/panels/6",
                 "args": {
                   "id": "filterByValue"
+                }
+              },
+              {
+                "code": "columnOption",
+                "level": "look",
+                "at": "/panels/6",
+                "args": {
+                  "what": "column Time"
                 }
               }
             ]
@@ -976,7 +1015,8 @@
                 "level": "approximated",
                 "at": "/panels/7",
                 "args": {
-                  "by": "image"
+                  "by": "image",
+                  "calcs": "max of Value"
                 }
               },
               {

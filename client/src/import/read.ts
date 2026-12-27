@@ -175,9 +175,11 @@ function oldHeight(v: unknown): number {
 /** The oldest files: rows of panels with a span of 12 columns. */
 function oldGroups(r: Reading, board: Rec, base: string): SourceGroup[] {
   const rows = list(board, 'rows');
-  // As in the source: when no row shows a title, there are no rows, only their panels.
-  const titled = (row: unknown): boolean =>
-    own(row, 'showTitle') === true || own(row, 'collapse') === true || text(row, 'repeat') !== '';
+  // As in the source: when any row shows its title, each row is one; when none does, there are only their panels.
+  const titled = rows.some(
+    (row) =>
+      own(row, 'showTitle') === true || own(row, 'collapse') === true || text(row, 'repeat') !== '',
+  );
   const groups: { -readonly [K in keyof SourceGroup]: SourceGroup[K] }[] = [
     { title: null, collapsed: false, repeat: '', at: base, panels: [] },
   ];
@@ -197,7 +199,7 @@ function oldGroups(r: Reading, board: Rec, base: string): SourceGroup[] {
       );
       return;
     }
-    if (titled(row)) {
+    if (titled) {
       groups.push({
         title: text(row, 'title'),
         collapsed: own(row, 'collapse') === true || own(row, 'collapsed') === true,
@@ -254,6 +256,7 @@ function elementPanel(el: unknown): Rec {
     options: rec(vis, 'spec', 'options'),
     fieldConfig: rec(vis, 'spec', 'fieldConfig'),
     interval: text(timing, 'interval') || text(timing, 'minInterval'),
+    maxDataPoints: own(timing, 'maxDataPoints') ?? null,
     timeFrom: own(timing, 'timeFrom') ?? null,
     timeShift: own(timing, 'timeShift') ?? null,
     targets: list(data, 'queries').map((q) => {

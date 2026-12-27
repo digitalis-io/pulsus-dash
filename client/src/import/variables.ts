@@ -9,9 +9,10 @@ import { VARIABLE_NAME } from '../boards/variableRefs';
 import { capture, compileCapture } from '../vis/regexVm';
 import { flag, line, list, number, own, rec, text, type Rec } from './json';
 import { convertRefs, durationMs, oneForm, type VarPlan } from './queries';
+import { MAX_QUERY_BYTES } from '../boards/spec';
 import type { SourceVariable } from './read';
 import { quoteBody, scan } from './refs';
-import { portable, quoteRegex, unwrap } from './regex';
+import { anchored, portable, quoteRegex, unwrap } from './regex';
 import { note, type Note, type NoteCode } from './report';
 import { langOfSource, langOfType, type SourceLang } from './sources';
 
@@ -136,7 +137,9 @@ interface Filter {
 }
 function filterOf(source: string): Filter | null {
   if (source.trim() === '') return null;
-  const { pattern, flags } = unwrap(source.trim());
+  const a = anchored(source.trim());
+  if (a === null) return { pattern: null, part: null };
+  const { pattern, flags } = a;
   // A single named group is a group.
   const plain =
     (pattern.match(/\(\?<[A-Za-z]\w*>/g)?.length ?? 0) === 1
@@ -264,7 +267,8 @@ class Planner {
         return;
       }
       case 'adhoc': {
-        const n = list(raw, 'filters').length;
+        // The base ones are there too, though the source doesn't show them.
+        const n = list(raw, 'filters').length + list(raw, 'baseFilters').length;
         if (n > 0) say('varAdhocSet', { count: n });
         else say('varAdhoc');
         done(null);
@@ -377,7 +381,9 @@ class Planner {
     const odd = values.some((v) => REGEX_CHARS.test(v));
     if (inline || (odd && (hidden || values.length === 1))) {
       // The source writes such a text into a regular expression as it is.
-      const picked = cur.all ? values : cur.values.length > 0 ? cur.values : values.slice(0, 1);
+      const none = cur.values.length === 0;
+      const picked =
+        cur.all || (chosen.all && none) ? values : none ? values.slice(0, 1) : cur.values;
       if (inline) to.say('varTooMany', { value: picked.join(' | ') });
       else to.say('varRegexWritten', { value: picked.join(' | ') });
       to.asText(picked.length === 1 ? (picked[0] ?? '') : `(${picked.join('|')})`, !inline);
@@ -413,26 +419,18 @@ class Planner {
     notes.push(...got.notes);
     const answer = got.query === null || cyclic ? null : this.ask(name, lang, got.query, got.uses);
     if (answer === 'pending') {
-      this.pending.add(name);
-      this.plans.set(name, {
-        as: 'variable',
-        name,
-        value: null,
-        several: true,
-        bare: false,
-        empty: false,
-        fixed: false,
-      });
+      this.wait(name);
       return;
     }
-    const cur = chosen.cur;
     const taken = answer === null || got.part === null ? answer : this.parts(answer, got.part);
     // A list that the source never asks for again is the saved one.
     const saved = savedOptions(raw);
     const frozen = number(raw, 'refresh') === 0 && saved.length > 0;
     if (got.query === null || got.part !== null || cyclic || frozen) {
-      let values =
-        [taken ?? [], saved, cur.values].find((xs) => xs.some(usable))?.filter(usable) ?? [];
+      const lists = frozen
+        ? [saved, taken ?? [], chosen.cur.values]
+        : [taken ?? [], saved, chosen.cur.values];
+      let values = lists.find((xs) => xs.some(usable))?.filter(usable) ?? [];
       if (values.length === 0) {
         to.open();
         return;
@@ -442,7 +440,7 @@ class Planner {
       to.say('varFixedList', { count: all });
       if (all > MAX_VALUES) to.say('varCut', { count: all, max: MAX_VALUES });
       if (inline) {
-        this.inline(cur, values, to);
+        this.inline(raw, chosen, values, to);
         return;
       }
       this.keep(
@@ -460,13 +458,30 @@ class Planner {
       return;
     }
     if (inline) {
-      this.inline(cur, taken ?? [], to);
+      this.inline(raw, chosen, taken ?? [], to);
       return;
     }
     const query = { lang, text: got.query };
     if (taken?.length === 0) {
-      // The source has an empty text there, which finds the series without the label: so does any value.
-      to.say('varEmpty');
+      const own1 = text(raw, 'allValue');
+      const opensAll =
+        chosen.all && (chosen.cur.all || chosen.cur.values.length === 0 || own1 !== '');
+      // All with a value of its own is that value, whatever is listed. Else the source has an empty text, which
+      // finds the series without the label: so does any value while no series has the label.
+      const custom = opensAll && own1 !== '' && bytes(own1) <= MAX_ALL_BYTES ? own1 : null;
+      const free =
+        custom !== null
+          ? []
+          : got.label === '' || got.label === '__name__'
+            ? null
+            : got.query === `label_values(${got.label})`
+              ? []
+              : this.ask(`${name} (label)`, lang, `label_values(${got.label})`, []);
+      if (free === 'pending') {
+        this.wait(name);
+        return;
+      }
+      if (custom === null) to.say(free?.length === 0 ? 'varNoLabel' : 'varEmpty');
       const ours = this.name(name, notes, at);
       this.plans.set(name, {
         as: 'variable',
@@ -474,8 +489,9 @@ class Planner {
         value: null,
         several: true,
         bare: false,
-        empty: true,
+        empty: custom === null,
         fixed: false,
+        ...(got.label === '' ? {} : { label: got.label }),
       });
       to.done(
         {
@@ -485,7 +501,7 @@ class Planner {
           query,
           multi: chosen.multi,
           includeAll: true,
-          allValue: '.*',
+          allValue: custom ?? '.*',
           default: [ALL],
           sort: sortOf(raw),
           refresh: refreshOf(raw),
@@ -509,10 +525,39 @@ class Planner {
     );
   }
 
-  private inline(cur: Current, values: readonly string[], to: Ways): void {
-    const picked = cur.values.length > 0 ? cur.values : values.slice(0, 1);
+  /** A variable whose question has no answer yet. */
+  private wait(name: string): void {
+    this.pending.add(name);
+    this.plans.set(name, {
+      as: 'variable',
+      name,
+      value: null,
+      several: true,
+      bare: false,
+      empty: false,
+      fixed: false,
+    });
+  }
+
+  /** The variable as what it has picked now, written as the source writes it: one value, or a group of them. */
+  private inline(raw: Rec, chosen: Chosen, values: readonly string[], to: Ways): void {
+    const { cur, all, multi } = chosen;
+    const whole = all && (cur.all || cur.values.length === 0);
+    const picked = whole ? values : cur.values.length > 0 ? cur.values : values.slice(0, 1);
     to.say('varTooMany', { value: picked.join(' | ') });
-    to.asText(picked[0] ?? null, false);
+    const own1 = text(raw, 'allValue');
+    if (whole && own1 !== '') to.asText(own1, false);
+    else if (picked.length === 0) to.asText(null, false);
+    else if (!multi && !all) to.asText(picked[0] ?? null, false);
+    else {
+      const joined = picked.map(quoteRegex).join('|');
+      const group = picked.length === 1 ? joined : `(${joined})`;
+      if (bytes(group) <= MAX_ALL_BYTES) to.asText(group, false);
+      else {
+        to.say('varAllWide');
+        to.asText('.+', false);
+      }
+    }
   }
 
   private langOf(raw: Rec): QueryLang {
@@ -530,19 +575,33 @@ class Planner {
   /** `label_values(…)` that lists what the source's query does; `query` null when there is none. */
   private selector(raw: Rec, lang: QueryLang, name: string, at: string): Selector {
     const notes: Note[] = [];
-    const none: Selector = { query: null, filter: null, part: null, whole: false, uses: [], notes };
+    const none: Selector = {
+      query: null,
+      label: '',
+      filter: null,
+      part: null,
+      whole: false,
+      uses: [],
+      notes,
+    };
     const source = queryOf(raw, lang);
+    if (bytes(source) > MAX_QUERY_BYTES) return none;
     const got = convertRefs(source, lang, this.plans, at);
     // Only what a reference in a matcher becomes is of interest: the rest is said once, below.
     notes.push(...got.notes.filter((n) => n.code !== 'valueFixed'));
     if (got.missing !== null) return none;
-    const filter = filterOf(text(raw, 'regex'));
+    const regex = text(raw, 'regex');
+    // A filter that names a variable is another one with each of its values.
+    const named = scan(`"${oneForm(regex, (n) => this.plans.has(n)).text}"`, 'promql').refs;
+    const moves = named.some((r) => this.plans.has(r.name)) || /\[\[\w+\]\]/.test(regex);
+    const filter = moves ? { pattern: null, part: null } : filterOf(regex);
     const metrics = /^metrics\s*\((.*)\)$/s.exec(got.text);
     let q: { label: string; selector: string } | null = parseVariableQuery(lang, got.text);
     let part = filter?.part ?? null;
     let pattern = part === null ? (filter?.pattern ?? null) : null;
     if (q === null && metrics !== null && lang === 'promql') {
-      const p = portable((metrics[1] ?? '').trim());
+      // Found anywhere in the name, unlike a filter.
+      const p = portable(`/${(metrics[1] ?? '').trim()}/`);
       if (p !== null) q = { label: '__name__', selector: `{__name__=~"${quoteBody(p, true)}"}` };
     }
     const result = /^query_result\s*\((.*)\)$/s.exec(got.text)?.[1]?.trim();
@@ -579,7 +638,15 @@ class Planner {
       selector === '' ? `label_values(${q.label})` : `label_values(${selector}, ${q.label})`;
     if (bytes(query) > 4096 || parseVariableQuery(lang, query) === null || got.uses.includes(name))
       return none;
-    return { query, filter: pattern, part, whole: q.selector === '', uses: got.uses, notes };
+    return {
+      query,
+      label: q.label,
+      filter: pattern,
+      part,
+      whole: q.selector === '',
+      uses: got.uses,
+      notes,
+    };
   }
 
   /** The answer to a variable's question; `pending` when it is still to be asked, or waits for another's. */
@@ -642,7 +709,8 @@ class Planner {
       }
     }
     const picked = cur.values.filter((v) => usable(v) && (values === null || values.includes(v)));
-    const chosenAll = all && cur.all;
+    // With All the source opens on it unless a listed value was saved.
+    const chosenAll = all && (cur.all || picked.length === 0);
     const some = multi ? [...new Set(picked)].slice(0, MAX_VALUES) : picked.slice(0, 1);
     const def: BoardVariable = {
       name: ours,
@@ -679,6 +747,8 @@ interface Chosen {
 }
 interface Selector {
   readonly query: string | null;
+  /** The label it lists, '' for none. */
+  readonly label: string;
   readonly filter: string | null;
   readonly part: ((v: string) => string | null) | null;
   /** `label_values(label)`: every value of the label. */

@@ -564,6 +564,14 @@
                 "args": {
                   "id": "joinByField"
                 }
+              },
+              {
+                "code": "columnOption",
+                "level": "look",
+                "at": "/spec/elements/panel~12",
+                "args": {
+                  "what": "column Time"
+                }
               }
             ]
           },

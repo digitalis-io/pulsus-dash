@@ -40,6 +40,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   transformation: 'The transformation "{id}" is not carried out',
   repeat: 'Not repeated for each value of {name}: one panel shows all that is picked',
   repeatTotal: 'The query adds up the values of {name}: it is one total instead of one per value',
+  repeatSame: 'Not repeated for each value of {name}, which its queries do not use',
   variable: 'Uses the variable {name}, which is approximated',
   textHtml: 'HTML in the text is not drawn',
   textFrames: 'Embedded pages became links',
@@ -67,6 +68,11 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   thresholdZero: 'A threshold at 0 is just below 0 here: tiny negative values may be missed',
   thresholdBand: 'The band of a threshold may be drawn up to its edge',
   lineOption: 'Not kept: {what}',
+  settingValues: 'Not kept, and what is shown may differ: {what}',
+  thresholdsUnread: 'This kind is not coloured by thresholds here',
+  barsField: 'The bars are not laid out by the field "{field}": there is one for each series',
+  tableRows:
+    'The query gives a table, of which the source may show one row; here each series has a value',
   axisOption: 'The axis setting is not kept: {what}',
   legendValues: 'Values that the legend does not show here: {values}',
   legendPlace: 'The legend table is below the chart, not beside it',
@@ -111,6 +117,12 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   minStepWindow:
     'The minimum step {step} is not kept: on short ranges the window differs from the source’s',
   logWindow: 'The window $__rate_interval of a log query may be another one than in the source',
+  logStep: 'The step of the log query is not kept, and its text uses the step',
+  minStepUnsure: 'The minimum step "{step}" is not fixed, and the query text uses the step',
+  maxPoints:
+    'The panel asks for {points} points at most, which is not kept, and the query text uses the step',
+  languageGuess: 'The file does not say what the query {ref} asks: it may be of logs or of metrics',
+  otherSource: 'It reads another source of metrics than most panels: {name}',
   stepFactor: 'The step factor is not kept, and the query text uses the step',
   bareSelector:
     'The query is in parentheses, so that a counter is shown as it is and not as a rate',
@@ -134,7 +146,10 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   joinMerged: 'Rows that agree in {labels} are one row, with the larger value',
   joinInner: 'Rows that only some of the queries have are shown too',
   rowsAfter: 'The rows of the queries are one after another, not side by side',
-  grouped: 'Rows are not grouped by {by}: there is one for each series, maybe with more columns',
+  timeRows: 'One row for each moment, with a column for each series',
+  timeTable: 'Not kept in a table over time: {what}',
+  grouped:
+    'Rows are not grouped by {by} ({calcs}): there is one for each series, maybe with more columns',
   sortDropped: 'The order by {columns} may not be kept',
 
   varHidden: 'Was hidden in the source, and is shown here',
@@ -146,6 +161,10 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   varFixedList: 'A fixed list of {count} values, as of the import',
   varEmpty:
     'Lists no value now. The source then finds the series without the label; here all are shown, also those of values that come later',
+  varNoLabel:
+    'Lists no value now, and no series has its label: all are shown, as in the source. That may differ once there are values',
+  emptyElsewhere:
+    'The variable {name} has no value now and is used for another label than its own: all are shown',
   varUnchecked: 'Its values were not checked: a panel stays empty if it lists none',
   varUnresolved: 'Has no known value and was left out: matchers take any value',
   varAllWide: 'All takes every value of the label, which can be more than the list',

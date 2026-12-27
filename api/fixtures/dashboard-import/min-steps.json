@@ -498,7 +498,7 @@
                 "at": "/templating/list/0"
               }
             ],
-            "panels": 0
+            "panels": 1
           }
         ],
         "panels": [
@@ -600,6 +600,14 @@
                 "at": "/panels/4",
                 "args": {
                   "step": "2m"
+                }
+              },
+              {
+                "code": "minStepUnsure",
+                "level": "approximated",
+                "at": "/panels/4",
+                "args": {
+                  "step": "$step"
                 }
               }
             ],

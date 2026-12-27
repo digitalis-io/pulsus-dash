@@ -46,10 +46,25 @@ export function whole(p: string): string {
   return `${from || open.left ? '' : '.*'}${inner}${to || open.right ? '' : '.*'}`;
 }
 
-/** A source's `/…/` as a pattern of a whole name; null when it can't be carried. */
+/** What the source compiles for a pattern: one without slashes is `^…$`, whatever is in it. Null for no pattern. */
+export function anchored(
+  source: string,
+): { readonly pattern: string; readonly flags: string } | null {
+  const u = unwrap(source);
+  if (source.startsWith('/')) return u.pattern === source ? null : u;
+  const { pattern: p } = u;
+  if (topAlternation(p)) return { pattern: `^${p}$`, flags: '' };
+  const from = p.startsWith('^') ? '' : '^';
+  const to = /(^|[^\\])(\\\\)*\$$/.test(p) ? '' : '$';
+  return { pattern: `${from}${p}${to}`, flags: '' };
+}
+
+/** A source's pattern as one of a whole name; null when it can't be carried. */
 export function portable(source: string): string | null {
-  const { pattern, flags } = unwrap(source);
-  if (flags.replace(/[gu]/g, '') !== '') return null;
-  const p = whole(pattern);
+  const u = anchored(source);
+  if (u === null || u.flags.replace(/[gu]/g, '') !== '') return null;
+  // `^$`: the empty name, which nothing has.
+  if (u.pattern === '^$') return null;
+  const p = whole(u.pattern);
   return portableRegexIssue(p) ? null : p;
 }

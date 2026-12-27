@@ -891,8 +891,8 @@
       },
       "report": {
         "verdicts": {
-          "exact": 7,
-          "approximated": 5,
+          "exact": 6,
+          "approximated": 6,
           "missing": 5
         },
         "look": 1,
@@ -1116,8 +1116,17 @@
             "target": [
               "p12"
             ],
-            "verdict": "exact",
-            "notes": []
+            "verdict": "approximated",
+            "notes": [
+              {
+                "code": "stateColours",
+                "level": "approximated",
+                "at": "/panels/11",
+                "args": {
+                  "what": "null green"
+                }
+              }
+            ]
           },
           {
             "source": "13",

@@ -120,7 +120,7 @@ describe('fixtures', () => {
     expect(Object.keys(importMessages).sort()).toEqual(Object.keys(NOTES).sort());
     // The rest have a test of their own beside their rule.
     const rest = Object.keys(NOTES).filter((c) => !seen.has(c));
-    expect(rest.length).toBeLessThan(50);
+    expect(rest.length).toBeLessThan(60);
   });
 });
 

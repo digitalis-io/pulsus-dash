@@ -45,7 +45,7 @@ const old = {
     {
       height: 260,
       showTitle: false,
-      title: 'no',
+      title: '',
       panels: [{ ...panel(1, 0, 0, 'One'), gridPos: undefined, span: 6 }],
     },
     {

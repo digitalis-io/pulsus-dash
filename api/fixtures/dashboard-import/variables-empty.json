@@ -381,7 +381,16 @@
     "disk": [],
     "instance": [],
     "metric": [],
-    "unused": []
+    "unused": [],
+    "namespace (label)": [],
+    "pod (label)": [
+      "p"
+    ],
+    "cluster (label)": [],
+    "instance (label)": [
+      "i"
+    ],
+    "unused (label)": null
   },
   "boards": [
     {
@@ -780,11 +789,11 @@
       },
       "report": {
         "verdicts": {
-          "exact": 1,
-          "approximated": 7,
+          "exact": 0,
+          "approximated": 8,
           "missing": 1
         },
-        "look": 1,
+        "look": 0,
         "board": [],
         "variables": [
           {
@@ -801,13 +810,8 @@
           },
           {
             "name": "namespace",
-            "verdict": "approximated",
+            "verdict": "exact",
             "notes": [
-              {
-                "code": "varEmpty",
-                "level": "approximated",
-                "at": "/templating/list/2"
-              },
               {
                 "code": "varFilter",
                 "level": "info",
@@ -815,6 +819,11 @@
                 "args": {
                   "regex": "/^shop-.*$/"
                 }
+              },
+              {
+                "code": "varNoLabel",
+                "level": "info",
+                "at": "/templating/list/2"
               }
             ],
             "panels": 3
@@ -827,25 +836,17 @@
                 "code": "varEmpty",
                 "level": "approximated",
                 "at": "/templating/list/1"
-              },
-              {
-                "code": "variable",
-                "level": "approximated",
-                "at": "/templating/list/1",
-                "args": {
-                  "name": "namespace"
-                }
               }
             ],
             "panels": 1
           },
           {
             "name": "node",
-            "verdict": "approximated",
+            "verdict": "exact",
             "notes": [
               {
-                "code": "varEmpty",
-                "level": "approximated",
+                "code": "varNoLabel",
+                "level": "info",
                 "at": "/templating/list/3"
               }
             ],
@@ -853,11 +854,11 @@
           },
           {
             "name": "cluster",
-            "verdict": "approximated",
+            "verdict": "exact",
             "notes": [
               {
-                "code": "varEmpty",
-                "level": "approximated",
+                "code": "varNoLabel",
+                "level": "info",
                 "at": "/templating/list/4"
               }
             ],
@@ -983,7 +984,7 @@
                 }
               }
             ],
-            "panels": 0
+            "panels": 9
           },
           {
             "name": "unused",
@@ -1029,7 +1030,7 @@
                 "level": "approximated",
                 "at": "/panels/0",
                 "args": {
-                  "name": "namespace"
+                  "name": "pod"
                 }
               },
               {
@@ -1037,7 +1038,7 @@
                 "level": "approximated",
                 "at": "/panels/0",
                 "args": {
-                  "name": "pod"
+                  "name": "filters"
                 }
               },
               {
@@ -1060,7 +1061,7 @@
             "verdict": "approximated",
             "notes": [
               {
-                "code": "variable",
+                "code": "emptyElsewhere",
                 "level": "approximated",
                 "at": "/panels/1",
                 "args": {
@@ -1072,7 +1073,7 @@
                 "level": "approximated",
                 "at": "/panels/1",
                 "args": {
-                  "name": "namespace"
+                  "name": "filters"
                 }
               },
               {
@@ -1083,6 +1084,9 @@
                   "names": "node, namespace"
                 }
               }
+            ],
+            "queries": [
+              "sum(up{instance=\"$node:9100\", namespace!=\"$namespace\"})"
             ]
           },
           {
@@ -1099,7 +1103,7 @@
                 "level": "approximated",
                 "at": "/panels/2",
                 "args": {
-                  "name": "cluster"
+                  "name": "filters"
                 }
               },
               {
@@ -1130,6 +1134,14 @@
                 }
               },
               {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/3",
+                "args": {
+                  "name": "filters"
+                }
+              },
+              {
                 "code": "titleVariable",
                 "level": "look",
                 "at": "/panels/3",
@@ -1157,6 +1169,14 @@
                 }
               },
               {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/4",
+                "args": {
+                  "name": "filters"
+                }
+              },
+              {
                 "code": "titleVariable",
                 "level": "look",
                 "at": "/panels/4",
@@ -1181,6 +1201,14 @@
                 "at": "/panels/5",
                 "args": {
                   "name": "search"
+                }
+              },
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/5",
+                "args": {
+                  "name": "filters"
                 }
               },
               {
@@ -1232,6 +1260,14 @@
                 }
               },
               {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/6",
+                "args": {
+                  "name": "filters"
+                }
+              },
+              {
                 "code": "titleVariable",
                 "level": "look",
                 "at": "/panels/6",
@@ -1266,7 +1302,7 @@
                 "level": "approximated",
                 "at": "/panels/7",
                 "args": {
-                  "name": "namespace"
+                  "name": "filters"
                 }
               },
               {
@@ -1289,8 +1325,16 @@
             "target": [
               "p9"
             ],
-            "verdict": "exact",
+            "verdict": "approximated",
             "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/8",
+                "args": {
+                  "name": "filters"
+                }
+              },
               {
                 "code": "titleVariable",
                 "level": "look",

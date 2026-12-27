@@ -156,7 +156,7 @@ describe('never exact when unsure', () => {
     ],
     [
       'a line coloured by state',
-      'thresholdColours',
+      'thresholdsUnread',
       panel(
         'timeseries',
         x,
@@ -502,7 +502,8 @@ it('a setting that nothing reads is named, and one that says nothing is not', as
     { graphTooltip: 1, weekStart: 'monday' },
   );
   expect(report.panels[0]?.notes).toMatchObject([
-    { code: 'lineOption', args: { what: 'justifyMode, madeUp, axisGridShow' } },
+    { code: 'settingValues', args: { what: 'madeUp 3' } },
+    { code: 'lineOption', args: { what: 'justifyMode center' } },
   ]);
   expect(report.board).toMatchObject([
     { code: 'boardSettings', args: { what: 'graphTooltip, weekStart' } },
@@ -535,5 +536,5 @@ it('old kinds: a label shown as a value, a limit that is no number, texts of a t
       ],
     }),
   );
-  expect(codes(table.report)).toEqual(['mappings', 'columnOption']);
+  expect(codes(table.report)).toEqual(['mappings', 'columnOption', 'columnOption']);
 });

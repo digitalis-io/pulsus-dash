@@ -478,7 +478,7 @@
           "approximated": 0,
           "missing": 0
         },
-        "look": 0,
+        "look": 3,
         "board": [
           {
             "code": "titleVariable",
@@ -522,7 +522,16 @@
               "p2"
             ],
             "verdict": "exact",
-            "notes": []
+            "notes": [
+              {
+                "code": "repeatSame",
+                "level": "look",
+                "at": "/spec/elements/p2",
+                "args": {
+                  "name": "pod"
+                }
+              }
+            ]
           },
           {
             "source": "3",
@@ -532,7 +541,16 @@
               "p3"
             ],
             "verdict": "exact",
-            "notes": []
+            "notes": [
+              {
+                "code": "repeatSame",
+                "level": "look",
+                "at": "/spec/elements/p3",
+                "args": {
+                  "name": "pod"
+                }
+              }
+            ]
           },
           {
             "source": "4",
@@ -542,7 +560,16 @@
               "p4"
             ],
             "verdict": "exact",
-            "notes": []
+            "notes": [
+              {
+                "code": "repeatSame",
+                "level": "look",
+                "at": "/spec/elements/p4",
+                "args": {
+                  "name": "pod"
+                }
+              }
+            ]
           }
         ]
       }

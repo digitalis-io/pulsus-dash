@@ -52,6 +52,7 @@ export const NOTES = {
   transformation: 'approximated',
   repeat: 'approximated',
   repeatTotal: 'approximated',
+  repeatSame: 'look',
   variable: 'approximated',
   textHtml: 'look',
   textFrames: 'look',
@@ -77,6 +78,10 @@ export const NOTES = {
   thresholdZero: 'approximated',
   thresholdBand: 'approximated',
   lineOption: 'look',
+  settingValues: 'approximated',
+  thresholdsUnread: 'approximated',
+  barsField: 'approximated',
+  tableRows: 'approximated',
   axisOption: 'look',
   legendValues: 'look',
   legendPlace: 'look',
@@ -115,6 +120,11 @@ export const NOTES = {
   minStepWindow: 'approximated',
   logWindow: 'approximated',
   stepFactor: 'approximated',
+  logStep: 'approximated',
+  minStepUnsure: 'approximated',
+  maxPoints: 'approximated',
+  languageGuess: 'approximated',
+  otherSource: 'approximated',
   bareSelector: 'info',
   instantOnLine: 'approximated',
   instantMixed: 'approximated',
@@ -134,6 +144,8 @@ export const NOTES = {
   joinMerged: 'approximated',
   joinInner: 'approximated',
   rowsAfter: 'approximated',
+  timeRows: 'look',
+  timeTable: 'approximated',
   grouped: 'approximated',
   sortDropped: 'look',
   // Variables.
@@ -145,6 +157,8 @@ export const NOTES = {
   varGroupBy: 'info',
   varFixedList: 'approximated',
   varEmpty: 'approximated',
+  varNoLabel: 'info',
+  emptyElsewhere: 'approximated',
   varUnchecked: 'approximated',
   varUnresolved: 'approximated',
   varAllWide: 'approximated',
@@ -248,7 +262,7 @@ export function verdictOf(notes: readonly Note[]): Verdict {
   return notes.some((n) => n.level === 'approximated') ? 'approximated' : 'exact';
 }
 
-/** A report is at most this many bytes (the server takes 512 KiB; `jsonb` may write it a little longer). */
+/** A report is at most this many bytes (the server takes 512 KiB). */
 export const MAX_REPORT_BYTES = 480 * 1024;
 
 const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;

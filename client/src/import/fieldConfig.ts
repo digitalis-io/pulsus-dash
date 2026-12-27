@@ -168,7 +168,7 @@ const count = (xs: readonly string[]): string =>
     })
     .join(', ');
 
-/** The overrides of a line or a stat. */
+/** The overrides of a line or a stat, all of them: the caller cuts them to what a panel holds. */
 export function importOverrides(
   xs: readonly unknown[],
   kind: DataVisKind,
@@ -205,10 +205,7 @@ export function importOverrides(
     notes.push(note('overrideDropped', at, { count: look.length, what: count(look) }));
   if (values.length > 0)
     notes.push(note('overrideValues', at, { count: values.length, what: count(values) }));
-  if (overrides.length > MAX_FIELD_OVERRIDES) {
-    notes.push(note('overridesCut', at, { count: overrides.length - MAX_FIELD_OVERRIDES }));
-  }
-  return { overrides: overrides.slice(0, MAX_FIELD_OVERRIDES), notes };
+  return { overrides, notes };
 }
 
 /** The left or right axis of a line's `custom` members; null when nothing is set. */
@@ -236,6 +233,13 @@ function axisOf(custom: Rec, notes: Note[], at: string): PanelAxis | null {
   const hi = soft('axisSoftMax');
   if (lo !== null) axis.softMin = lo;
   if (hi !== null && (lo === null || lo < hi)) axis.softMax = hi;
+  for (const [k, set] of [
+    ['axisSoftMin', axis.softMin],
+    ['axisSoftMax', axis.softMax],
+  ] as const) {
+    if (number(custom, k) !== null && set === undefined)
+      notes.push(note('axisOption', at, { what: `${k} ${String(number(custom, k))}` }));
+  }
   const label = line(text(custom, 'axisLabel'), AXIS_LABEL_MAX);
   if (label !== '') axis.label = label;
   if (flag(custom, 'axisCenteredZero'))
@@ -244,7 +248,6 @@ function axisOf(custom: Rec, notes: Note[], at: string): PanelAxis | null {
 }
 
 const NUMBERS: FieldMatcher = { by: 'type', type: 'number' };
-const colours: Readonly<Record<string, NoteCode>> = { fixed: 'fixedColour', shades: 'fixedColour' };
 
 /** `importFieldConfig`'s defaults for every kind; the overrides only on a line and a stat. */
 export function importFieldConfig(
@@ -279,7 +282,7 @@ export function importFieldConfig(
     if (decimals !== null) say('decimals', { decimals });
     // A state timeline has a mapping of its own for no data.
     const said = kind === 'stateTimeline' ? text(d, 'noValue') : noValue;
-    if (said !== '' && kind !== 'table') say('noValue', { text: said });
+    if (said !== '') say('noValue', { text: said });
   }
   if (mapped.others > 0 && kind !== 'stateTimeline') say('mappings', { count: mapped.others });
   if (isLine) {
@@ -288,6 +291,10 @@ export function importFieldConfig(
     const lim = limits(d);
     const log = axis?.scale?.kind === 'log';
     if (log && (lim.min ?? 1) <= 0) delete lim.min;
+    for (const k of ['min', 'max'] as const) {
+      if (number(d, k) !== null && lim[k] === undefined)
+        say('axisOption', { what: `${k} ${String(number(d, k))}` });
+    }
     Object.assign(defaults, lim);
     if (axis !== null) vis.axes = (right ? { right: axis } : { left: axis }) satisfies PanelAxes;
     if (right || text(custom, 'axisPlacement') === 'hidden') {
@@ -303,7 +310,10 @@ export function importFieldConfig(
   const mode = text(d, 'color', 'mode');
   const byValue = mode.startsWith('continuous-');
   if (byValue) say('colourByValue', { mode });
-  else if (Object.hasOwn(colours, mode)) say(colours[mode] ?? 'fixedColour');
+  else if (mode === 'fixed' || mode === 'shades')
+    say('lineOption', { what: `color ${mode} ${text(d, 'color', 'fixedColor')}`.trim() });
+  else if (mode !== '' && mode !== 'thresholds' && mode !== 'palette-classic')
+    say('lineOption', { what: `color ${mode}` });
   const links = list(d, 'links').length;
   if (links > 0)
     say('panelLinks', {
@@ -316,8 +326,11 @@ export function importFieldConfig(
   let overrides: FieldOverride[] = [];
   if (takes) {
     const got = importOverrides(xs, kind, refOf, at);
-    overrides = [...first, ...got.overrides].slice(0, MAX_FIELD_OVERRIDES);
+    const all = [...first, ...got.overrides];
+    overrides = all.slice(0, MAX_FIELD_OVERRIDES);
     notes.push(...got.notes);
+    if (all.length > MAX_FIELD_OVERRIDES)
+      say('overridesCut', { count: all.length - MAX_FIELD_OVERRIDES });
   } else if (kind !== 'table' && xs.length > 0) {
     const ids = xs.flatMap((o) => list(o, 'properties').map((p) => text(p, 'id')));
     const units = ids.filter((x) =>

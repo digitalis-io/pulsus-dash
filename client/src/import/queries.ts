@@ -5,7 +5,7 @@
 import type { QueryLang } from '../api/types';
 import { mayRank } from '../boards/rank';
 import { note, type Note, type NoteCode } from './report';
-import { functionAround, promShape } from './promShape';
+import { functionsAround, promShape } from './promShape';
 import {
   blanked,
   closedToValues,
@@ -35,6 +35,8 @@ export interface VarPlan {
   readonly bare: boolean;
   /** It lists nothing: a negative matcher compares with the empty text. */
   readonly empty: boolean;
+  /** The label whose values it lists; elsewhere nobody has asked for what an empty one finds. */
+  readonly label?: string;
   /** Writing the value in loses nothing: a constant. */
   readonly fixed: boolean;
 }
@@ -54,7 +56,7 @@ const MACROS = new Set(['__interval', '__rate_interval', '__range', '__range_s',
 /** Formats that write a value as it stands in a matcher. */
 const PLAIN_FORMATS = new Set(['', 'regex', 'pipe', 'raw', 'glob']);
 const LONG_FORM =
-  /\$\{([A-Za-z_][A-Za-z0-9_]*)(?:\.[A-Za-z_][A-Za-z0-9_.]*)?(?::([a-z]+(?::[^{}]*)?))?\}/g;
+  /\$\{([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z_][A-Za-z0-9_.]*))?(?::([a-z]+(?::[^{}]*)?))?\}/g;
 const SQUARE_FORM = /\[\[([A-Za-z_][A-Za-z0-9_]*)(?::([a-z]+))?\]\]/g;
 
 /** Every way to write a reference as `${name}`, and the formats that do more than write the value. */
@@ -70,7 +72,11 @@ export function oneForm(
   return {
     text: text
       .replace(SQUARE_FORM, (w, name: string, f?: string) => (known(name) ? as(w, name, f) : w))
-      .replace(LONG_FORM, (w, name: string, f?: string) => as(w, name, f)),
+      .replace(LONG_FORM, (w, name: string, field?: string, f?: string) => {
+        // The text of a value is another one than the value.
+        if (field !== undefined && field !== 'value') formats.push(`${name}.${field}`);
+        return as(w, name, f);
+      }),
     formats,
   };
 }
@@ -114,6 +120,12 @@ export interface MinStep {
   readonly panel: number | null;
   /** The query's step factor. */
   readonly factor: number;
+  /** One that is not a plain duration, as it is written. */
+  readonly unsure?: string;
+  /** A log query's own step or resolution is set. */
+  readonly log?: boolean;
+  /** The panel's most points, which give the source its step. */
+  readonly points?: number | null;
 }
 
 export const NO_MIN_STEP: MinStep = { query: null, panel: null, factor: 1 };
@@ -147,12 +159,19 @@ function steps(
 ): { text: string; notes: Note[] } {
   const notes: Note[] = [];
   const edits: Edit[] = [];
-  const say = (code: NoteCode, args?: Record<string, string>): void => {
+  const say = (code: NoteCode, args?: Record<string, string | number>): void => {
     notes.push(note(code, at, args));
   };
+  const refs = scan(text, lang).refs;
+  const windows = refs.filter((r) => r.name === '__rate_interval').map((r) => r.from);
+  const around = new Map(
+    lang === 'promql' && min.query === null && min.panel !== null && min.panel > SCRAPE
+      ? functionsAround(text, windows).map((f, i) => [windows[i] ?? 0, f])
+      : [],
+  );
   const own = min.query ?? min.panel;
   let macro = false;
-  for (const r of scan(text, lang).refs) {
+  for (const r of refs) {
     if (r.name === '__interval') {
       macro = true;
       if (own === null) continue;
@@ -171,14 +190,21 @@ function steps(
       } else if (min.panel !== null && min.panel > SCRAPE) {
         // The source's window grows with the step, as this macro's does; only while the step here is shorter
         // than the minimum there do they differ: 60 s against 75 s for a minimum of 1m.
-        const f = functionAround(text, r.from);
+        const f = around.get(r.from);
         const mild = (f === 'rate' || f === 'irate') && min.panel <= 60_000;
         say(mild ? 'minStepRateLeft' : 'minStepWindow', { step: duration(min.panel) });
       }
     }
   }
   if (min.factor > 1) say(macro ? 'stepFactor' : 'minStepDropped');
-  else if (!macro && own !== null) say('minStepDropped');
+  else if (!macro && (own !== null || min.unsure !== undefined || min.log === true))
+    say('minStepDropped');
+  // `$__interval_ms` too is the step.
+  if (macro || refs.some((r) => r.name === '__interval_ms')) {
+    if (min.unsure !== undefined) say('minStepUnsure', { step: min.unsure });
+    if (min.log === true) say('logStep');
+    if (min.points != null) say('maxPoints', { points: min.points });
+  }
   return { text: apply(text, edits), notes };
 }
 
@@ -250,6 +276,10 @@ class Writer {
     }
     const op = q.op?.text ?? '';
     const matcher = q.place === 'eq' || q.place === 're';
+    for (const { r, v } of known) {
+      if (v?.empty === true && !NEGATIVE.has(op) && matcher && q.label !== v.label)
+        this.notes.push(note('emptyElsewhere', this.at, { name: r.name }));
+    }
     const plans = known.flatMap((x) => (x.v === undefined ? [] : [x.v]));
     // Where the source compares with an empty text, so does a negative matcher here.
     const none = (v: VarPlan): boolean => NEGATIVE.has(op) && (v.as === 'open' || v.empty);
@@ -273,8 +303,9 @@ class Writer {
       .map((p, i) => {
         if (p.kind === 'text') return quoteBody(literal(p.s), true);
         if (p.kind === 'value') return quoteBody(p.s, true);
+        // In braces before a letter, or before an empty value, since what comes after that must not join the name.
         const next = pieces[i + 1];
-        const after = next === undefined ? '' : next.kind === 'ref' ? '$' : next.s.charAt(0);
+        const after = next === undefined ? '' : next.kind === 'ref' ? '$' : next.s.charAt(0) || '_';
         return refText('', p.s, after);
       })
       .join('');
@@ -434,17 +465,35 @@ export function fillIn(
   return { text: out, filled, left };
 }
 
-/** Whether a text of a query without a stated language is a log query: a selector alone, or one with a pipeline. */
-export function looksLikeLogs(text: string): boolean {
-  const s = blanked(text, scan(text, 'logql'));
-  if (/\|[=~>]|\}\s*!=|\}\s*!~|\}\s*\|/.test(s)) return true;
-  if (/\b(count_over_time|bytes_rate|bytes_over_time|absent_over_time)\s*\(\s*\{/.test(s))
-    return true;
-  return /^\s*\{[^}]*\}\s*$/.test(s) && !text.includes('__name__');
+/**
+ * Whether a text of a query without a stated language is a log query: a selector alone, or one with a pipeline. A
+ * comparison with a number is none. `sure` false when the text can be of either language.
+ */
+export function looksLikeLogs(text: string): { readonly logs: boolean; readonly sure: boolean } {
+  const x = scan(text, 'logql');
+  const plain = blanked(text, x);
+  // PromQL has no `|` outside strings.
+  if (plain.includes('|')) return { logs: true, sure: true };
+  if (/\b(bytes_rate|bytes_over_time)\s*\(\s*\{/.test(plain)) return { logs: true, sure: true };
+  // A selector, then `!=` or `!~` and a string: PromQL compares with numbers only.
+  let before = '';
+  let from = 0;
+  for (const [a, b] of x.skipped) {
+    const gap = `${before}${plain.slice(from, a)}`.trimEnd();
+    if (text[a] !== '#' && /[)}]\s*!(=|~)$/.test(gap.slice(-200)))
+      return { logs: true, sure: true };
+    before = gap.slice(-200);
+    from = b;
+  }
+  // `{a="b"}` without a metric's name: PromQL takes it, but hardly anybody writes it.
+  const nameless = /(^|[^A-Za-z0-9_:\s])\s*\{/.test(plain) && !text.includes('__name__');
+  return nameless ? { logs: true, sure: false } : { logs: false, sure: true };
 }
 
-/** A string literal of PromQL whose `$` are not read as references by the server or by `label_replace`. */
-const promString = (s: string): string => `"${quoteBody(s, false)}"`;
+/** A string literal of PromQL whose `$` are not read as references by the server. */
+const promString = (s: string): string => `"${quoteBody(s, true)}"`;
+/** A text as the replacement of `label_replace`, which reads `$1` and `${name}` itself, and `$$` as `$`. */
+const replacement = (s: string): string => s.replaceAll('$', '$$$$');
 
 /** The label that a packed query names its series by, and the one that keeps its queries apart. */
 export const PACK_NAME = 'import_name';
@@ -476,13 +525,13 @@ export function packed(text: string, legend: string, ref: string): string {
   const first = parts[0];
   const start = first !== undefined && 'text' in first ? first.text : '';
   if (start !== '') {
-    q = `label_replace(${q}, ${promString(PACK_NAME)}, ${promString(start)}, "", "")`;
+    q = `label_replace(${q}, ${promString(PACK_NAME)}, ${promString(replacement(start))}, "", "")`;
   }
   for (const p of start === '' ? parts : parts.slice(1)) {
     q =
       'label' in p
         ? `label_join(${q}, ${promString(PACK_NAME)}, "", ${promString(PACK_NAME)}, ${promString(p.label)})`
-        : `label_replace(${q}, ${promString(PACK_NAME)}, ${promString(`\${1}${p.text}`)}, ${promString(PACK_NAME)}, "(.*)")`;
+        : `label_replace(${q}, ${promString(PACK_NAME)}, ${promString(`\${1}${replacement(p.text)}`)}, ${promString(PACK_NAME)}, "(.*)")`;
   }
   return `label_replace(${q}, ${promString(PACK_REF)}, ${promString(ref)}, "", "")`;
 }

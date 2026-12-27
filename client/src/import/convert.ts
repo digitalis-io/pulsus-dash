@@ -39,7 +39,7 @@ import {
   type PanelReport,
   type VariableReport,
 } from './report';
-import { langOfSource } from './sources';
+import { langOfSource, sourceVariable } from './sources';
 import {
   planVariables,
   type Answers,
@@ -151,10 +151,16 @@ function refreshOf(s: string, notes: Note[]): string | null {
   return next?.r ?? null;
 }
 
-/** A time of the source as ours; null when it has no equal here. */
-function timeOf(s: string): { time: string; same: boolean } | null {
+interface Time {
+  readonly time: string;
+  readonly same: boolean;
+}
+
+/** A time of the source as ours; null when it has no equal here. As the end of a range `now/d` is the day's end. */
+function timeOf(s: string, end: boolean): Time | null {
   const t = s.trim();
   if (/^\d{12,14}$/.test(t)) return { time: new Date(Number(t)).toISOString(), same: true };
+  if (end && /^now(-\d+[dwMyQ])?\/(fQ|fy|[dwMyQ])$/.test(t)) return { time: 'now', same: false };
   if (/^now(\/d|-[1-9]\d{0,4}[smhdw])?$/.test(t) || isRfc3339Offset(t))
     return { time: t, same: true };
   if (/^\d{4}-\d{2}-\d{2}/.test(t)) {
@@ -171,6 +177,17 @@ function timeOf(s: string): { time: string; same: boolean } | null {
   if (long !== null)
     return { time: `now-${String(Number(long[1]) * (long[2] === 'M' ? 30 : 365))}d`, same: false };
   return null;
+}
+
+/** Whether a range of ours can be empty: `now/d` is now at midnight, so only `now` is always after it. */
+function empty(from: string, to: string): boolean {
+  const ago = (t: string): number | null =>
+    t === 'now' || t === 'now/d' ? 0 : t.startsWith('now-') ? durationMs(t.slice(4)) : null;
+  const [a, b] = [ago(from), ago(to)];
+  if (from === 'now/d' && to === 'now') return false;
+  if (a !== null && b !== null) return a <= b;
+  if (a !== null || b !== null) return b === null;
+  return Date.parse(from) >= Date.parse(to);
 }
 
 function zoneOf(z: string, notes: Note[]): string | null {
@@ -208,11 +225,11 @@ function tagsOf(xs: readonly unknown[], notes: Note[]): string[] {
 function head(s: SourceBoard, notes: Note[]): Omit<BoardSpec, 'panels' | 'sections'> {
   const title = line(s.title, 200) || 'Untitled';
   if (Array.from(s.title.trim()).length > 200) notes.push(note('titleCut', '', {}));
-  const from = timeOf(s.from);
-  const to = timeOf(s.to);
-  const time =
-    from === null || to === null ? { from: 'now-6h', to: 'now' } : { from: from.time, to: to.time };
-  if ((s.from !== '' || s.to !== '') && !(from?.same === true && to?.same === true)) {
+  const from = timeOf(s.from, false);
+  const to = timeOf(s.to, true);
+  const none = from === null || to === null || empty(from.time, to.time);
+  const time = none ? { from: 'now-6h', to: 'now' } : { from: from.time, to: to.time };
+  if ((s.from !== '' || s.to !== '') && (none || !from.same || !to.same)) {
     notes.push(
       note('boardTime', '', { from: `${s.from} – ${s.to}`, to: `${time.from} – ${time.to}` }),
     );
@@ -259,20 +276,43 @@ function usedVariables(plan: VariablePlan, items: readonly Item[]): Set<string> 
   return used;
 }
 
-/** How many data sources of metrics the file names. */
-function metricSources(s: SourceBoard, plan: VariablePlan): number {
-  const seen = new Set<string>();
-  const add = (ds: unknown): void => {
-    if (langOfSource(ds, plan.sources) !== 'promql') return;
-    const name = typeof ds === 'string' ? ds : text(ds, 'uid');
-    if (name !== '') seen.add(name.replace(/^\$\{(\w+)\}$/, '$$$1'));
-  };
-  for (const p of s.groups.flatMap((g) => g.panels)) {
-    const targets = list(p.raw, 'targets');
-    if (targets.length === 0) continue;
-    for (const t of targets) add(own(t, 'datasource') ?? own(p.raw, 'datasource'));
+/** A data source by its name, one that is chosen by a variable by what the variable has saved; '' for the default. */
+function sourceName(ds: unknown, s: SourceBoard): string {
+  const v = sourceVariable(ds);
+  const name = (x: unknown): string => (typeof x === 'string' ? x : text(x, 'uid'));
+  if (v === '') return name(ds);
+  const chosen = s.variables.find((x) => text(x.raw, 'name') === v);
+  return text(chosen?.raw, 'current', 'value') || `$${v}`;
+}
+
+/** The sources of metrics and of logs that a panel's queries read, by name. */
+function readsOf(
+  p: SourcePanel,
+  s: SourceBoard,
+  plan: VariablePlan,
+): Record<'promql' | 'logql', Set<string>> {
+  const out = { promql: new Set<string>(), logql: new Set<string>() };
+  const whole = own(p.raw, 'datasource');
+  for (const t of list(p.raw, 'targets')) {
+    if (own(t, 'hide') === true || text(t, 'expr').trim() === '') continue;
+    const ds = own(t, 'datasource') ?? whole;
+    const lang = langOfSource(ds, plan.sources) ?? langOfSource(whole, plan.sources);
+    if (lang === 'promql' || lang === 'logql') out[lang].add(sourceName(ds, s));
+    // Without a stated language a query is of either.
+    else if (lang === null) {
+      out.promql.add(sourceName(ds, s));
+      out.logql.add(sourceName(ds, s));
+    }
   }
-  return seen.size;
+  return out;
+}
+
+/** The source of metrics that most panels read, and how many there are. */
+function mainSource(reads: readonly ReadonlySet<string>[]): { name: string; count: number } {
+  const n = new Map<string, number>();
+  for (const r of reads) for (const name of r) n.set(name, (n.get(name) ?? 0) + 1);
+  const best = [...n].reduce((a, b) => (b[1] > a[1] ? b : a), ['', 0]);
+  return { name: best[0], count: n.size };
 }
 
 /** What a refused panel becomes: a text with its queries. */
@@ -490,6 +530,24 @@ export function convertBoard(s: SourceBoard, answers: Answers): readonly Convert
   if (got === null) return [];
   const { plan, used, items, parts } = got;
 
+  // Saved filters apply to every query of their source there, and to none here.
+  const reads = new Map(items.map((i) => [i, readsOf(i.source, s, plan)]));
+  for (const v of plan.variables) {
+    if (!v.notes.some((n) => n.code === 'varAdhocSet')) continue;
+    const raw = s.variables.find((x) => x.at === v.at)?.raw;
+    const ds = own(raw, 'datasource');
+    const [lang, name] = [langOfSource(ds, plan.sources), ds == null ? '' : sourceName(ds, s)];
+    for (const [i, r] of reads) {
+      const read = [...(lang === 'logql' ? [] : r.promql), ...(lang === 'promql' ? [] : r.logql)];
+      if (i.panel.kind !== 'text' && read.some((x) => name === '' || x === '' || x === name))
+        i.panel = { ...i.panel, uses: [...new Set([...i.panel.uses, v.source])] };
+    }
+  }
+  const main = {
+    promql: mainSource([...reads.values()].map((r) => r.promql)),
+    logql: mainSource([...reads.values()].map((r) => r.logql)),
+  };
+
   const unsure = new Set<string>();
   const variables = plan.variables.map((v): VariableReport => {
     const direct = items.filter((i) => i.panel.uses.includes(v.source)).length;
@@ -517,14 +575,18 @@ export function convertBoard(s: SourceBoard, answers: Answers): readonly Convert
   ) {
     board.push(note('stepFollowsWidth', ''));
   }
-  const sources = metricSources(s, plan);
-  if (sources > 1) board.push(note('sources', '', { count: sources }));
+  if (main.promql.count > 1) board.push(note('sources', '', { count: main.promql.count }));
 
   const reportOf = (i: Item): PanelReport => {
     const names = i.panel.uses.filter((u) => unsure.has(u));
     const notes = ordered([
       ...i.panel.notes.filter((n) => !NOISE.has(n.code)),
       ...names.map((name) => note('variable', i.source.at, { name })),
+      ...(['promql', 'logql'] as const).flatMap((lang) =>
+        [...(reads.get(i)?.[lang] ?? [])]
+          .filter((name) => name !== main[lang].name)
+          .map((name) => note('otherSource', i.source.at, { name: name || 'the default one' })),
+      ),
     ]);
     return {
       source: i.source.id,

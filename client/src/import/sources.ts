@@ -5,9 +5,10 @@ export type SourceLang =
   'promql' | 'logql' | 'sql' | 'traces' | 'profiles' | 'expression' | 'other';
 
 const TYPES: readonly (readonly [RegExp, SourceLang])[] = [
+  // Plugins of one family: the store of logs or traces has the name of the one of metrics in its own.
+  [/loki|victorialogs|victoriametrics-logs/i, 'logql'],
+  [/tempo|jaeger|zipkin|tracing|victoriametrics-traces/i, 'traces'],
   [/prometheus|mimir|cortex|thanos|victoriametrics/i, 'promql'],
-  [/loki|victorialogs/i, 'logql'],
-  [/tempo|jaeger|zipkin|tracing/i, 'traces'],
   [/pyroscope|phlare|parca/i, 'profiles'],
   [/clickhouse|postgres|mysql|mssql|sqlite|bigquery|snowflake|oracle|sql/i, 'sql'],
   [/^__expr__$/, 'expression'],
@@ -26,6 +27,12 @@ export function sourceVariable(ds: unknown): string {
   const s = typeof ds === 'string' ? ds : text(ds, 'uid');
   const m = /^\$(?:\{([A-Za-z_]\w*)(?::\w+)?\}|([A-Za-z_]\w*))$/.exec(s);
   return m?.[1] ?? m?.[2] ?? '';
+}
+
+/** Whether a data source has a type of its own that nothing here knows. */
+export function isAlien(ds: unknown): boolean {
+  const type = text(ds, 'type');
+  return type !== '' && !['datasource', 'mixed'].includes(type) && langOfType(type) === null;
 }
 
 /** The language of a data source; `chosen` has that of each data source variable. */

@@ -19,7 +19,8 @@ function run(raw: object, queries: readonly TableQuery[], refs?: Record<string, 
     options: p.part(new Map(Object.entries(map))),
     unit: p.unit,
     thresholds: p.thresholds,
-    codes: p.notes.map((n) => n.code),
+    // That the source's column of times isn't there is said of most tables.
+    codes: p.notes.filter((n) => n.args?.['what'] !== 'column Time').map((n) => n.code),
   };
 }
 

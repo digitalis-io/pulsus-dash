@@ -202,9 +202,9 @@ it('4: overrides of label columns are not lost', async () => {
   expect((await on('thresholds', STEPS)).verdict).toBe('approximated');
   expect((await on('displayName', 'Name')).notes).toContain('a → Name');
   // The query doesn't say its labels, so nobody knows what the pattern hides.
-  expect((await on('custom.hidden', true, 'x', { id: 'byRegexp', options: '/a.*/' })).verdict).toBe(
-    'approximated',
-  );
+  expect(
+    (await on('custom.hidden', true, 'x', { id: 'byRegexp', options: '/^a.*/' })).verdict,
+  ).toBe('approximated');
 });
 
 it('5: saved filters make each panel of their source approximated', async () => {

@@ -16,7 +16,11 @@ const none = new Map<string, 'text' | 'open'>();
 
 /** One query variable, and what a matcher on it becomes. */
 function one(query: unknown, list: readonly string[] | null, more: object = {}, type = 'query') {
-  const p = planVariables([variable('v', type, query, more)], answers({ v: list }), none);
+  const p = planVariables(
+    [variable('v', type, query, more)],
+    answers({ v: list, 'v (label)': null }),
+    none,
+  );
   expect(p.questions).toEqual([]);
   const v = p.variables[0];
   if (v?.def != null) {
@@ -111,7 +115,7 @@ describe('label values', () => {
       ['varFilter'],
     ]);
     expect(q('label_values(up{x="1"}, pod)', 'a|b')).toEqual([
-      'label_values(up{x="1", pod=~".*(?:a|b).*"}, pod)',
+      'label_values(up{x="1", pod=~".*(?:^a|b\\x24).*"}, pod)',
       ['varFilter'],
     ]);
     expect(q('label_values(up{}, pod)', '/a\\.b$/')).toEqual([
@@ -198,7 +202,7 @@ describe('label values', () => {
     // Never asked again in the source: the saved list.
     expect(
       one('label_values(up, pod)', ['new'], { refresh: 0, options: [{ value: 'old' }] }).def,
-    ).toMatchObject({ kind: 'custom', values: ['new'] });
+    ).toMatchObject({ kind: 'custom', values: ['old'] });
   });
 
   it('the sum under All is the source’s, for a fixed list and for a filter', () => {

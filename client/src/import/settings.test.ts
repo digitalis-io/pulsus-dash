@@ -204,9 +204,13 @@ const SAMPLES: Record<string, Sample> = {
   'o.sortBy': [[], [{ displayName: 'Value' }]],
   'o.frameIndex': [0, 1],
   'o.footer': [
-    { show: true, reducer: ['sum'] },
-    { show: true, reducer: ['max'] },
+    { show: true, countRows: false },
+    { show: true, countRows: true },
   ],
+  'o.footer.show': [false, true, { 'o.footer.reducer': ['sum'] }],
+  'o.footer.reducer': [['sum'], ['max'], { 'o.footer.show': true }],
+  'c.cellOptions.type': ['auto', 'gauge'],
+  'c.cellOptions.mode': ['basic', 'lcd', { 'c.cellOptions.type': 'gauge' }],
   'o.cellHeight': ['sm', 'lg'],
   'o.showTypeIcons': [false, true],
   'o.enablePagination': [false, true],
@@ -249,7 +253,7 @@ const SAMPLES: Record<string, Sample> = {
   'c.pointColor': ['a', 'b'],
   'c.pointSymbol': ['circle', 'square'],
   'c.showValues': [false, true],
-  'c.cellOptions': [{ type: 'auto' }, { type: 'gauge' }],
+  'c.cellOptions': [{ applyToRow: false }, { applyToRow: true }],
   'c.displayMode': ['auto', 'json-view'],
   'c.align': ['left', 'right'],
   'c.width': [100, 200],
@@ -493,13 +497,56 @@ it.each([
 });
 
 const DIR = join(import.meta.dirname, '../../../api/fixtures/dashboard-import');
-/** Members of a panel that say nothing about what it shows, or nothing without another one. */
+/**
+ * Members of a panel that say nothing about what it shows; the members of the form itself; a lost override, which is
+ * named by what it sets; and what is said by a note that is there already.
+ */
 const NOTHING =
-  /\/(pluginVersion|transparent|repeatDirection|maxPerRow|hideTimeOverride|scopedVars|editorMode|refId|format|yHistogram|matcher|filterable|\$\$hashKey|seriesOverrides|renderer|uid)(\/|$)/;
+  /\/(pluginVersion|editorMode|refId|format|matcher|uid|id|kind|group|version)(\/|$)|\/overrides\/\d+\/properties\/\d+\/value\//;
+const SAID = new Set([
+  // HTML is not drawn, whatever the mode is.
+  'kinds.json/panels/4/options/mode',
+  // Its series have no buckets.
+  'kinds.json/panels/7/options/calculate',
+  // The name of the metric is reserved, or the panel is a saved copy.
+  'kinds.json/panels/14/targets/0/instant',
+  'old-rows.json/rows/1/panels/1/targets/0/expr',
+  'repeats.json/panels/6/targets/0/expr',
+  // `Time 1` and `kind 1` stand for the columns of all queries.
+  'tables.json/panels/0/transformations/1/options/excludeByName/Time 2',
+  'tables.json/panels/1/transformations/1/options/excludeByName/kind 2',
+  'tables.json/panels/1/transformations/1/options/excludeByName/kind 3',
+  // Thresholds that are left out, or are one colour for all.
+  'stats.json/panels/3/fieldConfig/defaults/thresholds/mode',
+  'stats.json/panels/4/fieldConfig/defaults/thresholds/mode',
+  // A query runs over time unless it says otherwise.
+  'tables.json/panels/5/targets/0/range',
+]);
+/** Other values, of which one at least says something else than a setting's own. */
+const others = (v: unknown): unknown[] =>
+  typeof v === 'number'
+    ? [v + 7, v + 0.3, 0]
+    : typeof v === 'boolean'
+      ? [!v]
+      : [
+          'zz-other',
+          'percentage',
+          'max',
+          'red',
+          'hidden',
+          'normal',
+          'number',
+          '7',
+          'none',
+          'background',
+          'vertical',
+          'inner',
+          'loki',
+        ];
 
 it(
-  'of the fixtures: without any one member of a panel, the board or the report is another',
-  { timeout: 120_000 },
+  'of the fixtures: any one member of a panel that goes or changes gives another board or report',
+  { timeout: 200_000 },
   async () => {
     const silent: string[] = [];
     let tried = 0;
@@ -514,21 +561,24 @@ it(
       const visit = async (v: unknown, path: string, inside: boolean): Promise<void> => {
         if (typeof v !== 'object' || v === null) return;
         const holder = v as Json;
-        for (const k of Object.keys(holder)) {
-          const child = holder[k];
+        for (const [k, child] of Object.entries(holder)) {
           const at = `${path}/${k}`;
-          const now = inside || /\/(options|fieldConfig|targets)$/.test(at);
-          if (now && !NOTHING.test(at) && child !== null && child !== '' && child !== false) {
-            tried += 1;
-            Reflect.deleteProperty(holder, k);
-            if ((await convert(f.source, answers)) === whole)
-              silent.push(`${name}${at} ${JSON.stringify(child).slice(0, 60)}`);
-            // In its place again, for the order of a list or an object.
-            const rest = Object.entries(holder);
-            for (const [x] of rest) Reflect.deleteProperty(holder, x);
-            Object.assign(holder, Object.fromEntries([...rest, [k, child]]));
+          const now =
+            inside || /\/(panels|elements)\/.*\/(options|fieldConfig|targets|queries)$/.test(at);
+          if (typeof child === 'object' && child !== null) {
+            await visit(child, at, now);
+            continue;
           }
-          await visit(child, at, now);
+          if (!now || NOTHING.test(at) || SAID.has(`${name}${at}`) || child === null) continue;
+          tried += 1;
+          let told = false;
+          for (const x of [null, ...others(child)]) {
+            holder[k] = x;
+            told = (await convert(f.source, answers)) !== whole;
+            if (told) break;
+          }
+          holder[k] = child;
+          if (!told) silent.push(`${name}${at} ${JSON.stringify(child)}`);
         }
       };
       await visit(f.source, '', false);

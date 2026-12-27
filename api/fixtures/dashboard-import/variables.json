@@ -823,11 +823,11 @@
       },
       "report": {
         "verdicts": {
-          "exact": 3,
-          "approximated": 6,
+          "exact": 0,
+          "approximated": 9,
           "missing": 0
         },
-        "look": 3,
+        "look": 0,
         "board": [],
         "variables": [
           {
@@ -1002,7 +1002,7 @@
                 }
               }
             ],
-            "panels": 0
+            "panels": 9
           },
           {
             "name": "unused",
@@ -1052,6 +1052,14 @@
                 }
               },
               {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/0",
+                "args": {
+                  "name": "filters"
+                }
+              },
+              {
                 "code": "titleVariable",
                 "level": "look",
                 "at": "/panels/0",
@@ -1068,8 +1076,16 @@
             "target": [
               "p2"
             ],
-            "verdict": "exact",
+            "verdict": "approximated",
             "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/1",
+                "args": {
+                  "name": "filters"
+                }
+              },
               {
                 "code": "titleVariable",
                 "level": "look",
@@ -1087,8 +1103,16 @@
             "target": [
               "p3"
             ],
-            "verdict": "exact",
+            "verdict": "approximated",
             "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/2",
+                "args": {
+                  "name": "filters"
+                }
+              },
               {
                 "code": "titleVariable",
                 "level": "look",
@@ -1114,6 +1138,14 @@
                 "at": "/panels/3",
                 "args": {
                   "name": "disk"
+                }
+              },
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/3",
+                "args": {
+                  "name": "filters"
                 }
               },
               {
@@ -1144,6 +1176,14 @@
                 }
               },
               {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/4",
+                "args": {
+                  "name": "filters"
+                }
+              },
+              {
                 "code": "titleVariable",
                 "level": "look",
                 "at": "/panels/4",
@@ -1168,6 +1208,14 @@
                 "at": "/panels/5",
                 "args": {
                   "name": "search"
+                }
+              },
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/5",
+                "args": {
+                  "name": "filters"
                 }
               },
               {
@@ -1220,6 +1268,14 @@
                 }
               },
               {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/6",
+                "args": {
+                  "name": "filters"
+                }
+              },
+              {
                 "code": "titleVariable",
                 "level": "look",
                 "at": "/panels/6",
@@ -1264,6 +1320,14 @@
                 }
               },
               {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/7",
+                "args": {
+                  "name": "filters"
+                }
+              },
+              {
                 "code": "titleVariable",
                 "level": "look",
                 "at": "/panels/7",
@@ -1283,8 +1347,16 @@
             "target": [
               "p9"
             ],
-            "verdict": "exact",
+            "verdict": "approximated",
             "notes": [
+              {
+                "code": "variable",
+                "level": "approximated",
+                "at": "/panels/8",
+                "args": {
+                  "name": "filters"
+                }
+              },
               {
                 "code": "titleVariable",
                 "level": "look",

@@ -205,125 +205,131 @@
           "from": "now-1h",
           "to": "now"
         },
-        "panels": [
-          {
-            "title": "Up",
-            "query": {
-              "lang": "promql",
-              "text": "sum(up)"
-            },
-            "vis": {
-              "kind": "stat",
-              "unit": {
-                "id": "none"
-              },
-              "fields": {
-                "defaults": {
-                  "noValue": "N/A"
-                }
-              },
-              "thresholds": {
-                "direction": "below",
-                "steps": [
-                  {
-                    "value": 0.9999999999999999,
-                    "state": "failing",
-                    "label": "< 1"
-                  }
-                ]
-              },
-              "options": {
-                "reducer": "last",
-                "sort": "none",
-                "layout": "single",
-                "colourMode": "background",
-                "textMode": "value",
-                "graphMode": "none"
-              }
-            },
-            "id": "p1",
-            "grid": {
-              "x": 0,
-              "y": 0,
-              "w": 3,
-              "h": 5
-            }
-          },
-          {
-            "title": "Average load",
-            "query": {
-              "lang": "promql",
-              "text": "(host_load\n)"
-            },
-            "vis": {
-              "kind": "stat",
-              "unit": {
-                "id": "custom",
-                "suffix": "load"
-              },
-              "options": {
-                "reducer": "mean",
-                "sort": "none",
-                "layout": "single",
-                "colourMode": "none",
-                "textMode": "value",
-                "graphMode": "none"
-              }
-            },
-            "id": "p2",
-            "grid": {
-              "x": 3,
-              "y": 0,
-              "w": 3,
-              "h": 5
-            }
-          },
-          {
-            "title": "Disk",
-            "query": {
-              "lang": "promql",
-              "text": "(disk_used_percent\n)"
-            },
-            "vis": {
-              "kind": "gauge",
-              "unit": {
-                "id": "percent"
-              },
-              "thresholds": {
-                "direction": "above",
-                "steps": [
-                  {
-                    "value": 70,
-                    "state": "degraded",
-                    "label": ""
-                  },
-                  {
-                    "value": 90,
-                    "state": "failing",
-                    "label": ""
-                  }
-                ]
-              },
-              "options": {
-                "reducer": "mean",
-                "sort": "none",
-                "min": 0,
-                "max": 100,
-                "layout": "single"
-              }
-            },
-            "id": "p3",
-            "grid": {
-              "x": 6,
-              "y": 0,
-              "w": 6,
-              "h": 5
-            }
-          }
-        ],
+        "panels": [],
         "sections": [
           {
             "id": "s1",
+            "title": "Hidden title",
+            "collapsed": false,
+            "panels": [
+              {
+                "title": "Up",
+                "query": {
+                  "lang": "promql",
+                  "text": "sum(up)"
+                },
+                "vis": {
+                  "kind": "stat",
+                  "unit": {
+                    "id": "none"
+                  },
+                  "fields": {
+                    "defaults": {
+                      "noValue": "N/A"
+                    }
+                  },
+                  "thresholds": {
+                    "direction": "below",
+                    "steps": [
+                      {
+                        "value": 0.9999999999999999,
+                        "state": "failing",
+                        "label": "< 1"
+                      }
+                    ]
+                  },
+                  "options": {
+                    "reducer": "last",
+                    "sort": "none",
+                    "layout": "single",
+                    "colourMode": "background",
+                    "textMode": "value",
+                    "graphMode": "none"
+                  }
+                },
+                "id": "p1",
+                "grid": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 3,
+                  "h": 5
+                }
+              },
+              {
+                "title": "Average load",
+                "query": {
+                  "lang": "promql",
+                  "text": "(host_load\n)"
+                },
+                "vis": {
+                  "kind": "stat",
+                  "unit": {
+                    "id": "custom",
+                    "suffix": "load"
+                  },
+                  "options": {
+                    "reducer": "mean",
+                    "sort": "none",
+                    "layout": "single",
+                    "colourMode": "none",
+                    "textMode": "value",
+                    "graphMode": "none"
+                  }
+                },
+                "id": "p2",
+                "grid": {
+                  "x": 3,
+                  "y": 0,
+                  "w": 3,
+                  "h": 5
+                }
+              },
+              {
+                "title": "Disk",
+                "query": {
+                  "lang": "promql",
+                  "text": "(disk_used_percent\n)"
+                },
+                "vis": {
+                  "kind": "gauge",
+                  "unit": {
+                    "id": "percent"
+                  },
+                  "thresholds": {
+                    "direction": "above",
+                    "steps": [
+                      {
+                        "value": 70,
+                        "state": "degraded",
+                        "label": ""
+                      },
+                      {
+                        "value": 90,
+                        "state": "failing",
+                        "label": ""
+                      }
+                    ]
+                  },
+                  "options": {
+                    "reducer": "mean",
+                    "sort": "none",
+                    "min": 0,
+                    "max": 100,
+                    "layout": "single"
+                  }
+                },
+                "id": "p3",
+                "grid": {
+                  "x": 6,
+                  "y": 0,
+                  "w": 6,
+                  "h": 5
+                }
+              }
+            ]
+          },
+          {
+            "id": "s2",
             "title": "Network",
             "collapsed": true,
             "panels": [

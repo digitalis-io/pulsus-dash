@@ -32,13 +32,22 @@ export class Notes {
 
 const one = <T extends string>(set: readonly T[], v: unknown): T | undefined =>
   set.find((x) => x === v);
+/** The same of the member `k`, with a note when it says something that we lack. */
+function pick<T extends string>(set: readonly T[], o: Rec, k: string, n: Notes): T | undefined {
+  const v = text(o, k);
+  const got = one(set, v);
+  if (got === undefined && v !== '' && v !== 'auto' && v !== 'none')
+    n.say('lineOption', { what: `${k} ${v}` });
+  return got;
+}
 
 /** The legend: a list or a table, with the values that ours shows. */
 export function legendOf(options: Rec, n: Notes): PanelVis['legend'] {
   const l = rec(options, 'legend');
   if (Object.keys(l).length === 0) return { mode: 'list', placement: 'bottom', value: 'none' };
   const mode = text(l, 'displayMode');
-  if (own(l, 'showLegend') === false || mode === 'hidden') return { mode: 'hidden' };
+  if (own(l, 'showLegend') === false || own(l, 'isVisible') === false || mode === 'hidden')
+    return { mode: 'hidden' };
   const calcs = list(l, 'calcs').filter((c): c is string => typeof c === 'string');
   const table = mode === 'table' || (mode === '' && flag(l, 'asTable'));
   const right = text(l, 'placement') === 'right';
@@ -61,11 +70,11 @@ const HALF = (v: number): number => Math.round(v * 2) / 2;
 export function lineOptions(raw: Rec, n: Notes): Options {
   const c = rec(raw, 'fieldConfig', 'defaults', 'custom');
   const o: Options = {};
-  const draw = one(OPTION_VALUES.drawStyle, text(c, 'drawStyle'));
+  const draw = pick(OPTION_VALUES.drawStyle, c, 'drawStyle', n);
   if (draw !== undefined && draw !== 'line') o.drawStyle = draw;
   o.lineWidth = HALF(clamp(number(c, 'lineWidth') ?? 1, 0, 10));
   o.fillOpacity = Math.round(clamp(number(c, 'fillOpacity') ?? 0, 0, 100));
-  const gradient = one(OPTION_VALUES.gradientMode, text(c, 'gradientMode'));
+  const gradient = pick(OPTION_VALUES.gradientMode, c, 'gradientMode', n);
   if (gradient !== undefined && gradient !== 'none') o.gradientMode = gradient;
   const style = text(c, 'lineStyle', 'fill');
   if (style === 'dash' || style === 'square') {
@@ -76,7 +85,7 @@ export function lineOptions(raw: Rec, n: Notes): Options {
     const [a, b] = [px(on), px(off)];
     if (a !== null && b !== null) o.dash = [a, b];
   } else if (style === 'dot') o.lineStyle = 'dot';
-  const shape = one(OPTION_VALUES.lineInterpolation, text(c, 'lineInterpolation'));
+  const shape = pick(OPTION_VALUES.lineInterpolation, c, 'lineInterpolation', n);
   if (shape !== undefined && shape !== 'linear') o.lineInterpolation = shape;
   const span = own(c, 'spanNulls');
   if (flag(c, NULLS_ZERO)) o.nulls = 'zero';
@@ -87,7 +96,7 @@ export function lineOptions(raw: Rec, n: Notes): Options {
   }
   const gap = own(c, 'insertNulls');
   if (typeof gap === 'number' && gap >= 1) o.gapAboveMs = Math.round(gap);
-  const points = one(OPTION_VALUES.showPoints, text(c, 'showPoints'));
+  const points = pick(OPTION_VALUES.showPoints, c, 'showPoints', n);
   if (points !== undefined && points !== 'auto') o.showPoints = points;
   const size = number(c, 'pointSize');
   if (size !== null && (points === 'always' || draw === 'points'))
@@ -167,6 +176,7 @@ export function statOptions(raw: Rec, single: boolean, instant: boolean, n: Note
     n.say('statOption', { what: 'textMode value' });
   }
   if (text1 === 'none') n.say('statOption', { what: 'textMode none' });
+  if (colour === 'background_solid') n.say('statOption', { what: `colorMode ${colour}` });
   if (flag(o, 'showPercentChange')) n.say('statOption', { what: 'showPercentChange' });
   const orientation = one(['horizontal', 'vertical'] as const, text(o, 'orientation'));
   return {
@@ -202,7 +212,7 @@ export function gaugeOptions(raw: Rec, instant: boolean, n: Notes): Options {
 
 export function barGaugeOptions(raw: Rec, instant: boolean, n: Notes): Options {
   const o = rec(raw, 'options');
-  const mode = one(OPTION_VALUES.bargaugeMode, text(o, 'displayMode'));
+  const mode = pick(OPTION_VALUES.bargaugeMode, o, 'displayMode', n);
   return {
     reducer: reducer(o, instant, n),
     sort: 'none',
@@ -213,7 +223,13 @@ export function barGaugeOptions(raw: Rec, instant: boolean, n: Notes): Options {
   };
 }
 
-export function barChartOptions(raw: Rec, instant: boolean, n: Notes): Options {
+/** `labels`: of the rows of the one table that the bars are; null when they are series. */
+export function barChartOptions(
+  raw: Rec,
+  instant: boolean,
+  n: Notes,
+  labels: readonly string[] | null,
+): Options {
   const o = rec(raw, 'options');
   const x = text(o, 'xField');
   const series = flag(o, 'bySeries');
@@ -221,10 +237,13 @@ export function barChartOptions(raw: Rec, instant: boolean, n: Notes): Options {
   const stacking = text(o, 'stacking');
   if (stacking === 'normal' || stacking === 'percent') n.say('unstacked');
   if (x === '' && !series) n.say('barsBySeries');
+  // A field for the bars that is their one label. Any other is time, no field at all, or has several bars.
+  const by = labels?.includes(x) === true && FILTER_LABEL.test(x);
+  if (x !== '' && !(by && labels.length === 1)) n.say('barsField', { field: x });
   return {
     reducer: reducer(o, instant, n),
     sort: 'none',
-    ...(FILTER_LABEL.test(x) ? { categoryBy: x } : {}),
+    ...(by ? { categoryBy: x } : {}),
     orientation: text(o, 'orientation') === 'horizontal' ? 'horizontal' : 'vertical',
     ...(text(o, 'showValue') === 'never' ? { valueLabels: false } : {}),
     ...span(rec(raw, 'fieldConfig', 'defaults')),
@@ -249,7 +268,8 @@ export function histogramOptions(raw: Rec, n: Notes): Options {
   const o = rec(raw, 'options');
   const count = number(o, 'bucketCount');
   const size = number(o, 'bucketSize');
-  if ((number(o, 'bucketOffset') ?? 0) !== 0) n.say('histogramOption', { what: 'bucketOffset' });
+  if ((number(o, 'bucketOffset') ?? 0) !== 0)
+    n.say('histogramOption', { what: `bucketOffset ${String(number(o, 'bucketOffset'))}` });
   // Ours groups by a label; the source has a histogram for each series unless they are combined.
   if (own(o, 'combine') !== true) n.say('histogramOption', { what: 'combine' });
   if (size !== null && size > 0 && size <= HIST_BINS.maxWidth)
@@ -266,8 +286,8 @@ export function logOptions(raw: Rec, n: Notes): Options {
     text(o, 'dedupStrategy')
   ];
   if (own(o, 'showTime') === false) n.say('logOption', { what: 'showTime' });
-  if (flag(o, 'showLabels') || flag(o, 'showCommonLabels'))
-    n.say('logOption', { what: 'showLabels' });
+  for (const k of ['showLabels', 'showCommonLabels'])
+    if (flag(o, k)) n.say('logOption', { what: k });
   return {
     wrap: flag(o, 'wrapLogMessage'),
     order: text(o, 'sortOrder') === 'Ascending' ? 'oldest' : 'newest',
@@ -327,6 +347,8 @@ function mappings(xs: readonly unknown[], n: Notes): ValueMapping[] {
           label(result, match),
           mapped(text(result, 'color'), out.length),
         );
+        // No data has the look of its own here.
+        if (got.note !== null) n.say('stateColours', { what: `${match} ${text(result, 'color')}` });
         out.push(got.mapping);
       }
     } else if (type !== '') lost += 1;
@@ -350,135 +372,4 @@ export function stateOptions(raw: Rec, n: Notes): Options {
     ...(height === null ? {} : { rowHeight: clamp(height, 0.5, 1) }),
     ...(per === null ? {} : { perPage: Math.round(clamp(per, 1, 100)) }),
   };
-}
-
-/** Options that a kind reads above, or that only size and place what it draws. */
-const READ: Readonly<Record<string, readonly string[]>> = {
-  every: [
-    'legend',
-    'tooltip',
-    'reduceOptions',
-    'orientation',
-    'fieldOptions',
-    'single',
-    'bySeries',
-    'alertThreshold',
-  ],
-  line: ['dataLinks'],
-  stat: [
-    'colorMode',
-    'graphMode',
-    'textMode',
-    'showPercentChange',
-    'percentChangeColorMode',
-    'wideLayout',
-  ],
-  gauge: ['showThresholdMarkers', 'sizing', 'minVizWidth', 'minVizHeight'],
-  bargauge: [
-    'displayMode',
-    'showUnfilled',
-    'sizing',
-    'minVizWidth',
-    'minVizHeight',
-    'maxVizHeight',
-  ],
-  barchart: [
-    'xField',
-    'stacking',
-    'showValue',
-    'barWidth',
-    'groupWidth',
-    'barRadius',
-    'fullHighlight',
-    'xTickLabelSpacing',
-  ],
-  pie: ['pieType', 'displayLabels', 'sort'],
-  histogram: ['bucketCount', 'bucketSize', 'bucketOffset', 'combine'],
-  logs: [
-    'dedupStrategy',
-    'enableLogDetails',
-    'prettifyLogMessage',
-    'showCommonLabels',
-    'showLabels',
-    'showTime',
-    'sortOrder',
-    'wrapLogMessage',
-  ],
-  heatmap: [
-    'calculate',
-    'color',
-    'yAxis',
-    'yBuckets',
-    'cellGap',
-    'cellRadius',
-    'rowsFrame',
-    'filterValues',
-    'exemplars',
-    'showValue',
-  ],
-  stateTimeline: ['showValue', 'rowHeight', 'perPage', 'alignValue', 'mergeValues', 'colWidth'],
-  table: ['footer', 'sortBy', 'showHeader', 'frameIndex', 'cellHeight', 'showTypeIcons'],
-};
-/** The same of the `custom` members of a field configuration. */
-const READ_CUSTOM = [
-  'drawStyle',
-  'lineWidth',
-  'fillOpacity',
-  'gradientMode',
-  'lineStyle',
-  'lineInterpolation',
-  'spanNulls',
-  NULLS_ZERO,
-  'insertNulls',
-  'showPoints',
-  'pointSize',
-  'barWidthFactor',
-  'barMaxWidth',
-  'barAlignment',
-  'stacking',
-  'transform',
-  'axisLabel',
-  'axisPlacement',
-  'axisSoftMin',
-  'axisSoftMax',
-  'axisCenteredZero',
-  'axisWidth',
-  'axisColorMode',
-  'scaleDistribution',
-  'thresholdsStyle',
-  'hideFrom',
-  'cellOptions',
-  'displayMode',
-  'align',
-  'width',
-  'minWidth',
-  'hidden',
-  'filterable',
-  'inspect',
-];
-
-/** Whether a setting says nothing: absent, off, empty or automatic. */
-function idle(v: unknown): boolean {
-  if (
-    v === null ||
-    v === undefined ||
-    v === false ||
-    v === '' ||
-    v === 'auto' ||
-    v === 'none' ||
-    v === 'color'
-  )
-    return true;
-  if (Array.isArray(v)) return v.length === 0;
-  return isRec(v) && Object.values(v).every(idle);
-}
-
-/** The settings that are in the file, say something, and that nothing here reads. */
-export function leftovers(raw: Rec, kind: string): string[] {
-  const read = new Set([...(READ['every'] ?? []), ...(READ[kind] ?? [])]);
-  const options = Object.entries(rec(raw, 'options')).filter(([k, v]) => !read.has(k) && !idle(v));
-  const custom = Object.entries(rec(raw, 'fieldConfig', 'defaults', 'custom')).filter(
-    ([k, v]) => !READ_CUSTOM.includes(k) && !idle(v),
-  );
-  return [...options, ...custom].map(([k]) => k);
 }

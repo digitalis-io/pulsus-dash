@@ -12,7 +12,7 @@ import {
   type MinStep,
   type VarPlan,
 } from './queries';
-import { functionAround, promShape } from './promShape';
+import { functionsAround, promShape } from './promShape';
 import { closedToValues, scan } from './refs';
 
 const plan = (over: Partial<VarPlan>): VarPlan => ({
@@ -255,7 +255,7 @@ describe('what a text says of its result', () => {
   });
 
   it('the function around a range', () => {
-    const f = (q: string): string => functionAround(q, q.indexOf('$'));
+    const f = (q: string): string => functionsAround(q, [q.indexOf('$')])[0] ?? '';
     expect(f('sum(increase(x{a=")("}[$__rate_interval]))')).toBe('increase');
     expect(f('rate (x[$i])')).toBe('rate');
     expect(f('max_over_time(rate(x[5m])[1h:$i])')).toBe('max_over_time');
@@ -268,9 +268,9 @@ describe('what a text says of its result', () => {
       'sum(count_over_time({a="b"}[5m]))',
       'rate({a="b"} | json [5m])',
     ])
-      expect(looksLikeLogs(q), q).toBe(true);
+      expect(looksLikeLogs(q).logs, q).toBe(true);
     for (const q of ['up{a="b"}', '{__name__="x"}', 'sum(rate(x{a="} |= "}[5m]))'])
-      expect(looksLikeLogs(q), q).toBe(false);
+      expect(looksLikeLogs(q).logs, q).toBe(false);
   });
 });
 
@@ -280,7 +280,7 @@ it('a packed query keeps its text, its legend and its source apart', () => {
   );
   const q = packed('sum by (a, b) (x)', '{{a}}: {{ b }}!', 'B');
   expect(q).toBe(
-    'label_replace(label_replace(label_join(label_replace(label_join((sum by (a, b) (x)\n), "import_name", "", "import_name", "a"), "import_name", "${1}: ", "import_name", "(.*)"), "import_name", "", "import_name", "b"), "import_name", "${1}!", "import_name", "(.*)"), "import_ref", "B", "", "")',
+    'label_replace(label_replace(label_join(label_replace(label_join((sum by (a, b) (x)\n), "import_name", "", "import_name", "a"), "import_name", "\\x24{1}: ", "import_name", "(.*)"), "import_name", "", "import_name", "b"), "import_name", "\\x24{1}!", "import_name", "(.*)"), "import_ref", "B", "", "")',
   );
   expect(promShape(q).labels).toEqual([
     'a',
