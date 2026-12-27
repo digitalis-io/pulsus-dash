@@ -232,7 +232,7 @@
           "name": "namespace",
           "type": "query",
           "query": {
-            "query": "label_values(kube_pod_info, namespace)",
+            "query": "label_values(shop_pod_info, namespace)",
             "refId": "x"
           },
           "current": {
@@ -258,7 +258,7 @@
         {
           "name": "cluster",
           "type": "query",
-          "query": "label_values(kube_node_info, cluster)",
+          "query": "label_values(shop_node_info, cluster)",
           "current": {},
           "hide": 2,
           "refresh": 1
@@ -388,7 +388,7 @@
             "kind": "query",
             "query": {
               "lang": "promql",
-              "text": "label_values(kube_pod_info{namespace=~\"shop-.*\"}, namespace)"
+              "text": "label_values(shop_pod_info{namespace=~\"shop-.*\"}, namespace)"
             },
             "multi": false,
             "includeAll": true,
@@ -440,7 +440,7 @@
             "kind": "query",
             "query": {
               "lang": "promql",
-              "text": "label_values(kube_node_info, cluster)"
+              "text": "label_values(shop_node_info, cluster)"
             },
             "multi": false,
             "includeAll": false,

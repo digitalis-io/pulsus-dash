@@ -53,7 +53,7 @@
             "targets": [
               {
                 "refId": "A",
-                "expr": "node_load1"
+                "expr": "host_load"
               }
             ]
           },
@@ -253,7 +253,7 @@
             "title": "Average load",
             "query": {
               "lang": "promql",
-              "text": "(node_load1\n)"
+              "text": "(host_load\n)"
             },
             "vis": {
               "kind": "stat",
