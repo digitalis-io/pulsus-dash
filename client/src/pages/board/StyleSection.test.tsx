@@ -273,7 +273,7 @@ describe('Tooltip group: Mode and Sort', () => {
   it('shows the defaults, stores each choice, and resets', async () => {
     const m = mountStyle({ kind: 'line', options: { stack: 'normal', fillOpacity: 60 } });
     expect(m.radio('Shape', 'Stacked')).toBeChecked();
-    // Axes and Tooltip mount a frame after the rest.
+    // Axes and Tooltip mount two frames after the rest.
     const reset = await screen.findByRole('button', { name: 'Reset Tooltip' });
     expect(m.radio('Mode', 'All')).toBeChecked();
     expect(m.radio('Sort', 'Descending')).toBeChecked();

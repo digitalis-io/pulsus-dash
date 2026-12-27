@@ -265,7 +265,7 @@ describe('editor: the Style section (#411)', () => {
     const f = e.t.engine.frames.findLast((x) => x.disposed === 0 && p.contains(x.canvas));
     return f?.last('setSpec')?.[0] as VisSpec | undefined;
   };
-  /** The Style section, once its last groups (Axes, Tooltip) are there too, a frame after. */
+  /** The Style section, once its last groups (Axes, Tooltip) are there too, two frames after. */
   const styleRegion = async (e: Editor): Promise<HTMLElement> => {
     const region = await within(e.d).findByRole('region', { name: 'Style' });
     await within(region).findByRole('button', { name: 'Reset Tooltip' });
