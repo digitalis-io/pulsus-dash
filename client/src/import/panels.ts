@@ -3,6 +3,7 @@
  * has no place is in a note, and a panel without an equivalent is a text panel with its query, in its place.
  */
 import type {
+  FieldConfig,
   DataPanelSpec,
   DataVisKind,
   FieldMatcher,
@@ -12,6 +13,7 @@ import type {
   QueryLang,
   VisOptions,
 } from '../api/types';
+import { MAX_FIELD_OVERRIDES } from '../boards/fields';
 import { MAX_QUERY_BYTES } from '../boards/spec';
 import { logPanelPath } from '../boards/logPath';
 import { referencedVariables } from '../boards/variableRefs';
@@ -994,12 +996,21 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     n.all.push(...f.notes.filter((x) => x.code !== 'unit' && x.code !== 'unitTime'));
     return parts.map((part) => {
       const options = plan.part(part.sources);
+      const columns = [...(f.vis.fields?.overrides ?? []), ...plan.overrides(part.sources)];
+      if (columns.length > MAX_FIELD_OVERRIDES)
+        n.all.push(note('overridesCut', p.at, { count: columns.length - MAX_FIELD_OVERRIDES }));
+      const { defaults } = f.vis.fields ?? {};
+      const fields: FieldConfig = {
+        ...(defaults === undefined ? {} : { defaults }),
+        ...(columns.length === 0 ? {} : { overrides: columns.slice(0, MAX_FIELD_OVERRIDES) }),
+      };
       const legend = part.refs.length === 1 ? part.refs[0]?.legendFormat : undefined;
       const vis: DataPanelSpec['vis'] = {
         kind: 'table',
         ...(plan.thresholds === undefined ? {} : { thresholds: plan.thresholds }),
         ...(plan.unit === undefined ? {} : { unit: plan.unit }),
         ...(legend === undefined ? {} : { legendFormat: legend }),
+        ...(Object.keys(fields).length === 0 ? {} : { fields }),
         ...(Object.keys(options).length === 0 ? {} : { options }),
       };
       return { title, ...queryMembers(part), vis };

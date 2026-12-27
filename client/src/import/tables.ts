@@ -1,19 +1,23 @@
 /**
  * A source's table (#888 M5): its transformations as the table's own join, columns, sort and cells. Pure. The
  * source names a column by its label or `Value #A`; here its id is the label, or `Value #A` of an instant
- * and `Last #A` of a range query (`vis/table/model.ts`).
+ * and `Last #A` of a range query (`vis/table/model.ts`). What a column has of its own (its name, unit,
+ * decimals, no-value text) is an override of the table's `vis.fields`, by that id (board spec v36).
  */
-import type { FieldOverride, PanelVis, VisOptions } from '../api/types';
+import type { FieldOverride, FieldProps, PanelVis, VisOptions } from '../api/types';
+import { MAX_FIELD_NAME, MAX_NO_VALUE } from '../boards/fields';
 import { TABLE_LIMITS, OPTION_VALUES } from '../boards/options';
 import type { QueryRef } from '../boards/panelQueries';
 import { FILTER_LABEL } from '../state/boardParams';
 import { compileRegex, fullMatch } from '../vis/regexVm';
+import { dateOf } from '../vis/units';
+import { cps, decimalsOf, displayTemplate, mappingsOf } from './fieldConfig';
 import { flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { sameLabels } from './promShape';
 import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
 import { fieldThresholds } from './thresholds';
-import { importUnit, type UnitResult } from './units';
+import { importColumnUnit } from './units';
 
 type Column = NonNullable<VisOptions['columns']>[number];
 type Reducer = NonNullable<VisOptions['reducer']>;
@@ -121,6 +125,8 @@ class Shape {
   reducers: Reducer[] = [];
   /** The names of the columns of calculations; none when a value keeps its own name. */
   readonly named = new Map<Reducer, string[]>();
+  /** The name that the file itself gives a calculation's column. */
+  readonly given = new Map<Reducer, string>();
   readonly hidden = new Set<string>();
   only: Set<string> | null = null;
   readonly order = new Map<string, number>();
@@ -146,11 +152,17 @@ class Shape {
   }
 
   /** A column for each calculation, under the source's name of it. */
-  calculate(xs: readonly { readonly id: string; readonly name: string }[]): void {
-    for (const { id, name } of xs) {
+  calculate(
+    xs: readonly { readonly id: string; readonly name: string; readonly given?: boolean }[],
+  ): void {
+    for (const { id, name, given } of xs) {
       const r = reducerOf(id);
-      if (r === null) this.say('reducer', { reducer: id });
-      else this.named.set(r, [...(this.named.get(r) ?? []), name]);
+      if (r === null) {
+        this.say('reducer', { reducer: id });
+        continue;
+      }
+      if (given === true && !this.named.has(r)) this.given.set(r, name);
+      this.named.set(r, [...(this.named.get(r) ?? []), name]);
     }
     this.reducers = [...this.named.keys()].slice(0, TABLE_LIMITS.reducers);
     if (this.named.size > this.reducers.length || xs.length > this.named.size)
@@ -245,6 +257,10 @@ interface Own {
   align: Column['align'] | null;
   hidden: boolean;
   steps: boolean;
+  /** Its display name: as a template, or null when the file's can't be one. */
+  name: { readonly text: string; readonly template: string | null } | null;
+  decimals: number | null;
+  noValue: string | null;
 }
 /** Properties of a column that change what it says, so that losing them is no matter of looks. */
 const TELLING = new Set([
@@ -257,7 +273,7 @@ const TELLING = new Set([
   'custom.hideFrom',
 ]);
 /** The other properties of a column that `settings` reads. */
-const READ_LOOKS = new Set(['custom.width', 'custom.align', 'displayName']);
+const READ_LOOKS = new Set(['custom.width', 'custom.align', 'displayName', 'decimals', 'noValue']);
 const nothing = (): Own => ({
   unit: null,
   cell: null,
@@ -265,6 +281,9 @@ const nothing = (): Own => ({
   align: null,
   hidden: false,
   steps: false,
+  name: null,
+  decimals: null,
+  noValue: null,
 });
 
 function width(v: unknown): number | null {
@@ -305,7 +324,7 @@ function oldStyles(raw: Rec): Override[] {
       if (type === 'number') {
         if (text(s, 'unit') !== '') add('unit', own(s, 'unit'));
         if (typeof own(s, 'colorMode') === 'string') add('thresholds', {});
-        if ((number(s, 'decimals') ?? 2) !== 2) add('decimals', own(s, 'decimals'));
+        if (number(s, 'decimals') !== null) add('decimals', own(s, 'decimals'));
       }
       if (type === 'date' && !['', 'YYYY-MM-DD HH:mm:ss'].includes(text(s, 'dateFormat')))
         add('dateFormat', own(s, 'dateFormat'));
@@ -313,7 +332,10 @@ function oldStyles(raw: Rec): Override[] {
         add('displayName', own(s, 'alias'));
       if (type === 'string') {
         const maps = [...list(s, 'valueMaps'), ...list(s, 'rangeMaps')];
-        if (maps.some((m) => text(m, 'text') !== '')) add('mappings', [{}]);
+        add(
+          'mappings',
+          maps.filter((m) => text(m, 'text') !== ''),
+        );
         if (typeof own(s, 'colorMode') === 'string') add('thresholds', {});
       }
       if (own(s, 'link') === true) add('links', []);
@@ -376,6 +398,7 @@ export function tablePlan(
       list(raw, 'columns').map((c) => ({
         id: text(c, 'value'),
         name: text(c, 'text') || text(c, 'value'),
+        given: text(c, 'text') !== '',
       })),
     );
     s.names = true;
@@ -425,8 +448,7 @@ export function tablePlan(
   if (given.length > overrides.length)
     s.say('overridesCut', { count: given.length - overrides.length });
   const matcher = new Matcher(overrides);
-  const lostLook: string[] = [];
-  const settings = (name: string, names: readonly string[] = [name]): Own => {
+  const settings = (...names: string[]): Own => {
     const out = nothing();
     const shown = [...names];
     for (const [to, from] of s.renamed) if (names.includes(from)) shown.push(to);
@@ -457,12 +479,21 @@ export function tablePlan(
             out.steps = true;
             break;
           case 'displayName':
-            if (typeof v === 'string' && v !== '' && !names.includes(v))
-              lostLook.push(`${name} → ${v}`);
+            if (typeof v === 'string' && v !== '')
+              out.name = { text: v, template: displayTemplate(v) };
             break;
-          case 'mappings':
-            if (Array.isArray(v) && v.length > 0) s.say('mappings', { count: v.length });
+          case 'decimals':
+            out.decimals = decimalsOf({ decimals: v });
             break;
+          case 'noValue':
+            if (typeof v === 'string' && v !== '') out.noValue = cps(v, MAX_NO_VALUE);
+            break;
+          case 'mappings': {
+            const m = mappingsOf(Array.isArray(v) ? (v as unknown[]) : []);
+            if (m.noValue !== null) out.noValue ??= cps(m.noValue, MAX_NO_VALUE);
+            if (m.others > 0) s.say('mappings', { count: m.others });
+            break;
+          }
         }
       }
     }
@@ -481,6 +512,8 @@ export function tablePlan(
   const calculated = s.named.size > 0;
   const values: readonly {
     readonly name: string;
+    /** The source's ref of its one query. */
+    readonly source?: string;
     /** The queries whose column it is. */
     readonly of: (refs: ReadonlyMap<string, QueryRef>) => boolean;
     readonly reducer: Reducer | null;
@@ -489,11 +522,17 @@ export function tablePlan(
     ? s.reducers.map((r) => {
         const names = s.named.get(r) ?? [];
         const name = names[0] ?? r;
-        return { name, of: () => true, reducer: r, own: settings(name, names) };
+        return { name, of: () => true, reducer: r, own: settings(...names) };
       })
     : queries.map((q) => {
         const name = several ? `Value #${q.source}` : 'Value';
-        return { name, of: (refs) => refs.has(q.source), reducer: null, own: settings(name) };
+        return {
+          name,
+          source: q.source,
+          of: (refs) => refs.has(q.source),
+          reducer: null,
+          own: settings(name),
+        };
       });
   const shownValues = values.filter((v) => s.shown(v.name) && !v.own.hidden);
 
@@ -504,6 +543,7 @@ export function tablePlan(
       ...s.hidden,
       ...s.order.keys(),
       ...(s.only ?? []),
+      ...s.renamed.values(),
       ...(all === null
         ? overrides.filter((o) => o.id === 'byName').map((o) => s.first(o.options))
         : []),
@@ -515,7 +555,7 @@ export function tablePlan(
   // Those of a query that a join leaves out are lost as whole columns, which is said above.
   for (const l of new Set((all ?? []).flat())) if (!labels.has(l)) matcher.of([l, `${l} 1`]);
   const timeOwn = settings('Time');
-  const nameOwn = calculated ? settings('Metric', ['Metric', 'Field']) : nothing();
+  const nameOwn = calculated ? settings('Metric', 'Field') : nothing();
   const texts = [...labelOwn, ['Time', timeOwn] as const, ['Metric', nameOwn] as const];
   const painted = texts.filter(([, o]) => o.steps || COLOURED.has(o.cell?.type ?? ''));
   if (painted.length > 0)
@@ -528,16 +568,39 @@ export function tablePlan(
     else s.say('columnOption', { what });
   }
 
+  // Rows one after another put every query's values in one column.
+  const shared = several && joinBy.length === 0 && !time && !calculated;
   const base = text(defaults, 'unit');
   const units = [...new Set(shownValues.map((v) => v.own.unit ?? base))];
-  const plain = units.length > 1;
+  const plain = shared && units.length > 1;
   if (plain) {
     s.say('columnUnits', {
       units: shownValues.map((v) => `${v.name}: ${v.own.unit ?? (base || 'none')}`).join(', '),
     });
   }
-  const unit: UnitResult = plain ? { unit: { id: 'none' } } : importUnit(units[0] ?? base);
-  if (unit.note !== undefined) s.say(unit.note.code, unit.note.args);
+  /** The panel's unit: of every value, or of those without their own. A date is only ever a column's. */
+  const commonUnit = units.length === 1 ? (units[0] ?? base) : base;
+  const panelUnit: PanelVis['unit'] = plain
+    ? { id: 'none' }
+    : dateOf(importColumnUnit(commonUnit).unit) === null
+      ? importColumnUnit(commonUnit).unit
+      : undefined;
+  if (!plain) {
+    for (const id of units.length === 0 ? [base] : units) {
+      const u = importColumnUnit(id);
+      if (u.note !== undefined) s.say(u.note.code, u.note.args);
+      if (u.form !== undefined) s.say('columnOption', { what: `date as ${u.form}` });
+    }
+  }
+  /** What of its unit a value column has to say itself. */
+  const ownUnit = (own: Own): PanelVis['unit'] => {
+    if (plain) return undefined;
+    const id = own.unit ?? base;
+    const { unit } = importColumnUnit(id);
+    if (id === commonUnit && dateOf(unit) === null) return undefined;
+    // Without a unit of its own among others that have one: a number.
+    return unit ?? { id: 'count' };
+  };
 
   const custom = rec(defaults, 'custom');
   const common = cellOf(custom);
@@ -567,11 +630,79 @@ export function tablePlan(
     });
   }
 
-  const renames = [...s.renamed]
-    .filter(([, from]) => s.shown(from) || s.shownLabel(from.replace(/ 1$/, '')))
-    .map(([to, from]) => `${from} → ${to}`);
-  if (renames.length + lostLook.length > 0)
-    s.say('columnNames', { names: [...renames, ...new Set(lostLook)].join(', ') });
+  /** What a column shows as its name: an override's, else a transformation's; null for its own. */
+  const lostNames: string[] = [];
+  const lose = (from: string, to: string): void => {
+    if (!lostNames.includes(`${from} → ${to}`)) lostNames.push(`${from} → ${to}`);
+  };
+  const nameOf = (from: readonly string[], own: Own, given?: string): string | null => {
+    const moved = [...s.renamed].findLast(([, had]) => from.includes(had))?.[0];
+    const said = own.name ?? (moved === undefined ? null : { text: moved, template: moved });
+    const name = said ?? (given === undefined ? null : { text: given, template: given });
+    if (name === null || (said !== null && from.includes(name.text))) return null;
+    if (name.template === null) {
+      lose(from[0] ?? '', name.text);
+      return null;
+    }
+    // A variable in a name stays as it is written.
+    if (/\$\{?\w|\[\[\w/.test(name.text))
+      s.say('columnOption', { what: `variables in the name ${name.text}` });
+    return cps(name.template, MAX_FIELD_NAME);
+  };
+  const setOf = (name: string | null, own: Own, unit: PanelVis['unit']): FieldProps => ({
+    ...(name === null ? {} : { displayName: name }),
+    ...(unit === undefined ? {} : { unit }),
+    ...(own.decimals === null ? {} : { decimals: own.decimals }),
+    ...(own.noValue === null ? {} : { noValue: own.noValue }),
+  });
+  /** The settings of the columns that are no value's, by their id here. */
+  const others = new Map<string, FieldProps>();
+  const other = (id: string, from: readonly string[], own: Own): void => {
+    others.set(id, setOf(nameOf(from, own), { ...own, decimals: null }, undefined));
+  };
+  const labelled = new Set([
+    ...labels,
+    // Rows one after another show every label.
+    ...(shared
+      ? [...s.renamed.values()].filter((l) => !VALUE.test(l) && FILTER_LABEL.test(l))
+      : []),
+  ]);
+  for (const l of labelled) {
+    const mine = labelOwn.get(l) ?? nothing();
+    if (l === 'Time' || mine.hidden || !(several ? s.shownLabel(l) : s.shown(l))) continue;
+    if (!time && !s.names) other(l, [l, `${l} 1`], mine);
+    else {
+      const name = nameOf([l, `${l} 1`], mine);
+      if (name !== null) lose(l, name);
+    }
+  }
+  if (time) other('Time', ['Time'], timeOwn);
+  if (s.names && !instant) other('Series', ['Metric', 'Field'], nameOwn);
+  const valueSets = values.map((v) => {
+    const from = calculated ? (s.named.get(v.reducer ?? 'last') ?? [v.name]) : [v.name];
+    const name =
+      v.own.hidden || !s.shown(v.name)
+        ? null
+        : nameOf(from, v.own, v.reducer === null ? undefined : s.given.get(v.reducer));
+    // Over time a query has a column for each series, and several queries can share one column.
+    if (name !== null && (time || shared)) lose(v.name, name);
+    return setOf(time || shared ? null : name, v.own, ownUnit(v.own));
+  });
+  const same = new Set(valueSets.map((x) => JSON.stringify(x))).size === 1;
+  if (shared && !same) {
+    const what = ['decimals', 'noValue'].filter((k) => valueSets.some((x) => Object.hasOwn(x, k)));
+    if (what.length > 0) s.say('columnOption', { what: what.join(', ') });
+  }
+  // A name for something that isn't a column here.
+  for (const [to, from] of s.renamed)
+    if (
+      !VALUE.test(from) &&
+      from !== 'Time' &&
+      !FILTER_LABEL.test(from.replace(/ 1$/, '')) &&
+      s.shown(from)
+    )
+      lose(from, to);
+  if (lostNames.length > 0) s.say('columnNames', { names: lostNames.join(', ') });
   if (own(rec(raw, 'options'), 'showHeader') === false || own(raw, 'showHeader') === false)
     s.say('columnOption', { what: 'showHeader' });
 
@@ -622,11 +753,12 @@ export function tablePlan(
     s.say('columnOption', { what: 'column Time' });
   }
 
-  const part = (refs: ReadonlyMap<string, QueryRef>): VisOptions => {
+  /** Our id of a column of the source, in a part that has these queries. */
+  const idsOf = (refs: ReadonlyMap<string, QueryRef>): ((name: string) => string | null) => {
     const multi = refs.size > 1;
     const reducers: readonly Reducer[] = s.reducers.length > 0 ? s.reducers : ['last'];
     const head = instant ? 'Value' : REDUCER_IDS[reducers[0] ?? 'last'];
-    const idOf = (name: string): string | null => {
+    return (name) => {
       if (calculated) {
         const v = values.find(
           (x) => x.name === name || s.named.get(x.reducer ?? 'last')?.includes(name),
@@ -646,6 +778,46 @@ export function tablePlan(
       if (ref === undefined) return null;
       return multi && joinBy.length > 0 ? `${head} #${ref}` : head;
     };
+  };
+
+  const ownOverrides = (refs: ReadonlyMap<string, QueryRef>): FieldOverride[] => {
+    const idOf = idsOf(refs);
+    const out = [...others].map(([id, set]): FieldOverride => ({
+      match: { by: 'name', name: id },
+      set,
+    }));
+    values.forEach((v, i) => {
+      const set = valueSets[i] ?? {};
+      if (!v.of(refs) || (shared && !same)) return;
+      const ref = refs.get(v.source ?? '');
+      const id = idOf(v.name);
+      if (time)
+        out.push({
+          match:
+            refs.size > 1 && ref !== undefined
+              ? { by: 'query', ref }
+              : { by: 'type', type: 'number' },
+          set,
+        });
+      else if (id !== null) {
+        const { displayName, ...rest } = set;
+        // The built-in header says it already.
+        const named = displayName === undefined || displayName === id ? rest : set;
+        out.push({ match: { by: 'name', name: id }, set: named });
+      }
+    });
+    const seen = new Set<string>();
+    return out.filter((o) => {
+      const key = JSON.stringify(o.match);
+      if (Object.keys(o.set).length === 0 || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
+  const part = (refs: ReadonlyMap<string, QueryRef>): VisOptions => {
+    const multi = refs.size > 1;
+    const idOf = idsOf(refs);
     const columns = new Map<string, Column>();
     const place = (name: string): Column | null => {
       const id = idOf(name);
@@ -720,10 +892,10 @@ export function tablePlan(
   if ((number(raw, 'options', 'frameIndex') ?? 0) > 0 && !several)
     s.say('columnOption', { what: 'frameIndex' });
   return {
-    ...(unit.unit === undefined ? {} : { unit: unit.unit }),
+    ...(panelUnit === undefined ? {} : { unit: panelUnit }),
     ...(thresholds === undefined ? {} : { thresholds }),
     part,
-    overrides: () => [],
+    overrides: ownOverrides,
     notes: s.notes,
   };
 }

@@ -121,6 +121,20 @@ export function importUnit(id: string): UnitResult {
   return { unit: custom(cut), note: said('unit', id, cut) };
 }
 
+/** The forms of a date that read as ours does, or by the reader's own settings. */
+const PLAIN_DATES = new Set(['dateTimeAsIso', 'dateTimeAsIsoNoDateIfToday', 'dateTimeAsSystem']);
+
+/**
+ * A table column's unit (board spec v36): as `importUnit`, but a date is one. The source counts it in
+ * milliseconds. `form`: it is written another way there. An age has no unit here, and is said as before.
+ */
+export function importColumnUnit(id: string): UnitResult & { readonly form?: string } {
+  const date =
+    id.startsWith('time:') || (id.startsWith('dateTime') && !id.startsWith('dateTimeFrom'));
+  if (!date) return importUnit(id);
+  return { unit: { id: 'dateTime' }, ...(PLAIN_DATES.has(id) ? {} : { form: id }) };
+}
+
 /** 0 to this is what a percent unit spans. */
 export function percentSpan(id: string): number | null {
   return id === 'percent' ? 100 : id === 'percentunit' ? 1 : null;

@@ -1,5 +1,5 @@
 {
-  "about": "Tables: a join of two and of six queries with a second shared label, a join that merges rows, merge with equal and unequal labels, order, hidden columns, units and cells.",
+  "about": "Tables: a join of two and of six queries with a second shared label, a join that merges rows, merge with equal and unequal labels, order, hidden columns, units and cells, and columns with names, units, decimals, a date and a no-value text of their own.",
   "source": {
     "uid": "fix-tables",
     "title": "Tables",
@@ -466,6 +466,107 @@
             "legendFormat": "{{path}}"
           }
         ]
+      },
+      {
+        "id": 10,
+        "title": "Columns of their own",
+        "type": "table",
+        "gridPos": {
+          "x": 0,
+          "y": 48,
+          "w": 24,
+          "h": 8
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum by (pod) (restarts)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "B",
+            "expr": "sum by (pod) (memory_bytes)",
+            "format": "table",
+            "instant": true
+          },
+          {
+            "refId": "C",
+            "expr": "max by (pod) (backup_time_ms)",
+            "format": "table",
+            "instant": true
+          }
+        ],
+        "transformations": [
+          {
+            "id": "merge",
+            "options": {}
+          },
+          {
+            "id": "organize",
+            "options": {
+              "excludeByName": {
+                "Time": true
+              },
+              "renameByName": {
+                "pod": "Pod",
+                "Value #A": "Restarts"
+              }
+            }
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "short",
+            "noValue": "none"
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #B"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Memory"
+                },
+                {
+                  "id": "unit",
+                  "value": "bytes"
+                },
+                {
+                  "id": "decimals",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Value #C"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Last backup"
+                },
+                {
+                  "id": "unit",
+                  "value": "dateTimeAsIso"
+                },
+                {
+                  "id": "noValue",
+                  "value": "never"
+                }
+              ]
+            }
+          ]
+        }
       }
     ]
   },
@@ -496,6 +597,28 @@
               "kind": "table",
               "unit": {
                 "id": "bytes"
+              },
+              "fields": {
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "Value #A"
+                    },
+                    "set": {
+                      "displayName": "CPU"
+                    }
+                  },
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "Value #B"
+                    },
+                    "set": {
+                      "displayName": "Memory"
+                    }
+                  }
+                ]
               },
               "options": {
                 "queryType": "instant",
@@ -559,8 +682,20 @@
             ],
             "vis": {
               "kind": "table",
-              "unit": {
-                "id": "none"
+              "fields": {
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "Value #C"
+                    },
+                    "set": {
+                      "unit": {
+                        "id": "percentUnit"
+                      }
+                    }
+                  }
+                ]
               },
               "options": {
                 "queryType": "instant",
@@ -594,9 +729,6 @@
             ],
             "vis": {
               "kind": "table",
-              "unit": {
-                "id": "none"
-              },
               "options": {
                 "queryType": "instant",
                 "joinBy": [
@@ -795,6 +927,28 @@
                 "id": "seconds"
               },
               "legendFormat": "{{path}}",
+              "fields": {
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "Mean"
+                    },
+                    "set": {
+                      "displayName": "Avg"
+                    }
+                  },
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "Last"
+                    },
+                    "set": {
+                      "displayName": "Current"
+                    }
+                  }
+                ]
+              },
               "options": {
                 "labels": "name",
                 "reducers": [
@@ -810,17 +964,107 @@
               "w": 12,
               "h": 6
             }
+          },
+          {
+            "title": "Columns of their own",
+            "queries": [
+              {
+                "ref": "A",
+                "lang": "promql",
+                "text": "sum by (pod) (restarts)"
+              },
+              {
+                "ref": "B",
+                "lang": "promql",
+                "text": "sum by (pod) (memory_bytes)"
+              },
+              {
+                "ref": "C",
+                "lang": "promql",
+                "text": "max by (pod) (backup_time_ms)"
+              }
+            ],
+            "vis": {
+              "kind": "table",
+              "unit": {
+                "id": "count"
+              },
+              "fields": {
+                "defaults": {
+                  "noValue": "none"
+                },
+                "overrides": [
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "pod"
+                    },
+                    "set": {
+                      "displayName": "Pod"
+                    }
+                  },
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "Value #A"
+                    },
+                    "set": {
+                      "displayName": "Restarts"
+                    }
+                  },
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "Value #B"
+                    },
+                    "set": {
+                      "displayName": "Memory",
+                      "unit": {
+                        "id": "bytes"
+                      },
+                      "decimals": 1
+                    }
+                  },
+                  {
+                    "match": {
+                      "by": "name",
+                      "name": "Value #C"
+                    },
+                    "set": {
+                      "displayName": "Last backup",
+                      "unit": {
+                        "id": "dateTime"
+                      },
+                      "noValue": "never"
+                    }
+                  }
+                ]
+              },
+              "options": {
+                "queryType": "instant",
+                "joinBy": [
+                  "pod"
+                ]
+              }
+            },
+            "id": "p10",
+            "grid": {
+              "x": 0,
+              "y": 42,
+              "w": 12,
+              "h": 6
+            }
           }
         ],
         "sections": []
       },
       "report": {
         "verdicts": {
-          "exact": 4,
+          "exact": 5,
           "approximated": 5,
           "missing": 0
         },
-        "look": 3,
+        "look": 2,
         "board": [],
         "variables": [],
         "panels": [
@@ -832,16 +1076,7 @@
               "p1"
             ],
             "verdict": "exact",
-            "notes": [
-              {
-                "code": "columnNames",
-                "level": "look",
-                "at": "/panels/0",
-                "args": {
-                  "names": "Value #A → CPU, Value #B → Memory"
-                }
-              }
-            ]
+            "notes": []
           },
           {
             "source": "2",
@@ -868,14 +1103,6 @@
                 "at": "/panels/1",
                 "args": {
                   "labels": "workload, kind"
-                }
-              },
-              {
-                "code": "columnUnits",
-                "level": "approximated",
-                "at": "/panels/1",
-                "args": {
-                  "units": "Value #A: none, Value #B: none, Value #C: percentunit, Value #D: none, Value #E: none, Value #F: none"
                 }
               }
             ]
@@ -1041,6 +1268,16 @@
                 "at": "/panels/8"
               }
             ]
+          },
+          {
+            "source": "10",
+            "title": "Columns of their own",
+            "kind": "table",
+            "target": [
+              "p10"
+            ],
+            "verdict": "exact",
+            "notes": []
           }
         ]
       }

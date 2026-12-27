@@ -369,12 +369,24 @@ describe('the columns’ own settings', () => {
     expect(r.codes).toEqual(['rowsAfter', 'columnUnits', 'columnNames']);
   });
 
+  it('a joined label by the name the source numbers it with', () => {
+    const raw = {
+      transformations: [
+        join('workload'),
+        t('organize', { renameByName: { 'kind 1': 'Type' }, excludeByName: { 'kind 2': true } }),
+      ],
+    };
+    const r = run(raw, [q('A', ['workload', 'kind']), q('B', ['workload', 'kind'])]);
+    expect(r.overrides).toEqual([{ match: name('kind'), set: { displayName: 'Type' } }]);
+    expect(r.codes).toEqual(['joinKey']);
+  });
+
   it('a name with a variable is written as it is, and said', () => {
     const raw = {
       transformations: [t('organize', { renameByName: { Value: 'Load of $host' } })],
     };
     const r = run(raw, [q('A', ['pod'])]);
     expect(r.overrides).toEqual([{ match: name('Value'), set: { displayName: 'Load of $host' } }]);
-    expect(r.codes).toEqual(['columnNames']);
+    expect(r.codes).toEqual(['columnOption']);
   });
 });
