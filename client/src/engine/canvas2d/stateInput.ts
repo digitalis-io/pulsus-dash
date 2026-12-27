@@ -38,6 +38,22 @@ const isLeft = (marks: readonly Mark[], ahead: TimeWindow | null): boolean => {
   return ahead !== null && m !== undefined && isGap(m) && markFrom(m) < ahead.fromMs;
 };
 
+/** The first and the last mark that the window `ahead` shows, but not its gap on the left; first > last: none. */
+const staying = (marks: readonly Mark[], ahead: TimeWindow | null): readonly [number, number] => {
+  if (ahead === null) return [0, marks.length - 1];
+  const { fromMs, toMs } = ahead;
+  let first = isLeft(marks, ahead) ? 1 : 0;
+  let last = marks.length - 1;
+  // A mark can have no length (#857): it is there on the window's edges too.
+  const before = (m: Mark | undefined): boolean =>
+    m !== undefined && markTo(m) <= fromMs && markFrom(m) < fromMs;
+  const after = (m: Mark | undefined): boolean =>
+    m !== undefined && markFrom(m) >= toMs && markTo(m) > toMs;
+  while (first <= last && before(marks[first])) first += 1;
+  while (last >= first && after(marks[last])) last -= 1;
+  return [first, last];
+};
+
 const kept = (pick: StatePick, { row, mark }: Focus): Kept | null => {
   const r = pick.rows[row];
   const m = r?.marks[mark];
@@ -123,11 +139,10 @@ export class StateKeys {
     }
     if (marksOf(next.row) === 0) return no;
     e.preventDefault();
-    // Not onto the gap of a held view: the mark after it, else where it is.
-    if (next.mark === 0 && isLeft(rows[next.row]?.marks ?? [], ahead)) {
-      if (marksOf(next.row) < 2) return { taken: true, select: null };
-      next = { row: next.row, mark: 1 };
-    }
+    // Only onto what is still there where the view goes: the nearest such mark, else where it is.
+    const [first, last] = staying(rows[next.row]?.marks ?? [], ahead);
+    if (first > last) return { taken: true, select: null };
+    next = { row: next.row, mark: Math.min(last, Math.max(first, next.mark)) };
     this.focus = kept(pick, next);
     return { taken: true, select: null };
   }

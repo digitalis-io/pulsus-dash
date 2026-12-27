@@ -280,6 +280,32 @@ describe('a mark the keyboard has focused keeps through a refresh (#869)', () =>
     },
   );
 
+  // Data on screen: ok to 50 s, then failing. A zoom shows one of them, or both.
+  it.each([
+    ['Home', 55, 60, 'failing'],
+    ['ArrowRight', 55, 60, 'failing'],
+    ['Home', 30, 60, 'ok'],
+    ['End', 10, 30, 'ok'],
+    ['ArrowLeft', 10, 30, 'ok'],
+  ] as const)(
+    '%s during a zoom to %d–%d s takes a mark that is there at its end',
+    (k, a, b, want) => {
+      const c = focusEnd();
+      c.key('Escape');
+      c.h.frame.setTimeWindow({ fromMs: a * S, toMs: b * S }, 'morph');
+      c.h.flush();
+      c.h.advance(60);
+      c.h.flush();
+      expect(c.from()).toBeLessThan(a * S);
+      c.key(k);
+      expect(c.said()?.[0]).toBe(want);
+      c.glide();
+      expect(c.from()).toBe(a * S);
+      expect(c.said()?.[0]).toBe(want);
+      c.target.remove();
+    },
+  );
+
   it('new marks before or after it don’t move the focus', () => {
     const c = focusEnd();
     // The same window: the first ok run is now missing its start, so a mark is added before it.
