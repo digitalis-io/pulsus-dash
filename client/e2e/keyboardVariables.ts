@@ -45,9 +45,11 @@ export async function variablesEditor(s: Script, url: string): Promise<void> {
   await pick('button "9 to 0 Sort"', 0);
   await pick('button "On load Refresh"', 1);
   await pick('button "On time change Refresh"', 0);
-  // The choice keys: All brings the All value and Default to All.
+  // The choice keys: All brings what it means, the All value and Default to All.
   await s.on('checkbox "Several values"', 'Space');
   await s.on('checkbox "Include All"', 'Space');
+  await pick('button "Any value All means"', 1);
+  await pick('button "The values in the list All means"', 0);
   await end('textbox "All value"');
   await s.on('checkbox "Default to All"', 'Space');
   // A custom variable's values, a constant's value, then a query variable again.

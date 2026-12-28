@@ -1,5 +1,5 @@
 /** unit:variable-lists (SRF-017, plan #289 §4.3): the lists in spec order, chained. */
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -571,5 +571,75 @@ describe('unit:busy-retry (variables, #826)', () => {
     await settle(() => calls[2]?.resolve(['b2']));
     await pause(700);
     expect(calls).toHaveLength(3);
+  });
+});
+
+// #888 A3f: a variable whose All is its listed values, in another variable's query.
+describe('unit:variable-lists: a listed All', () => {
+  const ALL_A: BoardVariable = {
+    ...A,
+    includeAll: true,
+    allMode: 'listed',
+    default: ['$__all'],
+  };
+  const answer = async (c: Call | undefined, values: readonly string[]) => {
+    await act(async () => {
+      c?.resolve(values);
+      await Promise.resolve();
+    });
+  };
+  const many = Array.from({ length: 201 }, (_, i) => `a${String(i)}`);
+
+  it('its values go out once its list is in', async () => {
+    const { calls } = mount([ALL_A, B]);
+    await waitFor(() => {
+      expect(names(calls)).toEqual(['a']);
+    });
+    await answer(calls[0], ['a2', 'a1']);
+    await waitFor(() => {
+      expect(names(calls)).toEqual(['a', 'b']);
+    });
+    expect(calls[1]?.req.vars).toEqual({ a: { values: ['a1', 'a2'] } });
+  });
+
+  it('nothing goes out for an empty list, nor for one that failed', async () => {
+    const { calls } = mount([ALL_A, B]);
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    await answer(calls[0], []);
+    await screen.findByText('a:empty b:waiting');
+    expect(calls).toHaveLength(1);
+    cleanup();
+    const failed = mount([ALL_A, B]);
+    await waitFor(() => {
+      expect(failed.calls).toHaveLength(1);
+    });
+    await act(async () => {
+      failed.calls[0]?.reject(new Error('down'));
+      await Promise.resolve();
+    });
+    await screen.findByText('a:failed b:waiting');
+    expect(failed.calls).toHaveLength(1);
+  });
+
+  it('too many: every value of the label where the query allows it, else nothing', async () => {
+    const whole = mount([ALL_A, B]);
+    await waitFor(() => {
+      expect(whole.calls).toHaveLength(1);
+    });
+    await answer(whole.calls[0], many);
+    await waitFor(() => {
+      expect(names(whole.calls)).toEqual(['a', 'b']);
+    });
+    expect(whole.calls[1]?.req.vars).toEqual({ a: { all: '.+' } });
+    cleanup();
+    const part = mount([ALL_A, q('b', 'label_values(x{a!~"$a"}, b)')]);
+    await waitFor(() => {
+      expect(part.calls).toHaveLength(1);
+    });
+    await answer(part.calls[0], many);
+    await screen.findByText('a:ready b:waiting');
+    expect(part.calls).toHaveLength(1);
   });
 });

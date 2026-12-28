@@ -14,6 +14,7 @@ import {
   moveVariable,
   newVariable,
   variableProblems,
+  withAllListed,
   withIncludeAll,
   withKind,
   withMulti,
@@ -156,6 +157,17 @@ describe('unit:variable-editor steps', () => {
     const one = withMulti({ ...NODE, default: ['a', 'b'] }, false);
     expect(one.multi).toBe(false);
     expect(one.default).toEqual(['a']);
+  });
+
+  it('withAllListed: the values in the list have no pattern of their own (#888 A3f)', () => {
+    const on = withAllListed(NODE, true);
+    expect(on.allMode).toBe('listed');
+    expect(on).not.toHaveProperty('allValue');
+    expect(variableProblems([on]).fields[0]?.size).toBe(0);
+    expect(withAllListed(on, false)).not.toHaveProperty('allMode');
+    expect(withIncludeAll(on, false)).not.toHaveProperty('allMode');
+    expect(withKind(on, 'custom').allMode).toBe('listed');
+    expect(withKind(on, 'constant')).not.toHaveProperty('allMode');
   });
 
   it('defaults use the $ escape: $__all is All, a literal $x is stored $$x', () => {

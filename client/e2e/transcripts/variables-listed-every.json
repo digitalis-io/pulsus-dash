@@ -1,0 +1,85 @@
+{
+  "name": "variables-listed-every",
+  "provenance": {
+    "synthetic": "All as the listed values (#888): the metric has a node that the variable does not list"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "sum by (instance) (vars_listed{instance=~\".+\"})"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-variables-listed-every-1"
+    },
+    "body": {
+      "status": "success",
+      "data": {
+        "resultType": "matrix",
+        "result": [
+          {
+            "metric": {
+              "instance": "n1"
+            },
+            "values": [
+              [
+                1767225600,
+                "1"
+              ],
+              [
+                1767227400,
+                "2"
+              ],
+              [
+                1767229200,
+                "3"
+              ]
+            ]
+          },
+          {
+            "metric": {
+              "instance": "n2"
+            },
+            "values": [
+              [
+                1767225600,
+                "2"
+              ],
+              [
+                1767227400,
+                "3"
+              ],
+              [
+                1767229200,
+                "4"
+              ]
+            ]
+          },
+          {
+            "metric": {
+              "instance": "n3"
+            },
+            "values": [
+              [
+                1767225600,
+                "3"
+              ],
+              [
+                1767227400,
+                "4"
+              ],
+              [
+                1767229200,
+                "5"
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -11,7 +11,9 @@ import {
   sortValues,
   type VariableList,
   type VarState,
+  type WideUses,
 } from './resolveVariables';
+import { wideUse } from './wideUses';
 
 const CLICKHOUSE = JSON.parse(
   readFileSync(
@@ -240,5 +242,127 @@ describe('unit:resolve-variables', () => {
       selection: { values: ['$a'] },
     });
     expect(s.get('y')).toEqual({ kind: 'unset' });
+  });
+});
+
+// unit:all-listed (#888 A3f): All as the values the list holds.
+describe('unit:all-listed: all as listed', () => {
+  const POD: BoardVariable = {
+    name: 'pod',
+    label: 'Pod',
+    kind: 'query',
+    query: { lang: 'promql', text: 'label_values(up, pod)' },
+    multi: true,
+    includeAll: true,
+    allMode: 'listed',
+    default: ['$__all'],
+    sort: 'none',
+    refresh: 'load',
+  };
+  const all = { display: 'All', selection: { all: true } };
+  const pods = (n: number, tail = '') =>
+    Array.from({ length: n }, (_, i) => `p${String(i).padStart(3, '0')}${tail}`);
+
+  it('1 to 200 values are sent, in one order whatever the list has', () => {
+    const three = { kind: 'ready', value: { values: ['B', 'a', 'b'] }, ...all };
+    expect(one(POD, undefined, ready(['b', 'a', 'B']))).toEqual(three);
+    expect(one(POD, ['$__all'], ready(['a', 'B', 'b']))).toEqual(three);
+    expect(one({ ...POD, sort: 'alphaDesc' }, undefined, ready(['a', 'b', 'B']))).toEqual(three);
+    expect(one(POD, undefined, ready(['a']))).toEqual({
+      kind: 'ready',
+      value: { values: ['a'] },
+      ...all,
+    });
+    expect(valueOf(one(POD, undefined, ready(pods(200))))).toEqual({ values: pods(200) });
+    // A picked value is that value.
+    expect(valueOf(one(POD, ['x'], ready(['a'])))).toEqual({ values: ['x'] });
+  });
+
+  it('a list that can’t be sent is wide: over 200, over 65 536 bytes, or cut', () => {
+    const wide = (n: number) => ({ kind: 'ready', value: { all: '.+' }, ...all, wide: n });
+    expect(one(POD, undefined, ready(pods(201)))).toEqual(wide(201));
+    expect(one(POD, undefined, ready(pods(100, 'x'.repeat(660))))).toEqual(wide(100));
+    expect(one(POD, undefined, ready(pods(1000), true))).toEqual(wide(1000));
+    expect(one(POD, undefined, ready(['a'], true))).toEqual(wide(0));
+    expect(one(POD, undefined, ready([], true))).toEqual(wide(0));
+  });
+
+  it('no value, loading and failed are never the pattern', () => {
+    expect(one(POD, undefined, ready([]))).toEqual({ kind: 'empty', selection: { all: true } });
+    const loading = { kind: 'loading', selection: { all: true } };
+    expect(one(POD, undefined, LOADING)).toEqual(loading);
+    expect(one(POD, undefined, undefined)).toEqual(loading);
+    expect(one(POD, undefined, FAILED)?.kind).toBe('failed');
+  });
+
+  it('a custom variable: its own values', () => {
+    const def: BoardVariable = {
+      name: 'env',
+      label: '',
+      kind: 'custom',
+      values: ['b', 'a'],
+      multi: false,
+      includeAll: true,
+      allMode: 'listed',
+      sort: 'none',
+    };
+    expect(valueOf(one(def, ['$__all'], undefined))).toEqual({ values: ['a', 'b'] });
+    expect(valueOf(one(def, undefined, undefined))).toEqual({ values: ['b'] });
+  });
+
+  it('selectionNeedsList: All needs its list', () => {
+    expect(selectionNeedsList(POD, undefined)).toBe(true);
+    expect(selectionNeedsList(POD, ['$__all'])).toBe(true);
+    expect(selectionNeedsList(POD, ['a'])).toBe(false);
+  });
+
+  const using = (text: string): BoardVariable => ({
+    ...POD,
+    name: 'c',
+    query: { lang: 'promql', text },
+  });
+  const states = (
+    text: string,
+    list: VariableList | undefined,
+    wide?: WideUses,
+    more: readonly BoardVariable[] = [],
+    lists: readonly (readonly [string, VariableList])[] = [],
+  ) =>
+    resolveVariables(
+      [POD, ...more, using(text)],
+      new Map(),
+      new Map([...(list === undefined ? [] : [['pod', list] as const]), ...lists]),
+      [],
+      wide,
+    );
+
+  it('a variable whose query uses it waits for an empty one, and for one that is still open', () => {
+    const c = using('label_values(x{pod=~"$pod"}, c)').query?.text ?? '';
+    const own = [['c', ready(['1'])]] as const;
+    expect(states(c, ready(['a']), 'failed', [], own).get('c')).toMatchObject({ kind: 'ready' });
+    expect(states(c, ready([]), 'failed', [], own).get('c')).toEqual({
+      kind: 'waiting',
+      on: 'pod',
+    });
+    expect(states(c, LOADING, 'failed', [], own).get('c')?.kind).toBe('loading');
+    // A fault goes before the empty one.
+    const job: BoardVariable = { ...POD, name: 'job' };
+    const two = 'label_values(x{pod=~"$pod", job=~"$job"}, c)';
+    const with2 = (l: VariableList) =>
+      states(two, ready([]), 'failed', [job], [['job', l], ...own]).get('c');
+    expect(with2(FAILED)).toEqual({ kind: 'waiting', on: 'job' });
+    expect(with2(LOADING)?.kind).toBe('loading');
+    expect(with2(ready(['1']))).toEqual({ kind: 'waiting', on: 'pod' });
+  });
+
+  it('a wide one in another variable’s query: only where that is checked', () => {
+    const whole = 'label_values(x{pod=~"$pod"}, c)';
+    const part = 'label_values(x{pod!~"$pod"}, c)';
+    const own = [['c', ready(['1'])]] as const;
+    const c = (text: string, w: WideUses) => states(text, ready(pods(201)), w, [], own).get('c');
+    expect(c(whole, wideUse)?.kind).toBe('ready');
+    expect(c(part, wideUse)).toEqual({ kind: 'waiting', on: 'pod' });
+    expect(c(whole, 'failed')).toEqual({ kind: 'waiting', on: 'pod' });
+    expect(c(whole, 'loading')?.kind).toBe('loading');
   });
 });

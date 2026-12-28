@@ -83,6 +83,25 @@ function errorOf(el: HTMLElement): string {
 }
 
 describe('unit:board-variables-editor', () => {
+  it('All means: any value, or the values in the list, which has no All value (#888 A3f)', async () => {
+    const m = mount([NODE]);
+    await m.user.click(m.trigger());
+    const pick = async (from: string, to: string) => {
+      await m.user.click(within(m.dialog()).getByRole('button', { name: `${from} All means` }));
+      await m.user.click(await screen.findByRole('option', { name: to }));
+    };
+    expect(m.field('All value')).toHaveValue('.+');
+    await pick('Any value', 'The values in the list');
+    expect(within(m.dialog()).queryByRole('textbox', { name: 'All value' })).toBeNull();
+    await m.user.click(within(m.dialog()).getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(m.onChange).toHaveBeenCalledTimes(1);
+    });
+    const { allValue, ...rest } = NODE;
+    expect(allValue).toBe('.+');
+    expect(m.onChange.mock.lastCall?.[0]).toEqual([{ ...rest, allMode: 'listed' }]);
+  });
+
   it('defines the node query variable; Done hands it over and focus returns', async () => {
     const m = mount([]);
     expect(m.trigger()).toHaveTextContent('Variables');

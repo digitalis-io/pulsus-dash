@@ -511,7 +511,7 @@
             ],
             "multi": true,
             "includeAll": true,
-            "allValue": "(?:dev|live)",
+            "allMode": "listed",
             "default": [
               "$__all"
             ],
