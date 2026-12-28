@@ -70,7 +70,7 @@ drawn for them.
 
 | Result                      | Plot                                                                                              | Meter                       |
 | --------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------- |
-| No values                   | "No values in this window"                                                                        | the query parts, or none    |
+| No values                   | "No data", "The series have no values in this time range" (`kit/NoData.tsx`, #888)                | the query parts, or none    |
 | Nothing drawable            | "No values shown: 3 ≤ 0 not shown (log) · …", and the legend lists each group "(no values shown)" | the parts, with the popover |
 | More than 2 000 000 samples | "N samples exceed the 2 000 000-sample limit: narrow the query or the window"                     | the query parts             |
 | A series with an `le` label | "Histogram buckets: choose Heatmap; bucket histograms come with #212"                             | the query parts             |

@@ -46,7 +46,8 @@ export function sparkRange(s: SeriesFrame, w: TimeWindow): ValueRange | null {
 /**
  * Draws the sparkline of `s` in `r` through window `w` and returns the value range it used (`range`
  * when given), or null when it drew nothing. `rich` (a stat's, T22 §4.2): a heavier line that
- * brightens towards now, over a deeper area, with a lit dot on the newest point in the window.
+ * brightens towards now, over a deeper area, with a lit dot on the newest point in the window. The line
+ * stays above `lowest` (a text under it); its area doesn't.
  */
 export function drawSparkline(
   ctx: Ctx2D,
@@ -57,6 +58,7 @@ export function drawSparkline(
   range: ValueRange | null = null,
   rich = false,
   area = RICH_AREA,
+  lowest = Infinity,
 ): ValueRange | null {
   const pts: [number, number][] = [];
   /** The nearest finite sample before the window and after it. */
@@ -76,7 +78,7 @@ export function drawSparkline(
   const { min, max } = own;
   const x = (t: number): number => r.x + ((t - w.fromMs) / (w.toMs - w.fromMs)) * r.width;
   const top = r.y + size['chart-line'];
-  const bottom = r.y + 0.75 * r.height;
+  const bottom = Math.max(top, Math.min(r.y + 0.75 * r.height, lowest));
   const y = (v: number): number =>
     max === min ? (top + bottom) / 2 : bottom - ((v - min) / (max - min)) * (bottom - top);
   if (pts.length === 1) {

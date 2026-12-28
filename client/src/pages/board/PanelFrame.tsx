@@ -72,6 +72,7 @@ import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
 import { useInViewportRef } from '../../boards/visibility';
 import { GaugePanel } from './GaugePanel';
 import { CategoryChart } from '../../charts/CategoryChart';
+import { BeforeDrawContext, SETTLE_MS, type BeforeDraw } from '../../charts/beforeDraw';
 import { HistogramChart } from '../../charts/HistogramChart';
 import { PieChart } from '../../charts/PieChart';
 import { CoverageMeter } from '../../charts/CoverageMeter';
@@ -121,8 +122,10 @@ import { EmptyState } from '../../kit/EmptyState';
 import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
+import { NoData } from '../../kit/NoData';
 import { Popover } from '../../kit/Popover';
 import { LazyLogStream, preloadLogStream } from '../../logs/LazyLogStream';
+import { nothingIn } from '../../logs/useKeptEmpty';
 import { patternsCompleteness, usePatternEntry, type PatternsState } from '../../logs/patternCache';
 import type { BoardFilter } from '../../state/boardParams';
 import { useFollowing } from '../../state/followWindow';
@@ -189,6 +192,9 @@ export function keyOp(e: {
 /** `data-panel-state`: the view kind, or the message's state; a bar chart, a map and a table are a `frame`. */
 function stateOf(v: PanelView): string {
   if (v.kind === 'message') return v.state;
+  // A log list, a map and a table say "No data" themselves (#888).
+  if (v.kind === 'stream' && nothingIn(v.stream.state)) return 'noData';
+  if ((v.kind === 'geomap' || v.kind === 'table') && v.noData === true) return 'noData';
   return v.kind === 'category' ||
     v.kind === 'bargauge' ||
     v.kind === 'geomap' ||
@@ -325,6 +331,14 @@ export function statIssues(view: PanelView): string | null {
   }
   return parts.length === 0 ? null : parts.join(' · ');
 }
+
+/** The unit beside a panel's title; none where every value is written with it, so the title has the room. */
+function headUnit(view: PanelView): string | null {
+  if (view.kind !== 'frame' && view.kind !== 'histogram') return null;
+  if (view.kind === 'frame' && VALUE_KINDS.has(view.spec.kind)) return null;
+  return unitLabel(view.spec.unit);
+}
+const VALUE_KINDS: ReadonlySet<string> = new Set(['stat', 'gauge', 'bullet']);
 
 /**
  * The stat tile (§3.9, §4.4; #282 Part 2a): the chart fills the body, and the threshold text is
@@ -875,21 +889,7 @@ const PiePanel = memo(function PiePanel({
   );
 });
 
-export function PanelBody({
-  title,
-  view,
-  sizeMemo,
-  onNarrow,
-  streamHidden = false,
-  inspect,
-  selectPanelId,
-  category,
-  geo,
-  table,
-  query,
-  thresholdPanel,
-  alerts,
-}: {
+interface PanelBodyProps {
   /**
    * The board panel whose display thresholds take drag-to-create handles (#673 §4.5); absent at
    * full screen, in the preview and in the alert window.
@@ -919,7 +919,89 @@ export function PanelBody({
   selectPanelId?: string;
   /** The panel's expanded query: a state timeline's key memory context (T21-008 (b)). */
   query?: string;
-}) {
+}
+
+/** The views a chart draws, whose first draw takes the place of "No data" (#888). */
+const CHARTS: ReadonlySet<PanelView['kind']> = new Set([
+  'frame',
+  'category',
+  'pie',
+  'bargauge',
+  'histogram',
+]);
+
+type MessageView = Extract<PanelView, { kind: 'message' }>;
+
+function MessageBody({ view }: { view: MessageView }) {
+  return view.state === 'noData' ? (
+    <NoData text={view.text} detail={view.detail ?? null} large={view.large === true} />
+  ) : (
+    <p className={cx(styles['message'])}>{view.text}</p>
+  );
+}
+
+/**
+ * A panel's body. When data come back to a panel that said "No data", that stays until the chart has
+ * drawn (`BeforeDrawContext`): no "Loading" and no bare panel in between.
+ */
+export function PanelBody(p: PanelBodyProps) {
+  const { view } = p;
+  const empty = view.kind === 'message' && view.state === 'noData' ? view : null;
+  const [was, setWas] = useState<MessageView | null>(null);
+  // The chart has drawn over it, and settles.
+  const [settling, setSettling] = useState(false);
+  if (empty !== null) {
+    if (was?.text !== empty.text || was.detail !== empty.detail) setWas(empty);
+    if (settling) setSettling(false);
+  } else if (was !== null && !CHARTS.has(view.kind)) {
+    setWas(null);
+    setSettling(false);
+  }
+  const before = useMemo<BeforeDraw | null>(
+    () =>
+      was === null
+        ? null
+        : {
+            node: settling ? null : <MessageBody view={was} />,
+            drawn: () => {
+              setSettling(true);
+            },
+          },
+    [was, settling],
+  );
+  const settles = settling && was !== null;
+  useEffect(() => {
+    if (!settles) return;
+    const id = setTimeout(() => {
+      setWas(null);
+      setSettling(false);
+    }, SETTLE_MS);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [settles]);
+  return (
+    <BeforeDrawContext.Provider value={before}>
+      <ViewBody {...p} />
+    </BeforeDrawContext.Provider>
+  );
+}
+
+function ViewBody({
+  title,
+  view,
+  sizeMemo,
+  onNarrow,
+  streamHidden = false,
+  inspect,
+  selectPanelId,
+  category,
+  geo,
+  table,
+  query,
+  thresholdPanel,
+  alerts,
+}: PanelBodyProps) {
   switch (view.kind) {
     case 'stream': {
       const s = view.stream;
@@ -1031,7 +1113,7 @@ export function PanelBody({
     case 'loading':
       return <p className={cx(styles['message'])}>{t('panel.loading')}</p>;
     case 'message':
-      return <p className={cx(styles['message'])}>{view.text}</p>;
+      return <MessageBody view={view} />;
     case 'error':
       return (
         <EmptyState title={t('error.generic')}>
@@ -1126,8 +1208,7 @@ export const PanelPreview = memo(function PanelPreview({
   const onNarrow = useCallback(() => {
     dispatch({ type: 'zoom', dir: 'in' });
   }, [dispatch]);
-  const unit =
-    view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
+  const unit = headUnit(view);
   const health = panelHealth(view);
   const ground = useStatGround(view);
   // A bar chart previews with its pick context and no pick (plan #173 Part 3b §4.3).
@@ -1362,8 +1443,7 @@ const DataPanelFrame = forwardRef<
   const frameSize = useRef<FrameSize | null>(null);
   // The alert window's chart keeps its own (#527).
   const alertSize = useRef<FrameSize | null>(null);
-  const unit =
-    view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
+  const unit = headUnit(view);
   // A stat's state (#282 Part 2a): the header tag, the failing ring and glow, the board's count.
   const health = panelHealth(view);
   const ground = useStatGround(view);

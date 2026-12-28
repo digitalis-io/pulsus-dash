@@ -138,7 +138,7 @@ test.describe('e2e:board-logql (fake)', () => {
           await panel(page, t).scrollIntoViewIfNeeded();
           await expect(panel(page, t)).toHaveAttribute('data-vis', v);
         }
-        await expect(panel(page, 'P1')).toHaveAttribute('data-panel-vis', 'line');
+        await expect(panel(page, 'P1')).toHaveAttribute('data-panel-state', 'noData');
         await panel(page, 'P2').scrollIntoViewIfNeeded();
         await expect(panel(page, 'P2')).toHaveAttribute('data-panel-state', 'stream');
         await expect(rows(page, 'P2')).toHaveCount(6);
@@ -219,7 +219,7 @@ test.describe('e2e:board-logql (fake)', () => {
     try {
       await page.goto(boardUrl(uid));
       await page.locator('html[data-shell-ready="true"]').waitFor();
-      await expect(panel(page, 'P1')).toHaveAttribute('data-panel-vis', 'line');
+      await expect(panel(page, 'P1')).toHaveAttribute('data-panel-state', 'noData');
       await expect(rows(page, 'P2')).toHaveCount(6);
       await panel(page, 'P3').scrollIntoViewIfNeeded();
       await expect(readyFrame(page, 'P3')).toBeVisible();

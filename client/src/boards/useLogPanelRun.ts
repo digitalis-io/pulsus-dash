@@ -29,6 +29,7 @@ import {
 } from 'react';
 import { useApi } from '../app/providers';
 import { useRangeStore } from '../data/useRangeStore';
+import { useAnswers } from '../data/answered';
 import { isShown } from '../data/isShown';
 import { withTimeout } from '../data/requestTimeout';
 import { whenFree } from '../data/whenFree';
@@ -40,6 +41,7 @@ import type { Diagnostic } from '../editor/lang/types';
 import { firstPageError } from '../explore/logsRun';
 import { useStepWidth } from '../explore/stepWidth';
 import { refusalOf, type Refusal } from '../explore/useExploreRun';
+import { useKeptEmpty } from '../logs/useKeptEmpty';
 import { useLogPager, useLogPagerState } from '../logs/useLogPager';
 import { BoardRunContext } from './boardRunContext';
 import { useTimeContext } from '../state/useTimeContext';
@@ -48,6 +50,7 @@ import { fetchLogFrame, logPanelPath, streamInput, streamMeta, type StreamRun } 
 import { PENDING_KINDS } from './options';
 import {
   panelIdleKey,
+  panelQuestion,
   panelRunKey,
   sameExceptWindow,
   sameKey,
@@ -181,13 +184,22 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const [held, setHeld] = useState<StreamRun | null>(null);
   const run = editing ? null : streamInput(enabled, held, next);
   if (run !== held) setHeld(run);
-  const pager = useLogPager(run?.input ?? null, api, run?.generation ?? '', enabled);
-  const state = useLogPagerState(pager);
+  const livePager = useLogPager(run?.input ?? null, api, run?.generation ?? '', enabled);
+  const liveState = useLogPagerState(livePager);
+  // The time range as written: a refresh keeps it (`data/answered.ts`).
+  const range = `${board.search.from}|${board.search.to}|${board.timeZone}`;
+  const asked = panelQuestion([tenant, panel.id, text, varsJson], range);
+  const { pager, state } = useKeptEmpty(
+    livePager,
+    liveState,
+    runnable && path === 'stream' && !editing ? asked : null,
+  );
   // A stream page in flight makes the panel busy, so a tick keeps its time (and its pager).
   const { busy: busyPanels } = useContext(BoardRunContext);
   const owner = useId();
   const pageInFlight =
-    state !== null && (state.head.status === 'loading' || state.tail.status === 'loading');
+    liveState !== null &&
+    (liveState.head.status === 'loading' || liveState.tail.status === 'loading');
   const panelId = a.panel.id;
   useEffect(() => {
     busyPanels.report(panelId, owner, pageInFlight);
@@ -338,6 +350,8 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   );
   const ready = blocked === null && (streamPath ? next !== null : runKey !== null);
   const fetching = !streamPath && query.isFetching;
+  const question = useMemo(() => panelQuestion(key, range), [key, range]);
+  const moved = !useAnswers(outcome, !query.isPlaceholderData, question) && outcome !== null;
   const runStep = streamPath ? (step?.stepMs ?? null) : stepMs;
   return useMemo(
     () => ({
@@ -354,6 +368,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       stepMs: runStep,
       expanded,
       stream,
+      moved,
       placeholder: false,
       retry: NO_RETRY,
       perStep: covers,
@@ -376,6 +391,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       covers,
       expanded,
       stream,
+      moved,
     ],
   );
 }

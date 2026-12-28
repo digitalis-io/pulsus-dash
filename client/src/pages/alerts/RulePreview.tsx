@@ -87,6 +87,7 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
         isolatedKey: null,
         title: ta('alerts.preview.chart', { ref: c.ref }),
         units: panelUnits(undefined, 'line', rateApplied),
+        emptyAxes: true,
       },
     );
     if (fp.spec === null || fp.spec.kind !== 'line' || lines === undefined) return fp;

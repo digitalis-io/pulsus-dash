@@ -1713,7 +1713,6 @@ export const messages = {
   'geo.state.invalid': 'Invalid map data ({detail})',
   'geo.state.mapDataUnavailable': 'Map data unavailable',
   'geo.state.tooSmall': 'Too small to show a map: {n} series',
-  'geo.state.empty': 'No series in this window',
   'geo.state.noneShown': 'No series could be placed: {parts}',
   'geo.state.showTable': 'Show table',
   'geo.state.marks': '{n} marks',
@@ -1776,7 +1775,6 @@ export const messages = {
   'hist.option.empty': '{range}: empty bin',
   'hist.list.label': '{title}: histogram, {count} bins',
   'hist.collapsed': '≈ {value}',
-  'hist.notice.empty': 'No values in this window',
   'hist.notice.noneShown': 'No values shown: {parts}',
   'hist.notice.tooMany':
     '{n} samples exceed the 2 000 000-sample limit: narrow the query or the window',

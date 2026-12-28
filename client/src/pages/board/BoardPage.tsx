@@ -10,7 +10,7 @@
  * invalid local field to be fixed (plan #216 Part 2b §4.1, §4.2).
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCan } from '../../app/can';
+import { HeldContext, PERMISSIONS, useCan, type Permission } from '../../app/can';
 import {
   startTransition,
   useCallback,
@@ -21,6 +21,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type ReactNode,
 } from 'react';
 import { Link, useBlocker, useLocation, useNavigate } from 'react-router';
 import { chunkLoader } from '../../app/chunkLoader';
@@ -80,6 +81,7 @@ import { sameRunTexts, savedRunTexts, type RunTexts } from '../../boards/panelQu
 import { invalidateBoardLists } from '../../boards/queries';
 import { BROWSER_ZONE, checkBoardSpec } from '../../boards/spec';
 import { tagError } from '../../boards/tags';
+import { tp } from '../../boards/t';
 import { boardVariables } from '../../boards/variables';
 import { referencedVariables } from '../../boards/variableRefs';
 import { WidgetRegistryContext, type WidgetDef } from '../../widgets/registry';
@@ -226,6 +228,22 @@ export function BoardPage() {
   );
 }
 
+/** `spec` has a member this version doesn't know: a newer one wrote it (#888). */
+const hasUnknownKeys = (spec: BoardSpec): boolean =>
+  checkBoardSpec(spec).some((f) => f.messageKey === 'board.json.unknownKey');
+
+const NOT_WRITTEN: readonly Permission[] = ['board.write', 'alert.rule.write'];
+
+/** While `on`, everything inside is as for a role that writes no board and no rule (#888). */
+function NoWriting({ on, children }: { on: boolean; children: ReactNode }) {
+  const held = useContext(HeldContext);
+  const less = useMemo(
+    () => (held ?? PERMISSIONS).filter((p) => !NOT_WRITTEN.some((x) => x === p)),
+    [held],
+  );
+  return <HeldContext.Provider value={on ? less : held}>{children}</HeldContext.Provider>;
+}
+
 function BoardEditor({
   tenant,
   uid,
@@ -365,8 +383,17 @@ function BoardEditor({
       dirty && currentLocation.pathname !== nextLocation.pathname,
   );
   useUnsaved(dirty);
-  const mayEdit = useCan('board.write');
-  const mayAlert = useCan('alert.rule.write');
+  // A member this version doesn't know (#888): a server newer than this page. The panels draw what they
+  // understand; nothing is written from it, a board, a rule or a threshold, until the page is new.
+  const headSpec = s.head.spec;
+  const newer = useMemo(() => hasUnknownKeys(headSpec), [headSpec]);
+  const mayEdit = useCan('board.write') && !newer;
+  const mayAlert = useCan('alert.rule.write') && !newer;
+  // Such a head can come in while editing (the other side of a conflict, Discard).
+  if (newer && edit) {
+    dispatch({ type: 'exitEdit' });
+    setSolo(false);
+  }
 
   const save = (etag: string = s.head.etag): void => {
     if (busy) return;
@@ -947,6 +974,11 @@ function BoardEditor({
           {reload === 'gone' ? t('board.reloadGone') : t('board.reloadFailed')}
         </p>
       )}
+      {newer && (
+        <p role="status" className={cx(styles['notice'])} data-board-newer="">
+          {tp('board.newer')}
+        </p>
+      )}
       {s.remote !== null && (
         <p className={cx(styles['notice'])}>{t('board.remote', { version: s.remote.version })}</p>
       )}
@@ -1094,6 +1126,10 @@ function BoardEditor({
       {s.conflict !== null && (
         <BoardConflict
           current={s.conflict}
+          newer={hasUnknownKeys(s.conflict.spec)}
+          onKeep={() => {
+            dispatch({ type: 'conflictClosed' });
+          }}
           onOverwrite={() => {
             if (s.conflict !== null) save(s.conflict.etag);
           }}
@@ -1112,7 +1148,7 @@ function BoardEditor({
   );
   // Every panel of the board reads its variables, width store, viewport tracker and time gate here.
   // A refresh's charts glide together (`FollowGate`).
-  return (
+  const board = (
     <BoardRunProvider
       tenant={tenant}
       vars={run.vars}
@@ -1151,6 +1187,7 @@ function BoardEditor({
       </FollowGateContext.Provider>
     </BoardRunProvider>
   );
+  return <NoWriting on={newer}>{board}</NoWriting>;
 }
 
 // The widget gallery (dev and stub builds) takes the board's widget modules from this chunk: its

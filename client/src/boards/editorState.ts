@@ -103,6 +103,8 @@ export type BoardAction =
   | { type: 'saveFailed' }
   | { type: 'saveInvalid'; fields: FieldError[] }
   | { type: 'conflict'; current: Board }
+  /** Keep editing: the dialog closes, the draft stays unsaved. */
+  | { type: 'conflictClosed' }
   /** A message for the live region from outside the reducer (a refused pointer drop). */
   | { type: 'announce'; text: string };
 
@@ -493,6 +495,8 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       return { ...s, save: { status: 'failed', fields: [] } };
     case 'saveInvalid':
       return { ...s, save: { status: 'invalid', fields: a.fields } };
+    case 'conflictClosed':
+      return { ...s, conflict: null };
     case 'conflict':
       return { ...s, conflict: a.current, save: { status: 'idle', fields: [] } };
     case 'announce':

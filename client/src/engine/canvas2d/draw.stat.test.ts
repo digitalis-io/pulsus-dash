@@ -181,6 +181,19 @@ describe('unit:stat-defaults (frame)', () => {
   );
   const w = { fromMs: 0, toMs: 29 * MIN };
 
+  it('the trend of a single tile stays above the name at its foot', () => {
+    const one = [tile(s, { name: 'lines' })];
+    for (const h of [108, 120, 200]) {
+      const low = (mode: 'value' | 'valueAndName'): number =>
+        Math.max(
+          ...lineOf(show(stats(one), w, 348, h, { ...SPEC, textMode: mode })).pts.map((p) => p[1]),
+        );
+      // The name's line is 15 px high, 4 px from the bottom.
+      expect(low('valueAndName'), String(h)).toBeLessThanOrEqual(h - 4 - 15);
+      expect(low('value'), String(h)).toBeGreaterThanOrEqual(low('valueAndName'));
+    }
+  });
+
   it('one stateless tile draws exactly what its series draws (today’s stat-sparkline)', () => {
     const a = show(seriesData(s), w, 300, 160).layer().ops;
     const b = show(stats([tile(s)]), w, 300, 160).layer().ops;
