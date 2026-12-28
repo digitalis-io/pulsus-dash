@@ -135,7 +135,10 @@
               }
             ],
             "aliasColors": {
-              "rx": "#fff"
+              "rx": "#fff",
+              "tx": "#0A50A1",
+              "errors (all)": "#052B51",
+              "drops": "red"
             },
             "thresholds": [
               {
@@ -381,6 +384,30 @@
                     "overrides": [
                       {
                         "match": {
+                          "by": "regex",
+                          "pattern": "^(tx|errors \\(all\\))$"
+                        },
+                        "set": {
+                          "colour": {
+                            "mode": "fixed",
+                            "token": "series-1"
+                          }
+                        }
+                      },
+                      {
+                        "match": {
+                          "by": "name",
+                          "name": "drops"
+                        },
+                        "set": {
+                          "colour": {
+                            "mode": "fixed",
+                            "token": "series-6"
+                          }
+                        }
+                      },
+                      {
+                        "match": {
                           "by": "name",
                           "name": "packets"
                         },
@@ -586,11 +613,21 @@
                 "at": "/rows/1/panels/0"
               },
               {
-                "code": "lineOption",
+                "code": "overrideDropped",
                 "level": "look",
                 "at": "/rows/1/panels/0",
                 "args": {
-                  "what": "aliasColors"
+                  "count": 1,
+                  "what": "color"
+                }
+              },
+              {
+                "code": "coloursShared",
+                "level": "look",
+                "at": "/rows/1/panels/0",
+                "args": {
+                  "count": 2,
+                  "tokens": "blue"
                 }
               },
               {

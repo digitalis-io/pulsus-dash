@@ -57,6 +57,7 @@ export function LegendList({
           );
           return (
             <li key={r.key} className={cx(styles['entry'])} {...rowHover(table, r.key)}>
+              {table.onIsolate !== null && table.swatchEdit?.button(r)}
               {table.onIsolate === null ? (
                 <span className={cx(styles['item'])} title={r.name}>
                   {content}
@@ -65,6 +66,8 @@ export function LegendList({
                 <button
                   type="button"
                   className={cx(styles['item'])}
+                  {...table.swatchEdit?.rowKeys}
+                  data-row-button=""
                   data-legend-item=""
                   aria-pressed={r.key === table.isolatedKey}
                   title={r.name}

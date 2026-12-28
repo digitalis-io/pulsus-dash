@@ -127,9 +127,10 @@ export function piePlan(
     });
     return { kind: 'bars', model, notice: guard.notice };
   }
-  // Names after the order and the colours: a renamed slice keeps both (T28-006).
   const f = markFields(c.rows, o.fields, o.unit);
-  const all = withPartColours(c.rows);
+  // The chosen colours first (T28-004): the other slices take theirs of what is left. A new name changes neither
+  // the order nor a colour (T28-006).
+  const all = withPartColours(f === null ? c.rows : c.rows.map(f.shown));
   // `other (n)` and the total are no fields: they take what is set for all slices.
   const d = o.fields?.vis.fields?.defaults;
   const rest: FieldFormat = {
@@ -155,7 +156,7 @@ export function piePlan(
         anomaly: false,
         ...(Object.keys(formats).length === 0 ? {} : { fieldFormat: formats }),
       },
-      all: f === null ? all : all.map(f.named),
+      all,
       label: c.label,
       duplicates: c.duplicates,
       conflicts: c.conflicts,

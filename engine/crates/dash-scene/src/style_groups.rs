@@ -161,7 +161,7 @@ pub(crate) fn group_chunk(c: &Chunk, idx: &[usize]) -> Chunk {
 }
 
 impl LineSpec {
-    /// What draws one group of the spec: its settings with `style`, without the per-series maps.
+    /// What draws one group of the spec: its settings with `style`, without the per-series maps but their colours.
     /// The steps and the colour source are the first axis's (T27-007, T30-004): on the `second`
     /// one a `scheme` fill fades as `opacity`.
     pub(crate) fn of_group(&self, style: &LineStyle, second: bool) -> Self {
@@ -188,6 +188,7 @@ impl LineSpec {
             colour_domain: self.colour_domain,
             band_patterns: self.band_patterns && !second,
             glow: self.glow,
+            colours: self.colours.clone(),
             max_series: self.max_series,
             ..Self::new(self.unit.clone())
         }

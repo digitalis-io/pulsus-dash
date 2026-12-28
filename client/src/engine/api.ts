@@ -251,6 +251,8 @@ export interface SeriesStyle {
   /** `hidden` draws on the left scale; absent = `left`. */
   readonly axis?: 'left' | 'right' | 'hidden';
   readonly own?: LineStyle;
+  /** 0..7: a colour of its own (T28-004), before its level's and its key's; it makes no style of its own. */
+  readonly colour?: number;
 }
 
 /**

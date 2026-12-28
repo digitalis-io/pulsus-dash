@@ -49,6 +49,35 @@ describe('unit:board-newer-values', () => {
     expect(missed).toEqual([]);
   });
 
+  it('a colour mode of a later version, with a token, a member of its own or neither (T28-004)', () => {
+    const colour = (c: object): BoardSpec =>
+      one({
+        vis: {
+          kind: 'line',
+          fields: { overrides: [{ match: { by: 'name', name: 'a' }, set: { colour: c } }] },
+        },
+      });
+    for (const c of [
+      { mode: 'thresholds' },
+      { mode: LATER, token: 'series-1' },
+      { mode: LATER, scheme: 'blues' },
+      { mode: 'fixed', token: 'series-9' },
+    ]) {
+      const spec = colour(c);
+      expect(isNewerBoard(spec), JSON.stringify(c)).toBe(true);
+      // Drawn without it.
+      expect(checkBoardSpec(drawnBoard(spec))).toEqual([]);
+    }
+    // One without what it needs is wrong, not newer.
+    expect(isNewerBoard(colour({ mode: 'fixed' }))).toBe(false);
+    expect(checkBoardSpec(colour({ mode: 'fixed' }))).toEqual([
+      {
+        pointer: '/panels/0/vis/fields/overrides/0/set/colour/token',
+        messageKey: 'board.json.required',
+      },
+    ]);
+  });
+
   it('every list of the options is asked by its rule', () => {
     const asked = new Set<readonly unknown[]>();
     for (const c of CASES) for (const l of unlistedIn(() => checkBoardSpec(c.spec))) asked.add(l);

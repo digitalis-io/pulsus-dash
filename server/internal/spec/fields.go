@@ -26,6 +26,16 @@ type FieldDefaults struct {
 	Min      *float64 `json:"min,omitempty"`
 	Max      *float64 `json:"max,omitempty"`
 	NoValue  *string  `json:"noValue,omitempty"`
+	// Colour is every tile's of a stat (board spec v42, the field-colour version, T28-004).
+	Colour *FieldColour `json:"colour,omitempty"`
+}
+
+// FieldColour is a colour of its own for a series, a tile, a bar or a slice (board spec v42, the
+// field-colour version, #888, T28-004): Mode fixed and one of the eight series tokens, never a
+// state's colour and never a hex value (VL-002, VL-003).
+type FieldColour struct {
+	Mode  string  `json:"mode"`
+	Token *string `json:"token,omitempty"`
 }
 
 // FieldOverride sets Set on the fields Match selects (T28-001).
@@ -55,6 +65,8 @@ type FieldProps struct {
 	AxisPlacement *string    `json:"axisPlacement,omitempty"`
 	// Style is a line series' own style (board spec v34, #565): the keys of lineStyleShape.
 	Style *Options `json:"style,omitempty"`
+	// Colour is the field's own (board spec v42, T28-004).
+	Colour *FieldColour `json:"colour,omitempty"`
 }
 
 // The field rules (board spec v31, #421, T28 §6, T28-008; the client's boards/fields.ts
@@ -76,23 +88,30 @@ var (
 	fieldTypes      = []string{"number", "string", "time", "boolean"}
 	fieldRefs       = []string{"A", "B", "C", "D"}
 	fieldPlacements = []string{"left", "right", "hidden"}
-	tileProps       = kindProps{defaults: []string{"decimals", "noValue"},
+	fieldColourMode = []string{"fixed"}
+	seriesTokens    = []string{"series-1", "series-2", "series-3", "series-4", "series-5", "series-6", "series-7", "series-8"}
+	// calmTokens are the ones a stat's tile may take: the ground of the others reads as a warning
+	// or a failure (T22-023; the client's CALM_TOKENS).
+	calmTokens = []string{"series-1", "series-3", "series-4", "series-5", "series-7"}
+	tileProps  = kindProps{defaults: []string{"decimals", "noValue"},
 		set: []string{"unit", "decimals", "min", "max", "noValue", "displayName"}}
 	categoryProps = kindProps{defaults: []string{"decimals", "noValue"},
-		set: []string{"decimals", "noValue", "displayName"}}
+		set: []string{"decimals", "noValue", "displayName", "colour"}}
 	// fieldKindProps are the kinds that take vis.fields, and the properties each takes in its
 	// defaults and in an override's set (the client's boards/fields.ts FIELD_KIND_PROPS). A stat's
 	// min and max live in its options (T28-003), as a gauge's, a bullet's and a bar gauge's do (v39);
 	// a table's fields are its columns (v36); the bars of a bar chart and the slices of a pie share
-	// one unit and one scale (v39). Any other property is an unknown key at its place,
+	// one unit and one scale (v39). A colour of its own (v42) is for a line's series, a stat's tiles, all of
+	// them too, and bars and slices; a gauge, a bullet and a table are coloured by state. Any other property is an unknown key at its place,
 	// as vis.fields is on any other kind (T28 §6 says why).
 	fieldKindProps = map[string]kindProps{
 		"line": {defaults: []string{"decimals", "min", "max", "noValue"},
-			set: []string{"unit", "decimals", "min", "max", "noValue", "displayName", "axisPlacement", "style"}},
-		"stat":     tileProps,
+			set: []string{"unit", "decimals", "min", "max", "noValue", "displayName", "axisPlacement", "style", "colour"}},
+		"stat": {defaults: []string{"decimals", "noValue", "colour"},
+			set: append(slices.Clone(tileProps.set), "colour")},
 		"gauge":    tileProps,
 		"bullet":   tileProps,
-		"bargauge": tileProps,
+		"bargauge": {defaults: tileProps.defaults, set: append(slices.Clone(tileProps.set), "colour")},
 		"barchart": categoryProps,
 		"pie":      categoryProps,
 		"table": {defaults: []string{"decimals", "noValue"},
@@ -313,6 +332,7 @@ func (v *validator) fieldConfig(pointer, kind string, f FieldConfig) {
 		if d.NoValue != nil {
 			v.str(dp+"/noValue", *d.NoValue, runesWithin("board.fields.noValue.invalid", 0, maxNoValueRunes))
 		}
+		v.fieldColour(dp+"/colour", kind, takes.defaults, d.Colour)
 	}
 	if len(f.Overrides) > maxFieldOverrides {
 		v.add(pointer+"/overrides", "board.fields.overrides.count")
@@ -321,6 +341,31 @@ func (v *validator) fieldConfig(pointer, kind string, f FieldConfig) {
 		op := pointer + "/overrides/" + strconv.Itoa(i)
 		v.fieldMatcher(op+"/match", o.Match)
 		v.fieldProps(op+"/set", o.Set, kind, takes.set)
+	}
+}
+
+// fieldColour checks a colour of its own where the kind takes one, else it is an unknown key: mode
+// fixed and a series token, of a stat one of calmTokens. Only fixed needs a token, so that a later mode
+// without one is refused for its mode alone, by which a client knows a newer board (T11-016).
+func (v *validator) fieldColour(pointer, kind string, takes []string, c *FieldColour) {
+	if c == nil {
+		return
+	}
+	if !slices.Contains(takes, "colour") {
+		v.add(pointer, keyUnknownKey)
+		return
+	}
+	tokens := seriesTokens
+	if kind == "stat" {
+		tokens = calmTokens
+	}
+	const bad = "board.fields.colour.invalid"
+	v.str(pointer+"/mode", c.Mode, oneOf(fieldColourMode, bad))
+	switch {
+	case c.Token != nil:
+		v.str(pointer+"/token", *c.Token, oneOf(tokens, bad))
+	case c.Mode == "fixed":
+		v.add(pointer+"/token", keyRequired)
 	}
 }
 
@@ -385,11 +430,11 @@ func (v *validator) fieldMatcher(mp string, m FieldMatcher) {
 // fieldProps checks an override's properties (T28-003, T28-006, T27-006) in member order: 1 to 24
 // of them; the unit, where the kind takes one, by vis.unit's rules (a table's may be a date,
 // dateUnitIDs); decimals, min and max; the no-value text; the display name; the axis placement and the style (a line's only), which sets at least one key, each by its
-// vis.options rule: a key that needs another needs it in the same style.
+// vis.options rule: a key that needs another needs it in the same style; then the colour (fieldColour).
 func (v *validator) fieldProps(sp string, s FieldProps, kind string, takes []string) {
 	n := 0
 	for _, set := range []bool{s.Unit != nil, s.Decimals != nil, s.Min != nil, s.Max != nil, s.NoValue != nil,
-		s.DisplayName != nil, s.AxisPlacement != nil, s.Style != nil} {
+		s.DisplayName != nil, s.AxisPlacement != nil, s.Style != nil, s.Colour != nil} {
 		if set {
 			n++
 		}
@@ -434,4 +479,5 @@ func (v *validator) fieldProps(sp string, s FieldProps, kind string, takes []str
 			v.lineStyleRules(sp+"/style", *s.Style)
 		}
 	}
+	v.fieldColour(sp+"/colour", kind, takes, s.Colour)
 }

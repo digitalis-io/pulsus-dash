@@ -735,7 +735,7 @@ and placement of #408. Every member but `side` is optional, and an absent member
 An axis with the defaults only is **plain**, and draws today's axis.
 
 A series binds to an axis through its style's `axis`, set per series in the spec's `seriesStyle`.
-A `seriesStyle` entry is a `SeriesStyle`: its `axis`, and its `own` complete style where an override
+A `seriesStyle` entry is a `SeriesStyle`: its `axis`, its `colour` (0 to 7, [a colour of its own](fields.md#a-colour-of-its-own-v42)), and its `own` complete style where an override
 sets one ([a style per series](#a-style-per-series)). A
 series is on the **right** when a right axis is specified and its style says `right`; any other
 series (`left`, `hidden` or none) is on the left.

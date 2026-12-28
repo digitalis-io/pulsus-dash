@@ -4,6 +4,14 @@
  * the e2e specs import it (#173 Part 3b).
  */
 
+import type { VisSpec } from '../api';
+
+/**
+ * The series colours that a stat's tile may take: blue, green, magenta, teal and violet. The ochre, coral and
+ * olive ones would read as a warning over a large area of a healthy tile (T22-023).
+ */
+export const CALM_SERIES: readonly number[] = [0, 2, 3, 4, 6];
+
 /** Labels that carry a log level, in precedence order. */
 export const LEVEL_LABELS = ['level', 'detected_level'] as const;
 
@@ -36,7 +44,19 @@ export function levelColourIndex(labels: Readonly<Record<string, string>>): numb
   return null;
 }
 
-/** 0..7: the series-N token index of the series; the one its panel gave it (a pie's part) first. */
+/**
+ * The colour index of series `s` of `spec`: the one a person gave it (`SeriesStyle.colour`, T28-004), before its
+ * level's and its key's. The one reader for all that draws or names a series of a time chart.
+ */
+export function seriesColourOf(
+  spec: VisSpec,
+  s: { readonly key: string; readonly labels: Readonly<Record<string, string>> },
+): number {
+  const given = spec.kind === 'line' ? spec.seriesStyle?.[s.key]?.colour : undefined;
+  return given ?? seriesColourIndex(s);
+}
+
+/** 0..7: the series-N token index of the series; the one its panel gave it (a pie's part, a chosen one) first. */
 export function seriesColourIndex(s: {
   readonly key: string;
   readonly labels: Readonly<Record<string, string>>;

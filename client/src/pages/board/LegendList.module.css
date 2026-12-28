@@ -33,9 +33,21 @@
 }
 
 .entry {
+  position: relative;
+  /* The swatch's centre and size, for its button in Edit mode, which starts at the list's edge. */
+  --swatch-x: var(--space-2);
+  --swatch-from: calc(0 * var(--space-1));
+  --swatch-width: var(--space-2);
+  --swatch-height: var(--space-2);
+
   display: flex;
   min-width: 0;
   max-width: 100%;
+}
+
+.entry:has([data-shape]) {
+  --swatch-x: var(--space-3);
+  --swatch-width: var(--space-4);
 }
 
 .item {

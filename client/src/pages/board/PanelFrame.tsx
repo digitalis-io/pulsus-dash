@@ -93,7 +93,10 @@ import {
   type FrameSize,
   type PressClaim,
 } from '../../charts/ChartFrame';
-import type { SeriesTableProps } from '../../charts/SeriesTable';
+import type { SeriesTableProps, SwatchEdit } from '../../charts/SeriesTable';
+import { seriesInfosOf } from '../../boards/panelFields';
+import { tp } from '../../boards/t';
+import type { FieldSources } from '../../vis/fields';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHeightLock, useHoveredValues } from '../../charts/readout';
 import { statValue } from '../../data/frames';
@@ -172,6 +175,7 @@ import { PanelAbout } from './PanelAbout';
 import { PanelBoundary, PanelBroken } from './PanelBoundary';
 import { WidgetFrame } from './WidgetFrame';
 import { GeoMapBody } from './GeoMapBody';
+import { LegendSwatch, rowColourKeys, type OnSeriesColour } from './LegendSwatch';
 import { TablePanelBody, type PanelTableBody } from './TablePanelBody';
 import type { GeomapOptions } from '../../vis/geo/frame';
 import { panelUnits } from '../../vis/units';
@@ -500,6 +504,49 @@ function StatStack({
  * opening the editor) does not render its chart or legend again. The board's event markers come
  * from `BoardEventsContext` (plan #64 Part C).
  */
+/** What a legend's swatches need to set a colour: the panel, where its series came from, and the edit. */
+interface LegendColouring {
+  readonly panel: DataPanelSpec;
+  readonly sources: FieldSources | undefined;
+  readonly onColour: OnSeriesColour;
+  /** The editor's preview: editable whatever the mode of the board behind. */
+  readonly preview: boolean;
+  readonly busy: boolean;
+}
+
+/** The buttons over the swatches of a time chart's legend, in Edit mode and in the editor's preview (T28-004). */
+function useSwatchEdit(
+  view: FrameView,
+  edit: boolean,
+  c: LegendColouring | undefined,
+  hintId: string,
+  onClosed: () => void,
+): SwatchEdit | undefined {
+  const on = c !== undefined && (edit || c.preview) && view.spec.kind === 'line';
+  const sources = c?.sources;
+  const infos = useMemo(() => (on ? seriesInfosOf(view, sources) : []), [on, view, sources]);
+  if (!on) return undefined;
+  return {
+    rowKeys: rowColourKeys(hintId),
+    button: (r) => {
+      const series = infos.find((f) => f.key === r.key);
+      return (
+        series !== undefined && (
+          <LegendSwatch
+            name={r.name}
+            panel={c.panel}
+            series={series}
+            all={infos}
+            onColour={c.onColour}
+            busy={c.busy}
+            onClosed={onClosed}
+          />
+        )
+      );
+    },
+  };
+}
+
 /** The inspect props a board panel passes down (absent at full screen and in the preview). */
 export type PanelInspect = Pick<ChartFrameProps, 'onInspect' | 'onEmptyClick'> &
   Pick<ChartInspect, 'onSelect'>;
@@ -513,6 +560,7 @@ const PanelChart = memo(function PanelChart({
   query,
   thresholdPanel,
   alerts,
+  colouring,
 }: {
   title: string;
   view: FrameView;
@@ -522,8 +570,10 @@ const PanelChart = memo(function PanelChart({
   query: string;
   thresholdPanel: DataPanelSpec | undefined;
   alerts: PanelChartAlerts | undefined;
+  colouring: LegendColouring | undefined;
 }) {
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
+  const hintId = useId();
   // A press on a header goes before the board's own sort, until that one changes (#888, T22-019).
   const [pressed, setPressed] = useState<{
     readonly over: string;
@@ -545,7 +595,7 @@ const PanelChart = memo(function PanelChart({
   // The board's markers (plan #64 Part C §3.8): one reference for every panel.
   const { markers } = useContext(BoardEventsContext);
   const cellRef = useRef<HTMLDivElement>(null);
-  const rows = legendRows(view.result, view.legendFormat);
+  const rows = legendRows(view.result, view.legendFormat, view.spec);
   const legend = view.legend.mode !== 'hidden' && rows.length > 0;
   const placement =
     beside !== null ? 'right' : view.legend.mode === 'list' ? ('bottom' as const) : undefined;
@@ -613,6 +663,7 @@ const PanelChart = memo(function PanelChart({
     sorted,
     sort === null ? '' : `${sort.column} ${sort.direction}`,
   );
+  const swatchEdit = useSwatchEdit(view, mode === 'edit', colouring, hintId, hold.onPointerLeave);
   // A stat's value target carries its chip's state (plan #192 §3).
   const baseInspect = inspect?.onInspect;
   const onInspect = useMemo<ChartFrameProps['onInspect']>(() => {
@@ -723,6 +774,7 @@ const PanelChart = memo(function PanelChart({
     rows.map((r) => r.key),
   );
   const table: SeriesTableProps = {
+    swatchEdit,
     caption: t('panel.legend.caption'),
     captionDisplay: 'hidden',
     columns: view.legend.mode === 'table' ? view.legend.columns : DEFAULT_COLUMNS,
@@ -788,6 +840,11 @@ const PanelChart = memo(function PanelChart({
         ) : (
           <LegendCompact ref={legendRef} table={table} hold={hold} />
         ))}
+      {swatchEdit !== undefined && (
+        <span id={hintId} hidden>
+          {tp('colour.key')}
+        </span>
+      )}
     </div>
   );
 });
@@ -1058,6 +1115,12 @@ function ViewBody({
   thresholdPanel,
   alerts,
 }: PanelBodyProps) {
+  const { panel: coloured, onColour, preview = false, busy = false } = table ?? {};
+  const sources = table?.run.outcome?.sources;
+  const colouring = useMemo<LegendColouring | undefined>(() => {
+    if (coloured?.vis.kind !== 'line' || onColour === undefined) return undefined;
+    return { panel: coloured, sources, onColour, preview, busy };
+  }, [coloured, sources, onColour, preview, busy]);
   switch (view.kind) {
     case 'stream': {
       const s = view.stream;
@@ -1094,6 +1157,7 @@ function ViewBody({
     case 'frame':
       return (
         <PanelChart
+          colouring={colouring}
           title={title}
           view={view}
           sizeMemo={sizeMemo}
@@ -1233,6 +1297,7 @@ export const PanelPreview = memo(function PanelPreview({
   wide = NO_WIDE,
   bodyRef,
   onColumn,
+  onColour,
 }: {
   panel: DataPanelSpec;
   run: PanelRun;
@@ -1247,6 +1312,8 @@ export const PanelPreview = memo(function PanelPreview({
   bodyRef?: RefCallback<HTMLDivElement>;
   /** Sets a table column's name and format from its header (#888); absent: read only. */
   onColumn?: PanelTableBody['onColumn'];
+  /** Sets a series' colour from its swatch in the legend (T28-004); absent: read only. */
+  onColour?: OnSeriesColour;
 }) {
   const { dispatch } = useTimeContext();
   const title = usePanelTitle(panel);
@@ -1339,6 +1406,7 @@ export const PanelPreview = memo(function PanelPreview({
                   inspectorSource: false,
                   preview: true,
                   ...(onColumn === undefined ? {} : { onColumn }),
+                  ...(onColour === undefined ? {} : { onColour }),
                 }}
               />
             </BarsNoteContext.Provider>
@@ -1404,8 +1472,21 @@ export interface PanelFrameProps {
   onVis?: (id: string, vis: DataPanelSpec['vis']) => void;
   /** Writes a table column's name and format from its header, in Edit mode (#888). */
   onColumn?: NonNullable<PanelTableBody['onColumn']>;
+  /** Sets a series' colour from its swatch in the legend, in Edit mode (T28-004). */
+  onColour?: OnSeriesColour;
   /** Added to the root's class. */
   className?: string;
+}
+
+/** The colours given to the series or tiles of `view`, by key (T28-004); null for none. */
+function coloursOf(view: PanelView): Record<string, number> | null {
+  if (view.kind !== 'frame') return null;
+  const given =
+    view.spec.kind === 'line'
+      ? Object.entries(view.spec.seriesStyle ?? {}).map(([k, s]) => [k, s.colour] as const)
+      : (view.stat?.all ?? []).map((x) => [x.key, x.colourIndex] as const);
+  const some = given.filter((x): x is readonly [string, number] => x[1] !== undefined);
+  return some.length === 0 ? null : Object.fromEntries(some);
 }
 
 function assignRef<T>(ref: ForwardedRef<T>, value: T | null): void {
@@ -1467,6 +1548,7 @@ const DataPanelFrame = forwardRef<
     onRemove,
     onVis,
     onColumn,
+    onColour,
     className,
   },
   ref,
@@ -1556,6 +1638,7 @@ const DataPanelFrame = forwardRef<
   // A line's field formats (#421): the Inspector reads each series in its own.
   const originFormats =
     view.kind === 'frame' && view.spec.kind === 'line' ? (view.spec.fieldFormat ?? null) : null;
+  const originColours = useMemo(() => coloursOf(view), [view]);
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
       surface: 'board',
@@ -1564,8 +1647,9 @@ const DataPanelFrame = forwardRef<
       query: expanded === null ? null : { lang, text: expanded },
       unit: originUnit,
       ...(originFormats === null ? {} : { formats: originFormats }),
+      ...(originColours === null ? {} : { colours: originColours }),
     }),
-    [panel.id, title, expanded, lang, originUnit, originFormats],
+    [panel.id, title, expanded, lang, originUnit, originFormats, originColours],
   );
   const inspect = useChartInspect(origin);
   const inspected = useInspectedPanelId() === panel.id;
@@ -1676,10 +1760,18 @@ const DataPanelFrame = forwardRef<
       inspectorSource: true,
       ...(onVis === undefined ? {} : { onVis }),
       ...(onColumn === undefined ? {} : { onColumn }),
+      ...(onColour === undefined ? {} : { onColour, busy: readOnly }),
       ...(onInspect === undefined ? {} : { onInspect }),
     }),
-    [panel, title, refs, run, onVis, onColumn, onInspect],
+    [panel, title, refs, run, onVis, onColumn, onColour, readOnly, onInspect],
   );
+
+  // Beside a rule's form the chart is only read, in Edit mode too.
+  const alertTable = useMemo<PanelTableBody>(() => {
+    const read = { ...tableBody, inspectorSource: false };
+    delete read.onColour;
+    return read;
+  }, [tableBody]);
 
   // Stable (#596): a new callback each render is detached and attached again on every commit, and
   // its state update then queued a render after every commit.
@@ -1988,7 +2080,7 @@ const DataPanelFrame = forwardRef<
               onNarrow={onNarrow}
               category={fullCategory}
               geo={geo}
-              table={{ ...tableBody, inspectorSource: false }}
+              table={alertTable}
             />
           </div>
         )}

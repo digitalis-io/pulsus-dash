@@ -7,8 +7,8 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FieldMatcher } from '../../api/types';
 import { fieldMessage } from '../../boards/fieldMessages';
-import { t } from '../../i18n/t';
 import { info, mountFields, type Vis } from '../../test/fieldsSectionKit';
+import { propName } from './FieldControls';
 
 const LINE: Vis = { kind: 'line' };
 const over = (...names: string[]): Vis => ({
@@ -267,9 +267,10 @@ describe('Overrides section (#565)', () => {
       'noValue',
       'displayName',
       'axisPlacement',
+      'colour',
       'style',
     ] as const) {
-      await m.property(1, t(`editor.fields.${id}`));
+      await m.property(1, propName(id));
       // The new control takes the focus once the menu has gone.
       await waitFor(() => {
         expect(m.card(1).querySelector(`[data-part="${id}"]`)).toContainElement(
@@ -338,7 +339,70 @@ describe('Overrides section (#565)', () => {
       'Max',
       'No value',
       'Display name',
+      'Colour',
     ]);
+  });
+
+  it('a colour: its name, the last card’s wins on the rail, and where it does not show (T28-004)', async () => {
+    const m = mountFields(LINE);
+    await m.add();
+    await m.property(1, 'Colour');
+    expect(m.calls).toEqual([]);
+    const row = within(m.card(1)).getByRole('radiogroup', { name: 'Colour' });
+    expect(within(row).getAllByRole('radio')).toHaveLength(8);
+    await m.user.click(within(row).getByRole('radio', { name: 'Coral' }));
+    expect(m.last()?.overrides?.[0]?.set).toEqual({
+      colour: { mode: 'fixed', token: 'series-6' },
+    });
+    expect(m.card(1)).toHaveTextContent('Coral');
+    expect(m.card(1)).toHaveAttribute('data-hue', '6');
+    expect(m.card(1).querySelector('[data-colour-note]')).toBeNull();
+  });
+
+  it('a pie: a slice that gives way to a chosen colour has its new one on its card', () => {
+    // Both slices would have the colour 3.
+    const slice = (name: string, key: string) => ({ ...info(name), key });
+    const fields = [slice('a', '01'), slice('e', '02')];
+    const m = mountFields(
+      {
+        kind: 'pie',
+        fields: {
+          overrides: [
+            {
+              match: { by: 'name', name: 'a' },
+              set: { colour: { mode: 'fixed', token: 'series-3' } },
+            },
+            { match: { by: 'name', name: 'e' }, set: { decimals: 1 } },
+          ],
+        },
+      },
+      { fields },
+    );
+    expect(m.card(1)).toHaveAttribute('data-hue', '3');
+    expect(m.card(2)).toHaveAttribute('data-hue', '4');
+  });
+
+  it('a stat: five colours for all tiles, taken away with the focus kept; thresholds say they win', async () => {
+    const m = mountFields({ kind: 'stat' });
+    const all = screen.getByRole('group', { name: 'All tiles' });
+    expect(
+      within(all)
+        .getAllByRole('radio')
+        .map((x) => x.getAttribute('aria-label')),
+    ).toEqual(['Blue', 'Green', 'Magenta', 'Teal', 'Violet']);
+    await m.user.click(within(all).getByRole('radio', { name: 'Teal' }));
+    expect(m.last()).toEqual({ defaults: { colour: { mode: 'fixed', token: 'series-5' } } });
+    await m.user.click(within(all).getByRole('button', { name: 'Remove Colour' }));
+    expect(m.calls.at(-1)).toEqual({ kind: 'stat' });
+    expect(all).toContainElement(document.activeElement as HTMLElement);
+    cleanup();
+    mountFields({
+      kind: 'stat',
+      thresholds: { direction: 'above', steps: [{ value: 1, state: 'failing', label: '' }] },
+    });
+    expect(screen.getByRole('group', { name: 'All tiles' })).toHaveTextContent(
+      'Thresholds colour this panel: this colour doesn’t show.',
+    );
   });
 
   it('closing with a draft: the card says it would be lost and takes the focus', async () => {

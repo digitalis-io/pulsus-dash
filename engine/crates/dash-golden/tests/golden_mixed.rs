@@ -20,7 +20,11 @@ fn styled(spec: &mut LineSpec, styles: &[&str]) {
     spec.area = false;
     for (k, s) in styles.iter().enumerate() {
         let own = Some(ok(serde_json::from_str(s), s));
-        let style = SeriesStyle { axis: None, own };
+        let style = SeriesStyle {
+            axis: None,
+            own,
+            colour: None,
+        };
         spec.series_style.insert(format!("{k:016x}"), style);
     }
 }

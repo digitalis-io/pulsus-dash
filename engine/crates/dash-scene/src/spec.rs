@@ -210,6 +210,33 @@ pub struct SeriesStyle {
     pub axis: Option<AxisPlacement>,
     #[serde(default)]
     pub own: Option<crate::style::LineStyle>,
+    /// 0..7: a colour of its own (T28-004), before its level's and its key's; no style of its own.
+    #[serde(default)]
+    pub colour: Option<u8>,
+}
+
+/// The colours given to series (T28-004), by key: what every mark, axis text and hover row of a
+/// spec reads its series' colour from. Shared: a group's spec and a pick's snapshot keep them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SeriesColours(Option<std::sync::Arc<std::collections::BTreeMap<u64, u8>>>);
+
+impl SeriesColours {
+    /// The colours of `styles`' entries; none allocates nothing.
+    pub fn of_styles(styles: &std::collections::BTreeMap<String, SeriesStyle>) -> Self {
+        let given: std::collections::BTreeMap<u64, u8> = styles
+            .iter()
+            .filter_map(|(k, s)| Some((u64::from_str_radix(k, 16).ok()?, s.colour? % 8)))
+            .collect();
+        Self((!given.is_empty()).then(|| std::sync::Arc::new(given)))
+    }
+
+    /// 0..7: the colour index of the series `meta`: the given one, else its level's or its key's.
+    pub fn of(&self, meta: &dash_wire::SeriesMeta) -> u8 {
+        self.0
+            .as_ref()
+            .and_then(|g| g.get(&meta.key_hash).copied())
+            .unwrap_or_else(|| dash_colour::series_colour_index(meta.key_hash, &meta.labels))
+    }
 }
 
 /// The most threshold lines a frame draws, in spec order (TS `MAX_THRESHOLDS`, ADR-0022).
@@ -308,6 +335,9 @@ pub struct LineSpec {
     /// T27 §5: per series key, its axis and its own style.
     #[serde(default)]
     pub series_style: std::collections::BTreeMap<String, SeriesStyle>,
+    /// `series_style`'s colours, read once ([`LineSpec::with_colours`]).
+    #[serde(skip)]
+    pub colours: SeriesColours,
     /// The 3D lane labels' names by series key (16 lower-case hex digits): the 2D legend's display
     /// names (owner decision 2026-11-30); a series absent here is named by its label set.
     #[serde(default)]
@@ -339,6 +369,12 @@ pub struct LineSpec {
 }
 
 impl LineSpec {
+    /// The spec with the colours of its `series_style`: after it is parsed, or changed by hand.
+    pub fn with_colours(mut self) -> Self {
+        self.colours = SeriesColours::of_styles(&self.series_style);
+        self
+    }
+
     /// Whether the spec has a right axis (T27-006).
     pub fn right_axis(&self) -> bool {
         self.axes.iter().any(|a| a.side == AxisSide::Right)
@@ -389,6 +425,7 @@ impl LineSpec {
             regions: Vec::new(),
             axes: Vec::new(),
             series_style: std::collections::BTreeMap::new(),
+            colours: SeriesColours::default(),
             lane_names: std::collections::BTreeMap::new(),
             lane_labels: crate::lane_labels::Orientation::Along,
             glow: true,
@@ -428,7 +465,7 @@ impl VisSpec {
         let Kind { kind } = serde_json::from_str(json).map_err(err)?;
         match kind.as_str() {
             "line" => serde_json::from_str::<LineSpec>(json)
-                .map(VisSpec::Line)
+                .map(|s| VisSpec::Line(s.with_colours()))
                 .map_err(err),
             "bars" => Ok(VisSpec::Unsupported(VisKind::Bars)),
             "heatmap" => Ok(VisSpec::Unsupported(VisKind::Heatmap)),

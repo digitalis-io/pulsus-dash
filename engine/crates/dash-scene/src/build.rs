@@ -624,11 +624,8 @@ pub fn build_frame(v: &Viewport) -> Built {
         _ => spec,
     };
     let mut layer = LayerText::default();
-    let colour_of = |c: &Chunk| {
-        let s0 = &c.series[0];
-        series_palette(v.theme)
-            [usize::from(dash_colour::series_colour_index(s0.key_hash, &s0.labels)) % 8]
-    };
+    let colour_of =
+        |c: &Chunk| series_palette(v.theme)[usize::from(spec.colours.of(&c.series[0])) % 8];
     if primary_right {
         // The primary axis on the right: its labels there, in its first series' colour.
         let lane = plan.lanes.first().copied().map_or(0.0, lane_now);
@@ -821,7 +818,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 axis: (m.ku as f32, m.ou as f32),
                 colour_slots: c.series[..n_shown]
                     .iter()
-                    .map(|s| dash_colour::series_colour_index(s.key_hash, &s.labels))
+                    .map(|s| spec.colours.of(s))
                     .collect(),
                 lanes,
                 emphasis,
@@ -1172,6 +1169,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             let marks_in = crate::lane_marks::MarksIn {
                 style: &spec.style,
                 frame: lane_frame,
+                colours: &spec.colours,
                 theme: v.theme,
             };
             let parts = crate::lane_marks::mark_parts(&spec.style);
@@ -1420,10 +1418,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 let pal = series_palette(v.theme);
                 let colours: Vec<_> = chunk.series[..shown]
                     .iter()
-                    .map(|s| {
-                        pal[usize::from(dash_colour::series_colour_index(s.key_hash, &s.labels))
-                            % 8]
-                    })
+                    .map(|s| pal[usize::from(spec.colours.of(s)) % 8])
                     .collect();
                 heads = head_shapes(chunk, &colours, &axis, &plot, x, t);
                 let reveal = Some(Reveal {
@@ -1566,6 +1561,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         box_depth: plan.depth,
     };
     let pick = crate::hover::PickSnap {
+        colours: spec.colours.clone(),
         chunk: chunk.clone(),
         // The 2D view's series of the primary group (its 2D count): 2D and keyboard hovers and
         // clicks keep the 2D rows in 3D too; a 3D pointer reads every drawn lane (#583).
@@ -2077,11 +2073,7 @@ pub(crate) fn fill_item(
         let base = stacked
             .and_then(|st| st.bases.get(s))
             .and_then(|b| b.as_deref());
-        let meta = &chunk.series[s];
-        let colour = pal[usize::from(dash_colour::series_colour_index(
-            meta.key_hash,
-            &meta.labels,
-        )) % 8];
+        let colour = pal[usize::from(c.spec.colours.of(&chunk.series[s])) % 8];
         let dim = matched.is_some_and(|m| !m.get(s).copied().unwrap_or(false));
         let mul = if dim {
             f64::from(dash_tokens::opacity::DIMMED)
@@ -2236,11 +2228,7 @@ pub(crate) fn series_marks(
     let base = stacked
         .and_then(|st| st.bases.get(s))
         .and_then(|b| b.as_deref());
-    let meta = &chunk.series[s];
-    let colour = series_palette(m.theme)[usize::from(dash_colour::series_colour_index(
-        meta.key_hash,
-        &meta.labels,
-    )) % 8];
+    let colour = series_palette(m.theme)[usize::from(m.spec.colours.of(&chunk.series[s])) % 8];
     let dim = matched.is_some_and(|mm| !mm.get(s).copied().unwrap_or(false));
     let a = alpha
         * if dim {

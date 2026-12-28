@@ -23,10 +23,12 @@ export interface Catalogue {
 const words = (s: string): string[] => s.trim().split(/\s+/);
 
 const FIELD: Catalogue = {
-  read: words('d.unit d.decimals d.noValue d.mappings d.displayName d.color.mode d.links'),
+  read: words(
+    'd.unit d.decimals d.noValue d.mappings d.displayName d.color.mode d.color.fixedColor d.links',
+  ),
   look: words('d.color.seriesBy d.displayNameFromDS d.description d.actions'),
   // The thresholds of every file are there; where a kind colours by them, `panels.ts` reads or notes them.
-  inert: words('d.thresholds d.color.fixedColor d.unitScale d.path d.writeable d.custom.align'),
+  inert: words('d.thresholds d.unitScale d.path d.writeable d.custom.align'),
 };
 const REDUCE = words('o.reduceOptions.calcs o.reduceOptions.fields o.reduceOptions.values');
 const OLD_REDUCE = words(

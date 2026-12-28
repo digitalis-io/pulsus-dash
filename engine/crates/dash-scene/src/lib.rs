@@ -32,8 +32,8 @@ pub use selection::{SelectionIn, emphasis, emphasise_2d, hover_emphasis, matched
 pub use spec::{
     AlertArea, AlertPaint, AlertTint, AxisPlacement, AxisScale, AxisSide, AxisSpec, ColourBy,
     ColourDomain, ColourSource, LineSpec, MAX_ALERT_LANES, MAX_THRESHOLDS, Placement, RegionBand,
-    ScaleSpec, SeriesStyle, SpecError, ThresholdDirection, ThresholdDisplay, ThresholdLine,
-    ThresholdState, ValueRange, VisSpec,
+    ScaleSpec, SeriesColours, SeriesStyle, SpecError, ThresholdDirection, ThresholdDisplay,
+    ThresholdLine, ThresholdState, ValueRange, VisSpec,
 };
 pub use summary::{
     CommitEvent, EventLabelBox, Excluded, FrameSummary, Gesture, LabelBox, TimeWindow,

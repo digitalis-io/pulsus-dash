@@ -67,6 +67,9 @@ pub struct ResolvedField {
     /// A line series' own style (#565): the option keys its overrides set, merged one by one.
     #[serde(default)]
     pub style: Option<Map<String, Value>>,
+    /// 0..7: a colour of its own (board spec v42, T28-004).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<u8>,
 }
 
 /// A field's value format (the seam's `FieldFormat`, ADR-0071).
@@ -471,6 +474,16 @@ fn placement(v: &Value) -> Option<AxisPlacement> {
     }
 }
 
+/// The index, 0..7, of a stored colour (T28-004): its token is `series-1` to `series-8`.
+fn colour_index(c: &Value) -> Option<u8> {
+    let n = c["token"].as_str()?.strip_prefix("series-")?;
+    // One digit, as the validators take it: neither `01` nor `+1`.
+    let at = ["1", "2", "3", "4", "5", "6", "7", "8"]
+        .iter()
+        .position(|x| *x == n)?;
+    u8::try_from(at).ok()
+}
+
 /// Every field's resolved properties (TS `resolveFields`, T28-001): see the crate comment. `vis`
 /// is the panel's `vis` JSON, `kind` `line` or `stat`.
 pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<ResolvedField> {
@@ -507,6 +520,11 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 placement_set: false,
                 matched_by: Vec::new(),
                 style: None,
+                colour: if kind == "stat" {
+                    colour_index(&d["colour"])
+                } else {
+                    None
+                },
             };
             let shown = normalise_name(&f.shown_name);
             let label = normalise_name(&f.label_text);
@@ -536,6 +554,9 @@ pub fn resolve_fields(vis: &Value, kind: &str, fields: &[FieldInfo]) -> Vec<Reso
                 if line && let Some(p) = placement(&set["axisPlacement"]) {
                     r.axis_placement = p;
                     r.placement_set = true;
+                }
+                if let Some(c) = colour_index(&set["colour"]) {
+                    r.colour = Some(c);
                 }
                 if line && let Some(own) = set["style"].as_object() {
                     let style = r.style.get_or_insert_default();

@@ -8,14 +8,9 @@ import { messages } from '../i18n/messages.en-GB';
 import { panelMessages } from '../i18n/messages.panels';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
 import { GRID_LIMITS } from './layout';
-import {
-  geomapOptions,
-  histogramOptions,
-  keepAxes,
-  keepOptions,
-  OPTION_ORDER,
-  withKind,
-} from './options';
+import { keepAxes } from './axes';
+import { geomapOptions, histogramOptions, keepOptions, OPTION_ORDER } from './options';
+import { withKind } from './kindChange';
 import { boardListOptions } from '../widgets/boardList/options';
 import {
   canonicalJson,
@@ -2560,5 +2555,42 @@ describe('unit:board-spec-legend (TS)', () => {
         messageKey: 'board.legend.mode.invalid',
       }),
     ).toBe(list);
+  });
+});
+
+// unit:board-spec-colour (T28-004, T11-016): board spec v42, the field-colour version.
+describe('unit:board-spec-colour (TS)', () => {
+  it("the v42 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v42-colour.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (colour_test.go v42CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '5100ae7917fd6e78dbb98b98103769d4632d258bae2ac6fd6f9b6982efee1f82',
+    );
+  });
+
+  it('every refusal is the server’s, and has its text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('colour-v42-'));
+    expect(rows).toHaveLength(20);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+    }
+    expect(fieldMessage('board.fields.colour.invalid')).toBe('Choose one of the colours');
+  });
+
+  it('the save text: an old server refuses a colour by name, wherever it is', () => {
+    const x = fixture('v42-colour.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/vis/fields/overrides/2/set/colour',
+      '/panels/1/vis/fields/defaults/colour',
+      '/sections/0/panels/0/vis/fields/overrides/0/set/colour',
+    ])
+      expect(saveFieldMessage(x, { pointer, messageKey: 'board.json.unknownKey' }), pointer).toBe(
+        'This server does not support a colour of its own yet',
+      );
   });
 });

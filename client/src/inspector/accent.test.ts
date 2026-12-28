@@ -40,6 +40,23 @@ describe('unit:inspector-accent', () => {
     expect(accentOf(point, 'failing')).toEqual({ kind: 'state', state: 'failing' });
   });
 
+  it('a point and a value take the colour given to their series (T28-004)', () => {
+    const value: InspectorTarget = {
+      type: 'value',
+      key: 'a3',
+      labels: { verb: 'read' },
+      name: 'read',
+      value: 1,
+      tMs: null,
+      state: null,
+    };
+    for (const target of [point, value]) {
+      expect(accentOf(target, null, { a3: 6 })).toEqual({ kind: 'series', index: 6 });
+      expect(accentOf(target, null, { b4: 6 })).toEqual(accentOf(target, null));
+      expect(accentOf(target, 'watch', { a3: 6 })).toEqual({ kind: 'state', state: 'watch' });
+    }
+  });
+
   it('a value without a series and a heatmap bucket are neutral', () => {
     expect(
       accentOf(

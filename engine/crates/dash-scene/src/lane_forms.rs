@@ -425,11 +425,7 @@ pub fn fill_lanes(
         let base = stacked
             .and_then(|st| st.bases.get(s))
             .and_then(|b| b.as_deref());
-        let meta = &chunk.series[s];
-        let colour = pal[usize::from(dash_colour::series_colour_index(
-            meta.key_hash,
-            &meta.labels,
-        )) % 8];
+        let colour = pal[usize::from(c.spec.colours.of(&chunk.series[s])) % 8];
         let mut v = Vec::new();
         series_fill(
             fv,
