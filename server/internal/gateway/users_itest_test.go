@@ -4,6 +4,8 @@ package gateway
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -97,6 +99,18 @@ func TestUsersRoutes(t *testing.T) {
 		}
 		var u userJSON
 		read(edited, &u)
+		for _, body := range []string{`{"password":1}`, `{"x":"y"}`, "null", "x"} {
+			e.want("a body that is none of it: "+body, e.send(ada, "POST", path+"/password", body, "If-Match", `"`+u.ETag+`"`), 400, "")
+		}
+		chunked := httptest.NewRequest("POST", path+"/password", strings.NewReader("")) // nothing, of a length that isn't said, with an etag that is too old
+		chunked.ContentLength = -1
+		chunked.Header.Set("If-Match", `"0"`)
+		chunked.AddCookie(&http.Cookie{Name: sessionCookie, Value: ada[sessionCookie]}) //nolint:gosec // a request's cookie has no flags
+		w := httptest.NewRecorder()
+		e.srv.Config.Handler.ServeHTTP(w, chunked)
+		if w.Code != 409 {
+			t.Errorf("an empty body of unknown length: %d %s", w.Code, w.Body)
+		}
 		reset := e.send(ada, "POST", path+"/password", "", "If-Match", `"`+u.ETag+`"`)
 		var again withPassword
 		read(reset, &again)

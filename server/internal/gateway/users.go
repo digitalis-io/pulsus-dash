@@ -1,7 +1,9 @@
 package gateway
 
 import (
+	"bufio"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -205,8 +207,16 @@ func (a *userRoutes) reset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b ownPasswordJSON
-	if r.ContentLength != 0 && !authBody(w, r, &b, "password") {
-		return
+	if in := bufio.NewReader(r.Body); r.ContentLength != 0 {
+		if _, err := in.Peek(1); !errors.Is(err, io.EOF) { // an empty one of unknown length, as some proxies send it, is none
+			r.Body = struct {
+				io.Reader
+				io.Closer
+			}{in, r.Body}
+			if !authBody(w, r, &b, "password") {
+				return
+			}
+		}
 	}
 	u, password, made, err := a.d.Auth.ResetUser(r.Context(), by, a.own(r, b), id, etag, rcFrom(r.Context()).RequestID)
 	if err != nil {
