@@ -23,6 +23,7 @@ import {
   STORE_BYTES,
   StoreBypass,
   createRangeStore,
+  familyKey,
   stitch,
   type RangeStore,
   type RangeView,
@@ -46,6 +47,9 @@ interface ViewOpts {
   readonly scope?: string;
   readonly text?: string;
   readonly widthPx?: number;
+  readonly minMs?: number;
+  readonly scrapeMs?: number;
+  readonly filters?: string;
 }
 
 function view(o: ViewOpts): RangeView {
@@ -56,6 +60,9 @@ function view(o: ViewOpts): RangeView {
     vars: '[]',
     rate: true,
     line: o.line ?? false,
+    ...(o.filters === undefined ? {} : { filters: o.filters }),
+    ...(o.minMs === undefined ? {} : { minMs: o.minMs }),
+    ...(o.scrapeMs === undefined ? {} : { scrapeMs: o.scrapeMs }),
     window: { fromMs: o.fromMs, toMs: o.toMs },
     // 600 CSS px: 1 200 points (two per px).
     widthPx: o.widthPx ?? 600,
@@ -1276,5 +1283,51 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     fineCall.headers();
     store.retain('o', view({ fromMs: 500 * B, toMs: 500 * B + 6 * H, line: true }));
     expect(fineCall.signal?.aborted).toBe(true);
+  });
+});
+
+describe('a minimum step and a data interval (ADR-0092)', () => {
+  it('one length per step: 1 h with a minimum of 5m asks for 256 × 5 min and the pad, and no more', async () => {
+    const api = scriptedRange();
+    const store = createRangeStore({ api, scheduler: createScheduler(), now: () => 1_000_000 });
+    store.observeScope('demo', { epoch: 'A', seq: 1 }, 1_000_000);
+    const M5 = 300_000;
+    const v = view({ ...W1, line: true, minMs: M5, scrapeMs: 60_000 });
+    store.retain('o', v);
+    const p = store.load('o', v);
+    for (let i = 0; i < 20; i++) {
+      await drain();
+      for (const c of api.open()) c.respond({ series: [], scope: A1 });
+    }
+    await p;
+    expect(api.calls.length).toBeGreaterThan(0);
+    for (const { req } of api.calls) {
+      expect(req.stepMs).toBeGreaterThanOrEqual(M5);
+      expect(req.scrapeMs).toBe(60_000);
+      if (req.stepMs === M5) expect(req.toMs - req.fromMs).toBe((256 - 1 + 4) * M5);
+    }
+  });
+
+  it('two data intervals at one step are two entries and two families', async () => {
+    const { api, store } = setup();
+    const a = view({ ...W1 });
+    const b = view({ ...W1, scrapeMs: 60_000 });
+    expect(a.idKey).toBe('["demo","A","up","[]",true,null,15000]');
+    expect(b.idKey).not.toBe(a.idKey);
+    expect(familyKey(b.id)).not.toBe(familyKey(a.id));
+    // Tagged: never the key of a filter.
+    expect(view({ ...W1, filters: '60000' }).idKey).not.toBe(b.idKey);
+    const pa = store.load('a', a);
+    await drain();
+    api.calls[0]?.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+    await pa;
+    expect(store.peek(b)).toBeNull();
+    expect(store.peekFilled(b)).toBeNull();
+    expect(api.calls[0]?.req).not.toHaveProperty('scrapeMs');
+    void store.load('b', b).catch(() => undefined);
+    await drain();
+    expect(api.calls).toHaveLength(2);
+    expect(api.calls[1]?.req.scrapeMs).toBe(60_000);
+    store.release('b');
   });
 });

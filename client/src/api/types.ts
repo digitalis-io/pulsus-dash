@@ -68,6 +68,8 @@ export interface RangeRequest {
   rate?: boolean;
   /** A PromQL ladder step the server validates and plans with (#304 §A.1); omitted = from the width. */
   stepMs?: number;
+  /** How often the query's data arrives, for its rate windows (ADR-0092); omitted = 15 s. */
+  scrapeMs?: number;
   /** The window the range macros see (#304 §A.1); omitted = `toMs − fromMs`. */
   rangeMs?: number;
   /** Stable top-k (#543): the statistic a top-k ranks by over the range; omitted = per step. */
@@ -89,6 +91,10 @@ export interface LogsRequest {
   fromMs: number;
   toMs: number;
   widthPx: number;
+  /** The least step on the route's ladder (ADR-0092); omitted = none. */
+  minStepMs?: number;
+  /** As `RangeRequest.scrapeMs`. */
+  scrapeMs?: number;
   limit?: number;
   direction?: 'backward' | 'forward';
   cursor?: string;
@@ -175,6 +181,8 @@ export interface InstantRequest {
   filters?: readonly LabelFilter[];
   /** The step of `$__interval`, `$__rate_interval` and the rate rewrite; omitted = none. */
   stepMs?: number;
+  /** As `RangeRequest.scrapeMs`. */
+  scrapeMs?: number;
   /**
    * The window's length, to − from, for `$__range`, `$__range_s` and `$__range_ms` (#563);
    * omitted = none, and a range macro is refused.

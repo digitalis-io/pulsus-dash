@@ -167,14 +167,31 @@ checks are the pin's steps 1 to 4 with `board.read` only, then:
 |---|---|
 | 1 | A link not on the head is 404. The link locks, then the evaluation: `unlinked` is 409 `conflict` (`hint.reason` `unlinked`, "the linked panel is not on the board"); `unverified` is 503 (a board of a newer spec); `inSync` answers `changed: false` and writes nothing, whatever `expect` says |
 | 1b | With `expect`, a drifted link whose board head version or panel hash is not `expect`'s is 409 `conflict` (`hint.reason` `panelChanged`, "the panel changed since it was compared"): the board moved after the caller compared it, so the preview it confirmed no longer holds. The check runs under the link lock, so no board save can land between it and the write |
-| 2 | Each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (`rate`, `planStepMs` and `scrapeMs` kept; a ref the rule lacks is appended); the link's source becomes the head version and panel hash; `vars`, `varAll`, `fanOut` and `filters` are kept |
+| 2 | Each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (`rate`, `planStepMs` and `scrapeMs` kept; a ref the rule lacks is appended with the panel query's `dataInterval` as its `scrapeMs`, [below](#data-intervals)); the link's source becomes the head version and panel hash; `vars`, `varAll`, `fanOut` and `filters` are kept |
 | 3 | A board variable that is not a key of `vars` and is used in a changed query: 400 `rule.resync.var.unbound` at `/queries/<i>/text` |
+| 3b | The `dataInterval` of an appended query is a variable that is not a key of `vars`: 400 `rule.resync.interval.unbound` at `/queries/<i>/scrapeMs` |
 | 4 | The rule's spec validation (400, pointers relative to the spec, e.g. `rule.queries.lang.mixed`), then the data scope (403 `scope_denied`, T16-036) |
 | 5 | Saved as version n+1 (`alert_rule.resync`), the link in sync, and a notification: the evaluator re-plans the queries (T16-031) |
 
 Any refusal writes nothing. A replica of the previous release ignores the body (it re-syncs
 unconditionally) until it is replaced; the client's dialog only loses the board-moved check on
 such a replica.
+
+## Data intervals
+
+A panel query's `dataInterval` and a rule query's `scrapeMs` are one thing ([ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md)):
+how often the data arrives, which sets the window of a rate. It goes along where a query is copied, and is no part of the query hash, so a
+difference is no drift.
+
+| Copy | What the copy has |
+|---|---|
+| Re-sync, a data query the rule has | the rule's own `scrapeMs`, as before |
+| Re-sync, an expression of the rule with a `scrapeMs` | raised to the largest of the inputs it then has, never lowered: the planner takes an expression's own first, so a slower new input would be rated over too short a window. One without keeps none; the planner takes the largest itself |
+| Re-sync, a ref it lacks | the panel's: a duration as it is, none at 15 s. A variable is read in the rule's `vars`: its one value if that is a duration, else none (several values, All, no duration), as on the panel. Not in `vars`: refused, step 3b, since the rule would then rate over too short a window without a word |
+| Pin to a new panel | each query's `scrapeMs` as `dataInterval`, in whole seconds, rounded up. An expression has none on a panel |
+
+The drift answer names both: `scrapeMs` on the rule's side is its own; on the panel's side `dataInterval` is the setting as it is written
+and `scrapeMs` what a re-sync would give a ref that the rule lacks, or raise the rule's own to on an expression.
 
 ## Rolling upgrade
 

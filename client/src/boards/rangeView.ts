@@ -31,6 +31,10 @@ export interface ViewInput {
   readonly line: boolean;
   /** Drawn as bars over time: at most a step per 4 px of plot (#849), on the ladder too. */
   readonly bars?: boolean;
+  /** The panel's least step (ADR-0092): of the view, the ladder and the coarse pass; absent or 0: none. */
+  readonly minMs?: number;
+  /** The query's data interval, for its rate windows (ADR-0092); absent: 15 s. */
+  readonly scrapeMs?: number;
   readonly window: TimeWindow;
   readonly widthPx: number;
   /** The refresh epoch (Refresh now). */
@@ -46,7 +50,8 @@ const runOf = (startMs: number, endMs: number, stepMs: number): Run => ({
 
 /** The view, or null when the window has no grid at this width (more than 11 000 steps of 1 d). */
 export function planRangeView(a: ViewInput): RangeView | null {
-  const grid = chartGrid(a.window.fromMs, a.window.toMs, a.widthPx, a.bars === true);
+  const minMs = a.minMs ?? 0;
+  const grid = chartGrid(a.window.fromMs, a.window.toMs, a.widthPx, a.bars === true, minMs);
   if (grid === null) return null;
   const windowMs = a.window.toMs - a.window.fromMs;
   const id: RangeIdentity = {
@@ -58,6 +63,7 @@ export function planRangeView(a: ViewInput): RangeView | null {
     rate: a.rate,
     rangeMs: usesRangeMacro(a.text) ? windowMs : null,
     stepMs: grid.stepMs,
+    ...(a.scrapeMs === undefined ? {} : { scrapeMs: a.scrapeMs }),
   };
   const visible = runOf(grid.startMs, grid.endMs, grid.stepMs);
   const flanks: Run[] = [];
@@ -85,6 +91,7 @@ export function planRangeView(a: ViewInput): RangeView | null {
     widthPx: a.widthPx,
     line: a.line,
     ...(a.bars === true ? { bars: true } : {}),
+    ...(minMs > 0 ? { minMs } : {}),
   };
 }
 
@@ -112,7 +119,7 @@ export function ladderOf(v: RangeView, widthPx: number): readonly LadderLevel[] 
       v.grid.endMs,
       Math.max(v.anchorMs, v.grid.endMs),
     );
-    const g = chartGrid(w.fromMs, w.toMs, widthPx, v.bars === true);
+    const g = chartGrid(w.fromMs, w.toMs, widthPx, v.bars === true, v.minMs);
     if (g === null || g.stepMs === v.id.stepMs || g.stepMs === prev) continue;
     prev = g.stepMs;
     out.push({ factor, stepMs: g.stepMs, run: runOf(g.startMs, g.endMs, g.stepMs) });
@@ -122,7 +129,7 @@ export function ladderOf(v: RangeView, widthPx: number): readonly LadderLevel[] 
 
 /**
  * `promGrid(window, max(1, ⌊sampleWidthPx(widthPx) / 4⌋))`'s step, or null when it is the view's
- * (PRF-027): a quarter of the visible pass's points. Bars have few enough steps without one.
+ * (PRF-027): a quarter of the visible pass's points, and never finer than the view. Bars have few enough steps without one.
  */
 export function coarseStep(v: RangeView, widthPx: number): number | null {
   if (v.bars === true) return null;
@@ -130,6 +137,7 @@ export function coarseStep(v: RangeView, widthPx: number): number | null {
     v.grid.startMs,
     v.grid.endMs,
     Math.max(1, Math.floor(sampleWidthPx(widthPx) / 4)),
+    v.minMs,
   );
   return g === null || g.stepMs === v.id.stepMs ? null : g.stepMs;
 }

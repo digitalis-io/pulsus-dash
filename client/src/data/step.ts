@@ -36,6 +36,11 @@ export function sampleWidthPx(widthPx: number): number {
   return widthPx * PROM_POINTS_PER_PX;
 }
 
+/** The least step of `ladder` at or over `ms`; undefined past its last. */
+export function ladderUp(ms: number, ladder: readonly number[]): number | undefined {
+  return ladder.find((e) => e >= ms);
+}
+
 /** The most steps a range grid has (`promGrid` and `logGrid` are null past it). */
 export const MAX_STEPS = 11000;
 
@@ -54,15 +59,16 @@ function align(fromMs: number, toMs: number, stepMs: number): Grid {
  * `(toMs − fromMs) / widthPx`, the larger of two neighbours from their midpoint up
  * (`2 × span ≥ (lo + hi) × width`), at least 15 s, and raised to the next entry while the grid
  * would have more than 11 000 steps. The step is also the base of the rate window
- * (`rateWindowMs`, `max(step + 15 s, 60 s)`). `null` when 1 d still gives more than 11 000 steps.
+ * (`rateWindowMs`, `max(step + 15 s, 60 s)`). `minMs`: the panel's least step (ADR-0092). `null` when 1 d still gives more than 11 000 steps.
  */
-export function promGrid(fromMs: number, toMs: number, widthPx: number): Grid | null {
+export function promGrid(fromMs: number, toMs: number, widthPx: number, minMs = 0): Grid | null {
   const span = Math.max(toMs - fromMs, 0);
   const w = Math.max(widthPx, 1);
   const L = PROM_LADDER_MS;
   let i = 0;
   while (i + 1 < L.length && 2 * span >= ((L[i] ?? 0) + (L[i + 1] ?? 0)) * w) i++;
   for (; i < L.length; i++) {
+    if ((L[i] ?? 0) < minMs) continue;
     const g = align(fromMs, toMs, L[i] ?? 86400e3);
     if ((g.endMs - g.startMs) / g.stepMs <= MAX_STEPS) return g;
   }
@@ -123,15 +129,16 @@ export function barSteps(widthPx: number): number {
 /**
  * The PromQL grid of a chart `widthPx` CSS px wide: every place that turns a panel's or Explore
  * chart's width into a step goes through it. Bars over time (`bars`) have at most `barSteps`, the
- * other kinds two points per px (`sampleWidthPx`).
+ * other kinds two points per px (`sampleWidthPx`). `minMs`: the least step of the panel's settings.
  */
 export function chartGrid(
   fromMs: number,
   toMs: number,
   widthPx: number,
   bars: boolean,
+  minMs = 0,
 ): Grid | null {
   return bars
-    ? fitGrid(PROM_LADDER_MS, fromMs, toMs, barSteps(widthPx))
-    : promGrid(fromMs, toMs, sampleWidthPx(widthPx));
+    ? fitGrid(PROM_LADDER_MS, fromMs, toMs, barSteps(widthPx), minMs)
+    : promGrid(fromMs, toMs, sampleWidthPx(widthPx), minMs);
 }

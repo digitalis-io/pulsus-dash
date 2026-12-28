@@ -45,12 +45,13 @@ import {
   legendListRefused,
   logDisplayRefused,
   statInstantUnsupported,
+  stepUnsupported,
   styleUnsupported,
   unitsUnsupported,
 } from '../../boards/fieldMessages';
 import { FIELD_PROPS, isDraft, type FieldCard } from '../../boards/fieldsEditor';
 import { changeKind, heldProps, type HeldFields } from '../../boards/heldFields';
-import { PENDING_KINDS } from '../../boards/options';
+import { PENDING_KINDS, runsInstant } from '../../boards/options';
 import { fieldInfosOf } from '../../boards/panelFields';
 import { usePanelWidth } from '../../boards/panelWidths';
 import {
@@ -61,6 +62,8 @@ import {
   type RunTexts,
 } from '../../boards/panelQueries';
 import { useFieldCards } from '../../boards/useFieldCards';
+import { tp } from '../../boards/t';
+import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import type { Unit, ValueRange, VisKind, VisSpec } from '../../engine/api';
 import { unitLabel } from '../../i18n/format';
@@ -96,6 +99,8 @@ import { LegendFormatField } from './LegendFormatField';
 import { LogDisplayField } from './LogDisplayField';
 import { StatOptionsField } from './StatOptionsField';
 import { StateOptionsField } from './StateOptionsField';
+import { MinStepField } from './StepFields';
+import stepStyles from './StepFields.module.css';
 import { StyleSection, type DrawnScale } from './StyleSection';
 import { usePreviewVis } from './usePreviewVis';
 import { UnitField } from './UnitField';
@@ -249,6 +254,14 @@ function heldOrSame<P extends { readonly hold: boolean }>(a: P, b: P): boolean {
   return b.hold || (Object.keys(b) as (keyof P)[]).every((k) => Object.is(a[k], b[k]));
 }
 
+/** The step of what `run` shows: a log volume's own, a metric's as the server took it; null before an answer. */
+function drawnStep(run: PanelRun): number | null {
+  const o = run.outcome;
+  if (o === null) return run.stream?.state?.series?.stepMs ?? null;
+  if (o.result.kind === 'series' && o.result.source === 'range') return o.result.stepMs;
+  return o.planned.stepMs ?? run.stepMs;
+}
+
 /** The query language and the queries: held like `VisExtras`, and memoised, so a run's progress in
  * the preview does not draw them again (#864). */
 const QueriesPane = memo(function QueriesPane({
@@ -256,6 +269,7 @@ const QueriesPane = memo(function QueriesPane({
   tenant,
   runTexts,
   runs,
+  stepMs,
   fields,
   pointer,
   readOnly,
@@ -268,6 +282,8 @@ const QueriesPane = memo(function QueriesPane({
   tenant: string;
   runTexts: RunTexts;
   runs: PanelQueriesFieldProps['runs'];
+  /** The step of the preview's answer; null before one. */
+  stepMs: number | null;
   fields: readonly FieldError[];
   pointer: string;
   readOnly: boolean;
@@ -277,34 +293,51 @@ const QueriesPane = memo(function QueriesPane({
 }) {
   const errorAt = (suffix: string): string | null => {
     const f = fields.find((x) => x.pointer === `${pointer}${suffix}`);
-    return f === undefined ? null : fieldMessage(f.messageKey);
+    if (f === undefined) return null;
+    return stepUnsupported(f) ? tp('board.save.stepUnsupported') : fieldMessage(f.messageKey);
   };
+  // Log lines have no step: only a setting that is there already can be seen and taken away.
+  const steps = panel.vis.kind !== 'logs' || panel.minStep !== undefined;
   return (
     <div className={cx(styles['editorQueries'])} data-editor-queries="">
-      <div className={cx(styles['editorLang'])}>
-        <Select
-          label={t('editor.lang')}
-          value={primaryQuery(panel).lang}
-          options={LANGS.map((l) => ({ id: l.id, label: t(l.label) }))}
-          onChange={(lang) => {
-            // Every data ref has the panel's language (#204).
-            onChange(
-              withQueries(
-                panel,
-                panelQueries(panel).map((q) => {
-                  if (q.lang === 'expression') return q;
-                  // A rankBy is PromQL's (board.query.rankBy.lang, #543).
-                  const { rankBy, ...rest } = q;
-                  return lang === 'promql' && rankBy !== undefined
-                    ? { ...rest, lang, rankBy }
-                    : { ...rest, lang };
-                }),
-              ),
-            );
-          }}
-          error={errorAt('/query/lang') ?? langError(fields, pointer)}
-          isDisabled={readOnly}
-        />
+      <div className={stepStyles['row']}>
+        <div className={cx(styles['editorLang'])}>
+          <Select
+            label={t('editor.lang')}
+            value={primaryQuery(panel).lang}
+            options={LANGS.map((l) => ({ id: l.id, label: t(l.label) }))}
+            onChange={(lang) => {
+              // Every data ref has the panel's language (#204).
+              onChange(
+                withQueries(
+                  panel,
+                  panelQueries(panel).map((q) => {
+                    if (q.lang === 'expression') return q;
+                    // A rankBy is PromQL's (board.query.rankBy.lang, #543).
+                    const { rankBy, ...rest } = q;
+                    return lang === 'promql' && rankBy !== undefined
+                      ? { ...rest, lang, rankBy }
+                      : { ...rest, lang };
+                  }),
+                ),
+              );
+            }}
+            error={errorAt('/query/lang') ?? langError(fields, pointer)}
+            isDisabled={readOnly}
+          />
+        </div>
+        {steps && (
+          <MinStepField
+            value={panel.minStep}
+            stepMs={stepMs}
+            instant={runsInstant(panel.vis)}
+            error={errorAt('/minStep')}
+            readOnly={readOnly}
+            onChange={(minStep) => {
+              onChange({ minStep });
+            }}
+          />
+        )}
       </div>
       <PanelQueriesField
         panel={panel}
@@ -694,7 +727,7 @@ export function PanelEditor({
   // The panel's own body width, so the preview sends what the panel sends; its own as a fallback.
   const [previewBody, ownWidth] = useElementWidth<HTMLDivElement>();
   const shared = usePanelWidth(panel.id);
-  const { run, refs, ranks } = usePanelRuns({
+  const { run, refs, ranks, badSteps } = usePanelRuns({
     tenant,
     panel,
     texts: runTexts,
@@ -896,6 +929,7 @@ export function PanelEditor({
                 run={run}
                 refs={refs}
                 ranks={ranks}
+                badSteps={badSteps}
                 bodyRef={previewBody}
                 {...(readOnly ? {} : { onColumn })}
               />
@@ -913,6 +947,7 @@ export function PanelEditor({
               tenant={tenant}
               runTexts={runTexts}
               runs={refs}
+              stepMs={drawnStep(run)}
               fields={fields}
               pointer={pointer}
               readOnly={readOnly}

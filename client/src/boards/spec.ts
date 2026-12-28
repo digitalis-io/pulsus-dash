@@ -23,7 +23,8 @@
  * histogram; v30, the grouped-bars version, by #434: a bar chart's `groupBy` and `groupMode`;
  * v31, the field-config version, by #421: a line's and stat's `vis.fields`; v32, the tooltip
  * version, by #583: a line's `options.tooltip`; v33, the log-patterns version, by #376: a Logs
- * panel's `mode` (lines or patterns) and `patternBaseline`): the server's validator
+ * panel's `mode` (lines or patterns) and `patternBaseline`; v37, the min-step version, by #888: a
+ * query's `dataInterval` and a panel's `minStep`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -31,6 +32,7 @@
  * a duplicate key, and an integer written as `1e2` or `6.0` (the server rejects those; the client
  * only ever sends `JSON.stringify` output).
  */
+import { isInterval } from './stepInterval';
 import { MAX_PANEL_QUERIES, QUERY_REFS } from './panelQueries';
 import { RANK_BY } from './rank';
 import { checkVariables } from './variablesSpec';
@@ -150,6 +152,7 @@ interface RefShape {
   readonly text: string;
   readonly legendFormat?: string;
   readonly rankBy?: string;
+  readonly dataInterval?: string;
 }
 /** A multi-query panel's ref languages (board spec v15, the Go `refLangs`). */
 const REF_LANGS: readonly string[] = ['promql', 'logql', 'expression'];
@@ -398,13 +401,15 @@ function optionShape(kind: PanelVisKind): readonly Field[] {
 }
 
 const gridShape = [req('x', tInt), req('y', tInt), req('w', tInt), req('h', tInt)];
+/** A query's own settings: rankBy from v28 (#543), dataInterval from v37 (ADR-0092). */
+const settingShape = [opt('rankBy', tString), opt('dataInterval', tString)];
 const panelShape = [
   req('id', tString),
   req('title', tString),
   req('grid', obj(gridShape)),
   // Optional from board spec v5: the rules pass requires it on a data panel (plan #198 Part 1);
   // rankBy from v28 (#543).
-  opt('query', obj([req('lang', tString), req('text', tString), opt('rankBy', tString)])),
+  opt('query', obj([req('lang', tString), req('text', tString), ...settingShape])),
   // Board spec v15 (#204): a multi-query panel's refs; the rules pass requires one of the two.
   opt('queries', {
     kind: 'array',
@@ -413,9 +418,11 @@ const panelShape = [
       req('lang', tString),
       req('text', tString),
       opt('legendFormat', tString),
-      opt('rankBy', tString),
+      ...settingShape,
     ]),
   }),
+  // Board spec v37 (ADR-0092).
+  opt('minStep', tString),
   req('vis', obj(visShape)),
 ];
 const tPanels: ValueType = { kind: 'array', elem: obj(panelShape) };
@@ -765,7 +772,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
       else placed.push(p.grid);
       // Board spec v5 (T24-003): a widget has no query, a data panel needs one; a panel of an
       // invalid kind reports only its kind. `p` is unvalidated JSON here: the union does not hold.
-      const q: { lang: string; text: string; rankBy?: string } | undefined = p.query;
+      const q: Omit<RefShape, 'ref'> | undefined = p.query;
       const qs: readonly RefShape[] | undefined = p.queries;
       const widget = isWidgetKind(p.vis.kind);
       if (q !== undefined && widget) c.add(`${pp}/query`, 'board.panel.query.forbidden');
@@ -774,9 +781,11 @@ function checkRules(c: Collector, b: BoardSpec): void {
       } else if (q !== undefined) {
         str(`${pp}/query/lang`, q.lang, oneOf(QUERY_LANGS, 'board.query.lang.invalid'));
         str(`${pp}/query/text`, q.text, queryText);
-        rankBy(`${pp}/query/rankBy`, q.lang, q.rankBy);
+        settings(`${pp}/query`, q);
       }
       if (qs !== undefined) queries(pp, qs, widget, q !== undefined, p.vis.kind);
+      // `minStep` is a data panel's: `p` is unvalidated JSON here too.
+      interval(`${pp}/minStep`, p.minStep, widget, 'board.panel.minStep.invalid');
       str(`${pp}/vis/kind`, p.vis.kind, oneOf(VIS_KINDS, 'board.vis.kind.invalid'));
       vis(`${pp}/vis`, p.vis);
     });
@@ -803,16 +812,35 @@ function checkRules(c: Collector, b: BoardSpec): void {
   };
   const queryText = (s: string): string | null =>
     utf8Bytes(s) > MAX_QUERY_BYTES ? 'board.query.text.tooLong' : null;
-  // A query's stable top-k statistic (`validate.go` `rankBy`, board spec v28, #543), after its
-  // text: one of RANK_STATS, on a PromQL query only.
-  const rankBy = (pointer: string, lang: string, r: string | undefined): void => {
-    if (r === undefined) return;
-    str(pointer, r, (s) =>
-      !RANK_STATS.includes(s)
-        ? 'board.query.rankBy.invalid'
-        : lang !== 'promql'
-          ? 'board.query.rankBy.lang'
-          : null,
+  // A data interval or a minimum step (`validate.go` `stepInterval`, board spec v37, ADR-0092): a
+  // duration from 15 s to 1 d or one variable; `unknown` where the key has no place.
+  const interval = (
+    pointer: string,
+    s: string | undefined,
+    unknown: boolean,
+    invalid: string,
+  ): void => {
+    if (s === undefined) return;
+    if (unknown) c.add(pointer, 'board.json.unknownKey');
+    else str(pointer, s, (x) => (isInterval(x) ? null : invalid));
+  };
+  // A query's own settings, after its text: its stable top-k statistic (`rankBy`, board spec v28,
+  // #543), one of RANK_STATS on a PromQL query only, and its data interval, none on an expression.
+  const settings = (pointer: string, q: Omit<RefShape, 'ref'>): void => {
+    if (q.rankBy !== undefined) {
+      str(`${pointer}/rankBy`, q.rankBy, (s) =>
+        !RANK_STATS.includes(s)
+          ? 'board.query.rankBy.invalid'
+          : q.lang !== 'promql'
+            ? 'board.query.rankBy.lang'
+            : null,
+      );
+    }
+    interval(
+      `${pointer}/dataInterval`,
+      q.dataInterval,
+      q.lang === 'expression',
+      'board.query.dataInterval.invalid',
     );
   };
   // A multi-query panel's refs (`validate.go` `queries`, board spec v15, #204), after query: none
@@ -863,7 +891,7 @@ function checkRules(c: Collector, b: BoardSpec): void {
           isLegendFormat(s) ? null : 'board.legendFormat.invalid',
         );
       }
-      rankBy(`${ip}/rankBy`, x.lang, x.rankBy);
+      settings(ip, x);
     });
     if (qs.length > 0 && qs.every((x) => x.lang === 'expression')) {
       c.add(qp, 'board.queries.expression.only');

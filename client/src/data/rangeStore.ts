@@ -60,6 +60,8 @@ export interface RangeIdentity {
   /** The window the range macros see; null unless the text uses one. */
   readonly rangeMs: number | null;
   readonly stepMs: number;
+  /** The query's data interval (ADR-0092): its rate windows are other values. Absent = 15 s. */
+  readonly scrapeMs?: number;
 }
 
 export interface RangeView {
@@ -79,6 +81,8 @@ export interface RangeView {
   readonly line: boolean;
   /** Drawn as bars over time: the zoom-out ladder has their steps, and there is no coarse pass (#849). */
   readonly bars?: boolean;
+  /** The panel's least step (ADR-0092), the ladder's and the coarse pass's too; absent: none. */
+  readonly minMs?: number;
   /**
    * A comparison layer of the 3D view (#819), and whether its chart is on screen. Refused, it fails alone:
    * the identity it shares with the chart is not bypassed.
@@ -231,6 +235,10 @@ export interface StoreDeps {
 const filtersPart = (id: RangeIdentity): string[] =>
   id.filters === undefined || id.filters === '[]' ? [] : [id.filters];
 
+/** The data interval's member, tagged: none at 15 s, so every key of before is unchanged (ADR-0092). */
+const scrapePart = (id: RangeIdentity): { scrapeMs: number }[] =>
+  id.scrapeMs === undefined ? [] : [{ scrapeMs: id.scrapeMs }];
+
 export function identityKey(id: RangeIdentity): string {
   return JSON.stringify([
     id.tenant,
@@ -241,6 +249,7 @@ export function identityKey(id: RangeIdentity): string {
     id.rangeMs,
     id.stepMs,
     ...filtersPart(id),
+    ...scrapePart(id),
   ]);
 }
 
@@ -254,6 +263,7 @@ export function familyKey(id: RangeIdentity): string {
     id.rate,
     id.rangeMs,
     ...filtersPart(id),
+    ...scrapePart(id),
   ]);
 }
 
@@ -932,6 +942,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
                     ...filtersMember(id),
                     rate: id.rate,
                     stepMs: id.stepMs,
+                    ...(id.scrapeMs === undefined ? {} : { scrapeMs: id.scrapeMs }),
                     ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
                     priority,
                     onHeaders: () => {

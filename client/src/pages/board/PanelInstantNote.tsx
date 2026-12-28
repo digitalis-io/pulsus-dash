@@ -4,6 +4,7 @@
  * range (log) query and says so. Nothing when `shown` is false.
  */
 import type { JSX } from 'react';
+import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import styles from './Board.module.css';
@@ -27,6 +28,30 @@ export function PanelUnitsNote({ shown }: { readonly shown: boolean }): JSX.Elem
   return (
     <span role="note" className={cx(styles['panelBadge'])} data-units-note="">
       {t('panel.fields.mixedUnits')}
+    </span>
+  );
+}
+
+/**
+ * The header note of a minimum step or data interval that sets nothing (ADR-0092): each of `names` is
+ * a variable whose value is no duration from 15 s to 1 d. Nothing without one.
+ */
+export function PanelStepNote({
+  names,
+}: {
+  readonly names: readonly string[];
+}): JSX.Element | null {
+  if (names.length === 0) return null;
+  const text = names.map((name) => tp('step.bad', { name })).join(' · ');
+  return (
+    <span
+      role="note"
+      aria-label={text}
+      title={text}
+      className={cx(styles['panelBadge'], styles['rankNote'])}
+      data-step-note=""
+    >
+      {text}
     </span>
   );
 }

@@ -181,6 +181,47 @@ describe('draftFromPanel and linkedSpec (ALR-089, T16-031)', () => {
   });
 });
 
+describe('a minimum step and data intervals (ADR-0092)', () => {
+  const RATIO: DataPanelSpec = {
+    ...P99,
+    minStep: '$res',
+    queries: [
+      { ref: 'A', lang: 'promql', text: 'a', dataInterval: '1m' },
+      { ref: 'B', lang: 'promql', text: 'b' },
+      { ref: 'C', lang: 'expression', text: 'A / B' },
+    ],
+  };
+  const vars = new Map<string, VarValue>([['res', '1m']]);
+
+  it("the run's step and the panel's windows, the expression's the largest of its inputs", () => {
+    const src = { ...source(RATIO, 60_000), vars };
+    const s = linkedSpec(draftFromPanel(base(), src, seed(1)), src);
+    expect(s.queries.map((q) => [q.ref, q.planStepMs, q.scrapeMs])).toEqual([
+      ['A', 60_000, 60_000],
+      ['B', 60_000, undefined],
+      ['C', 60_000, 60_000],
+    ]);
+    // The setting's variable is read now, not bound: no query names it.
+    expect(s.vars).toBeUndefined();
+    // A panel without data intervals makes the rule of before: no key, so version 1 (ADR-0092).
+    for (const q of draftFromPanel(base(), source(CPU, 60_000), seed(1)).queries)
+      expect(q).not.toHaveProperty('scrapeMs');
+    // Neither setting is in the panel's hash: a changed one is no drift.
+    const plain = { ...source({ ...RATIO, minStep: '5m' }, 60_000), vars };
+    expect(linkedSpec(draftFromPanel(base(), plain, seed(1)), plain).links).toEqual(s.links);
+  });
+
+  it("a setting's variable that isn't ready refuses the alert", () => {
+    expect(addAlertBlock(RATIO, RATIO, new Map(), new Map())).toBe('variables');
+    expect(addAlertBlock(RATIO, RATIO, vars, new Map())).toBeNull();
+    const one: DataPanelSpec = {
+      ...CPU,
+      query: { lang: 'promql', text: 'up', dataInterval: '$x' },
+    };
+    expect(addAlertBlock(one, one, vars, new Map())).toBe('variables');
+  });
+});
+
 describe('promotion (ALR-090)', () => {
   it('watch unchecked; a failing step is SEV1 with its title', () => {
     const rows = promoteRows(CPU);

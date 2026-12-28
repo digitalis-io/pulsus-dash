@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardVariable } from '../api/types';
 import { checkBoardSpec } from '../boards/spec';
 import { resolveVariables } from '../boards/resolveVariables';
-import { convertText, NO_MIN_STEP } from './queries';
+import { convertText, NO_EXTRAS } from './queries';
 import { anyOf, customEntries, planVariables, type Answers } from './variables';
 
 type Lists = Record<string, readonly string[] | null>;
@@ -28,7 +28,7 @@ function one(query: unknown, list: readonly string[] | null, more: object = {}, 
     expect(checkBoardSpec(spec)).toEqual([]);
   }
   const text = (m: string): string =>
-    convertText(`sum(x{${m}})`, 'promql', p.plans, NO_MIN_STEP, '').text.slice(6, -2);
+    convertText(`sum(x{${m}})`, 'promql', p.plans, NO_EXTRAS, '').text.slice(6, -2);
   return {
     def: v?.def ?? null,
     codes: (v?.notes ?? []).map((n) => n.code),

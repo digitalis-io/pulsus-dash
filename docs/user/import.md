@@ -141,7 +141,8 @@ The most common reasons for "approximated", and what to do:
 | Another source of metrics | A board here reads one source | |
 | Its values were not checked | You ran it without `--server`, or the question failed | Run it again with `--server` |
 | All takes every value of the label | "All" in the source is the listed values; here it can be wider | Edit the variable, and give its All a pattern |
-| The minimum step … | The source never asks for a shorter step, and its rates are over a longer window for it | On long ranges there is no difference |
+| All queries of a panel have one step | In the source each query has its own minimum step, or one that isn't in the list of steps here, such as 45 seconds | On long ranges there is no difference |
+| The minimum step … | It is under 15 seconds or over a day, or follows a variable that the board doesn't have | Set **Minimum step** or **Data interval** in the panel editor |
 | The queries are packed, or split over panels | A panel here holds four queries. A chart whose queries have names keeps them all in one; other panels become several | |
 | Not repeated for each value | One panel shows everything that is picked, instead of one panel for each | |
 | The columns have different units | A table here has one unit | |

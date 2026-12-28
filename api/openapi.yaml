@@ -768,7 +768,7 @@ paths:
     post:
       operationId: resyncAlertRuleLink
       tags: [alerting]
-      description: "Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate, planStepMs and scrapeMs kept; a ref the rule lacks is appended), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation."
+      description: "Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate, planStepMs and scrapeMs kept; a ref the rule lacks is appended with the panel query's data interval as its scrapeMs, and the scrapeMs that an expression has is raised to the largest of its inputs'), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), a data interval of an added query that is a variable the rule does not bind (400 rule.resync.interval.unbound at /queries/<i>/scrapeMs), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation."
       x-permission: alert.rule.write
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -2310,6 +2310,9 @@ components:
           minItems: 2
           maxItems: 4
           items: { $ref: '#/components/schemas/PanelQueryRef' }
+        # Board spec v37, the min-step version (#888, ADR-0092): the panel's step is never finer. As
+        # dataInterval (board.panel.minStep.invalid); a widget has none.
+        minStep: { $ref: '#/components/schemas/StepInterval' }
         vis: { $ref: '#/components/schemas/Vis' }
     # One query of a multi-query panel (board spec v15, #204). An expression (T07 §4.14 v1) names
     # the panel's other refs, A / B, and runs in the panel's data language; legendFormat names the
@@ -2327,6 +2330,12 @@ components:
         # mean when absent; step ranks per step. Server rules (board.query.rankBy.invalid; on an
         # expression or LogQL ref board.query.rankBy.lang).
         rankBy: { $ref: '#/components/schemas/RankBy' }
+        # Board spec v37, the min-step version (#888, ADR-0092): how often the query's data arrives.
+        # Server rules (board.query.dataInterval.invalid); none on an expression.
+        dataInterval: { $ref: '#/components/schemas/StepInterval' }
+    # A duration from 15s to 1d (a whole number of s, m, h or d) or one board variable, $name or
+    # ${name}, whose one value is such a duration (board spec v37).
+    StepInterval: { type: string, minLength: 2, maxLength: 67 }
     RankBy: { type: string, enum: [mean, max, p95, last, step] }
     Grid:
       type: object
@@ -2339,8 +2348,8 @@ components:
         h: { type: integer, minimum: 1, maximum: 100 }
     # A query variable's query (board spec v9, #289): its language and text.
     VariableQuery: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string, enum: [promql, logql] }, text: { type: string, maxLength: 16384 } } }
-    # A panel's query; rankBy (board spec v28, the rank version, #543): as PanelQueryRef's.
-    Query: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string, enum: [promql, logql] }, text: { type: string, maxLength: 16384 }, rankBy: { $ref: '#/components/schemas/RankBy' } } }
+    # A panel's query; rankBy (board spec v28, the rank version, #543) and dataInterval (v37): as PanelQueryRef's.
+    Query: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string, enum: [promql, logql] }, text: { type: string, maxLength: 16384 }, rankBy: { $ref: '#/components/schemas/RankBy' }, dataInterval: { $ref: '#/components/schemas/StepInterval' } } }
     Vis:
       type: object
       additionalProperties: false
@@ -3056,7 +3065,16 @@ components:
           properties:
             boardVersion: { type: integer, format: int64, minimum: 1 }
             panelHash: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
-    AlertRuleLinkQuery: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string }, text: { type: string } } }
+    AlertRuleLinkQuery:
+      type: object
+      additionalProperties: false
+      description: 'One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query''s own; on the panel''s side it is what a re-sync gives a ref that the rule lacks, and what it raises the rule''s own to on an expression with a slower input, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.'
+      required: [lang, text]
+      properties:
+        lang: { type: string }
+        text: { type: string }
+        dataInterval: { type: string }
+        scrapeMs: { type: integer, format: int64 }
     AlertRuleLinkDrift:
       type: object
       additionalProperties: false

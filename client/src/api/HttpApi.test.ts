@@ -1513,6 +1513,25 @@ describe('HttpApi range store wire (#304 §A.1, §A.2)', () => {
     );
   });
 
+  it('a data interval and a least step (ADR-0092), each where the route takes it', async () => {
+    const scrapeMs = 60_000;
+    const a = api(() => Promise.resolve(json(200, counterRaw)));
+    await a.api.queryRange('demo', { ...R, stepMs: 60_000, scrapeMs });
+    expect(await a.requests[0]?.text()).toBe(
+      '{"query":"up","from":1,"to":2,"width_px":3,"step_ms":60000,"scrape_ms":60000}',
+    );
+    const b = api(() => Promise.resolve(json(200, gaugeRaw)));
+    await b.api.queryInstant('demo', { query: 'q', atMs: 5, stepMs: 60_000, scrapeMs });
+    expect(await b.requests[0]?.text()).toBe(
+      '{"query":"q","at":5,"step_ms":60000,"scrape_ms":60000}',
+    );
+    const c = api(() => Promise.resolve(json(200, LOG_PAGE)));
+    await c.api.queryLogs('demo', { ...L, minStepMs: 300_000, scrapeMs });
+    expect(await c.requests[0]?.text()).toBe(
+      '{"query":"{app=\\"x\\"}","from":1,"to":2,"width_px":3,"min_step_ms":300000,"scrape_ms":60000}',
+    );
+  });
+
   it('scope header', async () => {
     const ok = api(() => Promise.resolve(withScope(200, counterRaw)));
     const r = await ok.api.queryRange('demo', R);

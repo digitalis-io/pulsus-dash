@@ -5984,10 +5984,13 @@ type AlertRuleLinkDrift struct {
 	Link         RuleLinkStatus `json:"link"`
 	PanelHash    *string        `json:"panelHash,omitempty"`
 	Refs         []struct {
+		// Panel One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, and what it raises the rule's own to on an expression with a slower input, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
 		Panel *AlertRuleLinkQuery       `json:"panel,omitempty"`
 		Ref   AlertRuleLinkDriftRefsRef `json:"ref"`
-		Rule  *AlertRuleLinkQuery       `json:"rule,omitempty"`
-		Same  bool                      `json:"same"`
+
+		// Rule One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, and what it raises the rule's own to on an expression with a slower input, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
+		Rule *AlertRuleLinkQuery `json:"rule,omitempty"`
+		Same bool                `json:"same"`
 	} `json:"refs"`
 	RuleHash string `json:"ruleHash"`
 	Source   struct {
@@ -5999,10 +6002,12 @@ type AlertRuleLinkDrift struct {
 // AlertRuleLinkDriftRefsRef defines model for AlertRuleLinkDrift.Refs.Ref.
 type AlertRuleLinkDriftRefsRef string
 
-// AlertRuleLinkQuery defines model for AlertRuleLinkQuery.
+// AlertRuleLinkQuery One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, and what it raises the rule's own to on an expression with a slower input, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
 type AlertRuleLinkQuery struct {
-	Lang string `json:"lang"`
-	Text string `json:"text"`
+	DataInterval *string `json:"dataInterval,omitempty"`
+	Lang         string  `json:"lang"`
+	ScrapeMs     *int64  `json:"scrapeMs,omitempty"`
+	Text         string  `json:"text"`
 }
 
 // AlertRuleList defines model for AlertRuleList.
@@ -8613,6 +8618,7 @@ type PagerDutySettingsWrite struct {
 type Panel struct {
 	Grid    Grid             `json:"grid"`
 	Id      string           `json:"id"`
+	MinStep *StepInterval    `json:"minStep,omitempty"`
 	Queries *[]PanelQueryRef `json:"queries,omitempty"`
 	Query   *Query           `json:"query,omitempty"`
 	Title   string           `json:"title"`
@@ -8621,6 +8627,7 @@ type Panel struct {
 
 // PanelQueryRef defines model for PanelQueryRef.
 type PanelQueryRef struct {
+	DataInterval *StepInterval     `json:"dataInterval,omitempty"`
 	Lang         PanelQueryRefLang `json:"lang"`
 	LegendFormat *string           `json:"legendFormat,omitempty"`
 	RankBy       *RankBy           `json:"rankBy,omitempty"`
@@ -9167,9 +9174,10 @@ type PushVapidKey struct {
 
 // Query defines model for Query.
 type Query struct {
-	Lang   QueryLang `json:"lang"`
-	RankBy *RankBy   `json:"rankBy,omitempty"`
-	Text   string    `json:"text"`
+	DataInterval *StepInterval `json:"dataInterval,omitempty"`
+	Lang         QueryLang     `json:"lang"`
+	RankBy       *RankBy       `json:"rankBy,omitempty"`
+	Text         string        `json:"text"`
 }
 
 // QueryLang defines model for Query.Lang.
@@ -9798,6 +9806,9 @@ type SlackSettingsWrite struct {
 	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Url *SecretInput `json:"url,omitempty"`
 }
+
+// StepInterval defines model for StepInterval.
+type StepInterval = string
 
 // TableCell defines model for TableCell.
 type TableCell struct {

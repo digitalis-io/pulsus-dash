@@ -17,7 +17,7 @@ import type { FieldError } from '../api/types';
 import { varUses as logVarUses } from '../api/stub/logsPlan';
 import { varUses as promVarUses } from '../api/stub/plan';
 import { Tracker } from '../api/stub/vars';
-import { referencedRefs } from '../boards/panelQueries';
+import { referencedRefs } from '../boards/refRuns';
 
 /** RuleQuery: a ref A–D, its language and text, and its planning inputs. */
 export interface RuleQuery {

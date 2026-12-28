@@ -7,7 +7,9 @@
  */
 import type { BoardSpec, FieldError, PanelSpec } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
+import { panelMessages } from '../i18n/messages.panels';
 import { t, type MessageId } from '../i18n/t';
+import { tp, type PanelMessageId } from './t';
 
 function isMessageId(id: string): id is MessageId {
   return Object.hasOwn(messages, id);
@@ -15,6 +17,8 @@ function isMessageId(id: string): id is MessageId {
 
 export function fieldMessage(key: string): string {
   const id = `field.${key}`;
+  // The newer ones load with a board (#888).
+  if (Object.hasOwn(panelMessages, id)) return tp(id as PanelMessageId);
   return t(isMessageId(id) ? id : 'field.board.json.invalid');
 }
 
@@ -46,6 +50,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (statInstantUnsupported(f)) return t('board.save.statInstantUnsupported');
   if (queriesUnsupported(f)) return t('board.save.queriesUnsupported');
   if (styleUnsupported(f)) return t('board.save.styleUnsupported');
+  if (stepUnsupported(f)) return tp('board.save.stepUnsupported');
   return fieldMessage(f.messageKey);
 }
 
@@ -321,6 +326,18 @@ const QUERIES_POINTER = /^(?:\/sections\/\d+)?\/panels\/\d+\/queries$/;
  */
 export function queriesUnsupported(f: FieldError): boolean {
   return f.messageKey === 'board.json.unknownKey' && QUERIES_POINTER.test(f.pointer);
+}
+
+const STEP_POINTER =
+  /^(?:\/sections\/\d+)?\/panels\/\d+\/(?:minStep|(?:query|queries\/\d+)\/dataInterval)$/;
+
+/**
+ * Whether `f` is an older server's refusal (before v37, the min-step version, ADR-0092) of a panel's
+ * minimum step or a query's data interval. (On a widget or an expression the client's own check
+ * refuses them before the save.)
+ */
+export function stepUnsupported(f: FieldError): boolean {
+  return f.messageKey === 'board.json.unknownKey' && STEP_POINTER.test(f.pointer);
 }
 
 const STYLE_POINTER =

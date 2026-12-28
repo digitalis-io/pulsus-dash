@@ -70,6 +70,9 @@ export interface LogFrameRequest {
   readonly toMs: number;
   readonly widthPx: number;
   readonly vars: Readonly<Record<string, VarValue>>;
+  /** The panel's least step and the query's data interval (ADR-0092); the volume takes neither. */
+  readonly minStepMs?: number;
+  readonly scrapeMs?: number;
 }
 
 /**
@@ -94,7 +97,12 @@ export async function fetchLogFrame(
   try {
     let vol: Promise<VolumeResult> | null = null;
     if (volumeWidthPx !== null) {
-      vol = api.queryVolume(tenant, { ...req, widthPx: volumeWidthPx }, inner.signal);
+      const { query, fromMs, toMs, vars } = req;
+      vol = api.queryVolume(
+        tenant,
+        { query, fromMs, toMs, widthPx: volumeWidthPx, vars },
+        inner.signal,
+      );
       // Awaited below or abandoned (a metric answer, a rejected probe): never unhandled.
       vol.catch(() => undefined);
     }

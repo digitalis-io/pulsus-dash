@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.30-rc · 2026-12-28 |
+| **Version** | 1.31-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -385,6 +385,9 @@ It is the `S` of the rate window above, for `$__rate_interval` and the rate rewr
 least four of it; absent, `S` is 15 s as before. It changes no step. The LogQL range route, whose step comes from
 the width, also takes `min_step_ms`: the first entry of its ladder that is wide enough and not below it
 (`pulsusdb.LogGridMin`). A PromQL step is the client's (`step_ms`). The volume route has neither member.
+On a board they are a query's `dataInterval` and a panel's `minStep` (board spec v37). The panel has one step: the least
+ladder entry at least the width's and at least each of them, for the baseline, the ladder and the coarse pass too. An
+expression's `S` is the largest of its inputs'.
 
 *v1, bars over time (#849).* A bar can't be reduced so: two steps on one px are one value too many. A query whose
 windows all grow with the step (`$__interval`, `$__rate_interval`) and are read whole, and the log volume, asks for at most one step per 4 CSS
@@ -1438,4 +1441,5 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.23-rc | 2026-12-03 | #570: §4.8 the alert evaluation row: above Interactive, its own per-binding lane, never shed (it said "after Interactive", contradicting T16-010); T07-031 note: `RegexVars` for an alert rule's fan-out (the whole-value rule, `rule.fanout.partialUse`, `=` written `=~` with several values or All) and `VarUses` |
 | 1.29-rc | 2026-12-27 | #888 part A3d ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T07-003 v1 note: `scrape_ms`, the data interval of a query, sets its rate window, and `min_step_ms`, a least step of the LogQL range route |
 | 1.28-rc | 2026-12-25 | #849: §4.3 v1 note: bars over time of queries whose window grows with the step, and the log volume, ask for at most one step per 4 CSS px of plot; other queries for a line's steps |
+| 1.31-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T07-003 v1 note: a board panel's one step from its minimum and its queries' data intervals |
 | 1.30-rc | 2026-12-28 | #888 part A3c: Satisfies row SRF-080 (variables in titles) |

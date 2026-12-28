@@ -13,7 +13,7 @@ import { shown } from './json';
 import { scrub } from './links';
 
 /** Raised when the output of the converter changes; stored with each import. */
-export const CONVERTER = 3;
+export const CONVERTER = 4;
 
 export type NoteLevel = 'info' | 'look' | 'approximated' | 'missing';
 export type Verdict = 'exact' | 'approximated' | 'missing';
@@ -123,11 +123,14 @@ export const NOTES = {
   format: 'approximated',
   macroAuto: 'info',
   macro: 'approximated',
+  minStepUsed: 'approximated',
+  minStepRange: 'approximated',
+  // Of converters before 4, in reports that are stored: they wrote a minimum step into the text.
   minStepInterval: 'approximated',
   minStepRate: 'approximated',
   minStepRateLeft: 'approximated',
-  reservedMetric: 'missing',
   minStepWindow: 'approximated',
+  reservedMetric: 'missing',
   logWindow: 'approximated',
   stepFactor: 'approximated',
   logStep: 'approximated',
