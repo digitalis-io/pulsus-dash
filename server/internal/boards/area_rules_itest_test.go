@@ -538,6 +538,7 @@ func TestAreaMoveRace(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newAreaEnv(t, c)
 			ctx := linkCtx(t)
+			made, moved := 0, 0 // rounds in which the board write came through
 			for round := range 50 {
 				n := fmt.Sprint(round)
 				f := e.folder(t, "F"+n, core.RootFolder)
@@ -604,8 +605,14 @@ func TestAreaMoveRace(t *testing.T) {
 				}
 				close(start)
 				wg.Wait()
-				if made := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM boards WHERE title = $1", "late"+n) == 1; made != late {
-					t.Errorf("round %d: the board is there: %v, its create succeeded: %v", round, made, late)
+				if late {
+					made++
+				}
+				if !stays {
+					moved++
+				}
+				if there := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM boards WHERE title = $1", "late"+n) == 1; there != late {
+					t.Errorf("round %d: the board is there: %v, its create succeeded: %v", round, there, late)
 				}
 				if in := storetest.QueryString(t, e.tdb.SuperURL, "SELECT f.uid FROM boards b JOIN folders f ON f.id = b.folder_id WHERE b.uid = $1", b2); (in == sub) != stays {
 					t.Errorf("round %d: the board is in %s, its move was refused: %v", round, in, stays)
@@ -629,6 +636,9 @@ func TestAreaMoveRace(t *testing.T) {
 				if t.Failed() {
 					return
 				}
+			}
+			if made == 0 || moved == 0 {
+				t.Errorf("of 50 rounds a board was made in %d and moved in %d: the writes never met", made, moved)
 			}
 		})
 	}

@@ -128,6 +128,45 @@ test.describe('e2e:board-tree-http', () => {
     await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
   });
 
+  test('what everyone would see: the server’s number wants a press of its own, also after a double click', async ({
+    page,
+    request,
+  }) => {
+    const title = `Drafts ${crypto.randomUUID().slice(0, 8)}`;
+    const answer = await request.post(`${API}/folders`, { data: { title, parent: 'personal' } });
+    const folder = ((await answer.json()) as { uid: string }).uid;
+    made.push(folder);
+    // As with sign-in on, where this page's tree is older than what the server counts.
+    await page.route(`**${API}/board-tree`, async (route) => {
+      const tree = await route.fetch();
+      const body = (await tree.json()) as object;
+      await route.fulfill({ response: tree, json: { ...body, private: true } });
+    });
+    const sent: unknown[] = [];
+    await page.route(`**${API}/folders/${folder}`, async (route) => {
+      sent.push(route.request().postDataJSON());
+      if (sent.length > 1) return route.continue();
+      const hint = { reason: 'share' };
+      const error = { code: 'conflict', message: 'the move shows boards to everyone', hint };
+      return route.fulfill({ status: 409, json: { error, boards: 2 } });
+    });
+    await openTree(page, '/t/demo/admin');
+    await dragTo(page, title, rowOf(page, 'Shared'));
+    const dialog = page.getByRole('dialog', { name: `Move “${title}”` });
+    await expect(dialog).toContainText('Everyone in the organisation will see it.');
+    const go = dialog.getByRole('button', { name: 'Move', exact: true });
+    await go.dblclick();
+    await expect(dialog).toContainText(
+      'Not moved yet. Everyone in the organisation will see its 2',
+    );
+    await expect(go).toBeEnabled();
+    expect(sent).toEqual([{ parent: 'root', shares: 0 }]);
+    await go.click();
+    await expect(dialog).toHaveCount(0);
+    expect(sent.at(-1)).toEqual({ parent: 'root', shares: 2 });
+    await expect(item(page, 'Shared').getByRole('treeitem', { name: title })).toHaveCount(1);
+  });
+
   test('a board’s first query goes before the tree, however slow the board is', async ({
     page,
     request,

@@ -482,6 +482,70 @@ describe('unit:area-share', () => {
     expect(sent.mock.calls.at(-1)?.[2]).toEqual({ parent: 'shop', shares: 2 });
   });
 
+  it('asked what others lose, answered that they would see it: the dialog says so before the next press', async () => {
+    const a = personalApi({ private: true });
+    const { user } = await show('/t/demo/admin', [], a);
+    await move(user, 'Overview', 'Drafts');
+    const d = await dialog('Move “Overview” to Personal / Drafts?');
+    const sent = vi.spyOn(a, 'moveBoard');
+    // On another device the board goes to Personal, and Drafts to Shared.
+    await a.moveBoard('demo', 'over', 'personal', true);
+    await a.updateFolder('demo', 'drafts', { parent: 'root', shares: 0 });
+    sent.mockClear();
+    const lose = within(d).getByRole('button', { name: 'Move to Personal' });
+    await waitFor(() => {
+      expect(lose).toBeEnabled();
+    });
+    await user.click(lose);
+    const then = await dialog('Move “Overview”');
+    expect(then).toHaveTextContent('Everyone in the organisation will see it.');
+    expect(then).not.toHaveTextContent('Other people can no longer open');
+    expect(await areaIs(a, 'over')).toBe('personal');
+    const go = within(then).getByRole('button', { name: 'Move' });
+    await waitFor(() => {
+      expect(go).toBeEnabled();
+    });
+    act(() => {
+      go.focus();
+    });
+    await user.keyboard('{Enter}');
+    await noDialog();
+    expect(sent.mock.calls.map((c) => c.slice(3))).toEqual([
+      [true, undefined],
+      [false, 1],
+    ]);
+  });
+
+  it('asked who will see it, answered that others lose it: likewise', async () => {
+    const a = personalApi({ private: true });
+    const { user } = await show('/t/demo/admin', [], a);
+    const d = await pick(user, 'Mine', 'Move to…');
+    await user.click(within(d).getByRole('treeitem', { name: 'Shop' }));
+    expect(d).toHaveTextContent('Everyone in the organisation will see it.');
+    // On another device the board goes to Shared, and Shop to Personal.
+    await a.moveBoard('demo', 'mine', 'root', false, 1);
+    await a.updateFolder('demo', 'shop', { parent: 'personal', confirm: true });
+    const sent = vi.spyOn(a, 'moveBoard');
+    await user.click(within(d).getByRole('button', { name: 'Move' }));
+    const then = await dialog(/^Move “Mine” to .*Shop\?$/);
+    expect(then).toHaveTextContent('Other people can no longer open it.');
+    expect(then).not.toHaveTextContent('Everyone');
+    const go = within(then).getByRole('button', { name: 'Move to Personal' });
+    await waitFor(() => {
+      expect(go).toBeEnabled();
+    });
+    act(() => {
+      go.focus();
+    });
+    await user.keyboard('{Enter}');
+    await noDialog();
+    expect(sent.mock.calls.map((c) => c.slice(3))).toEqual([
+      [false, 1],
+      [true, undefined],
+    ]);
+    expect(await areaIs(a, 'mine')).toBe('personal');
+  });
+
   it('a failure after the question can be tried again', async () => {
     const a = personalApi();
     const { user } = await show('/t/demo/admin', [], a);
