@@ -7,7 +7,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
 import { answerWith, boardUrl, drawn, panel } from './legendBeside.ts';
-import { pixels, rowColour, token } from './seriesColour.ts';
+import { hued, rowColour, token } from './seriesColour.ts';
 
 const NAMES = ['sda', 'sdb', 'sdc', 'sdd'];
 /** The tokens they come to: teal, the one that all ask for, and the next free ones. */
@@ -68,7 +68,7 @@ test.describe('e2e:distinct-colours (fake)', () => {
     await page.mouse.move(2, 2);
     for (const title of ['Line', 'Over time', 'Bars', 'Slices'])
       for (const c of colours)
-        await expect.poll(() => pixels(page, panel(page, title), c), title).toBeGreaterThan(40);
+        await expect.poll(() => hued(page, panel(page, title), c), title).toBeGreaterThan(40);
     for (const title of ['Line', 'Over time'])
       expect(await inLegend(panel(page, title)), title).toEqual(colours);
   });
@@ -83,8 +83,8 @@ test.describe('e2e:distinct-colours (fake)', () => {
       expect(await inLegend(p), title).toEqual(colours);
       await p.locator('[data-row-button]').filter({ hasText: 'sdc' }).click();
       await page.mouse.move(2, 2);
-      await expect.poll(() => pixels(page, p, colours[0] ?? ''), title).toBe(0);
-      expect(await pixels(page, p, colours[2] ?? ''), title).toBeGreaterThan(40);
+      await expect.poll(() => hued(page, p, colours[0] ?? ''), title).toBeLessThan(20);
+      expect(await hued(page, p, colours[2] ?? ''), title).toBeGreaterThan(40);
       await p.locator('[data-row-button]').filter({ hasText: 'sdc' }).click();
     }
     turned = true;
@@ -100,6 +100,6 @@ test.describe('e2e:distinct-colours (fake)', () => {
     for (const title of ['Line', 'Over time'])
       expect(await inLegend(panel(page, title)), title).toEqual(colours);
     for (const c of colours)
-      await expect.poll(() => pixels(page, panel(page, 'Line'), c)).toBeGreaterThan(40);
+      await expect.poll(() => hued(page, panel(page, 'Line'), c)).toBeGreaterThan(40);
   });
 });

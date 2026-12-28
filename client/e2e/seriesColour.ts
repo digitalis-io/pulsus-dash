@@ -12,6 +12,37 @@ export const token = (page: Page, name: string): Promise<string> =>
     return (c.match(/\d+/g) ?? []).slice(0, 3).join(',');
   }, name);
 
+/** How many pixels of the chart of `p` have about the hue of `rgb`, whatever their shade: a bar's fill is a gradient. */
+export async function hued(page: Page, p: Locator, rgb: string): Promise<number> {
+  const shot = await p.locator('[data-chart-frame]').screenshot();
+  return page.evaluate(
+    async ([b64, want]) => {
+      const hue = (r: number, g: number, b: number): number | null => {
+        const max = Math.max(r, g, b);
+        const d = max - Math.min(r, g, b);
+        if (d < 60) return null;
+        const h = max === r ? (g - b) / d : max === g ? 2 + (b - r) / d : 4 + (r - g) / d;
+        return (h * 60 + 360) % 360;
+      };
+      const bytes = Uint8Array.from(atob(b64 ?? ''), (c) => c.charCodeAt(0));
+      const img = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d');
+      if (ctx === null) throw new Error('no 2d');
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, img.width, img.height).data;
+      const [r = 0, g = 0, b = 0] = (want ?? '').split(',').map(Number);
+      const of = hue(r, g, b) ?? NaN;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const h = hue(d[i] ?? 0, d[i + 1] ?? 0, d[i + 2] ?? 0);
+        if (h !== null && Math.abs(((h - of + 540) % 360) - 180) < 9) n += 1;
+      }
+      return n;
+    },
+    [shot.toString('base64'), rgb],
+  );
+}
+
 /** How many pixels of the chart of `p` are about the colour `rgb`. */
 export async function pixels(page: Page, p: Locator, rgb: string): Promise<number> {
   const shot = await p.locator('[data-chart-frame]').screenshot();

@@ -180,7 +180,7 @@ export function apartColours(reads: readonly Read[], kind: DataVisKind): Read[] 
   const taken = new Set<ColourToken>();
   const later: (readonly [string, ColourToken])[] = [];
   for (const r of shown) {
-    const token = r.set.colour?.token as ColourToken | undefined;
+    const token = r.set.colour?.token;
     const source = named(r);
     if (token === undefined || source === '' || to.has(source)) continue;
     to.set(source, token);
