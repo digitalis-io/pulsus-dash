@@ -45,17 +45,20 @@ const MIN_SPARK_PX = size['chart-sparkline'] / 2;
 /** The name and delta line: `font.size.sm` in the UI sans. */
 const LINE_H = Math.ceil(font.size.sm * font.lineHeight.tight);
 /** The padding of a tile too low for a name over its value: across, and above and below one line. */
-const LOW_PAD = space['1'];
+const LOW_PAD = 3;
 const LOW_PAD_Y = 3;
+/** A low tile's gap between glyph and value: a thin space. */
+const LOW_GAP = '\u2009';
 /** A cut name says something with this many characters; one cut where the names differ, with fewer. */
 const MIN_CUT = 6;
 const MIN_DISTINCT = 3;
 
 /**
  * What the tiles of a grid show, the same in all: `stack` name over value; `beside` both on one line;
- * `one` the value alone (or, in name mode, the name); `none` no text.
+ * `one` the value alone (or, in name mode, the name); `short` the value alone in its short form
+ * (`smallValueText`); `none` no text.
  */
-type TileText = 'stack' | 'beside' | 'one' | 'none';
+type TileText = 'stack' | 'beside' | 'one' | 'short' | 'none';
 
 const valueFont = (px: number): string =>
   `${String(font.weight.bold)} ${String(px)}px ${font.family.ui}`;
@@ -179,6 +182,19 @@ function centreSmall(
 /** A tile's value in its field format (#421, ADR-0071): `—` or its no-value text when missing. */
 function statValueText(spec: StatSpec, key: string, v: number): string {
   return formatField(v, formatOf(spec.fieldFormat, key, spec.unit));
+}
+
+/**
+ * The value of a small tile: a percentage without its decimals, unless the panel says how many it wants.
+ * "60 %" fits where "59.7 %" doesn't, and the tile's button has it in full.
+ */
+function smallValueText(spec: StatSpec, key: string, v: number): string {
+  const f = formatOf(spec.fieldFormat, key, spec.unit);
+  const percent = f.unit.kind === 'percent' || f.unit.kind === 'percentunit';
+  if (!percent || f.decimals !== null) return formatField(v, f);
+  const some = f.unit.kind === 'percentunit' ? v * 100 : v;
+  // Some isn't none.
+  return some > 0 && some < 0.5 ? '<1 %' : formatField(v, { ...f, decimals: 0 });
 }
 
 /** The single tile (#282 Part 2a §4.4): as before, plus the state, name and delta when present. */
@@ -324,7 +340,12 @@ const baselineOf = (d: FrameData) => (d.kind === 'stats' ? d.coverage.baseline :
 function tileText(
   ctx: Ctx2D,
   mode: ReturnType<typeof statTextMode>,
-  tiles: readonly { readonly name: string; readonly label: string; readonly value: string }[],
+  tiles: readonly {
+    readonly name: string;
+    readonly label: string;
+    readonly value: string;
+    readonly short: string;
+  }[],
   distinct: boolean,
   w: number,
   h: number,
@@ -352,7 +373,8 @@ function tileText(
     const glyphs = ctx.measureText('◐ ').width;
     if (values.every((v, k) => (names[k] ?? 0) + PAD + glyphs + v <= w - 2 * PAD)) return 'beside';
   }
-  return widest <= w - 2 * LOW_PAD ? 'one' : 'none';
+  if (widest <= w - 2 * LOW_PAD) return 'one';
+  return tiles.every((x) => ctx.measureText(x.short).width <= w - 2 * LOW_PAD) ? 'short' : 'none';
 }
 
 /** One grid tile in `r` (see the module comment). */
@@ -383,7 +405,7 @@ function drawTile(
   if (c.ground !== null) drawGround(ctx, r, c.ground);
   const mode = statTextMode(spec.textMode, n);
   const low = r.height < 2 * PAD + LINE_H + MIN_VALUE_PX;
-  const padX = text === 'one' && mode !== 'name' ? LOW_PAD : PAD;
+  const padX = (text === 'one' || text === 'short') && mode !== 'name' ? LOW_PAD : PAD;
   const padY = low ? Math.min(PAD, Math.max(LOW_PAD_Y, (r.height - LINE_H) / 2)) : PAD;
   const room = r.width - 2 * padX;
   let y = r.y + padY;
@@ -409,17 +431,21 @@ function drawTile(
       ? Math.max(MIN_SPARK_PX, free * 0.4)
       : 0;
   const glyph = isNonOk(x.state) && x.state !== null ? StateColours[x.state].glyph : null;
-  let main = mode === 'name' ? x.name : statValueText(spec, x.key, x.value);
+  const gap = low ? LOW_GAP : ' ';
+  let main =
+    mode === 'name'
+      ? x.name
+      : (text === 'short' ? smallValueText : statValueText)(spec, x.key, x.value);
   ctx.font = valueFont(MIN_VALUE_PX);
   // Beside its glyph a value can be too wide where the others fit: the glyph says more than a cut value.
   if (
     text === 'none' ||
-    (mode !== 'name' && glyph !== null && ctx.measureText(`${glyph} ${main}`).width > room)
+    (mode !== 'name' && glyph !== null && ctx.measureText(`${glyph}${gap}${main}`).width > room)
   )
     main = '';
   let px = Math.min(statValuePx(r.height), Math.floor((free - sparkH) / font.lineHeight.tight));
   ctx.font = valueFont(font.size.display);
-  const written = glyph === null ? main : main === '' ? glyph : `${glyph} ${main}`;
+  const written = glyph === null ? main : main === '' ? glyph : `${glyph}${gap}${main}`;
   const at32 = ctx.measureText(written).width;
   if (at32 > 0) px = Math.min(px, Math.floor((font.size.display * room) / at32));
   px = Math.max(MIN_VALUE_PX, px);
@@ -451,7 +477,7 @@ function drawTile(
     if (glyph !== null && x.state !== null) {
       ctx.fillStyle = i.plain === true ? i.colours.stateText[x.state] : c.text;
       ctx.fillText(glyph, at, vy);
-      at += ctx.measureText(`${glyph} `).width;
+      at += ctx.measureText(`${glyph}${gap}`).width;
     }
     ctx.fillStyle = c.text;
     const fitted = mode === 'name' ? (fitText(ctx, main, r.x + r.width - PAD - at) ?? main) : main;
@@ -506,6 +532,7 @@ export function drawStat(i: LayerInput): LayerModel {
       name: x.name,
       label: labels?.[k] ?? x.name,
       value: statValueText(spec, x.key, x.value),
+      short: smallValueText(spec, x.key, x.value),
     })),
     labels !== null,
     w,
