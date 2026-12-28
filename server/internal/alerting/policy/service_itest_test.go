@@ -367,50 +367,35 @@ func groupByOf(t *testing.T, stored, name string) string {
 	return strings.Join(*gb, ",")
 }
 
-// TestSaveNewRouteDefaultsIncident (#694 §3.2, ALR-074): with the editor's default, a save stores
-// a route new to the head with groupBy unset as ["@incident"]; routes already in the head, the
-// root and version 0 are untouched, and re-saving the result writes nothing.
-func TestSaveNewRouteDefaultsIncident(t *testing.T) {
+// TestSaveIsAsWritten (ALR-074): a save stores the tree as it was sent, a new route without groupBy too, so the same body
+// again changes nothing. (Until then the first save grouped such a route by incident, and the second took that away.)
+func TestSaveIsAsWritten(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
 			ctx := itestCtx(t)
-			editor := policy.NewService(policy.Options{DB: e.db, IncidentDefault: true})
-			// v1, saved as written (no default): A unset, C by job.
-			v1 := `{"routes":[{"name":"A","matchers":[{"name":"team","op":"=","value":"a"}],"routes":[]},` +
-				`{"name":"C","matchers":[{"name":"team","op":"=","value":"c"}],"groupBy":["job"],"routes":[]}]}`
-			if _, err := e.svc.Save(ctx, rc(e.org), 0, []byte(v1)); err != nil {
-				t.Fatal(err)
-			}
-			v2 := `{"routes":[{"name":"A","matchers":[{"name":"team","op":"=","value":"a"}],"routes":[]},` +
-				`{"name":"C","matchers":[{"name":"team","op":"=","value":"c"}],"groupBy":["job"],"routes":[]},` +
-				`{"name":"B","matchers":[{"name":"team","op":"=","value":"b"}],"routes":[]}]}`
-			res, err := editor.Save(ctx, rc(e.org), 1, []byte(v2))
-			if err != nil || !res.Changed || res.View.Version != 2 {
-				t.Fatalf("v2 save = %+v, %v", res, err)
-			}
-			stored := treeOf(t, e, e.org)
-			for name, want := range map[string]string{"A": "unset", "C": "job", "B": "@incident", "": "unset"} {
-				if got := groupByOf(t, stored, name); got != want {
-					t.Errorf("v2 route %q groupBy %s, want %s (%s)", name, got, want, stored)
+			body := []byte(`{"groupBy":["job"],"routes":[{"name":"A","matchers":[{"name":"team","op":"=","value":"a"}],"routes":[` +
+				`{"name":"B","matchers":[{"name":"job","op":"=","value":"b"}]}]},` +
+				`{"name":"C","matchers":[{"name":"team","op":"=","value":"c"}],"groupBy":["@incident"]}]}`)
+			for i, want := range []bool{true, false, false} {
+				res, err := e.svc.Save(ctx, rc(e.org), min(int64(i), 1), body)
+				if err != nil || res.Changed != want || res.View.Version != 1 {
+					t.Fatalf("save %d = changed %v, version %d, %v; want changed %v, version 1", i+1, res.Changed, res.View.Version, err, want)
 				}
 			}
-			// Re-saving v2 as read (B now grouped by incident) writes nothing.
-			res, err = editor.Save(ctx, rc(e.org), 2, []byte(stored))
-			if err != nil || res.Changed || res.View.Version != 2 {
-				t.Errorf("re-saving v2 = %+v, %v; want no write", res, err)
+			stored := treeOf(t, e, e.org)
+			for name, want := range map[string]string{"": "job", "A": "unset", "B": "unset", "C": "@incident"} {
+				if got := groupByOf(t, stored, name); got != want {
+					t.Errorf("route %q groupBy %s, want %s (%s)", name, got, want, stored)
+				}
 			}
-			// A first save from version 0 (org B): the new route D and nothing else.
-			res, err = editor.Save(ctx, rc(e.orgB), 0, []byte(`{"groupWait":"20s","routes":[{"name":"D","matchers":[{"name":"team","op":"=","value":"d"}],"routes":[]}]}`))
-			if err != nil || !res.Changed || res.View.Version != 1 {
-				t.Fatalf("first save = %+v, %v", res, err)
+			// A route whose matchers change is a new one by its id, and is kept as written too.
+			moved := []byte(strings.Replace(string(body), `"value":"a"`, `"value":"z"`, 1))
+			if res, err := e.svc.Save(ctx, rc(e.org), 1, moved); err != nil || !res.Changed {
+				t.Fatalf("changed matchers = %+v, %v", res, err)
 			}
-			stored = treeOf(t, e, e.orgB)
-			if got := groupByOf(t, stored, "D"); got != "@incident" {
-				t.Errorf("first save: D groupBy %s, want @incident (%s)", got, stored)
-			}
-			if got := groupByOf(t, stored, ""); got != "unset" || !strings.Contains(stored, `"groupWait": "20s"`) {
-				t.Errorf("first save: root %s, want as written (%s)", got, stored)
+			if got := groupByOf(t, treeOf(t, e, e.org), "A"); got != "unset" {
+				t.Errorf("A groupBy %s after its matchers changed, want unset", got)
 			}
 		})
 	}
