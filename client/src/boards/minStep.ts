@@ -8,7 +8,7 @@ import type { DataPanelSpec, VarValue } from '../api/types';
 import { panelQueries, referencedRefs, type QueryRef, type RunTexts } from './panelQueries';
 import { DEFAULT_INTERVAL_MS, intervalMs, intervalVariable } from './stepInterval';
 
-/** The panel's settings as written, for the variables they name; [] for a panel without any. */
+/** The panel's minimum step and data intervals as written (ADR-0092), for the variables they name; [] for a panel without any. */
 export function settingTexts(p: DataPanelSpec): string[] {
   return [p.minStep, ...panelQueries(p).map((q) => q.dataInterval)].filter((s) => s !== undefined);
 }

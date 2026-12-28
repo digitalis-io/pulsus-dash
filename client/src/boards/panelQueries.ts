@@ -50,6 +50,15 @@ export function panelQueries(p: DataPanelSpec): readonly RefQuery[] {
 }
 
 /**
+ * Everything of the panel that can name a variable: each ref's text and data interval, then the
+ * minimum step (ADR-0092).
+ */
+export const panelTexts = (p: DataPanelSpec): string[] => [
+  ...panelQueries(p).flatMap((q) => [q.text, q.dataInterval ?? '']),
+  p.minStep ?? '',
+];
+
+/**
  * The panel's first data query (not an expression): what Explore opens, Copy query copies and the
  * log panel runs. Its language is the panel's.
  */

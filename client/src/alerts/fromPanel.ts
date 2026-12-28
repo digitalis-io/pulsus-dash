@@ -11,8 +11,8 @@ import type { DataPanelSpec, VarValue } from '../api/types';
 import type { ShownState } from '../boards/boardRunContext';
 import { displayedSource } from '../boards/mergeRuns';
 import type { PanelOutcome } from '../boards/panelRun';
-import { settingTexts, stepLimits } from '../boards/minStep';
-import { panelQueries, primaryQuery, type QueryRef } from '../boards/panelQueries';
+import { stepLimits } from '../boards/minStep';
+import { panelQueries, panelTexts, primaryQuery, type QueryRef } from '../boards/panelQueries';
 import { cutText, shownTitle } from '../boards/shownTitle';
 import { MAX_TITLE } from '../boards/spec';
 import { referencedVariables } from '../boards/variableRefs';
@@ -78,7 +78,7 @@ export function addAlertBlock(
   if (saved === null) return 'unsaved';
   if (panel.vis.kind === 'logs' && primaryQuery(panel).lang === 'logql') return 'logs';
   // The variables of its minimum step and data intervals too (ADR-0092): the rule is planned with them.
-  for (const text of [...panelQueries(panel).map((q) => q.text), ...settingTexts(panel)]) {
+  for (const text of panelTexts(panel)) {
     if (referencedVariables(text).some((n) => !vars.has(n))) return 'variables';
   }
   if (referencedVariables(panel.title).some((n) => states.get(n)?.kind === 'loading')) {
