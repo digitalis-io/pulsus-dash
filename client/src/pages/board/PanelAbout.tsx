@@ -48,8 +48,8 @@ function AboutText({ text, plain }: { readonly text: string; readonly plain: str
   // The arrow keys scroll it as soon as it is open.
   useEffect(() => {
     const r = region.current;
-    if (scrolls && r?.closest('[role="dialog"]') === document.activeElement)
-      r?.focus({ preventScroll: true });
+    if (r !== null && scrolls && r.closest('[role="dialog"]') === document.activeElement)
+      r.focus({ preventScroll: true });
   }, [scrolls]);
   const Formatted = chunk.kind === 'ready' ? chunk.value : null;
   return (

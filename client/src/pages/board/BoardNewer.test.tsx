@@ -78,7 +78,7 @@ describe('unit:board-newer-values: on a board', () => {
         {
           ...panel('p-3', 'Lines', '{app="x"} |= "$later"', 'logs'),
           query: { lang: 'logql', text: '{app="x"} |= "$later"' },
-        } as PanelSpec,
+        },
       ],
       [variable],
       extra,
