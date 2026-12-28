@@ -148,7 +148,7 @@ func (u *usersEnv) signInOn(ctx context.Context, e runEnv, yes, despite bool) er
 	out("- Pages that are open now ask for it too, and keep their unsaved changes.")
 	if p.LocalBoards > 0 {
 		out("- The Personal area that everybody shares now (%s) becomes a folder in Shared, \"Personal, before sign-in\".", boardsText(p.LocalBoards))
-		out("  Everybody still sees those boards, and can move their own to their new Personal area.")
+		out("  Everybody still sees those boards, their earlier versions included, and can move their own to their new Personal area.")
 	}
 	out("- From then on each person has a Personal area that nobody else can open, administrators included.")
 	if p.Personal > 0 {

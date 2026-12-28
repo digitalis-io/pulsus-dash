@@ -35,7 +35,7 @@ Turning sign-in on for the organisation "Default organisation" (default) does th
 - Everyone has to sign in. People who can: 4. Administrators among them, with a password of their own: 1.
 - Pages that are open now ask for it too, and keep their unsaved changes.
 - The Personal area that everybody shares now (12 boards) becomes a folder in Shared, "Personal, before sign-in".
-  Everybody still sees those boards, and can move their own to their new Personal area.
+  Everybody still sees those boards, their earlier versions included, and can move their own to their new Personal area.
 - From then on each person has a Personal area that nobody else can open, administrators included.
 - Starred and recent boards start empty for everybody.
 - Scripts that call the API without signing in stop: there are no access tokens yet.
@@ -70,7 +70,7 @@ it before you answer. Anybody can cause these with a made-up request, so they ar
 | Thing | After turning it on |
 |---|---|
 | Boards, folders and alert rules in Shared | As before |
-| Personal | Everybody used one Personal area until now. It becomes the ordinary folder "Personal, before sign-in" in Shared, with all its folders and boards, and a number after its name if that is taken. Everybody sees it, and links to the boards hold. Alert rules can link to them now |
+| Personal | Everybody used one Personal area until now. It becomes the ordinary folder "Personal, before sign-in" in Shared, with all its folders and boards, and a number after its name if that is taken. Everybody sees it, and links to the boards hold. **Earlier versions of these boards and the records of their imports stay open to everybody**: they were never private. Alert rules can link to them now |
 | Who takes what | People [move what is theirs](../user/boards.md#shared-and-personal) from that folder to their own Personal area |
 | Starred and recent boards | Start empty. What was starred before belongs to nobody |
 | Old versions, annotations, acknowledgements, the audit log | Go on saying "Local user" |
