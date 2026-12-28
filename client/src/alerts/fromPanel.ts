@@ -23,6 +23,7 @@ import { refRuns } from '../boards/refRuns';
 import { EVERY_VALUE } from '../boards/resolveVariables';
 import { cutText, shownTitle } from '../boards/shownTitle';
 import { MAX_TITLE } from '../boards/spec';
+import { listedCause } from '../boards/variableBlock';
 import { referencedVariables } from '../boards/variableRefs';
 import { wideInPanel, wideNames, wideUsesLoader } from '../boards/wideLoader';
 import {
@@ -107,8 +108,9 @@ export function addAlertBlock(
   if (panel.vis.kind === 'logs' && primaryQuery(panel).lang === 'logql') return 'logs';
   // The variables of its minimum step and data intervals too (ADR-0092): the rule is planned with them.
   const names = panelTexts(panel).flatMap(referencedVariables);
-  const missing = names.filter((n) => !vars.has(n));
-  if (missing.some((n) => states.get(n)?.kind !== 'empty')) return 'variables';
+  // A listed All without a value or too long, also behind a variable that waits for it; else wait.
+  const missing = names.filter((n) => !vars.has(n)).map((n) => listedCause(n, states)?.why);
+  if (missing.includes(undefined)) return 'variables';
   const inTitle = referencedVariables(panel.title).map((n) => states.get(n));
   if (inTitle.some((s) => s?.kind === 'loading' && s.selection === undefined)) return 'variables';
   const refs = refRuns(panel, savedRunTexts(panel));
@@ -119,6 +121,7 @@ export function addAlertBlock(
     if (check === null) return 'variables';
     if (!wideInPanel(check, refs, settings, n)) return 'tooMany';
   }
+  if (missing.includes('tooLong')) return 'tooMany';
   return missing.length > 0 ? 'noValues' : null;
 }
 

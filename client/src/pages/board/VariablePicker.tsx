@@ -84,13 +84,24 @@ function chipText(state: VarState, labelOf: (name: string) => string): string {
 const selectionOf = (state: VarState): Selection | null =>
   'selection' in state ? (state.selection ?? null) : null;
 
-/** What a listed All that isn't sent as its values does (#888 A3f); null: nothing to say. */
-function allNote(state: VarState, label: string): string | null {
-  if (state.kind === 'empty') return tp('variables.empty', { label });
-  if (state.kind !== 'ready' || state.wide === undefined) return null;
-  return tp(
-    state.wide > MAX_SELECTION_VALUES ? 'variables.wide.picker' : 'variables.wide.pickerLong',
-  );
+/** What a listed All that isn't sent as its values does, in this variable or its query (#888 A3f). */
+function allNotes(
+  state: VarState,
+  list: VariableList | undefined,
+  label: string,
+  labelOf: (name: string) => string,
+): string[] {
+  const out: string[] = [];
+  if (state.kind === 'empty') out.push(tp('variables.empty', { label }));
+  if (state.kind === 'waiting' && state.tooLong === true)
+    out.push(tp('variables.wide.blocked', { label: labelOf(state.on) }));
+  if (state.kind === 'ready' && state.wide !== undefined)
+    out.push(
+      tp(state.wide > MAX_SELECTION_VALUES ? 'variables.wide.picker' : 'variables.wide.pickerLong'),
+    );
+  if (list?.status === 'ready')
+    for (const n of list.every ?? []) out.push(tp('variables.wide.list', { label: labelOf(n) }));
+  return out;
 }
 
 /** The encoded address values of a draft. */
@@ -103,13 +114,14 @@ function PickerBody({
   list,
   onCommit,
   onRetry,
+  labelOf,
   close,
-}: Omit<VariablePickerProps, 'labelOf'> & { close: () => void }) {
+}: VariablePickerProps & { close: () => void }) {
   const label = def.label === '' ? def.name : def.label;
   const multi = def.multi === true;
   const includeAll = def.includeAll === true;
   const initial = selectionOf(state);
-  const note = allNote(state, label);
+  const notes = allNotes(state, list, label, labelOf);
   const [draftAll, setDraftAll] = useState(initial !== null && 'all' in initial);
   const [draft, setDraft] = useState<readonly string[]>(
     initial !== null && 'values' in initial ? initial.values : [],
@@ -293,11 +305,11 @@ function PickerBody({
       {list?.status === 'ready' && list.truncated && (
         <p className={cx(styles['note'])}>{t('variables.truncated')}</p>
       )}
-      {note !== null && (
-        <p className={cx(styles['note'])} data-all-note="">
+      {notes.map((note) => (
+        <p key={note} className={cx(styles['note'])} data-all-note="">
           {note}
         </p>
-      )}
+      ))}
       {anyBlocked && <p className={cx(styles['note'])}>{t('variables.tooMany')}</p>}
       {error !== null && <p className={cx(styles['note'])}>{t(error)}</p>}
       <div className={cx(styles['footer'])}>

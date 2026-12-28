@@ -1236,6 +1236,8 @@ function viewOf(
     case 'langFailed':
       return message('langFailed', t('panel.langFailed'));
     case 'refused':
+      if (run.refusal === 'tooLong' && run.longVariable != null)
+        return message('refused', tp('panel.listTooLong', { label: run.longVariable }));
       return message('refused', refusalText(run.refusal ?? 'queryTooLarge'));
     case 'expression':
       return message('expression', expressionText(run));

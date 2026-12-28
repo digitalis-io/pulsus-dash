@@ -1618,15 +1618,20 @@ On the right is the selected variable's form. Only the fields its kind takes are
 #### What All means
 
 - **Any value** sends a pattern, the **All value**. It is quick and needs no list, but it can match more than the list shows: a list of
-  the pods of one job, used on a metric that every pod has, takes them all.
+  the pods of one job, used on a metric that every pod has, takes them all. New values show at once.
 - **The values in the list** sends exactly the values that you see in the picker. Panels that use the variable wait for the list.
+  **New values show after you reload the page**, or, with **Refresh** set to **On time change**, when you pick another time range. An auto-refresh and
+  **Refresh now** keep the list, so a board that stays open goes on with the values it read.
 
 | The list | What the panels do |
 |---|---|
-| has up to 200 values | They show those values |
+| has up to 200 values | They show those values. A query that uses a list of long values several times can become too long: the panel then says so and names the variable |
 | has more, or is very long | A panel that uses the variable only as `label=~"$pod"` takes every value of the label, and its header says so: "All of Pod is over 200 values: this panel takes every value of the label, listed or not." Any other panel says "Too many values selected for Pod" and asks for nothing |
 | is empty | "No data", with "Pod has no values in this time range" |
 | could not be loaded | They ask for a value. Use **Retry** in the picker |
+
+If the query of another variable uses such an All and the list is too long for it, that list is read for every value of the label, or not at
+all where that would mean something else. Its picker says so.
 
 A link to the board carries "All", not the values: it opens on what is listed then. [Alerts](alerting.md#making-an-alert-on-a-panel) made on such a
 panel say what they watch.

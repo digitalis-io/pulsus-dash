@@ -210,7 +210,7 @@ type call struct {
 	timeout bool // send the timeout parameter (range, instant)
 	cut     int  // values or series kept by a completion call (MaxValues, or a log call's Limit)
 	// postOver: a GET whose URL would be longer than maxGetQuery is sent as a POST form instead
-	// (the log query_range and series calls, #65).
+	// (the log calls, #65, #888; the metric label values route takes no POST).
 	postOver bool
 	// categorize: send the categorize-labels encoding flag (log query_range pages, #65).
 	categorize bool

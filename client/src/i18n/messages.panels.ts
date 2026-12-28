@@ -68,6 +68,14 @@ export const panelMessages = {
     'All is over 200 values: panels take every value of the label, listed or not, or say that it is too many.',
   'variables.wide.pickerLong':
     'All is too long a list to send: panels take every value of the label, listed or not, or say that it is too many.',
+  // In the picker of a variable whose own query uses such an All.
+  'variables.wide.list':
+    'All of {label} is too long for the query of this list: it was read for every value of the label.',
+  'variables.wide.blocked':
+    'All of {label} is too long for the query of this list. Pick some values of {label}.',
+  // A query that is over 64 KiB with all listed values in it.
+  'panel.listTooLong':
+    'With all values of {label} this query is over 64 KiB, the most the server accepts. Pick fewer values of {label}.',
   'varEditor.allMode': 'All means',
   'varEditor.allMode.pattern': 'Any value',
   'varEditor.allMode.listed': 'The values in the list',

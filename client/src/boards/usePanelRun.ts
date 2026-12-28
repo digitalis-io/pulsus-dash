@@ -141,6 +141,8 @@ export interface PanelRun {
   readonly tooMany: string | null;
   /** `variableEmpty`: the label of the variable whose All lists nothing (#888 A3f). */
   readonly emptyVariable?: string | null;
+  /** `refused` as too long: the label of the listed All that takes the most of the query (#888 A3f). */
+  readonly longVariable?: string | null;
   /** `queryTooLarge` (the pre-check) or `tooLong` (the server's 413). */
   readonly refusal: Refusal | null;
   /** The language and width are known and nothing blocks the run. */
@@ -810,6 +812,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       missing,
       tooMany: block.tooMany,
       emptyVariable: block.empty,
+      longVariable: block.longest,
       refusal,
       ready: runKey !== null && blocked === null,
       outcome,
@@ -835,6 +838,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       missing,
       block.tooMany,
       block.empty,
+      block.longest,
       refusal,
       runKey,
       outcome,

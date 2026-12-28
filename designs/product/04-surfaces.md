@@ -372,6 +372,8 @@ T07-013, T07-031). The crossfade and the seeding from Context are owed.
 - The second MUST be sent as those values, at most 200 and 65 536 bytes. A longer list, or one that the server cut, MAY be sent as
   every value of the label (`.+`) only where each use in the panel is the whole value of a `=~` matcher, and then every panel that
   uses the variable MUST say so; else nothing is sent and the panel says that the values are too many.
+- The same holds for the request that lists another variable's values, whose limit can be lower. A query that is too long with the values
+  in it MUST name the variable.
 - Nothing MUST be sent while the list loads, when it failed, or before the uses are checked: the pattern is no fallback.
 - An empty list is "No data" (VIZ-151) with the reason; a failed, unset or loading variable goes before it.
 - The address and the saved default hold All, not the values.

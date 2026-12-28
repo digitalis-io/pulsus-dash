@@ -2,6 +2,7 @@
  * What the variables of one panel text block (plan #289 §4.4): the hooks of the data panels read
  * it; a module of its own, so the text widget's chunk does not carry it.
  */
+import type { VarValue } from '../api/types';
 import { referencedVariables } from './variableRefs';
 
 /** The block of one panel text. */
@@ -17,13 +18,18 @@ export interface VariableBlock {
    * for it; null: none. The callers look at the faults and `loading` first, so it never hides one.
    */
   readonly empty: string | null;
+  /** The label of the listed All that makes the text longest, for a query that the server finds too long; null: none. */
+  readonly longest: string | null;
 }
 
 /** The state kinds of `resolveVariables` this module reads (no import: no cycle). */
 interface StateLike {
   readonly kind: string;
   readonly on?: string;
+  readonly tooLong?: true;
   readonly wide?: number;
+  readonly selection?: { readonly all: true } | { readonly values: readonly string[] };
+  readonly value?: VarValue;
 }
 
 /**
@@ -33,16 +39,42 @@ interface StateLike {
 export type WideAllowed = ReadonlySet<string> | 'loading';
 const NONE_ALLOWED: ReadonlySet<string> = new Set();
 
-/** The variable without a listed value that `name` is, or waits for; null when that isn't why it has none. */
-function emptySource(name: string, states: ReadonlyMap<string, StateLike>): string | null {
+/**
+ * Why `name` has no value when an All of listed values is the reason: the variable that lists nothing, or whose
+ * list is too long for the query of one that waits for it. Null for any other reason.
+ */
+export function listedCause(
+  name: string,
+  states: ReadonlyMap<string, StateLike>,
+): { readonly name: string; readonly why: 'empty' | 'tooLong' } | null {
   let at = name;
   // A variable waits for an earlier one only, so this ends.
   for (let s = states.get(at); s !== undefined; s = states.get(at)) {
-    if (s.kind === 'empty') return at;
+    if (s.kind === 'empty') return { name: at, why: 'empty' };
     if (s.kind !== 'waiting' || s.on === undefined || s.on === at) return null;
     at = s.on;
+    if (s.tooLong === true) return { name: at, why: 'tooLong' };
   }
   return null;
+}
+
+/** The label of the listed All in `text` that takes the most of its request, or null: what makes a query too long. */
+function longestList(
+  text: string,
+  states: ReadonlyMap<string, StateLike>,
+  labelOf: (name: string) => string,
+): string | null {
+  let most = 0;
+  let name: string | null = null;
+  for (const n of referencedVariables(text)) {
+    const s = states.get(n);
+    if (s?.selection === undefined || !('all' in s.selection)) continue;
+    const v = s.value;
+    if (typeof v !== 'object' || !('values' in v)) continue;
+    const size = v.values.reduce((sum, x) => sum + x.length + 1, 0);
+    if (size > most) [most, name] = [size, n];
+  }
+  return name === null ? null : labelOf(name);
 }
 
 /**
@@ -70,11 +102,12 @@ export function variableBlock(
       else if (!wide.has(name)) tooMany ??= labelOf(name);
       continue;
     }
-    const none = emptySource(name, states);
+    const cause = listedCause(name, states);
     if (kind === 'loading') loading = true;
     else if (kind === 'tooMany') tooMany ??= labelOf(name);
-    else if (none !== null) empty ??= labelOf(none);
+    else if (cause?.why === 'tooLong') tooMany ??= labelOf(cause.name);
+    else if (cause !== null) empty ??= labelOf(cause.name);
     else missing.push(name);
   }
-  return { missing, tooMany, loading, empty };
+  return { missing, tooMany, loading, empty, longest: longestList(text, states, labelOf) };
 }

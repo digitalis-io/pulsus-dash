@@ -387,7 +387,7 @@ func (c *Client) logMatchCall(route, path string, q LogMatchQuery) call {
 		in = []guardInput{{"query", q.Query}}
 	}
 	return call{route: route, method: http.MethodGet, path: path, form: form, inputs: in,
-		limit: c.o.Limits.MetaBody, retry: true, cut: c.cutOf(q.Limit)}
+		limit: c.o.Limits.MetaBody, retry: true, cut: c.cutOf(q.Limit), postOver: true}
 }
 
 // LogLabels lists the log label names (Metadata timeout).

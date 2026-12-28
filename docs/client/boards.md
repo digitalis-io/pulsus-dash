@@ -948,7 +948,7 @@ many values selected for ‹label›"; a waiting, failed or unset one "Set a val
 
 | The list | `VarState` | What a panel does |
 |---|---|---|
-| 1 to 200 values, at most 65 536 bytes | `ready`, `{values}` in code-unit order: another order of the list is the same request | sends them |
+| 1 to 200 values, at most 65 536 bytes | `ready`, `{values}` in code-unit order: another order of the list is the same request | sends them, if the query with them fits (below) |
 | more, or cut by the server | `ready`, `{all: '.+'}`, `wide`: how many are listed, 0 when a short list was cut | sends `.+` if every use in the panel is the whole value of a `=~` matcher, with a header note (`PanelWideNote`); else "Too many values selected for ‹label›" and no request |
 | empty | `empty` | "No data", "‹label› has no values in this time range"; no request |
 | loading; failed | `loading`; `failed` | Loading; "Set a value". Never the pattern |
@@ -958,8 +958,13 @@ many values selected for ‹label›"; a waiting, failed or unset one "Set a val
   minimum step or data interval never allows it (`wideInPanel`). The scanners are a chunk of their own, loaded for a list that can't be
   sent. Until it is there the panel shows Loading; if it can't be loaded the list is too many. `variableBlock` treats
   a `wide` variable that nobody checked as too many, so `.+` is never sent unchecked.
-- **A variable whose query uses it** follows the same rules (`dependencyBlock`): it gets the values, or `.+` where its query allows it, and
-  waits for an empty one. A panel that uses a variable which waits for an empty one names the empty one.
+- **A variable whose query uses it** follows the same rules (`listInputs`): it gets the values, or `.+` where its query allows it, and
+  waits for an empty one. The metric label values route takes no POST, so there a list also counts as too long when the query with it takes over
+  7 KiB of the URL (`MAX_LIST_QUERY_BYTES`, `listQueryBytes`); a log query goes as a POST form
+  ([the server](../server/pulsusdb.md)). A list read for every value (`VariableList.every`) and one that can't be read (`waiting`, `tooLong`) say so in
+  the picker, and a panel that needs the latter names the too long variable.
+- **A query's own limit.** The planned query may have 65 536 bytes, and each use repeats the list: 200 values of 150 characters fit
+  twice, not three times. The server refuses a longer one, and the panel names the variable that takes the most (`longVariable`). A panel that uses a variable which waits for an empty one names the empty one.
 - **Faults first.** A variable that failed, is unset or too large, or still loads goes before an empty one, in one text and over a
   panel's queries (`mergeRuns`), so "No data" hides nothing.
 - **Said**: the chip and titles read "All", while it loads and when it is empty too. The picker says what a long or an empty list does.

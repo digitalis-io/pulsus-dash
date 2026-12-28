@@ -19,7 +19,7 @@
  */
 import { useQueries, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
-import type { BoardVariable, VariableValues, VarValue } from '../api/types';
+import type { BoardVariable, VariableValues } from '../api/types';
 import { useApi } from '../app/providers';
 import { isShown } from '../data/isShown';
 import { withTimeout } from '../data/requestTimeout';
@@ -27,13 +27,13 @@ import { whenFree } from '../data/whenFree';
 import { useTimeContext } from '../state/useTimeContext';
 import {
   customList,
-  dependencyBlock,
+  listInputs,
   resolveVariables,
   sortValues,
   type VariableList,
   type VarState,
 } from './resolveVariables';
-import { panelVars, referencedVariables } from './variableRefs';
+import { panelVars } from './variableRefs';
 import { useWideUses } from './wideLoader';
 
 export interface VariableListsInput {
@@ -142,14 +142,11 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
       // Step 0 of §4.2: no key while a referenced variable is not ready.
       // The earlier variables and the names the board does not define (their URL values).
       const before = resolveVariables(defs.slice(0, k), address, lists, legacy, wide);
-      needsWide ||= referencedVariables(def.query.text).some((n) => {
-        const st = before.get(n);
-        return st?.kind === 'ready' && st.wide !== undefined;
-      });
-      if (dependencyBlock(def, before, wide) !== null) continue;
-      const ready = new Map<string, VarValue>();
-      for (const [n, st] of before) if (st.kind === 'ready') ready.set(n, st.value);
-      const sent = panelVars(def.query.text, ready);
+      const inputs = listInputs(def, before, wide);
+      needsWide ||= inputs.every.length > 0;
+      if (inputs.block !== null) continue;
+      // The names the board does not define have their URL values.
+      const sent = panelVars(def.query.text, inputs.vars);
       const onLoad = def.refresh === 'load' && loadWindow !== null;
       const w = onLoad ? loadWindow : rangeWindow;
       const lang = def.query.lang;
@@ -206,6 +203,7 @@ export function useVariableLists(i: VariableListsInput): VariableLists {
               status: 'ready',
               values: sortValues(data.values, def.sort),
               truncated: data.truncated,
+              ...(inputs.every.length === 0 ? {} : { every: inputs.every }),
             }
           : st?.status === 'error'
             ? { status: 'failed', error: st.error }

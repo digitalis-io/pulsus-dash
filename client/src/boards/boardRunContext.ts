@@ -16,6 +16,9 @@ export interface ShownState {
   readonly selection?: Selection;
   /** The variable it waits for. */
   readonly on?: string;
+  /** All of `on` is too long a list for its query. */
+  readonly tooLong?: true;
+  readonly value?: VarValue;
   /** All is too long to send: its value may be used only where that is checked (#888 A3f). */
   readonly wide?: number;
 }
