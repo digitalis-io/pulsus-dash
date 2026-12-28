@@ -247,6 +247,13 @@ var (
 		Message: "this browser is signed in as somebody else", Hint: hint("reason", "user_changed")}}
 )
 
+// sawOn passes on that the database refused the local principal.
+func sawOn(d Deps) {
+	if d.Auth != nil {
+		d.Auth.SawOn()
+	}
+}
+
 // deviceOf reads the cookie of a known browser; without one, or with a malformed one, it is a browser nobody knows.
 func deviceOf(r *http.Request) auth.Device {
 	c, err := r.Cookie(deviceCookie)

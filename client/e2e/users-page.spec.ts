@@ -20,8 +20,12 @@ async function axe(page: Page): Promise<void> {
         .map((a) => a.finished.catch(() => undefined)),
     ).then(() => undefined),
   );
-  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
-  expect(r.violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
+  // React Aria announces a text by a node that points at it, which may have gone by then.
+  const r = await new AxeBuilder({ page })
+    .exclude('[data-live-announcer]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])
+    .analyze();
+  expect(r.violations.map((v) => [v.id, v.nodes.map((n) => [n.target, n.html])])).toEqual([]);
 }
 
 test.describe('e2e:users-page', () => {

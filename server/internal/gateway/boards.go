@@ -342,6 +342,7 @@ func (b *boards) fail(ctx context.Context, op string, err error, submitted json.
 	case errors.Is(err, context.Canceled):
 		return errUnavailable
 	case errors.Is(err, core.ErrSignInOn): // turned on since the middleware asked
+		sawOn(b.deps)
 		return errResponse{status: errSignedOut.status, body: api.ErrorEnvelope{Error: errSignedOut.body}}
 	}
 	b.deps.Logger.ErrorContext(ctx, "boards", "op", op, "error", err.Error(), "request_id", rcFrom(ctx).RequestID)

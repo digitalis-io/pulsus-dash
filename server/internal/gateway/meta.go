@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -33,6 +34,9 @@ func (m *meta) GetBootstrap(ctx context.Context, _ api.GetBootstrapRequestObject
 		return unavailable("configuration store unavailable"), nil
 	}
 	view, err := m.deps.Bootstrap(ctx)
+	if errors.Is(err, core.ErrSignInOn) {
+		sawOn(m.deps)
+	}
 	if err != nil {
 		m.deps.Logger.WarnContext(ctx, "bootstrap", "error", err.Error())
 		return unavailable("configuration store unavailable"), nil

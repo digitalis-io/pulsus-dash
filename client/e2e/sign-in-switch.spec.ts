@@ -64,6 +64,10 @@ test('a draft open while sign-in is turned on is saved as Ada, and one while it 
   await page.getByRole('button', { name: 'Edit board' }).click();
   await rename(page, 'Free memory', 'Memory left');
   expect(command('off', '--confirm', 'default')).toContain('sign-in is off');
+  // Until the server has read the switch it may still save as Ada.
+  await expect
+    .poll(async () => (await page.request.get('/auth/options')).json())
+    .toMatchObject({ sign_in: false });
   await page.keyboard.press('ControlOrMeta+S');
   await expect(veil(page).getByRole('heading', { name: 'Sign-in was turned off' })).toBeVisible();
   await veil(page).getByRole('button', { name: 'Continue as the local user' }).click();

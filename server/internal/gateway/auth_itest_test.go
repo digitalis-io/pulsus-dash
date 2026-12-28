@@ -213,9 +213,10 @@ func TestSignInNotReadYet(t *testing.T) {
 			e.want("off, "+p, e.send(nil, "GET", p, ""), 200, "")
 		}
 		unread := 0
-		for range 5 {
+		for round := range 8 {
 			storetest.Exec(t, e.tdb.SuperURL, "UPDATE install_state SET sign_in_since = now()")
-			for _, p := range paths {
+			for i := range paths {
+				p := paths[(i+round)%len(paths)] // each is the first once
 				off := !e.svc.On()
 				a := e.send(nil, "GET", p, "")
 				if a.status != 401 && (a.status != 503 || p != bootstrapPath) {
@@ -223,6 +224,10 @@ func TestSignInNotReadYet(t *testing.T) {
 				}
 				if off {
 					unread++
+					// The page that was turned away asks this next, and would go on if it heard that sign-in is off.
+					if o := e.send(nil, "GET", authOptionsPath, ""); p != "/api/dash/v1/me/starred-boards" && !strings.Contains(o.raw, `"sign_in":true`) {
+						t.Errorf("after GET %s: %s", p, o.raw)
+					}
 				}
 			}
 			e.want("a write", e.send(nil, "POST", "/api/dash/v1/boards", `{"spec":{"title":"x","panels":[],"sections":[]},"folder":"personal"}`), 401, "signed_out")
