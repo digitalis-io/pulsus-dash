@@ -54,12 +54,28 @@ export function editOf(was: User, name: string, role: Role): UserEdit {
   };
 }
 
+/**
+ * Whether the server asks for the caller's own password: for whatever gives somebody access or more of it, or takes an administrator's away.
+ * A new password for somebody needs it always.
+ */
+export function asksOwn(
+  was: Pick<User, 'active' | 'role'> | null,
+  now: Pick<User, 'active' | 'role'>,
+): boolean {
+  if (was === null) return true;
+  return (
+    ROLES.indexOf(now.role) > ROLES.indexOf(was.role) ||
+    (now.active && !was.active) ||
+    (was.role === 'admin' && (now.role !== 'admin' || (was.active && !now.active)))
+  );
+}
+
 /** How many Personal boards somebody has: all that anybody else learns of them. */
 export const boardsOf = (n: number): string =>
   n === 1 ? tu('users.boardsOne') : tu('users.boards', { n });
 
 export interface Refusal {
-  readonly at: 'email' | 'name' | 'form';
+  readonly at: 'email' | 'name' | 'password' | 'form';
   readonly text: string;
   /** The user as they are now, when somebody changed them. */
   readonly current?: User;
@@ -80,6 +96,8 @@ export function refusalOf(e: unknown, was: User | null, password: boolean): Refu
     case 'invalid': {
       const key = e.fields[0]?.messageKey;
       if (key === 'users.email') return { at: 'email', text: tu('users.error.email') };
+      if (key === 'password.required') return { at: 'password', text: tu('users.error.own') };
+      if (key === 'password.wrong') return { at: 'password', text: tu('users.error.ownWrong') };
       return key === 'users.name'
         ? { at: 'name', text: tu('users.error.name') }
         : form('users.error.other');
@@ -108,6 +126,7 @@ export function refusalOf(e: unknown, was: User | null, password: boolean): Refu
     case 'unavailable':
       // Any other 503 may come from the end of the transaction: then nobody knows.
       if (e.detail.hint?.['reason'] === 'sign_in.busy') return form('users.error.busy');
+      if (e.detail.hint?.['reason'] === 'sign_in.throttled') return form('users.error.throttled');
       return form(password ? 'users.error.networkPassword' : 'users.error.network');
     case 'network':
       return form(password ? 'users.error.networkPassword' : 'users.error.network');

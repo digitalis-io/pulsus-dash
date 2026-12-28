@@ -181,6 +181,7 @@ question that it came from: keep the other parameters as they were. With `limit`
 | Points in a series | 11,000 |
 | Log lines in a page | 5,000 |
 | Requests with one token at the same time | 20 for each server. Above that: 429 with the reason `token.busy` |
+| Live feeds open with one token | 10 for each server. Above that: 429 with the reason `token.feeds` |
 | Queries of all tokens together | Half of the 16 places above, so that boards keep theirs |
 
 Send queries one after another all the same: all programs share those places.

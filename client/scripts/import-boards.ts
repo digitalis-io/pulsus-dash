@@ -23,6 +23,7 @@ import { registerClientHooks } from './engine-fixtures.ts';
 export interface NodeWorld {
   readonly fetch: typeof fetch;
   readonly cookie: string;
+  readonly token: string;
   readonly print: (line: string) => void;
   readonly now: () => number;
   readonly id: () => string;
@@ -36,10 +37,16 @@ export interface NodeWorld {
 const OUTPUT = /(\.(board|report)|^import-[0-9a-f]{8})\.json$/;
 
 /** Node's files under `cwd`, and its network. */
-export function nodeWorld(cwd: string, cookie: string, print: (line: string) => void): NodeWorld {
+export function nodeWorld(
+  cwd: string,
+  cookie: string,
+  print: (line: string) => void,
+  token = '',
+): NodeWorld {
   return {
     fetch,
     cookie,
+    token,
     print,
     now: Date.now,
     id: () => randomUUID().slice(0, 8),
@@ -94,8 +101,13 @@ if (import.meta.main) {
   const cwd = process.env['INIT_CWD'] ?? process.cwd();
   process.exitCode = await run(
     process.argv.slice(2),
-    nodeWorld(cwd, process.env['PULSUS_DASH_COOKIE'] ?? '', (s) => {
-      console.log(s);
-    }),
+    nodeWorld(
+      cwd,
+      process.env['PULSUS_DASH_COOKIE'] ?? '',
+      (s) => {
+        console.log(s);
+      },
+      process.env['PULSUS_DASH_TOKEN'] ?? '',
+    ),
   );
 }

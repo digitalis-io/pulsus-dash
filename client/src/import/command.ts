@@ -4,7 +4,7 @@
  */
 import { noteText, readMessages } from '../i18n/messages.import';
 import { answersFor, jobsOf, timeOf, type Job, type SourceFile } from './jobs';
-import { shown, text } from './json';
+import { isRec, own, shown, text } from './json';
 import { readSource } from './read';
 import type { Note } from './report';
 import {
@@ -24,8 +24,8 @@ import {
 } from './run';
 
 const USAGE = `npm run import-boards -- <files or directories…> [--server URL] [--folder UID|root|personal]
-    [--no-folders] [--import] [--replace | --again] [--out DIR] [--json]
-npm run import-boards -- --undo RUN.json [--yes]`;
+    [--no-folders] [--import] [--replace | --again] [--out DIR] [--json] [--token-file FILE]
+npm run import-boards -- --undo RUN.json [--yes] [--token-file FILE]`;
 
 export interface Args {
   readonly paths: readonly string[];
@@ -38,6 +38,8 @@ export interface Args {
   readonly json: boolean;
   readonly undo: string | null;
   readonly yes: boolean;
+  /** The file with the access token; the token itself is never an argument. */
+  readonly tokenFile: string | null;
 }
 
 /** The arguments, or what is wrong with them. */
@@ -53,6 +55,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
     json: false,
     undo: null as string | null,
     yes: false,
+    tokenFile: null as string | null,
   };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i] ?? '';
@@ -63,12 +66,13 @@ export function parseArgs(argv: readonly string[]): Args | string {
       return v;
     };
     if (!x.startsWith('--')) a.paths.push(x);
-    else if (x === '--server' || x === '--folder' || x === '--out' || x === '--undo') {
+    else if (['--server', '--folder', '--out', '--undo', '--token-file'].includes(x)) {
       const v = value();
       if (v === null) return `${x} needs a value`;
       if (x === '--server') a.server = v;
       else if (x === '--folder') a.folder = v;
       else if (x === '--out') a.out = v;
+      else if (x === '--token-file') a.tokenFile = v;
       else a.undo = v;
     } else if (x === '--no-folders') a.folders = false;
     else if (x === '--import') a.write = true;
@@ -81,7 +85,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
   }
   if (a.undo !== null) {
     return a.paths.length > 0 || a.write || a.mode !== 'new'
-      ? '--undo takes a run file and --yes only'
+      ? '--undo takes a run file, --yes and --token-file only'
       : a;
   }
   if (a.paths.length === 0) return 'no files';
@@ -98,6 +102,8 @@ export interface World {
   readonly fetch: typeof fetch;
   /** The Cookie header of a session, '' for none. Never printed. */
   readonly cookie: string;
+  /** An access token, '' for none. Never printed. */
+  readonly token: string;
   readonly print: (line: string) => void;
   readonly now: () => number;
   /** A new id for a run. */
@@ -130,12 +136,77 @@ function baseOf(server: string): string | null {
   }
 }
 
-/** The requests of the command: with its time limit, and the session's cookie. */
-const sendTo = (base: string, w: World): Send =>
+/** Who the command is to a server: nobody, a session's cookie, or an access token with the id of its owner, '' while it isn't known. */
+type Identity =
+  { readonly cookie: string } | { readonly token: string; readonly user: string } | null;
+
+/** The requests of the command: with its time limit, and who it is. */
+const sendTo = (base: string, w: World, who: Identity): Send =>
   sender((url, init) => w.fetch(url, init), base, {
     timeoutMs: TIMEOUT_MS,
-    headers: w.cookie === '' ? {} : { Cookie: w.cookie },
+    headers:
+      who === null
+        ? {}
+        : 'cookie' in who
+          ? { Cookie: who.cookie }
+          : {
+              Authorization: `Bearer ${who.token}`,
+              ...(who.user === '' ? {} : { 'X-Pulsus-User': who.user }),
+            },
   });
+
+const TOKENS = /(?<![0-9A-Za-z_])pulsus_(?:sa|pat)_[0-9A-Za-z]{49}(?![0-9A-Za-z_])/g;
+const ID = /^X-Pulsus-User:[ \t]*([0-9a-f-]{36})[ \t]*\r?$/im;
+
+/** The token of a file or a variable, with the owner's id where it stands beside it, as in the file with headers of the API guide. */
+function tokenIn(text: string): { readonly token: string; readonly user: string } | null {
+  const [token, ...more] = text.match(TOKENS) ?? [];
+  return token === undefined || more.length > 0 ? null : { token, user: ID.exec(text)?.[1] ?? '' };
+}
+
+/** Who the command is, or what is wrong with what it was given. */
+function identityOf(a: Args, w: World): Identity | string {
+  if ([w.cookie !== '', w.token !== '', a.tokenFile !== null].filter(Boolean).length > 1)
+    return 'give one of --token-file, PULSUS_DASH_TOKEN and PULSUS_DASH_COOKIE';
+  if (w.cookie !== '')
+    return HEADER.test(w.cookie)
+      ? { cookie: w.cookie }
+      : 'PULSUS_DASH_COOKIE holds a character that a cookie can’t have, such as a line break: copy it again in one line';
+  const [from, text] =
+    a.tokenFile === null
+      ? ['PULSUS_DASH_TOKEN', w.token.trim()]
+      : ['the token file', w.read(a.tokenFile)];
+  if (a.tokenFile === null && text === '') return null;
+  const t = tokenIn(text);
+  return t === null || (a.tokenFile === null && t.token !== text)
+    ? `${from} holds no access token, or more than one`
+    : t;
+}
+
+/**
+ * The first request, and all others with what it told. A token has to be known for one by the server: where a proxy strips it and nobody has to
+ * sign in, the command would otherwise write as the local administrator. From then on each request names the token's owner, and is refused
+ * where the token gets lost.
+ */
+async function meet(
+  base: string,
+  w: World,
+  who: Identity,
+): Promise<{ send: Send; first: unknown }> {
+  const send = sendTo(base, w, who);
+  const b = await send('GET', '/bootstrap');
+  // With a token the general text, about a browser, is wrong.
+  if (who !== null && 'token' in who && text(b.body, 'error', 'hint', 'reason') === 'user_changed')
+    throw new Error(
+      'the id in the token file is not that of the token’s owner, or the access token did not arrive there; see whether a proxy takes it out',
+    );
+  if (b.status !== 200) throw new Error(refusal(b));
+  if (who === null || 'cookie' in who) return { send, first: b.body };
+  const user = text(b.body, 'principal', 'id');
+  if (!isRec(own(b.body, 'token')) || user === '')
+    throw new Error('the access token did not arrive there; see whether a proxy takes it out');
+  return { send: sendTo(base, w, { ...who, user }), first: b.body };
+}
 
 const basename = (path: string): string =>
   path.slice(path.replaceAll('\\', '/').lastIndexOf('/') + 1);
@@ -145,7 +216,7 @@ const plural = (n: number, one: string): string => `${String(n)} ${n === 1 ? one
 /** What a header may hold: `fetch` refuses anything else with a message that quotes it. */
 const HEADER = /^[\x20-\x7e]*$/;
 
-/** `w` with a terminal that no text of a file or server can steer, and that never gets the cookie. */
+/** `w` with a terminal that no text of a file or server can steer, and that never gets the cookie or a token. */
 function guarded(w: World): World {
   const secrets = [w.cookie, ...w.cookie.split(';').map((c) => c.slice(c.indexOf('=') + 1).trim())]
     .filter((s) => s.length >= 4)
@@ -155,7 +226,8 @@ function guarded(w: World): World {
     ...w,
     print: (s) => {
       const one = shown(s).replace(/[\t\r\n]+/g, ' ');
-      w.print(secrets.reduce((x, secret) => x.replaceAll(secret, '[cookie]'), one));
+      const bare = one.replace(/pulsus_(sa|pat)_[0-9A-Za-z]+/g, '[token]');
+      w.print(secrets.reduce((x, secret) => x.replaceAll(secret, '[cookie]'), bare));
     },
   };
 }
@@ -170,21 +242,25 @@ export async function main(argv: readonly string[], world: World): Promise<numbe
     world.print(USAGE);
     return 2;
   }
-  if (!HEADER.test(w.cookie)) {
-    w.print(
-      'PULSUS_DASH_COOKIE holds a character that a cookie can’t have, such as a line break: copy it again in one line',
-    );
+  let who: Identity | string;
+  try {
+    who = identityOf(a, w);
+  } catch (e) {
+    who = because(e); // the file can't be read
+  }
+  if (typeof who === 'string') {
+    w.print(who);
     return 2;
   }
   try {
-    return await (a.undo === null ? importFiles(a, w) : undoRun(a, a.undo, w));
+    return await (a.undo === null ? importFiles(a, w, who) : undoRun(a, a.undo, w, who));
   } catch (e) {
     w.print(`failed: ${because(e)}`);
     return 1;
   }
 }
 
-async function undoRun(a: Args, path: string, w: World): Promise<number> {
+async function undoRun(a: Args, path: string, w: World, who: Identity): Promise<number> {
   let r: RunRecord | null;
   try {
     r = readRun(JSON.parse(w.read(path)));
@@ -196,7 +272,9 @@ async function undoRun(a: Args, path: string, w: World): Promise<number> {
     w.print(`${path} is not the file of an import run`);
     return 2;
   }
-  const steps: UndoStep[] = await undo(r, sendTo(base, w), !a.yes);
+  const send =
+    who !== null && 'token' in who ? (await meet(base, w, who)).send : sendTo(base, w, who);
+  const steps: UndoStep[] = await undo(r, send, !a.yes);
   const word = { delete: a.yes ? 'deleted' : 'would delete', gone: 'gone already', keep: 'kept' };
   if (a.json) w.print(JSON.stringify(steps));
   else {
@@ -231,7 +309,7 @@ function readAll(a: Args, w: World): { path: string; source: string }[] | string
   return files.map(({ path }) => ({ path, source: w.read(path) }));
 }
 
-async function importFiles(a: Args, w: World): Promise<number> {
+async function importFiles(a: Args, w: World, who: Identity): Promise<number> {
   const base = a.server === null ? null : baseOf(a.server);
   if (a.server !== null && base === null) {
     w.print('--server must be an http or https address');
@@ -265,13 +343,13 @@ async function importFiles(a: Args, w: World): Promise<number> {
     }
   }
 
-  const send = base === null ? null : sendTo(base, w);
+  let send: Send | null = null;
   let tenant = '';
-  if (send !== null) {
+  if (base !== null) {
     try {
-      const b = await send('GET', '/bootstrap');
-      if (b.status !== 200) throw new Error(refusal(b));
-      tenant = text(b.body, 'default_tenant');
+      const met = await meet(base, w, who);
+      send = met.send;
+      tenant = text(met.first, 'default_tenant');
     } catch (e) {
       w.print(`the server does not answer: ${because(e)}`);
       return 1;

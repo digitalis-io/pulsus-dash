@@ -32,17 +32,33 @@ import styles from './Users.module.css';
 
 const KEY = ['users'];
 
-/** Whether the user can sign in, and what is still to be done. */
+/** Whether the user can sign in, what is still to be done, and when somebody else last gave them a password. */
 function Status({ user, now, zone }: { user: User; now: number; zone: string }): JSX.Element {
+  const moment = (at: string | undefined): string => formatMoment(Date.parse(at ?? ''), now, zone);
+  const reset = user.passwordResetAt !== undefined && (
+    <span className={cx(styles['muted'])}>
+      {tu(user.resetByYou === true ? 'users.wasResetByYou' : 'users.wasResetAt', {
+        time: moment(user.passwordResetAt),
+      })}
+    </span>
+  );
   if (!user.active) {
     return (
       <span className={cx(styles['status'], styles['muted'])}>
         <span>{tu('users.disabled')}</span>
         {user.personalBoards !== undefined && <span>{boardsOf(user.personalBoards)}</span>}
+        {reset}
       </span>
     );
   }
-  if (user.password === 'own') return <span>{tu('users.active')}</span>;
+  if (user.password === 'own') {
+    return (
+      <span className={cx(styles['status'])}>
+        <span>{tu('users.active')}</span>
+        {reset}
+      </span>
+    );
+  }
   const expired = user.password === 'expired';
   const s = StateEncoding.watch;
   return (
@@ -57,10 +73,9 @@ function Status({ user, now, zone }: { user: User; now: number; zone: string }):
       <span className={cx(styles['muted'])}>
         {expired
           ? tu('users.expiredHint')
-          : tu('users.until', {
-              time: formatMoment(Date.parse(user.temporaryUntil ?? ''), now, zone),
-            })}
+          : tu('users.until', { time: moment(user.temporaryUntil) })}
       </span>
+      {reset}
     </span>
   );
 }

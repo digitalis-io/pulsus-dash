@@ -2,7 +2,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
-import { StubUsers } from '../../api/stub/users';
+import { OWN_PASSWORD, StubUsers } from '../../api/stub/users';
 import { ApiError } from '../../api/types';
 import type { User, UsersApi } from '../../api/users';
 import { hasUnsaved } from '../../state/unsaved';
@@ -31,6 +31,14 @@ async function open(store: UsersApi = new StubUsers(() => T, 'u-ada')) {
 }
 const row = (name: string): HTMLElement => screen.getByRole('row', { name: new RegExp(name) });
 const dialog = () => screen.findByRole('dialog');
+const ownField = (d: HTMLElement) => within(d).queryByLabelText('Your own password');
+type Hand = Awaited<ReturnType<typeof open>>['user'];
+/** Presses a button of the open dialog, with one's own password. */
+async function prove(user: Hand, button: string): Promise<void> {
+  const d = await dialog();
+  await user.type(within(d).getByLabelText('Your own password'), OWN_PASSWORD);
+  await user.click(within(d).getByRole('button', { name: button }));
+}
 
 async function choose(user: Awaited<ReturnType<typeof open>>['user'], who: string, item: string) {
   await user.click(screen.getByRole('button', { name: `Actions for ${who}` }));
@@ -68,6 +76,7 @@ describe('unit:users-page', () => {
     expect(d).toHaveTextContent('Enter an e-mail');
     await user.type(within(d).getByLabelText('E-mail'), 'BEN@example.org');
     await user.type(within(d).getByLabelText('Name'), 'Edie Stone');
+    await user.type(within(d).getByLabelText('Your own password'), OWN_PASSWORD);
     expect(hasUnsaved()).toBe(true);
     await user.click(within(d).getByRole('radio', { name: 'Editor' }));
     await user.click(within(d).getByRole('button', { name: 'Add user' }));
@@ -109,18 +118,18 @@ describe('unit:users-page', () => {
     const store = new StubUsers(() => T, 'u-ada');
     const reset = store.reset.bind(store);
     let go = (): void => undefined;
-    vi.spyOn(store, 'reset').mockImplementation(async (id, etag) => {
+    vi.spyOn(store, 'reset').mockImplementation(async (id, etag, password) => {
       await new Promise<void>((done) => {
         go = done;
       });
-      return reset(id, etag);
+      return reset(id, etag, password);
     });
     const { user, router, view } = renderApp('/t/demo/admin', { api: new Api(store) });
     close = view.unmount;
     await user.click(await screen.findByRole('link', { name: 'Manage users' }));
     await screen.findByRole('table');
     await choose(user, 'Ben Falk', 'New temporary password…');
-    await user.click(within(await dialog()).getByRole('button', { name: 'Make password' }));
+    await prove(user, 'Make password');
     await act(() => router.navigate(-1));
     expect(router.state.location.pathname).toBe(PATH);
     act(() => {
@@ -148,7 +157,8 @@ describe('unit:users-page', () => {
     const d = await dialog();
     expect(within(d).getByLabelText('E-mail')).toHaveAttribute('type', 'text');
     await user.type(within(d).getByLabelText('E-mail'), 'edie@münchen.example');
-    await user.type(within(d).getByLabelText('Name'), 'Edie Stone{Enter}');
+    await user.type(within(d).getByLabelText('Name'), 'Edie Stone');
+    await user.type(within(d).getByLabelText('Your own password'), `${OWN_PASSWORD}{Enter}`);
     await screen.findByLabelText('Temporary password of Edie Stone');
     expect(add.mock.lastCall?.[0].email).toBe('edie@münchen.example');
   });
@@ -157,7 +167,7 @@ describe('unit:users-page', () => {
     const { user } = await open();
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
     await choose(user, 'Ben Falk', 'New temporary password…');
-    await user.click(within(await dialog()).getByRole('button', { name: 'Make password' }));
+    await prove(user, 'Make password');
     await user.click(await screen.findByRole('button', { name: 'Copy' }));
     expect(await screen.findByText(/doesn’t allow copying/)).toBeInTheDocument();
     expect(getSelection()?.toString()).toBe(
@@ -205,6 +215,150 @@ describe('unit:users-page', () => {
     expect(row('Ben')).toHaveTextContent('Viewer');
   });
 
+  it('gives access only with one’s own password, which no browser is asked to fill in', async () => {
+    const { user, store } = await open();
+    const add = vi.spyOn(store, 'add');
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
+    const d = await dialog();
+    const field = () => ownField(d) as HTMLElement;
+    expect(field()).toHaveAttribute('type', 'password');
+    expect(field()).toHaveAttribute('autocomplete', 'new-password');
+    expect(
+      d.querySelector('[autocomplete="username"], [autocomplete="current-password"]'),
+    ).toBeNull();
+    // No other field is in its form, or a browser saves it as the new person's.
+    const { form } = field() as HTMLInputElement;
+    expect([...(form?.elements ?? [])].filter((x) => x.localName === 'input')).toEqual([field()]);
+    expect(field()).toHaveAccessibleDescription(/It is asked for whenever somebody gets access/);
+    await user.type(within(d).getByLabelText('E-mail'), 'edie@example.org');
+    await user.type(within(d).getByLabelText('Name'), 'Edie Stone');
+    await user.click(within(d).getByRole('button', { name: 'Add user' }));
+    expect(d).toHaveTextContent('Enter your own password.');
+    expect(field()).toHaveFocus();
+    expect(field()).toHaveAccessibleDescription(/Enter your own password/);
+    expect(field()).toHaveAccessibleDescription(/It is asked for/);
+    expect(add).not.toHaveBeenCalled();
+    await user.type(field(), 'wrong');
+    await user.click(within(d).getByRole('button', { name: 'Add user' }));
+    await waitFor(() => {
+      expect(d).toHaveTextContent('That isn’t your password.');
+    });
+    await user.clear(field());
+    await user.type(field(), OWN_PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Add user' }));
+    await screen.findByLabelText('Temporary password of Edie Stone');
+    expect(add.mock.lastCall?.[0]).toMatchObject({ role: 'viewer', password: OWN_PASSWORD });
+    expect(document.body.innerHTML).not.toContain(OWN_PASSWORD);
+  });
+
+  it('asks for whatever gives access, or takes an administrator’s away, and for nothing else', async () => {
+    const { user, store } = await open();
+    const edit = vi.spyOn(store, 'edit');
+    const pick = (d: HTMLElement, role: string) =>
+      user.click(within(d).getByRole('radio', { name: role }));
+    await choose(user, 'Ben Falk', 'Edit…');
+    let d = await dialog();
+    expect(ownField(d)).toBeNull();
+    await pick(d, 'Admin');
+    await user.type(ownField(d) as HTMLElement, OWN_PASSWORD);
+    // It is gone with the field, and doesn't come back with it.
+    await pick(d, 'Responder');
+    expect(ownField(d)).toBeNull();
+    await pick(d, 'Admin');
+    expect(ownField(d)).toHaveValue('');
+    await prove(user, 'Save');
+    await screen.findByText('Ben Falk was changed.');
+    expect(edit.mock.lastCall?.[2]).toEqual({ role: 'admin', password: OWN_PASSWORD });
+
+    await choose(user, 'Ben Falk', 'Edit…');
+    d = await dialog();
+    expect(ownField(d)).toBeNull(); // his name
+    await pick(d, 'Editor');
+    expect(ownField(d)).toBeInTheDocument(); // an administrator's access
+    await user.click(within(d).getByRole('button', { name: 'Cancel' }));
+    await choose(user, 'Ben Falk', 'Disable…');
+    expect(ownField(await dialog())).toBeInTheDocument();
+    await prove(user, 'Disable');
+    await waitFor(() => {
+      expect(row('Ben')).toHaveTextContent('Disabled');
+    });
+    expect(edit.mock.lastCall?.[2]).toEqual({ active: false, password: OWN_PASSWORD });
+    await choose(user, 'Cleo Marsh', 'Disable…');
+    d = await dialog();
+    expect(ownField(d)).toBeNull();
+    await user.click(within(d).getByRole('button', { name: 'Disable' }));
+    await waitFor(() => {
+      expect(row('Cleo')).toHaveTextContent('Disabled');
+    });
+    expect(edit.mock.lastCall?.[2]).toEqual({ active: false });
+  });
+
+  it('before somebody gets access back it says that somebody else replaced their password', async () => {
+    const before = await open();
+    await choose(before.user, 'Dora Lind', 'Enable…');
+    expect(await dialog()).toHaveTextContent('with the password from before');
+    close();
+    const doras = new StubUsers(() => T, 'u-ada');
+    await doras.reset('u-dora', '1', OWN_PASSWORD);
+    const { user } = await open(doras);
+    expect(row('Dora')).toHaveTextContent(/Disabled.*Password reset by you 19 Nov 13:03/);
+    await choose(user, 'Dora Lind', 'Enable…');
+    const d = await dialog();
+    expect(d).not.toHaveTextContent('password from before');
+    expect(d).toHaveTextContent('with a temporary password: the one they were given last');
+    expect(d).toHaveTextContent(
+      /replaced by you on 19 Nov 20\d\d, 13:03.*, while they were disabled/,
+    );
+    // The dialog begins with the field, so the warning is read with it.
+    expect(ownField(d)).toHaveFocus();
+    expect(ownField(d)).toHaveAccessibleDescription(/replaced by you on/);
+    await prove(user, 'Enable');
+    await waitFor(() => {
+      expect(row('Dora')).not.toHaveTextContent('Disabled');
+    });
+    close();
+
+    // Ben was an administrator, got a new password after that, and has chosen his own since.
+    const store = new StubUsers(() => T, 'u-ada');
+    const list = await store.list();
+    vi.spyOn(store, 'list').mockResolvedValue(
+      list.map((u) =>
+        u.id === 'u-ben'
+          ? { ...u, passwordResetAt: '2026-11-17T09:30:00Z', resetWhileAway: true }
+          : u,
+      ),
+    );
+    const again = await open(store);
+    expect(row('Ben')).toHaveTextContent(/Active.*Password reset/);
+    await choose(again.user, 'Ben Falk', 'Edit…');
+    const e = await dialog();
+    expect(e).not.toHaveTextContent('replaced by somebody else');
+    await again.user.click(within(e).getByRole('radio', { name: 'Admin' }));
+    expect(e).toHaveTextContent(
+      /replaced by somebody else on .*since they were last an administrator/,
+    );
+    expect(ownField(e)).toHaveAccessibleDescription(/replaced by somebody else on/);
+  });
+
+  it('asks for the password too when only the server knows that it is needed', async () => {
+    const store = new StubUsers(() => T, 'u-ada');
+    const { user } = await open(store);
+    await choose(user, 'Ben Falk', 'Disable…');
+    // Another administrator has made him one meanwhile, and the server goes by that.
+    vi.spyOn(store, 'edit').mockRejectedValueOnce(
+      new ApiError('invalid', 'x', {
+        fields: [{ pointer: '/password', messageKey: 'password.required' }],
+      }),
+    );
+    const d = await dialog();
+    await user.click(within(d).getByRole('button', { name: 'Disable' }));
+    expect(await within(d).findByLabelText('Your own password')).toHaveFocus();
+    await prove(user, 'Disable');
+    await waitFor(() => {
+      expect(row('Ben')).toHaveTextContent('Disabled');
+    });
+  });
+
   it('disables after a question, and enables again', async () => {
     const { user } = await open();
     await choose(user, 'Ben Falk', 'Disable…');
@@ -215,7 +369,7 @@ describe('unit:users-page', () => {
       expect(row('Ben')).toHaveTextContent('Disabled');
     });
     await choose(user, 'Ben Falk', 'Enable…');
-    await user.click(within(await dialog()).getByRole('button', { name: 'Enable' }));
+    await prove(user, 'Enable');
     await waitFor(() => {
       expect(row('Ben')).toHaveTextContent('Active');
     });
@@ -233,7 +387,7 @@ describe('unit:users-page', () => {
     const { user } = await open(store);
     await choose(user, 'Ben Falk', 'New temporary password…');
     const d = await dialog();
-    await user.click(within(d).getByRole('button', { name: 'Make password' }));
+    await prove(user, 'Make password');
     await user.keyboard('{Escape}');
     expect(d).toBeInTheDocument();
     act(() => {
@@ -282,7 +436,7 @@ describe('unit:users-page', () => {
     expect(remove).not.toHaveBeenCalled();
     await choose(again.user, 'Dora Lind', 'Delete their boards…');
     // Somebody enables her meanwhile: the boards are hers again.
-    await other.edit('u-dora', '1', { active: true });
+    await other.edit('u-dora', '1', { active: true, password: OWN_PASSWORD });
     d = await dialog();
     await again.user.click(within(d).getByRole('button', { name: 'Delete' }));
     expect(await within(d).findByText(/They are enabled now/)).toBeInTheDocument();
@@ -314,6 +468,7 @@ describe('unit:users-page', () => {
         reason === undefined ? {} : { detail: { hint: { reason } } },
       );
     expect(refusalOf(e('sign_in.busy'), null, true).text).toMatch(/^Not done: the server is busy/);
+    expect(refusalOf(e('sign_in.throttled'), null, true).text).toMatch(/^Not done: too many wrong/);
     expect(refusalOf(e(), null, true).text).toMatch(
       /may or may not have been done, and a password/,
     );

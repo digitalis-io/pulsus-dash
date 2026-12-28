@@ -47,7 +47,7 @@ func (e *authEnv) program(name, role, tokenRole string) aToken {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	text, v, err := e.svc.AddServiceAccountToken(ctx, asSystem, a.ID, "production", tokenRole, 30, "")
+	text, v, err := e.svc.AddServiceAccountToken(ctx, asSystem, nil, a.ID, auth.NewToken{Name: "production", Role: tokenRole, Days: 30}, "")
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestTokenEveryRoute(t *testing.T) {
 					for _, v := range []string{"x1", board, "a%2Fb", "%2e%2e"} {
 						method, path := fill(route, v)
 						at := fmt.Sprintf("on %v: %s %s as %s", on, method, path, c.name)
-						shut := slices.Contains(closed, route) || strings.Contains(route, "/users") || c.kind != core.ActorUser && slices.Contains(people, route)
+						shut := slices.Contains(closed, route) || strings.Contains(route, "/users") || strings.Contains(route, "/service-accounts") || strings.Contains(route, "tokens") || c.kind != core.ActorUser && slices.Contains(people, route)
 						switch {
 						case shut:
 							w := e.ask(method, path, unread{t, at}, c.k.auth()...)
@@ -519,7 +519,7 @@ func TestTokenFeed(t *testing.T) {
 				t.Errorf("a wrong form: %v", err)
 			}
 			var open []*feedtest.Conn
-			for range 21 { // an open feed holds none of the token's 20 places
+			for range 10 { // as many as one token may have (TestTokenFeedPlaces)
 				c, err := feedtest.Dial(url, "", k.auth()...)
 				if err != nil {
 					t.Fatal(err)
@@ -527,7 +527,7 @@ func TestTokenFeed(t *testing.T) {
 				open = append(open, c)
 			}
 			if a := e.send(nil, "GET", "/api/dash/v1/version", "", k.auth()...); a.status != 200 {
-				t.Errorf("beside 21 feeds: %d %s", a.status, a.raw)
+				t.Errorf("beside 10 feeds: %d %s", a.status, a.raw)
 			}
 			time.Sleep(4 * feedSessionCheck)
 			if err := open[0].Send([]byte(`{"type":"ping"}`)); err != nil {

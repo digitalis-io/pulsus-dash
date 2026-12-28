@@ -57,7 +57,14 @@ They use `postgres.owner_url_ref`, like [the commands for users](sign-in.md#the-
 
 - Call a token after the place where it is used: "production", "laptop of the on-call".
 - **It refuses to make a token while a node of an older release runs**, and names it. That release doesn't check tokens.
-- People's own tokens, for a program that acts as a person, come with a later release. The server knows them already.
+
+## Over the API
+
+With sign-in on, an administrator can do all this [over the API](../api/access.md#make-service-accounts-and-tokens) too, without access to the server. Each new token asks for their own password again. While sign-in is off there are only the commands:
+everybody who reaches the server is an administrator then, and could make a token for the day it is turned on.
+
+**People's own tokens** are made there only, by the person: [for a program that acts for them](../api/access.md#a-token-of-your-own). It has their role at most, and sees their Personal boards. `tokens list` shows them as
+"(person)", and an administrator can revoke them. There is no command that makes one: it would open that person's boards.
 
 ## Keeping a token safe
 
@@ -93,13 +100,14 @@ From 14 days before a token ends, each node logs `token_expiring` with the `toke
 4. Make a new token for the program.
 
 **When a person's password may have been known to somebody else**, their own tokens end with the new password. Tokens that they made for service accounts go on. `users set-password` lists those,
-each with the command that revokes it.
+each with the command that revokes it, and a new temporary password over the API has them in its answer as `madeTokens`.
 
 ## What ends a token
 
 | What happens | The token |
 |---|---|
-| It is revoked, or its service account is disabled | Ends within 2 seconds, for good |
+| It is revoked, or its service account or person is disabled | Ends within 2 seconds, for good |
+| An administrator gives the person a new password | Their own end. Their own new password leaves them |
 | It runs out | Ends |
 | The service account gets a lower role | Goes on with the lower role within 2 seconds |
 | Sign-in is turned on or off; whoever made it leaves | Nothing |
@@ -130,10 +138,11 @@ The server can't tell by itself, since a request without a token is an ordinary 
 | What | Limit | Answer |
 |---|---|---|
 | Requests of one token at the same time, for each node | 20 | 429 `token.busy` |
+| Live feeds open with one token, for each node | 10 | 429 `token.feeds` |
 | Queries of all tokens together, for each tenant and node | half of `pulsusdb.tenant_concurrency` | 429, as for everybody |
 | Unknown tokens from one address (IPv6: its /64) | 30 different ones in a minute; after that one at a time | 429 `token.throttled`, when that takes over 3 seconds |
 
-So neither a program in a loop nor somebody who guesses keeps people from their boards. An open live feed doesn't count as a request.
+So neither a program in a loop nor somebody who guesses keeps people from their boards. An open live feed doesn't count as a request; it has its own limit.
 
 ## In the log and the metrics
 
@@ -150,7 +159,7 @@ So neither a program in a loop nor somebody who guesses keeps people from their 
 | `token.malformed` | One of our tokens in a wrong form: no `Bearer`, in `Basic`, mistyped, two headers |
 | `token.misplaced` | A token in the query or in another header |
 | `bearer.unknown` | A `Bearer` that is no token of ours, or empty, and no sign of a browser |
-| `token.expired`, `token.revoked`, `token.throttled`, `token.busy` | As they say |
+| `token.expired`, `token.revoked`, `token.throttled`, `token.busy`, `token.feeds` | As they say |
 | `user_changed` | `X-Pulsus-User` names somebody other than the token's owner |
 | `authorization.too_long` | More than 66,000 characters: refused with 431 without looking at them |
 | `unavailable` | The database didn't answer, or so many asked at once that this request got no turn. 503 |

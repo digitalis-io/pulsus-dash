@@ -66,6 +66,10 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    prepare an account for the day it is turned on; until then there are the commands. No administrator can take away the access of the last
    one with a password of their own, nor their own. Each change names the state it was decided on, so that of two administrators the
    second is told; and its caller must be an active administrator in the same transaction, since a session is answered from memory.
+   **The own password is asked for whatever gives somebody else access or more of it, or takes an administrator's away**, counted like a sign-in: a session can be stolen, and what
+   it gives others would outlast it. Taking an administrator's away counts since somebody repairs it, and a thief who has got a password for them meanwhile only has to wait. The server compares what everybody may do before and after each change of users,
+   service accounts and tokens, in one place and in its transaction, so the rule goes by what a change does and not by its route. Commands are free of it: whoever runs one has the database. Whoever is given access back is
+   shown with it when somebody else replaced their password meanwhile, from the audit log.
 
 12. **One command turns the switch, on all nodes together, and only when it can't shut anybody out:** an active administrator with a
    password of their own, every live node on a release that knows this, with `server.trusted_proxies` and with the KEK of each other node,

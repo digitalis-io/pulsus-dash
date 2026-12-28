@@ -54,6 +54,7 @@ test.describe('e2e:users-page', () => {
     await expect(form.getByLabel('E-mail')).toBeFocused();
     await form.getByLabel('E-mail').fill(mail);
     await form.getByLabel('Name').fill(name);
+    await form.getByLabel('Your own password').fill(ADA.password);
     await axe(page);
     await page.keyboard.press('Enter');
     const secret = page.getByLabel(`Temporary password of ${name}`);
@@ -87,6 +88,15 @@ test.describe('e2e:users-page', () => {
     const edit = page.getByRole('dialog', { name: 'Edit user' });
     await edit.getByText('Admin', { exact: true }).click();
     await expect(edit.getByRole('radio', { name: 'Admin' })).toBeChecked();
+    const mine = edit.getByLabel('Your own password');
+    await mine.fill('not-my-password');
+    await edit.getByRole('button', { name: 'Save' }).click();
+    // It may be told of the password that she has chosen first.
+    const wrong = edit.getByText('That isn’t your password.');
+    await expect(wrong).toBeVisible();
+    await expect(mine).toBeFocused();
+    await axe(page);
+    await mine.fill(ADA.password);
     await edit.getByRole('button', { name: 'Save' }).click();
     const told = edit.getByText('They have a password of their own now.');
     await expect(told.or(page.getByText(`${name} was changed.`))).toBeVisible();
@@ -112,10 +122,9 @@ test.describe('e2e:users-page', () => {
     await page.reload();
 
     await choose(page, name, 'Disable…');
-    await page
-      .getByRole('dialog', { name: 'Disable user' })
-      .getByRole('button', { name: 'Disable' })
-      .click();
+    const disable = page.getByRole('dialog', { name: 'Disable user' });
+    await disable.getByLabel('Your own password').fill(ADA.password); // she is an administrator
+    await disable.getByRole('button', { name: 'Disable' }).click();
     await expect(row(page, mail)).toContainText('Disabled');
     await expect(row(page, ADA.email)).toContainText('Last administrator');
     await hers.getByRole('button', { name: 'Add user' }).click();
@@ -133,8 +142,8 @@ test.describe('e2e:users-page', () => {
     await expect(row(page, mail)).not.toContainText('Personal board');
     await page.goto(`/t/demo/board/${uid}`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Hers ${name}`);
-    // The refused save is an answer, not an error of the page.
-    expect(errors.filter((e) => !/status of 409/.test(e))).toEqual([]);
+    // A refused save is an answer, not an error of the page.
+    expect(errors.filter((e) => !/status of 40[09]/.test(e))).toEqual([]);
   });
 
   test('not for a viewer, and no way there', async ({ page }) => {

@@ -124,6 +124,16 @@ for (const theme of ['dark', 'light'] as const) {
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
+      // Somebody becomes an administrator: the page asks for the own password.
+      await choose(page, 'Edie Stone', 'Edit…');
+      await edit.getByText('Admin', { exact: true }).click();
+      await edit.getByRole('button', { name: 'Save' }).click();
+      await expect(edit.getByText('Enter your own password.')).toBeInViewport({ ratio: 1 });
+      await expect(edit.getByRole('button', { name: 'Save' })).toBeInViewport({ ratio: 1 });
+      await shot(page, `own-${at}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
       await page.getByRole('button', { name: 'Actions for Dora Holt' }).click();
       await expect(page.getByRole('menuitem', { name: 'Delete their boards…' })).toBeVisible();
       await shot(page, `leaver-menu-${at}`);
@@ -142,17 +152,47 @@ for (const theme of ['dark', 'light'] as const) {
         }),
       );
       await choose(page, 'Ben Falk', 'New temporary password…');
+      await page.getByLabel('Your own password').fill('not sent to a server');
       await page.getByRole('button', { name: 'Make password' }).click();
       await expect(page.getByLabel('Temporary password of Ben Falk')).toBeVisible();
       await shot(page, `password-${at}`);
+      await page.getByRole('button', { name: 'Done' }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
       if (size === 'phone') {
-        await page.getByRole('button', { name: 'Done' }).click();
-        await expect(page.getByRole('dialog')).toHaveCount(0);
         // Beside the open menu there is little left of a phone, and still nothing lies over anything else.
         await page.getByRole('button', { name: 'Expand sidebar' }).click();
         await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
         await shot(page, `list-${at}-menu-open`);
+        await page.getByRole('button', { name: 'Collapse sidebar' }).click();
       }
+
+      // Somebody else replaced the password of an administrator who was disabled: it is told before they get access back.
+      await page.route('**/api/dash/v1/users', (r) =>
+        r.fulfill({
+          json: {
+            items: [
+              { ...BEN, passwordResetAt: '2026-11-03T09:12:00Z' },
+              person('u-rae', 'Rae Lind', 'admin', {
+                active: false,
+                password: 'temporary',
+                temporaryUntil: '2026-12-30T09:40:00Z',
+                passwordResetAt: '2026-12-27T09:40:00Z',
+                resetWhileAway: true,
+              }),
+            ],
+          },
+        }),
+      );
+      await page.goto('/t/demo/admin/users');
+      await expect(
+        page.getByText('Password reset').filter({ visible: true }).first(),
+      ).toBeVisible();
+      await choose(page, 'Rae Lind', 'Enable…');
+      await expect(page.getByText('was replaced by somebody else')).toBeVisible();
+      await shot(page, `enable-${at}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
     });
   }
 }

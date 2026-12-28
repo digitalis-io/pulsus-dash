@@ -3,12 +3,20 @@
  * refusal is worded in place. When somebody else has changed the user meanwhile nothing is written: the dialog
  * says what changed and goes on from there. A temporary password is in this component's state only, while it shows.
  */
-import { useEffect, useRef, useState, type JSX, type ReactNode, type SyntheticEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+  type SyntheticEvent,
+} from 'react';
 import { Label, RadioButton, RadioField, RadioGroup, Text } from 'react-aria-components';
 import { useBlocker } from 'react-router';
 import type { TemporaryPassword, User, UsersApi } from '../../api/users';
 import type { Role } from '../../api/types';
-import { formatMoment } from '../../i18n/format';
+import { formatDate, formatMoment, formatTime } from '../../i18n/format';
 import { tu, type UsersMessageId } from '../../i18n/messages.users';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -18,7 +26,7 @@ import { TextField } from '../../kit/TextField';
 import { useUnsaved } from '../../state/unsaved';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { RoleTag, Tile } from './UserParts';
-import { boardsOf, editOf, refusalOf, ROLES, roleName, type Refusal } from './usersModel';
+import { asksOwn, boardsOf, editOf, refusalOf, ROLES, roleName, type Refusal } from './usersModel';
 import styles from './Users.module.css';
 
 export type UserDialog =
@@ -100,6 +108,83 @@ function useChange(p: UserDialogsProps, first: User | null, password: boolean) {
   return { was, busy, refusal, setRefusal, run };
 }
 
+/**
+ * The caller's own password, for what gives somebody access or takes an administrator's away. It is in this state only, while the field shows,
+ * and in the request. The server decides: when it asks where the page didn't expect it, the field shows from then on.
+ *
+ * It proves that the caller is there, so no browser may fill it in: `new-password` is the value for which browsers offer no saved
+ * password (they ignore `off` there), and nothing says whose it is. The field has a form of its own, with nothing else in it: beside the
+ * e-mail of a new user a browser takes it for that user's password, and offers to save it under their name (seen in Chromium).
+ */
+function useOwn(
+  expected: boolean,
+  change: ReturnType<typeof useChange>,
+  o: {
+    /** The id of a warning that is read with the field, null for none. */
+    readonly warning: string | null;
+    /** The dialog begins with the field. */
+    readonly first?: boolean;
+  },
+) {
+  const formId = useId();
+  const { refusal, setRefusal, busy } = change;
+  const [value, setValue] = useState('');
+  const [told, setTold] = useState(false);
+  const input = useRef<HTMLDivElement>(null);
+  const wrong = refusal?.at === 'password';
+  if (wrong && !expected && !told) setTold(true);
+  const asks = expected || told;
+  if (!asks && value !== '') setValue('');
+  useEffect(() => {
+    if (wrong) input.current?.querySelector<HTMLInputElement>('[name="own"]')?.focus();
+  }, [wrong, refusal]);
+  return {
+    /** What goes into the request; undefined where none is asked for. */
+    password: asks ? value : undefined,
+    /** Says what is missing, and that the request mustn't be sent. */
+    missing: (): boolean => {
+      if (!asks || value !== '') return false;
+      setRefusal({ at: 'password', text: tu('users.error.own') });
+      return true;
+    },
+    /** Beside the dialog's own form, not in it. `send`: Enter in the field. */
+    form: (send: () => void): JSX.Element => (
+      <form
+        id={formId}
+        noValidate
+        hidden
+        onSubmit={(e: SyntheticEvent) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        <button type="submit" tabIndex={-1} />
+      </form>
+    ),
+    field: asks ? (
+      <div ref={input}>
+        <TextField
+          label={tu('users.own')}
+          name="own"
+          form={formId}
+          {...(o.warning === null ? {} : { 'aria-describedby': o.warning })}
+          autoFocus={o.first === true && !told}
+          type="password"
+          autoComplete="new-password"
+          isReadOnly={busy}
+          value={value}
+          onChange={(v) => {
+            setValue(v);
+            setRefusal(null);
+          }}
+          error={wrong ? refusal.text : null}
+          description={tu('users.ownHint')}
+        />
+      </div>
+    ) : null,
+  };
+}
+
 /** A dialog that can't be left while the server works: its answer may hold a password. */
 function Shell({
   busy,
@@ -179,12 +264,18 @@ type MadeProps = UserDialogsProps & { readonly onMade: (m: TemporaryPassword) =>
 
 /** Add and Edit. The e-mail is fixed once the user exists. */
 function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
-  const { was, busy, refusal, setRefusal, run } = useChange(p, p.was, p.was === null);
+  const changing = useChange(p, p.was, p.was === null);
+  const { was, busy, refusal, setRefusal, run } = changing;
   const [email, setEmail] = useState('');
   const [name, setName] = useState(p.was?.name ?? '');
   const [role, setRole] = useState<Role>(p.was?.role ?? 'viewer');
   const form = useRef<HTMLFormElement>(null);
   const change = was === null ? {} : editOf(was, name, role);
+  const warningId = useId();
+  const warns = was !== null && role === 'admin' && role !== was.role && wasReset(was);
+  const own = useOwn(asksOwn(was, { active: was?.active ?? true, role }), changing, {
+    warning: warns ? warningId : null,
+  });
   const dirty = was === null ? email !== '' || name !== '' : Object.keys(change).length > 0;
   useUnsaved(dirty);
   // What somebody else changed meanwhile shows here at once, unless this person had changed it too.
@@ -213,14 +304,16 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
       p.onClose();
       return;
     }
+    if (own.missing()) return;
+    const proof = own.password === undefined ? {} : { password: own.password };
     void run(async (api, user) => {
       if (user === null) {
-        const made = await api.add({ email, name, role });
+        const made = await api.add({ email, name, role, password: own.password ?? '' });
         p.onChanged(made.user, tu('users.added', { name: made.user.name }));
         p.onMade(made);
         return;
       }
-      const after = await api.edit(user.id, user.etag, change);
+      const after = await api.edit(user.id, user.etag, { ...change, ...proof });
       p.onChanged(after, tu('users.saved', { name: after.name }));
       p.onClose();
     });
@@ -279,10 +372,22 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
             }}
             error={at === 'name' ? (refusal?.text ?? null) : null}
           />
-          <RolePicker value={role} onChange={setRole} kept={was?.kept} isReadOnly={busy} />
+          <RolePicker
+            value={role}
+            onChange={(r) => {
+              setRole(r);
+              setRefusal(null);
+            }}
+            kept={was?.kept}
+            isReadOnly={busy}
+          />
           {was !== null && role !== was.role && (
             <p className={cx(styles['hint'])}>{tu('users.atOnce')}</p>
           )}
+          {warns && (
+            <WasReset id={warningId} user={was} text="users.resetWhileAway" zone={p.timeZone} />
+          )}
+          {own.field}
         </div>
         <Alert refusal={refusal} />
         <Actions
@@ -291,6 +396,7 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
           isDisabled={was !== null && !dirty}
         />
       </form>
+      {own.form(send)}
     </Shell>
   );
 }
@@ -299,22 +405,39 @@ function Actions(p: {
   readonly busy: boolean;
   readonly confirm: string;
   readonly isDisabled?: boolean;
-  readonly onConfirm?: () => void;
 }): JSX.Element {
   return (
     <div className={cx(styles['dialogActions'])}>
       <Button slot="close" isDisabled={p.busy}>
         {tu('users.cancel')}
       </Button>
-      <Button
-        variant="primary"
-        isPending={p.busy}
-        isDisabled={p.isDisabled === true}
-        {...(p.onConfirm === undefined ? { type: 'submit' } : { onPress: p.onConfirm })}
-      >
+      <Button variant="primary" isPending={p.busy} isDisabled={p.isDisabled === true} type="submit">
         {p.confirm}
       </Button>
     </div>
+  );
+}
+
+/** Whether their password was replaced while they had no access: whoever did that may be who has it now. */
+const wasReset = (u: User): boolean => u.passwordResetAt !== undefined && u.resetWhileAway === true;
+
+/** Says so, before somebody gives them access back. */
+function WasReset(p: {
+  readonly id: string;
+  readonly user: User;
+  readonly text: 'users.enableReset' | 'users.resetWhileAway';
+  readonly zone: string;
+}): JSX.Element {
+  const { name, passwordResetAt, resetByYou } = p.user;
+  const s = StateEncoding.watch;
+  const ms = Date.parse(passwordResetAt ?? '');
+  const time = `${formatDate(ms, p.zone)}, ${formatTime(ms, p.zone)}`;
+  const by = tu(resetByYou === true ? 'users.byYou' : 'users.bySomebody');
+  return (
+    <p id={p.id} className={cx(styles['error'], s.className)}>
+      <span aria-hidden="true">{s.glyph}</span>
+      <span>{tu(p.text, { name, time, by })}</span>
+    </p>
   );
 }
 
@@ -344,10 +467,19 @@ function Confirm(
   const was = change.was ?? p.was;
   const boards = boardsOf(was.personalBoards ?? 0);
   const nothingLeft = (kind === 'share' || kind === 'delete') && was.personalBoards === undefined;
+  const asks =
+    kind === 'reset' ||
+    ((kind === 'enable' || kind === 'disable') &&
+      asksOwn(was, { role: was.role, active: kind === 'enable' }));
+  const warningId = useId();
+  const warns = kind === 'enable' && wasReset(was);
+  const own = useOwn(asks, change, { warning: warns ? warningId : null, first: true });
   const send = (): void => {
+    if (own.missing()) return;
+    const { password } = own;
     void run(async (api) => {
       if (kind === 'reset') {
-        const made = await api.reset(was.id, was.etag);
+        const made = await api.reset(was.id, was.etag, password ?? '');
         p.onChanged(made.user, tu('users.wasReset', { name: made.user.name }));
         p.onMade(made);
         return;
@@ -368,34 +500,57 @@ function Confirm(
         p.onClose();
         return;
       }
-      const after = await api.edit(was.id, was.etag, { active: kind === 'enable' });
+      const after = await api.edit(was.id, was.etag, {
+        active: kind === 'enable',
+        ...(password === undefined ? {} : { password }),
+      });
       const said = kind === 'enable' ? 'users.wasEnabled' : 'users.wasDisabled';
       p.onChanged(after, tu(said, { name: after.name }));
       p.onClose();
     });
   };
+  const moment = (at: string): string => formatMoment(Date.parse(at), p.now(), p.timeZone);
   const body: UsersMessageId =
-    kind === 'enable' && was.password === 'expired' ? 'users.enableNeeds' : `users.${kind}Body`;
+    kind !== 'enable' || was.password === 'own'
+      ? `users.${kind}Body`
+      : was.password === 'expired'
+        ? 'users.enableNeeds'
+        : 'users.enableTemporary';
   return (
     <Shell title={tu(`users.${kind}Title`)} icon={ICON[kind]} busy={busy} onClose={p.onClose}>
-      <div className={cx(styles['fields'])}>
-        <Who user={was} />
-        {!nothingLeft && (
-          <p className={cx(styles['line'])}>
-            {tu(body, { name: was.name, role: roleName(was.role), boards })}
-          </p>
-        )}
-        {kind === 'disable' && was.personalBoards !== undefined && (
-          <p className={cx(styles['line'])}>{tu('users.disableBoards', { boards })}</p>
-        )}
-      </div>
-      <Alert refusal={refusal} />
-      <Actions
-        busy={busy}
-        confirm={tu(`users.${kind}Confirm`)}
-        isDisabled={nothingLeft}
-        onConfirm={send}
-      />
+      <form
+        noValidate
+        autoComplete="off"
+        className={cx(styles['question'])}
+        onSubmit={(e: SyntheticEvent) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        <div className={cx(styles['fields'])}>
+          <Who user={was} />
+          {!nothingLeft && (
+            <p className={cx(styles['line'])}>
+              {tu(body, {
+                name: was.name,
+                role: roleName(was.role),
+                boards,
+                until: was.temporaryUntil === undefined ? '' : moment(was.temporaryUntil),
+              })}
+            </p>
+          )}
+          {kind === 'disable' && was.personalBoards !== undefined && (
+            <p className={cx(styles['line'])}>{tu('users.disableBoards', { boards })}</p>
+          )}
+          {warns && (
+            <WasReset id={warningId} user={was} text="users.enableReset" zone={p.timeZone} />
+          )}
+          {own.field}
+        </div>
+        <Alert refusal={refusal} />
+        <Actions busy={busy} confirm={tu(`users.${kind}Confirm`)} isDisabled={nothingLeft} />
+      </form>
+      {own.form(send)}
     </Shell>
   );
 }

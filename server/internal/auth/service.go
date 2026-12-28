@@ -63,7 +63,7 @@ type Service struct {
 	sessions          *memory[knownSession]
 	tokens            *memory[knownToken]
 	strangers         *strangers // the tokens nobody has
-	running           running    // the requests of each token
+	running, feeds    running    // the requests of each token, and its open feeds
 	refusedTokens     *seldom[string]
 	expiring          *seldom[uuid.UUID]
 	results, asked    *prometheus.CounterVec
@@ -97,7 +97,7 @@ func New(o Options) (*Service, error) {
 		o.Elapsed = time.Now
 	}
 	s := &Service{o: o, gate: newGate(), results: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_sign_ins_total",
-		Help: "Sign-ins and password changes, by result."}, []string{"result"}), asked: prometheus.NewCounterVec(prometheus.CounterOpts{
+		Help: "Sign-ins, password changes and passwords asked for beside a change, by result."}, []string{"result"}), asked: prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "dash_token_requests_total", Help: "Requests with an access token, by result."}, []string{"result"})}
 	s.on.Store(o.On)
 	pool := o.DB.MaxConns()

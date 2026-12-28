@@ -146,15 +146,11 @@ which runs from a checkout of the repository with Node 24:
 
 ```sh hand
 cd client && npm ci
-npm run import-boards -- ~/dashboards --server "$PULSUSIX" --out ~/import            # look: writes nothing to the server
-npm run import-boards -- ~/dashboards --server "$PULSUSIX" --out ~/import --import   # import
+npm run import-boards -- ~/dashboards --server "$PULSUSIX" --token-file "$HEADERS" --out ~/import            # look: writes nothing to the server
+npm run import-boards -- ~/dashboards --server "$PULSUSIX" --token-file "$HEADERS" --out ~/import --import   # import
 ```
 
-It converts the files, makes the folders, and doesn't import the same file twice. This command doesn't take an access token
-yet. If people sign in on your server, [sign in](access.md#sign-in-from-a-script) and give it your session in its environment:
-
-```sh hand
-export PULSUS_DASH_COOKIE=$(awk '$6 == "__Host-dash_session" {print $6 "=" $7}' "$JAR")
-```
+It converts the files, makes the folders, and doesn't import the same file twice. `--token-file` takes the file with the two headers from
+[Access](access.md#use-an-access-token), or one with the token alone; the role is `editor`. The command sends `X-Pulsus-User` too.
 
 All arguments, the report, and how to take an import back: [Importing dashboards](../user/import.md).
