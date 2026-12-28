@@ -642,4 +642,34 @@ describe('unit:variable-lists: a listed All', () => {
     await screen.findByText('a:ready b:waiting');
     expect(part.calls).toHaveLength(1);
   });
+
+  it('a list too long for a metric list’s URL alone: every value, said on the list; logs send it', async () => {
+    const long = Array.from({ length: 200 }, (_, i) => `a${String(i)}${'x'.repeat(41)}`);
+    const { calls, out } = mount([ALL_A, B]);
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    await answer(calls[0], long);
+    await waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    expect(calls[1]?.req.vars).toEqual({ a: { all: '.+' } });
+    await answer(calls[1], ['b1']);
+    await waitFor(() => {
+      expect(out.lists?.lists.get('b')).toMatchObject({ values: ['b1'], every: ['a'] });
+    });
+    // A panel still gets the values themselves.
+    expect(out.lists?.states.get('a')).toMatchObject({ value: { values: [...long].sort() } });
+    cleanup();
+    const text = 'label_values({a!~"$a"}, b)';
+    const logs = mount([ALL_A, { ...B, query: { lang: 'logql', text } }]);
+    await waitFor(() => {
+      expect(logs.calls).toHaveLength(1);
+    });
+    await answer(logs.calls[0], long);
+    await waitFor(() => {
+      expect(logs.calls).toHaveLength(2);
+    });
+    expect(logs.calls[1]?.req.vars).toEqual({ a: { values: [...long].sort() } });
+  });
 });

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BoardSpec, BoardVariable } from '../api/types';
 import {
+  listInputs,
+  listQueryBytes,
   resolveVariables,
   selectionBytes,
   selectionNeedsList,
@@ -361,8 +363,40 @@ describe('unit:all-listed: all as listed', () => {
     const own = [['c', ready(['1'])]] as const;
     const c = (text: string, w: WideUses) => states(text, ready(pods(201)), w, [], own).get('c');
     expect(c(whole, wideUse)?.kind).toBe('ready');
-    expect(c(part, wideUse)).toEqual({ kind: 'waiting', on: 'pod' });
-    expect(c(whole, 'failed')).toEqual({ kind: 'waiting', on: 'pod' });
+    expect(c(part, wideUse)).toEqual({ kind: 'waiting', on: 'pod', tooLong: true });
+    expect(c(whole, 'failed')).toEqual({ kind: 'waiting', on: 'pod', tooLong: true });
     expect(c(whole, 'loading')?.kind).toBe('loading');
+  });
+
+  it('the size of a metric list’s query is that of its URL', () => {
+    const of = (text: string, values: string[]) =>
+      listQueryBytes(text, new Map([['pod', { values }]]));
+    expect(listQueryBytes('a{b="c"}', new Map())).toBe(encodeURIComponent('a{b="c"}').length);
+    // `(?-i:(?:` and `))`, then `a\\.b|é`.
+    expect(of('$pod', ['a.b', 'é'])).toBe('%28%3F-i%3A%28%3F%3Aa%5C%5C.b%7C%C3%A9%29%29'.length);
+    // Each use holds the list again.
+    expect(of('$pod$pod', ['a'])).toBe(2 * of('$pod', ['a']));
+  });
+
+  it('200 long values: too long for a metric list’s URL, not for a log one', () => {
+    const list = ready(pods(200, 'x'.repeat(41)));
+    const inputs = (lang: 'promql' | 'logql', text: string, l = list) => {
+      const def = { ...using(text), query: { lang, text } };
+      return listInputs(def, new Map([['pod', one(POD, undefined, l) as VarState]]), wideUse);
+    };
+    const whole = 'label_values(x{pod=~"$pod"}, c)';
+    expect(inputs('promql', whole)).toMatchObject({ block: null, every: ['pod'] });
+    expect(inputs('promql', whole).vars.get('pod')).toEqual({ all: '.+' });
+    const part = inputs('promql', 'label_values(x{pod!~"$pod"}, c)');
+    expect(part.block).toEqual({ kind: 'waiting', on: 'pod', tooLong: true });
+    const logs = inputs('logql', 'label_values({pod!~"$pod"}, c)');
+    expect(logs).toMatchObject({ block: null, every: [] });
+    expect(logs.vars.get('pod')).toHaveProperty('values');
+    // Short ones go as they are.
+    const short = inputs('promql', whole, ready(pods(200)));
+    expect(short).toMatchObject({ block: null, every: [] });
+    // Values that somebody picked stay what they were, whatever their size.
+    const picked = one(POD, pods(200, 'x'.repeat(41)), ready([])) as VarState;
+    expect(listInputs(using(whole), new Map([['pod', picked]]), wideUse).every).toEqual([]);
   });
 });

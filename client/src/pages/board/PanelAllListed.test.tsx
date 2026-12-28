@@ -325,5 +325,45 @@ describe('unit:all-listed: loading, failed, empty', () => {
     expect(panelOf('Up')).toHaveTextContent('Pod has no values in this time range');
     expect(values).toHaveBeenCalledTimes(1);
     expect(reqs(t)).toEqual([]);
+    await openMenu(t, 'Up');
+    expect(await screen.findByRole('menuitem', { name: /Add alert/ })).toHaveTextContent(
+      'there is nothing to watch',
+    );
+  });
+
+  it('a list too long for another variable’s query: the panel, its menu and the picker name it', async () => {
+    const C: BoardVariable = {
+      ...POD,
+      name: 'c',
+      label: 'Container',
+      query: { lang: 'promql', text: 'label_values(x{pod!~"$pod"}, c)' },
+    };
+    const values = lists(() => Promise.resolve(answer(pods(200).map((p) => p + 'x'.repeat(45)))));
+    const t = await open([panel('Up', 'up{c=~"$c"}')], [POD, C]);
+    await state('Up', 'variableTooMany');
+    expect(panelOf('Up')).toHaveTextContent('Too many values selected for Pod');
+    expect(values).toHaveBeenCalledTimes(1);
+    await openMenu(t, 'Up');
+    expect(await screen.findByRole('menuitem', { name: /Add alert/ })).toHaveTextContent(
+      'All of a variable is too many values for a rule',
+    );
+    await t.user.keyboard('{Escape}');
+    await t.user.click(screen.getByRole('button', { name: /^Variable Container: / }));
+    const d = await screen.findByRole('dialog', { name: 'Variable Container' });
+    expect(
+      within(d).getByText(/^All of Pod is too long for the query of this list\. Pick/),
+    ).toBeInTheDocument();
+  });
+
+  it('a query that is too long with all values names the variable', async () => {
+    lists(() => Promise.resolve(answer(pods(200))));
+    vi.spyOn(StubApi.prototype, 'queryRange').mockRejectedValue(
+      new ApiError('queryTooLong', 'too long'),
+    );
+    await open([panel('Up', 'up{pod=~"$pod"}'), panel('Other', 'up')]);
+    await state('Up', 'refused');
+    await state('Other', 'refused');
+    expect(panelOf('Up')).toHaveTextContent('With all values of Pod this query is over 64 KiB');
+    expect(panelOf('Other')).toHaveTextContent('Shorten it.');
   });
 });
