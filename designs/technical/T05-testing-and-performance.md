@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.223-rc · 2026-12-28 |
+| **Version** | 1.224-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -2111,6 +2111,7 @@ Meta-testing:
 | 1.221-rc | 2026-12-28 | #60 access tokens part A: §7.1 adds the gates `unit:token-format` to `itest:tokens-command`; `itest:api-guide` runs with a token; `itest:sign-in-places` one rule for sessions and tokens |
 | 1.222-rc | 2026-12-28 | #888 part D3: §7.1 adds `unit:board-spec-legend`, `unit:legend-layout`, `unit:legend-beside`, `unit:import-legend`, `e2e:board-legend-beside` and the golden `legend-beside`; `itest:board-spec-old-binary` v41 |
 | 1.223-rc | 2026-12-28 | #60 access tokens part B: §7.1 adds `itest:token-feed-places`, `itest:me-tokens`, `itest:service-accounts-api`, `itest:own-password`, `itest:stolen-session-waits`, `itest:password-reset-told`, `itest:stolen-session-guesses` and `itest:password-changed-meanwhile` |
+| 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |
 | 1.219-rc | 2026-12-28 | #877 part 2: §7.1 the tests of dragging and filtering in the board tree |
 | 1.218-rc | 2026-12-28 | #565 part C: §7.1 adds `unit:board-spec-tile-fields`, `unit:tile-fields`, `unit:field-surfaces` and `e2e:tile-fields`; `itest:board-spec-old-binary` v39 |
 | 1.217-rc | 2026-12-28 | #60 part E: §7.1 adds the gates of the day sign-in is turned on, `itest:signin-local-personal` to `e2e:switch-while-editing` |
@@ -2181,4 +2182,3 @@ Meta-testing:
 | 1.153-rc | 2026-12-16 | #635: §7.1 adds `itest:contact-point-used-by`, `itest:policy-yaml-roundtrip`, `bench:policy-cutover` (the chunked cut's budgets, blocking local) and `bench:policy-route` (report); `itest:routing-parity` delivers the inhibition fixtures 14–17, `itest:routing-simulator-parity` adds the inhibition, `itest:alert-ha-failover` the chunked cut killed after a chunk and before its last commit, the planned cut, its durable freeze, the stuck-cut watchdog and the sources guard |
 | 1.152-rc | 2026-12-16 | #593: §7.1 adds `itest:alerting-pulsusdb-yield` (PostgreSQL 15 and 16; the seven yield and handoff cases) |
 | 1.151-rc | 2026-12-16 | #563: §7.1 `itest:plan-authority`: the PromQL instant route substitutes the range macros from `range_ms` and refuses them (`query.no_window`) only without it |
-| 1.223-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |
