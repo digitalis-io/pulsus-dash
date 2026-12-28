@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.44-rc · 2026-12-28 |
+| **Version** | 1.45-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -89,8 +89,13 @@ is missing data. Kinds that reduce over the samples (stat, table, gauge and the 
 #### T27-003 — Fill and gradients
 **MUST** — `fillOpacity` 0–100 (absent = `auto`: the ADR-0036 picture, unchanged). With a value, every
 shown series is filled (no 1–4 cap, no selection cut-off; under a selection unmatched fills dim with
-their line). `gradientMode`: `none` flat at the opacity; `opacity` from the opacity at the plot top to
-0 at the floor; `hue` the series hue at the opacity, shifted ±12° in OKLCH from floor to top; `scheme`
+their line). A fill of either kind ends at its series' **floor**: a stacked series' at its base (T27-004);
+any other's on a linear axis at 0 where the axis has it, else at the plot's edge nearest to 0 (the bottom for
+positive values, the top where all are negative); on any other scale at the plot's bottom (#888).
+`gradientMode`: `none` flat at the opacity; `opacity` from 0 at the floor to the opacity at the plot's edge
+farthest from it, the same above and below, so that a mirrored series (T27-005) has the mirror image of the
+paint; `hue` the series hue at the opacity, shifted ±12° in OKLCH the same way. A stack's paint runs from the
+plot's bottom to its top. `scheme`
 the field colour scheme (T28) or, with thresholds, each band of the line and fill in its step's state
 colour. The fill follows the ADR-0036 gap and piecewise edge rules on every renderer. Forced colours or
 reduced transparency set every fill to none (ADR-0036 decision 5).
@@ -101,7 +106,7 @@ reduced transparency set every fill to none (ADR-0036 decision 5).
 order per group and axis, on the union of the group's sample times: a series without a sample at a time
 adds 0 there, while its own band shows its gap. `percent` divides each value by the group's sum of
 absolute values at that time (sum 0 → every share 0) and the axis shows 0–100 %. Negative values stack
-downward from 0 in their own pile. Tooltips, the table view and the CSV show the raw value, plus
+downward from 0 in their own pile, and so does a 0 of a negated series (T27-005), on every renderer (#888). Tooltips, the table view and the CSV show the raw value, plus
 "stacked total" for each stack (axis, mode and group) of two or more series, in its axis's unit (a
 `percent` stack's in its series' unit): the sum of the raw values shown, a negated series' too. Its name
 has the axis only when both have a total, the group when its axis has several, and "100 %" when a
@@ -637,3 +642,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.42-rc | 2026-12-27 | #883: §4.1 a rule's chip on a bar chart takes the room between two bars too |
 | 1.43-rc | 2026-12-27 | #565 part B: T27-005, T27-006, T27-010, T27-014 series with styles of their own: the passes, a plain right-axis series on every renderer, a series apart from a percent stack moves and the others stay, swatch shapes, the hover's dim per axis; T27-004 a total for each stack of two or more series; §5 `SeriesStyle { axis, own }`; S8 `line-mixed`; ADR-0090 |
 | 1.44-rc | 2026-12-28 | T27-014, T27-016: the tooltip's list stays while the pointer moves up and down, in up to four columns; the hovered line's row stands under it when it isn't in it; one label that names every row is said once |
+| 1.45-rc | 2026-12-28 | #888 part D1: T27-003 an unstacked fill ends at zero, with the same paint above and below; T27-004 a zero of a negated series is on the pile below |

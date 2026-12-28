@@ -81,6 +81,8 @@ pub(super) struct Pass {
     pub(super) dimmed: f32,
     /// The area pass: its top alpha (ADR-0036); 0 otherwise.
     pub(super) area_alpha: f32,
+    /// The area pass: the row it ends at, CSS px.
+    pub(super) area_floor: f32,
     /// The range morph's reveal: (x, trail) in device px; x = `f32::MAX`: none; trail 0: no head.
     pub(super) reveal: [f32; 2],
 }
@@ -105,6 +107,7 @@ impl Pass {
             target: Target::Frame,
             dimmed: 1.0,
             area_alpha: 0.0,
+            area_floor: 0.0,
             reveal: NO_REVEAL,
         }
     }
@@ -141,6 +144,7 @@ fn plan_passes(line: &LineRef) -> Vec<Pass> {
                 Pass {
                     kind: PassKind::Area,
                     area_alpha: a.alpha_top,
+                    area_floor: a.floor_css,
                     ..Pass::all(w)
                 },
                 Pass {
@@ -161,6 +165,7 @@ fn plan_passes(line: &LineRef) -> Vec<Pass> {
         target,
         dimmed: 1.0,
         area_alpha: 0.0,
+        area_floor: 0.0,
         reveal: NO_REVEAL,
     };
     let mut out = vec![
@@ -178,6 +183,7 @@ fn plan_passes(line: &LineRef) -> Vec<Pass> {
             out[0] = Pass {
                 kind: PassKind::Area,
                 area_alpha: a.alpha_top,
+                area_floor: a.floor_css,
                 ..Pass::all(w)
             };
         }

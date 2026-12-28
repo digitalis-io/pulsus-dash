@@ -17,7 +17,15 @@ import { lutColour } from '../../vis/colourBy';
 import type { Ctx2D } from './ctx';
 import type { ThemeColours } from './palette';
 import { withAlpha } from './palette';
-import { fillPaint, schemeBands, schemePieces, tracePolys, type SeriesFill } from './fill';
+import {
+  fillGradient,
+  fillPaint,
+  fillReach,
+  schemeBands,
+  schemePieces,
+  tracePolys,
+  type SeriesFill,
+} from './fill';
 import { thresholdDirectionOf, thresholdsOf } from './thresholdMark';
 
 /** Canvas 2D's gradient stops (T30-005). */
@@ -146,7 +154,7 @@ export function rampGradient(
 
 /**
  * A fill's paint under a `value` colouring (T30-004): 64 stops over the plot's rows, each the
- * ramp at its row with the fill's alpha profile (`top` at the top row to `bottom` at the floor).
+ * ramp at its row with the fill's alpha profile (`bottom` at the row `floor`, `top` farthest from it).
  */
 export function rampFillGradient(
   ctx: Ctx2D,
@@ -154,11 +162,17 @@ export function rampFillGradient(
   plot: PlotRect,
   top: number,
   bottom: number,
+  floor: number = plot.y + plot.height,
 ): CanvasGradient {
   const g = ctx.createLinearGradient(0, plot.y, 0, plot.y + plot.height);
+  const reach = fillReach(plot, floor);
+  const alphaAt = (f: number): number =>
+    floor >= plot.y + plot.height
+      ? top + f * (bottom - top)
+      : bottom + (Math.abs(plot.y + f * plot.height - floor) / reach) * (top - bottom);
   for (let j = 0; j < RAMP_STOPS; j++) {
     const f = j / (RAMP_STOPS - 1);
-    g.addColorStop(f, withAlpha(rampAt(c, plot.y + f * plot.height), top + f * (bottom - top)));
+    g.addColorStop(f, withAlpha(rampAt(c, plot.y + f * plot.height), alphaAt(f)));
   }
   return g;
 }
@@ -261,7 +275,7 @@ export function drawColouredFills(
     if (c.kind === 'value') {
       const p = fillPaint(flat, f.colour, f.alphaMul);
       tracePolys(ctx, f.polys);
-      ctx.fillStyle = rampFillGradient(ctx, c, plot, p.top.alpha, p.bottom.alpha);
+      ctx.fillStyle = rampFillGradient(ctx, c, plot, p.top.alpha, p.bottom.alpha, f.floor);
       ctx.fill();
       continue;
     }
@@ -274,10 +288,13 @@ export function drawColouredFills(
     for (const [state, polys] of byState) {
       const p = fillPaint(flat, scheme.state[state ?? 'ok'], f.alphaMul);
       tracePolys(ctx, polys);
-      const g = ctx.createLinearGradient(0, plot.y, 0, plot.y + plot.height);
-      g.addColorStop(0, withAlpha(p.top.colour, p.top.alpha));
-      g.addColorStop(1, withAlpha(p.bottom.colour, p.bottom.alpha));
-      ctx.fillStyle = g;
+      ctx.fillStyle = fillGradient(
+        ctx,
+        plot,
+        f.floor,
+        withAlpha(p.top.colour, p.top.alpha),
+        withAlpha(p.bottom.colour, p.bottom.alpha),
+      );
       ctx.fill();
     }
   }

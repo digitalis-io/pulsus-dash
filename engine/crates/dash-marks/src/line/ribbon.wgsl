@@ -3,8 +3,9 @@
 //
 // - mode 1, the value-extruded ribbon of a single series while its comparison layers load or after
 //   they failed: the segment swept from its lane back one lane's depth;
-// - mode 2, the fill ribbon (`area`): from the segment down to the plot's floor, in the lane's
-//   plane, alpha `area_alpha` at the plot's top falling to 0 at the floor (ADR-0036's gradient);
+// - mode 2, the fill ribbon (`area`): from the segment to the row `area_floor` (zero's, or the plot's
+//   edge nearest to it), in the lane's plane, alpha 0 there rising to `area_alpha` at the plot's
+//   farther edge (ADR-0036's gradient);
 // - mode 3, the waterfall's veil (owner decision 2026-11-30): a band under the line in the
 //   background colour, 0.55 at the line fading to 0 over 40 % of the lane's height, from the
 //   morph's second half; drawn after the strokes and tested against their depth (never written),
@@ -22,6 +23,10 @@ struct ROut {
   // light (w).
   @location(2) cy: f32,
   @location(3) @interpolate(flat) tint: vec4<f32>,
+  // Mode 2, a segment that crosses the area's floor: (1, the floor, the reach of its paint), and the
+  // segment's row at the fragment: the quad is its box, cut there to the two lobes.
+  @location(4) @interpolate(flat) lobes: vec3<f32>,
+  @location(5) line_y: f32,
 };
 
 fn hidden() -> ROut {
@@ -72,6 +77,8 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   var shade: f32;
   var base = view.colours[min(slot, 10u)];
   var veil = 0u;
+  var lobes = vec3<f32>(0.0);
+  let line_y = mix(ya, yb, k.x);
   if (view.depth3u.y == 1u) {
     // The sweep: (xa, ya, z) – (xb, yb, z) – back one lane.
     let x = mix(xa, xb, k.x);
@@ -97,11 +104,18 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
     shade = 1.0;
     veil = 1u;
   } else {
-    // The fill: the segment down to the floor, in the lane's plane.
+    // The fill: the segment to the area's floor, in the lane's plane.
     let x = mix(xa, xb, k.x);
-    let y = mix(mix(ya, yb, k.x), floor, k.y);
+    let end = min(view.area_floor.x, floor);
+    let span = max(max(floor - end, end - top), 1e-30);
+    var y = mix(line_y, end, k.y);
+    a = view.area_alpha * clamp(abs(end - y) / span, 0.0, 1.0);
+    if ((ya - end) * (yb - end) < 0.0) {
+      y = mix(min(ya, yb), max(ya, yb), k.y);
+      a = view.area_alpha;
+      lobes = vec3<f32>(1.0, end, span);
+    }
     p = vec3<f32>(x, y, z);
-    a = view.area_alpha * clamp((floor - y) / max(view.plot.w, 1e-30), 0.0, 1.0);
     shade = 0.9;
   }
   let clip = view.view_proj * vec4<f32>(p, 1.0);
@@ -116,6 +130,8 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   o.colour = vec4<f32>(rgb, base.a * a * fade);
   o.veil = veil;
   o.cy = p.y;
+  o.lobes = lobes;
+  o.line_y = line_y;
   o.tint = vec4<f32>(base.rgb, mix(1.0, shade, select(0.0, view.cue.w, view.depth3d.w > 0.5)));
   return o;
 }
@@ -129,9 +145,17 @@ fn fs(i: ROut) -> @location(0) vec4<f32> {
     // The veil is the scene under the lanes at this pixel (owner decision 2026-11-30).
     return vec4<f32>(scene_bg(i.pos.xy), i.colour.a);
   }
+  var alpha = i.colour.a;
+  if (i.lobes.x > 0.5) {
+    let end = i.lobes.y;
+    if (i.cy < min(i.line_y, end) || i.cy > max(i.line_y, end)) {
+      discard;
+    }
+    alpha = alpha * clamp(abs(end - i.cy) / i.lobes.z, 0.0, 1.0);
+  }
   if (view.cbm.z == 1u) {
     // T30-004: the ribbon in its colour source at each fragment's value row.
-    return vec4<f32>(morph_rgb(i.tint.rgb, i.tint.rgb, i.cy) * i.tint.w, i.colour.a);
+    return vec4<f32>(morph_rgb(i.tint.rgb, i.tint.rgb, i.cy) * i.tint.w, alpha);
   }
-  return i.colour;
+  return vec4<f32>(i.colour.rgb, alpha);
 }

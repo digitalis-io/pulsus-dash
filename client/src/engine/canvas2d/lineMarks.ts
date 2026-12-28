@@ -20,7 +20,7 @@ import { interpolationOf } from '../../vis/interpolation';
 import { styleGroups, type StackedFrame, type StyleGroup } from '../../vis/style';
 import { size } from '../../styles/tokens';
 import { drawAreas, type AreaPaint } from './area';
-import { linesInScale, secondFloor, type LineAxes } from './axesLayout';
+import { fillEndOf, linesInScale, secondFloor, type LineAxes } from './axesLayout';
 import {
   colourStrips,
   colouringOf,
@@ -35,7 +35,14 @@ import type { Ctx2D } from './ctx';
 import type { LayerInput } from './draw';
 import { drawStyledSeries, type StyledParts } from './drawStyle';
 import { drawEdgeSegments } from './edgeSegments';
-import { bandPolygons, drawFills, schemeBands, strokeBanded, type SchemeBand } from './fill';
+import {
+  bandPolygons,
+  drawFills,
+  fillFloor,
+  schemeBands,
+  strokeBanded,
+  type SchemeBand,
+} from './fill';
 import { seriesColourIndex, withAlpha } from './palette';
 import { matchedKeys } from './selection';
 import { lowerBound } from './summary';
@@ -377,6 +384,12 @@ export function drawLineMarks(i: LayerInput, m: LineMarks): void {
     matched === null || matched.has(s.key) ? 1 : i.colours.dimmed;
   if (lit === null) releaseScratch(i.scratch);
 
+  /** The row the fills of `g` end at (T27-003): a stack's paint still runs to the plot's floor. */
+  const floorOf = (g: Drawn): number =>
+    g.style.stack !== null
+      ? plot.y + plot.height
+      : fillFloor(fillEndOf(ax, domain, g.side === primary), plot, domain);
+
   /** The marks of a styled group (`parts`: its strokes or bars, and its points). */
   const marks = (
     g: Drawn,
@@ -466,9 +479,10 @@ export function drawLineMarks(i: LayerInput, m: LineMarks): void {
   // Pass 1: the styled fills, then the automatic areas.
   for (const g of groups) {
     const { fill } = g.style;
-    // T27-003: every series filled from its base (T27-004) or the floor; under a selection the
+    // T27-003: every series filled from its base (T27-004) or from zero (`floorOf`); under a selection the
     // unmatched fills dim with their lines. The bars draw style takes the opacity as its own.
     if (fill === 'auto' || fill === null || drawOf(g.style).draw === 'bars') continue;
+    const floor = floorOf(g);
     const fills = g.frame.series.map((s, k) => ({
       polys: bandPolygons(
         s.timestamps,
@@ -478,9 +492,11 @@ export function drawLineMarks(i: LayerInput, m: LineMarks): void {
         plot,
         domain,
         interpolationOf(g.style),
+        floor,
       ),
       colour: colourOf(s),
       alphaMul: dimOf(s),
+      floor,
     }));
     const scheme = {
       lines,
@@ -500,13 +516,14 @@ export function drawLineMarks(i: LayerInput, m: LineMarks): void {
   // colour source its paint is the ramp's or each band's (T30-004).
   for (const g of groups) {
     if (g.style.fill !== 'auto' || g.styled) continue;
+    const floor = floorOf(g);
     const areas = (of: (s: SeriesFrame) => string, paint?: AreaPaint): void => {
       const list = { series: g.frame.series, of: shown.length };
-      drawAreas(ctx, i.spec, i.selection, list, i.window, plot, domain, of, paint);
+      drawAreas(ctx, i.spec, i.selection, list, i.window, plot, domain, of, paint, floor);
     };
     const by = colouringFor(g);
     if (by.kind === 'value') {
-      areas(colourOf, (top) => rampFillGradient(ctx, by, plot, top, 0));
+      areas(colourOf, (top) => rampFillGradient(ctx, by, plot, top, 0, floor));
     } else if (by.kind === 'thresholds') {
       for (const b of by.bands) {
         const c = i.colours.state[b.state];

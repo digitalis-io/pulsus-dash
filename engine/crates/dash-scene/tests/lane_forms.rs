@@ -67,6 +67,7 @@ fn frame() -> LaneFrame {
             height: 200.0,
         },
         domain: Range64 { lo: 0.0, hi: 100.0 },
+        floor: 208.0,
     }
 }
 

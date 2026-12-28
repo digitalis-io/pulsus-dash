@@ -20,7 +20,8 @@ struct View {
   colour: vec4<f32>,
   // The range morph's reveal: (x, trail) in device px; x = f32 max: none; trail 0: no head.
   reveal: vec2<f32>,
-  pad: vec2<f32>,
+  // x: the row the area ends at, CSS px (T27-003).
+  area_floor: vec2<f32>,
   // #69 Part 1 (plan §3.3): the 3D draw. x: the alpha of the lanes at or above `fade_from` (the
   // second-half fade), y: the item's alpha, z: the guides' z (the back wall), w: 1 when lit.
   depth3d: vec4<f32>,
