@@ -327,7 +327,7 @@
             },
             "multi": true,
             "includeAll": true,
-            "allValue": ".+",
+            "allMode": "listed",
             "default": [
               "p1"
             ],
@@ -458,14 +458,8 @@
         "variables": [
           {
             "name": "pod",
-            "verdict": "approximated",
-            "notes": [
-              {
-                "code": "varAllWide",
-                "level": "approximated",
-                "at": "/spec/variables/0"
-              }
-            ],
+            "verdict": "exact",
+            "notes": [],
             "panels": 1
           },
           {
@@ -517,14 +511,6 @@
             "notes": [
               {
                 "code": "repeat",
-                "level": "approximated",
-                "at": "/spec/elements/panel-1",
-                "args": {
-                  "name": "pod"
-                }
-              },
-              {
-                "code": "variable",
                 "level": "approximated",
                 "at": "/spec/elements/panel-1",
                 "args": {

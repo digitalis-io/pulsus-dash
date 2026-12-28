@@ -42,6 +42,23 @@ describe('shown titles (SRF-080)', () => {
     expect(picked('Memory of $pod', ['$__all'])).toBe('Memory of All');
   });
 
+  it('a listed All is All: sent as values, loading, empty or too long (#888 A3f)', () => {
+    const of = (list?: VariableList) =>
+      shownTitle(
+        'Memory of $pod',
+        resolveVariables(
+          [{ ...POD, allMode: 'listed' }],
+          new Map([['pod', ['$__all']]]),
+          new Map(list === undefined ? [] : [['pod', list]]),
+        ),
+      );
+    const values = (n: number) => Array.from({ length: n }, (_, i) => String(i));
+    expect(of()).toBe('Memory of All');
+    for (const n of [0, 2, 201])
+      expect(of({ status: 'ready', values: values(n), truncated: false })).toBe('Memory of All');
+    expect(of({ status: 'failed', error: null })).toBe('Memory of $pod');
+  });
+
   it('a list that loads, or needs no value yet', () => {
     expect(picked('Memory of $pod', null)).toBe('Memory of …');
     expect(

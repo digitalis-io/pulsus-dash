@@ -430,6 +430,8 @@ export const alertsMessages = {
   'alerts.err.rule.resync.var.unbound': 'The panel’s query uses a variable this rule doesn’t bind',
   'alerts.err.rule.resync.interval.unbound':
     'The panel has a new query whose data interval is a variable, and this rule has no value for it. Give that query a fixed data interval on the panel, such as 1m, then re-sync',
+  'alerts.err.rule.resync.var.every':
+    'This rule watches every value of a variable, and the panel now uses that variable in a way where the rule would watch the wrong series. Make the alert again from the panel: it then watches the values themselves',
   'alerts.err.rule.queries.text.empty': 'Write the query',
   'alerts.err.rule.queries.text.tooLong': 'Shorten the query to 16 KiB',
   'alerts.err.rule.queries.rate.invalid': 'Rate must be on or off',
@@ -614,6 +616,17 @@ export const alertsMessages = {
   'alerts.panel.block.unsaved': 'Save the board first: an alert links to a saved panel',
   'alerts.panel.block.logs': 'A log list has no values to alert on: use a LogQL metric query',
   'alerts.panel.block.variables': "Wait for the board's variables to load",
+  // #888: All of a variable is the values it lists.
+  'alerts.panel.block.tooMany':
+    'All of a variable is too many values for a rule, and a query here needs them one by one: pick some',
+  'alerts.panel.block.noValues':
+    'A variable has no values in this time range, so there is nothing to watch',
+  'alerts.listed.every':
+    'Watches every value of {label}, new ones too. Its number can differ from the panel’s.',
+  'alerts.listed.now': 'Watches the {n} values of {label} there are now. New ones aren’t watched.',
+  'alerts.listed.nowOne': 'Watches the one value of {label} there is now. New ones aren’t watched.',
+  'alerts.listed.only': 'Only today’s {n} values',
+  'alerts.listed.onlyOne': 'Only today’s one value',
   'alerts.drawer.new': 'New alert · {panel}',
   // #879: an alert on a board in Personal.
   'alerts.personal.title': 'Add an alert',

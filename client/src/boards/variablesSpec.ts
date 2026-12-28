@@ -44,7 +44,15 @@ type Add = (pointer: string, key: string) => void;
 type Str = (pointer: string, s: string, rule: (s: string) => string | null) => void;
 
 type OptionalKey =
-  'query' | 'values' | 'multi' | 'includeAll' | 'allValue' | 'default' | 'sort' | 'refresh';
+  | 'query'
+  | 'values'
+  | 'multi'
+  | 'includeAll'
+  | 'allValue'
+  | 'allMode'
+  | 'default'
+  | 'sort'
+  | 'refresh';
 
 const RULES: Readonly<
   Record<
@@ -56,7 +64,16 @@ const RULES: Readonly<
   custom: { required: ['values', 'multi', 'includeAll', 'sort'], forbidden: ['query', 'refresh'] },
   constant: {
     required: ['values'],
-    forbidden: ['query', 'multi', 'includeAll', 'allValue', 'default', 'sort', 'refresh'],
+    forbidden: [
+      'query',
+      'multi',
+      'includeAll',
+      'allValue',
+      'allMode',
+      'default',
+      'sort',
+      'refresh',
+    ],
   },
 };
 
@@ -125,6 +142,13 @@ function checkVariable(
     else if (x.allValue === '' || bytes(x.allValue) > MAX_ALL_BYTES || nul(x.allValue)) {
       add(`${p}/allValue`, 'board.variable.allValue.invalid');
     }
+  }
+  if (x.allMode !== undefined && !constant) {
+    if (x.includeAll !== true) add(`${p}/allMode`, 'board.variable.allMode.forbidden');
+    // The type has one value; the board may come from a file.
+    else if ((x.allMode as string) !== 'listed')
+      add(`${p}/allMode`, 'board.variable.allMode.invalid');
+    else if (x.allValue !== undefined) add(`${p}/allMode`, 'board.variable.allMode.conflict');
   }
   if (x.values !== undefined && x.kind !== 'query') {
     const vs = x.values;

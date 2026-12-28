@@ -75,6 +75,26 @@ const K1 = '00000000000000a1';
 const K2 = '00000000000000b2';
 
 describe('unit:panel-merge', () => {
+  it('a variable without a value empties the panel once no other query has more to say (#888 A3f)', () => {
+    const o = outcome('t', []);
+    const none = run(null, { blocked: 'variableEmpty', ready: false });
+    const of = (b: PanelRun) =>
+      mergeRuns(
+        [
+          { ref: 'A', legendFormat: null, run: none, blank: false },
+          { ref: 'B', legendFormat: null, run: b, blank: false },
+        ],
+        null,
+      );
+    expect(of(run(o))).toBe(none);
+    for (const b of [
+      run(null, { fetching: true }),
+      run(null, { error: new Error('x') }),
+      run(null, { blocked: 'variable' }),
+    ])
+      expect(of(b)).toBe(b);
+  });
+
   it('ref A keeps its keys; other refs get other 16-hex keys', () => {
     expect(refKey('A', K1)).toBe(K1);
     const keys = (['A', 'B', 'C', 'D'] as const).map((r) => refKey(r, K1));

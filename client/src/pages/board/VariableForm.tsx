@@ -14,12 +14,14 @@ import {
   decodeDefault,
   encodeDefault,
   linesOf,
+  withAllListed,
   withIncludeAll,
   withKey,
   withKind,
   withMulti,
   type VariableField,
 } from '../../boards/variableEditor';
+import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
@@ -43,6 +45,11 @@ const SORTS: readonly SelectOption<VariableSort>[] = [
   { id: 'alphaDesc', label: t('varEditor.sort.alphaDesc') },
   { id: 'numAsc', label: t('varEditor.sort.numAsc') },
   { id: 'numDesc', label: t('varEditor.sort.numDesc') },
+];
+/** What All means (board spec v38): its pattern, or the values in the list. */
+const ALL_MODES: readonly SelectOption<'pattern' | 'listed'>[] = [
+  { id: 'pattern', label: tp('varEditor.allMode.pattern') },
+  { id: 'listed', label: tp('varEditor.allMode.listed') },
 ];
 type Refresh = NonNullable<BoardVariable['refresh']>;
 const REFRESH: readonly SelectOption<Refresh>[] = [
@@ -229,6 +236,17 @@ export function VariableForm({
               ),
           )}
           {v.includeAll === true && (
+            <Select
+              label={tp('varEditor.allMode')}
+              value={v.allMode ?? 'pattern'}
+              options={ALL_MODES}
+              error={err('allMode')}
+              onChange={(mode) => {
+                onChange(withAllListed(v, mode === 'listed'));
+              }}
+            />
+          )}
+          {v.includeAll === true && (v.allMode === undefined || v.allValue !== undefined) && (
             <TextField
               label={t('varEditor.allValue')}
               value={v.allValue ?? ''}

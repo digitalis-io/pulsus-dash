@@ -1,0 +1,86 @@
+{
+  "title": "All as listed",
+  "variables": [
+    {
+      "name": "job",
+      "label": "Job",
+      "kind": "custom",
+      "values": [
+        "checkout",
+        "search"
+      ],
+      "multi": true,
+      "includeAll": true,
+      "allMode": "listed",
+      "default": [
+        "$__all"
+      ],
+      "sort": "none"
+    },
+    {
+      "name": "pod",
+      "label": "Pod",
+      "kind": "query",
+      "query": {
+        "lang": "promql",
+        "text": "label_values(up{job=~\"$job\"}, pod)"
+      },
+      "multi": false,
+      "includeAll": true,
+      "allMode": "listed",
+      "sort": "alphaAsc",
+      "refresh": "timeChange"
+    },
+    {
+      "name": "node",
+      "label": "",
+      "kind": "query",
+      "query": {
+        "lang": "promql",
+        "text": "label_values(node)"
+      },
+      "multi": true,
+      "includeAll": true,
+      "allValue": ".+",
+      "sort": "none",
+      "refresh": "load"
+    }
+  ],
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Memory of $pod",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "sum by (pod) (container_memory_bytes{pod=~\"$pod\"})"
+      },
+      "vis": {
+        "kind": "line"
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Nodes",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "count(up{node=~\"$node\"})"
+      },
+      "vis": {
+        "kind": "stat"
+      }
+    }
+  ],
+  "sections": []
+}

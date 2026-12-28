@@ -1074,7 +1074,8 @@ The filter bar (**Board filters**) sits left of the toolbar, in both modes:
   them in Edit mode under **Variables**, [below](#board-variables-in-edit-mode)). Each has a chip, in the board's order, showing its
   label and value: "Node: All", "Node: n1 +2". Pressing it opens a list of the values with a
   search: pick a value to use it; on a variable that takes several values, tick them and press
-  **Apply** (or ⌘/Ctrl+Enter). **All** uses every value without listing them; picking a value
+  **Apply** (or ⌘/Ctrl+Enter). **All** uses every value: by a pattern, or, if the variable is
+  set so, [the values in the list](#what-all-means). Picking a value
   clears All, and All clears the values. A value you picked that the list no longer has stays,
   marked **custom**; when the search finds nothing, **Use ‹text›** picks what you typed. At most
   200 values can be picked at once (fewer when they are long), and a value can be at most 200
@@ -1086,7 +1087,7 @@ The filter bar (**Board filters**) sits left of the toolbar, in both modes:
   reads "Waiting for ‹label›" until that one has a value. Panels do not wait for the value lists
   when they do not need them: a variable on **All**, on its default or on a value from the address
   is used at once while its list loads for the picker; only a variable with no default and no
-  value in the address waits for its list, to take the first value. Picked values match exactly, including
+  value in the address waits for its list, to take the first value, and one whose All means the values in the list. Picked values match exactly, including
   case, even where the query ignores case. A board variable may appear in a query in a label
   matcher's value (`{instance=~"$node"}`, `{job="$job"}`), in a LogQL line or label filter
   (`|= "$x"`, `| level=~"$x"`), and in PromQL as a number or duration (`offset $d`); a variable with
@@ -1607,9 +1608,33 @@ On the right is the selected variable's form. Only the fields its kind takes are
 | **Value** | Constant | The one value |
 | **Several values** | Query, Custom | The chip takes several values (a query then needs `=~`) |
 | **Include All** and **All value** | Query, Custom | Offer **All**, sent as the **All value** regex; empty sends `.*` |
+| **All means** | Query, Custom | With **Include All**: **Any value** (the **All value** pattern) or **The values in the list** ([below](#what-all-means)) |
 | **Default to All** and **Default** | Query, Custom | What the board shows with no choice in the address: All, or the values you type (one per line with **Several values**). Empty: the first listed value. For a Custom variable each default must be one of its values. Type values as they are: a value starting with `$` is stored escaped |
 | **Sort** | Query, Custom | **As listed**, **A to Z**, **Z to A**, **0 to 9** or **9 to 0** (numbers first, then the other values A to Z) |
 | **Refresh** | Query | **On load** (the list is read once per visit) or **On time change** (read again when the time range changes; an auto-refresh tick or **Refresh now** keeps the list, and the values you see stay while a new list loads) |
+
+<a id="what-all-means"></a>
+
+#### What All means
+
+- **Any value** sends a pattern, the **All value**. It is quick and needs no list, but it can match more than the list shows: a list of
+  the pods of one job, used on a metric that every pod has, takes them all. New values show at once.
+- **The values in the list** sends exactly the values that you see in the picker. Panels that use the variable wait for the list.
+  **New values show after you reload the page**, or, with **Refresh** set to **On time change**, when you pick another time range. An auto-refresh and
+  **Refresh now** keep the list, so a board that stays open goes on with the values it read.
+
+| The list | What the panels do |
+|---|---|
+| has up to 200 values | They show those values. A query that uses a list of long values several times can become too long: the panel then says so and names the variable |
+| has more, or is very long | A panel that uses the variable only as `label=~"$pod"` takes every value of the label, and its header says so: "All of Pod is over 200 values: this panel takes every value of the label, listed or not." Any other panel says "Too many values selected for Pod" and asks for nothing |
+| is empty | "No data", with "Pod has no values in this time range" |
+| could not be loaded | They ask for a value. Use **Retry** in the picker |
+
+If the query of another variable uses such an All and the list is too long for it, that list is read for every value of the label, or not at
+all where that would mean something else. Its picker says so.
+
+A link to the board carries "All", not the values: it opens on what is listed then. [Alerts](alerting.md#making-an-alert-on-a-panel) made on such a
+panel say what they watch.
 
 Each problem shows under its field as you type, with the same text a save would give: for example
 "Uses a later variable" under **Values query**, "Invalid default" under **Default** when a Custom

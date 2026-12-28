@@ -25,12 +25,23 @@ import {
 } from './panelQueries';
 import { rankFinite, rankToSend, type RankEntry, type RankStat } from './rank';
 import { referencedRefs, refRuns, type RefRun } from './refRuns';
+import type { WideAllowed } from './variableBlock';
+import { useWideUses, wideInPanel, wideNames } from './wideLoader';
 import { usePanelRun, type PanelRun, type PanelRunInput } from './usePanelRun';
 
 export interface PanelRunsInput extends Omit<PanelRunInput, 'text' | 'active'> {
   /** The text each ref runs; absent: the saved texts. */
   readonly texts?: RunTexts;
 }
+
+/** A listed All that a panel takes as every value of the label. */
+export interface WideAll {
+  readonly label: string;
+  /** How many values are listed; 0: the server cut a short list. */
+  readonly listed: number;
+}
+
+const NONE_WIDE: readonly WideAll[] = Object.freeze([]);
 
 export interface PanelRuns {
   /** The panel's run: one ref's run, or the merge of all of them. */
@@ -52,6 +63,8 @@ export interface PanelRuns {
    * 15 s to 1 d (ADR-0092): the step follows the width.
    */
   readonly badSteps: readonly string[];
+  /** The variables that this panel takes as every value of the label: their All is too long to send (#888 A3f). */
+  readonly wide: readonly WideAll[];
 }
 
 /** The slot panel of `r`: the panel with `r`'s query alone (a one-query panel is itself). */
@@ -129,8 +142,26 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
     [panel, refs, textsKey],
   );
   // One least step for every slot, and each query's own data interval (ADR-0092).
-  const { vars } = useContext(BoardRunContext);
+  const { vars, states, labels } = useContext(BoardRunContext);
   const settings = settingTexts(panel).join('\n');
+  // A listed All that is too long to send: every value of the label, where every use in the panel allows it.
+  const wideKey = useMemo(
+    () => wideNames(refs, settings, states).join(' '),
+    [refs, settings, states],
+  );
+  const check = useWideUses(wideKey !== '');
+  const wide = useMemo<WideAllowed | undefined>(() => {
+    if (wideKey === '' || check === 'failed') return undefined;
+    if (check === 'loading') return check;
+    return new Set(wideKey.split(' ').filter((n) => wideInPanel(check, refs, settings, n)));
+  }, [wideKey, check, refs, settings]);
+  const wideAll = useMemo(
+    () =>
+      wide === undefined || wide === 'loading' || wide.size === 0
+        ? NONE_WIDE
+        : [...wide].map((n) => ({ label: labels.get(n) ?? n, listed: states.get(n)?.wide ?? 0 })),
+    [wide, labels, states],
+  );
   const limitsKey = useMemo(
     () => JSON.stringify(stepLimits(panel, vars, JSON.parse(textsKey) as RunTexts)),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by value: `queriesKey` holds the queries
@@ -156,6 +187,7 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
     minStepMs: limits.minMs,
     scrapeMs: r === undefined ? undefined : limits.scrapeMs[r.ref],
     settings,
+    ...(wide === undefined ? {} : { wide }),
     // Slot 0 always runs (a one-query panel); B–D only for a ref that can run.
     active:
       i === 0 ? r?.refused === null || r === undefined : r !== undefined && r.refused === null,
@@ -182,13 +214,28 @@ export function usePanelRuns(a: PanelRunsInput): PanelRuns {
         notes.push({ ref, rank: { applied: false, reason: 'expression', expr: usedBy } });
       else if (planned !== undefined && ranks[i]?.rank !== null) notes.push({ ref, rank: planned });
     });
-    if (!multi) return { run: list[0]?.run ?? s0, refs: list, primary, ranks: notes, badSteps };
+    if (!multi)
+      return {
+        run: list[0]?.run ?? s0,
+        refs: list,
+        primary,
+        ranks: notes,
+        badSteps,
+        wide: wideAll,
+      };
     const parts: RunPart[] = refs.map((r, i) => ({
       ref: r.ref,
       legendFormat: r.legendFormat,
       run: list[i]?.run ?? s0,
       blank: r.refused === null && r.text.trim() === '',
     }));
-    return { run: mergeRuns(parts, legend), refs: list, primary, ranks: notes, badSteps };
-  }, [s0, s1, s2, s3, refs, multi, legend, panel, ranks, badSteps]);
+    return {
+      run: mergeRuns(parts, legend),
+      refs: list,
+      primary,
+      ranks: notes,
+      badSteps,
+      wide: wideAll,
+    };
+  }, [s0, s1, s2, s3, refs, multi, legend, panel, ranks, badSteps, wideAll]);
 }

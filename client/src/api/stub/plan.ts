@@ -631,7 +631,7 @@ function substitute(
           strings.open === i - 1 &&
           raw[ref.end] === close &&
           (strings.op === '=' || strings.op === '=~');
-        uses.out.push({ offset: i, whole });
+        uses.out.push({ offset: i, whole, op: whole ? strings.op : '' });
       }
       let value: Uint8Array | null = null;
       let v: VarValue | undefined;

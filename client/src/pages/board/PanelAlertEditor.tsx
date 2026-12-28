@@ -44,7 +44,7 @@ import {
   specFromDraft,
   type RuleDraft,
 } from '../../alerts/draft';
-import { draftFromPanel, linkedSpec, type PanelSource } from '../../alerts/fromPanel';
+import { bindListed, draftFromPanel, linkedSpec, type PanelSource } from '../../alerts/fromPanel';
 import { closure } from '../../alerts/links/hash';
 import { linkStateTexts } from '../../alerts/links/text';
 import type { AlertSeed } from '../../alerts/seed';
@@ -79,6 +79,7 @@ import { DetailsCard, NotificationsCard, RowsCard } from '../alerts/RuleSideCard
 import { SeriesMatcher } from '../alerts/SeriesMatcher';
 import styles from './AlertAuthoring.module.css';
 import { LinkDriftDialog } from './LinkDriftDialog';
+import { ListedAllChoice } from './ListedAllChoice';
 import { openRulesList, SubmissionNotice } from './SubmissionNotice';
 
 export interface PanelAlertEditorProps {
@@ -554,6 +555,15 @@ function AlertWindow(
                     );
                   })}
                 </ul>
+                {isNew && (
+                  <ListedAllChoice
+                    listed={src.listed ?? []}
+                    isEvery={(l) => draft.keep.varAll?.[l.name] !== undefined}
+                    onEvery={(l, every) => {
+                      update({ keep: bindListed(draft.keep, l, every) });
+                    }}
+                  />
+                )}
                 <p className={cx(styles['message'], styles['muted'])}>
                   {ta('alerts.drawer.varsBound')}
                 </p>

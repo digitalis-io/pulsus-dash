@@ -297,6 +297,7 @@ type (
 		Source       linkSourceJSON     `json:"source"`
 		RuleHash     string             `json:"ruleHash"`
 		PanelHash    *string            `json:"panelHash,omitempty"`
+		ListedVars   []string           `json:"listedVars,omitempty"`
 		Refs         []linkDriftRefJSON `json:"refs"`
 	}
 )

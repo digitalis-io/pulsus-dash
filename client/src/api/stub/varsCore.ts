@@ -103,6 +103,8 @@ export async function loadMirror(): Promise<void> {
 export interface VarUse {
   readonly offset: number;
   readonly whole: boolean;
+  /** That matcher's operator, `=` or `=~`; '' when it isn't whole. */
+  readonly op: string;
 }
 
 /** The rest of the mirror; a request with a structured value loads it first (`loadMirror`). */

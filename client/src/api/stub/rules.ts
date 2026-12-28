@@ -22,6 +22,7 @@ import {
   raisedInterval,
   resyncedSpec,
   ruleInterval,
+  everyValueUnfit,
   unboundInterval,
 } from '../../alerts/links/resync';
 import {
@@ -475,6 +476,10 @@ export class StubRules {
     } catch {
       ruleHash = '';
     }
+    const listedVars =
+      head.status === 'live'
+        ? (head.spec.variables ?? []).filter((v) => v.allMode !== undefined).map((v) => v.name)
+        : [];
     const drift: LinkDrift = {
       etag: String(r.etag),
       link: {
@@ -489,6 +494,7 @@ export class StubRules {
       source: { ...l.source },
       ruleHash,
       ...(ev.panelHash === undefined ? {} : { panelHash: ev.panelHash }),
+      ...(listedVars.length === 0 ? {} : { listedVars }),
       refs: refs.map((ref) => {
         const a = ruleSide.find((q) => q.ref === ref);
         const b = panelSide.find((q) => q.ref === ref);
@@ -517,7 +523,8 @@ export class StubRules {
    * As the re-sync route with `expect` (#674 §3.5): 404; a stale ETag `RuleConflictError`; unlinked
    * `conflict` (hint `unlinked`); in sync unchanged; a drifted link whose board version or panel
    * hash is not `expect`'s `conflict` (hint `panelChanged`); else `resyncedSpec`, checked as a save,
-   * as version n+1. Of the variables only an added query's data interval is checked; no scope checks.
+   * as version n+1. Of the variables only an added query's data interval and an All of every value are checked; no
+   * scope checks.
    */
   resync(
     uid: string,
@@ -539,11 +546,17 @@ export class StubRules {
     }
     const spec = resyncedSpec(r.spec, d);
     const unbound = d.refs.filter((x) => unboundInterval(r.spec, { ...d, refs: [x] }));
-    if (unbound.length > 0) {
-      const fields = unbound.map((x) => ({
+    const fields = [
+      ...unbound.map((x) => ({
         pointer: `/queries/${String(spec.queries.findIndex((q) => q.ref === x.ref))}/scrapeMs`,
         messageKey: 'rule.resync.interval.unbound',
-      }));
+      })),
+      ...everyValueUnfit(spec, d).map((i) => ({
+        pointer: `/queries/${String(i)}/text`,
+        messageKey: 'rule.resync.var.every',
+      })),
+    ];
+    if (fields.length > 0) {
       throw new ApiError('invalid', 'invalid alert rule', { fields });
     }
     this.check(spec);

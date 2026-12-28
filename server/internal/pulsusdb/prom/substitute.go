@@ -481,7 +481,11 @@ func substitute(raw string, vs map[string]vars.Value, m macroText, build bool, o
 				whole := st != stNone && st != stComment && strOpen == i-1 && end < len(raw) && raw[end] == closeOf(st) &&
 					(sop == "=" || sop == "=~")
 				if name == o.uses {
-					out.uses = append(out.uses, vars.Use{Offset: i, Whole: whole})
+					use := vars.Use{Offset: i, Whole: whole}
+					if whole {
+						use.Op = sop
+					}
+					out.uses = append(out.uses, use)
 				}
 				if slices.Contains(o.regexVars, name) {
 					switch {

@@ -54,13 +54,13 @@ const SRC: PanelSource = {
   filters: [],
 };
 
-async function renderDialog(api: StubApi) {
+async function renderDialog(api: StubApi, src: PanelSource = SRC) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(['session'], await api.getSession());
   const onClose = vi.fn();
   const element = (
     <PromoteThresholdsDialog
-      src={SRC}
+      src={src}
       tenant="demo"
       onClose={onClose}
       clocks={{ mono: () => 1_000, wall: () => T }}
@@ -104,6 +104,33 @@ describe('promote (ALR-090)', () => {
     expect(page.items.map((r) => [r.title, r.severity])).toEqual([
       ['CPU · failing above 95 %', 'SEV1'],
     ]);
+  });
+
+  it('a listed All: every value of the label, or only today’s (#888 A3f)', async () => {
+    const src: PanelSource = {
+      ...SRC,
+      panel: { ...CPU, query: { lang: 'promql', text: 'avg(cpu_percent{pod=~"$pod"})' } },
+      vars: new Map([['pod', { values: ['a'] }]]),
+      listed: [{ name: 'pod', label: 'Pod', values: ['a'], every: true }],
+    };
+    const made = async (only: boolean) => {
+      const api = new StubApi();
+      const batch = vi.spyOn(api, 'createAlertRules');
+      const { dialog, user } = await renderDialog(api, src);
+      expect(dialog).toHaveTextContent('Watches every value of Pod, new ones too.');
+      if (only) {
+        await user.click(within(dialog).getByRole('checkbox', { name: 'Only today’s one value' }));
+        expect(dialog).toHaveTextContent('Watches the one value of Pod there is now.');
+      }
+      await user.click(within(dialog).getByRole('button', { name: 'Create alerts (1)' }));
+      await waitFor(() => {
+        expect(batch).toHaveBeenCalled();
+      });
+      cleanup();
+      return batch.mock.calls[0]?.[0].map((s) => [s.vars, s.varAll]);
+    };
+    expect(await made(false)).toEqual([[{ pod: [] }, { pod: '.+' }]]);
+    expect(await made(true)).toEqual([[{ pod: ['a'] }, undefined]]);
   });
 
   it('nothing checked: Confirm says so and is off', async () => {

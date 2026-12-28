@@ -170,6 +170,7 @@ checks are the pin's steps 1 to 4 with `board.read` only, then:
 | 2 | Each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (`rate`, `planStepMs` and `scrapeMs` kept; a ref the rule lacks is appended with the panel query's `dataInterval` as its `scrapeMs`, [below](#data-intervals)); the link's source becomes the head version and panel hash; `vars`, `varAll`, `fanOut` and `filters` are kept |
 | 3 | A board variable that is not a key of `vars` and is used in a changed query: 400 `rule.resync.var.unbound` at `/queries/<i>/text` |
 | 3b | The `dataInterval` of an appended query is a variable that is not a key of `vars`: 400 `rule.resync.interval.unbound` at `/queries/<i>/scrapeMs` |
+| 3c | A variable whose All on the board, read under the link lock, is its listed values (`allMode`), that the rule binds to every value of a label (`varAll` `.+`, [what such an All is stored as](../client/alerts.md#a-listed-all-888)), and that a query it would then have uses otherwise than as the whole value of a `=~` matcher: 400 `rule.resync.var.every` at `/queries/<i>/text`. There `.+` watches other series than the panel shows: `!~".+"` finds only those without the label. All queries count, an expression's own text too; the fan-out's variable has its own rule. Where the board's All is the pattern `.+` itself, panel and rule send the same, and the re-sync goes through. **Not checked:** a variable that no longer has listed values. If its All was given another pattern later, or it was removed from the board, a re-sync goes through too and the rule keeps its `.+`, since a re-sync never changes `varAll`: it can then watch other series than the panel shows. Make the alert again from the panel to bind what the panel sends now |
 | 4 | The rule's spec validation (400, pointers relative to the spec, e.g. `rule.queries.lang.mixed`), then the data scope (403 `scope_denied`, T16-036) |
 | 5 | Saved as version n+1 (`alert_rule.resync`), the link in sync, and a notification: the evaluator re-plans the queries (T16-031) |
 
@@ -190,7 +191,7 @@ difference is no drift.
 | Re-sync, a ref it lacks | the panel's: a duration as it is, none at 15 s. A variable is read in the rule's `vars`: its one value if that is a duration, else none (several values, All, no duration), as on the panel. Not in `vars`: refused, step 3b, since the rule would then rate over too short a window without a word |
 | Pin to a new panel | each query's `scrapeMs` as `dataInterval`, in whole seconds, rounded up. An expression has none on a panel |
 
-The drift answer names both: `scrapeMs` on the rule's side is its own; on the panel's side `dataInterval` is the setting as it is written
+The drift answer has the board's variables of step 3c as `listedVars`, so the dialog can say the refusal before. It names both intervals: `scrapeMs` on the rule's side is its own; on the panel's side `dataInterval` is the setting as it is written
 and `scrapeMs` what a re-sync would give a ref that the rule lacks, or raise the rule's own to on an expression.
 
 ## Rolling upgrade

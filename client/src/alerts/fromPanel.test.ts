@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { DataPanelSpec, VarValue } from '../api/types';
 import type { ShownState } from '../boards/boardRunContext';
+import { wideUsesLoader } from '../boards/wideLoader';
 import { emptyDraft, specFromDraft } from './draft';
 import {
   addAlertBlock,
+  bindListed,
   defaultConditionRef,
   draftFromPanel,
   linkedSpec,
@@ -15,6 +17,7 @@ import {
   type PanelSource,
 } from './fromPanel';
 import { queryHash } from './links/hash';
+import { listedAll } from './listedAll';
 import type { AlertSeed } from './seed';
 
 const P99: DataPanelSpec = {
@@ -324,4 +327,117 @@ it('Add alert waits for a variable that only the title has, while it loads (#888
   // One without a value never comes: the title stays as written.
   expect(block('unset')).toBeNull();
   expect(addAlertBlock(p, p, new Map(), new Map())).toBeNull();
+});
+
+// #888 A3f (ALR-098, T16-034): a variable whose All is its listed values.
+describe('unit:all-listed: binding All', () => {
+  const pods = (n: number) => Array.from({ length: n }, (_, i) => `p${String(i)}`);
+  const all = { selection: { all: true } } as const;
+  const panelOf = (...texts: string[]): DataPanelSpec => {
+    const { id, title, grid, vis } = CPU;
+    if (texts.length === 1)
+      return { id, title, grid, vis, query: { lang: 'promql', text: texts[0] ?? '' } };
+    const queries = texts.map((text, i) => ({
+      ref: (['A', 'B', 'C'] as const)[i] ?? ('D' as const),
+      lang: /^[A-D] /.test(text) ? ('expression' as const) : ('promql' as const),
+      text,
+    }));
+    return { id, title, grid, vis, queries };
+  };
+  const made = (p: DataPanelSpec, n: number) => {
+    const wide = n > 200;
+    const vars = new Map<string, VarValue>([['pod', wide ? { all: '.+' } : { values: pods(n) }]]);
+    const states = new Map<string, ShownState>([
+      ['pod', { kind: 'ready', ...all, ...(wide ? { wide: n } : {}) }],
+    ]);
+    const listed = listedAll(p, vars, states, new Map([['pod', 'Pod']]));
+    const src: PanelSource = { ...source(p, 15_000), vars, listed };
+    return { src, listed, block: addAlertBlock(p, p, vars, states) };
+  };
+  const bound = (src: PanelSource) => {
+    const { vars, varAll } = draftFromPanel(base(), src, seed(1)).keep;
+    return { vars, varAll };
+  };
+  const EVERY = { vars: { pod: [] }, varAll: { pod: '.+' } };
+
+  beforeAll(async () => {
+    await wideUsesLoader.load();
+  });
+
+  it('every use whole: every value, or today’s when chosen', () => {
+    const { src, listed, block } = made(panelOf('up{pod=~"$pod"}'), 3);
+    expect(block).toBeNull();
+    expect(listed).toEqual([{ name: 'pod', label: 'Pod', values: pods(3), every: true }]);
+    expect(bound(src)).toEqual(EVERY);
+    const [l] = listed;
+    if (l === undefined) throw new Error('none');
+    const { keep } = draftFromPanel(base(), src, seed(1));
+    const only = bindListed(keep, l, false);
+    expect(only).toEqual({ filters: keep.filters, vars: { pod: pods(3) } });
+    expect(bindListed(only, l, true)).toEqual(keep);
+  });
+
+  it.each([
+    ['=', ['up{pod="$pod"}']],
+    ['!~', ['up{pod!~"$pod"}']],
+    ['a part', ['up{pod=~"$pod:1"}']],
+    ['one of two queries', ['up{pod=~"$pod"}', 'up{pod!~"$pod"}']],
+  ])('%s: the listed values', (_, texts) => {
+    const { src, listed } = made(panelOf(...texts), 3);
+    expect(listed[0]?.every).toBe(false);
+    expect(bound(src)).toEqual({ vars: { pod: pods(3) }, varAll: undefined });
+  });
+
+  it('all the queries count, whatever the condition names', () => {
+    const p = panelOf('up{pod=~"$pod"}', 'up{pod!~"$pod"}', 'A / 2');
+    const { src } = made(p, 3);
+    const s = linkedSpec(draftFromPanel(base(), src, seed(1)), src);
+    expect(s.queries.map((q) => q.ref)).toEqual(['A', 'C']);
+    expect([s.vars, s.varAll]).toEqual([{ pod: pods(3) }, undefined]);
+  });
+
+  it('a line filter', () => {
+    const query = { lang: 'logql', text: 'count_over_time({a="1"} |~ "$pod" [1m])' } as const;
+    expect(made({ ...CPU, query }, 3).listed[0]?.every).toBe(false);
+    const whole = { lang: 'logql', text: 'count_over_time({pod=~"$pod"} [1m])' } as const;
+    expect(made({ ...CPU, query: whole }, 3).listed[0]?.every).toBe(true);
+  });
+
+  it('over 200 values: every value and no choice, or refused', () => {
+    const { src, listed, block } = made(panelOf('up{pod=~"$pod"}'), 201);
+    expect([block, listed[0]?.values]).toEqual([null, null]);
+    expect(bound(src)).toEqual(EVERY);
+    for (const texts of [['up{pod!~"$pod"}'], ['up{pod=~"$pod"}', 'up{pod!~"$pod"}']])
+      expect(made(panelOf(...texts), 201).block).toBe('tooMany');
+    expect(made({ ...panelOf('up{pod=~"$pod"}'), minStep: '$pod' }, 201).block).toBe('tooMany');
+  });
+
+  it('refused while the check isn’t there, and for a list without a value', () => {
+    wideUsesLoader.reset();
+    expect(made(panelOf('up{pod=~"$pod"}'), 201).block).toBe('variables');
+    const p = panelOf('up{pod=~"$pod"}');
+    const empty = new Map<string, ShownState>([['pod', { kind: 'empty', ...all }]]);
+    expect(addAlertBlock(p, p, new Map(), empty)).toBe('noValues');
+    const two = panelOf('up{pod=~"$pod", job="$job"}');
+    expect(addAlertBlock(two, two, new Map(), empty)).toBe('variables');
+  });
+
+  it('promoted thresholds alike', () => {
+    const bindings = (src: PanelSource) =>
+      promoteSpecs(base(), src, 'A', '5m', promoteRows(CPU), String).map((s) => [s.vars, s.varAll]);
+    const every = [EVERY.vars, EVERY.varAll];
+    expect(bindings(made(panelOf('up{pod=~"$pod"}'), 3).src)).toEqual([every, every]);
+    const now = [{ pod: pods(3) }, undefined];
+    expect(bindings(made(panelOf('up{pod!~"$pod"}'), 3).src)).toEqual([now, now]);
+  });
+
+  it('a pattern of its own, and picked values, stay as they were', () => {
+    const p = panelOf('up{pod=~"$pod"}');
+    const states = new Map<string, ShownState>([['pod', { kind: 'ready', ...all }]]);
+    expect(listedAll(p, new Map([['pod', { all: '.*' }]]), states, new Map())).toEqual([]);
+    const picked = new Map<string, ShownState>([
+      ['pod', { kind: 'ready', selection: { values: ['a'] } }],
+    ]);
+    expect(listedAll(p, new Map([['pod', { values: ['a'] }]]), picked, new Map())).toEqual([]);
+  });
 });

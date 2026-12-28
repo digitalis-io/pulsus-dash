@@ -57,6 +57,8 @@ const MAX_VALUES = 200;
 const EMPTY_TOO = /^(\.\*|[()])*$/;
 const MAX_RUNES = 200;
 const MAX_ALL_BYTES = 4096;
+/** What a request can hold of a listed All (`fitsSelection` of `boards/resolveVariables.ts`, which has texts of its own). */
+const MAX_LIST_BYTES = 65_536;
 /** Numbers and durations: what the server writes outside strings. */
 const BARE = /^(0[xX][0-9a-fA-F]+|(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?|(\d+(ms|[smhdwy]))+)$/;
 /** Characters that make a text more than itself in a regular expression; a dot alone hardly does. */
@@ -64,6 +66,8 @@ const REGEX_CHARS = /[\\*+?()|[\]{}^$]/;
 
 const runes = (s: string): number => Array.from(s).length;
 const bytes = (s: string): number => new TextEncoder().encode(s).length;
+const sendable = (vs: readonly string[]): boolean =>
+  vs.length <= MAX_VALUES && bytes(JSON.stringify(vs)) <= MAX_LIST_BYTES;
 const usable = (v: string): boolean => v !== '' && runes(v) <= MAX_RUNES && !v.includes('\u0000');
 const encoded = (v: string): string => (v.startsWith('$') ? `$${v}` : v);
 
@@ -177,13 +181,6 @@ function withMatcher(selector: string, matcher: string): string | null {
   return `${inner}${inner.endsWith('{') || inner.endsWith(',') ? '' : ', '}${matcher}}`;
 }
 
-/** The joined values of All, as one group; null when it is too long. */
-export function anyOf(values: readonly string[]): string | null {
-  const joined = values.map(quoteRegex).join('|');
-  const all = values.length === 1 ? joined : `(?:${joined})`;
-  return values.length > 0 && bytes(all) <= MAX_ALL_BYTES ? all : null;
-}
-
 const byCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 /** The first listed value, by the source's order. */
@@ -208,6 +205,8 @@ class Planner {
   /** Variables whose values are still to be asked. */
   private readonly pending = new Set<string>();
   private readonly names = new Set<string>();
+  /** What a variable whose All is its listed values lists; null: not known. */
+  private readonly lists = new Map<string, readonly string[] | null>();
 
   private readonly answers: Answers;
   private readonly forced: Forced;
@@ -540,7 +539,7 @@ class Planner {
       name,
       chosen,
       notes,
-      { kind: 'query', query, filter: got.filter, all: got.whole },
+      { kind: 'query', query, filter: got.filter },
       taken,
       taken === null ? null : firstOf(taken, raw),
       to,
@@ -603,7 +602,6 @@ class Planner {
       label: '',
       filter: null,
       part: null,
-      whole: false,
       uses: [],
       notes,
     };
@@ -668,7 +666,6 @@ class Planner {
       label: q.label,
       filter: pattern,
       part,
-      whole: q.selector === '',
       uses: got.uses,
       notes,
     };
@@ -700,7 +697,13 @@ class Planner {
     const plan = this.plans.get(source);
     if (p?.def == null || plan?.as !== 'variable') return null;
     const d = p.def.default ?? [];
-    if (d.includes(ALL)) return { value: { all: p.def.allValue ?? '.*' } };
+    if (d.includes(ALL)) {
+      if (p.def.allMode !== 'listed') return { value: { all: p.def.allValue ?? '.*' } };
+      const values = this.lists.get(source) ?? [];
+      // An unknown list asks as widely as it can be.
+      const known = values.length > 0 && sendable(values);
+      return { value: known ? { values: [...values].sort() } : { all: '.+' } };
+    }
     if (d.length > 0)
       return { value: { values: d.map((x) => (x.startsWith('$') ? x.slice(1) : x)) } };
     return { value: plan.value === null ? null : { values: [plan.value] } };
@@ -725,14 +728,17 @@ class Planner {
     let allValue: string | undefined;
     if (all) {
       if (own1 !== '' && bytes(own1) <= MAX_ALL_BYTES) allValue = own1;
-      else if (body.kind === 'custom') allValue = anyOf(body.values) ?? undefined;
-      else if (body.filter !== null) allValue = body.filter;
-      else if (body.all) allValue = '.+';
-      if (allValue === undefined) {
+      else if (body.kind === 'query' && body.filter !== null) allValue = body.filter;
+      else if (own1 !== '') {
         allValue = '.+';
         to.say('varAllWide');
+      } else {
+        this.lists.set(name, values);
+        // The board takes every value of the label then, or says that they are too many.
+        if (values !== null && !sendable(values)) to.say('varAllWide');
       }
     }
+    const listed = all && allValue === undefined;
     if (this.forced.get(name) === 'label' && EMPTY_TOO.test(allValue ?? '-')) {
       allValue = '.+';
       to.say('varAllWide');
@@ -749,6 +755,7 @@ class Planner {
       multi,
       includeAll: all,
       ...(allValue === undefined ? {} : { allValue }),
+      ...(listed ? { allMode: 'listed' as const } : {}),
       ...(chosenAll ? { default: [ALL] } : some.length > 0 ? { default: some.map(encoded) } : {}),
       sort: body.kind === 'custom' ? 'none' : sortOf(raw),
       ...(body.kind === 'query' ? { refresh: refreshOf(raw) } : {}),
@@ -782,8 +789,6 @@ interface Selector {
   readonly label: string;
   readonly filter: string | null;
   readonly part: ((v: string) => string | null) | null;
-  /** `label_values(label)`: every value of the label. */
-  readonly whole: boolean;
   readonly uses: readonly string[];
   readonly notes: Note[];
 }
@@ -793,7 +798,6 @@ type Body =
       readonly kind: 'query';
       readonly query: { readonly lang: QueryLang; readonly text: string };
       readonly filter: string | null;
-      readonly all: boolean;
     };
 interface Ways {
   readonly asText: (value: string | null, fixed: boolean, said?: string) => void;
