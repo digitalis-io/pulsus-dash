@@ -282,16 +282,19 @@ describe('unit:bargauge-canvas own scales', () => {
       .ops.filter((o) => o.op === 'fill' || o.op === 'fillRect')
       .map((o) => o.fillStyle);
 
-  it.each(['basic', 'gradient', 'lcd'] as const)('%s: neutral, no ticks, and it says so', (mode) => {
-    const h = harness(Canvas2DEngine);
-    show(h, spec({ mode, ...own(false) }), cats([mem]));
-    const got = hues(h);
-    for (const c of [...Object.values(colours.state), ...colours.series])
-      expect(got).not.toContain(c);
-    if (mode !== 'gradient') expect(got).toContain(colours.axisText);
-    expect(texts(h)).toContain('2.0 GiB');
-    expect(texts(h)).toContain('No thresholds');
-  });
+  it.each(['basic', 'gradient', 'lcd'] as const)(
+    '%s: neutral, no ticks, and it says so',
+    (mode) => {
+      const h = harness(Canvas2DEngine);
+      show(h, spec({ mode, ...own(false) }), cats([mem]));
+      const got = hues(h);
+      for (const c of [...Object.values(colours.state), ...colours.series])
+        expect(got).not.toContain(c);
+      if (mode !== 'gradient') expect(got).toContain(colours.axisText);
+      expect(texts(h)).toContain('2.0 GiB');
+      expect(texts(h)).toContain('No thresholds');
+    },
+  );
 
   it('each row fills its own range, and its tooltip stands at the end of its fill', () => {
     const h = harness(Canvas2DEngine);

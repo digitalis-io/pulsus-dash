@@ -6,14 +6,7 @@
  * single tile's 5-tick axis; and the frame data rules.
  */
 import { describe, expect, it } from 'vitest';
-import type {
-  BulletSpec,
-  FrameData,
-  FrameSummary,
-  GaugeSpec,
-  StatTile,
-  TileScale,
-} from '../api';
+import type { BulletSpec, FrameData, FrameSummary, GaugeSpec, StatTile, TileScale } from '../api';
 import { validateFrameData } from '../../data/frames';
 import { barFillOf } from '../../test/barFills';
 import { fkey } from '../../test/categoryFixtures';

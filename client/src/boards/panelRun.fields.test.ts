@@ -538,7 +538,9 @@ describe('a style per series', () => {
 describe('unit:tile-fields panel plan', () => {
   const KINDS = ['gauge', 'bullet', 'bargauge', 'barchart', 'pie'] as const;
   const TWO = [S('rx0', [40]), S('tx0', [60])];
-  const over = (set: Override['set']): Vis['fields'] => ({ overrides: [{ match: name('rx0'), set }] });
+  const over = (set: Override['set']): Vis['fields'] => ({
+    overrides: [{ match: name('rx0'), set }],
+  });
   const planOf = (v: PanelView): object => {
     if (v.kind === 'frame') return v.data;
     if (v.kind === 'category' || v.kind === 'pie' || v.kind === 'bargauge') return v.model;
@@ -574,7 +576,11 @@ describe('unit:tile-fields panel plan', () => {
   it.each(KINDS)('the fields of a %s are its tiles, bars or slices before any new name', (kind) => {
     const run = { ...BASE, outcome: outcome(TWO) };
     const v = panelView(run, { kind, legendFormat: '{{iface}}' }, 'T');
-    expect(fieldInfosOf(v)?.map((f) => f.shownName).sort()).toEqual(['rx0', 'tx0']);
+    expect(
+      fieldInfosOf(v)
+        ?.map((f) => f.shownName)
+        .sort(),
+    ).toEqual(['rx0', 'tx0']);
   });
 
   it('several queries: a field knows its own', () => {
@@ -589,7 +595,9 @@ describe('unit:tile-fields panel plan', () => {
         {
           kind,
           unit: { id: 'percent' },
-          fields: { overrides: [{ match: { by: 'query', ref: 'B' }, set: { unit: { id: 'bytes' } } }] },
+          fields: {
+            overrides: [{ match: { by: 'query', ref: 'B' }, set: { unit: { id: 'bytes' } } }],
+          },
         },
         'T',
       );
