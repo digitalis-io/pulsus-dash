@@ -165,7 +165,7 @@ test.describe('e2e:board-legend-beside (fake)', () => {
     expect(
       await region.evaluate((r) => [
         r.scrollWidth - r.clientWidth,
-        r.offsetHeight - r.clientHeight,
+        (r as HTMLElement).offsetHeight - r.clientHeight,
       ]),
     ).toEqual([0, 0]);
     const order = (): Promise<string[]> =>
