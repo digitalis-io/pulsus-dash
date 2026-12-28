@@ -1358,6 +1358,16 @@ Changing the visualisation keeps the overrides. What the new one does not have
 no unit of a series' own, and other visualisations have no overrides) is set aside, and the editor
 says so: change back before you save, and it returns. Saving the board drops it.
 
+The other visualisations have no Overrides section, and the server refuses a board that has overrides on one of them:
+
+- **State timeline**: a value has one colour and one text in the legend for all rows, so it can't read differently in each. Name
+  the values with its mappings.
+- **Histogram**: all series are counted on one axis, so no series has a value of its own to format.
+- **Auto**: what it draws depends on the answer. Choose **Line** or another visualisation first.
+- **Bars**: the bars share one axis and unit. A **Line** panel with the **Bars** draw style takes overrides.
+- **Heatmap**: a cell counts all series together.
+- **Map** and **Logs**: a map has one unit and names its marks as the legend does, and log lines have no values.
+
 ### A unit or a range per tile
 
 On a **Gauge**, **Bullet** or **Bar gauge** panel a tile can have a **Unit**, a **Min** and a **Max** of its own: CPU in percent

@@ -135,7 +135,9 @@ takes them (`FIELD_KIND_PROPS`); a bar chart and a pie have one unit and one sca
 limits too (`overrideDropped`). In the source the thresholds judge a value in any unit; here they do not reach a gauge's tile of another unit
 than the panel's, which `overrideValues` says ("thresholds of another unit"). Thresholds in percent are a share of each series' own limits in the source and
 values of the panel's here: a series with a `min` or `max` of its own has them said too ("thresholds in percent of its own limits"). The fields of a bar chart over a table's rows are its columns, not
-its bars: only the decimals and the no-value text of all of them are carried.
+its bars: only the decimals and the no-value text of all of them are carried. A heatmap, a histogram and a state timeline take no
+settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-value text and overrides are each said (`decimals`,
+`noValue`, `overrideDropped`, `overrideValues`).
 
 **A kind that draws the answer.** The board decides by the language and the answer what a kind can draw, and shows a message for the rest. The
 converter asks the same rule (`logPanelPath` in `boards/logPath.ts`): a query that answers with log lines becomes a logs panel, whatever the

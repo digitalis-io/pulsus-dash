@@ -84,7 +84,8 @@ var (
 	// defaults and in an override's set (the client's boards/fields.ts FIELD_KIND_PROPS). A stat's
 	// min and max live in its options (T28-003), as a gauge's, a bullet's and a bar gauge's do (v39);
 	// a table's fields are its columns (v36); the bars of a bar chart and the slices of a pie share
-	// one unit and one scale (v39). Any other property is an unknown key at its place.
+	// one unit and one scale (v39). Any other property is an unknown key at its place,
+	// as vis.fields is on any other kind (T28 §6 says why).
 	fieldKindProps = map[string]kindProps{
 		"line": {defaults: []string{"decimals", "min", "max", "noValue"},
 			set: []string{"unit", "decimals", "min", "max", "noValue", "displayName", "axisPlacement", "style"}},

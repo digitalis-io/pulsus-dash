@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.6-rc · 2026-12-28 |
+| **Version** | 1.7-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (defaults, overrides, units and decimals per field, colour modes, value mappings, the editor) · M-UI5 (data links, the import corpus) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0071](../adr/0071-field-formats-on-the-chart-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -287,8 +287,24 @@ axes. **v36** (#888) gives a table's
 columns the date units (T28-003). **v39** (#565 part C) gives
 `gauge`, `bullet` and `bargauge` a stat's properties, and `barchart` and `pie` `defaults` `{ decimals, noValue }` and `set`
 `{ decimals, noValue, displayName }`. Which kind takes which property is one table on each side, `FIELD_KIND_PROPS`
-and Go `fieldKindProps`. Later parts add their keys and kinds (F-1b every other data kind, F-2 `Thresholds.mode`), each a
-version.
+and Go `fieldKindProps`. Later parts add their keys (F-2 `Thresholds.mode`), each a version.
+
+**Kinds without fields.** The other data kinds take no `vis.fields`. They MUST refuse it, as the widgets do
+(`board.json.unknownKey`), and MUST NOT ignore it: the editor offers no Overrides section there, and a change of kind to one
+holds the settings back and says so (§4.2). What applies to all of such a panel is the panel's own (`vis.unit`, `legendFormat`, the options).
+
+| Kind | Why |
+|---|---|
+| `stateTimeline` | a category is a raw value, over all rows, with one colour and one legend text. A unit per row would give one category two texts, and decimals would give two categories the same text. A state's text is its mapping's (T21-011) |
+| `histogram` | the series share one axis of bins, and what is counted is whole numbers: there is no value of one series to format |
+| `auto` | the kind that is drawn follows the answer. A line's settings would be ignored without a word where a stat or a heatmap is drawn. Choosing the kind gives them |
+| `bars` | the bars are stacked on one axis, so they have one unit. A `line` with `drawStyle: bars` takes every property of a line |
+| `heatmap` | a cell is a count of all series: it is of no one field |
+| `geomap` | the marks have one unit and are named by `legendFormat`; nothing has asked for more |
+| `logs` | lines have no fields |
+
+A kind gets fields when there is a use for them, as a version of its own.
+
 `additionalProperties: false` at every level. Identity upcast
 ([T11-016](T11-postgres-schema.md#t11-016--document-upcasters-are-golden-tested)); an older server refuses
 `vis.fields` with `board.json.unknownKey`, shown as "This server does not support field overrides yet" (`style`: "… a style per series yet").
@@ -359,7 +375,7 @@ Filed with this design, in build order:
 |---|---|---|---|---|
 | F-1 (#421) | Field config model, board spec v31 on `line` and `stat`: defaults, overrides by name, regex, type and query; per-field unit, decimals, min/max, no-value text, display name and axis placement (ADR-0071) | #405 | VIZ-140, VIZ-057 | F1, F2, F5, F6 |
 | F-1c (#565) | Panel editor Overrides section for F-1's properties on `line` and `stat`; Canvas 2D stacks per axis | F-1 | VIZ-140, VIZ-144 (first part) | F9 |
-| F-1b (#565) | Part B: a line's override `style` drawn per series by every renderer, board spec v34 (ADR-0090). Part C: gauge, bullet, bar gauge, bar chart and pie, v39. Part D: `fields` on every other data kind and `auto` | F-1 | VIZ-140, VIZ-057 | F1, F6 |
+| F-1b (#565) | Part B: a line's override `style` drawn per series by every renderer, board spec v34 (ADR-0090). Part C: gauge, bullet, bar gauge, bar chart and pie, v39. Part D was the table's columns, F-1d; the remaining kinds take no fields (§6) | F-1 | VIZ-140, VIZ-057 | F1, F6 |
 | F-1d (#888) | A table's columns: name, unit, dates, decimals, no-value text, board spec v36; set from the column's header, the Columns list and the Overrides section (it was part D of F-1b) | F-1c | VIZ-140, VIZ-144, VIZ-057, VIZ-060 | F1, F6, F7, `e2e:table-columns` |
 | F-2 (#422) | Colour modes and schemes; percent and per-field thresholds | F-1 | VIZ-057, VIZ-067 | F1, F4 |
 | F-3 (#423) | Value and range mappings with text, colour and icon; no-value text | F-1 | VIZ-141 | F3, F4, F5 |
@@ -390,3 +406,4 @@ None. Conventional choices taken: Table 5-10 overrides and value mappings move t
 | 1.4-rc | 2026-12-26 | #565 part B: §4.2 the Style property and parts held over a change of kind; T28-001 `nulls` brings its span; §5, §6 `style` (v34) and its rules; §11 F-1b by part; ADR-0090 |
 | 1.5-rc | 2026-12-27 | #888: a table's columns are fields (v36): T28-002 the names a column has, T28-003 date units, T28-006 the header alone; §4.2 names and formats set at the column; §6 `FIELD_KIND_PROPS`; §11 F-1d, from #565's part D |
 | 1.6-rc | 2026-12-28 | #565 part C: gauge, bullet, bar gauge, bar chart and pie (v39): T28-001 an override sets what its kind takes; T28-003 one unit per shared axis, a tile's own scale, where the panel's thresholds, target and limits apply; T28-006 a renamed mark keeps key, place and colour; §4.2 and §6 |
+| 1.7-rc | 2026-12-28 | #565: §6 the kinds without fields, and why; §11 F-1b ends with part C, as F-1d has the table |
