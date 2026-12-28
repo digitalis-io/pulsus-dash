@@ -53,3 +53,8 @@ export function shownTitle(title: string, states: ReadonlyMap<string, ShownState
   );
   return text === title ? title : cutText(text, MAX_TITLE);
 }
+export const shownText = (_s: string, _states: ReadonlyMap<string, ShownState>): string => '';
+export const pickedWords = (
+  _s: string,
+  _states: ReadonlyMap<string, ShownState>,
+): ReadonlyMap<string, string> => new Map();

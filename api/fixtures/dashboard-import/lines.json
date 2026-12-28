@@ -373,6 +373,7 @@
                 }
               }
             },
+            "description": "How many requests the shop answers.",
             "id": "p1",
             "grid": {
               "x": 0,
@@ -517,14 +518,6 @@
                 "args": {
                   "count": 1,
                   "what": "custom.stacking"
-                }
-              },
-              {
-                "code": "panelDescription",
-                "level": "look",
-                "at": "/dashboard/panels/0",
-                "args": {
-                  "text": "How many requests the shop answers."
                 }
               },
               {

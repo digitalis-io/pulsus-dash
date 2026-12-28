@@ -467,6 +467,59 @@ describe('unit:markdown-images', () => {
   });
 });
 
+// unit:panel-description-sanitise (VIZ-152, T24-018): a panel's description.
+describe('unit:markdown-note', () => {
+  const note = (src: string, vars?: ReadonlyMap<string, string>): Rendered =>
+    md(src, { policy: 'note', ...(vars === undefined ? {} : { vars }) });
+
+  it('has the links of a text panel', () => {
+    for (const s of [
+      '[a](https://a.test/x)',
+      '[a](/t/demo/boards)',
+      '[a](/api/dash/v1/x)',
+      '[a](/auth/login)',
+      '[a](mailto:o@a.test)',
+      '[a](javascript:alert(1))',
+      '**b** *i* `c`\n\n- one\n- two\n\n# h',
+    ])
+      expect(note(s).html, s).toBe(md(s, { policy: 'board' }).html);
+    expect(note('[a](javascript:alert(1))').html).toBe('<p>a</p>');
+    expect(
+      note('<img src=x onerror=alert(1)><b>t</b>').container.querySelector('img, b'),
+    ).toBeNull();
+  });
+
+  it('shows an image’s text: no image, and no link in its place', () => {
+    expect(note('![pic](/l.svg)').html).toBe('<p>pic</p>');
+    expect(note('![pic](https://a.test/l.png)').html).toBe('<p>pic</p>');
+    expect(note('![](https://a.test/l.png)').html).toBe('<p></p>');
+    const linked = note('[![pic](https://a.test/l.png)](https://a.test/x)').container;
+    expect(linked.querySelector('img')).toBeNull();
+    const links = linked.querySelectorAll('a');
+    expect(links).toHaveLength(1);
+    expect(links[0]?.getAttribute('href')).toBe('https://a.test/x');
+    expect(links[0]?.textContent).toContain('pic');
+  });
+
+  it('a value is text, and one part of an address', () => {
+    const vars = new Map([
+      ['a', '[x](https://a.test)'],
+      ['b', '**b**'],
+      ['c', '<img src=x onerror=alert(1)>'],
+      ['d', '../../evil?x=1#y'],
+      ['e', 'javascript:alert(1)'],
+    ]);
+    const { container } = note('$a $b $c', vars);
+    expect(container.textContent).toBe('[x](https://a.test) **b** <img src=x onerror=alert(1)>');
+    expect(container.querySelector('a, strong, img')).toBeNull();
+    expect(note('[r](https://a.test/$d)', vars).container.querySelector('a')).toHaveAttribute(
+      'href',
+      'https://a.test/..%2F..%2Fevil%3Fx%3D1%23y',
+    );
+    expect(note('[r]($e)', vars).container.querySelector('a[href^="javascript:"]')).toBeNull();
+  });
+});
+
 describe('unit:markdown-interpolate', () => {
   const V = new Map([
     ['env', 'prod'],

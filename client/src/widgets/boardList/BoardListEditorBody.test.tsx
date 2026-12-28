@@ -71,7 +71,7 @@ function Editor({
       original={initial.vis}
       onChange={(patch) => {
         if (patch.vis !== undefined) onVis(patch.vis);
-        setPanel((p) => ({ ...p, ...patch }));
+        setPanel((p) => ({ ...p, ...patch }) as WidgetPanelSpec);
       }}
       onRemove={() => undefined}
       onClose={onClose}
