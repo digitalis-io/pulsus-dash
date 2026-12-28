@@ -68,7 +68,8 @@ export const usersMessages = {
   'users.role.admin': 'Also changes contact points and routing, and manages users',
   'users.atOnce': 'A new role holds at once, on pages that are open too.',
   'users.own': 'Your own password',
-  'users.ownHint': 'It is asked for because this gives somebody the access of an administrator.',
+  'users.ownHint':
+    'It is asked for whenever somebody gets access or more of it, or an administrator loses theirs.',
   'users.resetTitle': 'New temporary password',
   'users.resetBody':
     '{name} gets a temporary password in place of the one they have now, and is signed out everywhere.',
@@ -89,6 +90,13 @@ export const usersMessages = {
   'users.deleteConfirm': 'Delete',
   'users.enableTitle': 'Enable user',
   'users.enableBody': '{name} can sign in again as {role}, with the password from before.',
+  'users.enableTemporary':
+    '{name} can sign in again as {role}, with a temporary password: the one they were given last. It is valid until {until}.',
+  'users.enableReset':
+    'Their password was replaced by somebody else on {time}, while they were disabled or since they were last an administrator. Make sure that {name} has the new one, and nobody else.',
+  'users.resetWhileAway':
+    'Their password was replaced by somebody else on {time}, since they were last an administrator. Make sure that {name} has the new one, and nobody else.',
+  'users.wasResetAt': 'Password reset {time}',
   'users.enableNeeds':
     '{name} can sign in again as {role} once you have given them a new temporary password: theirs has expired.',
   'users.enableConfirm': 'Enable',

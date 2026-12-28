@@ -1,5 +1,5 @@
 /** The stub's users (#60), in memory, with the server's rules: the etag, the last administrator, one's own account. */
-import { ApiError } from '../types';
+import { ApiError, type Role } from '../types';
 import {
   UserChangedError,
   type TemporaryPassword,
@@ -15,7 +15,8 @@ type Row = { -readonly [K in keyof User]: User[K] };
 const DAY = 86_400_000;
 /** The signed-in administrator's own, in the stub. */
 export const OWN_PASSWORD = 'correct horse battery';
-/** What the server asks before it makes somebody an administrator. */
+const ORDER: readonly Role[] = ['viewer', 'responder', 'editor', 'admin'];
+/** What the server asks before it gives somebody access, or takes an administrator's away. */
 function prove(password: string | undefined): void {
   if (password === OWN_PASSWORD) return;
   throw new ApiError('invalid', 'password', {
@@ -118,7 +119,7 @@ export class StubUsers implements UsersApi {
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw invalid('email');
     if (user.name.trim() === '') throw invalid('name');
     if (this.rows.some((r) => r.email === email)) throw refuse('users.exists');
-    if (user.role === 'admin') prove(user.password);
+    prove(user.password);
     const r: Row = {
       id: `u-new-${String(this.rows.length)}`,
       email,
@@ -141,8 +142,11 @@ export class StubUsers implements UsersApi {
     const access = (change.role ?? r.role) !== r.role || (change.active ?? r.active) !== r.active;
     if (kept !== undefined && access) throw refuse(`users.${kept}`);
     const { password, ...rest } = change;
-    const admin = (u: Pick<Row, 'active' | 'role'>): boolean => u.active && u.role === 'admin';
-    if (!admin(r) && admin({ ...r, ...rest })) prove(password);
+    const next = { role: r.role, active: r.active, ...rest };
+    const more = ORDER.indexOf(next.role) > ORDER.indexOf(r.role) || (next.active && !r.active);
+    const less = next.role !== 'admin' || (r.active && !next.active);
+    if (more || (r.role === 'admin' && less)) prove(password);
+    if (next.active) delete r.resetWhileAway;
     Object.assign(r, rest, { etag: String(Number(etag) + 1) });
     return this.view(r);
   }
@@ -152,7 +156,9 @@ export class StubUsers implements UsersApi {
     const r = this.take(id, etag);
     const { kept } = this.kept(r);
     if (kept !== undefined) throw refuse(`users.${kept}`);
-    if (r.active && r.role === 'admin') prove(password);
+    prove(password);
+    r.passwordResetAt = this.at(0);
+    if (!r.active) r.resetWhileAway = true;
     r.etag = String(Number(etag) + 1);
     return this.answer(r);
   }

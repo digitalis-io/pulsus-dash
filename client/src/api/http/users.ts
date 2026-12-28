@@ -36,10 +36,9 @@ export class HttpUsers implements UsersApi {
     );
   }
 
-  reset(id: string, etag: string, password?: string): Promise<TemporaryPassword> {
-    const own = password === undefined ? {} : { body: { password } };
+  reset(id: string, etag: string, password: string): Promise<TemporaryPassword> {
     return call(
-      () => this.client.POST(`${USERS}/{id}/password`, { ...at(id, etag), ...own }),
+      () => this.client.POST(`${USERS}/{id}/password`, { ...at(id, etag), body: { password } }),
       changed,
     );
   }

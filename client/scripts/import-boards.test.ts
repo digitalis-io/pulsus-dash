@@ -897,6 +897,26 @@ describe('an access token', () => {
     expect(server.calls).toEqual(['GET /bootstrap']);
   });
 
+  it('with somebody else’s id beside it, or stripped with the id left, says which it can be', async () => {
+    const other: typeof fetch = () =>
+      Promise.resolve(
+        Response.json(
+          {
+            error: {
+              code: 'unauthenticated',
+              message: 'this browser is signed in as somebody else',
+              hint: { reason: 'user_changed' },
+            },
+          },
+          { status: 401 },
+        ),
+      );
+    const text = `Authorization: Bearer ${TOKEN}\nX-Pulsus-User: ${ID}\n`;
+    expect(await all({ fetch: other }, '--token-file', file(text))).toBe(1);
+    expect(said.join('\n')).toContain('not that of the token’s owner');
+    expect(said.join('\n')).not.toContain('browser');
+  });
+
   it.each([
     ['two of them', `${TOKEN}\n${TOKEN.replace('a1', 'b1')}`],
     ['none', 'secret-but-no-token'],

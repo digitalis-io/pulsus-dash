@@ -55,11 +55,20 @@ export function editOf(was: User, name: string, role: Role): UserEdit {
 }
 
 /**
- * Whether a change leaves an administrator who wasn't one: the server then asks for the caller's own password. A new password for an
- * administrator needs it too.
+ * Whether the server asks for the caller's own password: for whatever gives somebody access or more of it, or takes an administrator's away.
+ * A new password for somebody needs it always.
  */
-export const makesAdmin = (was: User | null, now: Pick<User, 'active' | 'role'>): boolean =>
-  now.active && now.role === 'admin' && !(was?.active === true && was.role === 'admin');
+export function asksOwn(
+  was: Pick<User, 'active' | 'role'> | null,
+  now: Pick<User, 'active' | 'role'>,
+): boolean {
+  if (was === null) return true;
+  return (
+    ROLES.indexOf(now.role) > ROLES.indexOf(was.role) ||
+    (now.active && !was.active) ||
+    (was.role === 'admin' && (now.role !== 'admin' || (was.active && !now.active)))
+  );
+}
 
 /** How many Personal boards somebody has: all that anybody else learns of them. */
 export const boardsOf = (n: number): string =>

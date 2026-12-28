@@ -15,7 +15,7 @@ export interface UserEdit {
   readonly name?: string;
   readonly role?: Role;
   readonly active?: boolean;
-  /** The caller's own password: needed for what makes somebody an active administrator. */
+  /** The caller's own password: needed for a higher role, enabling somebody, and lowering or disabling an administrator. */
   readonly password?: string;
 }
 export type TemporaryPassword = Readonly<S['TemporaryPassword']>;
@@ -28,8 +28,8 @@ export interface UsersApi {
   add(user: UserNew): Promise<TemporaryPassword>;
   /** `UserChangedError` when `etag` isn't the user's any more; so does `reset`. */
   edit(id: string, etag: string, change: UserEdit): Promise<User>;
-  /** `password`: the caller's own, for an active administrator. */
-  reset(id: string, etag: string, password?: string): Promise<TemporaryPassword>;
+  /** `password`: the caller's own. */
+  reset(id: string, etag: string, password: string): Promise<TemporaryPassword>;
   /** The Personal boards of a disabled user, to Shared as one folder, or deleted. Both as `edit`. */
   shareBoards(id: string, etag: string): Promise<UserBoards>;
   deleteBoards(id: string, etag: string): Promise<UserBoards>;

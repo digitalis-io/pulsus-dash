@@ -2,6 +2,7 @@ import {
   FieldError,
   Input,
   Label,
+  Text,
   TextField as AriaTextField,
   type TextFieldProps as AriaTextFieldProps,
 } from 'react-aria-components';
@@ -13,6 +14,8 @@ export interface TextFieldProps extends Omit<AriaTextFieldProps, 'className' | '
   label: string;
   /** Shown, and linked by aria-describedby, when set (T08-008). */
   error?: string | null;
+  /** A line below, which a screen reader reads with the field. */
+  description?: string;
   mono?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   /** Shown in the empty input; never instead of the label. */
@@ -24,6 +27,7 @@ export interface TextFieldProps extends Omit<AriaTextFieldProps, 'className' | '
 export function TextField({
   label,
   error,
+  description,
   mono = false,
   inputRef,
   placeholder,
@@ -46,6 +50,11 @@ export function TextField({
         {...(escapeLadder ? { 'data-escape-ladder': '' } : {})}
       />
       <FieldError className={cx(styles['error'])}>{error}</FieldError>
+      {description !== undefined && (
+        <Text slot="description" className={cx(styles['description'])}>
+          {description}
+        </Text>
+      )}
     </AriaTextField>
   );
 }

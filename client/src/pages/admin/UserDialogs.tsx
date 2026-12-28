@@ -18,15 +18,7 @@ import { TextField } from '../../kit/TextField';
 import { useUnsaved } from '../../state/unsaved';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { RoleTag, Tile } from './UserParts';
-import {
-  boardsOf,
-  editOf,
-  makesAdmin,
-  refusalOf,
-  ROLES,
-  roleName,
-  type Refusal,
-} from './usersModel';
+import { asksOwn, boardsOf, editOf, refusalOf, ROLES, roleName, type Refusal } from './usersModel';
 import styles from './Users.module.css';
 
 export type UserDialog =
@@ -41,8 +33,6 @@ export interface UserDialogsProps {
   readonly users: () => Promise<UsersApi>;
   readonly now: () => number;
   readonly timeZone: string;
-  /** The e-mail of who is signed in. */
-  readonly self: string;
   /** A change was made: the user after it, and what to say; `shared`: boards of theirs went to Shared. */
   readonly onChanged: (user: User, said: string, shared?: boolean) => void;
   /** Nothing was made, but the list may be old. `fatal`: the caller may not manage users any more. */
@@ -111,10 +101,13 @@ function useChange(p: UserDialogsProps, first: User | null, password: boolean) {
 }
 
 /**
- * The caller's own password, for what makes somebody an administrator. It is in this state only, and in the request. The server decides:
- * when it asks where the page didn't expect it, the field shows from then on.
+ * The caller's own password, for what gives somebody access or takes an administrator's away. It is in this state only, while the field shows,
+ * and in the request. The server decides: when it asks where the page didn't expect it, the field shows from then on.
+ *
+ * It proves that the caller is there, so no browser may fill it in: `new-password` is the value for which browsers offer no saved
+ * password (they ignore `off` there), and nothing says whose it is.
  */
-function useOwn(expected: boolean, change: ReturnType<typeof useChange>, self: string) {
+function useOwn(expected: boolean, change: ReturnType<typeof useChange>) {
   const { refusal, setRefusal, busy } = change;
   const [value, setValue] = useState('');
   const [told, setTold] = useState(false);
@@ -122,6 +115,7 @@ function useOwn(expected: boolean, change: ReturnType<typeof useChange>, self: s
   const wrong = refusal?.at === 'password';
   if (wrong && !expected && !told) setTold(true);
   const asks = expected || told;
+  if (!asks && value !== '') setValue('');
   useEffect(() => {
     if (wrong) input.current?.querySelector<HTMLInputElement>('[name="own"]')?.focus();
   }, [wrong, refusal]);
@@ -135,14 +129,12 @@ function useOwn(expected: boolean, change: ReturnType<typeof useChange>, self: s
       return true;
     },
     field: asks ? (
-      <div ref={input} className={cx(styles['withHint'])}>
-        {/* For password managers: whose password this is. */}
-        <input type="text" autoComplete="username" value={self} readOnly hidden />
+      <div ref={input}>
         <TextField
           label={tu('users.own')}
           name="own"
           type="password"
-          autoComplete="current-password"
+          autoComplete="new-password"
           isReadOnly={busy}
           value={value}
           onChange={(v) => {
@@ -150,8 +142,8 @@ function useOwn(expected: boolean, change: ReturnType<typeof useChange>, self: s
             setRefusal(null);
           }}
           error={wrong ? refusal.text : null}
+          description={tu('users.ownHint')}
         />
-        <p className={cx(styles['hint'])}>{tu('users.ownHint')}</p>
       </div>
     ) : null,
   };
@@ -243,7 +235,7 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
   const [role, setRole] = useState<Role>(p.was?.role ?? 'viewer');
   const form = useRef<HTMLFormElement>(null);
   const change = was === null ? {} : editOf(was, name, role);
-  const own = useOwn(makesAdmin(was, { active: was?.active ?? true, role }), changing, p.self);
+  const own = useOwn(asksOwn(was, { active: was?.active ?? true, role }), changing);
   const dirty = was === null ? email !== '' || name !== '' : Object.keys(change).length > 0;
   useUnsaved(dirty);
   // What somebody else changed meanwhile shows here at once, unless this person had changed it too.
@@ -276,7 +268,7 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
     const proof = own.password === undefined ? {} : { password: own.password };
     void run(async (api, user) => {
       if (user === null) {
-        const made = await api.add({ email, name, role, ...proof });
+        const made = await api.add({ email, name, role, password: own.password ?? '' });
         p.onChanged(made.user, tu('users.added', { name: made.user.name }));
         p.onMade(made);
         return;
@@ -352,6 +344,13 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
           {was !== null && role !== was.role && (
             <p className={cx(styles['hint'])}>{tu('users.atOnce')}</p>
           )}
+          {was !== null && role === 'admin' && role !== was.role && (
+            <WasReset
+              user={was}
+              text="users.resetWhileAway"
+              moment={(at) => formatMoment(Date.parse(at), p.now(), p.timeZone)}
+            />
+          )}
           {own.field}
         </div>
         <Alert refusal={refusal} />
@@ -382,6 +381,23 @@ function Actions(p: {
   );
 }
 
+/** Says, before somebody gets access back, that their password was replaced meanwhile: whoever did that may be who has it now. */
+function WasReset(p: {
+  readonly user: User;
+  readonly text: 'users.enableReset' | 'users.resetWhileAway';
+  readonly moment: (at: string) => string;
+}): JSX.Element | null {
+  const { passwordResetAt: at, resetWhileAway, name } = p.user;
+  if (at === undefined || resetWhileAway !== true) return null;
+  const s = StateEncoding.watch;
+  return (
+    <p className={cx(styles['error'], s.className)}>
+      <span aria-hidden="true">{s.glyph}</span>
+      <span>{tu(p.text, { name, time: p.moment(at) })}</span>
+    </p>
+  );
+}
+
 /** Whom the dialog is about. */
 function Who({ user }: { readonly user: User }): JSX.Element {
   return (
@@ -409,14 +425,16 @@ function Confirm(
   const boards = boardsOf(was.personalBoards ?? 0);
   const nothingLeft = (kind === 'share' || kind === 'delete') && was.personalBoards === undefined;
   const asks =
-    was.role === 'admin' && (kind === 'reset' ? was.active : kind === 'enable' && !was.active);
-  const own = useOwn(asks, change, p.self);
+    kind === 'reset' ||
+    ((kind === 'enable' || kind === 'disable') &&
+      asksOwn(was, { role: was.role, active: kind === 'enable' }));
+  const own = useOwn(asks, change);
   const send = (): void => {
     if (own.missing()) return;
     const { password } = own;
     void run(async (api) => {
       if (kind === 'reset') {
-        const made = await api.reset(was.id, was.etag, password);
+        const made = await api.reset(was.id, was.etag, password ?? '');
         p.onChanged(made.user, tu('users.wasReset', { name: made.user.name }));
         p.onMade(made);
         return;
@@ -446,8 +464,13 @@ function Confirm(
       p.onClose();
     });
   };
+  const moment = (at: string): string => formatMoment(Date.parse(at), p.now(), p.timeZone);
   const body: UsersMessageId =
-    kind === 'enable' && was.password === 'expired' ? 'users.enableNeeds' : `users.${kind}Body`;
+    kind !== 'enable' || was.password === 'own'
+      ? `users.${kind}Body`
+      : was.password === 'expired'
+        ? 'users.enableNeeds'
+        : 'users.enableTemporary';
   return (
     <Shell title={tu(`users.${kind}Title`)} icon={ICON[kind]} busy={busy} onClose={p.onClose}>
       <form
@@ -463,12 +486,18 @@ function Confirm(
           <Who user={was} />
           {!nothingLeft && (
             <p className={cx(styles['line'])}>
-              {tu(body, { name: was.name, role: roleName(was.role), boards })}
+              {tu(body, {
+                name: was.name,
+                role: roleName(was.role),
+                boards,
+                until: was.temporaryUntil === undefined ? '' : moment(was.temporaryUntil),
+              })}
             </p>
           )}
           {kind === 'disable' && was.personalBoards !== undefined && (
             <p className={cx(styles['line'])}>{tu('users.disableBoards', { boards })}</p>
           )}
+          {kind === 'enable' && <WasReset user={was} text="users.enableReset" moment={moment} />}
           {own.field}
         </div>
         <Alert refusal={refusal} />

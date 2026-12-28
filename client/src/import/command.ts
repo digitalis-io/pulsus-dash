@@ -195,6 +195,11 @@ async function meet(
 ): Promise<{ send: Send; first: unknown }> {
   const send = sendTo(base, w, who);
   const b = await send('GET', '/bootstrap');
+  // With a token the general text, about a browser, is wrong.
+  if (who !== null && 'token' in who && text(b.body, 'error', 'hint', 'reason') === 'user_changed')
+    throw new Error(
+      'the id in the token file is not that of the token’s owner, or the access token did not arrive there; see whether a proxy takes it out',
+    );
   if (b.status !== 200) throw new Error(refusal(b));
   if (who === null || 'cookie' in who) return { send, first: b.body };
   const user = text(b.body, 'principal', 'id');

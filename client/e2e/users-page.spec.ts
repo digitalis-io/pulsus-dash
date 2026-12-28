@@ -54,6 +54,7 @@ test.describe('e2e:users-page', () => {
     await expect(form.getByLabel('E-mail')).toBeFocused();
     await form.getByLabel('E-mail').fill(mail);
     await form.getByLabel('Name').fill(name);
+    await form.getByLabel('Your own password').fill(ADA.password);
     await axe(page);
     await page.keyboard.press('Enter');
     const secret = page.getByLabel(`Temporary password of ${name}`);
@@ -121,10 +122,9 @@ test.describe('e2e:users-page', () => {
     await page.reload();
 
     await choose(page, name, 'Disable…');
-    await page
-      .getByRole('dialog', { name: 'Disable user' })
-      .getByRole('button', { name: 'Disable' })
-      .click();
+    const disable = page.getByRole('dialog', { name: 'Disable user' });
+    await disable.getByLabel('Your own password').fill(ADA.password); // she is an administrator
+    await disable.getByRole('button', { name: 'Disable' }).click();
     await expect(row(page, mail)).toContainText('Disabled');
     await expect(row(page, ADA.email)).toContainText('Last administrator');
     await hers.getByRole('button', { name: 'Add user' }).click();
