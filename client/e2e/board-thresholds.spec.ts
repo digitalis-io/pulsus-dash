@@ -308,6 +308,34 @@ test.describe('e2e:board-thresholds (fake)', () => {
     expect(await sparkInk(page, 'Plain')).toBe(0);
   });
 
+  test('e2e:board-stat-low: no threshold text without room for it', async ({
+    page,
+    request,
+  }, info) => {
+    const vis = {
+      kind: 'stat',
+      thresholds: { direction: 'above', steps: [{ value: 1, state: 'failing', label: '' }] },
+    };
+    uid = await createBoard(request, `E8l ${info.project.name} ${crypto.randomUUID()}`, [
+      { id: 'p-1', title: 'Low', text: GAUGE_ONE, grid: [0, 0, 3, 2], vis },
+      { id: 'p-2', title: 'High', text: GAUGE_ONE, grid: [3, 0, 3, 5], vis },
+    ]);
+    await page.goto(boardUrl(uid));
+    for (const [title, seen] of [
+      ['Low', false],
+      ['High', true],
+    ] as const) {
+      const text = panel(page, title).locator('[data-stat-threshold]');
+      await expect(text).toHaveCSS('opacity', seen ? '1' : '0');
+      // Seen, it is whole.
+      const cut = await text.evaluate((el) => {
+        const box = el.closest('[data-stat-stack]')?.getBoundingClientRect();
+        return el.getBoundingClientRect().bottom > (box?.bottom ?? 0) + 0.5;
+      });
+      expect(cut, title).toBe(!seen);
+    }
+  });
+
   test('e2e:board-stat-graph-none', async ({ page, request }, info) => {
     test.setTimeout(120_000);
     // #297: graph mode none draws the value alone; the same series with the default draws both.

@@ -1459,6 +1459,13 @@ li[data-hovered] > .legendItem {
   transition: color var(--motion-range-follow) var(--motion-easing-out);
 }
 
+/* No room under the value: 8 + 40 + 20 px. The state is the header's tag; assistive technology keeps the text. */
+@container (height < 68px) {
+  .statThreshold {
+    opacity: 0;
+  }
+}
+
 .statStack[data-trend] .statThreshold {
   top: calc(var(--space-2) + var(--value-line));
 }

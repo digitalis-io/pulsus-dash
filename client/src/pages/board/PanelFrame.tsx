@@ -332,6 +332,14 @@ export function statIssues(view: PanelView): string | null {
   return parts.length === 0 ? null : parts.join(' · ');
 }
 
+/** The unit beside a panel's title; none where every value is written with it, so the title has the room. */
+function headUnit(view: PanelView): string | null {
+  if (view.kind !== 'frame' && view.kind !== 'histogram') return null;
+  if (view.kind === 'frame' && VALUE_KINDS.has(view.spec.kind)) return null;
+  return unitLabel(view.spec.unit);
+}
+const VALUE_KINDS: ReadonlySet<string> = new Set(['stat', 'gauge', 'bullet']);
+
 /**
  * The stat tile (§3.9, §4.4; #282 Part 2a): the chart fills the body, and the threshold text is
  * the subline over it, under the value; the chip is the header's tag.
@@ -1200,8 +1208,7 @@ export const PanelPreview = memo(function PanelPreview({
   const onNarrow = useCallback(() => {
     dispatch({ type: 'zoom', dir: 'in' });
   }, [dispatch]);
-  const unit =
-    view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
+  const unit = headUnit(view);
   const health = panelHealth(view);
   const ground = useStatGround(view);
   // A bar chart previews with its pick context and no pick (plan #173 Part 3b §4.3).
@@ -1436,8 +1443,7 @@ const DataPanelFrame = forwardRef<
   const frameSize = useRef<FrameSize | null>(null);
   // The alert window's chart keeps its own (#527).
   const alertSize = useRef<FrameSize | null>(null);
-  const unit =
-    view.kind === 'frame' || view.kind === 'histogram' ? unitLabel(view.spec.unit) : null;
+  const unit = headUnit(view);
   // A stat's state (#282 Part 2a): the header tag, the failing ring and glow, the board's count.
   const health = panelHealth(view);
   const ground = useStatGround(view);
