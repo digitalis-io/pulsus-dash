@@ -11,6 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Whether the process is alive */
         get: operations["getHealthz"];
         put?: never;
         post?: never;
@@ -27,6 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Whether the server has started */
         get: operations["getStartupz"];
         put?: never;
         post?: never;
@@ -43,6 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Whether the server can serve: its database and schema */
         get: operations["getReadyz"];
         put?: never;
         post?: never;
@@ -59,6 +62,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** The server's version and commit */
         get: operations["getVersion"];
         put?: never;
         post?: never;
@@ -75,6 +79,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** What a page needs first: who asks, the organisation, its tenants */
         get: operations["getBootstrap"];
         put?: never;
         post?: never;
@@ -91,6 +96,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Whether people have to sign in, and how */
         get: operations["getSignInOptions"];
         put?: never;
         post?: never;
@@ -109,7 +115,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Opens a session under a new id and sets its cookie, and one that marks the browser as known. A temporary password opens none: it needs new_password in the same request, which is read only then. */
+        /**
+         * Sign in with e-mail and password, and get a session cookie
+         * @description Opens a session under a new id and sets its cookie, and one that marks the browser as known. A temporary password opens none: it needs new_password in the same request, which is read only then.
+         */
         post: operations["signInWithPassword"];
         delete?: never;
         options?: never;
@@ -126,7 +135,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Ends the session and clears its cookie. Without a session it does nothing. */
+        /**
+         * End this session, or all sessions of the user
+         * @description Ends the session and clears its cookie. Without a session it does nothing.
+         */
         post: operations["signOut"];
         delete?: never;
         options?: never;
@@ -143,7 +155,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Sets the signed-in user's password, ends all their sessions and gives this browser a new one. A wrong current password counts as a failed sign-in does. */
+        /**
+         * Change your own password; ends your other sessions
+         * @description Sets the signed-in user's password, ends all their sessions and gives this browser a new one. A wrong current password counts as a failed sign-in does.
+         */
         post: operations["changePassword"];
         delete?: never;
         options?: never;
@@ -158,10 +173,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Every user by e-mail, disabled ones too. Hand-written handler; excluded from server generation. */
+        /**
+         * List the users
+         * @description Every user by e-mail, disabled ones too. Hand-written handler; excluded from server generation.
+         */
         get: operations["listUsers"];
         put?: never;
-        /** @description Adds an active user with a temporary password, valid 72 h, which is in this one answer only. Hand-written handler; excluded from server generation. */
+        /**
+         * Add a user with a temporary password
+         * @description Adds an active user with a temporary password, valid 72 h, which is in this one answer only. Hand-written handler; excluded from server generation.
+         */
         post: operations["addUser"];
         delete?: never;
         options?: never;
@@ -182,7 +203,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation. */
+        /**
+         * Change a user's name or role, or disable them
+         * @description Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
+         */
         patch: operations["editUser"];
         trace?: never;
     };
@@ -195,7 +219,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions and forgets their failed sign-ins. No body. Hand-written handler; excluded from server generation. */
+        /**
+         * Give a user a new temporary password
+         * @description Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions and forgets their failed sign-ins. No body. Hand-written handler; excluded from server generation.
+         */
         post: operations["resetUserPassword"];
         delete?: never;
         options?: never;
@@ -212,7 +239,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Moves the Personal area of a disabled user to Shared, as one folder named after them, when If-Match equals the etag.  No body. Hand-written handler; excluded from server generation. */
+        /**
+         * Move the Personal boards of a disabled user to Shared
+         * @description Moves the Personal area of a disabled user to Shared, as one folder named after them, when If-Match equals the etag.  No body. Hand-written handler; excluded from server generation.
+         */
         post: operations["shareUserBoards"];
         delete?: never;
         options?: never;
@@ -230,7 +260,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Deletes the boards and folders in the Personal area of a disabled user, when If-Match equals the etag. No body. Hand-written handler; excluded from server generation. */
+        /**
+         * Delete the Personal boards of a disabled user
+         * @description Deletes the boards and folders in the Personal area of a disabled user, when If-Match equals the etag. No body. Hand-written handler; excluded from server generation.
+         */
         delete: operations["deleteUserBoards"];
         options?: never;
         head?: never;
@@ -246,7 +279,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description CSP violation reports (T18-003). Hand-written handler; excluded from server generation. */
+        /**
+         * Take a browser's report of a blocked resource
+         * @description CSP violation reports (T18-003). Hand-written handler; excluded from server generation.
+         */
         post: operations["postCspReport"];
         delete?: never;
         options?: never;
@@ -261,8 +297,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List boards, or find them by title or tag */
         get: operations["listBoards"];
         put?: never;
+        /** Create a board */
         post: operations["createBoard"];
         delete?: never;
         options?: never;
@@ -277,9 +315,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Read a board */
         get: operations["getBoard"];
+        /** Save a board as its next version */
         put: operations["updateBoard"];
         post?: never;
+        /** Delete a board */
         delete: operations["deleteBoard"];
         options?: never;
         head?: never;
@@ -294,7 +335,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Moves a board into a folder. Its version, ETag and link stay (#877). A move from Shared to Personal by which others lose something needs confirm (#879). */
+        /**
+         * Move a board to another folder
+         * @description Moves a board into a folder. Its version, ETag and link stay (#877). A move from Shared to Personal by which others lose something needs confirm (#879).
+         */
         put: operations["moveBoard"];
         post?: never;
         delete?: never;
@@ -310,7 +354,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The newest import of a board with its report (#888). Records from before a move to Shared are their author's alone. */
+        /**
+         * Read the report of a board's last import
+         * @description The newest import of a board with its report (#888). Records from before a move to Shared are their author's alone.
+         */
         get: operations["getBoardImport"];
         put?: never;
         post?: never;
@@ -329,7 +376,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description The live boards the caller may see that were imported from the given keys, at most 1000, by key, then uid (#888). */
+        /**
+         * Find boards that were imported before
+         * @description The live boards the caller may see that were imported from the given keys, at most 1000, by key, then uid (#888).
+         */
         post: operations["lookupBoardImports"];
         delete?: never;
         options?: never;
@@ -344,7 +394,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The folders of Shared and of the caller's Personal area, and at most 2000 boards of each, each with where it is; both by title, ignoring case, then uid (#877, #879). */
+        /**
+         * List every folder, and where each board is
+         * @description The folders of Shared and of the caller's Personal area, and at most 2000 boards of each, each with where it is; both by title, ignoring case, then uid (#877, #879).
+         */
         get: operations["getBoardTree"];
         put?: never;
         post?: never;
@@ -363,6 +416,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Create a folder */
         post: operations["createFolder"];
         delete?: never;
         options?: never;
@@ -380,11 +434,17 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Deletes a folder and moves its boards and folders to its parent. No board is deleted. */
+        /**
+         * Delete a folder; what is in it moves up
+         * @description Deletes a folder and moves its boards and folders to its parent. No board is deleted.
+         */
         delete: operations["deleteFolder"];
         options?: never;
         head?: never;
-        /** @description Renames a folder, moves it with all it holds, or both. A move from Shared to Personal by which others lose something needs confirm; alert rules filed in the folder then go to the top level of Shared (#879). */
+        /**
+         * Rename or move a folder
+         * @description Renames a folder, moves it with all it holds, or both. A move from Shared to Personal by which others lose something needs confirm; alert rules filed in the folder then go to the top level of Shared (#879).
+         */
         patch: operations["updateFolder"];
         trace?: never;
     };
@@ -395,6 +455,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List your starred boards */
         get: operations["listStarredBoards"];
         put?: never;
         post?: never;
@@ -412,8 +473,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /** Star a board */
         put: operations["starBoard"];
         post?: never;
+        /** Take the star off a board */
         delete: operations["unstarBoard"];
         options?: never;
         head?: never;
@@ -427,6 +490,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List the boards you opened last */
         get: operations["listRecentBoards"];
         put?: never;
         post?: never;
@@ -444,6 +508,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /** Note that you opened a board */
         put: operations["recordBoardView"];
         post?: never;
         delete?: never;
@@ -459,10 +524,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's annotations overlapping [from, to] (at <= to AND coalesce(end_at, at) >= from), inside the data scope and the filters, newest first (at, then id, descending), at most `limit`, with the keyset cursor of the next page (plan */
+        /**
+         * List the annotations in a time range
+         * @description The organisation's annotations overlapping [from, to] (at <= to AND coalesce(end_at, at) >= from), inside the data scope and the filters, newest first (at, then id, descending), at most `limit`, with the keyset cursor of the next page (plan #64 Part C §3.4, T24 §5.9). Organisation-scoped; no tenant parameter (D12). Hand-written handler; excluded from server generation.
+         */
         get: operations["listAnnotations"];
         put?: never;
-        /** @description Records a deploy, configuration change, feature flag change or note, with an annotation.create audit event (T11-017). The body is at most 16 KiB. Hand-written handler; excluded from server generation. */
+        /**
+         * Record a deployment, a change or a note
+         * @description Records a deploy, configuration change, feature flag change or note, with an annotation.create audit event (T11-017). The body is at most 16 KiB. Hand-written handler; excluded from server generation.
+         */
         post: operations["createAnnotation"];
         delete?: never;
         options?: never;
@@ -480,7 +551,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Deletes an annotation, with an annotation.delete audit event. Hand-written handler; excluded from server generation. */
+        /**
+         * Delete an annotation
+         * @description Deletes an annotation, with an annotation.delete audit event. Hand-written handler; excluded from server generation.
+         */
         delete: operations["deleteAnnotation"];
         options?: never;
         head?: never;
@@ -494,10 +568,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's live alert rules matching q, link, board, team, folder, kind, severity and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching every filter but link, state and the cursor (ALR-102, plan */
+        /**
+         * List alert rules, with filters
+         * @description The organisation's live alert rules matching q, link, board, team, folder, kind, severity and state, newest head first then uid, at most `limit`, with the keyset cursor of the next page and the link facets over the rules matching every filter but link, state and the cursor (ALR-102, plan #524 Part A, #529). Only the rules the caller can read are listed, counted in the facets and paged (T11-024, #530); the others are absent. A board filter lists nothing unless a live board has the uid and the caller holds board.read on it; an unknown folder lists nothing. link=unlinked and link=drifted keep the rules with at least one link in that state, and the facets count them among the linked rules (#579). Hand-written handler; excluded from server generation.
+         */
         get: operations["listAlertRules"];
         put?: never;
-        /** @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its link rows are stored with their states against the board heads (#579); boards are not changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation. */
+        /**
+         * Create an alert rule
+         * @description Creates a rule at version 1, with an alert_rule.create audit event and a dash_alerting_rules notification at commit. Its link rows are stored with their states against the board heads (#579); boards are not changed. The caller's data scope must cover the queries (T16-036). Needs alert.rule.write on spec.ownerTeam and board.read on each link's board (#530); the local principal holds every permission (D12). With an Idempotency-Key (#629) the organisation's key is kept for 24 h with the SHA-256 of the canonical spec: the create's 201 answer (uid, ETag, Location and body) is stored with it, and a repeat with the same spec writes nothing and answers that 201 verbatim with Idempotent-Replayed: true, even if the rule has been edited or deleted since; the same key with another spec is 422. Every check of a create runs first on a repeat too, and the stored answer replays only to a caller who can read the rule it created (live or deleted); anyone else gets 403 idempotency_replay_forbidden without it (#530, #527). A key a rules/batch holds live is 422 (#527). Hand-written handler; excluded from server generation.
+         */
         post: operations["createAlertRule"];
         delete?: never;
         options?: never;
@@ -512,7 +592,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The values of a rule list filter (#529): the linked live boards, the owner teams or the folders of the live rules the caller can read whose label or value contains q (ASCII case-insensitive; absent: all), in keyset pages of at most `limit` by label then value (byte order). A value is offered only while a rule carrying it passes the read check (T11-024, #530), and a board only while the caller holds board.read on it. A team is {value, label: the team}; a folder {uid, title, detail: uid}; a board {uid, title, detail: "‹folder title› · ‹uid›"}. One READ ONLY snapshot under one 5 s deadline over the whole request (the readable set, the transaction, pages and permission checks), past which it answers 503 with no items; a restricted data scope is refused as for the list. Hand-written handler; excluded from server generation. */
+        /**
+         * The values that the rule list can be filtered by
+         * @description The values of a rule list filter (#529): the linked live boards, the owner teams or the folders of the live rules the caller can read whose label or value contains q (ASCII case-insensitive; absent: all), in keyset pages of at most `limit` by label then value (byte order). A value is offered only while a rule carrying it passes the read check (T11-024, #530), and a board only while the caller holds board.read on it. A team is {value, label: the team}; a folder {uid, title, detail: uid}; a board {uid, title, detail: "‹folder title› · ‹uid›"}. One READ ONLY snapshot under one 5 s deadline over the whole request (the readable set, the transaction, pages and permission checks), past which it answers 503 with no items; a restricted data scope is refused as for the list. Hand-written handler; excluded from server generation.
+         */
         get: operations["listAlertRuleFilterOptions"];
         put?: never;
         post?: never;
@@ -531,7 +614,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Creates 1 to 8 rules at version 1 in one transaction, all or none (#527, ALR-090: promoting a panel's display thresholds). Each spec is checked as a create checks it, its fields at /rules/<i>/spec pointers, and each needs alert.rule.write on its ownerTeam and board.read on each link's board (a refusal at /rules/<i>/spec/links/<j>/board); an unknown tenant is found in the transaction (/rules/<i>/spec/tenant). Each rule has its own alert_rule.create audit event and notification. With an Idempotency-Key the organisation's key is kept 24 h in its own table with the SHA-256 of the canonical specs in order: the batch's 201 answer is stored with it, and a repeat with the same specs writes nothing and answers that 201 verbatim with Idempotent-Replayed: true to a caller who can read every rule it made (live or deleted), otherwise 403 idempotency_replay_forbidden; other specs, or a key a single create holds live, are 422. A create and a batch with one key are serialised by the key's advisory lock. Hand-written handler; excluded from server generation. */
+        /**
+         * Create up to eight rules, all or none
+         * @description Creates 1 to 8 rules at version 1 in one transaction, all or none (#527, ALR-090: promoting a panel's display thresholds). Each spec is checked as a create checks it, its fields at /rules/<i>/spec pointers, and each needs alert.rule.write on its ownerTeam and board.read on each link's board (a refusal at /rules/<i>/spec/links/<j>/board); an unknown tenant is found in the transaction (/rules/<i>/spec/tenant). Each rule has its own alert_rule.create audit event and notification. With an Idempotency-Key the organisation's key is kept 24 h in its own table with the SHA-256 of the canonical specs in order: the batch's 201 answer is stored with it, and a repeat with the same specs writes nothing and answers that 201 verbatim with Idempotent-Replayed: true to a caller who can read every rule it made (live or deleted), otherwise 403 idempotency_replay_forbidden; other specs, or a key a single create holds live, are 422. A create and a batch with one key are serialised by the key's advisory lock. Hand-written handler; excluded from server generation.
+         */
         post: operations["createAlertRules"];
         delete?: never;
         options?: never;
@@ -546,7 +632,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Every live rule the caller can read matching the list's filters (q, link, board, team, folder, kind, severity, state) as one canonical YAML stream (#672, ALR-103, T11 §4.9): a kind AlertRule document per rule (apiVersion dash.pulsus.io/v1, metadata uid and folder uid, the head spec), by uid in byte order; no rules is an empty body. Read in one READ ONLY snapshot (5 s statements, 20 s in all); only readable rules are exported and counted (T11-024, #530). Titles are not redacted. At most 500 rules and 16 MiB. The static path is matched before {uid}. Hand-written handler; excluded from server generation. */
+        /**
+         * Export rules as YAML
+         * @description Every live rule the caller can read matching the list's filters (q, link, board, team, folder, kind, severity, state) as one canonical YAML stream (#672, ALR-103, T11 §4.9): a kind AlertRule document per rule (apiVersion dash.pulsus.io/v1, metadata uid and folder uid, the head spec), by uid in byte order; no rules is an empty body. Read in one READ ONLY snapshot (5 s statements, 20 s in all); only readable rules are exported and counted (T11-024, #530). Titles are not redacted. At most 500 rules and 16 MiB. The static path is matched before {uid}. Hand-written handler; excluded from server generation.
+         */
         get: operations["exportAlertRules"];
         put?: never;
         post?: never;
@@ -565,7 +654,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Imports a stream of kind AlertRule YAML documents as the export writes them (#682, ALR-103, T11-020, T11 §4.9). The YAML is read strictly: no aliases, anchors, merge keys, explicit tags, duplicate or non-scalar keys, nesting past 64 levels or numbers outside JSON's grammar; each document is checked as a save would check it and classified against the rule with its uid: create, update, unchanged, restore (a deleted rule back under its id) or refused, the first refusal in the order invalid, reservedUid, duplicateUid, unknownFolder, forbidden, managed, invalid (tenant), folderMove. A rule the caller cannot read is reported as an unused uid (T16-036). A dry run (dryRun=true) writes nothing and answers the report with its digest; a commit (dryRun=false) sends that digest back, recomputes the report under its locks and writes every item in one transaction, all or none. New and restored rules start paused (T11-020); versions are written with source import and audited alert_rule.import.create, .update and .restore. At most 500 documents and 16 MiB (its own body limit, T06-021). The static path is matched before {uid}. Hand-written handler; excluded from server generation. */
+        /**
+         * Import rules from YAML, after a dry run
+         * @description Imports a stream of kind AlertRule YAML documents as the export writes them (#682, ALR-103, T11-020, T11 §4.9). The YAML is read strictly: no aliases, anchors, merge keys, explicit tags, duplicate or non-scalar keys, nesting past 64 levels or numbers outside JSON's grammar; each document is checked as a save would check it and classified against the rule with its uid: create, update, unchanged, restore (a deleted rule back under its id) or refused, the first refusal in the order invalid, reservedUid, duplicateUid, unknownFolder, forbidden, managed, invalid (tenant), folderMove. A rule the caller cannot read is reported as an unused uid (T16-036). A dry run (dryRun=true) writes nothing and answers the report with its digest; a commit (dryRun=false) sends that digest back, recomputes the report under its locks and writes every item in one transaction, all or none. New and restored rules start paused (T11-020); versions are written with source import and audited alert_rule.import.create, .update and .restore. At most 500 documents and 16 MiB (its own body limit, T06-021). The static path is matched before {uid}. Hand-written handler; excluded from server generation.
+         */
         post: operations["importAlertRules"];
         delete?: never;
         options?: never;
@@ -582,7 +674,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Plans the draft's condition ref as the evaluator's tick does (the same planner: expansion, rate, the fan-out regex, filters, step = the ref's planStepMs or the interval, rate window by its scrapeMs; in the interactive class) and runs that exact text as a range query over [from, to] on the rule's own step grid (#528 Part A, T16 §5.1). No verdict: the backtest is #627. Every refusal before the run makes no PulsusDB call: the body (at most 256 KiB, exactly draft, from and to, integers), the draft (every check of a save; fields at /draft pointers), the window (0 ≤ from < to; to at most the PromQL or LogQL bound), the step (at most 7 d, rule.preview.stepTooLarge) and the grid (at most 11 000 steps, range.too_long), the tenant binding of the organisation (rule.tenant.unknown) and the data scope (T16-036). A planner refusal is at /draft/queries/<i>/text with its key; a LogQL query that answers log lines is rule.preview.notMetric. Hand-written handler; excluded from server generation. */
+        /**
+         * Run the query of a draft rule for its preview
+         * @description Plans the draft's condition ref as the evaluator's tick does (the same planner: expansion, rate, the fan-out regex, filters, step = the ref's planStepMs or the interval, rate window by its scrapeMs; in the interactive class) and runs that exact text as a range query over [from, to] on the rule's own step grid (#528 Part A, T16 §5.1). No verdict: the backtest is #627. Every refusal before the run makes no PulsusDB call: the body (at most 256 KiB, exactly draft, from and to, integers), the draft (every check of a save; fields at /draft pointers), the window (0 ≤ from < to; to at most the PromQL or LogQL bound), the step (at most 7 d, rule.preview.stepTooLarge) and the grid (at most 11 000 steps, range.too_long), the tenant binding of the organisation (rule.tenant.unknown) and the data scope (T16-036). A planner refusal is at /draft/queries/<i>/text with its key; a LogQL query that answers log lines is rule.preview.notMetric. Hand-written handler; excluded from server generation.
+         */
         post: operations["previewAlertRule"];
         delete?: never;
         options?: never;
@@ -599,7 +694,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description One chunk of a backtest (#578, T16 §4.5): the draft's condition ref planned as the evaluator's tick plans it (PlanWith, the backtest class: interactive lane and budget, never alerting, T16-010) and read as a range query on the rule's grid over [from, to]: the first tick at or after from and the last at or before to with t ≡ offset (mod interval), offset 0 for a draft and the evaluator's offset of the saved rule ruleUid (read as getAlertRule does: 404 at /ruleUid when unknown or unreadable). At most 10 000 points (rule.backtest.chunkTooLong at /to). pastMs reads the same grid shifted back by pastMs (the change condition's v(t − over)); from − pastMs must be at least 0. A chunk with no tick of the grid answers 200 {"ticks":0} with X-Pulsus-Ticks: 0 whatever the Accept, and reads nothing. At most 500 series: the 501st ends the stream, truncated with the warning backtest.series_cap. DSF when Accept lists application/vnd.pulsus.dash-stream;v=1, else the range JSON body. Needs alert.rule.write on ownerTeam (403 forbidden with request_access owner_team; 503 when the authoriser fails). Every refusal before the read makes no PulsusDB call. Hand-written handler; excluded from server generation. */
+        /**
+         * Replay a draft rule over past data, one part at a time
+         * @description One chunk of a backtest (#578, T16 §4.5): the draft's condition ref planned as the evaluator's tick plans it (PlanWith, the backtest class: interactive lane and budget, never alerting, T16-010) and read as a range query on the rule's grid over [from, to]: the first tick at or after from and the last at or before to with t ≡ offset (mod interval), offset 0 for a draft and the evaluator's offset of the saved rule ruleUid (read as getAlertRule does: 404 at /ruleUid when unknown or unreadable). At most 10 000 points (rule.backtest.chunkTooLong at /to). pastMs reads the same grid shifted back by pastMs (the change condition's v(t − over)); from − pastMs must be at least 0. A chunk with no tick of the grid answers 200 {"ticks":0} with X-Pulsus-Ticks: 0 whatever the Accept, and reads nothing. At most 500 series: the 501st ends the stream, truncated with the warning backtest.series_cap. DSF when Accept lists application/vnd.pulsus.dash-stream;v=1, else the range JSON body. Needs alert.rule.write on ownerTeam (403 forbidden with request_access owner_team; 503 when the authoriser fails). Every refusal before the read makes no PulsusDB call. Hand-written handler; excluded from server generation.
+         */
         post: operations["runAlertBacktest"];
         delete?: never;
         options?: never;
@@ -616,7 +714,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description The context of a backtest (#578, T16 §4.5): each series' label set (merged with the rule's labels, the rule's win, then severity unless set, alertname = title, alertstate and pulsus_state firing) routed through the routed notification policy (version 0: one group rule with the built-in root's timings); and the incident history of the series' entity_id values over [from − 30 min, to] (at most 1 000): {available:false} until incident grouping exists (#678), {available:true, incidents:[]} with no read when no series has an entity_id. Needs alert.rule.write on ownerTeam. Hand-written handler; excluded from server generation. */
+        /**
+         * Where the alerts of a backtest would go
+         * @description The context of a backtest (#578, T16 §4.5): each series' label set (merged with the rule's labels, the rule's win, then severity unless set, alertname = title, alertstate and pulsus_state firing) routed through the routed notification policy (version 0: one group rule with the built-in root's timings); and the incident history of the series' entity_id values over [from − 30 min, to] (at most 1 000): {available:false} until incident grouping exists (#678), {available:true, incidents:[]} with no read when no series has an entity_id. Needs alert.rule.write on ownerTeam. Hand-written handler; excluded from server generation.
+         */
         post: operations["getAlertBacktestContext"];
         delete?: never;
         options?: never;
@@ -631,12 +732,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The rule head with its link rows. A rule the caller cannot read (T16-036) is the unknown rule's 404. Hand-written handler; excluded from server generation. */
+        /**
+         * Read an alert rule
+         * @description The rule head with its link rows. A rule the caller cannot read (T16-036) is the unknown rule's 404. Hand-written handler; excluded from server generation.
+         */
         get: operations["getAlertRule"];
-        /** @description Saves the spec as the next version when If-Match equals the rule's ETag (unchanged spec, no version). Rewrites the link rows from spec.links. Under the rule's row lock (#530): a rule the caller cannot read is 404; needs alert.rule.write on the head's ownerTeam and on a new ownerTeam, and board.read on each link the save adds or changes (its board and panel new to the head, or its refs or source changed). Hand-written handler; excluded from server generation. */
+        /**
+         * Save an alert rule as its next version
+         * @description Saves the spec as the next version when If-Match equals the rule's ETag (unchanged spec, no version). Rewrites the link rows from spec.links. Under the rule's row lock (#530): a rule the caller cannot read is 404; needs alert.rule.write on the head's ownerTeam and on a new ownerTeam, and board.read on each link the save adds or changes (its board and panel new to the head, or its refs or source changed). Hand-written handler; excluded from server generation.
+         */
         put: operations["updateAlertRule"];
         post?: never;
-        /** @description Soft-deletes the rule when If-Match equals its ETag; its link rows are deleted and its versions kept. Needs alert.rule.write on the rule's team; a rule the caller cannot read is 404 (#530). Hand-written handler; excluded from server generation. */
+        /**
+         * Delete an alert rule; its history stays
+         * @description Soft-deletes the rule when If-Match equals its ETag; its link rows are deleted and its versions kept. Needs alert.rule.write on the rule's team; a rule the caller cannot read is 404 (#530). Hand-written handler; excluded from server generation.
+         */
         delete: operations["deleteAlertRule"];
         options?: never;
         head?: never;
@@ -650,7 +760,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The rule's versions, newest first (ALR-046). Hand-written handler; excluded from server generation. */
+        /**
+         * List the versions of a rule
+         * @description The rule's versions, newest first (ALR-046). Hand-written handler; excluded from server generation.
+         */
         get: operations["listAlertRuleVersions"];
         put?: never;
         post?: never;
@@ -667,7 +780,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description One version with its spec. Hand-written handler; excluded from server generation. */
+        /**
+         * Read one version of a rule
+         * @description One version with its spec. Hand-written handler; excluded from server generation.
+         */
         get: operations["getAlertRuleVersion"];
         put?: never;
         post?: never;
@@ -686,7 +802,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Pauses the rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.pause audit event and a dash_alerting_rules notification at commit. The evaluator's next tick runs no query and moves every instance to Paused; no notification is sent while paused. Needs alert.rule.write on the rule's team; a rule the caller cannot read is 404 (#530). Hand-written handler; excluded from server generation. */
+        /**
+         * Pause a rule: no queries and no messages
+         * @description Pauses the rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.pause audit event and a dash_alerting_rules notification at commit. The evaluator's next tick runs no query and moves every instance to Paused; no notification is sent while paused. Needs alert.rule.write on the rule's team; a rule the caller cannot read is 404 (#530). Hand-written handler; excluded from server generation.
+         */
         post: operations["pauseAlertRule"];
         delete?: never;
         options?: never;
@@ -703,7 +822,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Resumes a paused rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.resume audit event and a dash_alerting_rules notification at commit. The evaluator's next tick evaluates again from Normal; an alert still firing is not notified again. Needs alert.rule.write on the rule's team; a rule the caller cannot read is 404 (#530). Hand-written handler; excluded from server generation. */
+        /**
+         * Resume a paused rule
+         * @description Resumes a paused rule when If-Match equals its ETag (#616): no new version; the ETag moves, an alert_rule.resume audit event and a dash_alerting_rules notification at commit. The evaluator's next tick evaluates again from Normal; an alert still firing is not notified again. Needs alert.rule.write on the rule's team; a rule the caller cannot read is 404 (#530). Hand-written handler; excluded from server generation.
+         */
         post: operations["resumeAlertRule"];
         delete?: never;
         options?: never;
@@ -721,7 +843,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Detaches the rule from one board panel (ALR-101, ALR-104, #530): the head without the (board, panel) link as a new version authored by the caller, its link rows, an alert_rule.detach audit event and a dash_alerting_rules notification at commit, in one transaction under the rule's row lock. The board is not read or changed and evaluation keeps its state (T16-030). A caller who can read the rule needs If-Match and alert.rule.write on its team or board.write on {board}, and gets the save (200). A caller who cannot read it needs board.write on {board}; If-Match is ignored (the current head) and the answer is 204 with no body, so it learns only that the link existed on its board. Every refusal of such a caller, an unknown rule and a link not on the head are the same 404. A rule managed from its source is 409 conflict (hint reason managed). Hand-written handler; excluded from server generation. */
+        /**
+         * Take a rule off a board panel
+         * @description Detaches the rule from one board panel (ALR-101, ALR-104, #530): the head without the (board, panel) link as a new version authored by the caller, its link rows, an alert_rule.detach audit event and a dash_alerting_rules notification at commit, in one transaction under the rule's row lock. The board is not read or changed and evaluation keeps its state (T16-030). A caller who can read the rule needs If-Match and alert.rule.write on its team or board.write on {board}, and gets the save (200). A caller who cannot read it needs board.write on {board}; If-Match is ignored (the current head) and the answer is 204 with no body, so it learns only that the link existed on its board. Every refusal of such a caller, an unknown rule and a link not on the head are the same 404. A rule managed from its source is 409 conflict (hint reason managed). Hand-written handler; excluded from server generation.
+         */
         delete: operations["detachAlertRuleLink"];
         options?: never;
         head?: never;
@@ -737,7 +862,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Pins the rule to a board (ALR-101, #579): to an existing panel with the rule's refs, or to a new panel the server adds to the board (a line panel showing the closure of the condition ref, 12 × 8 below the last panel of the first section, else of the top-level panels; the board's version n+1 with message 'pinned alert rule <uid>' and a board.update audit event; the board's ETag is not asked). The rule is saved as version n+1 authored by the caller, its queries, ownerTeam and folder unchanged (the version's diff is /links only, T16-030), with an alert_rule.pin audit event and a dash_alerting_rules notification at commit. Needs alert.rule.write on the rule's team, board.read on the board and, for a new panel, board.write; a rule the caller cannot read is 404 (#530). Field errors are 400 invalid pin, the first in order: the body's shape (rule.json.*), then rule.pin.target.invalid, .refs.required, .refs.unexpected, .ref.unknown, .links.tooMany, .duplicate, .newPanel.ref (a new panel for a condition whose closure is one query of a ref other than A), then the board's: .board.unknown, .panel.unknown, .panel.notData, .lang.mismatch, .panel.refMissing, .board.full. Hand-written handler; excluded from server generation. */
+        /**
+         * Show a rule on a board panel
+         * @description Pins the rule to a board (ALR-101, #579): to an existing panel with the rule's refs, or to a new panel the server adds to the board (a line panel showing the closure of the condition ref, 12 × 8 below the last panel of the first section, else of the top-level panels; the board's version n+1 with message 'pinned alert rule <uid>' and a board.update audit event; the board's ETag is not asked). The rule is saved as version n+1 authored by the caller, its queries, ownerTeam and folder unchanged (the version's diff is /links only, T16-030), with an alert_rule.pin audit event and a dash_alerting_rules notification at commit. Needs alert.rule.write on the rule's team, board.read on the board and, for a new panel, board.write; a rule the caller cannot read is 404 (#530). Field errors are 400 invalid pin, the first in order: the body's shape (rule.json.*), then rule.pin.target.invalid, .refs.required, .refs.unexpected, .ref.unknown, .links.tooMany, .duplicate, .newPanel.ref (a new panel for a condition whose closure is one query of a ref other than A), then the board's: .board.unknown, .panel.unknown, .panel.notData, .lang.mismatch, .panel.refMissing, .board.full. Hand-written handler; excluded from server generation.
+         */
         post: operations["pinAlertRuleLink"];
         delete?: never;
         options?: never;
@@ -752,7 +880,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The rule's link to the board panel evaluated against the board's head (ALR-096, #579), read in one READ ONLY snapshot: the link state, the live head version, the link's source, the rule's and the panel's query hashes, and each ref of the union of the rule's and the panel's closures of the link's refs with both sides (the panel's when it has one) and whether they are equal. The ETag is the rule's. Needs alert.rule.read on the rule and board.read on the board. An unknown rule, a rule the caller cannot read and a link not on the rule's head are one 404 (alert rule link not found), as a board or panel off the uid pattern. Hand-written handler; excluded from server generation. */
+        /**
+         * Compare a rule with the panel it is linked to
+         * @description The rule's link to the board panel evaluated against the board's head (ALR-096, #579), read in one READ ONLY snapshot: the link state, the live head version, the link's source, the rule's and the panel's query hashes, and each ref of the union of the rule's and the panel's closures of the link's refs with both sides (the panel's when it has one) and whether they are equal. The ETag is the rule's. Needs alert.rule.read on the rule and board.read on the board. An unknown rule, a rule the caller cannot read and a link not on the rule's head are one 404 (alert rule link not found), as a board or panel off the uid pattern. Hand-written handler; excluded from server generation.
+         */
         get: operations["getAlertRuleLinkDrift"];
         put?: never;
         post?: never;
@@ -771,7 +902,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate, planStepMs and scrapeMs kept; a ref the rule lacks is appended with the panel query's data interval as its scrapeMs, and the scrapeMs that an expression has is raised to the largest of its inputs'), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), a variable bound to every value of a label (varAll .+), whose All on the board is its listed values, that a query would then use otherwise than as the whole value of a =~ matcher (400 rule.resync.var.every at /queries/<i>/text), a data interval of an added query that is a variable the rule does not bind (400 rule.resync.interval.unbound at /queries/<i>/scrapeMs), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation. */
+        /**
+         * Copy a panel's queries to the rule linked to it
+         * @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate, planStepMs and scrapeMs kept; a ref the rule lacks is appended with the panel query's data interval as its scrapeMs, and the scrapeMs that an expression has is raised to the largest of its inputs'), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), a variable bound to every value of a label (varAll .+), whose All on the board is its listed values, that a query would then use otherwise than as the whole value of a =~ matcher (400 rule.resync.var.every at /queries/<i>/text), a data interval of an added query that is a variable the rule does not bind (400 rule.resync.interval.unbound at /queries/<i>/scrapeMs), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation.
+         */
         post: operations["resyncAlertRuleLink"];
         delete?: never;
         options?: never;
@@ -786,9 +920,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's redaction policy (T18-024, plan */
+        /**
+         * Read what is masked in alert messages
+         * @description The organisation's redaction policy (T18-024, plan #604) in canonical form, its version (0 without a saved policy, which is the default document) and the built-in floor that always applies. Hand-written handler; excluded from server generation.
+         */
         get: operations["getRedactionPolicy"];
-        /** @description Saves the document as the next version when If-Match equals the stored version ("0" for the first save); an unchanged document writes nothing. Audited as redaction_policy.create or redaction_policy.update. Applies to every later render on every replica. Hand-written handler; excluded from server generation. */
+        /**
+         * Save what is masked in alert messages
+         * @description Saves the document as the next version when If-Match equals the stored version ("0" for the first save); an unchanged document writes nothing. Audited as redaction_policy.create or redaction_policy.update. Applies to every later render on every replica. Hand-written handler; excluded from server generation.
+         */
         put: operations["putRedactionPolicy"];
         post?: never;
         delete?: never;
@@ -804,7 +944,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's retention class of each domain (T11-009, T11 Table 4.11a, plan */
+        /**
+         * How long the alert history is kept
+         * @description The organisation's retention class of each domain (T11-009, T11 Table 4.11a, plan #641), in a fixed order; a domain never changed reads its default class without changedAt. converging is true while rows of an earlier class are still being moved or purged. Hand-written handler; excluded from server generation.
+         */
         get: operations["getRetention"];
         put?: never;
         post?: never;
@@ -822,7 +965,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Changes the class of one domain. From the commit every replica, the previous release included, hides rows older than the new class (a longer class never shows what had already expired); the rows of the earlier class are then moved or purged by the daily converge job. The same class writes nothing (changed false). Audited as retention_policy.update, and retention_policy.converge by system once converged. Hand-written handler; excluded from server generation. */
+        /**
+         * Change how long one kind of history is kept
+         * @description Changes the class of one domain. From the commit every replica, the previous release included, hides rows older than the new class (a longer class never shows what had already expired); the rows of the earlier class are then moved or purged by the daily converge job. The same class writes nothing (changed false). Audited as retention_policy.update, and retention_policy.converge by system once converged. Hand-written handler; excluded from server generation.
+         */
         put: operations["putRetention"];
         post?: never;
         delete?: never;
@@ -840,7 +986,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Applies the saved policy, or the draft document in policy, to each key and value and returns the results; nothing is stored or audited. The response is not cached. Hand-written handler; excluded from server generation. */
+        /**
+         * Try the masking on values of your own
+         * @description Applies the saved policy, or the draft document in policy, to each key and value and returns the results; nothing is stored or audited. The response is not cached. Hand-written handler; excluded from server generation.
+         */
         post: operations["testRedactionPolicy"];
         delete?: never;
         options?: never;
@@ -855,10 +1004,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's live contact points ordered by name (case-insensitive) then uid, at most 1000; truncated when there are more (#600). No settings and no secret status. Hand-written handler; excluded from server generation. */
+        /**
+         * List contact points
+         * @description The organisation's live contact points ordered by name (case-insensitive) then uid, at most 1000; truncated when there are more (#600). No settings and no secret status. Hand-written handler; excluded from server generation.
+         */
         get: operations["listContactPoints"];
         put?: never;
-        /** @description Creates a contact point at version 1. Secret settings are SecretInput (write-only, ALR-062); they are sealed in the secret store and the row keeps references only; secret.set audit events precede contact_point.create. Hand-written handler; excluded from server generation. */
+        /**
+         * Create a contact point
+         * @description Creates a contact point at version 1. Secret settings are SecretInput (write-only, ALR-062); they are sealed in the secret store and the row keeps references only; secret.set audit events precede contact_point.create. Hand-written handler; excluded from server generation.
+         */
         post: operations["createContactPoint"];
         delete?: never;
         options?: never;
@@ -873,12 +1028,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The contact point; each secret setting is its SecretStatus. The body is a valid PUT body (its read-only members are ignored). Hand-written handler; excluded from server generation. */
+        /**
+         * Read a contact point, without its secrets
+         * @description The contact point; each secret setting is its SecretStatus. The body is a valid PUT body (its read-only members are ignored). Hand-written handler; excluded from server generation.
+         */
         get: operations["getContactPoint"];
-        /** @description Saves the contact point at version + 1 when If-Match equals its ETag. A secret echoed as its status or absent keeps the stored value, value sets it, null clears it; a slot removed from the body is cleared. A save that changes nothing writes nothing (changed false). Hand-written handler; excluded from server generation. */
+        /**
+         * Save a contact point
+         * @description Saves the contact point at version + 1 when If-Match equals its ETag. A secret echoed as its status or absent keeps the stored value, value sets it, null clears it; a slot removed from the body is cleared. A save that changes nothing writes nothing (changed false). Hand-written handler; excluded from server generation.
+         */
         put: operations["updateContactPoint"];
         post?: never;
-        /** @description Soft-deletes the contact point when If-Match equals its ETag; its secrets are deleted (secret.delete each, then contact_point.delete), its uid stays reserved and its pending jobs fail. A contact point that a route of the routed or head version places alerts under (#635, ALR-063) needs a caller who reads every rule (else 403 org_wide_required) and confirm, the digest of its used-by answer, recomputed under the contact point's and the routing lock (428 confirm_required without one, 409 used_by_changed with another; both with usedBy). Hand-written handler; excluded from server generation. */
+        /**
+         * Delete a contact point
+         * @description Soft-deletes the contact point when If-Match equals its ETag; its secrets are deleted (secret.delete each, then contact_point.delete), its uid stays reserved and its pending jobs fail. A contact point that a route of the routed or head version places alerts under (#635, ALR-063) needs a caller who reads every rule (else 403 org_wide_required) and confirm, the digest of its used-by answer, recomputed under the contact point's and the routing lock (428 confirm_required without one, 409 used_by_changed with another; both with usedBy). Hand-written handler; excluded from server generation.
+         */
         delete: operations["deleteContactPoint"];
         options?: never;
         head?: never;
@@ -892,7 +1056,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description What uses the contact point (#635, ALR-063): the routes of the routed and head versions placing alerts under it (its uid, an owner route's @owner:uid, and while it is the default @default), and the rules that use it, by uid (at most 2 000): observed (placed at a listed route of the routed version), predicted (the policy routes the rule's fixed labels there) or possible (only through a label the rule does not fix). A caller who does not read every rule sees only the rules it reads (scope readable, no group count, never complete, T16-036). digest is what a delete confirms. One repeatable-read snapshot. Hand-written handler; excluded from server generation. */
+        /**
+         * What sends to a contact point
+         * @description What uses the contact point (#635, ALR-063): the routes of the routed and head versions placing alerts under it (its uid, an owner route's @owner:uid, and while it is the default @default), and the rules that use it, by uid (at most 2 000): observed (placed at a listed route of the routed version), predicted (the policy routes the rule's fixed labels there) or possible (only through a label the rule does not fix). A caller who does not read every rule sees only the rules it reads (scope readable, no group count, never complete, T16-036). digest is what a delete confirms. One repeatable-read snapshot. Hand-written handler; excluded from server generation.
+         */
         get: operations["getContactPointUsedBy"];
         put?: never;
         post?: never;
@@ -911,7 +1078,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Moves a role (#764) from the contact point that holds it to this one, in one transaction, so that no read sees none or two. from is the holder the caller was shown: when another one holds the role now nothing is written. Repeating a move that succeeded answers changed false. Both contact points go up one version, each audited as contact_point.update. Neither a provisioned contact point's role nor one for it is moved. Hand-written handler; excluded from server generation. */
+        /**
+         * Make a contact point the default, fallback or heartbeat one
+         * @description Moves a role (#764) from the contact point that holds it to this one, in one transaction, so that no read sees none or two. from is the holder the caller was shown: when another one holds the role now nothing is written. Repeating a move that succeeded answers changed false. Both contact points go up one version, each audited as contact_point.update. Neither a provisioned contact point's role nor one for it is moved. Hand-written handler; excluded from server generation.
+         */
         post: operations["moveContactPointRole"];
         delete?: never;
         options?: never;
@@ -928,7 +1098,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Sends a TEST notification through the delivery worker (a kind=test job, T16-028) and answers by start + the contact point's timeout with enums and numbers only, never receiver text. pending with the job when the outcome is not known by then; 503 test_timeout when nothing was enqueued. One test per integration at a time. Hand-written handler; excluded from server generation. */
+        /**
+         * Send a test message
+         * @description Sends a TEST notification through the delivery worker (a kind=test job, T16-028) and answers by start + the contact point's timeout with enums and numbers only, never receiver text. pending with the job when the outcome is not known by then; 503 test_timeout when nothing was enqueued. One test per integration at a time. Hand-written handler; excluded from server generation.
+         */
         post: operations["testContactPointIntegration"];
         delete?: never;
         options?: never;
@@ -943,7 +1116,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Alerting health from Postgres, answered by any replica, leader or not (T16-039, #580): the leader lease, the live serve processes (heartbeat within 15 s), whether Postgres has a synchronous standby (T19-019), the answering replica's clock offset, and the organisation's evaluation, outbox, delivery and contact-point health and its pipeline health (#577: the watchdog's last visit, the leader gap, the fallback and the pipeline alerts) under row-level security. Reads one READ ONLY snapshot; writes nothing. Hand-written handler; excluded from server generation. */
+        /**
+         * Whether alerting itself works
+         * @description Alerting health from Postgres, answered by any replica, leader or not (T16-039, #580): the leader lease, the live serve processes (heartbeat within 15 s), whether Postgres has a synchronous standby (T19-019), the answering replica's clock offset, and the organisation's evaluation, outbox, delivery and contact-point health and its pipeline health (#577: the watchdog's last visit, the leader gap, the fallback and the pipeline alerts) under row-level security. Reads one READ ONLY snapshot; writes nothing. Hand-written handler; excluded from server generation.
+         */
         get: operations["getAlertingStatus"];
         put?: never;
         post?: never;
@@ -960,7 +1136,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and replaced only after the loss of the key-encryption key. The browser revalidates it on every use. Hand-written handler; excluded from server generation. */
+        /**
+         * The key a browser needs to subscribe to push messages
+         * @description The organisation's VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and replaced only after the loss of the key-encryption key. The browser revalidates it on every use. Hand-written handler; excluded from server generation.
+         */
         get: operations["getPushVapidKey"];
         put?: never;
         post?: never;
@@ -977,7 +1156,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The current alert instances of the organisation's live rules the caller can read (#576 part A, ALR-102, T16 §5.1; T11-024, #530), keyset on rule id then labels_hash. Labels and annotations are redacted for display (T16-019); the label filters act on the redacted values, scanning at most 10 × limit rows a page (a short page carries a nextCursor). Instance ids and cursors are opaque under the organisation's instance key. A weak ETag over the whole response; If-None-Match answers 304. Hand-written handler; excluded from server generation. */
+        /**
+         * List the alerts of now, by state, rule and label
+         * @description The current alert instances of the organisation's live rules the caller can read (#576 part A, ALR-102, T16 §5.1; T11-024, #530), keyset on rule id then labels_hash. Labels and annotations are redacted for display (T16-019); the label filters act on the redacted values, scanning at most 10 × limit rows a page (a short page carries a nextCursor). Instance ids and cursors are opaque under the organisation's instance key. A weak ETag over the whole response; If-None-Match answers 304. Hand-written handler; excluded from server generation.
+         */
         get: operations["listAlertInstances"];
         put?: never;
         post?: never;
@@ -994,7 +1176,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The alert events that overlap [from, to) of the rules the caller can read, deleted rules too (#792, ALR-105, T16-043): one event is one run of one instance in firing, nodata or error. Those that began in the range come first, newest start first, then those that began before it (at most 2 000, then beforeCapped). A request looks at no more than 5 000 rows or 1 s: a page that ends there has fewer items than limit (also none), searchedTo and nextCursor, and is not the end. Severity, labels, q, fp and every state but firing alone are checked under that budget. The members of the first page say what the stored data cannot show. Labels and titles are redacted for display (T16-019), and the filters act on the redacted values. A weak ETag over the whole response; If-None-Match answers 304. Hand-written handler; excluded from server generation. */
+        /**
+         * List the alerts of a time range, ended ones too
+         * @description The alert events that overlap [from, to) of the rules the caller can read, deleted rules too (#792, ALR-105, T16-043): one event is one run of one instance in firing, nodata or error. Those that began in the range come first, newest start first, then those that began before it (at most 2 000, then beforeCapped). A request looks at no more than 5 000 rows or 1 s: a page that ends there has fewer items than limit (also none), searchedTo and nextCursor, and is not the end. Severity, labels, q, fp and every state but firing alone are checked under that budget. The members of the first page say what the stored data cannot show. Labels and titles are redacted for display (T16-019), and the filters act on the redacted values. A weak ETag over the whole response; If-None-Match answers 304. Hand-written handler; excluded from server generation.
+         */
         get: operations["listAlertEvents"];
         put?: never;
         post?: never;
@@ -1011,7 +1196,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description One alert event by its address (#792, ALR-105, T16-043): the run of the instance that holds the time at, of a live or deleted rule. A link to a run that is past retention never opens a later one of the same instance. Texts are redacted for display (T16-019). A weak ETag; If-None-Match answers 304. Hand-written handler; excluded from server generation. */
+        /**
+         * Read one alert event
+         * @description One alert event by its address (#792, ALR-105, T16-043): the run of the instance that holds the time at, of a live or deleted rule. A link to a run that is past retention never opens a later one of the same instance. Texts are redacted for display (T16-019). A weak ETag; If-None-Match answers 304. Hand-written handler; excluded from server generation.
+         */
         get: operations["getAlertEvent"];
         put?: never;
         post?: never;
@@ -1028,7 +1216,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The series of the event's rule over [from, to), as the version it began under queries them (#792): planned and run as the rule preview (previewAlertRule) plans and runs a draft, with its body and errors, from the stored rule. Hand-written handler; excluded from server generation. */
+        /**
+         * The data behind one alert event
+         * @description The series of the event's rule over [from, to), as the version it began under queries them (#792): planned and run as the rule preview (previewAlertRule) plans and runs a draft, with its body and errors, from the stored rule. Hand-written handler; excluded from server generation.
+         */
         get: operations["getAlertEventSeries"];
         put?: never;
         post?: never;
@@ -1045,7 +1236,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description One instance of a live rule with its last notification (#576 part A). 404 for a deleted rule, and for an instance id unknown or of another rule or organisation. A rule the caller cannot read (deleted too) is the unknown rule's 404 (#530). Hand-written handler; excluded from server generation. */
+        /**
+         * Read one alert of now
+         * @description One instance of a live rule with its last notification (#576 part A). 404 for a deleted rule, and for an instance id unknown or of another rule or organisation. A rule the caller cannot read (deleted too) is the unknown rule's 404 (#530). Hand-written handler; excluded from server generation.
+         */
         get: operations["getAlertInstance"];
         put?: never;
         post?: never;
@@ -1064,7 +1258,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Acknowledge one instance of a live rule in its current episode (#640, ALR-020, T16-026): the ack holds until the instance changes state (a resolve, a re-fire, Firing to Error), then the new episode is not acked. No body. An unfenced write of the ack columns from any replica; one human flag transition, one outbox event, one ack log entry (an alerts.ack frame on the feed) and one audit event. An instance already acked in this episode answers 200 and writes nothing. Hand-written handler; excluded from server generation. */
+        /**
+         * Acknowledge an alert
+         * @description Acknowledge one instance of a live rule in its current episode (#640, ALR-020, T16-026): the ack holds until the instance changes state (a resolve, a re-fire, Firing to Error), then the new episode is not acked. No body. An unfenced write of the ack columns from any replica; one human flag transition, one outbox event, one ack log entry (an alerts.ack frame on the feed) and one audit event. An instance already acked in this episode answers 200 and writes nothing. Hand-written handler; excluded from server generation.
+         */
         post: operations["ackAlertInstance"];
         delete?: never;
         options?: never;
@@ -1081,7 +1278,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Remove the ack of one instance (#640). No body. An instance not acked (or acked in an earlier episode) answers 200 and writes nothing; any state is allowed. Hand-written handler; excluded from server generation. */
+        /**
+         * Take back the acknowledgement of an alert
+         * @description Remove the ack of one instance (#640). No body. An instance not acked (or acked in an earlier episode) answers 200 and writes nothing; any state is allowed. Hand-written handler; excluded from server generation.
+         */
         post: operations["unackAlertInstance"];
         delete?: never;
         options?: never;
@@ -1096,7 +1296,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The incidents the caller can see (#695 part 1, T16 §5.1, AI-039): an incident is visible when it has a member whose rule the caller may read (R; T11-024), and every value derived from members comes from R only (its status is open iff a member of R is active, else resolved at R's latest leave). Number descending, keyset under the organisation's instance key; the cursor is bound to status, from and to. An item whose members all became unreadable during the page is dropped (the cursor is kept). Hand-written handler; excluded from server generation. */
+        /**
+         * List incidents
+         * @description The incidents the caller can see (#695 part 1, T16 §5.1, AI-039): an incident is visible when it has a member whose rule the caller may read (R; T11-024), and every value derived from members comes from R only (its status is open iff a member of R is active, else resolved at R's latest leave). Number descending, keyset under the organisation's instance key; the cursor is bound to status, from and to. An item whose members all became unreadable during the page is dropped (the cursor is kept). Hand-written handler; excluded from server generation.
+         */
         get: operations["listIncidents"];
         put?: never;
         post?: never;
@@ -1113,7 +1316,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description One incident with at most 200 members of R (the active ones first, then by joined time) and each one's lane over [openedAt − 15 min, resolvedAt or now], at most its last 7 days: its state spans (normal not shown), its acks and its notifications (ALR-039 data). An id other than INC-n, an unknown incident, another organisation's and one whose members are all unreadable answer the same 404. Hand-written handler; excluded from server generation. */
+        /**
+         * Read an incident with its alerts
+         * @description One incident with at most 200 members of R (the active ones first, then by joined time) and each one's lane over [openedAt − 15 min, resolvedAt or now], at most its last 7 days: its state spans (normal not shown), its acks and its notifications (ALR-039 data). An id other than INC-n, an unknown incident, another organisation's and one whose members are all unreadable answer the same 404. Hand-written handler; excluded from server generation.
+         */
         get: operations["getIncident"];
         put?: never;
         post?: never;
@@ -1132,7 +1338,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Acknowledge an open incident (#695, ALR-042): sets ackedAt and ackedBy; the member alerts are not acked. No body. An unfenced write from any replica; one incident.ack audit event; the feed's incidents.delta within 1 s (T16-026). An incident already acked answers 200 and writes nothing. The grouper clears the ack when it reopens a resolved incident. Hand-written handler; excluded from server generation. */
+        /**
+         * Acknowledge an incident
+         * @description Acknowledge an open incident (#695, ALR-042): sets ackedAt and ackedBy; the member alerts are not acked. No body. An unfenced write from any replica; one incident.ack audit event; the feed's incidents.delta within 1 s (T16-026). An incident already acked answers 200 and writes nothing. The grouper clears the ack when it reopens a resolved incident. Hand-written handler; excluded from server generation.
+         */
         post: operations["ackIncident"];
         delete?: never;
         options?: never;
@@ -1149,7 +1358,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Remove an incident's ack (#695). No body. One incident.unack audit event; the incident is unowned from the unack while it has an active member. An incident not acked answers 200 and writes nothing; any status is allowed but merged (#693: 409 alerts.incident.merged, nothing written or audited). Hand-written handler; excluded from server generation. */
+        /**
+         * Take back the acknowledgement of an incident
+         * @description Remove an incident's ack (#695). No body. One incident.unack audit event; the incident is unowned from the unack while it has an active member. An incident not acked answers 200 and writes nothing; any status is allowed but merged (#693: 409 alerts.incident.merged, nothing written or audited). Hand-written handler; excluded from server generation.
+         */
         post: operations["unackIncident"];
         delete?: never;
         options?: never;
@@ -1166,7 +1378,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Resolve an incident by hand (#695, T16 §4.6.1): every active member leaves at the resolve time t, the incident is resolved at t by the caller, the instances stop naming it, one incident.resolve audit event {members: n}. The grouper never re-enters a human-resolved incident (a member's next onset joins or opens another), and a database guard keeps it resolved against any writer. The resolve waits for a grouper visit in flight (1 s at most). A resolved incident answers 200 and writes nothing. Hand-written handler; excluded from server generation. */
+        /**
+         * Resolve an incident by hand
+         * @description Resolve an incident by hand (#695, T16 §4.6.1): every active member leaves at the resolve time t, the incident is resolved at t by the caller, the instances stop naming it, one incident.resolve audit event {members: n}. The grouper never re-enters a human-resolved incident (a member's next onset joins or opens another), and a database guard keeps it resolved against any writer. The resolve waits for a grouper visit in flight (1 s at most). A resolved incident answers 200 and writes nothing. Hand-written handler; excluded from server generation.
+         */
         post: operations["resolveIncident"];
         delete?: never;
         options?: never;
@@ -1181,7 +1396,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). An incidents.subscribe subscription (#695) gets every visible open incident in frames of at most 500 rows, then deltas and the caller's unacknowledged-incident counter. Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s), 4401 (the session ended, #60). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation. */
+        /**
+         * Alerts as they change, over a WebSocket
+         * @description The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). An incidents.subscribe subscription (#695) gets every visible open incident in frames of at most 500 rows, then deltas and the caller's unacknowledged-incident counter. Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s), 4401 (the session ended, #60). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation.
+         */
         get: operations["openAlertFeed"];
         put?: never;
         post?: never;
@@ -1198,7 +1416,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description A rule's transitions in [from, to) (default the last 24 h, resolved once on the first page; the cursor carries the window), newest first, with the window's summary on the first page (ALR-045, ALR-047, #576 part A). Deleted rules are served by uid with rule.deleted. A rule the caller cannot read (deleted too) is the unknown rule's 404 (#530). Hand-written handler; excluded from server generation. */
+        /**
+         * What happened to a rule's alerts, change by change
+         * @description A rule's transitions in [from, to) (default the last 24 h, resolved once on the first page; the cursor carries the window), newest first, with the window's summary on the first page (ALR-045, ALR-047, #576 part A). Deleted rules are served by uid with rule.deleted. A rule the caller cannot read (deleted too) is the unknown rule's 404 (#530). Hand-written handler; excluded from server generation.
+         */
         get: operations["getAlertRuleHistory"];
         put?: never;
         post?: never;
@@ -1215,7 +1436,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description What was sent for a rule's alerts in [from, to): one row per alert actually in each frozen notification body, with the job's integration and outcome (ALR-068, #576 part A), newest first. Test sends are never listed. A rule the caller cannot read (deleted too) is the unknown rule's 404 (#530). Hand-written handler; excluded from server generation. */
+        /**
+         * Which messages were sent for a rule
+         * @description What was sent for a rule's alerts in [from, to): one row per alert actually in each frozen notification body, with the job's integration and outcome (ALR-068, #576 part A), newest first. Test sends are never listed. A rule the caller cannot read (deleted too) is the unknown rule's 404 (#530). Hand-written handler; excluded from server generation.
+         */
         get: operations["listAlertNotifications"];
         put?: never;
         post?: never;
@@ -1232,7 +1456,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The board's linked rules the caller can read, each once with its panels, live state and counts, and its proven lane history in [from, to): spans, firing steps, onset and resolution marks and problem series keys (T16-035, ALR-091 to ALR-094, #526). One READ ONLY snapshot. Rules the caller cannot read are absent; a board it cannot read is the unknown board's 404 (#530); a restricted data scope answers no rules. The weak ETag is computed over the body after the scope, the rule filter and redaction made it. Hand-written handler; excluded from server generation. */
+        /**
+         * The alerts that a board draws on its panels
+         * @description The board's linked rules the caller can read, each once with its panels, live state and counts, and its proven lane history in [from, to): spans, firing steps, onset and resolution marks and problem series keys (T16-035, ALR-091 to ALR-094, #526). One READ ONLY snapshot. Rules the caller cannot read are absent; a board it cannot read is the unknown board's 404 (#530); a restricted data scope answers no rules. The weak ETag is computed over the body after the scope, the rule filter and redaction made it. Hand-written handler; excluded from server generation.
+         */
         get: operations["getBoardAlertOverlays"];
         put?: never;
         post?: never;
@@ -1249,7 +1476,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The alert overlays of an Explore query (#647, ALR-040, T16-032, T16-035): every live rule of the tenant binding (a rule without a tenant: the organisation's first binding by slug) one of whose refs has a query hash among hash (the Explore query hashed under each ref A–D), that the caller can read, once, in uid order, no cap. Each rule is the board read's AlertRuleOverlay with one synthetic panel {panel: explore, refs: the matched refs ascending, link: {state: inSync}} and its proven lane history in [from, to); no query text is answered. One READ ONLY snapshot of every live rule head; matches go through the rule read filter before any count, instance or history read. A restricted data scope answers no rules. The weak ETag is computed over the body after the scope, the match, the filter and redaction made it. Hand-written handler; excluded from server generation. */
+        /**
+         * The alerts that Explore draws on its chart
+         * @description The alert overlays of an Explore query (#647, ALR-040, T16-032, T16-035): every live rule of the tenant binding (a rule without a tenant: the organisation's first binding by slug) one of whose refs has a query hash among hash (the Explore query hashed under each ref A–D), that the caller can read, once, in uid order, no cap. Each rule is the board read's AlertRuleOverlay with one synthetic panel {panel: explore, refs: the matched refs ascending, link: {state: inSync}} and its proven lane history in [from, to); no query text is answered. One READ ONLY snapshot of every live rule head; matches go through the rule read filter before any count, instance or history read. A restricted data scope answers no rules. The weak ETag is computed over the body after the scope, the match, the filter and redaction made it. Hand-written handler; excluded from server generation.
+         */
         get: operations["getExploreAlertOverlays"];
         put?: never;
         post?: never;
@@ -1266,7 +1496,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The sends of a frozen notification job (attempt ≥ 1), oldest first (T16-016, #576 part A). 404 unless the job has a history log row: test sends and jobs never frozen have none. Hand-written handler; excluded from server generation. */
+        /**
+         * Each attempt to send one message
+         * @description The sends of a frozen notification job (attempt ≥ 1), oldest first (T16-016, #576 part A). 404 unless the job has a history log row: test sends and jobs never frozen have none. Hand-written handler; excluded from server generation.
+         */
         get: operations["listJobAttempts"];
         put?: never;
         post?: never;
@@ -1283,7 +1516,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The state of the organisation's alert instances at a past time t (#666, ALR-021, T16 §4.15): the non-normal instances of the rules created by t and not deleted at t (all, or the named ones) that the caller may read, each rule authorised as its head was at t (T16-036). Each row is read from the opening row of its interval (the evaluator's row or carry at or before t) within [t − 48 h, t]: state, since, timers, flags, data status and labels as of t, severity the rule head's at t, the ack of its episode; no value and no lastEvalAt. Rows in (rule id, labels hash) order, streamed in pages of 1 000 with Cache-Control no-store; a failure after the first byte aborts the connection. A uid unknown, not visible at t or not readable adds no row. Hand-written handler; excluded from server generation. */
+        /**
+         * The alerts as they were at a past time
+         * @description The state of the organisation's alert instances at a past time t (#666, ALR-021, T16 §4.15): the non-normal instances of the rules created by t and not deleted at t (all, or the named ones) that the caller may read, each rule authorised as its head was at t (T16-036). Each row is read from the opening row of its interval (the evaluator's row or carry at or before t) within [t − 48 h, t]: state, since, timers, flags, data status and labels as of t, severity the rule head's at t, the ack of its episode; no value and no lastEvalAt. Rows in (rule id, labels hash) order, streamed in pages of 1 000 with Cache-Control no-store; a failure after the first byte aborts the connection. A uid unknown, not visible at t or not readable adds no row. Hand-written handler; excluded from server generation.
+         */
         get: operations["getAlertStateAt"];
         put?: never;
         post?: never;
@@ -1300,7 +1536,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description A push notification's compact Alert Lens link (#630, T16-027): the rule, the alert's fingerprint and the window the push fixed when it was rendered (from.to, whole minutes since the epoch in base 36). Reads only the rule, in the caller's organisation and through the rule read filter (T16-036): a rule that is unknown, in another organisation or not readable is the same 404. Answers a relative 302 to the rule's Alert Lens (../../../alerting/rules/{uid}?fp&from&to, ms), with Cache-Control no-store and Referrer-Policy no-referrer; only the 302 has a Location. A refused HTML navigation (Accept text/html) gets the client document with the refusal's status, no-store and the same whatever was refused, so that the app explains it (#795); any other client gets the envelope. Hand-written handler; excluded from server generation. */
+        /**
+         * Follow the short link of a push message
+         * @description A push notification's compact Alert Lens link (#630, T16-027): the rule, the alert's fingerprint and the window the push fixed when it was rendered (from.to, whole minutes since the epoch in base 36). Reads only the rule, in the caller's organisation and through the rule read filter (T16-036): a rule that is unknown, in another organisation or not readable is the same 404. Answers a relative 302 to the rule's Alert Lens (../../../alerting/rules/{uid}?fp&from&to, ms), with Cache-Control no-store and Referrer-Policy no-referrer; only the 302 has a Location. A refused HTML navigation (Accept text/html) gets the client document with the refusal's status, no-store and the same whatever was refused, so that the app explains it (#795); any other client gets the envelope. Hand-written handler; excluded from server generation.
+         */
         get: operations["openAlertLink"];
         put?: never;
         post?: never;
@@ -1319,7 +1558,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description What a rule's firing would send, per contact point and integration, rendered by the delivery worker's own code under the organisation's redaction policy in one read-only snapshot (#709, ALR-013, ALR-064, ALR-067, ALR-099, T16 §4.11). rule is a saved rule (uid: read as getAlertRule reads it, 404 at /rule/uid when unknown or unreadable), a draft (draft: checked by ParsePreview, with ownerTeam, title and severity required beside it and labels, annotations and notify as a save takes them; alert.rule.write on ownerTeam, else 403 request_access owner_team), or both (the draft under the saved rule's id). A backtest firing ({labels, startMs}: the series' labels) is routed through the routed policy version, or sent to contactPoint with the first match's group fields. A past job ({job}: rule {uid} only, else 400 preview.draft.jobFrozen) renders its stored payload through the current templates for its own contact point only (any other contactPoint: 400 preview.contactPoint.jobFixed); the integration that sent it carries its stored size and SHA-256 and whether the render matches, never its bytes; a digest renders the members its body carried, or answers as_sent when that cannot be recovered. Alerts of rules the caller cannot read are withheld (counted, never rendered). A payload is at most 4 MiB (else too_large with its size and hash); the answer at most 16 MiB serialized, entries past it deferred (fetch each with integration, a new preview in its own snapshot: 400 preview.integration.notEligible when the pair is not eligible there). At most 16 targets and 32 integrations (truncated). Template errors carry the code's fixed message through the policy, never template source. Nothing is stored, sent or audited; the answer is not cached. Hand-written handler; excluded from server generation. */
+        /**
+         * What messages a rule would send
+         * @description What a rule's firing would send, per contact point and integration, rendered by the delivery worker's own code under the organisation's redaction policy in one read-only snapshot (#709, ALR-013, ALR-064, ALR-067, ALR-099, T16 §4.11). rule is a saved rule (uid: read as getAlertRule reads it, 404 at /rule/uid when unknown or unreadable), a draft (draft: checked by ParsePreview, with ownerTeam, title and severity required beside it and labels, annotations and notify as a save takes them; alert.rule.write on ownerTeam, else 403 request_access owner_team), or both (the draft under the saved rule's id). A backtest firing ({labels, startMs}: the series' labels) is routed through the routed policy version, or sent to contactPoint with the first match's group fields. A past job ({job}: rule {uid} only, else 400 preview.draft.jobFrozen) renders its stored payload through the current templates for its own contact point only (any other contactPoint: 400 preview.contactPoint.jobFixed); the integration that sent it carries its stored size and SHA-256 and whether the render matches, never its bytes; a digest renders the members its body carried, or answers as_sent when that cannot be recovered. Alerts of rules the caller cannot read are withheld (counted, never rendered). A payload is at most 4 MiB (else too_large with its size and hash); the answer at most 16 MiB serialized, entries past it deferred (fetch each with integration, a new preview in its own snapshot: 400 preview.integration.notEligible when the pair is not eligible there). At most 16 targets and 32 integrations (truncated). Template errors carry the code's fixed message through the policy, never template source. Nothing is stored, sent or audited; the answer is not cached. Hand-written handler; excluded from server generation.
+         */
         post: operations["previewAlertNotification"];
         delete?: never;
         options?: never;
@@ -1336,7 +1578,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Renders the sample notification (rule Checkout error rate: one firing, one NoData and one resolved alert) for an integration kind with the given title and text overrides, under the organisation's redaction policy, as the delivery worker would (#573, ALR-064). An override that fails is listed in errors (its code, line, column and at most 80 bytes of the template source, never data) and the outputs are the defaults'; ok is then false and fallback the first failed code. outputs.sms is the plain text cut at 160 characters; outputs.push is the push body (#630). With library, a draft library entry replaces or adds that name for this preview only (#628): checked as a save is, each issue is an error with template library (parse and forbidden positioned, any other issue forbidden at 0) and the stored library renders; a clean draft renders with the stored library and the draft. A push link the policy would alter fails the preview (503). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
+        /**
+         * Try message templates on a sample alert
+         * @description Renders the sample notification (rule Checkout error rate: one firing, one NoData and one resolved alert) for an integration kind with the given title and text overrides, under the organisation's redaction policy, as the delivery worker would (#573, ALR-064). An override that fails is listed in errors (its code, line, column and at most 80 bytes of the template source, never data) and the outputs are the defaults'; ok is then false and fallback the first failed code. outputs.sms is the plain text cut at 160 characters; outputs.push is the push body (#630). With library, a draft library entry replaces or adds that name for this preview only (#628): checked as a save is, each issue is an error with template library (parse and forbidden positioned, any other issue forbidden at 0) and the stored library renders; a clean draft renders with the stored library and the draft. A push link the policy would alter fails the preview (503). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.
+         */
         post: operations["previewTemplates"];
         delete?: never;
         options?: never;
@@ -1351,10 +1596,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's template library (#628, ALR-064, T16 §4.11), by name: named Go template sources that contact point overrides and other entries call with {{template "name" .}}. At most 100 entries. Hand-written handler; excluded from server generation. */
+        /**
+         * List message templates
+         * @description The organisation's template library (#628, ALR-064, T16 §4.11), by name: named Go template sources that contact point overrides and other entries call with {{template "name" .}}. At most 100 entries. Hand-written handler; excluded from server generation.
+         */
         get: operations["listNotificationTemplates"];
         put?: never;
-        /** @description Creates a library entry at version 1, audited notification_template.create. Checked statically, nothing executes: the name (pattern; not a default template's name, not pulsus., override. or defaults/, not html) and the body (1 to 65 536 bytes of UTF-8 that parse with no forbidden form, whose defines are neither reserved nor another entry's, and whose every {{template}} call resolves); at most 100 entries and 512 KiB per organisation. A write that would stop a saved override or entry compiling is refused (template_in_use). Hand-written handler; excluded from server generation. */
+        /**
+         * Create a message template
+         * @description Creates a library entry at version 1, audited notification_template.create. Checked statically, nothing executes: the name (pattern; not a default template's name, not pulsus., override. or defaults/, not html) and the body (1 to 65 536 bytes of UTF-8 that parse with no forbidden form, whose defines are neither reserved nor another entry's, and whose every {{template}} call resolves); at most 100 entries and 512 KiB per organisation. A write that would stop a saved override or entry compiling is refused (template_in_use). Hand-written handler; excluded from server generation.
+         */
         post: operations["createNotificationTemplate"];
         delete?: never;
         options?: never;
@@ -1369,12 +1620,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description One library entry with its body, the names it calls and what calls anything it provides (usedBy), read in one snapshot. Hand-written handler; excluded from server generation. */
+        /**
+         * Read a message template
+         * @description One library entry with its body, the names it calls and what calls anything it provides (usedBy), read in one snapshot. Hand-written handler; excluded from server generation.
+         */
         get: operations["getNotificationTemplate"];
-        /** @description Saves the entry's body at version + 1 when If-Match is its ETag (name, id and version match), audited notification_template.update; the body that is stored already writes nothing (changed false). Checked as on create. Hand-written handler; excluded from server generation. */
+        /**
+         * Save a message template
+         * @description Saves the entry's body at version + 1 when If-Match is its ETag (name, id and version match), audited notification_template.update; the body that is stored already writes nothing (changed false). Checked as on create. Hand-written handler; excluded from server generation.
+         */
         put: operations["updateNotificationTemplate"];
         post?: never;
-        /** @description Deletes the entry when If-Match is its ETag, audited notification_template.delete; refused while a saved override or entry calls anything it provides (template_in_use). Hand-written handler; excluded from server generation. */
+        /**
+         * Delete a message template
+         * @description Deletes the entry when If-Match is its ETag, audited notification_template.delete; refused while a saved override or entry calls anything it provides (template_in_use). Hand-written handler; excluded from server generation.
+         */
         delete: operations["deleteNotificationTemplate"];
         options?: never;
         head?: never;
@@ -1388,9 +1648,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's notification policy tree (#575, T16 §4.8): its head version (0 before the first save, which shows the built-in interim route: the default contact point, one group per rule, 10s / 5m / 4h), the version the dispatcher routes by (routedVersion; the dispatcher switches to a saved head at a boundary it assigns), and each route's read-only id. Hand-written handler; excluded from server generation. */
+        /**
+         * Read the notification policy: which alerts go where
+         * @description The organisation's notification policy tree (#575, T16 §4.8): its head version (0 before the first save, which shows the built-in interim route: the default contact point, one group per rule, 10s / 5m / 4h), the version the dispatcher routes by (routedVersion; the dispatcher switches to a saved head at a boundary it assigns), and each route's read-only id. Hand-written handler; excluded from server generation.
+         */
         get: operations["getNotificationPolicy"];
-        /** @description Saves the tree as the next version when If-Match equals the head ("0" for the first save), under the organisation's routing lock; an unchanged tree writes nothing. Audited as notification_policy.create or notification_policy.update with the route ids added, removed and changed. Durations are <int><unit> terms (y, w, d, h, m, s, ms), at most 365 days, groupInterval at least 1s and repeatInterval at least groupInterval (ADR-0077). Every receiver names a live contact point. The save never touches dispatch state: the dispatcher applies it at its next pass (§4.1). Hand-written handler; excluded from server generation. */
+        /**
+         * Save the notification policy
+         * @description Saves the tree as the next version when If-Match equals the head ("0" for the first save), under the organisation's routing lock; an unchanged tree writes nothing. Audited as notification_policy.create or notification_policy.update with the route ids added, removed and changed. Durations are <int><unit> terms (y, w, d, h, m, s, ms), at most 365 days, groupInterval at least 1s and repeatInterval at least groupInterval (ADR-0077). Every receiver names a live contact point. The save never touches dispatch state: the dispatcher applies it at its next pass (§4.1). Hand-written handler; excluded from server generation.
+         */
         put: operations["putNotificationPolicy"];
         post?: never;
         delete?: never;
@@ -1408,7 +1674,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Imports a YAML route block (#635, T16-025): a top-level route (with inhibit_rules; other keys are listed in ignored) or a bare route block; one plain YAML document (no anchors, aliases, repeated keys or other tags). Receivers name a live contact point by uid, else by a unique name (the root's default is stored as no receiver); timings are kept as written, an omitted root group_by is [] and omitted root timings stay unset (10s / 5m / 4h); matchers, match and match_re are read, time intervals are unsupported. A dry run (alert.policy.read) writes nothing; a commit (alert.policy.write) saves the tree as the next version when If-Match is the head, without the @incident default for new routes, audited as notification_policy.import. Hand-written handler; excluded from server generation. */
+        /**
+         * Import a notification policy from YAML
+         * @description Imports a YAML route block (#635, T16-025): a top-level route (with inhibit_rules; other keys are listed in ignored) or a bare route block; one plain YAML document (no anchors, aliases, repeated keys or other tags). Receivers name a live contact point by uid, else by a unique name (the root's default is stored as no receiver); timings are kept as written, an omitted root group_by is [] and omitted root timings stay unset (10s / 5m / 4h); matchers, match and match_re are read, time intervals are unsupported. A dry run (alert.policy.read) writes nothing; a commit (alert.policy.write) saves the tree as the next version when If-Match is the head, without the @incident default for new routes, audited as notification_policy.import. Hand-written handler; excluded from server generation.
+         */
         post: operations["importNotificationPolicy"];
         delete?: never;
         options?: never;
@@ -1423,7 +1692,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The head (the default) or the routed version as a YAML route block (#635): route with the root's receiver the default contact point's uid when it has none, only the fields set, durations as stored, and inhibit_rules. Hand-written handler; excluded from server generation. */
+        /**
+         * Export the notification policy as YAML
+         * @description The head (the default) or the routed version as a YAML route block (#635): route with the root's receiver the default contact point's uid when it has none, only the fields set, durations as stored, and inhibit_rules. Hand-written handler; excluded from server generation.
+         */
         get: operations["exportNotificationPolicy"];
         put?: never;
         post?: never;
@@ -1442,7 +1714,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route's default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). inhibition (#635) is the version's inhibition rules over the given sources, else the live ones: inhibitedBy and each rule's step; a caller who does not read every rule is answered from the sources of the rules it reads only (scope readable, with note, T16-036). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
+        /**
+         * Where an alert with given labels would go
+         * @description Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route's default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). inhibition (#635) is the version's inhibition rules over the given sources, else the live ones: inhibitedBy and each rule's step; a caller who does not read every rule is answered from the sources of the rules it reads only (scope readable, with note, T16-036). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.
+         */
         post: operations["simulateRouting"];
         delete?: never;
         options?: never;
@@ -1459,7 +1734,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Where the rules' alerts go (#764), with the dispatcher's own matchers over the labels each rule fixes: its spec's labels, severity, alertname, pulsus_rule_uid and alertstate; any other label is unknown, and a destination that depends on one is not certain. Without policy, under the head; with a draft policy (validated as a save is), also which rules move or may move. With rule, that one rule only, which need not be saved: routes and labels are then empty. Counts only rules the caller reads (scope, T16-036); paused rules count, rules with notify off do not. Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
+        /**
+         * Where the alerts of given rules go
+         * @description Where the rules' alerts go (#764), with the dispatcher's own matchers over the labels each rule fixes: its spec's labels, severity, alertname, pulsus_rule_uid and alertstate; any other label is unknown, and a destination that depends on one is not certain. Without policy, under the head; with a draft policy (validated as a save is), also which rules move or may move. With rule, that one rule only, which need not be saved: routes and labels are then empty. Counts only rules the caller reads (scope, T16-036); paused rules count, rules with notify off do not. Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.
+         */
         post: operations["routingDestinations"];
         delete?: never;
         options?: never;
@@ -1476,7 +1754,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description PromQL range query on the aligned grid, streamed series by series (T06-011). JSON frames by default; a DSF body (T04 §5) when Accept lists application/vnd.pulsus.dash-stream;v=1. Every response carries Vary Accept; errors before the body are JSON envelopes whatever Accept says. Hand-written handler; excluded from server generation. */
+        /**
+         * Query metrics over a time range
+         * @description PromQL range query on the aligned grid, streamed series by series (T06-011). JSON frames by default; a DSF body (T04 §5) when Accept lists application/vnd.pulsus.dash-stream;v=1. Every response carries Vary Accept; errors before the body are JSON envelopes whatever Accept says. Hand-written handler; excluded from server generation.
+         */
         post: operations["postPromqlRange"];
         delete?: never;
         options?: never;
@@ -1493,7 +1774,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description PromQL instant query. Hand-written handler; excluded from server generation. */
+        /**
+         * Query metrics at one moment
+         * @description PromQL instant query. Hand-written handler; excluded from server generation.
+         */
         post: operations["postPromqlInstant"];
         delete?: never;
         options?: never;
@@ -1510,7 +1794,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description The values of a board variable's query (#289, SRF-017), label_values(label) or label_values(selector, label), planned by the variable rules (T07-031) and answered by the label values call of its language. Hand-written handler; excluded from server generation. */
+        /**
+         * The values of a board's variable
+         * @description The values of a board variable's query (#289, SRF-017), label_values(label) or label_values(selector, label), planned by the variable rules (T07-031) and answered by the label values call of its language. Hand-written handler; excluded from server generation.
+         */
         post: operations["postVariableValues"];
         delete?: never;
         options?: never;
@@ -1525,6 +1812,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List the label names of metrics */
         get: operations["getPromLabels"];
         put?: never;
         post?: never;
@@ -1541,6 +1829,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List the values of a metric label; of `__name__`, the metrics */
         get: operations["getPromLabelValues"];
         put?: never;
         post?: never;
@@ -1557,6 +1846,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List the series that match a selector */
         get: operations["getPromSeries"];
         put?: never;
         post?: never;
@@ -1573,6 +1863,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** The type and help text of metrics */
         get: operations["getPromMetadata"];
         put?: never;
         post?: never;
@@ -1591,7 +1882,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description LogQL range query. A log query answers one page of the window (from, to] with a continuation cursor; a LogQL metric query answers JSON frames on the aligned grid, streamed series by series (T06-011). Hand-written handler; excluded from server generation. */
+        /**
+         * Read log lines, or a metric computed from them
+         * @description LogQL range query. A log query answers one page of the window (from, to] with a continuation cursor; a LogQL metric query answers JSON frames on the aligned grid, streamed series by series (T06-011). Hand-written handler; excluded from server generation.
+         */
         post: operations["postLogqlRange"];
         delete?: never;
         options?: never;
@@ -1608,7 +1902,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Log volume by level on the aligned grid, one frame per level with lines (labels exactly {level}). Hand-written handler; excluded from server generation. */
+        /**
+         * How many log lines there are, by level
+         * @description Log volume by level on the aligned grid, one frame per level with lines (labels exactly {level}). Hand-written handler; excluded from server generation.
+         */
         post: operations["postLogqlVolume"];
         delete?: never;
         options?: never;
@@ -1625,7 +1922,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Log patterns diffed against a baseline window (T26-042). Hand-written handler; excluded from server generation. */
+        /**
+         * Recurring patterns in log lines, and what changed
+         * @description Log patterns diffed against a baseline window (T26-042). Hand-written handler; excluded from server generation.
+         */
         post: operations["postLogqlPatterns"];
         delete?: never;
         options?: never;
@@ -1640,6 +1940,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List the label names of logs */
         get: operations["getLogsLabels"];
         put?: never;
         post?: never;
@@ -1656,6 +1957,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List the values of a log label */
         get: operations["getLogsLabelValues"];
         put?: never;
         post?: never;
@@ -1672,6 +1974,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List the log streams that match a selector */
         get: operations["getLogsSeries"];
         put?: never;
         post?: never;
@@ -1688,7 +1991,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The data-source check of the tenant's binding (T06-025); never part of readiness (T06-026). */
+        /**
+         * Whether the data source answers
+         * @description The data-source check of the tenant's binding (T06-025); never part of readiness (T06-026).
+         */
         get: operations["getDatasourceCheck"];
         put?: never;
         post?: never;
@@ -1873,13 +2179,20 @@ export interface components {
             from: number;
             /** Format: int64 */
             to: number;
+            /** @description About how many points each series should have: the step is the one of the list at step_ms nearest to (to - from) / width_px. Required with step_ms too, and then without effect */
             width_px: number;
             /** @default 30000 */
             timeout_ms: number;
             vars?: components["schemas"]["QueryVars"];
-            /** @default true */
+            /**
+             * @description A query that is only a counter or a histogram is sent as its rate; false sends it as it is. planned.query in the answer is what was sent
+             * @default true
+             */
             rate: boolean;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description One of 15 s, 30 s, 1, 2, 5, 10, 12, 15 and 30 min, 1, 2, 3, 6 and 12 h, and 1 d, in ms; absent, it follows from width_px
+             */
             step_ms?: number;
             /** Format: int64 */
             range_ms?: number;
@@ -1906,7 +2219,7 @@ export interface components {
             scrape_ms?: number;
             filters?: components["schemas"]["LabelFilters"];
         };
-        /** @description Label filters (the board's f=, */
+        /** @description Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid). */
         LabelFilters: components["schemas"]["LabelFilter"][];
         LabelFilter: {
             name: string;
@@ -1916,7 +2229,7 @@ export interface components {
         QueryVars: {
             [key: string]: string | components["schemas"]["VarMulti"] | components["schemas"]["VarAll"];
         };
-        /** @description The literal values picked for a defined variable (board spec v9, */
+        /** @description The literal values picked for a defined variable (board spec v9, #289), in order; a regex context writes them as one case-sensitive group, an equality context takes exactly one. At most 65536 bytes as a JSON array. */
         VarMulti: {
             values: string[];
         };
@@ -2904,7 +3217,7 @@ export interface components {
         BoardRefApplied: Record<string, never>;
         /**
          * Format: int64
-         * @description ms since the Unix epoch
+         * @description ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
          */
         EpochMs: number;
         /** @enum {string} */
@@ -3494,7 +3807,7 @@ export interface components {
             beforeCapped?: boolean;
             /**
              * Format: int64
-             * @description The alerts firing now
+             * @description The alerts firing now, whatever the filters
              */
             firingNow?: number;
             /** @description Where the kept history begins, when later than from */
@@ -3876,7 +4189,7 @@ export interface components {
             condition: {
                 [key: string]: unknown;
             };
-            /** @description The refs of the rule's own queries */
+            /** @description The refs of the rule's own queries, in spec order */
             queryRefs: string[];
             panels: components["schemas"]["AlertOverlayPanel"][];
             /**
@@ -4245,7 +4558,7 @@ export interface components {
             unit: "month" | "day";
             /**
              * Format: int64
-             * @description The current class
+             * @description The current class, in units
              */
             class: number;
             /** Format: int64 */
@@ -4371,7 +4684,7 @@ export interface components {
                 routeId: string;
                 name: string;
                 path: string[];
-                /** @description The policy versions (routed */
+                /** @description The policy versions (routed, head) the route is in */
                 versions: string[];
                 /** @description The route's receiver reference is the contact point's uid */
                 explicit: boolean;
@@ -4533,7 +4846,7 @@ export interface components {
         RoutingSimulation: {
             /**
              * Format: int64
-             * @description The version routed; for a draft
+             * @description The version routed; for a draft, the head
              */
             version: number;
             draft: boolean;
@@ -4738,7 +5051,7 @@ export interface components {
             clientKey?: components["schemas"]["SecretStatus"];
             /**
              * Format: date-time
-             * @description The client certificate's expiry
+             * @description The client certificate's expiry, from the certificate as written
              */
             readonly clientCertNotAfter?: string;
         };
@@ -5383,7 +5696,7 @@ export interface components {
             /** @description The strong entity tag "<id>.<version>", quotes included and byte-identical to the ETag header, so it is sent back verbatim as If-Match: the lowercase UUID of the row, new on each create, and the version */
             etag: string;
             bytes: number;
-            /** @description The names the body defines besides its own */
+            /** @description The names the body defines besides its own, sorted */
             defines: string[];
             /** Format: date-time */
             updatedAt: string;
@@ -5427,7 +5740,7 @@ export interface components {
             /** @description A draft library entry for this preview only (#628): it replaces the stored entry of its name, or adds one */
             library?: components["schemas"]["NotificationTemplateCreate"] | null;
         };
-        /** @description One override's failure, or the draft library entry's (template library, */
+        /** @description One override's failure, or the draft library entry's (template library, #628). line and col are 1-based where known (a syntax error has a line only, col 0); context is at most 80 bytes of the template source. */
         TemplatePreviewError: {
             /** @enum {string} */
             template: "title" | "text" | "library";
@@ -5514,7 +5827,7 @@ export interface components {
             reason: string | null;
             /** @description The integration that sent the past job */
             sent: boolean;
-            /** @description Alerts of rules the caller cannot read; such an entry has no payload */
+            /** @description Alerts of rules the caller cannot read; such an entry has no payload, size or hash */
             withheld: number;
             /** @description A digest's member count */
             members: number | null;
@@ -5565,7 +5878,7 @@ export interface components {
             kind: "push";
             /**
              * Format: byte
-             * @description The envelope
+             * @description The envelope, base64
              */
             raw: string;
             view: {
@@ -5578,7 +5891,7 @@ export interface components {
         };
         TemplatePreview: {
             ok: boolean;
-            /** @description The first failed override's code (its default was rendered) */
+            /** @description The first failed override's code (its default was rendered), or null */
             fallback: components["schemas"]["TemplateErrorCode"] | null;
             /** @description The finished outputs; html is empty for a kind without one (only email has one). push is the sample's push body (#630), at most 178 characters, ending with its compact link. */
             outputs: {
@@ -5818,7 +6131,7 @@ export interface components {
             error: components["schemas"]["ErrorBody"];
             current: components["schemas"]["ContactPoint"];
         };
-        /** @description The answer of a test send (T16-028); enums and numbers only, never receiver text or any part of the destination. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent, the outcome is unknown, or the egress policy refused the destination (class internal, reason egress_*, */
+        /** @description The answer of a test send (T16-028); enums and numbers only, never receiver text or any part of the destination. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent, the outcome is unknown, or the egress policy refused the destination (class internal, reason egress_*, #767). */
         ContactPointTestResult: {
             /** @enum {string} */
             outcome: "success" | "failed" | "pending";
@@ -5864,7 +6177,7 @@ export interface components {
             clockOffsetMs: number;
             /** @description null while no live lease is held */
             leader: components["schemas"]["AlertingLeader"] | null;
-            /** @description Live serve processes */
+            /** @description Live serve processes, oldest first */
             members: components["schemas"]["AlertingMember"][];
             postgres: {
                 /** @description synchronous_standby_names is set (T19-019) */
@@ -6223,7 +6536,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Principal */
+            /** @description Principal, organisation, tenants and server */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6812,7 +7125,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The user */
+            /** @description The user, the boards moved and the folder */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7197,7 +7510,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved */
+            /** @description Saved, or unchanged when the spec equals the head */
             200: {
                 headers: {
                     /** @description Strong entity tag of the board head */
@@ -7346,14 +7659,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Moved */
+            /** @description Moved, or already there */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description No such folder (/folder boards.folder.unknown) */
+            /** @description No such folder (/folder boards.folder.unknown), or a malformed body */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7542,7 +7855,7 @@ export interface operations {
                     "application/json": components["schemas"]["Folder"];
                 };
             };
-            /** @description Refused */
+            /** @description Refused, with the field and its message key */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7591,7 +7904,7 @@ export interface operations {
                     "application/json": components["schemas"]["FolderDeleted"];
                 };
             };
-            /** @description The root */
+            /** @description The root, or a child folder whose title exists in the parent (folders.delete.nameTaken with hint.title) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7653,7 +7966,7 @@ export interface operations {
                     "application/json": components["schemas"]["Folder"];
                 };
             };
-            /** @description Refused */
+            /** @description Refused, with the field and its message key */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7807,7 +8120,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Boards the principal viewed */
+            /** @description Boards the principal viewed, most recent first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7871,7 +8184,7 @@ export interface operations {
     listAnnotations: {
         parameters: {
             query: {
-                /** @description ms since the epoch */
+                /** @description ms since the epoch, a canonical decimal integer */
                 from: components["schemas"]["EpochMs"];
                 /** @description ms since the epoch; greater than from */
                 to: components["schemas"]["EpochMs"];
@@ -8540,7 +8853,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The configuration store */
+            /** @description The configuration store, the metric types or PulsusDB is unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8621,7 +8934,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The configuration store */
+            /** @description The configuration store, the authoriser, the metric types or PulsusDB is unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8645,7 +8958,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The groups */
+            /** @description The groups, each series' groups (the placeholder's last) and the history */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8681,7 +8994,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The configuration store */
+            /** @description The configuration store, the authoriser or the incident source is unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8751,7 +9064,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved */
+            /** @description Saved, or unchanged when the spec equals the head */
             200: {
                 headers: {
                     /** @description Strong entity tag of the rule head */
@@ -8762,7 +9075,7 @@ export interface operations {
                     "application/json": components["schemas"]["AlertRuleSaveResult"];
                 };
             };
-            /** @description Invalid request */
+            /** @description Invalid request, rule or If-Match */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8918,7 +9231,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Versions */
+            /** @description Versions, newest first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9236,7 +9549,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Configuration store or the authoriser unavailable */
+            /** @description Configuration store or the authoriser unavailable, or a rule saved by a newer server version */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9516,7 +9829,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved */
+            /** @description Saved, or unchanged */
             200: {
                 headers: {
                     /** @description Strong entity tag of the policy version */
@@ -9618,7 +9931,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Changed */
+            /** @description Changed, or unchanged */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9654,7 +9967,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Configuration store unavailable */
+            /** @description Configuration store unavailable, or the partitions could not be locked within 5 s */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9678,7 +9991,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The redacted values */
+            /** @description The redacted values, in order */
             200: {
                 headers: {
                     /** @description no-store */
@@ -9707,7 +10020,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Configuration store unavailable */
+            /** @description Configuration store unavailable, or the saved policy is unusable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9888,7 +10201,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved */
+            /** @description Saved, or unchanged */
             200: {
                 headers: {
                     /** @description Strong entity tag (the version) */
@@ -9899,7 +10212,7 @@ export interface operations {
                     "application/json": components["schemas"]["ContactPointSaveResult"];
                 };
             };
-            /** @description The body is not a JSON object */
+            /** @description The body is not a JSON object, or a malformed If-Match */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10190,7 +10503,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The outcome (success */
+            /** @description The outcome (success, failed) or pending */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10576,7 +10889,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The configuration store */
+            /** @description The configuration store, the metric types or PulsusDB is unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11691,7 +12004,7 @@ export interface operations {
                     "application/json": components["schemas"]["TemplatePreview"];
                 };
             };
-            /** @description The body is not a TemplatePreviewRequest (malformed JSON */
+            /** @description The body is not a TemplatePreviewRequest (malformed JSON, unknown members, wrong types) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11718,7 +12031,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Configuration store unavailable */
+            /** @description Configuration store unavailable, or the saved redaction policy is unusable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11890,7 +12203,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved */
+            /** @description Saved, or unchanged */
             200: {
                 headers: {
                     /** @description Strong entity tag "<id>.<version>" */
@@ -12082,7 +12395,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved */
+            /** @description Saved, or unchanged */
             200: {
                 headers: {
                     /** @description Strong entity tag of the head version */
@@ -12157,7 +12470,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The converted policy */
+            /** @description The converted policy, saved unless a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12434,7 +12747,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Frames */
+            /** @description Frames, scalar or string, and completeness */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12443,7 +12756,7 @@ export interface operations {
                     "application/json": components["schemas"]["PromInstantResponse"];
                 };
             };
-            /** @description Error (400 */
+            /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12469,7 +12782,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The planned label and selector */
+            /** @description The planned label and selector, the values and completeness */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12479,7 +12792,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
-            /** @description Error (400 */
+            /** @description Error (400, 403, 404, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12517,7 +12830,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
-            /** @description Error (400 */
+            /** @description Error (400, 404, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12557,7 +12870,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
-            /** @description Error (400 */
+            /** @description Error (400, 404, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12595,7 +12908,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
-            /** @description Error (400 */
+            /** @description Error (400, 404, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12629,7 +12942,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
-            /** @description Error (400 */
+            /** @description Error (400, 404, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12664,7 +12977,7 @@ export interface operations {
                     "application/json": components["schemas"]["LogqlRangeResponse"];
                 };
             };
-            /** @description Error (400 */
+            /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12699,7 +13012,7 @@ export interface operations {
                     "application/json": components["schemas"]["LogqlVolumeResponse"];
                 };
             };
-            /** @description Error (400 */
+            /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12725,7 +13038,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Patterns */
+            /** @description Patterns, statuses or the pipeline answer */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12734,7 +13047,7 @@ export interface operations {
                     "application/json": components["schemas"]["LogqlPatternsResponse"];
                 };
             };
-            /** @description Error (400 */
+            /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12772,7 +13085,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
-            /** @description Error (400 */
+            /** @description Error (400, 404, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12812,7 +13125,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
-            /** @description Error (400 */
+            /** @description Error (400, 404, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -12850,7 +13163,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["RateLimited"];
-            /** @description Error (400 */
+            /** @description Error (400, 404, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;
