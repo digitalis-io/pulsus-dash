@@ -123,7 +123,7 @@ test.describe('e2e:tile-fields (fake)', () => {
     await property('Unit');
     await expect(card.getByRole('button', { name: /^(?!Remove).*Unit$/ })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('listbox')).toBeVisible();
+    await expect(page.getByRole('option', { name: /^Percent \(0–100\)/ })).toBeVisible();
     await page.keyboard.type('Bytes (IEC)');
     await expect(page.getByRole('option', { name: /^Bytes \(IEC\)/ })).toBeFocused();
     await page.keyboard.press('Enter');

@@ -292,7 +292,7 @@ describe('unit:bargauge-canvas own scales', () => {
         expect(got).not.toContain(c);
       if (mode !== 'gradient') expect(got).toContain(colours.axisText);
       expect(texts(h)).toContain('2.0 GiB');
-      expect(texts(h)).toContain('No thresholds');
+      expect(texts(h)).toContain('· No thresholds');
     },
   );
 

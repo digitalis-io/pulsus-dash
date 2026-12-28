@@ -78,8 +78,14 @@ export function monoWidth(s: string): number {
   return Array.from(s).length * font.size.sm * font.advance.mono;
 }
 
-/** The room between a name and why its row is not judged (`unjudgedText`), CSS px. */
+/** The room between a name and why its row is not judged (`rowWhy`), CSS px. */
 export const WHY_GAP = space['1'];
+
+/** Why row `key` is not judged, as it stands after a name in the name's own colour; null when it is. */
+export function rowWhy(spec: BargaugeSpec, key: string): string | null {
+  const why = unjudgedText(spec, key);
+  return why === null ? null : `· ${why}`;
+}
 
 /**
  * The widest name with, after it, why its row is not judged (#565): the words stand there where the
@@ -88,7 +94,7 @@ export const WHY_GAP = space['1'];
 function widestName(spec: BargaugeSpec, rows: readonly CategoryRow[], measure: Measure): number {
   let widest = 0;
   for (const r of rows) {
-    const why = unjudgedText(spec, r.key);
+    const why = rowWhy(spec, r.key);
     const more = why === null ? 0 : WHY_GAP + measure(why);
     widest = Math.max(widest, measure(r.name) + more);
   }

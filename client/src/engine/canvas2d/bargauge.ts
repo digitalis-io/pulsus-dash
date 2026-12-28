@@ -34,7 +34,7 @@ import type { BarHit, BarPick, BarScroll } from './barchart';
 import { darken, grooveFill, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
-import { tileSpec, unjudgedText } from './gaugeTiles';
+import { tileSpec } from './gaugeTiles';
 import {
   gaugeLayout,
   gaugeValueText,
@@ -44,6 +44,7 @@ import {
   lcdCount,
   lcdValue,
   monoWidth,
+  rowWhy,
   SCROLLBAR,
   specThresholds,
   WHY_GAP,
@@ -402,7 +403,7 @@ export function drawBargauge(
     const at = tileSpec(spec, r.key);
     const th = specThresholds(at);
     const { min, max } = at.scale;
-    const why = unjudgedText(spec, r.key);
+    const why = rowWhy(spec, r.key);
     const own = why === null ? seriesColour(colours, r) : colours.axisText;
     const lo = (horizontal ? lay.viewport.y : lay.viewport.x) + k * lay.pitch - off;
     const centre = lo + lay.pitch / 2;
@@ -445,7 +446,6 @@ export function drawBargauge(
         // Why the row has no state, after its name where the column has the room (#565).
         const x = space['2'] + ctx.measureText(name).width + WHY_GAP;
         if (why !== null && x + ctx.measureText(why).width <= lay.nameW - space['2']) {
-          ctx.fillStyle = colours.text;
           ctx.fillText(why, x, centre);
         }
       }
@@ -460,10 +460,7 @@ export function drawBargauge(
         const w = why === null ? 0 : ctx.measureText(why).width + WHY_GAP;
         const both = w > 0 && ctx.measureText(name).width + w <= lay.nameW - space['1'];
         ctx.fillText(name, both ? -w : 0, 0);
-        if (why !== null && both) {
-          ctx.fillStyle = colours.text;
-          ctx.fillText(why, 0, 0);
-        }
+        if (why !== null && both) ctx.fillText(why, 0, 0);
         ctx.restore();
       }
       drawValue(i, spec, r, centre, lay.track1 - lay.valueW / 2, 'center');
