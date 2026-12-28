@@ -140,7 +140,27 @@ const personalRootAttempts = 5
 // EnsurePersonalRoot makes the root of the viewer's Personal area unless it exists and returns its id.
 // newUID gives its uid, which must tell nothing. Of two first writes at once, one waits and finds the
 // other's.
+//
+// The local principal's is made under the tree lock, and only while sign-in is off (core.ErrSignInOn): what turns it on
+// shares that area under the same lock, and none may appear after it.
 func (t *OrgTx) EnsurePersonalRoot(ctx context.Context, viewer uuid.UUID, newUID func() (string, error)) (uuid.UUID, error) {
+	if viewer == core.LocalPrincipalID {
+		got, err := t.q.PersonalRootID(ctx, dbgen.PersonalRootIDParams{OrgID: pgUUID(t.org), Viewer: pgUUID(viewer)})
+		if err == nil {
+			return uuid.UUID(got.Bytes), nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.UUID{}, folderErr("personal root", err)
+		}
+		if err := t.LockFolderTree(ctx); err != nil {
+			return uuid.UUID{}, err
+		}
+		if on, err := t.SignInOn(ctx); err != nil {
+			return uuid.UUID{}, err
+		} else if on {
+			return uuid.UUID{}, folderErr("personal root", core.ErrSignInOn)
+		}
+	}
 	for range personalRootAttempts {
 		got, err := t.q.PersonalRootID(ctx, dbgen.PersonalRootIDParams{OrgID: pgUUID(t.org), Viewer: pgUUID(viewer)})
 		if err == nil {
@@ -271,4 +291,40 @@ func (t *OrgTx) BoardTree(ctx context.Context, viewer uuid.UUID) (core.BoardTree
 		out.Boards = append(out.Boards, core.TreeBoard{UID: b.Uid, Title: b.Title, Folder: b.Folder})
 	}
 	return out, nil
+}
+
+// SharedArea is a Personal area that has become an ordinary folder in Shared.
+type SharedArea struct {
+	ID          uuid.UUID
+	Path, Title string
+}
+
+// ShareLocalArea turns the local principal's Personal area into the shared folder title, with a number after it when that is
+// taken; false when there is none. The owner's connection only; the caller holds the tree lock.
+func (t *OrgTx) ShareLocalArea(ctx context.Context, title string) (SharedArea, bool, error) {
+	return t.shareArea(ctx, "SELECT id, path, title FROM public.pulsus_share_area($1, $2)", core.LocalPrincipalID, title)
+}
+
+// ShareLeaverArea is ShareLocalArea for a disabled user; false for anybody else, too.
+func (t *OrgTx) ShareLeaverArea(ctx context.Context, user uuid.UUID, title string) (SharedArea, bool, error) {
+	return t.shareArea(ctx, "SELECT id, path, title FROM public.leaver_share_area($1, $2)", user, title)
+}
+
+func (t *OrgTx) shareArea(ctx context.Context, sql string, owner uuid.UUID, title string) (SharedArea, bool, error) {
+	var a SharedArea
+	err := t.tx.QueryRow(ctx, sql, owner, title).Scan(&a.ID, &a.Path, &a.Title)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, false, nil
+	}
+	return a, err == nil, folderErr("share area", err)
+}
+
+// DeleteLeaverArea deletes what is in a disabled user's Personal area and returns how many boards that were; false for
+// anybody else. The caller holds the tree lock.
+func (t *OrgTx) DeleteLeaverArea(ctx context.Context, user uuid.UUID) (int64, bool, error) {
+	var n *int64
+	if err := t.tx.QueryRow(ctx, "SELECT public.leaver_delete_area($1)", user).Scan(&n); err != nil || n == nil {
+		return 0, false, folderErr("delete area", err)
+	}
+	return *n, true, nil
 }

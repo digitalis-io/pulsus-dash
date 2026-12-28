@@ -208,10 +208,12 @@ func (s *Service) Tree(ctx context.Context, rc *core.RequestCtx) (core.BoardTree
 	var out core.BoardTree
 	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		out, err = tx.BoardTree(ctx, rc.Actor.ID)
+		if out, err = tx.BoardTree(ctx, rc.Actor.ID); err != nil {
+			return err
+		}
+		out.Private, err = tx.SignInOn(ctx)
 		return err
 	})
-	out.Private = s.private
 	return out, err
 }
 

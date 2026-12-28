@@ -718,30 +718,36 @@ func (l *LiveTx) StillOpen(ctx context.Context, open []OpenTx) ([]OpenTx, error)
 
 // SignInOn reads the switch: whether sign-in is required. Outside Tx: install_state is no tenant table.
 func (d *Db) SignInOn(ctx context.Context) (bool, error) {
+	since, err := d.SignInSince(ctx)
+	return since != nil, err
+}
+
+// SignInSince is when sign-in was turned on, nil while it is off.
+func (d *Db) SignInSince(ctx context.Context) (*time.Time, error) {
 	since, err := dbgen.New(d.pool).SignInSince(ctx)
 	if err != nil {
-		return false, scrub(authErr("sign-in switch", err), d.password)
+		return nil, scrub(authErr("sign-in switch", err), d.password)
 	}
-	return since.Valid, nil
+	return pgUserTime(since), nil
 }
 
-// LiveMembersLacking names the processes with a heartbeat within live that don't declare the capability.
-func (d *Db) LiveMembersLacking(ctx context.Context, capability string, live time.Duration) ([]string, error) {
-	names, err := dbgen.New(d.pool).LiveMembersLacking(ctx, dbgen.LiveMembersLackingParams{LiveMs: live.Milliseconds(), Cap: capability})
-	if err != nil {
-		return nil, scrub(authErr("live members", err), d.password)
-	}
-	return names, nil
+// LiveMembers is the processes with a heartbeat within live; their marks count for seen.
+func (d *Db) LiveMembers(ctx context.Context, live, seen time.Duration) ([]core.LiveMember, error) {
+	out, err := liveMembers(ctx, dbgen.New(d.pool), live, seen)
+	return out, scrub(err, d.password)
 }
 
-// LiveMembersHostMismatch names the processes with a heartbeat within live that a request reached within seen whose
-// Origin wasn't its Host.
-func (d *Db) LiveMembersHostMismatch(ctx context.Context, live, seen time.Duration) ([]string, error) {
-	names, err := dbgen.New(d.pool).LiveMembersHostMismatch(ctx, dbgen.LiveMembersHostMismatchParams{LiveMs: live.Milliseconds(), SeenMs: seen.Milliseconds()})
+func liveMembers(ctx context.Context, q *dbgen.Queries, live, seen time.Duration) ([]core.LiveMember, error) {
+	rows, err := q.LiveMembers(ctx, dbgen.LiveMembersParams{LiveMs: live.Milliseconds(), SeenMs: seen.Milliseconds()})
 	if err != nil {
-		return nil, scrub(authErr("host mismatches", err), d.password)
+		return nil, authErr("live members", err)
 	}
-	return names, nil
+	out := make([]core.LiveMember, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, core.LiveMember{Name: r.Name, Version: r.Version, Capabilities: r.Capabilities, KEK: r.KekPrimary, ExtraKEKs: r.KekExtra,
+			HostMismatch: r.HostMismatch, ForwardedMissing: r.ForwardedMissing, ForwardedUnlisted: r.ForwardedUnlisted})
+	}
+	return out, nil
 }
 
 // LookupSession returns the live session of a hashed id, nil when there is none, it has expired or its user is

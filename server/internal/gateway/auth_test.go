@@ -117,7 +117,7 @@ func TestHostMismatchLogged(t *testing.T) {
 		send("Origin", "http://10.0.0.5:8080")
 		send("Origin", "http://boards.example.org", "Sec-Fetch-Site", "same-origin")
 		send("Origin", "https://evil.example.net", "Sec-Fetch-Site", "cross-site")
-		if lines() != 0 || !svc.HostMismatchAt().IsZero() {
+		if lines() != 0 || len(svc.Stats()) != 0 {
 			t.Fatalf("logged without a cause: %s", log.String())
 		}
 		send("Origin", "http://boards.example.org")
@@ -126,8 +126,8 @@ func TestHostMismatchLogged(t *testing.T) {
 				t.Errorf("sign-in %v: no %s in %s", on, want, log.String())
 			}
 		}
-		if !svc.HostMismatchAt().Equal(now) {
-			t.Errorf("noted at %v", svc.HostMismatchAt())
+		if at := svc.Stats()["hostMismatchAtMs"]; at != now.UnixMilli() {
+			t.Errorf("noted at %v", at)
 		}
 		now = now.Add(59 * time.Second)
 		send("Origin", "http://boards.example.org")

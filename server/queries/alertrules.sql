@@ -32,12 +32,13 @@ SELECT id FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL
 
 -- name: GetRuleHead :one
 -- audience: shared
--- #672: with its managing source ('' when none) and its folder's uid.
+-- #672: with its managing source ('' when none) and its folder's uid. A personal folder reads as root, here and
+-- below; row security may hide it altogether (#60), so no rule is joined to its folder but by LEFT JOIN.
 SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v.schema_version, v.content_hash, v.created_at,
        v.author_kind, v.author_id, v.author_name,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
        coalesce(r.managed_by, '')::text AS managed_by,
-       (SELECT (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END) FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id)::text AS folder_uid
+       coalesce((SELECT f.uid FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL), 'root')::text AS folder_uid
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL;
 
@@ -173,8 +174,8 @@ WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
                                                   WHERE b.org_id = r.org_id AND b.uid = sqlc.arg(board)::text AND b.deleted_at IS NULL
                                                     AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL))))
   AND (sqlc.arg(team)::text = '' OR coalesce(v.spec->>'ownerTeam', '') = sqlc.arg(team)::text)
-  AND (sqlc.arg(folder)::text = '' OR EXISTS (SELECT 1 FROM folders f
-        WHERE f.org_id = r.org_id AND f.id = r.folder_id AND (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END) = sqlc.arg(folder)::text))
+  AND (sqlc.arg(folder)::text = '' OR coalesce((SELECT f.uid FROM folders f
+        WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL), 'root') = sqlc.arg(folder)::text)
   AND (coalesce(cardinality(sqlc.arg(kinds)::text[]), 0) = 0 OR r.kind = ANY(sqlc.arg(kinds)::text[]))
   AND (coalesce(cardinality(sqlc.arg(severities)::text[]), 0) = 0
        OR coalesce(v.spec->>'severity', '') = ANY(sqlc.arg(severities)::text[]))
@@ -188,10 +189,10 @@ LIMIT sqlc.arg(lim);
 -- name: ExportRuleHeads :many
 -- audience: shared
 -- #672: live rules of ids with their folder uid and head spec, by uid in byte order.
-SELECT r.id, r.uid, (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END)::text AS folder_uid, v.spec, v.schema_version
+SELECT r.id, r.uid, coalesce(f.uid, 'root')::text AS folder_uid, v.spec, v.schema_version
 FROM alert_rules r
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+LEFT JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL
 WHERE r.org_id = sqlc.arg(org_id) AND r.id = ANY(sqlc.arg(ids)::uuid[]) AND r.deleted_at IS NULL
 ORDER BY r.uid COLLATE "C";
 
@@ -200,11 +201,11 @@ ORDER BY r.uid COLLATE "C";
 -- #682: the rules of the organisation with the uids, live or deleted, with their head (and its
 -- owner team, which the import's read check is asked about), managing source and folder uid.
 SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted, r.etag, r.head_version,
-       coalesce(r.managed_by, '')::text AS managed_by, (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END)::text AS folder_uid,
+       coalesce(r.managed_by, '')::text AS managed_by, coalesce(f.uid, 'root')::text AS folder_uid,
        v.spec, v.schema_version, v.content_hash, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
 FROM alert_rules r
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+LEFT JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL
 WHERE r.org_id = sqlc.arg(org_id) AND r.uid = ANY(sqlc.arg(uids)::text[])
 ORDER BY r.uid COLLATE "C";
 
@@ -213,11 +214,11 @@ ORDER BY r.uid COLLATE "C";
 -- #682: ImportTargets under the rows' locks. SKIP LOCKED never waits on a row another transaction
 -- holds: a skipped row is left out, and the import treats it as changed.
 SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted, r.etag, r.head_version,
-       coalesce(r.managed_by, '')::text AS managed_by, (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END)::text AS folder_uid,
+       coalesce(r.managed_by, '')::text AS managed_by, coalesce(f.uid, 'root')::text AS folder_uid,
        v.spec, v.schema_version, v.content_hash, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
 FROM alert_rules r
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+LEFT JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL
 WHERE r.org_id = sqlc.arg(org_id) AND r.uid = ANY(sqlc.arg(uids)::text[])
 ORDER BY r.uid COLLATE "C"
 FOR UPDATE OF r SKIP LOCKED;
@@ -279,8 +280,8 @@ WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
                                                   WHERE b.org_id = r.org_id AND b.uid = sqlc.arg(board)::text AND b.deleted_at IS NULL
                                                     AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL))))
   AND (sqlc.arg(team)::text = '' OR coalesce(v.spec->>'ownerTeam', '') = sqlc.arg(team)::text)
-  AND (sqlc.arg(folder)::text = '' OR EXISTS (SELECT 1 FROM folders f
-        WHERE f.org_id = r.org_id AND f.id = r.folder_id AND (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END) = sqlc.arg(folder)::text))
+  AND (sqlc.arg(folder)::text = '' OR coalesce((SELECT f.uid FROM folders f
+        WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL), 'root') = sqlc.arg(folder)::text)
   AND (coalesce(cardinality(sqlc.arg(kinds)::text[]), 0) = 0 OR r.kind = ANY(sqlc.arg(kinds)::text[]))
   AND (coalesce(cardinality(sqlc.arg(severities)::text[]), 0) = 0
        OR coalesce(v.spec->>'severity', '') = ANY(sqlc.arg(severities)::text[]));
@@ -319,9 +320,9 @@ SELECT f.uid::text AS value, f.title::text AS title, (array_agg(r.id ORDER BY r.
        (array_agg(r.uid ORDER BY r.id))[1:3]::text[] AS ref_uids,
        (array_agg(coalesce(v.spec->>'ownerTeam', '') ORDER BY r.id))[1:3]::text[] AS ref_teams
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-JOIN folders fr ON fr.org_id = r.org_id AND fr.id = r.folder_id
-JOIN folders f ON f.org_id = r.org_id AND f.id = CASE WHEN fr.owner_id IS NULL THEN fr.id
-  ELSE (SELECT rt.id FROM folders rt WHERE rt.org_id = r.org_id AND rt.uid = 'root') END
+LEFT JOIN folders fr ON fr.org_id = r.org_id AND fr.id = r.folder_id AND fr.owner_id IS NULL
+JOIN folders f ON f.org_id = r.org_id AND f.id = coalesce(fr.id,
+  (SELECT rt.id FROM folders rt WHERE rt.org_id = r.org_id AND rt.uid = 'root'))
 WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
   AND (sqlc.arg(read_all)::boolean OR EXISTS (
          SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
@@ -372,8 +373,8 @@ WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL AND r.id > sqlc.arg(a
            AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
   AND CASE sqlc.arg(field)::text
         WHEN 'team' THEN coalesce(v.spec->>'ownerTeam', '') = sqlc.arg(value)::text
-        WHEN 'folder' THEN EXISTS (SELECT 1 FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id
-               AND (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END) = sqlc.arg(value)::text)
+        WHEN 'folder' THEN coalesce((SELECT f.uid FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id
+               AND f.owner_id IS NULL), 'root') = sqlc.arg(value)::text
         WHEN 'board' THEN EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = sqlc.arg(value)::text)
                      AND EXISTS (SELECT 1 FROM boards b WHERE b.org_id = r.org_id AND b.uid = sqlc.arg(value)::text AND b.deleted_at IS NULL
                                   AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL))

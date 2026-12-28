@@ -106,6 +106,41 @@ func hostMismatch(d Deps) func(r *http.Request, refused bool) {
 	}
 }
 
+// forwarding notes a request that doesn't fit server.trusted_proxies, for sign-in status and sign-in on, and logs each kind at
+// most once an hour. Behind such a proxy all clients count as one address, and one of them can keep out the others.
+func forwarding(d Deps) func(r *http.Request) {
+	now := d.Now
+	if now == nil {
+		now = time.Now
+	}
+	var mu sync.Mutex
+	last := map[string]time.Time{}
+	log := func(r *http.Request, at time.Time, what, help string) {
+		mu.Lock()
+		due := last[what].IsZero() || at.Sub(last[what]) >= time.Hour
+		if due {
+			last[what] = at
+		}
+		mu.Unlock()
+		if due {
+			d.Logger.WarnContext(r.Context(), what, "peer", shorten(r.RemoteAddr), "help", help)
+		}
+	}
+	return func(r *http.Request) {
+		missing, unlisted := d.Auth.Proxies().Forwarding(r)
+		if !missing && !unlisted {
+			return
+		}
+		at := now()
+		d.Auth.SawForwarding(at, missing, unlisted)
+		if missing {
+			log(r, at, "forwarded_for_missing", "an address in server.trusted_proxies sent a request without X-Forwarded-For; if it is a proxy, it must add the client's address")
+		} else {
+			log(r, at, "forwarded_for_unlisted", "X-Forwarded-For came from an address that isn't in server.trusted_proxies; if it is your proxy, list it")
+		}
+	}
+}
+
 // shorten bounds what a client wrote, for the log.
 func shorten(s string) string { return s[:min(len(s), 255)] }
 
@@ -116,6 +151,9 @@ var publicPaths = map[string]bool{
 	authOptionsPath: true, authPasswordPath: true, authLogoutPath: true,
 	"/asset-manifest.json": true, "/asset-manifest.sig": true,
 }
+
+// probes are asked by load balancers for themselves, for no client.
+var probes = map[string]bool{"/healthz": true, "/startupz": true, "/readyz": true}
 
 // public reports a path of the client build that isn't a document.
 func (a assets) public(path string) bool {
@@ -159,9 +197,14 @@ func session(d Deps, a assets) func(http.Handler) http.Handler {
 		if d.Auth == nil {
 			return next
 		}
+		note := forwarding(d)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			as := func(c caller) { next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c))) }
-			if p := r.URL.EscapedPath(); publicPaths[p] || a.public(p) {
+			p := r.URL.EscapedPath()
+			if !probes[p] {
+				note(r)
+			}
+			if publicPaths[p] || a.public(p) {
 				as(caller{})
 				return
 			}

@@ -31,6 +31,8 @@ func (a *userRoutes) mount(r chi.Router) {
 	r.Post(usersRoute, a.add)
 	r.Patch(usersRoute+"/{id}", a.edit)
 	r.Post(usersRoute+"/{id}/password", a.reset)
+	r.Post(usersRoute+"/{id}/boards/share", a.shareBoards)
+	r.Delete(usersRoute+"/{id}/boards", a.deleteBoards)
 }
 
 type (
@@ -45,6 +47,7 @@ type (
 		Kept           string     `json:"kept,omitempty"`
 		CreatedAt      time.Time  `json:"createdAt"`
 		LastSignInAt   *time.Time `json:"lastSignInAt,omitempty"`
+		PersonalBoards int64      `json:"personalBoards,omitempty"`
 		ETag           string     `json:"etag"`
 	}
 	userListJSON struct {
@@ -57,6 +60,12 @@ type (
 	temporaryPasswordJSON struct {
 		User              userJSON `json:"user"`
 		TemporaryPassword string   `json:"temporaryPassword"`
+	}
+	userBoardsJSON struct {
+		User   userJSON `json:"user"`
+		Boards int64    `json:"boards"`
+		Folder string   `json:"folder,omitempty"`
+		Title  string   `json:"title,omitempty"`
 	}
 	newUserJSON struct {
 		Email *string `json:"email"`
@@ -79,7 +88,7 @@ func toUserJSON(v core.UserView) userJSON {
 		return &u
 	}
 	return userJSON{ID: v.ID.String(), Email: v.Email, Name: v.Name, Role: v.Role, Active: v.Active, Password: string(v.Password),
-		TemporaryUntil: utc(v.TemporaryUntil), Kept: v.Kept, CreatedAt: v.CreatedAt.UTC(), LastSignInAt: utc(v.LastSignInAt), ETag: strconv.FormatInt(v.Etag, 10)}
+		TemporaryUntil: utc(v.TemporaryUntil), Kept: v.Kept, CreatedAt: v.CreatedAt.UTC(), LastSignInAt: utc(v.LastSignInAt), PersonalBoards: v.Boards, ETag: strconv.FormatInt(v.Etag, 10)}
 }
 
 // caller is the administrator who asks. While sign-in is off there is none: everyone who reaches the server is the
@@ -186,6 +195,47 @@ func (a *userRoutes) reset(w http.ResponseWriter, r *http.Request) {
 	a.temporary(w, http.StatusOK, u, password)
 }
 
+// shareBoards moves a disabled user's Personal area to Shared as one folder. It reads no body.
+func (a *userRoutes) shareBoards(w http.ResponseWriter, r *http.Request) {
+	by, id, etag, ok := a.leaver(w, r)
+	if !ok {
+		return
+	}
+	u, s, err := a.d.Auth.ShareBoards(r.Context(), by, a.d.Leavers, id, etag, rcFrom(r.Context()).RequestID)
+	if err != nil {
+		a.fail(w, r, "share boards", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, userBoardsJSON{User: toUserJSON(u), Boards: s.Boards, Folder: s.Folder, Title: s.Title})
+}
+
+// deleteBoards deletes what a disabled user has in Personal. It reads no body.
+func (a *userRoutes) deleteBoards(w http.ResponseWriter, r *http.Request) {
+	by, id, etag, ok := a.leaver(w, r)
+	if !ok {
+		return
+	}
+	u, n, err := a.d.Auth.DeleteBoards(r.Context(), by, a.d.Leavers, id, etag, rcFrom(r.Context()).RequestID)
+	if err != nil {
+		a.fail(w, r, "delete boards", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, userBoardsJSON{User: toUserJSON(u), Boards: n})
+}
+
+func (a *userRoutes) leaver(w http.ResponseWriter, r *http.Request) (core.Actor, uuid.UUID, int64, bool) {
+	by, ok := a.caller(w, r)
+	if !ok {
+		return core.Actor{}, uuid.UUID{}, 0, false
+	}
+	if a.d.Leavers == nil {
+		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
+		return core.Actor{}, uuid.UUID{}, 0, false
+	}
+	id, etag, ok := a.target(w, r)
+	return by, id, etag, ok
+}
+
 // temporary answers with a temporary password, this once. Like every answer of the API it is no-store.
 func (a *userRoutes) temporary(w http.ResponseWriter, status int, u core.UserView, password string) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -195,6 +245,7 @@ func (a *userRoutes) temporary(w http.ResponseWriter, status int, u core.UserVie
 
 func (a *userRoutes) fail(w http.ResponseWriter, r *http.Request, op string, err error) {
 	var changed *core.UserChangedError
+	var folder *core.FolderError
 	conflict := func(reason, message string) {
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: message, Hint: hint("reason", reason)})
 	}
@@ -212,6 +263,10 @@ func (a *userRoutes) fail(w http.ResponseWriter, r *http.Request, op string, err
 		kept("users.last_admin", "no other active administrator has a password of their own")
 	case errors.Is(err, core.ErrOwnAccount):
 		kept("users.self", "another administrator has to do this to your account")
+	case errors.Is(err, core.ErrUserActive):
+		conflict("users.active", core.ErrUserActive.Error())
+	case errors.As(err, &folder): // too many at once
+		conflict("users.boards", "there are too many boards to move at once")
 	case errors.Is(err, core.ErrUserExists):
 		conflict("users.exists", "somebody has this e-mail already")
 	case errors.Is(err, core.ErrUserNotFound):

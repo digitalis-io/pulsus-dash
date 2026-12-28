@@ -30,7 +30,7 @@ const (
 	exitUsage   = 2
 )
 
-const usage = "usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|sign-in status|version> [flags]"
+const usage = "usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|sign-in status|sign-in on|sign-in off|version> [flags]"
 
 // runEnv is everything a command reads from or writes to the process, so tests can run the CLI
 // in-process.
@@ -41,8 +41,10 @@ type runEnv struct {
 	// terminal). Tests set them.
 	Stdin     io.Reader
 	Passwords passwordReader
-	Listener  net.Listener  // serve only; nil = listen on server.listen
-	Ready     chan<- string // serve only; receives the bound address once listening
+	// Answers answers a question whose answer shows (nil = the terminal); false says that there is none. Tests set it.
+	Answers  func(prompt string) (string, bool, error)
+	Listener net.Listener  // serve only; nil = listen on server.listen
+	Ready    chan<- string // serve only; receives the bound address once listening
 	// Assets and AssetKeys replace the embedded asset tree and the build's public keys (tests
 	// only; main leaves both nil).
 	Assets    fs.FS
@@ -123,8 +125,8 @@ func run(ctx context.Context, e runEnv) int {
 		}
 		return fail(e, exitUsage, usersUsage)
 	case "sign-in":
-		if len(e.Args) >= 2 && e.Args[1] == "status" {
-			return cmdSignInStatus(ctx, e, e.Args[2:])
+		if len(e.Args) >= 2 && slices.Contains([]string{"status", "on", "off"}, e.Args[1]) {
+			return cmdSignIn(ctx, e, e.Args[1], e.Args[2:])
 		}
 		return fail(e, exitUsage, usersUsage)
 	case "version":

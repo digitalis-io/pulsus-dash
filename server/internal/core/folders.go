@@ -22,10 +22,6 @@ const RootFolder = "root"
 // folder behind it has another uid, which no answer carries and no request can use.
 const PersonalFolder = "personal"
 
-// PersonalPrivate reports whether a personal board is kept from other people. It is false until
-// people sign in (#60): everyone is the one local principal, so everyone sees the same Personal area.
-const PersonalPrivate = false
-
 // Folder is a board folder. Parent is its parent's uid, at the top level RootFolder or PersonalFolder.
 type Folder struct{ UID, Title, Parent string }
 
@@ -35,7 +31,8 @@ type TreeBoard struct{ UID, Title, Folder string }
 // BoardTree is every live folder the caller may see but the roots, and at most TreeBoardsMax live
 // boards of each area, both by title (ignoring case), then uid. A row whose folder is deleted is at the
 // top level of its area; none is dropped. Truncated reports that boards were left out. Private is
-// PersonalPrivate.
+// whether a personal board is kept from other people: while sign-in is on (#60). Without it everyone is the one local
+// principal, so everyone sees the same Personal area.
 type BoardTree struct {
 	Folders   []Folder
 	Boards    []TreeBoard
@@ -76,6 +73,13 @@ func (e *MoveConfirmError) Error() string { return "the move needs to be confirm
 type FolderDeleted struct {
 	Parent          string
 	Boards, Folders int64
+}
+
+// AreaShared is a Personal area that became a folder in Shared (#60 part E): its uid and title, and its live boards. Folder is ""
+// when there was none.
+type AreaShared struct {
+	Folder, Title string
+	Boards        int64
 }
 
 // Message keys of the folder refusals.

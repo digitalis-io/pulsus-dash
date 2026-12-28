@@ -31,6 +31,9 @@ type Options struct {
 	// DeviceKeys tag the cookies of known browsers (DeviceKeyLabel): the first makes tags, all check them. Without any,
 	// a known browser has no places of its own.
 	DeviceKeys [][]byte
+	// KEK and ExtraKEKs are the ids of the keys they were made from, for the other nodes to compare (Stats).
+	KEK       string
+	ExtraKEKs []string
 	// Registerer takes dash_sign_ins_total; nil registers nothing.
 	Registerer prometheus.Registerer
 	// Now is the clock of the counters and of temporary passwords; nil is the database's, which all nodes share.
@@ -52,6 +55,8 @@ type Service struct {
 	perAccount        *lanes       // the same
 	deviceLooks       atomic.Int64 // the questions for known devices
 	hostMismatch      atomic.Int64 // when the last one was seen, in Unix ms; 0 is never
+	forwardedMissing  atomic.Int64 // the same
+	forwardedUnlisted atomic.Int64 // the same
 	cache             *cache
 	results           *prometheus.CounterVec
 }

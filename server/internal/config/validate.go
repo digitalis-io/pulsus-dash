@@ -286,7 +286,7 @@ func (c *Config) SeedSettings() (core.BootstrapSeed, error) {
 	if n := utf8.RuneCountInString(b.OrgName); n < 1 || n > 200 {
 		return core.BootstrapSeed{}, &Error{Key: "bootstrap.org_name", Msg: "must be 1 to 200 characters"}
 	}
-	return core.BootstrapSeed{OrgSlug: b.OrgSlug, OrgName: b.OrgName, Binding: core.BindingSeed{
+	return core.BootstrapSeed{OrgSlug: b.OrgSlug, OrgName: b.OrgName, SignIn: b.SignIn, Binding: core.BindingSeed{
 		Slug: d.Slug, DatasourceURL: d.URL, Database: d.Database, ScopeOrgID: d.ScopeOrgID,
 		CredentialsRef: string(d.CredentialsRef),
 	}}, nil

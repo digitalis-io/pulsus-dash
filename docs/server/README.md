@@ -72,7 +72,7 @@ the file as the `third-party-notices` artifact.
 The `secrets` commands belong to the [KEK runbook](../operations/secrets-kek.md#rotating-the-kek).
 
 Errors go to stderr, prefixed `pulsus-dash: `. With no command or an unknown one, the binary
-prints `usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|sign-in status|version> [flags]` and exits 2.
+prints `usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|sign-in status|sign-in on|sign-in off|version> [flags]` and exits 2.
 
 **`version`** prints `pulsus-dash 0.1.0-dev (commit <sha>, go1.27.4, schema 2)`. With `--json` it
 prints `{"version":…,"commit":…,"go":…,"schema":2}`, where `schema` is the latest migration

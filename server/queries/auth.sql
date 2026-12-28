@@ -84,12 +84,26 @@ ON CONFLICT (org_id, user_id, device_hash) DO UPDATE SET last_used_at = now();
 -- name: ForgetDevices :exec
 DELETE FROM known_devices WHERE org_id = $1 AND user_id = $2;
 
--- LiveMembersHostMismatch names the live processes that a request reached within the window whose Origin wasn't its Host.
--- name: LiveMembersHostMismatch :many
-SELECT name FROM members WHERE heartbeat > now() - sqlc.arg(live_ms)::bigint * interval '1 millisecond'
-  AND (stats->>'hostMismatchAtMs')::bigint > extract(epoch FROM now()) * 1000 - sqlc.arg(seen_ms)::bigint ORDER BY name, instance;
+-- LiveMembers is the live processes with what sign-in asks of them. A stamp in stats that isn't a number reads as none.
+-- name: LiveMembers :many
+SELECT name, version, capabilities, coalesce(stats->>'kekPrimary', '')::text AS kek_primary,
+       ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(stats->'kekExtra') = 'array' THEN stats->'kekExtra' ELSE '[]' END))::text[] AS kek_extra,
+       (CASE WHEN jsonb_typeof(stats->'hostMismatchAtMs') = 'number' THEN (stats->>'hostMismatchAtMs')::numeric ELSE 0 END
+         > extract(epoch FROM now()) * 1000 - sqlc.arg(seen_ms)::bigint)::boolean AS host_mismatch,
+       (CASE WHEN jsonb_typeof(stats->'forwardedMissingAtMs') = 'number' THEN (stats->>'forwardedMissingAtMs')::numeric ELSE 0 END
+         > extract(epoch FROM now()) * 1000 - sqlc.arg(seen_ms)::bigint)::boolean AS forwarded_missing,
+       (CASE WHEN jsonb_typeof(stats->'forwardedUnlistedAtMs') = 'number' THEN (stats->>'forwardedUnlistedAtMs')::numeric ELSE 0 END
+         > extract(epoch FROM now()) * 1000 - sqlc.arg(seen_ms)::bigint)::boolean AS forwarded_unlisted
+FROM members WHERE heartbeat > now() - sqlc.arg(live_ms)::bigint * interval '1 millisecond' ORDER BY name, instance;
 
--- LiveMembersLacking names the live processes whose heartbeat doesn't declare a capability.
--- name: LiveMembersLacking :many
-SELECT name FROM members WHERE heartbeat > now() - sqlc.arg(live_ms)::bigint * interval '1 millisecond'
-  AND NOT (sqlc.arg(cap)::text = ANY (capabilities)) ORDER BY name, instance;
+-- The switch (part E). Only the owner may write install_state, so only the commands turn it.
+
+-- name: LockSignInSwitch :one
+SELECT sign_in_since FROM install_state WHERE singleton FOR UPDATE;
+
+-- name: SetSignIn :exec
+UPDATE install_state SET sign_in_since = CASE WHEN sqlc.arg(on_)::boolean THEN now() END WHERE singleton;
+
+-- name: DeleteSessions :execrows
+-- Every session of the organisation; for the owner only.
+DELETE FROM sessions WHERE org_id = $1;

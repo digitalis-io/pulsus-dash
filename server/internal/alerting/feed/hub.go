@@ -174,7 +174,7 @@ func New(o Options) *Hub {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	h := &Hub{o: o, lim: defaultLimits(), log: o.Logger, base: context.Background(), sessions: map[*Session]struct{}{},
+	h := &Hub{o: o, lim: defaultLimits(), log: o.Logger, base: store.WithSystem(context.Background()), sessions: map[*Session]struct{}{},
 		subs: map[*sub]struct{}{}, listening: make(chan struct{}), wake: make(chan struct{}, 1)}
 	if o.DB != nil {
 		h.listen = o.DB.ListenNotices

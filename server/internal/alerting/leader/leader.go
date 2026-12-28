@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
@@ -88,9 +89,8 @@ type Deps struct {
 	Partition Partition
 	// PulsusDBStats is the heartbeat's "pulsusdb" stats object (the prober's); nil writes none.
 	PulsusDBStats func() map[string]any
-	// HostMismatch is when a request last came with an Origin that isn't its Host (#60); nil or a zero time writes
-	// nothing.
-	HostMismatch func() time.Time
+	// SignInStats is what sign-in tells the other nodes in the heartbeat's stats (#60, auth.Service.Stats); nil tells nothing.
+	SignInStats func() map[string]any
 	// Peers reads the reachable peers; nil is DB.
 	Peers PeersDB
 	// Yield are the yield watcher's timings (zero fields take their defaults).
@@ -319,10 +319,8 @@ func (c *Candidate) stats() []byte {
 			m["pulsusdb"] = s
 		}
 	}
-	if c.d.HostMismatch != nil {
-		if at := c.d.HostMismatch(); !at.IsZero() {
-			m["hostMismatchAtMs"] = at.UnixMilli()
-		}
+	if c.d.SignInStats != nil {
+		maps.Copy(m, c.d.SignInStats())
 	}
 	if len(m) == 0 {
 		return nil

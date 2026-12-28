@@ -363,11 +363,12 @@ func TestAreaConfirm(t *testing.T) {
 				return storetest.QueryString(t, e.tdb.SuperURL, `SELECT (SELECT string_agg(f::text, ',' ORDER BY id) FROM folders f) || (SELECT string_agg(b::text, ',' ORDER BY id) FROM boards b)
 					|| (SELECT string_agg(r::text, ',' ORDER BY id) FROM alert_rules r) || (SELECT string_agg(l::text, ',' ORDER BY l::text) FROM alert_rule_links l) || (SELECT count(*) FROM audit_events)`)
 			}
+			// Personal is private once people sign in.
 			svc := func(a core.Authorizer, private bool) *boards.Service {
-				s := boards.NewWith(e.app, nil, boards.Options{Authz: a})
-				s.SetPrivate(private)
-				return s
+				storetest.Exec(t, e.tdb.SuperURL, "UPDATE install_state SET sign_in_since = CASE WHEN $1 THEN now() END", private)
+				return boards.NewWith(e.app, nil, boards.Options{Authz: a})
 			}
+			ctx := store.WithViewer(linkCtx(t), e.user.Actor.ID)
 			all, none := oneTeam{team: "payments"}, oneTeam{team: "search"}
 			personal, root := core.PersonalFolder, core.RootFolder
 			before := rows()
@@ -387,9 +388,9 @@ func TestAreaConfirm(t *testing.T) {
 				s := svc(x.a, x.private)
 				var err error
 				if x.board != "" {
-					err = s.MoveBoard(linkCtx(t), e.user, x.board, core.BoardMove{Folder: personal})
+					err = s.MoveBoard(ctx, e.user, x.board, core.BoardMove{Folder: personal})
 				} else {
-					_, err = s.UpdateFolder(linkCtx(t), e.user, f, core.FolderChange{Parent: &personal})
+					_, err = s.UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &personal})
 				}
 				var ce *core.MoveConfirmError
 				if !errors.As(err, &ce) || *ce != *x.want {
@@ -402,20 +403,20 @@ func TestAreaConfirm(t *testing.T) {
 			// Nothing to ask: no rule and no privacy, or a move that gives.
 			s := svc(all, false)
 			for _, to := range []string{personal, root, personal} {
-				if err := s.MoveBoard(linkCtx(t), e.user, alone, core.BoardMove{Folder: to}); err != nil {
+				if err := s.MoveBoard(ctx, e.user, alone, core.BoardMove{Folder: to}); err != nil {
 					t.Errorf("a board without rules to %s: %v", to, err)
 				}
 			}
-			if err := svc(all, true).MoveBoard(linkCtx(t), e.user, alone, core.BoardMove{Folder: root}); err != nil {
+			if err := svc(all, true).MoveBoard(ctx, e.user, alone, core.BoardMove{Folder: root}); err != nil {
 				t.Errorf("sharing, once people sign in: %v", err)
 			}
-			if _, err := s.UpdateFolder(linkCtx(t), e.user, f, core.FolderChange{Parent: &personal, Confirm: true}); err != nil {
+			if _, err := s.UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &personal, Confirm: true}); err != nil {
 				t.Errorf("the confirmed move: %v", err)
 			}
 			// Inside Personal and back nothing is asked, once people sign in too.
 			inner := e.folder(t, "Inner", personal)
 			for _, to := range []string{inner, personal, root} {
-				if _, err := svc(all, true).UpdateFolder(linkCtx(t), e.user, f, core.FolderChange{Parent: &to}); err != nil {
+				if _, err := svc(all, true).UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &to}); err != nil {
 					t.Errorf("from Personal to %s: %v", to, err)
 				}
 			}

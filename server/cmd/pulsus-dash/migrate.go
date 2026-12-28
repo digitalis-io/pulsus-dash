@@ -58,6 +58,9 @@ func cmdMigrate(ctx context.Context, e runEnv, args []string) int {
 		}
 		if res.WouldSeed {
 			out("would seed %s", seedLine)
+			if cfg.Bootstrap.SignIn {
+				out("sign-in would be on; bootstrap.sign_in: false starts without it")
+			}
 		}
 		out("dry run: nothing changed")
 		return exitOK
@@ -78,6 +81,9 @@ func cmdMigrate(ctx context.Context, e runEnv, args []string) int {
 		logger.Info("seeded", "org_id", res.Org.String(), "org_slug", cfg.Bootstrap.OrgSlug)
 	} else {
 		out("organisation already seeded")
+	}
+	if res.Seeded && cfg.Bootstrap.SignIn {
+		out("sign-in is on. Add the first administrator: pulsus-dash users add --email … --name … --role admin")
 	}
 	// The id egress.exceptions names (#763); on every run, as a later one is where it is needed.
 	out("organisation id %s", res.Org.String())

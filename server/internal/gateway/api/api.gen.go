@@ -10064,7 +10064,10 @@ type User struct {
 
 	// Password own: chosen by the user. temporary: made by the server, until temporaryUntil. expired: it opens nothing any more
 	Password UserPassword `json:"password"`
-	Role     UserRole     `json:"role"`
+
+	// PersonalBoards How many boards they have in Personal, all that anybody else learns of them; absent for none
+	PersonalBoards *int64   `json:"personalBoards,omitempty"`
+	Role           UserRole `json:"role"`
 
 	// TemporaryUntil Absent with an own password
 	TemporaryUntil *time.Time `json:"temporaryUntil,omitempty"`
@@ -10075,6 +10078,16 @@ type UserKept string
 
 // UserPassword own: chosen by the user. temporary: made by the server, until temporaryUntil. expired: it opens nothing any more
 type UserPassword string
+
+// UserBoards defines model for UserBoards.
+type UserBoards struct {
+	Boards int64 `json:"boards"`
+
+	// Folder The uid of the folder in Shared
+	Folder *string `json:"folder,omitempty"`
+	Title  *string `json:"title,omitempty"`
+	User   User    `json:"user"`
+}
 
 // UserConflict defines model for UserConflict.
 type UserConflict struct {

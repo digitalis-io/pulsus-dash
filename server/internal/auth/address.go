@@ -46,6 +46,18 @@ func (p Proxies) Client(r *http.Request) netip.Addr {
 	return client
 }
 
+// Forwarding is what a request says of the setting: missing, a listed proxy that adds no X-Forwarded-For, so that all its
+// clients count as one address; unlisted, the header from an address that isn't listed, which may be a proxy nobody told
+// the server of. Neither proves a fault: a listed address may ask for itself, and anybody can send the header.
+func (p Proxies) Forwarding(r *http.Request) (missing, unlisted bool) {
+	peer, ok := parseAddr(r.RemoteAddr)
+	if !ok || !p.set {
+		return false, false
+	}
+	has := strings.TrimSpace(strings.Join(r.Header.Values("X-Forwarded-For"), "")) != ""
+	return p.trusted(peer) && !has, !p.trusted(peer) && has
+}
+
 // parseAddr reads an address with or without a port.
 func parseAddr(s string) (netip.Addr, bool) {
 	if ap, err := netip.ParseAddrPort(s); err == nil {

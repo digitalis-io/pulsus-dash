@@ -176,6 +176,8 @@ type Datasource struct {
 type Bootstrap struct {
 	OrgSlug string `yaml:"org_slug"`
 	OrgName string `yaml:"org_name"`
+	// SignIn is whether a new installation starts with sign-in required (#60). An existing one is never changed by it.
+	SignIn bool `yaml:"sign_in"`
 }
 
 // Log configures the structured logger.
@@ -255,7 +257,7 @@ func defaults() *Config {
 		Postgres:   Postgres{PoolMax: 32},
 		Datasource: Datasource{Slug: "default"},
 		Pulsusdb:   PulsusDB{TenantConcurrency: 16, AlertingConcurrency: 32},
-		Bootstrap:  Bootstrap{OrgSlug: "default", OrgName: "Default organisation"},
+		Bootstrap:  Bootstrap{OrgSlug: "default", OrgName: "Default organisation", SignIn: true},
 		Client:     Client{HTTP2InFlight: 16, HTTP2LowInFlight: 10},
 		Alerting: Alerting{Lease: AlertingLease{TTL: Duration(15 * time.Second), Renew: Duration(5 * time.Second),
 			Poll: Duration(2 * time.Second)}, Evaluator: AlertingEvaluator{QueryTimeout: Duration(30 * time.Second),

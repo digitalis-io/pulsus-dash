@@ -154,10 +154,10 @@ func (q *Queries) EndPauseSpans(ctx context.Context, arg EndPauseSpansParams) er
 }
 
 const exportRuleHeads = `-- name: ExportRuleHeads :many
-SELECT r.id, r.uid, (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END)::text AS folder_uid, v.spec, v.schema_version
+SELECT r.id, r.uid, coalesce(f.uid, 'root')::text AS folder_uid, v.spec, v.schema_version
 FROM alert_rules r
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+LEFT JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL
 WHERE r.org_id = $1 AND r.id = ANY($2::uuid[]) AND r.deleted_at IS NULL
 ORDER BY r.uid COLLATE "C"
 `
@@ -255,7 +255,7 @@ SELECT r.id, r.uid, r.title, r.kind, r.head_version, r.etag, r.paused, v.spec, v
        v.author_kind, v.author_id, v.author_name,
        (SELECT count(*) FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id)::bigint AS links,
        coalesce(r.managed_by, '')::text AS managed_by,
-       (SELECT (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END) FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id)::text AS folder_uid
+       coalesce((SELECT f.uid FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL), 'root')::text AS folder_uid
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.uid = $2 AND r.deleted_at IS NULL
 `
@@ -286,7 +286,8 @@ type GetRuleHeadRow struct {
 }
 
 // audience: shared
-// #672: with its managing source (” when none) and its folder's uid.
+// #672: with its managing source (” when none) and its folder's uid. A personal folder reads as root, here and
+// below; row security may hide it altogether (#60), so no rule is joined to its folder but by LEFT JOIN.
 func (q *Queries) GetRuleHead(ctx context.Context, arg GetRuleHeadParams) (GetRuleHeadRow, error) {
 	row := q.db.QueryRow(ctx, getRuleHead, arg.OrgID, arg.Uid)
 	var i GetRuleHeadRow
@@ -382,11 +383,11 @@ func (q *Queries) GetRuleVersion(ctx context.Context, arg GetRuleVersionParams) 
 
 const importTargets = `-- name: ImportTargets :many
 SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted, r.etag, r.head_version,
-       coalesce(r.managed_by, '')::text AS managed_by, (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END)::text AS folder_uid,
+       coalesce(r.managed_by, '')::text AS managed_by, coalesce(f.uid, 'root')::text AS folder_uid,
        v.spec, v.schema_version, v.content_hash, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
 FROM alert_rules r
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+LEFT JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL
 WHERE r.org_id = $1 AND r.uid = ANY($2::text[])
 ORDER BY r.uid COLLATE "C"
 `
@@ -717,8 +718,8 @@ WHERE r.org_id = $1 AND r.deleted_at IS NULL
                                                   WHERE b.org_id = r.org_id AND b.uid = $7::text AND b.deleted_at IS NULL
                                                     AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL))))
   AND ($8::text = '' OR coalesce(v.spec->>'ownerTeam', '') = $8::text)
-  AND ($9::text = '' OR EXISTS (SELECT 1 FROM folders f
-        WHERE f.org_id = r.org_id AND f.id = r.folder_id AND (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END) = $9::text))
+  AND ($9::text = '' OR coalesce((SELECT f.uid FROM folders f
+        WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL), 'root') = $9::text)
   AND (coalesce(cardinality($10::text[]), 0) = 0 OR r.kind = ANY($10::text[]))
   AND (coalesce(cardinality($11::text[]), 0) = 0
        OR coalesce(v.spec->>'severity', '') = ANY($11::text[]))
@@ -872,11 +873,11 @@ func (q *Queries) LockIdempotencyKey(ctx context.Context, arg LockIdempotencyKey
 
 const lockImportTargets = `-- name: LockImportTargets :many
 SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted, r.etag, r.head_version,
-       coalesce(r.managed_by, '')::text AS managed_by, (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END)::text AS folder_uid,
+       coalesce(r.managed_by, '')::text AS managed_by, coalesce(f.uid, 'root')::text AS folder_uid,
        v.spec, v.schema_version, v.content_hash, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
 FROM alert_rules r
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+LEFT JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL
 WHERE r.org_id = $1 AND r.uid = ANY($2::text[])
 ORDER BY r.uid COLLATE "C"
 FOR UPDATE OF r SKIP LOCKED
@@ -1039,8 +1040,8 @@ WHERE r.org_id = $1 AND r.deleted_at IS NULL AND r.id > $2::uuid
            AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
   AND CASE $6::text
         WHEN 'team' THEN coalesce(v.spec->>'ownerTeam', '') = $7::text
-        WHEN 'folder' THEN EXISTS (SELECT 1 FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id
-               AND (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END) = $7::text)
+        WHEN 'folder' THEN coalesce((SELECT f.uid FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id
+               AND f.owner_id IS NULL), 'root') = $7::text
         WHEN 'board' THEN EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $7::text)
                      AND EXISTS (SELECT 1 FROM boards b WHERE b.org_id = r.org_id AND b.uid = $7::text AND b.deleted_at IS NULL
                                   AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL))
@@ -1321,8 +1322,8 @@ WHERE r.org_id = $1 AND r.deleted_at IS NULL
                                                   WHERE b.org_id = r.org_id AND b.uid = $6::text AND b.deleted_at IS NULL
                                                     AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL))))
   AND ($7::text = '' OR coalesce(v.spec->>'ownerTeam', '') = $7::text)
-  AND ($8::text = '' OR EXISTS (SELECT 1 FROM folders f
-        WHERE f.org_id = r.org_id AND f.id = r.folder_id AND (CASE WHEN f.owner_id IS NULL THEN f.uid ELSE 'root' END) = $8::text))
+  AND ($8::text = '' OR coalesce((SELECT f.uid FROM folders f
+        WHERE f.org_id = r.org_id AND f.id = r.folder_id AND f.owner_id IS NULL), 'root') = $8::text)
   AND (coalesce(cardinality($9::text[]), 0) = 0 OR r.kind = ANY($9::text[]))
   AND (coalesce(cardinality($10::text[]), 0) = 0
        OR coalesce(v.spec->>'severity', '') = ANY($10::text[]))
@@ -1379,9 +1380,9 @@ SELECT f.uid::text AS value, f.title::text AS title, (array_agg(r.id ORDER BY r.
        (array_agg(r.uid ORDER BY r.id))[1:3]::text[] AS ref_uids,
        (array_agg(coalesce(v.spec->>'ownerTeam', '') ORDER BY r.id))[1:3]::text[] AS ref_teams
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-JOIN folders fr ON fr.org_id = r.org_id AND fr.id = r.folder_id
-JOIN folders f ON f.org_id = r.org_id AND f.id = CASE WHEN fr.owner_id IS NULL THEN fr.id
-  ELSE (SELECT rt.id FROM folders rt WHERE rt.org_id = r.org_id AND rt.uid = 'root') END
+LEFT JOIN folders fr ON fr.org_id = r.org_id AND fr.id = r.folder_id AND fr.owner_id IS NULL
+JOIN folders f ON f.org_id = r.org_id AND f.id = coalesce(fr.id,
+  (SELECT rt.id FROM folders rt WHERE rt.org_id = r.org_id AND rt.uid = 'root'))
 WHERE r.org_id = $1 AND r.deleted_at IS NULL
   AND ($2::boolean OR EXISTS (
          SELECT 1 FROM alert_rule_versions rv, ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS rs(id, team)

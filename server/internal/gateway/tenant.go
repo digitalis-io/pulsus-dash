@@ -59,6 +59,8 @@ func resolveTenant(ctx context.Context, d Deps, slug string) (core.TenantCtx, *r
 		case ctx.Err() != nil:
 			status, body, _ := upstreamError(context.DeadlineExceeded)
 			return core.TenantCtx{}, &reqError{status: status, body: body}
+		case errors.Is(err, core.ErrSignInOn): // turned on since the middleware asked
+			return core.TenantCtx{}, errSignedOut
 		}
 		d.Logger.WarnContext(ctx, "tenant_resolution", "error", err.Error())
 		return core.TenantCtx{}, unavailable

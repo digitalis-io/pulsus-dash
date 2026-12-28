@@ -137,6 +137,9 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 	return nil
 }
 
+// sqlstateSignInOn is raised for the local principal while sign-in is on (migrations 48 and 50).
+const sqlstateSignInOn = "PD401"
+
 // bindOrg binds the transaction to org through public.pulsus_bind_org (T11-003, T11-009,
 // T11-010), all transaction-local: pulsus.org_id; pulsus.floor.audit, which hides audit events
 // older than the default class's 13 months; and per alerting domain the organisation's class
@@ -148,11 +151,14 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 // that need webhook_auth_v1 can be locked or changed only by a transaction that declares it, so
 // a binary of an earlier release never claims, locks or changes them. The form with four arguments (migration
 // 48, #60) says that this binary knows sign-in; that of two, which earlier releases call, fails while
-// sign-in is on. The last argument is the viewer, for row security by viewer; none is bound yet.
+// sign-in is on. The last argument is who the transaction is for (viewer.go); for the local principal it fails while
+// sign-in is on, whatever this process still believes.
 func bindOrg(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
 	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0)
-	if _, err := tx.Exec(ctx, "SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz, $3::text, NULL::text)",
-		org.String(), floor, core.CapWebhookAuthV1); err != nil {
+	if _, err := tx.Exec(ctx, "SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz, $3::text, $4::text)",
+		org.String(), floor, core.CapWebhookAuthV1, viewerOf(ctx)); SQLState(err) == sqlstateSignInOn {
+		return fmt.Errorf("store: bind organisation: %w", core.ErrSignInOn)
+	} else if err != nil {
 		return fmt.Errorf("store: bind organisation: %w", err)
 	}
 	return nil
