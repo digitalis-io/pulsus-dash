@@ -12,6 +12,7 @@ import {
   personalApi,
   pick,
   row,
+  settle,
   show,
 } from '../../test/boardTree';
 import { seedWith } from '../../test/seeds';
@@ -56,13 +57,14 @@ describe('unit:tree-filter (the menu)', () => {
     const before = names();
     const kept = localStorage.getItem(TREE_KEY);
     await filter(user, 'a');
-    await user.click(
-      within(row('Infra')).getByText('Infra', { selector: '[data-menu-name], [data-menu-name] *' }),
-    );
+    await user.click(row('Infra').querySelector('[data-tree-row]') ?? row('Infra'));
     expect(localStorage.getItem(TREE_KEY)).toBe(kept);
     await user.click(field());
     await user.keyboard('{Escape}');
-    expect(names()).toEqual(before);
+    // The folder closed among the matches is on its way.
+    await waitFor(() => {
+      expect(names()).toEqual(before);
+    });
     expect(within(nav()).queryByRole('searchbox')).toBeNull();
     expect(button()).toHaveFocus();
   });
@@ -106,8 +108,8 @@ describe('unit:tree-filter (the menu)', () => {
     const { user } = await show('/t/demo/admin');
     await user.click(button());
     expect(field()).toHaveFocus();
-    await user.keyboard('-[');
-    expect(field()).toHaveValue('-[');
+    await user.keyboard('-=');
+    expect(field()).toHaveValue('-=');
     await user.clear(field());
     act(() => {
       row('Shared').focus();
@@ -122,6 +124,7 @@ describe('unit:tree-filter (the menu)', () => {
     expect(screen.getByRole('tree', { name: 'Boards' })).toBeInTheDocument();
     await user.type(field(), 'lag');
     await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    await settle(400);
     await user.click(screen.getByRole('button', { name: 'Expand sidebar' }));
     expect(within(nav()).queryByRole('searchbox')).toBeNull();
     expect(names()).toContain('Overview');

@@ -200,6 +200,10 @@ export function allFolders(items: readonly TreeNode[]): FolderNode[] {
   return items.flatMap((n) => (n.kind === 'folder' ? [n, ...allFolders(n.items)] : []));
 }
 
+/** The boards in a folder and in the folders in it. */
+export const boardsIn = (f: FolderNode): number =>
+  f.items.reduce((n, x) => n + (x.kind === 'folder' ? boardsIn(x) : 1), 0);
+
 /** Levels of `f` and the folders in it: 1 without any. */
 function height(f: FolderNode): number {
   return 1 + Math.max(0, ...f.items.map((n) => (n.kind === 'folder' ? height(n) : 0)));

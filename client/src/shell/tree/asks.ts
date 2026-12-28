@@ -1,6 +1,6 @@
 /** What a menu of the board tree asks for (#877): the dialog to open and the row it is about. */
 import type { BoardNode, FolderNode, ParentNode, RowNode, TreeNode } from './model';
-import type { Loss } from './moves';
+import type { Loss, Moved } from './moves';
 
 export type TreeAsk =
   | { readonly kind: 'newBoard'; readonly parent: ParentNode }
@@ -17,8 +17,10 @@ export type TreeAsk =
       readonly node: TreeNode;
       /** Where to, chosen beforehand. */
       readonly to?: ParentNode;
-      /** The server's question about a move to `to`, asked at once (#879): an Undo that takes something. */
+      /** The server's question about a move to `to`, asked at once (#879): a drop or an Undo that takes something. */
       readonly asked?: { readonly to: ParentNode; readonly loss: Loss };
+      /** It takes this move back. */
+      readonly undoes?: Moved;
     };
 
 /** The row the focus returns to; the rows around it are what it falls back to. */

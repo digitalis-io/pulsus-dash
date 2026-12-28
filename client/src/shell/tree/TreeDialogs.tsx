@@ -39,7 +39,17 @@ import {
   type ParentNode,
   type TreeModel,
 } from './model';
-import { lossOf, lossTexts, movedText, sendMove, type Loss, type Moved } from './moves';
+import {
+  lossOf,
+  lossTexts,
+  movedText,
+  publishes,
+  publishText,
+  sendMove,
+  undoneText,
+  type Loss,
+  type Moved,
+} from './moves';
 import { countText, isGone, refusal, tt } from './text';
 import styles from './TreeDialogs.module.css';
 
@@ -295,7 +305,7 @@ function MoveDialog({
   p,
 }: {
   ask: Extract<TreeAsk, { kind: 'move' }>;
-  p: Pick<TreeDialogsProps, 'tenant' | 'model' | 'onClose' | 'onDone'>;
+  p: Pick<TreeDialogsProps, 'tenant' | 'model' | 'whole' | 'onClose' | 'onDone'>;
 }) {
   const { node } = ask;
   const api = useApi();
@@ -303,6 +313,8 @@ function MoveDialog({
   const [to, setTo] = useState<ParentNode | null>(ask.asked?.to ?? ask.to ?? null);
   const [loss, setLoss] = useState<Loss | null>(ask.asked?.loss ?? null);
   const [error, setError] = useState('');
+  // As it is now: boards may come and go while the dialog is open.
+  const now = (node.kind === 'folder' ? p.model.folders.get(node.uid) : undefined) ?? node;
   const [ready, setReady] = useState(false);
   useEffect(() => {
     if (loss === null) return undefined;
@@ -319,11 +331,14 @@ function MoveDialog({
     setError('');
     try {
       await sendMove(api, p.tenant, node, to, loss !== null);
-      p.onDone(movedText(node, to, p.model.private), undefined, {
-        node,
-        to,
-        refiled: loss !== null && (loss.filed.count > 0 || loss.filed.hidden),
-      });
+      const { undoes } = ask;
+      if (undoes !== undefined && to.uid === undoes.node.parent.uid) p.onDone(undoneText(undoes));
+      else
+        p.onDone(movedText(node, to, p.model.private), undefined, {
+          node,
+          to,
+          refiled: loss !== null && (loss.filed.count > 0 || loss.filed.hidden),
+        });
     } catch (e) {
       const asked = lossOf(e);
       if (asked === null) setError(refusal(e).text);
@@ -371,6 +386,11 @@ function MoveDialog({
         onChange={setTo}
       />
       {warns(p, to) && <NotPrivate />}
+      {to !== null && publishes(node, to, p.model.private) && (
+        <p role="status" className={cx(styles['body'])}>
+          {publishText(now, p.whole)}
+        </p>
+      )}
       <Failure text={error} />
     </ChangeDialog>
   );

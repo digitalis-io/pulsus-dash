@@ -40,8 +40,11 @@ function readView(storage: Storage | null): { at: string | null; revealed: strin
   }
 }
 
-/** What a drag shows on a row: it is dragged (or its move waits), it can't take it, or it would. */
-export type RowFlag = 'drag' | 'bar' | 'drop';
+/**
+ * What a drag shows on a row: it is dragged, its move waits for the server, it can't take what is
+ * dragged, or it would take it now.
+ */
+export type RowFlag = 'drag' | 'wait' | 'bar' | 'drop';
 
 export class TreeView {
   private model = EMPTY_MODEL;
@@ -71,7 +74,7 @@ export class TreeView {
   /** The last change was the user's: folders unfold with motion. */
   animate = false;
   private readonly flags = new Map<RowFlag, ReadonlySet<string>>();
-  /** Matches: both areas are open, and the current board is not revealed. */
+  /** The filter's matches: both areas are open, and no board is revealed. */
   private matches = false;
 
   constructor(
@@ -92,12 +95,6 @@ export class TreeView {
     const view = new TreeView(null, null);
     view.matches = true;
     for (const uid of open) view.opened.add(uid);
-    view.settle(model, null, true);
-    return view;
-  }
-
-  static found(model: TreeModel, _open: readonly string[]): TreeView {
-    const view = new TreeView(null, null);
     view.settle(model, null, true);
     return view;
   }
@@ -141,9 +138,9 @@ export class TreeView {
     return this.flags.get(flag)?.has(key) === true;
   }
 
-  /** The rows that have `flag` now. */
-  flag(flag: RowFlag, keys: Iterable<string>): void {
-    this.flags.set(flag, new Set(keys));
+  /** The rows that have each flag from now on; a flag that is not named keeps its rows. */
+  flag(next: Partial<Record<RowFlag, readonly string[]>>): void {
+    for (const [flag, keys] of Object.entries(next)) this.flags.set(flag as RowFlag, new Set(keys));
     this.emit();
   }
 

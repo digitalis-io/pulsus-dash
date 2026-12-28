@@ -2,13 +2,19 @@
  * The folders as a tree to choose one from (#877, "Move to…"): all open, under the area they are in.
  * A folder that can't be chosen says why. The selection follows the arrow keys, which pass over none:
  * a folder that can't be chosen takes the focus, so its reason is read, and leaves nothing chosen.
- * Enter sends the form around it.
+ * Enter sends the form around it. With many folders there is a filter over them (#877 part 2).
  */
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { cx } from '../../kit/cx';
+import { fold } from './filter';
+import { FilterField } from './FilterField';
 import { AreaGlyph, FolderGlyph } from './FolderGlyph';
-import { allFolders, areaOf, type AreaNode, type ParentNode } from './model';
+import { allFolders, ancestors, areaOf, type AreaNode, type ParentNode } from './model';
+import { tt } from './text';
 import styles from './FolderPicker.module.css';
+
+/** So many places are seen at a glance, and need no filter. */
+const GLANCE_MAX = 10;
 
 export function FolderPicker({
   label,
@@ -27,13 +33,25 @@ export function FolderPicker({
   blocked: (to: ParentNode) => string | null;
   onChange: (to: ParentNode | null) => void;
 }) {
-  const rows = areas.flatMap((a): ParentNode[] => [a, ...allFolders(a.items)]);
+  const all = areas.flatMap((a): ParentNode[] => [a, ...allFolders(a.items)]);
+  const [text, setText] = useState('');
+  const query = fold(text.trim());
+  const hits = query === '' ? [] : all.filter((r) => fold(r.title).includes(query));
+  /** The matches, with what is around them. */
+  const near = new Set(hits.flatMap((r) => [r, areaOf(r), ...ancestors(r)].map((n) => n.key)));
+  const rows = query === '' ? all : all.filter((r) => near.has(r.key));
   const list = useRef<HTMLDivElement>(null);
   const [stop, setStop] = useState(start);
   const at = Math.max(
     0,
     rows.findIndex((r) => r.uid === stop),
   );
+  /** Chosen from the field: its row takes the focus. */
+  const go = useRef(false);
+  useLayoutEffect(() => {
+    if (go.current) (list.current?.children[at] as HTMLElement | undefined)?.focus();
+    go.current = false;
+  });
   useLayoutEffect(() => {
     const el = list.current?.children[at];
     el?.scrollIntoView({ block: 'nearest' });
@@ -43,6 +61,12 @@ export function FolderPicker({
     if (r === undefined) return;
     setStop(r.uid);
     onChange(blocked(r) === null ? r : null);
+  };
+  const first = (): void => {
+    const to = query === '' ? rows[at] : hits[0];
+    if (to === undefined) return;
+    go.current = true;
+    choose(to);
   };
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -64,6 +88,24 @@ export function FolderPicker({
       <span className={cx(styles['label'])} id="folder-picker-label">
         {label}
       </span>
+      {all.length > GLANCE_MAX && (
+        <FilterField
+          label={tt('filter.folders')}
+          text={text}
+          count={query === '' ? null : hits.length}
+          onText={(next) => {
+            setText(next);
+            // Nothing moves to where it can't be seen.
+            onChange(null);
+          }}
+          onClear={() => {
+            setText('');
+            onChange(null);
+          }}
+          onDown={first}
+          onEnter={first}
+        />
+      )}
       <div
         ref={list}
         role="tree"

@@ -8,6 +8,7 @@ import { createContext, memo, useCallback, useContext, useSyncExternalStore } fr
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { AreaGlyph, FolderGlyph } from './FolderGlyph';
+import { matchIn } from './filter';
 import {
   visibleNodes,
   type AreaNode,
@@ -28,6 +29,8 @@ export interface TreeRowsContext {
   readonly notice: string | null;
   /** Else boards and folders are to look at only, by the user's role (#60). */
   readonly mayWrite: boolean;
+  /** What the filter looks for, folded; '': no filter. */
+  readonly query: string;
 }
 
 export const TreeContext = createContext<TreeRowsContext | null>(null);
@@ -43,6 +46,25 @@ const MOVING_ROWS_MAX = 40;
 
 /** The element of a row. */
 export const rowId = (key: string): string => `board-tree-${key}`;
+
+/** A name with the part that the filter found. */
+function Name({ id, title }: { id: string; title: string }) {
+  const { query } = useTree();
+  const at = matchIn(title, query);
+  return (
+    <span id={`${id}-name`} className={cx(styles['name'])} data-menu-name="">
+      {at === null ? (
+        title
+      ) : (
+        <>
+          {title.slice(0, at[0])}
+          <mark className={cx(styles['hit'])}>{title.slice(...at)}</mark>
+          {title.slice(at[1])}
+        </>
+      )}
+    </span>
+  );
+}
 
 function Rows({ items, way }: { items: readonly RowNode[]; way: string | null }) {
   const at = items.findIndex((n) => n.key === way);
@@ -95,6 +117,9 @@ const Row = memo(function Row({ node, at, of, lit }: RowProps) {
       data-lit={lit}
       data-soft={view.soft === node.key ? '' : undefined}
       data-area={node.kind === 'area' ? node.uid : undefined}
+      data-dragged={view.has('drag', node.key) || view.has('wait', node.key) ? '' : undefined}
+      data-bar={view.has('bar', node.key) ? '' : undefined}
+      data-drop={view.has('drop', node.key) ? '' : undefined}
     >
       {node.kind === 'area' ? (
         <AreaRow node={node} id={id} open={open} />
@@ -127,7 +152,7 @@ function More({ title, look = false }: { title: string; look?: boolean }) {
 
 /** Quieter than the folders under it: a heading that opens and closes, which stays in view. */
 function AreaRow({ node, id, open }: { node: AreaNode; id: string; open: boolean }) {
-  const { view, notice, mayWrite } = useTree();
+  const { view, notice, mayWrite, query } = useTree();
   const moving = view.animate && visibleNodes(node.items, view.isOpen).length <= MOVING_ROWS_MAX;
   const { inPage, phase } = useUnfold(open, moving);
   return (
@@ -157,9 +182,9 @@ function AreaRow({ node, id, open }: { node: AreaNode; id: string; open: boolean
         <div className={cx(styles['unfold'])} data-phase={phase}>
           {node.items.length === 0 ? (
             <div role="group" className={cx(styles['none'])}>
-              {tt(node.personal ? 'noPersonal' : 'none')}
+              {tt(query !== '' ? 'filter.none' : node.personal ? 'noPersonal' : 'none')}
               {/* The keyboard has it in the row's menu: the tree is one tab stop. */}
-              {mayWrite && (
+              {mayWrite && query === '' && (
                 <button
                   type="button"
                   tabIndex={-1}
@@ -182,14 +207,12 @@ function AreaRow({ node, id, open }: { node: AreaNode; id: string; open: boolean
 }
 
 function BoardRow({ node, id }: { node: BoardNode; id: string }) {
-  const { href } = useTree();
+  const { href, mayWrite } = useTree();
   return (
-    <div className={cx(styles['row'])} data-tree-row="">
+    <div className={cx(styles['row'])} data-tree-row="" draggable={mayWrite ? true : undefined}>
       <a href={href(node.uid)} tabIndex={-1} draggable={false} className={cx(styles['face'])}>
         <Icon name="layout-dashboard" className={cx(styles['board'])} />
-        <span id={`${id}-name`} className={cx(styles['name'])} data-menu-name="">
-          {node.title}
-        </span>
+        <Name id={id} title={node.title} />
       </a>
       <More title={node.title} look />
     </div>
@@ -197,19 +220,17 @@ function BoardRow({ node, id }: { node: BoardNode; id: string }) {
 }
 
 function FolderRow({ node, id, open }: { node: FolderNode; id: string; open: boolean }) {
-  const { view } = useTree();
+  const { view, mayWrite } = useTree();
   const rows = visibleNodes(node.items, view.isOpen).length;
   const moving = view.animate && rows <= MOVING_ROWS_MAX;
   const { inPage, phase } = useUnfold(open, moving);
   return (
     <>
-      <div className={cx(styles['row'])} data-tree-row="">
+      <div className={cx(styles['row'])} data-tree-row="" draggable={mayWrite ? true : undefined}>
         <span className={cx(styles['face'])}>
           <Icon name="chevron-right" className={cx(styles['chevron'])} />
-          <FolderGlyph open={open} empty={node.items.length === 0} />
-          <span id={`${id}-name`} className={cx(styles['name'])} data-menu-name="">
-            {node.title}
-          </span>
+          <FolderGlyph open={open || view.has('drop', node.key)} empty={node.items.length === 0} />
+          <Name id={id} title={node.title} />
         </span>
         <More title={node.title} />
       </div>

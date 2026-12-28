@@ -1,0 +1,128 @@
+/* The filter's field (#877): a sunken well as high as a row, with the glass, the count and a clear button. */
+.field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  height: var(--size-control);
+  padding: 0 var(--space-0-5) 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius);
+  background: var(--field);
+  box-shadow: inset 0 var(--border-hairline) var(--space-0-5) var(--card-shade);
+  color: var(--text);
+}
+
+.field:focus-within {
+  border-color: var(--focus);
+  outline: var(--border-hairline) solid var(--focus);
+}
+
+/* On the Boards row: from the icon to the end, over its name and buttons, so nothing below moves. */
+.over {
+  position: absolute;
+  z-index: 5;
+  top: var(--border-hairline);
+  right: var(--space-2);
+  left: calc(var(--space-2) + var(--space-3) + var(--size-icon) + var(--space-1));
+  height: calc(var(--size-control) - var(--space-0-5));
+  animation: slide-in var(--motion-slide) var(--motion-easing-out);
+}
+
+/* What it lies over can't be reached meanwhile. */
+:global([data-boards]):has(> .over) > span {
+  visibility: hidden;
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--space-6));
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.glass {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+  background: var(--text-muted);
+  mask: url('./search.svg') center / contain no-repeat;
+}
+
+.input {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-md);
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.count {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.clear {
+  display: grid;
+  flex: none;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  place-items: center;
+}
+
+.clear > * {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.clear:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+.clear:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.said {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (forced-colors: active) {
+  .field {
+    border-color: CanvasText;
+  }
+
+  .glass {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

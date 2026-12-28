@@ -56,16 +56,17 @@ const start = (name: string, pointerType = 'mouse', from = line(name)) => {
 const over = (d: { dataTransfer: Transfer }, to: Element): boolean =>
   !fireEvent.dragOver(to, { dataTransfer: d.dataTransfer });
 const drag = (name: string, to: Element): void => {
+  const from = line(name);
   const d = start(name);
   if (over(d, to)) fireEvent.drop(to, { dataTransfer: d.dataTransfer });
-  fireEvent.dragEnd(line(name), { dataTransfer: d.dataTransfer });
+  fireEvent.dragEnd(from, { dataTransfer: d.dataTransfer });
 };
 const status = () => document.querySelector('[data-tree-note] [role="status"]')?.textContent;
 const undo = () => screen.getByRole('button', { name: 'Undo' });
 const places = async (a: StubApi, uid: string) =>
   (await a.getBoardTree('demo')).boards.find((b) => b.uid === uid)?.folder;
 const target = () =>
-  [...document.querySelectorAll('[data-drop]')].map(
+  [...document.querySelectorAll('[data-tree-key][data-drop]')].map(
     (x) => x.querySelector('[data-menu-name], span[id$="-name"]')?.textContent,
   );
 const NONE = { count: 0, hidden: false };
@@ -107,7 +108,7 @@ describe('unit:tree-drop-targets', () => {
     expect(over(d, line('Carts'))).toBe(true);
     expect(target()).toEqual(['Shop']);
     expect(over(d, line('Personal'))).toBe(true);
-    expect(target()).toEqual(['Personal', 'Personal']);
+    expect(target()).toEqual(['Personal']);
     // It is there already.
     expect(over(d, line('Payments'))).toBe(false);
     expect(target()).toEqual([]);
@@ -217,6 +218,12 @@ describe('unit:tree-undo', () => {
     const answer = held(a, 'updateFolder');
     drag('Shop', line('Infra'));
     drag('Overview', line('Infra'));
+    expect(names().indexOf('Shop')).toBe(-1);
+    await waitFor(() => {
+      expect(status()).toBe('Moved “Overview” to Infra');
+    });
+    // The tree was read again meanwhile, without the move that still waits.
+    await settle(100);
     expect(names().indexOf('Shop')).toBe(-1);
     await answer(
       new ApiError('invalid', 'x', {

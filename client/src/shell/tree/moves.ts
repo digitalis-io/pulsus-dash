@@ -4,8 +4,8 @@
  * a board unless Personal is private.
  */
 import type { Api } from '../../api/Api';
-import { isApiError } from '../../api/types';
-import { areaOf, pathText, type ParentNode, type TreeNode } from './model';
+import { isApiError, type BoardTree } from '../../api/types';
+import { areaOf, boardsIn, pathText, type ParentNode, type TreeNode } from './model';
 import { tt } from './text';
 
 /** Alert rules a move is about: how many the user can read, and whether there are others. */
@@ -44,6 +44,28 @@ export async function sendMove(
       parent: to.uid,
       ...(confirm ? { confirm } : {}),
     });
+}
+
+/** `tree` with rows moved: by the row's key, the folder or area it goes to. */
+export function withMoves(tree: BoardTree, moves: ReadonlyMap<string, string>): BoardTree {
+  if (moves.size === 0) return tree;
+  return {
+    ...tree,
+    folders: tree.folders.map((f) => ({ ...f, parent: moves.get(`f:${f.uid}`) ?? f.parent })),
+    boards: tree.boards.map((b) => ({ ...b, folder: moves.get(`b:${b.uid}`) ?? b.folder })),
+  };
+}
+
+/** The move shows to other people what only its owner saw: it is made only by a press that says so. */
+export const publishes = (node: TreeNode, to: ParentNode, isPrivate: boolean): boolean =>
+  isPrivate && areaOf(node).personal && !areaOf(to).personal;
+
+/** Who will see what is published; without the number where the tree was cut. */
+export function publishText(node: TreeNode, whole: boolean): string {
+  if (node.kind === 'board') return tt('share.it');
+  if (!whole) return tt('share.some');
+  const n = boardsIn(node);
+  return tt(`share.${n === 0 ? 'it' : n === 1 ? 'one' : 'many'}`, { n });
 }
 
 function ruleCount(v: unknown): RuleCount {
@@ -89,8 +111,7 @@ export function lossTexts(loss: Loss, node: TreeNode, isPrivate: boolean): strin
 
 /** The status line after a move. */
 export function movedText(node: TreeNode, to: ParentNode, isPrivate: boolean): string {
-  const shared = areaOf(node).personal && !areaOf(to).personal;
-  return shared && isPrivate
+  return publishes(node, to, isPrivate)
     ? tt('did.share', { title: node.title })
     : tt('did.move', { title: node.title, to: to.title });
 }

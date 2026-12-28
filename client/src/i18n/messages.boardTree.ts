@@ -34,6 +34,15 @@ export const boardTreeMessages = {
   empty: 'Empty',
   cut: 'Not all boards are shown',
 
+  // The filter.
+  filter: 'Filter boards',
+  'filter.folders': 'Filter folders',
+  'filter.clear': 'Clear the filter',
+  'filter.found': '{n} found',
+  'filter.nothing': 'Nothing found',
+  'filter.none': 'No matches',
+  'filter.more': 'There are more. Type more letters.',
+
   // The dialogs.
   name: 'Name',
   folder: 'Folder',
@@ -68,6 +77,10 @@ export const boardTreeMessages = {
   'lose.filed.manyMore':
     '{n} alert rules filed in it, and others you can’t see, move to the top level of Shared.',
   'lose.filed.hidden': 'Alert rules you can’t see, filed in it, move to the top level of Shared.',
+  'share.it': 'Everyone in the organisation will see it.',
+  'share.one': 'Everyone in the organisation will see its board.',
+  'share.many': 'Everyone in the organisation will see its {n} boards.',
+  'share.some': 'Everyone in the organisation will see its boards.',
   'block.here': 'It is here',
   'block.itself': 'Itself',
   'block.inside': 'Inside it',
@@ -93,6 +106,8 @@ export const boardTreeMessages = {
   'did.rename': 'Renamed to “{title}”',
   'did.move': 'Moved “{title}” to {to}',
   'did.share': 'Shared “{title}”: everyone in the organisation sees it now',
+  'did.refused': '“{title}” was not moved. {why}',
+  'did.askLater': '“{title}” was not moved: it asks something first. Move it again.',
   'did.undo': 'Moved “{title}” back to {to}',
   'did.undoRules': 'Its alert rules stay at the top level of Shared',
   'did.movedOn': '“{title}” has been moved to {to} since, and stays there',
