@@ -396,7 +396,11 @@ per round (a `goto` plus a keyboard replay) and operates the first control of th
 Space for checkboxes and radios; End then Escape for sliders; End for text fields; ArrowDown then
 Escape for a combobox, the metric picker), until none is left. A control is reached with Tab;
 a radio that is not its group's tab stop (a segmented control's other option, #198 Part 3a) is
-reached by Tab to its group, then the arrow keys. When
+reached by Tab to its group, then the arrow keys. A control out of the tab order beside its row's button (the
+swatch of a legend row, #888) is reached by Tab to the row, then by the arrow that the row's description names
+("Left arrow: colour"), as a person learns it: a row that doesn't say it, or whose arrow goes elsewhere, leaves the
+control out of reach and fails the part. That arrow only moves the focus (`press(key, { moves: true })`), so the row
+is still operated by a key of its own. When
 an operation opens a dialog, menu or list box, that overlay is drained next (two levels deep),
 entered by the round's replay plus that operation; when a fresh entry lacks the control, the
 replay adds the operations before it in that round, since a control's name can hold a value they
