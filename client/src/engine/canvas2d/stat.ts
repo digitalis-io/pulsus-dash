@@ -277,6 +277,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
         i.stat?.spark ?? spec.tileRange?.[x.key] ?? spec.valueRange ?? null,
         i.plain !== true,
         on === null ? CARD_AREA : GROUND_AREA,
+        small !== '' && foot ? footY - LINE_H / 2 - space['1'] : Infinity,
       )
     : null;
   // T25-006: the tile's own key selected → a 2 px focus ring inside the tile.
