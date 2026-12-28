@@ -2754,7 +2754,7 @@ limit), its handle committing the Condition's value with no new read, a Fired la
 linked rule (its first link's board), and a condition the core cannot simulate shown with the
 preview instead. Save paused is one create with `?paused=true` (§5.3). Re-sync (`…/resync`) replaces the language and text of each rule query whose
 ref is in the panel's closure of the link's refs (a missing ref is appended with the panel query's data interval as its
-`scrapeMs`, [ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)), keeps `rate`,
+`scrapeMs`, [ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)), raises an expression's own `scrapeMs` to the largest of its inputs', and otherwise keeps `rate`,
 `planStepMs`, `scrapeMs`, `vars`, `varAll`, `fanOut` and `filters`, and sets the link's source to the head; a
 board variable the rule does not bind in a changed query is refused (`rule.resync.var.unbound`), and so is one that is the data interval of an
 appended query (`rule.resync.interval.unbound`). A new panel has the queries' data intervals.

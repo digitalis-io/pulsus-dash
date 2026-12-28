@@ -267,7 +267,7 @@ Duplicating a board or a chart does not copy its links.
 
 **Re-sync** copies the chart's current queries into the rule as its next version: each query the
 link covers takes the chart's text and language, keeping its rate, step and data interval; a query that is new to
-the rule brings the chart's data interval; the rule's variables,
+the rule brings the chart's data interval, and an expression's own is raised if one of its queries now has a longer one; the rule's variables,
 filters and fan-out are kept, and evaluation starts using the new query at its next tick. It is
 refused when:
 

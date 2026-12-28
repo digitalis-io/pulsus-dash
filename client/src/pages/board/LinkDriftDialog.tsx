@@ -112,10 +112,18 @@ function Parts({ parts }: { readonly parts: readonly DiffPart[] }): JSX.Element 
 }
 
 /** The data interval of a side's query, if it has one. */
-function Interval({ text }: { readonly text: string | undefined }): JSX.Element | null {
+function Interval({
+  text,
+  raised = false,
+}: {
+  readonly text: string | undefined;
+  readonly raised?: boolean;
+}): JSX.Element | null {
   if (text === undefined) return null;
   return (
-    <span className={cx(styles['missing'])}>{ta('alerts.drift.interval', { interval: text })}</span>
+    <span className={cx(styles['missing'])}>
+      {ta(raised ? 'alerts.drift.intervalRaised' : 'alerts.drift.interval', { interval: text })}
+    </span>
   );
 }
 
@@ -142,6 +150,11 @@ function DiffTable({ pair }: { readonly pair: LinkPair }): JSX.Element {
         {drift.refs.map((r) => {
           const rule = r.rule;
           const panel = r.panel;
+          // What the re-sync raises an expression's interval to (ADR-0092).
+          const raised =
+            rule !== undefined && panel?.lang === 'expression' && panel.scrapeMs !== undefined
+              ? formatSpan(0, panel.scrapeMs)
+              : undefined;
           if (r.same && rule !== undefined) {
             return (
               <tr key={r.ref} data-ref={r.ref} data-same="">
@@ -149,6 +162,7 @@ function DiffTable({ pair }: { readonly pair: LinkPair }): JSX.Element {
                 <td colSpan={2}>
                   <code className={cx(styles['code'])}>{rule.text}</code>
                   <span className={cx(styles['same'])}>{ta('alerts.drift.same')}</span>
+                  <Interval text={raised} raised />
                 </td>
               </tr>
             );
@@ -179,8 +193,9 @@ function DiffTable({ pair }: { readonly pair: LinkPair }): JSX.Element {
                   <>
                     {langs && <span className={cx(styles['lang'])}>{panel.lang}</span>}
                     <Parts parts={d?.panel ?? [{ kind: 'add', text: panel.text }]} />
-                    {/* Only of a query that the rule gets: what it has keeps its own (ADR-0092). */}
+                    {/* Of a query that the rule gets: a data query that it has keeps its own (ADR-0092). */}
                     {rule === undefined && <Interval text={panel.dataInterval} />}
+                    <Interval text={raised} raised />
                   </>
                 )}
               </td>

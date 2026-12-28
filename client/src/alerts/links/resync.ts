@@ -21,6 +21,7 @@ import {
   type ResyncExpect,
 } from '../../api/types';
 import { canonicalJson } from '../../boards/spec';
+import { referencedRefs } from '../../boards/refRuns';
 import { DEFAULT_INTERVAL_MS, intervalMs, intervalVariable } from '../../boards/stepInterval';
 import type { AlertRuleSpec, RuleQuery } from '../spec';
 
@@ -40,6 +41,23 @@ export function ruleInterval(spec: AlertRuleSpec, text: string): number | null |
   if (value === null) return 'unbound';
   const ms = intervalMs(value ?? '');
   return ms === null || ms <= DEFAULT_INTERVAL_MS ? null : ms;
+}
+
+/**
+ * What a re-sync makes of the interval that the expression `ref` has of its own among the rule's `queries`
+ * after it (the server's `raisedInterval`): the largest of its inputs', if that is longer; else undefined.
+ */
+export function raisedInterval(queries: readonly RuleQuery[], ref: string): number | undefined {
+  const of = (name: string, seen: readonly string[], own: boolean): number => {
+    const q = queries.find((x) => x.ref === name);
+    if (own && q?.scrapeMs !== undefined) return q.scrapeMs;
+    if (q?.lang !== 'expression' || seen.includes(name)) return 0;
+    return Math.max(0, ...referencedRefs(q.text).map((r) => of(r, [...seen, name], true)));
+  };
+  const q = queries.find((x) => x.ref === ref);
+  if (q?.lang !== 'expression' || q.scrapeMs === undefined) return undefined;
+  const ms = of(ref, [], false);
+  return ms > q.scrapeMs ? ms : undefined;
 }
 
 /** Whether a query that the re-sync adds has a data interval that the rule can't know (refused by the server). */
@@ -74,7 +92,7 @@ export type ResyncOutcome =
 /**
  * The spec the server saves on a re-sync (its steps 2 to 4 without the refusals): each drift ref
  * with a panel side overwrites the language and text of the rule's query of that ref (its rate,
- * planStepMs and scrapeMs kept); refs the rule lacks are appended in ref order with the
+ * planStepMs and scrapeMs kept, but an expression's scrapeMs raised as the drift names it); refs the rule lacks are appended in ref order with the
  * data interval that the drift names (ADR-0092); the link's source becomes the
  * drift's board version and panel hash. Everything else is kept, each query with its own language.
  */
@@ -87,7 +105,12 @@ export function resyncedSpec(spec: AlertRuleSpec, drift: LinkDrift): AlertRuleSp
     if (q === undefined) {
       const { lang, text, scrapeMs } = r.panel;
       queries.push({ ref: r.ref, lang, text, ...(scrapeMs === undefined ? {} : { scrapeMs }) });
-    } else queries[i] = { ...q, lang: r.panel.lang, text: r.panel.text };
+    } else {
+      const { lang, text, scrapeMs } = r.panel;
+      // An expression's own is raised to its inputs' (ADR-0092); a data query keeps its own.
+      const raised = lang === 'expression' && scrapeMs !== undefined ? { scrapeMs } : {};
+      queries[i] = { ...q, lang, text, ...raised };
+    }
   }
   const { board, panel } = drift.link;
   const links = (spec.links ?? []).map((l) =>

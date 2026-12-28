@@ -18,7 +18,12 @@ import type { AlertRuleSpec } from '../../alerts/spec';
 import { checkRuleSpec } from '../../alerts/spec';
 import { detachFromPanel } from '../../alerts/linkIntent';
 import { closure, queryHash, type HashQuery } from '../../alerts/links/hash';
-import { resyncedSpec, ruleInterval, unboundInterval } from '../../alerts/links/resync';
+import {
+  raisedInterval,
+  resyncedSpec,
+  ruleInterval,
+  unboundInterval,
+} from '../../alerts/links/resync';
 import {
   evaluateLink,
   panelQueriesOf,
@@ -470,7 +475,7 @@ export class StubRules {
     } catch {
       ruleHash = '';
     }
-    return {
+    const drift: LinkDrift = {
       etag: String(r.etag),
       link: {
         board,
@@ -493,6 +498,17 @@ export class StubRules {
           ...(b === undefined ? {} : { panel: { lang: b.lang, text: b.text, ...panelSet(ref) } }),
           same: a !== undefined && b !== undefined && a.lang === b.lang && a.text === b.text,
         };
+      }),
+    };
+    // An expression of the rule whose interval the re-sync raises to its inputs' (ADR-0092).
+    const { queries } = resyncedSpec(r.spec, drift);
+    return {
+      ...drift,
+      refs: drift.refs.map((x) => {
+        const ms = x.panel === undefined ? undefined : raisedInterval(queries, x.ref);
+        return x.panel === undefined || ms === undefined
+          ? x
+          : { ...x, panel: { ...x.panel, scrapeMs: ms } };
       }),
     };
   }

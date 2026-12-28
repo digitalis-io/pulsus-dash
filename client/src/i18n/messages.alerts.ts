@@ -667,6 +667,8 @@ export const alertsMessages = {
     'Copies the panel’s queries into rule version {n}; the link moves to board v{version}.',
   'alerts.drift.explainRule': 'Replaces the rule’s own query edits.',
   'alerts.drift.interval': 'Data interval {interval}',
+  // Of an expression whose inputs have a longer one after the re-sync.
+  'alerts.drift.intervalRaised': 'Data interval becomes {interval}',
   'alerts.drift.before': 'Before · v{n}',
   'alerts.drift.after': 'After · v{n}',
   'alerts.drift.confirm': 'Re-sync to v{n}',

@@ -35,6 +35,7 @@ of such data per query, and often a least step per panel. Boards made by hand ne
    An expression without one takes the largest of the queries it names, through expressions too: the planner decides
    it, so the editor, the API, a document, the preview, the backtest and the evaluator agree. Its own comes first.
    A query copied from a panel into a rule by a re-sync brings its interval, and a chart made from a rule has the rule's.
+   A re-sync raises the interval an expression has of its own to the largest of its inputs', and never lowers it.
    A variable that the rule doesn't bind refuses the re-sync: without the interval the rule could stay silent.
 8. **A document gets a new version only if it needs it.** A rule with `scrapeMs` is stored at spec version 2, any
    other at 1 with its bytes and hash of before. A server of the previous release therefore reads, saves and

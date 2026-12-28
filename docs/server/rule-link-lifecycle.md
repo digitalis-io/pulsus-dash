@@ -185,12 +185,13 @@ difference is no drift.
 
 | Copy | What the copy has |
 |---|---|
-| Re-sync, a ref the rule has | the rule's own `scrapeMs`, as before |
+| Re-sync, a data query the rule has | the rule's own `scrapeMs`, as before |
+| Re-sync, an expression of the rule with a `scrapeMs` | raised to the largest of the inputs it then has, never lowered: the planner takes an expression's own first, so a slower new input would be rated over too short a window. One without keeps none; the planner takes the largest itself |
 | Re-sync, a ref it lacks | the panel's: a duration as it is, none at 15 s. A variable is read in the rule's `vars`: its one value if that is a duration, else none (several values, All, no duration), as on the panel. Not in `vars`: refused, step 3b, since the rule would then rate over too short a window without a word |
 | Pin to a new panel | each query's `scrapeMs` as `dataInterval`, in whole seconds, rounded up. An expression has none on a panel |
 
 The drift answer names both: `scrapeMs` on the rule's side is its own; on the panel's side `dataInterval` is the setting as it is written
-and `scrapeMs` what a re-sync would give a ref that the rule lacks.
+and `scrapeMs` what a re-sync would give a ref that the rule lacks, or raise the rule's own to on an expression.
 
 ## Rolling upgrade
 
