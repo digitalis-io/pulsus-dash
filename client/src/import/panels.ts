@@ -1212,12 +1212,13 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     const coloured = ['stat', 'gauge', 'bargauge'].includes(as);
     const mode = text(defaults, 'color', 'mode');
     const own1 = m.thresholds ?? null;
-    // A stat's one colour without a hue: its figures are in the text's, and it has no ground here (T28-004).
-    const paper = text(raw, 'options', 'colorMode') === 'none';
+    const uncoloured = text(raw, 'options', 'colorMode') === 'none';
     const byStep = mode === '' || mode === 'thresholds';
     /** The colour of its only step, where that is no state: one of its own, as a fixed one is. */
-    const step = as === 'stat' && byStep && !paper && own1 === null ? oneColour(defaults) : null;
+    const step =
+      as === 'stat' && byStep && !uncoloured && own1 === null ? oneColour(defaults) : null;
     const hueless = step !== null && nearColour(step) === 'none';
+    // A stat's one colour without a hue: its figures are in the text's, and it has no ground here (T28-004).
     const said =
       as !== 'stat'
         ? null
@@ -1225,7 +1226,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
           ? step
           : fixedColourOf(own(defaults, 'color'));
     const plain = said !== null && nearColour(said) === 'none';
-    const paints = as !== 'stat' || (!plain && !paper);
+    const paints = as !== 'stat' || (!plain && !uncoloured);
     /** The steps that colour the tiles; there they aren't in force under a colour of its own. */
     const tileSteps: ThresholdResult | null =
       coloured && paints && byStep
