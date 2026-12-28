@@ -32,7 +32,7 @@ nothing stands in the way of "pulsus-dash sign-in on"
 
 $ pulsus-dash sign-in on --config pulsus.yaml
 Turning sign-in on for the organisation "Default organisation" (default) does this, on every node within 2 seconds:
-- Everyone has to sign in. 4 can: 1 of them as administrators with a password of their own.
+- Everyone has to sign in. People who can: 4. Administrators among them, with a password of their own: 1.
 - Pages that are open now ask for it too, and keep their unsaved changes.
 - The Personal area that everybody shares now (12 boards) becomes a folder in Shared, "Personal, before sign-in".
   Everybody still sees those boards, and can move their own to their new Personal area.

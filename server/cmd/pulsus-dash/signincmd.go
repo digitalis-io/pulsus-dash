@@ -144,7 +144,7 @@ func (u *usersEnv) signInOn(ctx context.Context, e runEnv, yes, despite bool) er
 		return &auth.RefusedError{Faults: p.Faults}
 	}
 	out("Turning sign-in on for the organisation %q (%s) does this, on every node within 2 seconds:", p.Org.Name, p.Org.Slug)
-	out("- Everyone has to sign in. %d can: %d of them as administrators with a password of their own.", p.People, p.Admins)
+	out("- Everyone has to sign in. People who can: %d. Administrators among them, with a password of their own: %d.", p.People, p.Admins)
 	out("- Pages that are open now ask for it too, and keep their unsaved changes.")
 	if p.LocalBoards > 0 {
 		out("- The Personal area that everybody shares now (%s) becomes a folder in Shared, \"Personal, before sign-in\".", boardsText(p.LocalBoards))
@@ -205,7 +205,7 @@ func (u *usersEnv) signInOff(ctx context.Context, e runEnv, confirm string) erro
 	out("Turning sign-in off for the organisation %q (%s) does this, on every node within 2 seconds:", p.Org.Name, p.Org.Slug)
 	out("- Everyone is the local user again, with one Personal area that everybody shares.")
 	out("- Users, passwords, stars and Personal boards (%s) stay, but nobody sees those boards until sign-in is on again.", boardsText(p.Personal))
-	out("- Everyone has to sign in again after that.")
+	out("- Once it is on again, everyone has to sign in anew.")
 	if confirm == "" {
 		got, ok, err := answer(ctx, e, "Type the organisation's slug, "+p.Org.Slug+", to turn it off: ")
 		if err != nil {
