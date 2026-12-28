@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { clientConfig } from '../vite.config.ts';
 import { absentEngine } from './dashEngine.ts';
-import { CONTACTS_GROUP, INITIAL_GROUP, VIRTUAL_GROUP } from './chunks.ts';
+import { CONTACTS_GROUP, INITIAL_GROUP, LEAVE_GROUP, VIRTUAL_GROUP } from './chunks.ts';
 
 const test = (id: string): boolean => {
   const t = INITIAL_GROUP.test;
@@ -33,6 +33,7 @@ describe('unit:initial-chunk-group', () => {
     expect(typeof split === 'object' ? split.groups : undefined).toEqual([
       INITIAL_GROUP,
       VIRTUAL_GROUP,
+      LEAVE_GROUP,
       CONTACTS_GROUP,
     ]);
   });
@@ -46,6 +47,13 @@ describe('unit:initial-chunk-group', () => {
     expect(hit('C:\\r\\node_modules\\@tanstack\\virtual-core\\x.js')).toBe(true);
     expect(hit('/r/node_modules/@tanstack/react-query/build/x.js')).toBe(false);
     expect(hit('/r/client/src/logs/LogStream.tsx')).toBe(false);
+  });
+
+  it('(f) #60: the leave guard has a chunk of its own, before the contacts group can take it in', () => {
+    const v = LEAVE_GROUP.test;
+    const hit = (id: string): boolean => v instanceof RegExp && v.test(id);
+    expect(hit('/r/client/src/state/leaveGuard.ts')).toBe(true);
+    expect(hit('/r/client/src/state/unsaved.ts')).toBe(false);
   });
 
   it('(e) #764: the contacts group takes what the contact point and routing pages share', () => {
