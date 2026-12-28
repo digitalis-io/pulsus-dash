@@ -99,10 +99,29 @@ export function mayMeet(a: Clear, b: Clear): boolean {
   if (a.by === 'regex' && b.by === 'name') return mayMeet(b, a);
   if (a.by !== 'name' || a.name === undefined) return true;
   const name = normaliseName(a.name);
-  if (b.by === 'name') return name === normaliseName(b.name ?? '');
-  if (b.by !== 'regex' || Array.from(name).length > MAX_SUBJECT) return true;
-  const program = portableRegexIssue(b.pattern ?? '') ? null : compileRegex(b.pattern ?? '');
-  return program === null || fullMatch(program, name);
+  if (b.by === 'name') {
+    const other = normaliseName(b.name ?? '');
+    // One series can be named by its shown name and by its labels.
+    return name === other || isPlainName(name) !== isPlainName(other);
+  }
+  return b.by !== 'regex' || !isPlainName(name) || (patternTakes(b.pattern, name) ?? true);
+}
+
+/** Whether `pattern` takes `name`; null where that isn't known. */
+function patternTakes(pattern: string | undefined, name: string): boolean | null {
+  if (pattern === undefined || portableRegexIssue(pattern)) return null;
+  if (Array.from(name).length > MAX_SUBJECT) return null;
+  const program = compileRegex(pattern);
+  return program === null ? null : fullMatch(program, name);
+}
+
+/** Whether `a` matches every field that `b` does, as far as the two say. */
+export function surelyCovers(a: FieldMatcher, b: FieldMatcher): boolean {
+  if (a.by === 'type' && a.type === 'number') return true;
+  if (b.by !== 'name') return JSON.stringify(a) === JSON.stringify(b);
+  const name = normaliseName(b.name ?? '');
+  if (a.by === 'name') return normaliseName(a.name ?? '') === name;
+  return a.by === 'regex' && isPlainName(name) && patternTakes(a.pattern, name) === true;
 }
 
 /** `r` without its colour. */
@@ -152,7 +171,7 @@ export function joinColours(reads: readonly Read[], join: boolean): Joined[] {
   let run = new Map<string, Read>();
   const paintedOf = (of: readonly Read[]): Joined['painted'] =>
     of.flatMap(({ set: { colour }, source }) =>
-      colour === undefined || source === undefined ? [] : [{ token: colour.token, source }],
+      colour?.token === undefined || source === undefined ? [] : [{ token: colour.token, source }],
     );
   const close = (): void => {
     const all = [...run];
@@ -200,18 +219,57 @@ export function joinColours(reads: readonly Read[], join: boolean): Joined[] {
   return out;
 }
 
-/** `all` cut to `max`: what only gives a colour goes first, the last of it first; `colours` of the series lost theirs. */
+/**
+ * `all` cut to `max`: what only gives a colour goes first, the earliest of it first, then the last of the rest. An
+ * earlier colour that would come out where one is cut goes as well, so a field has the colour that it should or none.
+ * `free`: the first is the panel's own and takes no room. `colours`: how many series lost theirs; `cut`: the
+ * overrides left out.
+ */
 export function cutOverrides(
   all: readonly Joined[],
   max: number,
-): { readonly kept: readonly Joined[]; readonly colours: number; readonly others: number } {
-  let kept = [...all];
+  free = false,
+): {
+  readonly kept: readonly Joined[];
+  /** Whether the first of `all` is still there. */
+  readonly first: boolean;
+  readonly colours: number;
+  readonly cut: number;
+} {
+  const items: (Joined | null)[] = [...all];
   let colours = 0;
-  while (kept.length > max) {
-    const at = kept.findLastIndex((x) => x.colours > 0);
-    if (at < 0) break;
-    colours += kept[at]?.colours ?? 0;
-    kept = kept.filter((_, i) => i !== at);
+  let cut = 0;
+  /** Takes away the colours before `at` that show where `match` had one. */
+  const uncover = (at: number, match: FieldMatcher): void => {
+    for (let j = at - 1; j >= 0; j--) {
+      const e = items[j];
+      if (e == null || e.override.set.colour === undefined) continue;
+      if (!mayMeet(match, e.override.match)) continue;
+      colours += Math.max(e.colours, 1);
+      const { set } = uncoloured(e.override);
+      items[j] =
+        Object.keys(set).length === 0
+          ? null
+          : { override: { match: e.override.match, set }, colours: 0, painted: [] };
+      uncover(j, e.override.match);
+    }
+  };
+  const from = free ? 1 : 0;
+  const room = (): number => items.filter((x, i) => x !== null && i >= from).length;
+  while (room() > max) {
+    const only = items.findIndex((x, i) => i >= from && x !== null && x.colours > 0);
+    const at = only >= 0 ? only : items.findLastIndex((x) => x !== null);
+    const e = items[at];
+    if (e == null) break;
+    items[at] = null;
+    cut += 1;
+    colours += e.colours;
+    if (e.override.set.colour !== undefined) uncover(at, e.override.match);
   }
-  return { kept: kept.slice(0, max), colours, others: Math.max(kept.length - max, 0) };
+  return {
+    kept: items.filter((x) => x !== null),
+    first: items[0] != null,
+    colours,
+    cut,
+  };
 }

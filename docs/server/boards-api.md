@@ -623,13 +623,15 @@ A field may have a `colour` (#888, T28-004): one of the eight series colours, in
     "set": { "colour": { "mode": "fixed", "token": "series-6" } } } ] } }
 ```
 
-`mode` and `token` are both needed, and `fixed` is the only mode. There is no hex value and no state colour: a token has a value for each
+`fixed` is the only mode, and it needs a `token`. A later mode may do without one: such a colour is refused for its `mode` alone, by which a client
+knows a newer board. There is no hex value and no state colour: a token has a value for each
 theme, and a line in the colour of a failure would read as one (VL-002, VL-003). A state always wins over the colour, `ok` included.
 
 | Condition | Pointer | `message_key` |
 |---|---|---|
 | a `colour` where the kind has none | `…/defaults/colour`, `…/set/colour` | `board.json.unknownKey` |
 | another `mode` | `…/colour/mode` | `board.fields.colour.invalid` |
+| `fixed` without a `token` | `…/colour/token` | `board.json.required` |
 | a `token` that the kind doesn't take | `…/colour/token` | `board.fields.colour.invalid` |
 
 #### Descriptions (v40)
