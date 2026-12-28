@@ -124,6 +124,16 @@ for (const theme of ['dark', 'light'] as const) {
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
+      // Somebody becomes an administrator: the page asks for the own password.
+      await choose(page, 'Edie Stone', 'Edit…');
+      await edit.getByText('Admin', { exact: true }).click();
+      await edit.getByRole('button', { name: 'Save' }).click();
+      await expect(edit.getByText('Enter your own password.')).toBeInViewport({ ratio: 1 });
+      await expect(edit.getByRole('button', { name: 'Save' })).toBeInViewport({ ratio: 1 });
+      await shot(page, `own-${at}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
       await page.getByRole('button', { name: 'Actions for Dora Holt' }).click();
       await expect(page.getByRole('menuitem', { name: 'Delete their boards…' })).toBeVisible();
       await shot(page, `leaver-menu-${at}`);
