@@ -291,19 +291,6 @@ function usedVariables(plan: VariablePlan, items: readonly Item[]): Set<string> 
   return used;
 }
 
-/** What each variable of the plan opens on, as a title has it on a board without that variable. */
-function pickedTexts(plan: VariablePlan): ReadonlyMap<string, string> {
-  return new Map(
-    plan.variables.flatMap(({ source, def }) => {
-      const on = def?.default ?? [];
-      if (on.length === 0) return [];
-      // `$$x` is the value `$x`.
-      const text = on.map((x) => (x === '$__all' ? 'All' : x.replace(/^\$\$/, '$'))).join(', ');
-      return [[source, text] as const];
-    }),
-  );
-}
-
 /** One board's groups and panels with the titles that they have beside its variables. */
 function titled(
   groups: readonly Group[],
@@ -313,8 +300,10 @@ function titled(
   const out = groups.map((g): Group => {
     for (const i of g.items) i.panel = titledPanel(i.panel, i.source.at, v);
     if (g.title === null) return g;
-    const { text: title, left } = titleText(g.title, v);
+    const { text: title, left, filled } = titleText(g.title, v);
     if (left.length > 0) notes.push(note('titleVariable', g.at, { names: left.join(', ') }));
+    // A panel has the notes of the variables it uses; a section has only this one.
+    if (filled.length > 0) notes.push(note('sectionTitle', g.at, { names: filled.join(', ') }));
     return { ...g, title };
   });
   return { groups: out, notes };
@@ -494,7 +483,7 @@ function attempt(
       own1 = kept.filter((v) => mine.has(v.source)).flatMap((v) => (v.def === null ? [] : [v.def]));
       notes.push(note('boardPart', '', { part: k + 1, parts: split.length }));
     }
-    const said = titled(part, { plans: plan.plans, kept: has, picked: pickedTexts(plan) });
+    const said = titled(part, { plans: plan.plans, kept: has });
     notes.push(...said.notes);
     let got = assemble(
       { ...(top as Omit<BoardSpec, 'panels' | 'sections'>), title: named },

@@ -43,6 +43,8 @@ export interface VarPlan {
   readonly label?: string;
   /** Writing the value in loses nothing: a constant. */
   readonly fixed: boolean;
+  /** What a title says instead of `value`, which can be a pattern or the first of several. */
+  readonly said?: string;
 }
 
 export type VarPlans = ReadonlyMap<string, VarPlan>;
@@ -483,8 +485,16 @@ export interface TitleVariables {
   readonly plans: VarPlans;
   /** The variables that the board has, by their names in the source: a title follows them (SRF-080). */
   readonly kept: ReadonlySet<string>;
-  /** What the others have picked, where that is more than the one value of their plan. */
-  readonly picked: ReadonlyMap<string, string>;
+}
+
+/** How many of several values a title names, as the board does (`shownTitle`). */
+const NAMED = 3;
+
+/** What a title says of a pick that is written into it: "All", or the first values and the count of the rest. */
+export function saidOf(all: boolean, values: readonly string[]): string {
+  if (all) return 'All';
+  const more = values.length - NAMED;
+  return values.slice(0, NAMED).join(', ') + (more > 0 ? ` +${String(more)}` : '');
 }
 
 /**
@@ -495,15 +505,24 @@ export function titleText(
   s: string,
   v: TitleVariables,
   pinned: ReadonlySet<string> = new Set(),
-): { readonly text: string; readonly left: readonly string[] } {
+): {
+  readonly text: string;
+  /** The names that stay as written: nobody knows a value of them. */
+  readonly left: readonly string[];
+  /** The variables whose pick is written in, constants apart. */
+  readonly filled: readonly string[];
+} {
+  const filled = new Set<string>();
   const got = written(s, v.plans, (name, braced) => {
     const plan = v.plans.get(name);
     if (plan === undefined) return null;
-    if (pinned.has(name) && plan.value !== null) return plan.value;
-    if (v.kept.has(name)) return braced ? `\${${plan.name}}` : `$${plan.name}`;
-    return v.picked.get(name) ?? plan.value;
+    if (v.kept.has(name) && !(pinned.has(name) && plan.value !== null))
+      return braced ? `\${${plan.name}}` : `$${plan.name}`;
+    const text = plan.said ?? plan.value;
+    if (text !== null && !plan.fixed) filled.add(name);
+    return text;
   });
-  return { text: line(got.text, MAX_TITLE), left: [...new Set(got.left)] };
+  return { text: line(got.text, MAX_TITLE), left: [...new Set(got.left)], filled: [...filled] };
 }
 
 /**

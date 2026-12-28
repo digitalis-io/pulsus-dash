@@ -145,7 +145,8 @@ each section before it scales the grid.
 **Names.** A variable in a series' name has its value of now. In the title of a panel or section (`titleText`) a variable that the board has stays one,
 by its name here, without a note: the board shows what is picked. Written in instead is
 - a value that the panel's own queries have for good, since the panel doesn't follow the variable;
-- what a variable has picked that the board doesn't have, because no query uses it or because it is a data source: a value, `a, b` or "All".
+- what a variable has picked that the board doesn't have, because no query uses it or because it is a data source: a value, `a, b, c +4` or "All", never
+  the pattern that the queries have (`VarPlan.said`). In a section's title the note `sectionTitle` says so.
 
 The note `titleVariable` is left for a name that nobody knows a value of. Titles are written last (`titledPanel`), when it is known which variables a
 board, or each part of a split one, has.

@@ -65,18 +65,22 @@ export const MIN_PLAN_STEP_MS = 1000;
 
 /**
  * Why Add alert is refused for `panel`, or null: the panel differs from the saved board (`saved`
- * null), it is a log list, or a variable it references is not ready.
+ * null), it is a log list, a variable of its queries is not ready, or one that its title shows still loads
+ * (`states`): the rule keeps the title it is made with.
  */
 export function addAlertBlock(
   panel: DataPanelSpec,
   saved: DataPanelSpec | null,
   vars: ReadonlyMap<string, VarValue>,
-  _states: ReadonlyMap<string, ShownState>,
+  states: ReadonlyMap<string, ShownState>,
 ): AddAlertBlock | null {
   if (saved === null) return 'unsaved';
   if (panel.vis.kind === 'logs' && primaryQuery(panel).lang === 'logql') return 'logs';
   for (const q of panelQueries(panel)) {
     if (referencedVariables(q.text).some((n) => !vars.has(n))) return 'variables';
+  }
+  if (referencedVariables(panel.title).some((n) => states.get(n)?.kind === 'loading')) {
+    return 'variables';
   }
   return null;
 }
