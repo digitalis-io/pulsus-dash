@@ -13,6 +13,7 @@ import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
 import styles from './Board.module.css';
+import { colourPickerLoader } from './LegendSwatch';
 import { dialogLoader, LazyDialog } from './lazyDialog';
 import { PanelBoundary, PanelBroken } from './PanelBoundary';
 import { panelCard } from './panelCard';
@@ -31,9 +32,13 @@ export const widgetEditorLoader = dialogLoader<WidgetEditorProps>(async () => {
   return m.WidgetEditor;
 });
 
-/** Starts both editors' imports (a no-op once loaded); a failure shows when a slot renders. */
+/** Starts the imports of both editors and of the legend's colours (a no-op once loaded); a failure shows when a slot renders. */
 export function preloadBoardEditors(): Promise<unknown> {
-  return Promise.allSettled([panelEditorLoader.load(), widgetEditorLoader.load()]);
+  return Promise.allSettled([
+    panelEditorLoader.load(),
+    widgetEditorLoader.load(),
+    colourPickerLoader.load(),
+  ]);
 }
 
 /** An editor that throws, for a panel that can't be drawn, say, leaves the board and the draft (#888). */

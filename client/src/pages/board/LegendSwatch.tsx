@@ -8,19 +8,17 @@
  */
 import { useRef, useState, type JSX } from 'react';
 import type { DataPanelSpec, FieldColour } from '../../api/types';
-import { COLOUR_TOKENS, MAX_FIELD_NAME, MAX_FIELD_OVERRIDES } from '../../boards/fields';
-import { ownFormat } from '../../boards/columnFormat';
-import { seriesTarget, type NoTarget } from '../../boards/seriesTarget';
+import { chunkLoader } from '../../app/chunkLoader';
+import { useChunk } from '../../app/useChunk';
+import type { NoTarget } from '../../boards/seriesTarget';
 import { tp } from '../../boards/t';
 import type { SwatchEdit } from '../../charts/SeriesTable';
-import { Button } from '../../kit/Button';
-import { colourName } from '../../i18n/colourNames';
+import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import { Dialog } from '../../kit/Dialog';
+import { LoadFailed } from '../../kit/LoadFailed';
 import { Popover } from '../../kit/Popover';
-import { resolveFields, type FieldInfo } from '../../vis/fields';
-import { colourNote } from './colourNote';
-import { ColourField } from './ColourField';
+import type { FieldInfo } from '../../vis/fields';
 import styles from './LegendSwatch.module.css';
 
 /** Why a colour can't be stored: no name for the series alone, or no room for one more override. */
@@ -35,13 +33,6 @@ export type OnSeriesColour = (
   how: 'set' | 'check',
 ) => ColourProblem | (() => void);
 
-const problemText = (p: ColourProblem): string =>
-  p === 'long'
-    ? tp('colour.long', { n: MAX_FIELD_NAME })
-    : p === 'full'
-      ? tp('colour.full', { n: MAX_FIELD_OVERRIDES })
-      : tp('colour.twins');
-
 /** On a legend row's button: the left arrow goes to its swatch's button, the hint says so. */
 export const rowColourKeys = (hintId: string): SwatchEdit['rowKeys'] => ({
   'aria-describedby': hintId,
@@ -54,13 +45,27 @@ export const rowColourKeys = (hintId: string): SwatchEdit['rowKeys'] => ({
   },
 });
 
-export function LegendSwatch(p: {
+export interface LegendSwatchProps {
   readonly name: string;
   readonly panel: DataPanelSpec;
   readonly series: FieldInfo;
   readonly all: readonly FieldInfo[];
   readonly onColour: OnSeriesColour;
-}): JSX.Element {
+}
+
+export const colourPickerLoader = chunkLoader(
+  async () => (await import('./SeriesColourPicker')).SeriesColourPicker,
+);
+
+function Picker(p: LegendSwatchProps): JSX.Element {
+  const chunk = useChunk(colourPickerLoader);
+  if (chunk.kind === 'failed') return <LoadFailed load={chunk} />;
+  if (chunk.kind === 'loading') return <p role="status">{t('panel.loading')}</p>;
+  const Loaded = chunk.value;
+  return <Loaded {...p} />;
+}
+
+export function LegendSwatch(p: LegendSwatchProps): JSX.Element {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -98,84 +103,5 @@ export function LegendSwatch(p: {
         </Popover>
       )}
     </>
-  );
-}
-
-function Picker({
-  name,
-  panel,
-  series,
-  all,
-  onColour,
-}: Parameters<typeof LegendSwatch>[0]): JSX.Element {
-  const { vis } = panel;
-  // Asked once, as it opens: an override of its own there already has room for a colour.
-  const [problem] = useState(() => {
-    const got = onColour(panel.id, series, all, { mode: 'fixed', token: 'series-1' }, 'check');
-    return typeof got === 'string' ? got : null;
-  });
-  const [undo, setUndo] = useState<(() => void) | null>(null);
-  const root = useRef<HTMLDivElement>(null);
-  /** A button that is used up can't keep the focus, and Escape would go nowhere: it goes to the colours. */
-  const toColours = (): void => {
-    root.current?.querySelector<HTMLElement>('input:checked, input')?.focus();
-  };
-  const at = resolveFields(vis, 'line', all)[all.indexOf(series)]?.colour;
-  // One that a pattern gives it isn't its own to take away.
-  const to = seriesTarget(series, all);
-  const own = typeof to !== 'string' && ownFormat(vis.fields, series, to).colour !== undefined;
-  const set = (colour: FieldColour | null): void => {
-    const back = onColour(panel.id, series, all, colour, 'set');
-    // Undo goes back to the start, not to the choice before.
-    if (typeof back !== 'string') setUndo((first) => first ?? back);
-  };
-  return (
-    <div ref={root} className={cx(styles['content'])}>
-      <p className={cx(styles['title'])} aria-hidden="true">
-        <span className={cx(styles['series'])}>{name}</span>
-        <span className={cx(styles['chosen'])}>
-          {at === undefined ? tp('colour.automatic') : colourName(COLOUR_TOKENS[at] ?? 'series-1')}
-        </span>
-      </p>
-      {problem === null ? (
-        <ColourField
-          label={tp('colour.of', { name })}
-          labelDisplay="hidden"
-          tokens={COLOUR_TOKENS}
-          value={at === undefined ? null : (COLOUR_TOKENS[at] ?? null)}
-          note={colourNote(vis)}
-          onChange={set}
-        />
-      ) : (
-        <p role="alert" className={cx(styles['problem'])}>
-          {problemText(problem)}
-        </p>
-      )}
-      {problem === null && (
-        <div className={cx(styles['actions'])}>
-          <Button
-            variant="ghost"
-            isDisabled={!own}
-            onPress={() => {
-              set(null);
-              toColours();
-            }}
-          >
-            {tp('colour.automatic')}
-          </Button>
-          <Button
-            variant="ghost"
-            isDisabled={undo === null}
-            onPress={() => {
-              undo?.();
-              setUndo(null);
-              toColours();
-            }}
-          >
-            {tp('colour.undo')}
-          </Button>
-        </div>
-      )}
-    </div>
   );
 }

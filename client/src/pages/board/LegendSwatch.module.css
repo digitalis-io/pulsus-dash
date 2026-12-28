@@ -1,13 +1,17 @@
 /* The button over a legend's swatch in Edit mode (#888 D4): 24 px to press, without a face of its own; a fine ring
    around the swatch says that it can be pressed. It takes no room, so nothing moves between View and Edit mode.
-   `--swatch-x` is the swatch's centre from the row's start, given by the legend. */
+   The legend gives the swatch's centre (`--swatch-x`) and size, and where the button starts (`--swatch-from`) if
+   it can't be centred over a swatch at the legend's edge. */
 .button {
+  --from: var(--swatch-from, calc(var(--swatch-x) - var(--size-target-min) / 2));
+  --ring: calc(var(--space-1) + var(--space-0-5));
+
   position: absolute;
   /* Above the row button's whole-row hit area. */
   z-index: 1;
   width: var(--size-target-min);
   height: var(--size-target-min);
-  margin-inline-start: calc(var(--swatch-x) - var(--size-target-min) / 2);
+  margin-inline-start: var(--from);
   padding: 0;
   border: 0;
   background: none;
@@ -16,10 +20,14 @@
 
 .button::before {
   position: absolute;
-  inset: var(--space-0-5);
+  top: 50%;
+  left: calc(var(--swatch-x) - var(--from));
+  width: calc(var(--swatch-width) + var(--ring));
+  height: calc(var(--swatch-height) + var(--ring));
   border: var(--border-hairline) solid var(--border-field);
-  border-radius: var(--radius-xs);
+  border-radius: calc(var(--radius) + var(--ring) / 2);
   content: '';
+  transform: translate(-50%, -50%);
 }
 
 .button:hover::before,

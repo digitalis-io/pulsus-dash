@@ -1462,10 +1462,14 @@
   position: relative;
   /* The swatch's centre, for its button in Edit mode. */
   --swatch-x: calc(var(--space-2) + var(--space-3) / 2);
+  --swatch-width: var(--space-3);
+  --swatch-height: var(--space-3);
 }
 
 .legendEntry:has([data-shape]) {
   --swatch-x: var(--space-4);
+  --swatch-width: var(--space-4);
+  --swatch-height: var(--space-2);
 }
 
 .legendItem {

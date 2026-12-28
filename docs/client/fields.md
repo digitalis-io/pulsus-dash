@@ -168,7 +168,7 @@ that the editor and the legend's picker show then; there is one for a line colou
 the colour. A gauge, a bullet and a table have no colour of their own.
 
 **From the legend.** In Edit mode, and in the editor's preview, `LegendSwatch` lies over each swatch of a time chart's legend: 24 px to press, a sibling of the
-row's button, placed by `--swatch-x`, so nothing moves between the modes. It is out of the tab order: the left arrow goes to it from its row, the right
+row's button, placed by `--swatch-x`, so nothing moves between the modes. What it opens (`SeriesColourPicker`) is a chunk of its own, asked for as an edit starts. It is out of the tab order: the left arrow goes to it from its row, the right
 arrow back (`rowColourKeys`). Its popover changes the draft at once; Undo puts back the fields that the panel had when it opened. `seriesTarget` picks the
 name that the override is stored under: the shown name; where another series has that, the label text; else it says why there is none (too long for a
 matcher, or another query's series with the same labels). `formatCards` stores it, as it does a table column's settings, after any

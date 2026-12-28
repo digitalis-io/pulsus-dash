@@ -112,7 +112,7 @@
   font-size: var(--font-size-xs);
 }
 
-@container (max-width: 260px) {
+@container (max-width: 248px) {
   .row {
     grid-template-columns: repeat(4, var(--size-target-min));
   }

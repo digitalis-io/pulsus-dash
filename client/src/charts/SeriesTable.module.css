@@ -105,10 +105,14 @@
   width: 100%;
   /* The swatch's centre, for its button in Edit mode; 16 px wide in the shape of a style. */
   --swatch-x: calc(var(--space-3) / 2);
+  --swatch-width: var(--space-3);
+  --swatch-height: var(--space-3);
 }
 
 .seriesCell:has([data-shape]) {
   --swatch-x: var(--space-2);
+  --swatch-width: var(--space-4);
+  --swatch-height: var(--space-2);
 }
 
 .rowButton,

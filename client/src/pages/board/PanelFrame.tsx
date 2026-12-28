@@ -806,11 +806,6 @@ const PanelChart = memo(function PanelChart({
       data-legend={view.legend.mode}
       data-legend-placement={placement}
     >
-      {swatchEdit !== undefined && (
-        <span id={hintId} hidden>
-          {tp('colour.key')}
-        </span>
-      )}
       {/* The chart mounts once the stack is measured, so the legend layout is final (see above). */}
       <div ref={cellRef} className={cx(styles['chartCell'])}>
         {measured ? chart : null}
@@ -841,6 +836,11 @@ const PanelChart = memo(function PanelChart({
         ) : (
           <LegendCompact ref={legendRef} table={table} hold={hold} />
         ))}
+      {swatchEdit !== undefined && (
+        <span id={hintId} hidden>
+          {tp('colour.key')}
+        </span>
+      )}
     </div>
   );
 });
