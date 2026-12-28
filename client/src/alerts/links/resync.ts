@@ -21,7 +21,36 @@ import {
   type ResyncExpect,
 } from '../../api/types';
 import { canonicalJson } from '../../boards/spec';
+import { DEFAULT_INTERVAL_MS, intervalMs, intervalVariable } from '../../boards/stepInterval';
 import type { AlertRuleSpec, RuleQuery } from '../spec';
+
+/** The one value that `spec` binds to the variable `name`; undefined: several or All; null: not bound. */
+const boundTo = (spec: AlertRuleSpec, name: string): string | undefined | null => {
+  const v = spec.vars?.[name];
+  return v === undefined ? null : v.length === 1 ? v[0] : undefined;
+};
+
+/**
+ * A panel query's data interval `text` for a rule (ADR-0092, the server's `panelInterval`): in ms, null at
+ * 15 s and where it sets none; `unbound`: a variable that the rule doesn't bind.
+ */
+export function ruleInterval(spec: AlertRuleSpec, text: string): number | null | 'unbound' {
+  const name = intervalVariable(text);
+  const value = name === null ? text : boundTo(spec, name);
+  if (value === null) return 'unbound';
+  const ms = intervalMs(value ?? '');
+  return ms === null || ms <= DEFAULT_INTERVAL_MS ? null : ms;
+}
+
+/** Whether a query that the re-sync adds has a data interval that the rule can't know (refused by the server). */
+export function unboundInterval(spec: AlertRuleSpec, drift: LinkDrift): boolean {
+  return drift.refs.some(
+    (r) =>
+      r.panel?.dataInterval !== undefined &&
+      !spec.queries.some((q) => q.ref === r.ref) &&
+      ruleInterval(spec, r.panel.dataInterval) === 'unbound',
+  );
+}
 
 export type LinkApi = Pick<Api, 'getAlertRuleLinkDrift' | 'getAlertRule' | 'resyncAlertRuleLink'>;
 
@@ -45,7 +74,8 @@ export type ResyncOutcome =
 /**
  * The spec the server saves on a re-sync (its steps 2 to 4 without the refusals): each drift ref
  * with a panel side overwrites the language and text of the rule's query of that ref (its rate,
- * planStepMs and scrapeMs kept); refs the rule lacks are appended in ref order; the link's source becomes the
+ * planStepMs and scrapeMs kept); refs the rule lacks are appended in ref order with the
+ * data interval that the drift names (ADR-0092); the link's source becomes the
  * drift's board version and panel hash. Everything else is kept, each query with its own language.
  */
 export function resyncedSpec(spec: AlertRuleSpec, drift: LinkDrift): AlertRuleSpec {
@@ -54,8 +84,10 @@ export function resyncedSpec(spec: AlertRuleSpec, drift: LinkDrift): AlertRuleSp
     if (r.panel === undefined) continue;
     const i = queries.findIndex((q) => q.ref === r.ref);
     const q = queries[i];
-    if (q === undefined) queries.push({ ref: r.ref, lang: r.panel.lang, text: r.panel.text });
-    else queries[i] = { ...q, lang: r.panel.lang, text: r.panel.text };
+    if (q === undefined) {
+      const { lang, text, scrapeMs } = r.panel;
+      queries.push({ ref: r.ref, lang, text, ...(scrapeMs === undefined ? {} : { scrapeMs }) });
+    } else queries[i] = { ...q, lang: r.panel.lang, text: r.panel.text };
   }
   const { board, panel } = drift.link;
   const links = (spec.links ?? []).map((l) =>

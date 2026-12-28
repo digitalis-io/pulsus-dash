@@ -42,6 +42,10 @@ export const panelMessages = {
   // The minimum step of a panel and the data interval of its queries (board spec v37).
   'step.min': 'Minimum step',
   'step.min.hint': 'Auto',
+  'step.min.help':
+    'The points are at least this far apart. If the line has gaps or is too jagged on short time ranges, enter for example 5m.',
+  'step.interval.help':
+    'How often this data arrives. If that is once a minute and the field is empty, rates have gaps or stay empty: enter 1m.',
   'step.interval': 'Data interval',
   'step.intervalRef': 'Data interval {ref}',
   'step.interval.hint': '15s',

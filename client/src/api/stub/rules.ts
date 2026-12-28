@@ -18,7 +18,7 @@ import type { AlertRuleSpec } from '../../alerts/spec';
 import { checkRuleSpec } from '../../alerts/spec';
 import { detachFromPanel } from '../../alerts/linkIntent';
 import { closure, queryHash, type HashQuery } from '../../alerts/links/hash';
-import { resyncedSpec } from '../../alerts/links/resync';
+import { resyncedSpec, ruleInterval, unboundInterval } from '../../alerts/links/resync';
 import {
   evaluateLink,
   panelQueriesOf,
@@ -27,6 +27,7 @@ import {
 } from '../../alerts/links/state';
 import { ruleYamlDocument } from '../../alerts/ruleYaml';
 import { allPanels } from '../../boards/editorState';
+import { intervalText } from '../../boards/minStep';
 import { panelQueries } from '../../boards/panelQueries';
 import { isDataPanel } from '../../widgets/spec';
 import { canonicalJson } from '../../boards/spec';
@@ -445,6 +446,22 @@ export class StubRules {
     };
     const ruleSide = safe(() => closure(r.spec.queries, l.refs));
     const pq = head.status === 'live' ? panelQueriesOf(head.spec, panel) : null;
+    const found =
+      head.status === 'live'
+        ? allPanels(head.spec).find((x) => x.panel.id === panel)?.panel
+        : undefined;
+    const shown = found !== undefined && isDataPanel(found) ? panelQueries(found) : [];
+    // Each side's data interval (ADR-0092): the rule's own; the panel's is what a re-sync gives a new ref.
+    const ruleSet = (ref: string) => {
+      const scrapeMs = r.spec.queries.find((q) => q.ref === ref)?.scrapeMs;
+      return scrapeMs === undefined ? {} : { scrapeMs };
+    };
+    const panelSet = (ref: string) => {
+      const dataInterval = shown.find((q) => q.ref === ref)?.dataInterval;
+      if (dataInterval === undefined) return {};
+      const ms = ruleInterval(r.spec, dataInterval);
+      return { dataInterval, ...(typeof ms === 'number' ? { scrapeMs: ms } : {}) };
+    };
     const panelSide = pq === null ? [] : safe(() => closure(pq, l.refs));
     const refs = [...new Set([...ruleSide, ...panelSide].map((q) => q.ref))].sort();
     let ruleHash = '';
@@ -472,8 +489,8 @@ export class StubRules {
         const b = panelSide.find((q) => q.ref === ref);
         return {
           ref: ref as LinkDrift['refs'][number]['ref'],
-          ...(a === undefined ? {} : { rule: { lang: a.lang, text: a.text } }),
-          ...(b === undefined ? {} : { panel: { lang: b.lang, text: b.text } }),
+          ...(a === undefined ? {} : { rule: { lang: a.lang, text: a.text, ...ruleSet(ref) } }),
+          ...(b === undefined ? {} : { panel: { lang: b.lang, text: b.text, ...panelSet(ref) } }),
           same: a !== undefined && b !== undefined && a.lang === b.lang && a.text === b.text,
         };
       }),
@@ -484,7 +501,7 @@ export class StubRules {
    * As the re-sync route with `expect` (#674 §3.5): 404; a stale ETag `RuleConflictError`; unlinked
    * `conflict` (hint `unlinked`); in sync unchanged; a drifted link whose board version or panel
    * hash is not `expect`'s `conflict` (hint `panelChanged`); else `resyncedSpec`, checked as a save,
-   * as version n+1. No variable or scope checks.
+   * as version n+1. Of the variables only an added query's data interval is checked; no scope checks.
    */
   resync(
     uid: string,
@@ -505,6 +522,14 @@ export class StubRules {
       throw conflict('panelChanged', 'the panel changed since it was compared');
     }
     const spec = resyncedSpec(r.spec, d);
+    const unbound = d.refs.filter((x) => unboundInterval(r.spec, { ...d, refs: [x] }));
+    if (unbound.length > 0) {
+      const fields = unbound.map((x) => ({
+        pointer: `/queries/${String(spec.queries.findIndex((q) => q.ref === x.ref))}/scrapeMs`,
+        messageKey: 'rule.resync.interval.unbound',
+      }));
+      throw new ApiError('invalid', 'invalid alert rule', { fields });
+    }
     this.check(spec);
     const next = this.nextVersion(r, spec);
     return { rule: this.rule(next), changed: true };
@@ -722,7 +747,17 @@ export class StubRules {
       const q = queries.find((x) => x.ref === h.ref);
       return q === undefined || !isPanelLang(q.lang)
         ? []
-        : [{ ref: q.ref as QueryRef, lang: q.lang, text: q.text }];
+        : [
+            {
+              ref: q.ref as QueryRef,
+              lang: q.lang,
+              text: q.text,
+              // An expression has none on a panel (ADR-0092).
+              ...(q.scrapeMs === undefined || q.lang === 'expression'
+                ? {}
+                : { dataInterval: intervalText(q.scrapeMs) }),
+            },
+          ];
     });
     // One query is the panel's query (a data query: a one-query closure has no expression).
     const one = qs.length === 1 ? qs[0] : undefined;
@@ -731,7 +766,13 @@ export class StubRules {
       title,
       grid: { x: 0, y, w: NEW_PANEL_W, h: NEW_PANEL_H },
       ...(one !== undefined && one.lang !== 'expression'
-        ? { query: { lang: one.lang, text: one.text } }
+        ? {
+            query: {
+              lang: one.lang,
+              text: one.text,
+              ...(one.dataInterval === undefined ? {} : { dataInterval: one.dataInterval }),
+            },
+          }
         : { queries: qs }),
       vis: { kind: 'line' },
     };

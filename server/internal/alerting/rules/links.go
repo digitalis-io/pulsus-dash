@@ -37,6 +37,13 @@ const (
 	pinLinksMax      = 8
 )
 
+// langExpression is a query over other refs; defaultScrapeMs is the data interval of a query without one
+// (ADR-0092, the planner's prom.DefaultScrapeMs).
+const (
+	langExpression  = "expression"
+	defaultScrapeMs = 15_000
+)
+
 // errNoFreePanelID is a new panel whose newPanelAttempts ids were all taken.
 var errNoFreePanelID = errors.New("rules: no free panel id")
 
@@ -191,7 +198,7 @@ func ruleQueries(r rulespec.Rule) []alertlinks.Query {
 // firstDataLang is the language of the first query of qs that is not an expression ("" none).
 func firstDataLang(qs []alertlinks.Query) string {
 	for _, q := range qs {
-		if q.Lang != "expression" {
+		if q.Lang != langExpression {
 			return q.Lang
 		}
 	}
@@ -371,9 +378,52 @@ func panelIDs(b spec.Board) map[string]bool {
 	return out
 }
 
+// chartInterval is the data interval of r's query ref as a board panel has it, or nil: an expression has
+// none there.
+func chartInterval(r rulespec.Rule, ref string) *string {
+	i := slices.IndexFunc(r.Queries, func(q rulespec.Query) bool { return q.Ref == ref })
+	if i < 0 || r.Queries[i].ScrapeMs == nil || r.Queries[i].Lang == langExpression {
+		return nil
+	}
+	s := spec.StepIntervalText(*r.Queries[i].ScrapeMs)
+	return &s
+}
+
+// panelInterval is the data interval of p's query ref (ADR-0092): as the panel has it, "" for none, and
+// what it is for r, nil at 15 s, which is every query's without one. A variable is read where r binds it,
+// and sets nothing without one duration as its value, as on the panel; one that r doesn't bind is unbound.
+func panelInterval(p spec.Panel, ref string, r rulespec.Rule) (text string, ms *int64, unbound bool) {
+	set := (*string)(nil)
+	if p.Query != nil && ref == "A" {
+		set = p.Query.DataInterval
+	}
+	for _, q := range p.Queries {
+		if q.Ref == ref {
+			set = q.DataInterval
+		}
+	}
+	if set == nil {
+		return "", nil, false
+	}
+	n, name := spec.StepInterval(*set)
+	if name != "" {
+		values, bound := r.Vars[name]
+		if !bound {
+			return *set, nil, true
+		}
+		if len(values) == 1 {
+			n, _ = spec.StepInterval(values[0])
+		}
+	}
+	if n <= defaultScrapeMs {
+		return *set, nil, false
+	}
+	return *set, &n, false
+}
+
 // addPanel adds the rule's new panel to the board (#579 §4), under its row lock and link lock: a
 // line panel titled as the rule, showing the closure of the condition ref (one query as query,
-// more as queries), 12 × 8 at x 0 below the last panel of the first section (else of the
+// more as queries) with the queries' data intervals (ADR-0092), 12 × 8 at x 0 below the last panel of the first section (else of the
 // top-level panels), with an id new to the board and to its link rows. The board, checked again by
 // spec.ParseBoard (a failure is not the caller's: 503), is saved as version n+1 by the caller
 // ("pinned alert rule <uid>") with a board.update audit event; the board's ETag is not asked. It
@@ -420,10 +470,10 @@ func (s *Service) addPanel(ctx context.Context, rc *core.RequestCtx, tx *store.O
 	}
 	panel := spec.Panel{ID: id, Title: old.Title, Vis: spec.Vis{Kind: "line"}}
 	if len(closure) == 1 {
-		panel.Query = &spec.Query{Lang: closure[0].Lang, Text: closure[0].Text}
+		panel.Query = &spec.Query{Lang: closure[0].Lang, Text: closure[0].Text, DataInterval: chartInterval(old, closure[0].Ref)}
 	} else {
 		for _, q := range closure {
-			panel.Queries = append(panel.Queries, spec.PanelQueryRef{Ref: q.Ref, Lang: q.Lang, Text: q.Text})
+			panel.Queries = append(panel.Queries, spec.PanelQueryRef{Ref: q.Ref, Lang: q.Lang, Text: q.Text, DataInterval: chartInterval(old, q.Ref)})
 		}
 	}
 	oldCanon, err := spec.Canonical(bs)
@@ -585,9 +635,10 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 		return nil, fmt.Errorf("rules: rule closure: %w", err)
 	}
 	var panelSide []alertlinks.Query
+	var panel spec.Panel
 	if p, ok := b.Panel(l.Panel); ok {
 		if c, err := alertlinks.Closure(alertlinks.PanelQueries(p), l.Refs); err == nil {
-			panelSide = c
+			panelSide, panel = c, p
 		}
 	}
 	byRef := map[string]*core.LinkDriftRef{}
@@ -601,8 +652,12 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 		}
 		lq := &core.LinkQuery{Lang: q.Lang, Text: q.Text}
 		if rule {
+			if i := slices.IndexFunc(r.Queries, func(x rulespec.Query) bool { return x.Ref == q.Ref }); i >= 0 {
+				lq.ScrapeMs = r.Queries[i].ScrapeMs
+			}
 			d.Rule = lq
 		} else {
+			lq.DataInterval, lq.ScrapeMs, _ = panelInterval(panel, q.Ref, r)
 			d.Panel = lq
 		}
 	}
@@ -616,7 +671,7 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 	out := make([]core.LinkDriftRef, 0, len(order))
 	for _, ref := range order {
 		d := byRef[ref]
-		d.Same = d.Rule != nil && d.Panel != nil && *d.Rule == *d.Panel
+		d.Same = d.Rule != nil && d.Panel != nil && d.Rule.Lang == d.Panel.Lang && d.Rule.Text == d.Panel.Text
 		out = append(out, *d)
 	}
 	return out, nil
@@ -628,9 +683,11 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 // evaluation: unlinked is core.ErrLinkUnlinked, a board of a newer spec spec.ErrSchemaTooNew, in
 // sync unchanged (Changed false, nothing written). Else each query of the panel's closure of the
 // link's refs replaces the language and text of the rule's query with its ref (its rate,
-// planStepMs and scrapeMs kept; a ref the rule lacks is appended) and the link's source becomes the head
+// planStepMs and scrapeMs kept; a ref the rule lacks is appended with the panel query's data interval as
+// its scrapeMs, ADR-0092) and the link's source becomes the head
 // version and panel hash; vars, varAll, fanOut and filters are kept. A board variable the rule
-// does not bind used in a changed query is refused (rule.resync.var.unbound); then the rule
+// does not bind used in a changed query is refused (rule.resync.var.unbound), and so is
+// one that is an appended query's data interval (rule.resync.interval.unbound); then the rule
 // passes the spec's validation and the data scope (T16-036). Audit alert_rule.resync and a
 // notification at commit, so the evaluator re-plans (T16-031). With expect (#674 §3.1), a drifted
 // link whose board head version or panel hash is not expect's is core.ErrLinkPanelChanged under
@@ -704,11 +761,17 @@ func (s *Service) resynced(ctx context.Context, rc *core.RequestCtx, old rulespe
 	next.Queries = slices.Clone(old.Queries)
 	next.Links = slices.Clone(old.Links)
 	var changed []int
+	var unbound []rulespec.FieldError
 	for _, q := range closure {
 		i := slices.IndexFunc(next.Queries, func(r rulespec.Query) bool { return r.Ref == q.Ref })
 		switch {
 		case i < 0:
-			next.Queries = append(next.Queries, rulespec.Query{Ref: q.Ref, Lang: q.Lang, Text: q.Text})
+			_, ms, open := panelInterval(p, q.Ref, old)
+			if open {
+				unbound = append(unbound, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(len(next.Queries)) + "/scrapeMs",
+					MessageKey: "rule.resync.interval.unbound"})
+			}
+			next.Queries = append(next.Queries, rulespec.Query{Ref: q.Ref, Lang: q.Lang, Text: q.Text, ScrapeMs: ms})
 			changed = append(changed, len(next.Queries)-1)
 		case next.Queries[i].Lang != q.Lang || next.Queries[i].Text != q.Text:
 			next.Queries[i].Lang, next.Queries[i].Text = q.Lang, q.Text
@@ -717,7 +780,6 @@ func (s *Service) resynced(ctx context.Context, rc *core.RequestCtx, old rulespe
 	}
 	next.Links[at].Source = rulespec.LinkSource{BoardVersion: ev.lb.Version, QueryHash: "sha256:" + hex.EncodeToString(ev.res.PanelHash)}
 	slices.Sort(changed)
-	var unbound []rulespec.FieldError
 	for _, i := range changed {
 		for _, name := range ev.board.Variables() {
 			if _, bound := next.Vars[name]; bound {

@@ -194,8 +194,7 @@ describe('stub paused create, pause and resume, and the pin route (#627 §3.2)',
 
 describe('a data interval between a rule and its panel (ADR-0092)', () => {
   const ratio = (interval: string | null): BoardSpec => {
-    const p = panel('p-1', 'Rate', '', 'line');
-    const { query: _, ...rest } = p;
+    const { id, title, grid, vis } = panel('p-1', 'Rate', '', 'line');
     const A = { ref: 'A', lang: 'promql', text: 'rate(x[5m])' } as const;
     const B = { ref: 'B', lang: 'promql', text: 'rate(y[$__rate_interval])' } as const;
     const C = { ref: 'C', lang: 'expression' } as const;
@@ -204,7 +203,10 @@ describe('a data interval between a rule and its panel (ADR-0092)', () => {
       sections: [],
       panels: [
         {
-          ...rest,
+          id,
+          title,
+          grid,
+          vis,
           queries:
             interval === null
               ? [A, { ...C, text: 'A * 2' }]

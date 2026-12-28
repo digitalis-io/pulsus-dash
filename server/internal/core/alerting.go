@@ -445,8 +445,14 @@ type RulePin struct {
 	NewPanel     bool
 }
 
-// LinkQuery is one side of a ref in a drift answer: its language and text.
-type LinkQuery struct{ Lang, Text string }
+// LinkQuery is one side of a ref in a drift answer: its language and text, and its data interval
+// (ADR-0092), which is no drift. ScrapeMs is the rule query's own; on the panel's side it is what a
+// re-sync gives a ref that the rule lacks, and DataInterval the setting as the panel has it.
+type LinkQuery struct {
+	Lang, Text   string
+	DataInterval string
+	ScrapeMs     *int64
+}
 
 // LinkDriftRef is one ref of the union of the rule's and the panel's closures of a link's refs
 // (#579): each side when it has the ref, and Same when both have it with equal language and text.

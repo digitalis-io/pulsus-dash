@@ -31,6 +31,8 @@ const (
 	maxBoardTags = 16
 
 	// The widget bounds of board spec v5 (T24 §5.1; the client's MAX_CONTENT_BYTES, MAX_ZONES).
+	minStepSeconds    = 15 // a data interval or minimum step (ADR-0092)
+	maxStepSeconds    = 86400
 	maxContentBytes   = 65536 // a text's content, UTF-8 bytes
 	maxZones          = 12    // a clock's zones
 	maxZoneNameBytes  = 64    // a zone's tz
@@ -81,7 +83,7 @@ var (
 	// the client's boards/minStep.ts): a duration of one unit, or one variable, never a macro.
 	stepDuration = regexp.MustCompile(`^([1-9][0-9]{0,4})([smhd])$`)
 	stepVariable = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]{0,63})|\{([A-Za-z_][A-Za-z0-9_]{0,63})\})$`)
-	stepUnits    = map[string]int{"s": 1, "m": 60, "h": 3600, "d": 86400}
+	stepUnits    = map[string]int64{"s": 1, "m": 60, "h": 3600, "d": 86400}
 	queryLangs   = []string{"promql", "logql"}
 	// rankStats are a query's rankBy values (board spec v28, #543, SRF-079): the statistics of a
 	// stable top-k, and step (PromQL's own, per step).
@@ -530,13 +532,37 @@ func (v *validator) stepInterval(pointer string, s *string, key string, unknown 
 
 // isStepInterval reports whether s is such a duration or variable.
 func isStepInterval(s string) bool {
+	ms, variable := StepInterval(s)
+	return ms > 0 || variable != ""
+}
+
+// StepInterval reads a data interval or a minimum step (board spec v37, ADR-0092): its milliseconds, or
+// the name of the variable it is; 0 and "" for any other text.
+func StepInterval(s string) (ms int64, variable string) {
 	if m := stepDuration.FindStringSubmatch(s); m != nil {
-		n, err := strconv.Atoi(m[1])
+		n, err := strconv.ParseInt(m[1], 10, 64)
 		secs := n * stepUnits[m[2]]
-		return err == nil && secs >= 15 && secs <= 86400
+		if err != nil || secs < minStepSeconds || secs > maxStepSeconds {
+			return 0, ""
+		}
+		return secs * 1000, ""
 	}
 	m := stepVariable.FindStringSubmatch(s)
-	return m != nil && !strings.HasPrefix(m[1]+m[2], "__")
+	if m == nil || strings.HasPrefix(m[1]+m[2], "__") {
+		return 0, ""
+	}
+	return 0, m[1] + m[2]
+}
+
+// StepIntervalText is ms, 15 s to 1 d, as a data interval, in whole seconds, rounded up: 60000 is "1m".
+func StepIntervalText(ms int64) string {
+	secs := (ms + 999) / 1000
+	for _, u := range []string{"d", "h", "m"} {
+		if secs%stepUnits[u] == 0 {
+			return strconv.FormatInt(secs/stepUnits[u], 10) + u
+		}
+	}
+	return strconv.FormatInt(secs, 10) + "s"
 }
 
 // inThresholdRange reports whether a threshold value is 0 (-0 included) or has a magnitude in

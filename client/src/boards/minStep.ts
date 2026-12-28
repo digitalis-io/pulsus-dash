@@ -63,3 +63,11 @@ export function stepLimits(
   }
   return { minMs, scrapeMs, bad };
 }
+
+/** A rule query's interval in ms as a panel's setting, in whole seconds, rounded up (the Go `StepIntervalText`). */
+export function intervalText(ms: number): string {
+  const s = Math.ceil(ms / 1000);
+  if (s % 86_400 === 0) return `${String(s / 86_400)}d`;
+  if (s % 3600 === 0) return `${String(s / 3600)}h`;
+  return s % 60 === 0 ? `${String(s / 60)}m` : `${String(s)}s`;
+}

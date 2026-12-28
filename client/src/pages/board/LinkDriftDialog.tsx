@@ -26,10 +26,12 @@ import { averagedNote, useBacktest } from '../../alerts/backtest';
 import { draftFromSpec } from '../../alerts/draft';
 import { severityHealth } from '../../alerts/states';
 import { errorMessage } from '../../alerts/fieldErrors';
+import { formatSpan } from '../../i18n/span';
 import { textDiff, type DiffPart } from '../../alerts/links/diff';
 import {
   readLinkPair,
   resyncedSpec,
+  unboundInterval,
   resyncLink,
   specPreviewDraft,
   type LinkPair,
@@ -109,6 +111,14 @@ function Parts({ parts }: { readonly parts: readonly DiffPart[] }): JSX.Element 
   );
 }
 
+/** The data interval of a side's query, if it has one. */
+function Interval({ text }: { readonly text: string | undefined }): JSX.Element | null {
+  if (text === undefined) return null;
+  return (
+    <span className={cx(styles['missing'])}>{ta('alerts.drift.interval', { interval: text })}</span>
+  );
+}
+
 /** The per-ref diff of the rule's and the panel's sides. */
 function DiffTable({ pair }: { readonly pair: LinkPair }): JSX.Element {
   const { drift, head } = pair;
@@ -156,6 +166,9 @@ function DiffTable({ pair }: { readonly pair: LinkPair }): JSX.Element {
                   <>
                     {langs && <span className={cx(styles['lang'])}>{rule.lang}</span>}
                     <Parts parts={d?.rule ?? [{ kind: 'del', text: rule.text }]} />
+                    <Interval
+                      text={rule.scrapeMs === undefined ? undefined : formatSpan(0, rule.scrapeMs)}
+                    />
                   </>
                 )}
               </td>
@@ -166,6 +179,8 @@ function DiffTable({ pair }: { readonly pair: LinkPair }): JSX.Element {
                   <>
                     {langs && <span className={cx(styles['lang'])}>{panel.lang}</span>}
                     <Parts parts={d?.panel ?? [{ kind: 'add', text: panel.text }]} />
+                    {/* Only of a query that the rule gets: what it has keeps its own (ADR-0092). */}
+                    {rule === undefined && <Interval text={panel.dataInterval} />}
                   </>
                 )}
               </td>
@@ -364,9 +379,11 @@ export function LinkDriftDialog(p: LinkDriftDialogProps): JSX.Element {
     [pair],
   );
   const afterError = useMemo(() => {
+    if (pair !== undefined && unboundInterval(pair.head.spec, pair.drift))
+      return errorMessage('rule.resync.interval.unbound');
     const f = after === null ? undefined : checkRuleSpec(after)[0];
     return f === undefined ? null : errorMessage(f.messageKey);
-  }, [after]);
+  }, [after, pair]);
 
   const tryAgain = (): void => {
     setRefused(null);

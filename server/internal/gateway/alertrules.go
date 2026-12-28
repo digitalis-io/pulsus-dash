@@ -275,8 +275,10 @@ type (
 	}
 	// linkQueryJSON is one side of a ref in AlertRuleLinkDrift (#579).
 	linkQueryJSON struct {
-		Lang string `json:"lang"`
-		Text string `json:"text"`
+		Lang         string `json:"lang"`
+		Text         string `json:"text"`
+		DataInterval string `json:"dataInterval,omitempty"`
+		ScrapeMs     *int64 `json:"scrapeMs,omitempty"`
 	}
 	linkDriftRefJSON struct {
 		Ref   string         `json:"ref"`

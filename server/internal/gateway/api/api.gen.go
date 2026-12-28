@@ -5984,10 +5984,13 @@ type AlertRuleLinkDrift struct {
 	Link         RuleLinkStatus `json:"link"`
 	PanelHash    *string        `json:"panelHash,omitempty"`
 	Refs         []struct {
+		// Panel One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
 		Panel *AlertRuleLinkQuery       `json:"panel,omitempty"`
 		Ref   AlertRuleLinkDriftRefsRef `json:"ref"`
-		Rule  *AlertRuleLinkQuery       `json:"rule,omitempty"`
-		Same  bool                      `json:"same"`
+
+		// Rule One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
+		Rule *AlertRuleLinkQuery `json:"rule,omitempty"`
+		Same bool                `json:"same"`
 	} `json:"refs"`
 	RuleHash string `json:"ruleHash"`
 	Source   struct {
@@ -5999,10 +6002,12 @@ type AlertRuleLinkDrift struct {
 // AlertRuleLinkDriftRefsRef defines model for AlertRuleLinkDrift.Refs.Ref.
 type AlertRuleLinkDriftRefsRef string
 
-// AlertRuleLinkQuery defines model for AlertRuleLinkQuery.
+// AlertRuleLinkQuery One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
 type AlertRuleLinkQuery struct {
-	Lang string `json:"lang"`
-	Text string `json:"text"`
+	DataInterval *string `json:"dataInterval,omitempty"`
+	Lang         string  `json:"lang"`
+	ScrapeMs     *int64  `json:"scrapeMs,omitempty"`
+	Text         string  `json:"text"`
 }
 
 // AlertRuleList defines model for AlertRuleList.

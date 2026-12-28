@@ -3,10 +3,11 @@
  * Minimum step, each a duration from 15 s to 1 d or one variable. A text goes to the draft on Enter,
  * Escape or the save keys, or when focus leaves the field, so a name half typed asks for nothing.
  */
-import { useState, type JSX } from 'react';
+import { useId, useState, type JSX } from 'react';
 import { isInterval } from '../../boards/stepInterval';
 import { tp } from '../../boards/t';
 import { formatSpan } from '../../i18n/span';
+import { cx } from '../../kit/cx';
 import { TextField } from '../../kit/TextField';
 import styles from './StepFields.module.css';
 
@@ -18,7 +19,9 @@ interface StepFieldProps {
   readonly onChange: (next: string | undefined) => void;
 }
 
-function StepField(p: StepFieldProps & { label: string; hint: string }): JSX.Element {
+function StepField(
+  p: StepFieldProps & { label: string; hint: string; helpId: string },
+): JSX.Element {
   const saved = p.value ?? '';
   const [text, setText] = useState(saved);
   const [seen, setSeen] = useState(saved);
@@ -34,6 +37,7 @@ function StepField(p: StepFieldProps & { label: string; hint: string }): JSX.Ele
   return (
     <TextField
       label={p.label}
+      aria-describedby={p.helpId}
       mono
       value={text}
       onChange={setText}
@@ -60,13 +64,22 @@ export function DataIntervalField({
   queryRef,
   ...p
 }: StepFieldProps & { queryRef: string | null }): JSX.Element {
+  const helpId = useId();
   return (
-    <div className={styles['interval']}>
-      <StepField
-        {...p}
-        label={queryRef === null ? tp('step.interval') : tp('step.intervalRef', { ref: queryRef })}
-        hint={tp('step.interval.hint')}
-      />
+    <div>
+      <div className={styles['interval']}>
+        <StepField
+          {...p}
+          helpId={helpId}
+          label={
+            queryRef === null ? tp('step.interval') : tp('step.intervalRef', { ref: queryRef })
+          }
+          hint={tp('step.interval.hint')}
+        />
+      </div>
+      <p id={helpId} className={styles['help']}>
+        {tp('step.interval.help')}
+      </p>
     </div>
   );
 }
@@ -81,15 +94,19 @@ export function MinStepField({
   /** The panel asks for one moment: its step sets the rate windows only. */
   readonly instant: boolean;
 }): JSX.Element {
+  const helpId = useId();
   return (
     <>
       <div className={styles['interval']}>
-        <StepField {...p} label={tp('step.min')} hint={tp('step.min.hint')} />
+        <StepField {...p} helpId={helpId} label={tp('step.min')} hint={tp('step.min.hint')} />
       </div>
       <p className={styles['now']} role="status" data-step-now="">
         {stepMs === null
           ? null
           : tp(instant ? 'step.nowAt' : 'step.now', { step: formatSpan(0, stepMs) })}
+      </p>
+      <p id={helpId} className={cx(styles['help'], styles['whole'])}>
+        {tp('step.min.help')}
       </p>
     </>
   );

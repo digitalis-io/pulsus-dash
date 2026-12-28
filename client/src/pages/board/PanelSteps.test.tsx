@@ -272,6 +272,11 @@ describe('unit:min-step: the editor', () => {
       expect(now()).toBe('Now one point per 15s');
     });
     const interval = within(d).getByRole('textbox', { name: 'Data interval' });
+    // What each is for, with an example, read with the field.
+    expect(interval).toHaveAccessibleDescription(/How often this data arrives.*enter 1m/);
+    expect(within(d).getByRole('textbox', { name: 'Minimum step' })).toHaveAccessibleDescription(
+      /at least this far apart.*for example 5m/,
+    );
     const before = reqs(t).length;
     await t.user.type(interval, '1m');
     expect(reqs(t).length).toBe(before);

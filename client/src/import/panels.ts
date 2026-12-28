@@ -1084,10 +1084,11 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       const { ref, own: x } = q.source;
       const min = x ?? q.source.panels;
       const macros = stepMacros(q.text, lang);
-      // The least window is of four scrapes: a panel's minimum under one scrape doesn't change it.
-      if (!macros.step && !(macros.window && (x !== null || min === null || inRange(min.ms))))
-        continue;
-      if (min !== null && !inRange(min.ms)) n.say('minStepRange', { step: duration(min.ms) });
+      if (!macros.step && !macros.window) continue;
+      // The least window is of four scrapes: that of a panel's minimum under one scrape is the same.
+      const same = !macros.step && x === null && (min?.ms ?? 0) < DEFAULT_INTERVAL_MS;
+      if (min !== null && !inRange(min.ms) && !same)
+        n.say('minStepRange', { step: duration(min.ms) });
       const mineRef = part.sources.get(ref);
       const interval = mineRef === undefined ? undefined : ownOf.get(mineRef)?.ms;
       const window =
