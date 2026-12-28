@@ -226,6 +226,8 @@ builds the internal `dash_axes::scale::ScaleSpec` that `resolve_axis` reads. `Li
 maps a series key to a `SeriesStyle`, which is `style::LineStyle` (its `axis` is an
 `AxisPlacement`). `build` keeps #69 Part 1's grouping: the left and right groups, the right one the
 primary when it is alone or the left group is late. For each group's axis (`dash_scene::axes`):
+`LineSpec.colours` holds the colours given to series, read once from `series_style` (`with_colours`); a group's spec and the pick's snapshot share it. What needs a
+series' colour asks `colours.of(meta)`, never `dash_colour::series_colour_index` itself.
 
 - a plain spec (or none) keeps #69 Part 1's axis (`value_axis`, `forms::right_axis`);
 - any other is a model over the group's drawn data (`axes::group_model`), scaled to the series the
