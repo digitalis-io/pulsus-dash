@@ -327,8 +327,14 @@ fn page(id: &str) -> Result<(LineSpec, Chunk, Vec<f64>, ViewInputs), String> {
                 ),
             ] {
                 let own = own(style)?;
-                spec.series_style
-                    .insert(format!("{:016x}", KEYS[j]), SeriesStyle { axis, own });
+                spec.series_style.insert(
+                    format!("{:016x}", KEYS[j]),
+                    SeriesStyle {
+                        axis,
+                        own,
+                        colour: None,
+                    },
+                );
             }
             series_of(90, 4, 120.0, 40.0, 0.0, 48)
         }

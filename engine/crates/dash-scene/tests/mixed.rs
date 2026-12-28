@@ -13,7 +13,7 @@ mod fixture;
 use std::sync::Arc;
 
 use dash_marks::desc::EmphasisMode;
-use dash_marks::{DrawList, MarkItem};
+use dash_marks::{DrawList, MarkItem, OverlayShape};
 use dash_scene::style::stack_spec;
 use dash_scene::style_groups::style_groups;
 use dash_scene::{
@@ -606,4 +606,126 @@ fn a_right_series_alone_keeps_percent() {
     };
     assert!(!p.axis.labels.is_empty());
     assert!(p.axis.labels.iter().all(|l| l.text.contains('%')));
+}
+
+/// The slots of the list's Line items, one list each.
+fn slots(l: &DrawList) -> Vec<Vec<u8>> {
+    l.items
+        .iter()
+        .filter_map(|i| match i {
+            MarkItem::Line { colour_slots, .. } => Some(colour_slots.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn coloured(mut entry: Value, colour: u8) -> Value {
+    entry["colour"] = json!(colour);
+    entry
+}
+
+/// unit:series-colour-engine (T28-004): a colour alone makes no style group and no second axis, and
+/// changes nothing but the colours: the passes, the stack and the hover's values are as before.
+#[test]
+fn a_colour_makes_no_group() {
+    let c = chunk(1, &[UP, DOWN, UP]);
+    let plain = spec(auto(), &[]);
+    let given = spec(
+        auto(),
+        &[coloured(json!({}), 7), Value::Null, coloured(json!({}), 5)],
+    );
+    let keys = [1, 2, 3];
+    let of_plain = style_groups(&line(&plain), &keys, |_| false);
+    assert_eq!(style_groups(&line(&given), &keys, |_| false), of_plain);
+    assert_eq!(of_plain.len(), 1);
+    let (a, b) = (
+        build_frame(&viewport(&plain, &c)),
+        build_frame(&viewport(&given, &c)),
+    );
+    assert_eq!(passes(&a.list), passes(&b.list));
+    // Keys 1, 2 and 3 have the slots 1, 2 and 3 of their own.
+    assert_eq!(slots(&a.list), [[1, 2, 3]]);
+    assert_eq!(slots(&b.list), [[7, 2, 5]]);
+    // In 3D the same, where a uniform style drops the per-series map.
+    assert_eq!(
+        passes(&orbit(&viewport(&plain, &c)).list),
+        passes(&orbit(&viewport(&given, &c)).list)
+    );
+    for s in slots(&orbit(&viewport(&given, &c)).list) {
+        assert_eq!(s, [7, 2, 5]);
+    }
+}
+
+/// T28-004, T27-010: groups of own styles, and a right axis, keep each series' colour; so do the hover's rows.
+#[test]
+fn colours_hold_over_groups_axes_and_hover() {
+    use dash_scene::hover::{HoverAt, hover_at};
+    let c = chunk(1, &[UP, DOWN, UP, DOWN]);
+    let s = spec(
+        auto(),
+        &[
+            coloured(json!({}), 7),
+            coloured(own(dashed()), 0),
+            coloured(json!({"axis": "right"}), 5),
+            coloured(own(bars()), 6),
+        ],
+    );
+    let v = viewport(&s, &c);
+    let built = build_frame(&v);
+    let mut of_key = std::collections::BTreeMap::new();
+    for i in &built.list.items {
+        if let MarkItem::Line {
+            chunk,
+            colour_slots,
+            ..
+        } = i
+        {
+            for (m, slot) in chunk.series.iter().zip(colour_slots) {
+                of_key.insert(m.key_hash, *slot);
+            }
+        }
+    }
+    assert_eq!(of_key.get(&1), Some(&7));
+    assert_eq!(of_key.get(&3), Some(&5));
+    // The dashes and the bars are shapes, in their series' colours too.
+    let paints = |slot: usize| {
+        let want = dash_tokens::series_palette(Theme::Dark)[slot].0;
+        built.list.items.iter().any(|i| match i {
+            MarkItem::Marks { shapes, .. } => shapes.iter().any(|s| {
+                let (OverlayShape::Rect { colour, .. }
+                | OverlayShape::Disc { colour, .. }
+                | OverlayShape::Segment { colour, .. }) = s;
+                colour.0[..3] == want[..3]
+            }),
+            _ => false,
+        })
+    };
+    assert!(paints(0), "the dashes of key 2");
+    assert!(paints(6), "the bars of key 4");
+    assert!(!paints(2) && !paints(4), "nothing in the keys' own colours");
+    let Some(pick) = built.pick.as_ref() else {
+        panic!("no pick")
+    };
+    let rows: Vec<(String, u8)> = hover_at(pick, HoverAt::Key(2))
+        .map(|h| {
+            h.rows
+                .iter()
+                .map(|r| (r.key.clone(), r.colour_index))
+                .collect()
+        })
+        .unwrap_or_default();
+    let want: Vec<(String, u8)> = [(1, 7), (2, 0), (3, 5), (4, 6)]
+        .iter()
+        .map(|(k, n)| (format!("{k:016x}"), *n))
+        .collect();
+    assert_eq!(rows, want);
+    // The bars of series 3 are in its colour, in 2D and on its lane.
+    let want = dash_tokens::series_palette(Theme::Dark)[6].0;
+    let has = |l: &DrawList| {
+        l.items.iter().any(|i| match i {
+            MarkItem::Marks { lanes: Some(l), .. } => l.series.iter().any(|s| s[..3] == want[..3]),
+            _ => false,
+        })
+    };
+    assert!(has(&orbit(&v).list), "the bars on their lane");
 }

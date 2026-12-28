@@ -29,6 +29,8 @@ use crate::camera::js_round;
 /// value axis (`axis.plot` is the plot).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PickSnap {
+    /// The colours given to series (T28-004): the rows' are those drawn.
+    pub colours: crate::spec::SeriesColours,
     pub chunk: Arc<Chunk>,
     pub shown: u32,
     pub view: Range64,
@@ -635,7 +637,7 @@ pub fn pick_3d(
                 Some(t) => format!("{name} {t}"),
                 None => name,
             },
-            colour_index: dash_colour::series_colour_index(meta.key_hash, &meta.labels),
+            colour_index: s.colours.of(meta),
             value: win.v,
             drawn: None,
             on_second: false,
@@ -951,6 +953,7 @@ fn len(c: &Chunk, s: usize) -> usize {
 /// within half its own mean step (`always`: whatever the distance), and finite as drawn; its own
 /// value from `raw` when given (a stack's, a scale's, T27-004), drawn at the chunk's value.
 fn row_of(
+    colours: &crate::spec::SeriesColours,
     c: &Chunk,
     raw: Option<&[f64]>,
     s: usize,
@@ -983,7 +986,7 @@ fn row_of(
     Some(HoverRowOut {
         key: format!("{:016x}", meta.key_hash),
         name: series_name(&meta.labels),
-        colour_index: dash_colour::series_colour_index(meta.key_hash, &meta.labels),
+        colour_index: colours.of(meta),
         value,
         drawn,
         on_second,
@@ -1076,7 +1079,7 @@ impl PickSnap {
         let mut rows = Vec::new();
         self.each_series(|g, s| {
             let (c, _, raw) = self.group(g);
-            if let Some(r) = row_of(c, raw, s, t_ms, false, g) {
+            if let Some(r) = row_of(&self.colours, c, raw, s, t_ms, false, g) {
                 rows.push(r);
             }
         });
@@ -1108,7 +1111,15 @@ impl PickSnap {
             .filter_map(|&(_, i, s)| {
                 let it = &p3.items[i];
                 let own = lane == Some(it.chunk.series[s].key_hash);
-                row_of(&it.chunk, it.raw.as_deref(), s, t_ms, own, false)
+                row_of(
+                    &self.colours,
+                    &it.chunk,
+                    it.raw.as_deref(),
+                    s,
+                    t_ms,
+                    own,
+                    false,
+                )
             })
             .collect()
     }

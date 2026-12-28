@@ -497,6 +497,7 @@ pub(crate) fn emit_3d(
             &MarksIn {
                 style: g.style(),
                 frame,
+                colours: &m.spec.colours,
                 theme: m.theme,
             },
             &mark_chunk,
