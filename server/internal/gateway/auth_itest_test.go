@@ -154,7 +154,7 @@ func (e *authEnv) sendTo(base string, jar map[string]string, method, path, body 
 	for i := 0; i+1 < len(kv); i += 2 {
 		r.Header.Add(kv[i], kv[i+1])
 	}
-	resp, err := http.DefaultClient.Do(r)
+	resp, err := http.DefaultClient.Do(r) // #nosec G704 -- the test's own server
 	if err != nil {
 		e.t.Fatal(err)
 	}
