@@ -597,6 +597,46 @@ describe('Overrides section on the tile and category kinds', () => {
     expect(text({ kind: 'gauge', unit, fields: bytes })).toBe('');
   });
 
+  it('compares the units at the rate of the query, as the drawing does (code review C1, 2)', () => {
+    const thresholds = { direction: 'above' as const, steps };
+    const note = (panelUnit: string, own: string, ...rates: boolean[]): string => {
+      const fields = rates.map((rateApplied, i) => ({
+        ...info(`m${String(i)}`, i),
+        source: { ref: 'A' as const, rateApplied },
+      }));
+      const m = mountFields(
+        {
+          kind: 'gauge',
+          unit: { id: panelUnit },
+          thresholds,
+          fields: {
+            overrides: [{ match: { by: 'type', type: 'number' }, set: { unit: { id: own } } }],
+          },
+        },
+        { fields },
+      );
+      const text = m.card(1).querySelector('[data-unit-apart]')?.textContent ?? '';
+      cleanup();
+      return text;
+    };
+    for (const [a, b] of [
+      ['bytesPerSecond', 'bytes'],
+      ['bytes', 'bytesPerSecond'],
+      ['perSecond', 'count'],
+      ['bitsPerSecond', 'bits'],
+    ] as const) {
+      expect(note(a, b, true), `${a} ${b}`).toBe('');
+      expect(note(a, b, false), `${a} ${b}`).toContain('don’t apply here');
+    }
+    expect(note('bytes', 'percent', true)).toBe(
+      'The panel’s thresholds are in B/s, so they don’t apply here.',
+    );
+    // A tile of a rated query and one of another.
+    expect(note('bytes', 'bytesPerSecond', true, false)).toBe(
+      'The panel’s thresholds are in B, so they don’t apply to some of these tiles.',
+    );
+  });
+
   it('a bar chart has one unit: Unit is there, off, and the section says why', async () => {
     for (const [kind, why] of [
       ['barchart', /^These bars share one axis, so they have one unit\. Set it under Unit\.$/],

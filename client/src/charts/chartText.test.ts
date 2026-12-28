@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { FrameSummary, HoverEvent, HoverRow, TimeHoverEvent, VisSpec } from '../engine/api';
+import type {
+  FieldFormat,
+  FieldFormats,
+  FrameSummary,
+  HoverEvent,
+  HoverRow,
+  TimeHoverEvent,
+  Unit,
+  VisSpec,
+} from '../engine/api';
 import { stackedTotal } from './ChartTooltip';
 import {
   barSpanOf,
@@ -276,5 +285,46 @@ describe('the time of a bar', () => {
     expect(spanText({ fromMs: T - 13 * H, toMs: T }, 'UTC')).toBe(
       '4 Jan 2026, 23:00:00 – 5 Jan 2026, 12:00:00',
     );
+  });
+});
+
+// Code review C1 of #565, 3: the label of tiles says their values as the tiles do.
+describe('summaryLabel of tiles with formats of their own', () => {
+  const S = { kind: 'time', base: 's' } as const;
+  const f = (decimals: number, unit: Unit = S): FieldFormat => ({ unit, decimals, noValue: null });
+  const label = (
+    fieldFormat: FieldFormats | undefined,
+    n: number,
+    kind: 'gauge' | 'stat',
+  ): string => {
+    const more = fieldFormat === undefined ? {} : { fieldFormat };
+    const spec: VisSpec =
+      kind === 'stat'
+        ? { kind, title: 'T', unit: S, ...more }
+        : {
+            kind,
+            title: 'T',
+            unit: S,
+            scale: { min: 0, max: 2 },
+            ranges: [],
+            bands: true,
+            ...more,
+          };
+    const v = 1.23456;
+    return summaryLabel(
+      spec,
+      { ...SUMMARY, kind, seriesTotal: n, seriesShown: n, min: v, max: v, last: v },
+      'Europe/London',
+    );
+  };
+
+  it.each(['gauge', 'stat'] as const)('%s', (kind) => {
+    expect(label({ a: f(3) }, 1, kind)).toContain('Min 1.235 s, max 1.235 s, last 1.235 s.');
+    expect(label({ a: f(3), b: f(3) }, 2, kind)).toContain('Min 1.235 s');
+    // Two formats, or one tile in the panel's: no one text is right for both.
+    expect(label({ a: f(3), b: f(1) }, 2, kind)).not.toContain('Min');
+    expect(label({ a: f(3) }, 2, kind)).not.toContain('Min');
+    expect(label({ a: f(3, { kind: 'bytes' }) }, 1, kind)).toContain('Min 1.235 B');
+    expect(label(undefined, 2, kind)).toContain('Min 1.23 s, max 1.23 s, last 1.23 s.');
   });
 });

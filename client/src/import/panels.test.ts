@@ -572,6 +572,30 @@ describe('settings of single tiles and bars', () => {
     expect(said((await convert(gauge('decbytes', { max: 90 }))).report)).toEqual([]);
   });
 
+  it.each(['gauge', 'bargauge', 'stat'])(
+    'thresholds in percent of a series’ own limits on a %s are said (code review C1, 1)',
+    async (type) => {
+      const of = async (mode: string, ...properties: object[]) =>
+        (
+          await convert(
+            panel(type, [target('A', 'x', { legendFormat: '{{a}}' })], {
+              fieldConfig: {
+                defaults: { unit: 'percent', min: 0, max: 100, thresholds: { ...steps, mode } },
+                overrides: [own('b', ...properties)],
+              },
+            }),
+          )
+        ).report;
+      const report = await of('percentage', { id: 'max', value: 1000 });
+      expect(said(report)).toEqual([['overrideValues', 'thresholds in percent of its own limits']]);
+      expect(report.panels[0]?.verdict).toBe('approximated');
+      expect(said(await of('percentage', { id: 'min', value: 10 }))).toHaveLength(1);
+      // Steps that are values, and a series without limits of its own, are kept as they are.
+      expect(said(await of('absolute', { id: 'max', value: 1000 }))).toEqual([]);
+      expect(said(await of('percentage', { id: 'decimals', value: 1 }))).toEqual([]);
+    },
+  );
+
   it('the bars of a table’s rows keep the decimals of all, and drop what is of a column', async () => {
     const { spec, report } = await convert(
       panel('barchart', [target('A', 'sum by (a) (x)', { format: 'table', instant: true })], {

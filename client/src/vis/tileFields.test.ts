@@ -14,6 +14,7 @@ import { bargaugeModel, fitBargauge } from './bargauge';
 import type { FieldSources } from './fields';
 import { bulletPlan, gaugePlan } from './gauge';
 import { fitPie, OTHER_PIE_KEY, piePlan } from './pie';
+import { statPlan } from './stat';
 import type { Thresholds } from './thresholds';
 import { panelUnits, type PanelUnit } from './units';
 
@@ -300,4 +301,21 @@ describe('without settings nothing changes', () => {
     );
     expect(piePlan(r, input('pie', { fields }))).toEqual(piePlan(r, input('pie', {})));
   });
+});
+
+// Code review C1, 4: nothing shows a stat's rows today; the first reader gets them as its tiles are.
+it('a stat’s rows and summary are in the formats of its tiles', () => {
+  const p = statPlan(values({ mem: 2 * GIB }), {
+    ...input('gauge', {}),
+    fields: {
+      vis: {
+        kind: 'stat',
+        fields: { overrides: [over('mem', { unit: { id: 'bytes' }, decimals: 2 })] },
+      },
+      sources: { all: A },
+    },
+  });
+  expect(p.facts.current?.text).toBe('2.00 GiB');
+  expect(p.rows.rows[0]?.cells[1]).toBe('2.00 GiB');
+  expect(p.rows.rows[0]?.csv?.[1]).toBe(String(2 * GIB));
 });
