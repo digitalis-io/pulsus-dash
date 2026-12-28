@@ -77,7 +77,12 @@ var (
 	idPattern   = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 	// tagPattern is the OpenAPI AnnotationTag (the gateway's tagPattern, the client's TAG_PATTERN).
 	tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.:/-]{0,63}$`)
-	queryLangs = []string{"promql", "logql"}
+	// stepDuration and stepVariable are what dataInterval and minStep hold (board spec v37, ADR-0092;
+	// the client's boards/minStep.ts): a duration of one unit, or one variable, never a macro.
+	stepDuration = regexp.MustCompile(`^([1-9][0-9]{0,4})([smhd])$`)
+	stepVariable = regexp.MustCompile(`^\$(?:([A-Za-z_][A-Za-z0-9_]{0,63})|\{([A-Za-z_][A-Za-z0-9_]{0,63})\})$`)
+	stepUnits    = map[string]int{"s": 1, "m": 60, "h": 3600, "d": 86400}
+	queryLangs   = []string{"promql", "logql"}
 	// rankStats are a query's rankBy values (board spec v28, #543, SRF-079): the statistics of a
 	// stable top-k, and step (PromQL's own, per step).
 	rankStats = []string{"mean", "max", "p95", "last", "step"}
@@ -405,10 +410,12 @@ func (v *validator) panels(pointer string, panels []Panel) {
 			v.str(pp+"/query/lang", p.Query.Lang, oneOf(queryLangs, "board.query.lang.invalid"))
 			v.queryText(pp+"/query/text", p.Query.Text)
 			v.rankBy(pp+"/query/rankBy", p.Query.Lang, p.Query.RankBy)
+			v.stepInterval(pp+"/query/dataInterval", p.Query.DataInterval, "board.query.dataInterval.invalid", false)
 		}
 		if p.Queries != nil {
 			v.queries(pp, p, widget)
 		}
+		v.stepInterval(pp+"/minStep", p.MinStep, "board.panel.minStep.invalid", widget)
 		v.str(pp+"/vis/kind", p.Vis.Kind, oneOf(visKinds, "board.vis.kind.invalid"))
 		v.vis(pp+"/vis", p.Vis)
 	}
@@ -478,6 +485,7 @@ func (v *validator) queries(pp string, p Panel, widget bool) {
 			v.legendFormat(ip+"/legendFormat", *f, false)
 		}
 		v.rankBy(ip+"/rankBy", q.Lang, q.RankBy)
+		v.stepInterval(ip+"/dataInterval", q.DataInterval, "board.query.dataInterval.invalid", q.Lang == langExpression)
 	}
 	if len(p.Queries) > 0 && !slices.ContainsFunc(p.Queries, func(q PanelQueryRef) bool { return q.Lang != langExpression }) {
 		v.add(qp, "board.queries.expression.only")
@@ -499,6 +507,36 @@ func (v *validator) rankBy(pointer, lang string, r *string) {
 		}
 		return ""
 	})
+}
+
+// stepInterval checks a query's data interval or a panel's minimum step (board spec v37, ADR-0092): a
+// duration from 15 s to 1 d or one variable, whose value the client reads. unknown: it has no place
+// here (an expression, a widget), so its key is an unknown one.
+func (v *validator) stepInterval(pointer string, s *string, key string, unknown bool) {
+	switch {
+	case s == nil:
+		return
+	case unknown:
+		v.add(pointer, "board.json.unknownKey")
+		return
+	}
+	v.str(pointer, *s, func(s string) string {
+		if isStepInterval(s) {
+			return ""
+		}
+		return key
+	})
+}
+
+// isStepInterval reports whether s is such a duration or variable.
+func isStepInterval(s string) bool {
+	if m := stepDuration.FindStringSubmatch(s); m != nil {
+		n, err := strconv.Atoi(m[1])
+		secs := n * stepUnits[m[2]]
+		return err == nil && secs >= 15 && secs <= 86400
+	}
+	m := stepVariable.FindStringSubmatch(s)
+	return m != nil && !strings.HasPrefix(m[1]+m[2], "__")
 }
 
 // inThresholdRange reports whether a threshold value is 0 (-0 included) or has a magnitude in

@@ -2310,6 +2310,9 @@ components:
           minItems: 2
           maxItems: 4
           items: { $ref: '#/components/schemas/PanelQueryRef' }
+        # Board spec v37, the min-step version (#888, ADR-0092): the panel's step is never finer. As
+        # dataInterval (board.panel.minStep.invalid); a widget has none.
+        minStep: { $ref: '#/components/schemas/StepInterval' }
         vis: { $ref: '#/components/schemas/Vis' }
     # One query of a multi-query panel (board spec v15, #204). An expression (T07 §4.14 v1) names
     # the panel's other refs, A / B, and runs in the panel's data language; legendFormat names the
@@ -2327,6 +2330,12 @@ components:
         # mean when absent; step ranks per step. Server rules (board.query.rankBy.invalid; on an
         # expression or LogQL ref board.query.rankBy.lang).
         rankBy: { $ref: '#/components/schemas/RankBy' }
+        # Board spec v37, the min-step version (#888, ADR-0092): how often the query's data arrives.
+        # Server rules (board.query.dataInterval.invalid); none on an expression.
+        dataInterval: { $ref: '#/components/schemas/StepInterval' }
+    # A duration from 15s to 1d (a whole number of s, m, h or d) or one board variable, $name or
+    # ${name}, whose one value is such a duration (board spec v37).
+    StepInterval: { type: string, minLength: 2, maxLength: 67 }
     RankBy: { type: string, enum: [mean, max, p95, last, step] }
     Grid:
       type: object
@@ -2339,8 +2348,8 @@ components:
         h: { type: integer, minimum: 1, maximum: 100 }
     # A query variable's query (board spec v9, #289): its language and text.
     VariableQuery: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string, enum: [promql, logql] }, text: { type: string, maxLength: 16384 } } }
-    # A panel's query; rankBy (board spec v28, the rank version, #543): as PanelQueryRef's.
-    Query: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string, enum: [promql, logql] }, text: { type: string, maxLength: 16384 }, rankBy: { $ref: '#/components/schemas/RankBy' } } }
+    # A panel's query; rankBy (board spec v28, the rank version, #543) and dataInterval (v37): as PanelQueryRef's.
+    Query: { type: object, additionalProperties: false, required: [lang, text], properties: { lang: { type: string, enum: [promql, logql] }, text: { type: string, maxLength: 16384 }, rankBy: { $ref: '#/components/schemas/RankBy' }, dataInterval: { $ref: '#/components/schemas/StepInterval' } } }
     Vis:
       type: object
       additionalProperties: false

@@ -47,8 +47,9 @@ import (
 // mode (lines or patterns) and patternBaseline (#376, T26 §5.3); 34, the field-style version,
 // adds a line override's set.style (#565, T28 §6); 35, the pie-style version, adds a pie's
 // options.pieStyle (T22 §6.5.3); 36, the table-fields version, adds a table's vis.fields and the
-// date units of its columns (#888, T28 §6). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 36 // adds a table's column settings, the table-fields version (T28 §6)
+// date units of its columns (#888, T28 §6); 37, the min-step version, adds a query's dataInterval and a
+// data panel's minStep (#888, ADR-0092). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 37 // adds dataInterval and minStep, the min-step version (ADR-0092)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -106,7 +107,10 @@ type Panel struct {
 	Query *Query `json:"query,omitempty"`
 	// Queries are a data panel's refs A to D (board spec v15, the multi-query version, #204).
 	Queries []PanelQueryRef `json:"queries,omitempty"`
-	Vis     Vis             `json:"vis"`
+	// MinStep is a data panel's minimum step (board spec v37, the min-step version, ADR-0092): a
+	// duration from 15 s to 1 d, or one variable that holds one.
+	MinStep *string `json:"minStep,omitempty"`
+	Vis     Vis     `json:"vis"`
 }
 
 // PanelQueryRef is one query of a multi-query panel (board spec v15): Ref A to D, Lang promql,
@@ -119,6 +123,9 @@ type PanelQueryRef struct {
 	// RankBy is a PromQL ref's stable top-k statistic (board spec v28, the rank version, #543,
 	// SRF-079): mean (absent), max, p95, last or step.
 	RankBy *string `json:"rankBy,omitempty"`
+	// DataInterval is how often the ref's data arrives (board spec v37, the min-step version,
+	// ADR-0092), as Panel.MinStep; an expression has none.
+	DataInterval *string `json:"dataInterval,omitempty"`
 }
 
 // Grid is a panel's position in its grid of 12 columns: column X, row Y, W columns, H rows.
@@ -136,6 +143,9 @@ type Query struct {
 	// RankBy is a PromQL query's stable top-k statistic (board spec v28, the rank version, #543,
 	// SRF-079): mean (absent), max, p95, last or step.
 	RankBy *string `json:"rankBy,omitempty"`
+	// DataInterval is how often the query's data arrives (board spec v37, the min-step version,
+	// ADR-0092), as Panel.MinStep.
+	DataInterval *string `json:"dataInterval,omitempty"`
 }
 
 // Vis is a panel's visualisation: auto, line, bars, heatmap, stat, logs, barchart, pie or geomap

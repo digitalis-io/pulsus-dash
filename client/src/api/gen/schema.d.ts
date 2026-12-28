@@ -2263,6 +2263,7 @@ export interface components {
             grid: components["schemas"]["Grid"];
             query?: components["schemas"]["Query"];
             queries?: components["schemas"]["PanelQueryRef"][];
+            minStep?: components["schemas"]["StepInterval"];
             vis: components["schemas"]["Vis"];
         };
         PanelQueryRef: {
@@ -2273,7 +2274,9 @@ export interface components {
             text: string;
             legendFormat?: string;
             rankBy?: components["schemas"]["RankBy"];
+            dataInterval?: components["schemas"]["StepInterval"];
         };
+        StepInterval: string;
         /** @enum {string} */
         RankBy: "mean" | "max" | "p95" | "last" | "step";
         Grid: {
@@ -2292,6 +2295,7 @@ export interface components {
             lang: "promql" | "logql";
             text: string;
             rankBy?: components["schemas"]["RankBy"];
+            dataInterval?: components["schemas"]["StepInterval"];
         };
         Vis: {
             /** @enum {string} */

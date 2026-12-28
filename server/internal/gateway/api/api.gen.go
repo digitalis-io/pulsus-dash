@@ -8613,6 +8613,7 @@ type PagerDutySettingsWrite struct {
 type Panel struct {
 	Grid    Grid             `json:"grid"`
 	Id      string           `json:"id"`
+	MinStep *StepInterval    `json:"minStep,omitempty"`
 	Queries *[]PanelQueryRef `json:"queries,omitempty"`
 	Query   *Query           `json:"query,omitempty"`
 	Title   string           `json:"title"`
@@ -8621,6 +8622,7 @@ type Panel struct {
 
 // PanelQueryRef defines model for PanelQueryRef.
 type PanelQueryRef struct {
+	DataInterval *StepInterval     `json:"dataInterval,omitempty"`
 	Lang         PanelQueryRefLang `json:"lang"`
 	LegendFormat *string           `json:"legendFormat,omitempty"`
 	RankBy       *RankBy           `json:"rankBy,omitempty"`
@@ -9167,9 +9169,10 @@ type PushVapidKey struct {
 
 // Query defines model for Query.
 type Query struct {
-	Lang   QueryLang `json:"lang"`
-	RankBy *RankBy   `json:"rankBy,omitempty"`
-	Text   string    `json:"text"`
+	DataInterval *StepInterval `json:"dataInterval,omitempty"`
+	Lang         QueryLang     `json:"lang"`
+	RankBy       *RankBy       `json:"rankBy,omitempty"`
+	Text         string        `json:"text"`
 }
 
 // QueryLang defines model for Query.Lang.
@@ -9798,6 +9801,9 @@ type SlackSettingsWrite struct {
 	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Url *SecretInput `json:"url,omitempty"`
 }
+
+// StepInterval defines model for StepInterval.
+type StepInterval = string
 
 // TableCell defines model for TableCell.
 type TableCell struct {
