@@ -59,7 +59,13 @@ const headerNames = (el: HTMLElement): (string | null)[] =>
 async function fromMenu(t: Board, el: HTMLElement, header: string, item: string) {
   await t.user.click(within(el).getByRole('button', { name: `Column menu: ${header}` }));
   await t.user.click(await screen.findByRole('menuitem', { name: item }));
-  return screen.findByRole('dialog', { name: /^Last/ });
+  const dialog = await screen.findByRole('dialog', { name: /^Last/ });
+  // The form gives the focus to the control asked for in its next frame; a form without room has none.
+  await waitFor(() => {
+    const asked = dialog.querySelector('[data-part] :is(input, button):not(:disabled)');
+    if (asked !== null) expect(document.activeElement?.closest('[data-part]')).not.toBeNull();
+  });
+  return dialog;
 }
 
 const by = (name: string) => ({ by: 'name', name });
