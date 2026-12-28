@@ -365,7 +365,7 @@ func (s *Service) changeUser(ctx context.Context, by core.Actor, id uuid.UUID, e
 		return err
 	})
 	if err == nil {
-		s.cache.dropUser(id)
+		s.dropUser(id)
 	}
 	return err
 }
@@ -520,7 +520,7 @@ func (s *Service) replacePassword(ctx context.Context, by core.Actor, u core.Use
 		return err
 	})
 	if err == nil {
-		s.cache.dropUser(u.ID)
+		s.dropUser(u.ID)
 	}
 	return err
 }

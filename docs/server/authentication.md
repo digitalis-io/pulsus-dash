@@ -147,7 +147,7 @@ counter of its account and address, or of its device, but not the totals. The li
 the same pool. So sign-ins have a set of places, and look-ups of sessions, `/auth/options` and signing out another
 (`places.go`): a quarter of the pool each, 8 at most (those for tagged browsers come on top, 2 at most). 64 sign-ins may wait for a place; the next gets `sign_in.busy` at
 once, and who waits for 3 s gets it then. An attempt that has been counted may always wait, so that its count is settled. A
-look-up without a place is 503, or served from the 60 seconds' memory. Before that, an attempt waits for one of its own
+look-up without a place is 503. Of the look-ups' places a quarter, at least one, is kept for asking again about sessions that are remembered. Before that, an attempt waits for one of its own
 address's places (IPv6: its /64), kept in memory: a quarter of the sign-ins' places for attempts with the cookie of a known
 browser and as many for those without. So one client, refused or not, never has all the shared ones, and a known browser
 gets in beside it, behind the same address too (`TestOneClientLeavesPlaces`).
@@ -184,7 +184,8 @@ active and the password still has the version that was checked. The locks put a 
 before it or wholly after it.
 
 A process keeps an answer for 2 s, and asks once for all who wait. A change made here holds here at once: the entries
-are dropped, and an answer asked for before is not used. Every node deletes what has run out once an hour
+are dropped, and an answer asked for before is not used. **The last answer goes on for up to 60 s only while the database was asked and didn't answer** (`memory.go`): the question's 2 s count
+from when it has its place, and one that got no place says nothing of the database, so it is 503. Else whoever sends enough made-up cookies could keep an ended session alive (`TestLateTurnKeepsNoSession`). Every node deletes what has run out once an hour
 (`auth_prune`).
 
 ## The switch

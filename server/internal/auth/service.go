@@ -59,7 +59,8 @@ type Service struct {
 	hostMismatch      atomic.Int64 // when the last one was seen, in Unix ms; 0 is never
 	forwardedMissing  atomic.Int64 // the same
 	forwardedUnlisted atomic.Int64 // the same
-	cache             *cache
+	on                atomic.Bool  // the switch, as Watch last read it
+	sessions          *memory[knownSession]
 	results           *prometheus.CounterVec
 }
 
@@ -92,8 +93,14 @@ func New(o Options) (*Service, error) {
 	}
 	s := &Service{o: o, gate: newGate(), results: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_sign_ins_total",
 		Help: "Sign-ins and password changes, by result."}, []string{"result"})}
+	s.on.Store(o.On)
 	pool := o.DB.MaxConns()
-	s.attempts, s.lookups = newPlaces(pool, attemptsWaiting), newPlaces(pool, 0)
+	s.attempts = newPlaces(pool, attemptsWaiting)
+	// Of the places for questions about sessions a quarter is for those that are remembered.
+	n := int(min(max(pool/4, 1), maxPlaces))
+	again := max(n/4, 1)
+	asks := newTurns(max(n-again, 1), again)
+	s.lookups = asks.first
 	s.perAddress = newLanes(s.attempts)
 	clock := o.Now
 	if clock == nil {
@@ -104,7 +111,7 @@ func New(o Options) (*Service, error) {
 	s.perDevice = &lanes{each: 1, most: deviceWaiting, m: map[laneKey]*lane{}}
 	s.perAccount = &lanes{each: accountAttempts, most: accountWaiting, m: map[laneKey]*lane{}}
 	s.doubtful = &places{c: make(chan struct{}, max(cap(s.attempts.c)/4, 1)), most: attemptsWaiting}
-	s.cache = newCache(o, s.lookups)
+	s.sessions = newMemory(o.Elapsed, "session_lookup", s.warn, asks, s.lookSession, s.touchSession)
 	if o.Registerer != nil {
 		if err := o.Registerer.Register(s.results); err != nil {
 			return nil, fmt.Errorf("auth: metrics: %w", err)
@@ -510,10 +517,10 @@ func (s *Service) signIn(ctx context.Context, a *attempt, in SignIn) (SignedIn, 
 		return SignedIn{}, err
 	}
 	if in.Session.ok {
-		s.cache.drop(in.Session.hash)
+		s.sessions.drop(in.Session.hash)
 	}
 	if own != "" {
-		s.cache.dropUser(a.pw.User)
+		s.dropUser(a.pw.User)
 	} else {
 		s.rehash(ctx, a, in.Password)
 	}
@@ -684,7 +691,7 @@ func (s *Service) change(ctx context.Context, a *attempt, in Change) (SignedIn, 
 		s.takeBack(ctx, a, false)
 		return SignedIn{}, err
 	}
-	s.cache.dropUser(a.pw.User)
+	s.dropUser(a.pw.User)
 	return out, nil
 }
 
@@ -704,9 +711,9 @@ func (s *Service) SignOut(ctx context.Context, t Token, everywhere bool, request
 	if err != nil {
 		return err
 	}
-	s.cache.drop(t.hash)
+	s.sessions.drop(t.hash)
 	if everywhere && row != nil {
-		s.cache.dropUser(row.User)
+		s.dropUser(row.User)
 	}
 	return nil
 }
@@ -744,7 +751,7 @@ func (s *Service) Prune(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		s.cache.sweep()
+		s.sessions.sweep()
 		pctx, cancel := context.WithTimeout(ctx, time.Minute)
 		n, err := s.o.DB.PruneAuth(pctx)
 		cancel()
