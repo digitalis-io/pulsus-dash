@@ -156,16 +156,22 @@ func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []
 	return s.create(ctx, rc, raw, in, "", nil)
 }
 
+// freedBoard is a deleted board that gave its uid up, and whether it is in a Personal area.
+type freedBoard struct {
+	store.FreedBoard
+	personal bool
+}
+
 // CreateBoardAs implements core.Folders.
 func (s *Service) CreateBoardAs(ctx context.Context, rc *core.RequestCtx, raw []byte, in, uid string) (core.Board, error) {
 	return s.create(ctx, rc, raw, in, uid, nil)
 }
 
 // insertBoard inserts the board's head under asked, or under a uid it makes when that is "", and returns the uid and, when a
-// deleted board gave the uid up for it, that board.
-func (s *Service) insertBoard(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, id, folder uuid.UUID, b spec.Board, asked string) (string, *store.FreedBoard, error) {
+// deleted board gave the uid up for it, that board. The caller audits that: the link locks come before the audit chain.
+func (s *Service) insertBoard(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, id, folder uuid.UUID, b spec.Board, asked string) (string, *freedBoard, error) {
 	etag := int64(1)
-	var freed *store.FreedBoard
+	var freed *freedBoard
 	for range uidAttempts {
 		fresh, err := s.newUID()
 		if err != nil {
@@ -201,10 +207,7 @@ func (s *Service) insertBoard(ctx context.Context, tx *store.OrgTx, rc *core.Req
 			return "", nil, err
 		}
 		// A page that still shows the deleted board has its ETag, and must not save over the new one.
-		freed, etag = &f, f.ETag+1
-		if err := s.change(ctx, tx, rc, "board", "board.uid.free", uid, unless(have.Personal, replaced("/uid", uid, fresh))...); err != nil {
-			return "", nil, err
-		}
+		freed, etag = &freedBoard{f, have.Personal}, f.ETag+1
 	}
 	return "", nil, errNoFreeUID
 }
@@ -272,6 +275,11 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 		}
 		if err := linkstate.RecomputeLocked(ctx, tx, locks, uid); err != nil {
 			return err
+		}
+		if freed != nil {
+			if err := s.change(ctx, tx, rc, "board", "board.uid.free", uid, unless(freed.personal, replaced("/uid", uid, freed.UID))...); err != nil {
+				return err
+			}
 		}
 		ev, err := s.event(rc, "board.create", uid, unless(personal, diff))
 		if err != nil {

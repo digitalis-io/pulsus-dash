@@ -120,8 +120,9 @@ func (t *OrgTx) BoardOfUID(ctx context.Context, viewer uuid.UUID, uid string) (U
 	return UIDHolder{ID: uuid.UUID(r.ID.Bytes), Deleted: r.Deleted, Personal: r.Personal}, nil
 }
 
-// FreedBoard is a deleted board that gave its uid up: its last ETag and when it was deleted.
+// FreedBoard is a deleted board that gave its uid up: the uid it has now, its last ETag and when it was deleted.
 type FreedBoard struct {
+	UID     string
 	ETag    int64
 	Deleted time.Time
 }
@@ -132,7 +133,7 @@ func (t *OrgTx) FreeBoardUID(ctx context.Context, id uuid.UUID, uid, newUID stri
 	if err != nil {
 		return FreedBoard{}, notFound("free board uid", err)
 	}
-	return FreedBoard{ETag: r.Etag, Deleted: r.DeletedAt.Time}, nil
+	return FreedBoard{UID: newUID, ETag: r.Etag, Deleted: r.DeletedAt.Time}, nil
 }
 
 // sourceBy is a version's source: what was said, else 'api' for one written with a token and 'ui' for the pages.
