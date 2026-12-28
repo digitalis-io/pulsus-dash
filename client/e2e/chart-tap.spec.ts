@@ -117,7 +117,7 @@ test.describe('e2e:chart-tap (fake)', () => {
         const q = heat ? 'sum by (le) (rate(http_request_duration_seconds_bucket[5m]))' : P99;
         const [from, to] = heat ? [W0, W0 + 3_600_000] : [K_FROM, K_TO];
         await page.goto(
-          `/t/demo/explore/metrics?from=${e(iso(from))}&to=${e(iso(to))}&refresh=off&q=${e(q)}&vis=${vis}`,
+          `/t/demo/query/promql?from=${e(iso(from))}&to=${e(iso(to))}&refresh=off&q=${e(q)}&vis=${vis}`,
         );
         const frame = page.locator(ready);
         await frame.waitFor();

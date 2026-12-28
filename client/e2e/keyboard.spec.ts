@@ -256,12 +256,12 @@ async function shellLoops(s: Script): Promise<void> {
     const ctx = { from: 'now-6h', to: 'now', refresh: '30s' };
     await s.on('link "Skip to main content"');
     await expect(page.locator('main')).toBeFocused();
-    await s.goto('/t/demo/explore/metrics?from=now-6h&to=now&refresh=30s');
+    await s.goto('/t/demo/query/promql?from=now-6h&to=now&refresh=30s');
     await s.on('link "Pulsus Dash home"');
     await expect.poll(() => s.path()).toBe('/t/demo/boards');
     for (const [name, path] of [
-      ['Metrics', '/t/demo/explore/metrics'],
-      ['Logs', '/t/demo/explore/logs'],
+      ['PromQL metrics', '/t/demo/query/promql'],
+      ['LogQL logs', '/t/demo/query/logql'],
       ['History', '/t/demo/alerts/history'],
       ['Rules', '/t/demo/alerts/rules'],
       ['Routing', '/t/demo/alerts/routing'],
@@ -461,7 +461,7 @@ async function shellLoops(s: Script): Promise<void> {
   });
 
   await test.step('L10 Refresh now', async () => {
-    await s.goto('/t/demo/explore/metrics?from=now-1h&to=now&refresh=off');
+    await s.goto('/t/demo/query/promql?from=now-1h&to=now&refresh=off');
     await expect(page.getByText(/^Showing /)).toHaveText(/19 Nov 2026, 12:03:00 – 13:03:00/);
     await page.clock.setFixedTime(T + 60_000);
     await s.on('button "Refresh now"');
@@ -743,8 +743,8 @@ async function shellLoops(s: Script): Promise<void> {
     for (const url of [
       '/t/demo/boards',
       '/t/demo/board/b-1',
-      '/t/demo/explore/metrics',
-      '/t/demo/explore/logs',
+      '/t/demo/query/promql',
+      '/t/demo/query/logql',
       '/t/demo/admin',
       '/t/demo/alerts/rules',
       '/t/demo/alerts/rules/new',

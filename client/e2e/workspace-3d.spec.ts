@@ -109,7 +109,7 @@ test.describe('e2e:workspace-3d board header (engine)', () => {
     const tool = panel.getByRole('button', { name: 'View in 3D: Request rate' });
     await expect(tool).toBeVisible();
     await expect(tool).toBeEnabled();
-    // First of the tools, before Open in Explore.
+    // First of the tools, before Open in Query.
     const order = await tool.evaluate((b) =>
       Array.from(b.parentElement?.parentElement?.children ?? []).map(
         (c) =>
@@ -117,10 +117,7 @@ test.describe('e2e:workspace-3d board header (engine)', () => {
           c.querySelector('[aria-label]')?.getAttribute('aria-label'),
       ),
     );
-    expect(order.slice(0, 2)).toEqual([
-      'View in 3D: Request rate',
-      'Open in Explore: Request rate',
-    ]);
+    expect(order.slice(0, 2)).toEqual(['View in 3D: Request rate', 'Open in Query: Request rate']);
     await tool.click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();

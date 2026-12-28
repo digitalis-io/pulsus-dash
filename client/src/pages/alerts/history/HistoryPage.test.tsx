@@ -61,12 +61,9 @@ describe('the page', () => {
     const links = within(nav)
       .getAllByRole('link')
       .map((a) => a.textContent);
-    expect(links.slice(links.indexOf('Logs') + 1, links.indexOf('Contact points') + 1)).toEqual([
-      'History',
-      'Rules',
-      'Routing',
-      'Contact points',
-    ]);
+    expect(
+      links.slice(links.indexOf('LogQL logs') + 1, links.indexOf('Contact points') + 1),
+    ).toEqual(['History', 'Rules', 'Routing', 'Contact points']);
     const link = within(nav).getByRole('link', { name: 'History' });
     expect(link.getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('heading', { level: 1, name: 'History' })).toBeTruthy();

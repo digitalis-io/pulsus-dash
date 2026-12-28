@@ -14,17 +14,17 @@ export const enc = (iso: string): string => encodeURIComponent(iso);
 export const SHELL_PAGES = [
   '/t/demo/boards',
   '/t/demo/board/b-1',
-  '/t/demo/explore/metrics',
-  '/t/demo/explore/logs',
+  '/t/demo/query/promql',
+  '/t/demo/query/logql',
   '/t/demo/admin',
   '/t/demo/dev/gallery',
 ] as const;
 /** Explore with a result on the stub (rate applied, three `stub_metric` series; plan #63 C.7). */
 export const EXPLORE_RESULT =
-  '/t/demo/explore/metrics?from=now-1h&to=now&refresh=off&q=http_requests_total';
+  '/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=http_requests_total';
 /** Explore › Logs with a result on the stub: 30 entries, three volume levels (plan #66 Part C). */
 export const LOGS_RESULT =
-  '/t/demo/explore/logs?from=now-1h&to=now&refresh=off&q=%7Bservice_name%3D%22stub%22%7D';
+  '/t/demo/query/logql?from=now-1h&to=now&refresh=off&q=%7Bservice_name%3D%22stub%22%7D';
 
 /** Nanoseconds as a decimal string (the fake records log windows in ns). */
 export function ns(ms: number): string {

@@ -50,7 +50,7 @@ const METRICS: NavItem = {
   label: 'nav.metrics',
   note: 'nav.metricsNote',
   icon: 'chart-line',
-  path: 'explore/metrics',
+  path: 'query/promql',
   module: 'metrics',
   ids: ['metrics'],
 };
@@ -58,7 +58,7 @@ const LOGS: NavItem = {
   label: 'nav.logs',
   note: 'nav.logsNote',
   icon: 'scroll-text',
-  path: 'explore/logs',
+  path: 'query/logql',
   module: 'logs',
   ids: ['logs'],
 };
@@ -129,8 +129,8 @@ function NavAnchor({ item, collapsed, showLabel, within = false }: NavLinkProps)
       <Icon name={item.icon} />
       {showLabel && (
         <span className={cx(styles['label'])}>
-          {label}
-          {note !== null && <span className={cx(styles['note'])}> {note}</span>}
+          {note === null ? label : `${label} `}
+          {note !== null && <span className={cx(styles['note'])}>{note}</span>}
         </span>
       )}
     </Link>

@@ -82,8 +82,8 @@ export async function inspectorSheet(s: Script, o: SheetSteps): Promise<void> {
   // The stub's first series is {__name__="stub_metric", series="0"}: one Label filter chip, Explore
   // on the same query with f=series=0 (T25 §4.3, #193).
   const before = page.url();
-  await s.on('link "Filter Explore by series=0"');
-  await expect.poll(() => s.path()).toBe('/t/demo/explore/metrics');
+  await s.on('link "Filter the query by series=0"');
+  await expect.poll(() => s.path()).toBe('/t/demo/query/promql');
   expect(s.search()['f']).toBe('series=0');
   // On Explore, Back (not a reload) returns to the page, which keeps its toolbars' roving tab
   // stops; a board's `open` loads the board again anyway.

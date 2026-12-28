@@ -990,9 +990,9 @@ describe('panel tools', () => {
     sizePanels();
     // b-1 opens on its saved time (plan #64 §4.6); a LogQL panel links its answer's text (#67).
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: 'Open in Explore: Errors' })).toHaveAttribute(
+      expect(screen.getByRole('link', { name: 'Open in Query: Errors' })).toHaveAttribute(
         'href',
-        '/t/demo/explore/logs?from=now-6h&to=now&refresh=off&q=%7Bapp%3D%22api%22%7D%20%7C%3D%20%22error%22',
+        '/t/demo/query/logql?from=now-6h&to=now&refresh=off&q=%7Bapp%3D%22api%22%7D%20%7C%3D%20%22error%22',
       );
     });
   });

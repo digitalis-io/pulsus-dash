@@ -1,5 +1,5 @@
 /**
- * A panel's "Open in Explore" link (plan #64 §3.5). A PromQL panel links to the server's substituted
+ * A panel's "Open in Query" link (plan #64 §3.5). A PromQL panel links to the server's substituted
  * text of its current key's own response (`planned.expanded`, before the rate rewrite): its board
  * variables and its `$__interval` / `$__rate_interval` at the panel's step, with the board's window.
  * Without that response there is no link. A LogQL panel links the server's substituted text of its
@@ -58,9 +58,9 @@ export function exploreHrefFor(
   const time =
     contextSearchString(search) +
     filters.map((f) => `&f=${encodeURIComponent(`${f.key}=${f.value}`)}`).join('');
-  if (lang === 'logql') return `/t/${tenant}/explore/logs${time}&q=${encodeURIComponent(text)}`;
+  if (lang === 'logql') return `/t/${tenant}/query/logql${time}&q=${encodeURIComponent(text)}`;
   const v = vis === 'auto' ? '' : `&vis=${vis}`;
   // In `writeExploreParams`' key order: q, rank, vis.
   const r = rank === null ? '' : `&rank=${rank}`;
-  return `/t/${tenant}/explore/metrics${time}&q=${encodeURIComponent(text)}${r}${v}`;
+  return `/t/${tenant}/query/promql${time}&q=${encodeURIComponent(text)}${r}${v}`;
 }

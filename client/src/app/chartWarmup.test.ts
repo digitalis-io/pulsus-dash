@@ -49,9 +49,9 @@ function board(uid: string, panels: PanelSpec[]): Board {
 describe('unit:chart-warmup', () => {
   it.each([
     ['/t/demo/board/b-1', true],
-    ['/t/demo/explore/metrics', true],
+    ['/t/demo/query/promql', true],
     ['/t/demo/boards', false],
-    ['/t/demo/explore/logs', false],
+    ['/t/demo/query/logql', false],
     ['/t/demo/alerts/rules', false],
     ['/t/demo/admin', false],
     ['/t/demo/board/b-1/extra', false],
@@ -75,7 +75,7 @@ describe('unit:chart-warmup', () => {
     expect(d.engine).toHaveBeenCalledTimes(1);
     // A later navigation (another board, a variable pick revalidating) starts nothing again.
     warm('/t/demo/board/b-2');
-    warm('/t/demo/explore/metrics');
+    warm('/t/demo/query/promql');
     paint();
     expect(d.language).toHaveBeenCalledTimes(1);
     expect(d.engine).toHaveBeenCalledTimes(1);
@@ -107,11 +107,11 @@ describe('unit:chart-warmup', () => {
 
   it('a page without charts starts nothing; a chart page later does', () => {
     const { d, paint, warm } = harness();
-    for (const p of ['/t/demo/boards', '/t/demo/alerts/rules', '/t/demo/explore/logs']) warm(p);
+    for (const p of ['/t/demo/boards', '/t/demo/alerts/rules', '/t/demo/query/logql']) warm(p);
     paint();
     expect(d.language).not.toHaveBeenCalled();
     expect(d.engine).not.toHaveBeenCalled();
-    warm('/t/demo/explore/metrics');
+    warm('/t/demo/query/promql');
     paint();
     expect(d.language).toHaveBeenCalledTimes(1);
     expect(d.engine).toHaveBeenCalledTimes(1);
@@ -123,7 +123,7 @@ describe('unit:chart-warmup cachedBoardLanguages', () => {
     const qc = new QueryClient();
     const read = cachedBoardLanguages(qc);
     expect(read('/t/demo/board/b-1')).toBeNull();
-    expect(read('/t/demo/explore/metrics')).toBeNull();
+    expect(read('/t/demo/query/promql')).toBeNull();
     qc.setQueryData(['board', 'demo', 'b-1'], board('b-1', [TEXT]));
     qc.setQueryData(['board', 'demo', 'b-2'], board('b-2', [panel('p-1', 'Rate', 'up')]));
     expect(read('/t/demo/board/b-1')).toEqual([]);

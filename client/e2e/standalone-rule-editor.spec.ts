@@ -170,7 +170,7 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
 
     // Explore, rate off, a label filter: Create alert carries both in navigation state.
     await page.goto(
-      `/t/demo/explore/metrics?${WINDOW}&q=http_requests_total&rate=off&f=job%3Dcheckout`,
+      `/t/demo/query/promql?${WINDOW}&q=http_requests_total&rate=off&f=job%3Dcheckout`,
     );
     await page.getByRole('button', { name: 'Create alert' }).click();
     await expect(page).toHaveURL(/\/alerts\/rules\/new/);

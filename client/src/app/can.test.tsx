@@ -87,7 +87,7 @@ describe('unit:can', () => {
     await user.click(menus[0]);
     const items = within(await screen.findByRole('menu')).getAllByRole('menuitem');
     const names = items.map((i) => i.textContent);
-    expect(names).toContain('Open in Explore');
+    expect(names).toContain('Open in Query');
     for (const n of ['Edit panel', 'Duplicate', 'Remove', 'Add alert…', 'Add alert'])
       expect(names).not.toContain(n);
     expect(button('Add panel')).toBeNull();

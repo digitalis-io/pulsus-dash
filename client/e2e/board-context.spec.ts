@@ -44,7 +44,7 @@ function boardUrl(uid: string, from: number, to: number, refresh = 'off'): strin
 
 function exploreUrl(q: string, from: number, to: number): string {
   const e = (ms: number) => encodeURIComponent(iso(ms));
-  return `/t/demo/explore/metrics?from=${e(from)}&to=${e(to)}&refresh=off&q=${encodeURIComponent(q)}`;
+  return `/t/demo/query/promql?from=${e(from)}&to=${e(to)}&refresh=off&q=${encodeURIComponent(q)}`;
 }
 
 async function go(page: Page, url: string): Promise<void> {
