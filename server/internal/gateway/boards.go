@@ -145,7 +145,11 @@ func requestCtx(d Deps) func(http.Handler) http.Handler {
 			rc := &core.RequestCtx{Org: d.Org, Actor: actor, RequestID: id, Principal: principal, Scope: scope}
 			ctx := context.WithValue(r.Context(), requestCtxKey{}, rc)
 			// The database shows this person's Personal boards and nobody else's, whatever a statement forgets (#60).
-			if actor.ID != uuid.Nil {
+			// A service account has none.
+			switch {
+			case actor.Kind == core.ActorServiceAccount:
+				ctx = store.WithShared(ctx)
+			case actor.ID != uuid.Nil:
 				ctx = store.WithViewer(ctx, actor.ID)
 			}
 			next.ServeHTTP(w, r.WithContext(ctx))

@@ -24,15 +24,19 @@ const (
 	userHeader = "X-Pulsus-User"
 )
 
-// caller is who the session middleware found: session for a signed-in user; neither for nobody, on a public path.
+// caller is who the session middleware found: session for a signed-in user, token for a program; none of them for nobody, on
+// a public path.
 type caller struct {
 	local   bool
 	session *auth.Session
+	token   *auth.APIToken
 }
 
 // who is the caller as the principal and the author of writes; for nobody both are zero.
 func (c caller) who() (core.Principal, core.Actor) {
 	switch {
+	case c.token != nil:
+		return c.token.Principal(), c.token.Actor()
 	case c.session != nil:
 		return c.session.Principal(), c.session.Actor()
 	case c.local:
@@ -52,13 +56,15 @@ func callerFrom(ctx context.Context) (caller, bool) {
 // HEAD and OPTIONS whose Sec-Fetch-Site names another origin. Browsers send that header only to HTTPS and
 // localhost; without it Origin is compared with Host. When those differ, a proxy that doesn't pass on Host is the
 // likely cause, and the refusal would empty every board: so while sign-in is off the request is served. Both are
-// logged. The browser itself sends CSP reports, without a page's origin.
+// logged. The browser itself sends CSP reports, without a page's origin. A request with a well-formed access token needs no
+// check: a page of another site can't send one without asking first, which nothing here answers, and cookies beside it are
+// ignored.
 func crossOrigin(d Deps) func(http.Handler) http.Handler {
 	check := http.NewCrossOriginProtection()
 	mismatch := hostMismatch(d)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.EscapedPath() != cspReportPath && check.Check(r) != nil {
+			if r.URL.EscapedPath() != cspReportPath && bearerFrom(r.Context()).kind != auth.BearerOurs && check.Check(r) != nil {
 				serve := false
 				if r.Header.Get("Sec-Fetch-Site") == "" {
 					serve = d.Auth == nil || !d.Auth.On()
@@ -190,12 +196,18 @@ func (a assets) instead(w http.ResponseWriter, r *http.Request, e *reqError) boo
 	return true
 }
 
-// session finds the caller. Sign-in off: everyone is the local principal. On: the user of the cookie, else 401,
+// session finds the caller. An access token, or what looks like one, decides alone: its owner, or a refusal. Without one, sign-in off: everyone is the local principal. On: the user of the cookie, else 401,
 // or the sign-in page for a navigation; 503 when the database doesn't answer and hasn't confirmed the session in the last minute.
 func session(d Deps, a assets) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		if d.Auth == nil {
-			return next
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if bearerFrom(r.Context()).kind != auth.BearerNone {
+					writeReqError(w, errTokenInvalid)
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
 		}
 		note := forwarding(d)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -206,6 +218,10 @@ func session(d Deps, a assets) func(http.Handler) http.Handler {
 			}
 			if publicPaths[p] || a.public(p) {
 				as(caller{})
+				return
+			}
+			if b := bearerFrom(r.Context()); b.kind != auth.BearerNone {
+				withToken(d, b, w, r, as)
 				return
 			}
 			c, e := identify(r.Context(), d.Auth, cookieToken(r, sessionCookie), r.Header.Get(userHeader))

@@ -18,6 +18,8 @@ func TestScrubHandler(t *testing.T) {
 	cases := []struct{ in, secret, want string }{
 		{"dial https://user:pw-Kx81@hooks.example.invalid/x failed", "pw-Kx81", "https://[redacted]@hooks.example.invalid/x"},
 		{"header Bearer eyJhbGciOi.J9-xyz sent", "eyJhbGciOi", "Bearer [redacted]"},
+		{"called with pulsus_sa_4fUqAAAAkQ9z once", "4fUqAAAAkQ9z", "pulsus_sa_[redacted]"},
+		{"GET /x?t=pulsus_pat_4fUqAAAAkQ9z", "4fUqAAAAkQ9z", "pulsus_pat_[redacted]"},
 		{"password: hunter2-Zq next", "hunter2-Zq", "password: [redacted]"},
 		{"api_key: k-881-Qz rest", "k-881-Qz", "api_key: [redacted]"},
 		{"Authorization=abc123Def&x=1", "abc123Def", "Authorization=[redacted]&x=1"},

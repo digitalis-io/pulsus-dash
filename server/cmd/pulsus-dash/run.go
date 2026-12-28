@@ -30,7 +30,7 @@ const (
 	exitUsage   = 2
 )
 
-const usage = "usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|sign-in status|sign-in on|sign-in off|version> [flags]"
+const usage = "usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|service-accounts add|service-accounts list|service-accounts disable|service-accounts enable|service-accounts set-role|tokens add|tokens list|tokens revoke|sign-in status|sign-in on|sign-in off|version> [flags]"
 
 // runEnv is everything a command reads from or writes to the process, so tests can run the CLI
 // in-process.
@@ -124,6 +124,16 @@ func run(ctx context.Context, e runEnv) int {
 			return cmdUsers(ctx, e, e.Args[1], e.Args[2:])
 		}
 		return fail(e, exitUsage, usersUsage)
+	case "service-accounts":
+		if len(e.Args) >= 2 && slices.Contains(accountCommands, e.Args[1]) {
+			return cmdServiceAccounts(ctx, e, e.Args[1], e.Args[2:])
+		}
+		return fail(e, exitUsage, tokensUsage)
+	case "tokens":
+		if len(e.Args) >= 2 && slices.Contains(tokenCommands, e.Args[1]) {
+			return cmdTokens(ctx, e, e.Args[1], e.Args[2:])
+		}
+		return fail(e, exitUsage, tokensUsage)
 	case "sign-in":
 		if len(e.Args) >= 2 && slices.Contains([]string{"status", "on", "off"}, e.Args[1]) {
 			return cmdSignIn(ctx, e, e.Args[1], e.Args[2:])

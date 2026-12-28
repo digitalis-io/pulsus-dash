@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
@@ -23,12 +24,13 @@ import (
 type access struct {
 	public, session bool
 	all, either     []core.Permission
+	token           tokenAccess
 }
 
 // handAccess is the access of the routes that are no operations of api/openapi.yaml; "*" is every method.
 var handAccess = map[string]access{
-	"* /assets/*": {public: true},                              // the client build, no data
-	"* /a/*":      {all: []core.Permission{core.PermRuleRead}}, // a malformed push link: 404
+	"* /assets/*": {public: true},                                               // the client build, no data
+	"* /a/*":      {all: []core.Permission{core.PermRuleRead}, token: tokenAny}, // a malformed push link: 404
 }
 
 // missing is the permission that rc lacks for a, "" when it may pass.
@@ -125,6 +127,11 @@ func (g *guard) authorise(route string, a access, h http.Handler) http.Handler {
 			writeReqError(w, errSignedOut)
 			return
 		}
+		if a.closed(rc.Actor) {
+			g.log(r, route, "x-token")
+			writeReqError(w, errTokenClosed)
+			return
+		}
 		p, err := a.missing(ctx, az, rc)
 		switch {
 		case err != nil:
@@ -140,11 +147,19 @@ func (g *guard) authorise(route string, a access, h http.Handler) http.Handler {
 
 // deny refuses rc's caller, who lacks p, and says so in the log and the counter. role is the least one that has it.
 func (g *guard) deny(w http.ResponseWriter, r *http.Request, route string, p core.Permission, role string) {
-	rc := rcFrom(r.Context())
-	g.refused.WithLabelValues(string(p)).Inc()
-	g.d.Logger.WarnContext(r.Context(), "permission_denied", "user_id", rc.Principal.ID, "role", rc.Principal.Role, "permission", string(p),
-		"route", route, "address", clientAddress(g.d, r), "request_id", rc.RequestID)
+	g.log(r, route, string(p))
 	writeReqError(w, errRole(p, role))
+}
+
+// log says in the log and the counter who was refused, and what they lack; "x-token" is a route closed to tokens.
+func (g *guard) log(r *http.Request, route, lacks string) {
+	rc := rcFrom(r.Context())
+	g.refused.WithLabelValues(lacks).Inc()
+	kv := []any{"user_id", rc.Principal.ID, "role", rc.Principal.Role, "permission", lacks, "route", route, "address", clientAddress(g.d, r), "request_id", rc.RequestID}
+	if rc.Actor.Token != uuid.Nil {
+		kv = append(kv, "token_id", rc.Actor.Token.String())
+	}
+	g.d.Logger.WarnContext(r.Context(), "permission_denied", kv...)
 }
 
 // clientAddress is the address sign_in_refused has too, for the log; without sign-in the peer's.

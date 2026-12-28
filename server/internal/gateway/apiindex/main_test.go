@@ -24,6 +24,13 @@ func TestGenerate(t *testing.T) {
 	out, err := generate(every(`  /api/dash/v1/boards/{uid}:
     delete: { operationId: gone, summary: Delete it, x-permission: board.write }
     get: { operationId: read, summary: Read it, x-permission: board.read }
+  /api/dash/v1/users:
+    get: { operationId: people, summary: People, x-permission: user.manage }
+  /api/dash/v1/me/x:
+    get: { operationId: mine, summary: Mine, x-access: session, x-token: user }
+    put: { operationId: star, summary: Star, x-access: session, x-token: none }
+  /auth/x:
+    get: { operationId: open, summary: Open, x-access: public }
   /api/dash/v1/alerting/rules/x:
     post: { operationId: either, summary: Either, x-permission: alert.rule.write, x-permission-any: [alert.rule.write, alert.ack] }
   /api/dash/v1/alerting/preview:
@@ -33,14 +40,19 @@ func TestGenerate(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(out)
+	if !strings.Contains(s, "| People | admin | **no** |") {
+		t.Error("user.manage isn't closed to tokens on the page")
+	}
 	last := -1
 	for _, w := range []string{
-		"## Boards and folders\n\n| Operation | Request | What it does | Role |\n|---|---|---|---|\n| [read](../../api/openapi.yaml#L",
-		"`GET /api/dash/v1/boards/{uid}` | Read it | viewer |",
-		"`DELETE /api/dash/v1/boards/{uid}` | Delete it | editor |",
-		"## Alert rules\n", "| Either | responder |",
-		"## Contact points and routing\n", "| Both | editor |",
-		"## For the web pages\n", "[getBootstrap]",
+		"| Open | public | not needed |", // sign-in comes first
+		"## Boards and folders\n\n| Operation | Request | What it does | Role | Token |\n|---|---|---|---|---|\n| [read](../../api/openapi.yaml#L",
+		"`GET /api/dash/v1/boards/{uid}` | Read it | viewer | yes |",
+		"`DELETE /api/dash/v1/boards/{uid}` | Delete it | editor | yes |",
+		"| Mine | any | a person's |", "| Star | any | **no** |",
+		"## Alert rules\n", "| Either | responder | yes |",
+		"## Contact points and routing\n", "| Both | editor | yes |",
+		"## For the web pages\n", "[postCspReport]",
 	} {
 		at := strings.Index(s, w)
 		if at <= last {
@@ -62,7 +74,7 @@ func TestGenerateRefuses(t *testing.T) {
 		}
 	}
 	if _, err := generate([]byte(pathsHead + "  /healthz:\n    get: { operationId: a, summary: S, x-access: public }\n")); err == nil ||
-		!strings.Contains(err.Error(), "forPages names getBootstrap") {
+		!strings.Contains(err.Error(), "forPages names postCspReport") {
 		t.Errorf("a name that is no operation: %v", err)
 	}
 }

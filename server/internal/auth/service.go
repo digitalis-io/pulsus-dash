@@ -61,7 +61,12 @@ type Service struct {
 	forwardedUnlisted atomic.Int64 // the same
 	on                atomic.Bool  // the switch, as Watch last read it
 	sessions          *memory[knownSession]
-	results           *prometheus.CounterVec
+	tokens            *memory[knownToken]
+	strangers         *strangers // the tokens nobody has
+	running           running    // the requests of each token
+	refusedTokens     *seldom[string]
+	expiring          *seldom[uuid.UUID]
+	results, asked    *prometheus.CounterVec
 }
 
 // The refusals of a sign-in and of a password change.
@@ -92,7 +97,8 @@ func New(o Options) (*Service, error) {
 		o.Elapsed = time.Now
 	}
 	s := &Service{o: o, gate: newGate(), results: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_sign_ins_total",
-		Help: "Sign-ins and password changes, by result."}, []string{"result"})}
+		Help: "Sign-ins and password changes, by result."}, []string{"result"}), asked: prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "dash_token_requests_total", Help: "Requests with an access token, by result."}, []string{"result"})}
 	s.on.Store(o.On)
 	pool := o.DB.MaxConns()
 	s.attempts = newPlaces(pool, attemptsWaiting)
@@ -112,9 +118,12 @@ func New(o Options) (*Service, error) {
 	s.perAccount = &lanes{each: accountAttempts, most: accountWaiting, m: map[laneKey]*lane{}}
 	s.doubtful = &places{c: make(chan struct{}, max(cap(s.attempts.c)/4, 1)), most: attemptsWaiting}
 	s.sessions = newMemory(o.Elapsed, "session_lookup", s.warn, asks, s.lookSession, s.touchSession)
+	s.newTokens(pool)
 	if o.Registerer != nil {
-		if err := o.Registerer.Register(s.results); err != nil {
-			return nil, fmt.Errorf("auth: metrics: %w", err)
+		for _, c := range []prometheus.Collector{s.results, s.asked} {
+			if err := o.Registerer.Register(c); err != nil {
+				return nil, fmt.Errorf("auth: metrics: %w", err)
+			}
 		}
 	}
 	return s, nil
@@ -752,6 +761,7 @@ func (s *Service) Prune(ctx context.Context, every time.Duration) {
 	defer t.Stop()
 	for {
 		s.sessions.sweep()
+		s.tokens.sweep()
 		pctx, cancel := context.WithTimeout(ctx, time.Minute)
 		n, err := s.o.DB.PruneAuth(pctx)
 		cancel()

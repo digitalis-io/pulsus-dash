@@ -1409,6 +1409,24 @@ func (e BoardVariableSort) Valid() bool {
 	}
 }
 
+// Defines values for CallerTokenKind.
+const (
+	CallerTokenKindServiceAccount CallerTokenKind = "service_account"
+	CallerTokenKindUser           CallerTokenKind = "user"
+)
+
+// Valid indicates whether the value is a known member of the CallerTokenKind enum.
+func (e CallerTokenKind) Valid() bool {
+	switch e {
+	case CallerTokenKindServiceAccount:
+		return true
+	case CallerTokenKindUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClockCountdownAfter.
 const (
 	CountUp ClockCountdownAfter = "countUp"
@@ -6940,15 +6958,29 @@ type Bootstrap struct {
 	Http2Limits   *Http2Limits `json:"http2_limits,omitempty"`
 	Org           OrgInfo      `json:"org"`
 
-	// Permissions Present while sign-in is required (#60): what the user's role allows, as in x-permission.
+	// Permissions Present while sign-in is required (#60), and with an access token: what the caller may do, as in x-permission.
 	Permissions *[]string `json:"permissions,omitempty"`
 	Principal   Principal `json:"principal"`
 	Server      Version   `json:"server"`
 
-	// SignIn Present and true while sign-in is required (#60); principal is then the signed-in user.
+	// SignIn Present and true for a session, while sign-in is required (#60); principal is then the signed-in user.
 	SignIn  *bool        `json:"sign_in,omitempty"`
 	Tenants []TenantInfo `json:"tenants"`
+	Token   *CallerToken `json:"token,omitempty"`
 }
+
+// CallerToken defines model for CallerToken.
+type CallerToken struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+	Id        string    `json:"id"`
+
+	// Kind Whose it is
+	Kind CallerTokenKind `json:"kind"`
+	Name string          `json:"name"`
+}
+
+// CallerTokenKind Whose it is
+type CallerTokenKind string
 
 // ClockCountdown defines model for ClockCountdown.
 type ClockCountdown struct {
@@ -12877,7 +12909,7 @@ type ServerInterface interface {
 	// GetBoardImport Read the report of a board's last import
 	// (GET /api/dash/v1/boards/{uid}/import)
 	GetBoardImport(w http.ResponseWriter, r *http.Request, uid string)
-	// GetBootstrap What a page needs first: who asks, the organisation, its tenants
+	// GetBootstrap Who you are and what you may do; the organisation and its tenants
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request)
 	// GetDatasourceCheck Whether the data source answers
@@ -13000,7 +13032,7 @@ func (_ Unimplemented) GetBoardImport(w http.ResponseWriter, r *http.Request, ui
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetBootstrap What a page needs first: who asks, the organisation, its tenants
+// GetBootstrap Who you are and what you may do; the organisation and its tenants
 // (GET /api/dash/v1/bootstrap)
 func (_ Unimplemented) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -16247,7 +16279,7 @@ type StrictServerInterface interface {
 	// GetBoardImport Read the report of a board's last import
 	// (GET /api/dash/v1/boards/{uid}/import)
 	GetBoardImport(ctx context.Context, request GetBoardImportRequestObject) (GetBoardImportResponseObject, error)
-	// GetBootstrap What a page needs first: who asks, the organisation, its tenants
+	// GetBootstrap Who you are and what you may do; the organisation and its tenants
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
 	// GetDatasourceCheck Whether the data source answers

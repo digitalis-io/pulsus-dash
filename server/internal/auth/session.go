@@ -108,7 +108,8 @@ func (s *Service) touchSession(ctx context.Context, hash [32]byte, x knownSessio
 	}
 }
 
-// dropUser forgets every session of a user who was changed here.
+// dropUser forgets every session and every token of a user who was changed here.
 func (s *Service) dropUser(user uuid.UUID) {
 	s.sessions.dropIf(func(x knownSession) bool { return x.User == user })
+	s.dropTokensOf(user)
 }

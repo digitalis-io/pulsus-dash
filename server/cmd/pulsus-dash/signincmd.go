@@ -83,6 +83,11 @@ func (u *usersEnv) signInStatus(ctx context.Context, e runEnv) error {
 		out("sign-in is off: everyone who reaches the server is the local administrator")
 	}
 	out("active administrators with a password of their own: %d", p.Admins)
+	if p.Since != nil {
+		out("live access tokens of service accounts: %d", p.AccountTokens)
+	} else {
+		out("live access tokens of service accounts: %d; programs without one stop when sign-in is turned on", p.AccountTokens)
+	}
 	for _, w := range p.Warnings {
 		out("%s", w)
 	}
@@ -159,7 +164,7 @@ func (u *usersEnv) signInOn(ctx context.Context, e runEnv, yes, despite bool) er
 		out("- %s that people had in Personal when sign-in was on before are theirs again.", boardsText(p.Personal))
 	}
 	out("- Starred and recent boards start empty for everybody.")
-	out("- Scripts that call the API without signing in stop: there are no access tokens yet.")
+	out("- Scripts and programs that call the API without an access token stop. Live tokens of service accounts, which go on: %d.", p.AccountTokens)
 	out("- Alert rules and notifications go on as before.")
 	out("\"pulsus-dash sign-in off\" takes it back; no board, user or password is lost by either.")
 	for _, w := range p.Warnings {

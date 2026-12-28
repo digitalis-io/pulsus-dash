@@ -275,11 +275,11 @@ func (u *usersEnv) setPassword(ctx context.Context, e runEnv, email string, stdi
 	if err := u.svc.SetPassword(ctx, commandActor(), who, password, ""); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(e.Stdout, "set the password of %s and ended their sessions\n", who.Email)
+	_, _ = fmt.Fprintf(e.Stdout, "set the password of %s, ended their sessions and revoked their access tokens\n", who.Email)
 	if !who.Active {
 		_, _ = fmt.Fprintln(e.Stdout, "the user is disabled and still can't sign in")
 	}
-	return nil
+	return u.tokensMadeBy(ctx, e, who)
 }
 
 func (u *usersEnv) setRole(ctx context.Context, e runEnv, email, role string) error {

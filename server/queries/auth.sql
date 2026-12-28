@@ -12,9 +12,10 @@ SELECT clock_timestamp()::timestamptz AS now;
 -- name: ListUsers :many
 SELECT id, email, display_name, role, active, etag, created_at, last_sign_in_at FROM users WHERE org_id = $1 ORDER BY email;
 
--- UserNames is for answers that mention users by id; a disabled one is still there.
+-- UserNames is for answers that mention users and service accounts by id; a disabled one is still there.
 -- name: UserNames :many
-SELECT id, display_name FROM users WHERE org_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[]);
+SELECT id, display_name FROM users WHERE users.org_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[])
+UNION ALL SELECT a.id, a.name FROM service_accounts a WHERE a.org_id = $1 AND a.id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- name: UserByEmail :one
 SELECT id, email, display_name, role, active, etag, created_at, last_sign_in_at FROM users WHERE org_id = $1 AND email = $2;
@@ -107,3 +108,18 @@ UPDATE install_state SET sign_in_since = CASE WHEN sqlc.arg(on_)::boolean THEN n
 -- name: DeleteSessions :execrows
 -- Every session of the organisation; for the owner only.
 DELETE FROM sessions WHERE org_id = $1;
+
+-- Service accounts (#60, migration 51). The tokens are reached only through the auth_* functions, as passwords are.
+-- Lock order: users, user_passwords, service_accounts, api_tokens, audit chain.
+
+-- name: ListServiceAccounts :many
+SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 ORDER BY lower(name);
+
+-- name: ServiceAccountForUpdate :one
+SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE;
+
+-- name: InsertServiceAccount :one
+INSERT INTO service_accounts (org_id, id, name, role) VALUES ($1, $2, $3, $4) RETURNING etag, created_at;
+
+-- name: UpdateServiceAccount :execrows
+UPDATE service_accounts SET name = $3, role = $4, active = $5, etag = etag + 1 WHERE org_id = $1 AND id = $2;
