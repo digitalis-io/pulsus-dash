@@ -15,6 +15,7 @@ const row = (i: number): SeriesRow => ({
   last: i,
   max: i * 10,
   mean: i * 5,
+  min: -i,
 });
 const ROWS = [row(0), row(1), row(2)];
 const caption = 'Series. Choose a series to show it alone; choose it again to show all.';
@@ -41,6 +42,7 @@ describe('SeriesTable', () => {
     const k = (i: number): string => ROWS[i]?.key ?? '';
     const hovered = {
       label: 'Value at 10:40',
+      time: '10:40',
       values: new Map([
         [k(0), 7],
         [k(2), 9],
@@ -143,6 +145,43 @@ describe('SeriesTable', () => {
   });
 });
 
+describe('unit:legend-beside: the table beside a chart', () => {
+  const beside = (o: Partial<SeriesTableProps> = {}) =>
+    props({ beside: true, columns: ['min', 'last'], selectPanelId: 'p-1', ...o });
+
+  it('has no Select toggle, and says the whole of a row in its title', () => {
+    render(<SeriesTable {...beside({ unit: { kind: 'bytes' } })} />);
+    const table = screen.getByRole('table', { name: caption });
+    const headers = within(table).getAllByRole('columnheader');
+    expect(headers.map((h) => h.textContent)).toEqual(['Series', 'Min', 'Last']);
+    expect(within(table).queryByRole('button', { name: /^Select/ })).toBeNull();
+    const row = within(table).getAllByRole('row')[2] as HTMLElement;
+    expect(row).toHaveAttribute('title', 'up{job="1"}\nMin -1 B\nLast 1 B');
+    expect(within(row).getAllByRole('cell')[2]).toHaveTextContent('1 B');
+  });
+
+  it('the header over a hovered value is the time alone; assistive technology has it whole', () => {
+    const hovered = { label: 'Value at 14:05', time: '14:05', values: new Map<string, number>() };
+    const sort = { column: 'last', direction: 'descending' } as const;
+    render(<SeriesTable {...beside({ hovered, sort })} />);
+    const header = screen.getByRole('button', { name: 'Value at 14:05' });
+    expect(header.querySelector('[data-hovered-label]')).toHaveTextContent(/^14:05$/);
+    expect(header.querySelector('[data-hovered-label]')).toHaveAttribute('aria-hidden', 'true');
+    // No arrow: the time has the column to itself. The column is sorted all the same.
+    const arrow = '[aria-hidden]:not([data-hovered-label])';
+    expect(header.querySelector(arrow)).toBeNull();
+    expect(header.closest('th')).toHaveAttribute('aria-sort', 'descending');
+    expect(screen.getByRole('button', { name: 'Min' }).querySelector(arrow)).not.toBeNull();
+  });
+
+  it('below nothing of it changes', () => {
+    const hovered = { label: 'Value at 14:05', time: '14:05', values: new Map<string, number>() };
+    const { container } = render(<SeriesTable {...props({ hovered })} />);
+    expect(container.querySelector('tr[title]')).toBeNull();
+    expect(container.querySelector('[data-hovered-label]')).toHaveTextContent('Value at 14:05');
+  });
+});
+
 describe('unit:series-select', () => {
   function hosted(p: SeriesTableProps, sel: Selection | null, api: Partial<InspectorHostApi>) {
     const host: InspectorHostApi = {
@@ -218,10 +257,10 @@ describe('unit:series-select', () => {
 describe('SeriesTable field formats', () => {
   it('per key', () => {
     const rows: SeriesRow[] = [
-      { key: 'k', name: 'k', colourIndex: 0, last: 1.25e9, max: 1.25e9, mean: 1.25e9 },
-      { key: 'j', name: 'j', colourIndex: 1, last: null, max: null, mean: null },
-      { key: 'm', name: 'm', colourIndex: 2, last: null, max: null, mean: null },
-      { key: 'o', name: 'o', colourIndex: 3, last: 2048, max: 2048, mean: 2048 },
+      { key: 'k', name: 'k', colourIndex: 0, last: 1.25e9, max: 1.25e9, mean: 1.25e9, min: null },
+      { key: 'j', name: 'j', colourIndex: 1, last: null, max: null, mean: null, min: null },
+      { key: 'm', name: 'm', colourIndex: 2, last: null, max: null, mean: null, min: null },
+      { key: 'o', name: 'o', colourIndex: 3, last: 2048, max: 2048, mean: 2048, min: null },
     ];
     render(
       <SeriesTable

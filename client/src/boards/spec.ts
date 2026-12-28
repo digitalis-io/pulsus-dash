@@ -26,7 +26,8 @@
  * panel's `mode` (lines or patterns) and `patternBaseline`; v37, the min-step version, by #888: a
  * query's `dataInterval` and a panel's `minStep`; v38, the all-listed version, by #888: a variable's
  * `allMode`; v39, the tile-fields version, by #565: `vis.fields` on a gauge, bullet, bar gauge, bar chart
- * and pie; v40, the description version, by #888: a panel's `description`): the server's validator
+ * and pie; v40, the description version, by #888: a panel's `description`; v41, the
+ * legend-table version, by #888: a legend table's `placement` and `columns`, and the `sort` of a table or a list): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -34,6 +35,7 @@
  * a duplicate key, and an integer written as `1e2` or `6.0` (the server rejects those; the client
  * only ever sends `JSON.stringify` output).
  */
+import { LEGEND_COLUMNS } from './legend';
 import { listed } from './listed';
 import { isInterval } from './stepInterval';
 import { MAX_PANEL_QUERIES, QUERY_REFS } from './panelQueries';
@@ -193,6 +195,9 @@ const LEGEND_MODES: readonly string[] = ['table', 'list', 'hidden'];
 /** A list legend's placements and values (board spec v11, #295; the Go `legendPlacements`, `legendValues`). */
 const LEGEND_PLACEMENTS: readonly string[] = ['bottom', 'right'];
 const LEGEND_VALUES: readonly string[] = ['last', 'none'];
+/** What a legend is sorted by, and how (board spec v41, #888; the Go `legendSorts`, `legendOrders`). */
+const LEGEND_SORTS: readonly string[] = ['series', ...LEGEND_COLUMNS];
+const LEGEND_ORDERS: readonly string[] = ['asc', 'desc'];
 /** Only Go's `unicode.IsSpace` characters (what the server's `strings.TrimSpace` trims). */
 const BLANK = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/;
 
@@ -256,8 +261,17 @@ const visShape = [
     'thresholds',
     obj([req('direction', tString), req('steps', { kind: 'array', elem: obj(stepShape) })]),
   ),
-  // Board spec v11 (#295): a list legend's placement and value.
-  opt('legend', obj([req('mode', tString), opt('placement', tString), opt('value', tString)])),
+  // Board spec v11 (#295): a list legend's placement and value; v41 (#888) the columns and the sort.
+  opt(
+    'legend',
+    obj([
+      req('mode', tString),
+      opt('placement', tString),
+      opt('value', tString),
+      opt('columns', { kind: 'array', elem: tString }),
+      opt('sort', obj([req('by', tString), req('order', tString)])),
+    ]),
+  ),
   // Board spec v8 (#290): the unit, an id and an optional suffix.
   opt('unit', obj([req('id', tString), opt('suffix', tString)])),
   // Board spec v10 (#204): the legend name template.
@@ -813,13 +827,15 @@ function checkRules(c: Collector, b: BoardSpec): void {
       vis(`${pp}/vis`, p.vis);
     });
   };
-  // A data panel's legend (`validate.go` `legend`): the mode, then a list legend's placement and
-  // value (board spec v11, #295); another mode has neither (an unknown key).
+  // A data panel's legend (`validate.go` `legend`): the mode, then the placement and the value (board
+  // spec v11, #295), the columns and the sort (v41, #888). A table has no value, a list no columns and
+  // hidden none of the four (an unknown key).
   const legend = (pointer: string, l: NonNullable<PanelSpec['vis']['legend']>): void => {
     str(`${pointer}/mode`, l.mode, oneOf(LEGEND_MODES, 'board.legend.mode.invalid'));
     const list = l.mode === 'list';
+    const table = l.mode === 'table';
     if (l.placement !== undefined) {
-      if (list) {
+      if (list || table) {
         str(
           `${pointer}/placement`,
           l.placement,
@@ -831,6 +847,18 @@ function checkRules(c: Collector, b: BoardSpec): void {
       if (list)
         str(`${pointer}/value`, l.value, oneOf(LEGEND_VALUES, 'board.legend.value.invalid'));
       else c.add(`${pointer}/value`, 'board.json.unknownKey');
+    }
+    const { columns, sort } = l;
+    if (columns !== undefined) {
+      if (!table) c.add(`${pointer}/columns`, 'board.json.unknownKey');
+      else if (columns.length < 1 || !distinct(columns, (x) => listed(LEGEND_COLUMNS, x)))
+        c.add(`${pointer}/columns`, 'board.legend.columns.invalid');
+    }
+    if (sort !== undefined) {
+      const by = listed(LEGEND_SORTS, sort.by);
+      if (!list && !table) c.add(`${pointer}/sort`, 'board.json.unknownKey');
+      else if (!listed(LEGEND_ORDERS, sort.order) || !by)
+        c.add(`${pointer}/sort`, 'board.legend.sort.invalid');
     }
   };
   const queryText = (s: string): string | null =>

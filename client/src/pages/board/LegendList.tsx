@@ -1,26 +1,28 @@
 /**
  * The list legend of a line or bars panel (#295; VIZ-057): one dense item per series (swatch,
  * name and, unless the panel stores `value: 'none'`, the last value), at the bottom of the plot in
- * wrapping lines (at most two, then the list scrolls) or in one column at its right. It is the
+ * wrapping lines (at most two, then the list scrolls) or in one column at its right, whose width
+ * the panel gives (#888, `besideWidth`). It is the
  * same at every panel height: no table layout and no Legend table popover. An item isolates its
  * series as a table row does; while the crosshair hovers, the values are the hovered ones.
  */
 import type { JSX, Ref } from 'react';
 import { rowHover, type SeriesTableProps } from '../../charts/SeriesTable';
 import { RowSwatch } from '../../charts/Swatch';
-import type { LegendPlacement, LegendValue } from '../../boards/legend';
+import type { LegendValue } from '../../boards/legend';
 import { cx } from '../../kit/cx';
 import { LastValue } from './LegendCompact';
 import styles from './LegendList.module.css';
 
 export function LegendList({
   table,
-  placement,
+  width,
   value,
   ref,
 }: {
   readonly table: SeriesTableProps;
-  readonly placement: LegendPlacement;
+  /** Its width in px at the right of the plot; null: at the bottom. */
+  readonly width: number | null;
   readonly value: LegendValue;
   readonly ref?: Ref<HTMLDivElement>;
 }): JSX.Element {
@@ -31,7 +33,8 @@ export function LegendList({
       ref={ref}
       className={cx(styles['list'])}
       data-panel-legend="list"
-      data-placement={placement}
+      data-placement={width === null ? 'bottom' : 'right'}
+      style={width === null ? undefined : { width }}
     >
       <ul className={cx(styles['items'])} aria-label={table.caption}>
         {rows.map((r) => {

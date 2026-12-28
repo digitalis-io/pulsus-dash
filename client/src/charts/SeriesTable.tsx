@@ -3,13 +3,15 @@
  * board legend (#64 Part B §3.6): one row per series with the caller's value columns (Explore: last
  * and max; the legend: mean, max and last), sortable by each; a row button isolates its series and
  * a second choice restores all. At most `maxRows` rows are drawn. With `cellState`, a value beyond
- * a threshold shows its state colour, glyph and hidden state name (VIZ-067, T02-003).
+ * a threshold shows its state colour, glyph and hidden state name (VIZ-067, T02-003). `beside`: the form for the
+ * right of a chart (#888, T22-019), with columns of a fixed width.
  */
 import type { JSX } from 'react';
 import type { FieldFormats, ThresholdState, Unit } from '../engine/api';
 import type { SwatchShape } from '../vis/style';
 import type { SeriesRow, SortColumn, SortState } from '../explore/seriesRows';
 import { formatField, formatOf } from '../vis/fieldFormat';
+import { tp } from '../boards/t';
 import { t } from '../i18n/t';
 import { useInspector, useSelection } from '../inspector/host';
 import { cx } from '../kit/cx';
@@ -20,7 +22,11 @@ import type { SwatchPaint } from './colourScale';
 import { RowSwatch } from './Swatch';
 import styles from './SeriesTable.module.css';
 
-export type ValueColumn = 'mean' | 'last' | 'max';
+export type ValueColumn = 'min' | 'mean' | 'last' | 'max';
+
+/** The name of a column. */
+export const columnLabel = (c: SortColumn): string =>
+  c === 'min' ? tp('legend.min') : t(`explore.table.${c}`);
 
 export interface SeriesTableProps {
   /** Sorted; the first `maxRows` are drawn. */
@@ -64,6 +70,11 @@ export interface SeriesTableProps {
   readonly emphasisKey?: string | null;
   /** A row's pointer or focus came (its key) or went (null): its line is emphasised (#535). */
   readonly onRowHover?: (key: string | null) => void;
+  /**
+   * Beside the chart: every value column has one width whatever it says, a long name or value ends in "…" and is
+   * whole in the row's title, and there are no Select toggles (T25-016).
+   */
+  readonly beside?: boolean;
 }
 
 /**
@@ -124,7 +135,9 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
   const { caption } = p;
   const host = useInspector();
   const selection = useSelection();
-  const selectFor = host === null || p.selectPanelId === undefined ? undefined : p.selectPanelId;
+  const beside = p.beside === true;
+  const selectFor =
+    host === null || p.selectPanelId === undefined || beside ? undefined : p.selectPanelId;
   const selected = (key: string): boolean => selection !== null && selection.keys.includes(key);
   const columns: readonly { readonly id: SortColumn; readonly numeric: boolean }[] = [
     { id: 'series', numeric: false },
@@ -138,11 +151,18 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
   const hovered = p.hovered ?? null;
   const cell = (r: SeriesRow, c: ValueColumn): number | null =>
     c === 'last' && hovered !== null ? (hovered.values.get(r.key) ?? null) : r[c];
+  const title = (r: SeriesRow): string =>
+    [r.name, ...p.columns.map((c) => `${columnLabel(c)} ${num(r[c], r.key)}`)].join('\n');
   return (
     <>
       {/* A scrolling region must be reachable by keyboard (WCAG 2.1.1). */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-      <div className={cx(styles['tableWrap'])} tabIndex={0} role="region" aria-label={caption}>
+      <div
+        className={cx(styles['tableWrap'], beside && styles['beside'])}
+        tabIndex={0}
+        role="region"
+        aria-label={caption}
+      >
         <table className={cx(styles['table'])}>
           <caption className={cx(p.captionDisplay === 'hidden' && styles['srOnly'])}>
             {caption}
@@ -156,6 +176,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
               )}
               {columns.map((c) => {
                 const sorted = p.sort?.column === c.id ? p.sort.direction : null;
+                const at = c.id === 'last' ? hovered : null;
                 return (
                   <th
                     key={c.id}
@@ -170,20 +191,28 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
                         p.onSort(c.id);
                       }}
                     >
-                      {c.id === 'last' && hovered !== null ? (
-                        <span className={cx(styles['hoveredLabel'])} data-hovered-label="">
-                          {hovered.label}
-                        </span>
+                      {at === null ? (
+                        columnLabel(c.id)
                       ) : (
-                        t(`explore.table.${c.id}`)
+                        <span
+                          className={cx(styles['hoveredLabel'])}
+                          data-hovered-label=""
+                          aria-hidden={beside ? true : undefined}
+                        >
+                          {beside ? at.time : at.label}
+                        </span>
                       )}
-                      <Icon
-                        name="chevron-down"
-                        className={cx(
-                          sorted === null && styles['unsorted'],
-                          sorted === 'ascending' && styles['ascending'],
-                        )}
-                      />
+                      {at !== null && beside ? (
+                        <span className={cx(styles['srOnly'])}>{at.label}</span>
+                      ) : (
+                        <Icon
+                          name="chevron-down"
+                          className={cx(
+                            sorted === null && styles['unsorted'],
+                            sorted === 'ascending' && styles['ascending'],
+                          )}
+                        />
+                      )}
                     </button>
                   </th>
                 );
@@ -196,9 +225,15 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
               return (
                 <tr
                   key={r.key}
+                  title={beside ? title(r) : undefined}
                   {...rowHover(p, r.key)}
                   data-dimmed={isolating && r.key !== p.isolatedKey ? '' : undefined}
-                  data-row-selected={selectFor !== undefined && selected(r.key) ? '' : undefined}
+                  data-row-selected={
+                    (selectFor !== undefined || (beside && p.selectPanelId !== undefined)) &&
+                    selected(r.key)
+                      ? ''
+                      : undefined
+                  }
                 >
                   {selectFor !== undefined && (
                     <SelectCell

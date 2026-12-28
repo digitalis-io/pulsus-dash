@@ -216,6 +216,34 @@
   white-space: nowrap;
 }
 
+/* Beside a chart (#888, T22-019): the whole height, each value 96 px (`VALUE_WIDTH` of `boards/legend.ts`) and the
+   name the rest, so nothing that a refresh or the crosshair writes moves a column; the room of the thin scrollbar
+   is kept free, so neither does one series more. */
+.beside {
+  flex: 1 1 0;
+  max-height: none;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.beside > .table {
+  table-layout: fixed;
+}
+
+.beside th.numeric {
+  width: calc(var(--space-12) * 2);
+}
+
+.beside .seriesCell {
+  max-width: none;
+  width: auto;
+}
+
+.beside .num {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* T25-016: the leading Select toggle, 24 px; pressed = the row's series is the page selection. */
 .selectCell {
   width: var(--size-target-min);

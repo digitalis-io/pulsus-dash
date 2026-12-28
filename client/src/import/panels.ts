@@ -38,6 +38,7 @@ import {
   barGaugeOptions,
   gaugeOptions,
   histogramOptions,
+  chartLegendOf,
   legendOf,
   lineOptions,
   logOptions,
@@ -1230,7 +1231,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
         options = { ...sizesFor(rec(defaults, 'custom'), own2), ...lineOptions(raw, to) };
         if (plainOnRight(options, field.vis)) to.say('rightPlain');
         if (split && unstacked(options, field.vis.fields?.overrides)) to.say('unstacked');
-        legend = legendOf(rec(raw, 'options'), to);
+        legend = chartLegendOf(rec(raw, 'options'), to);
         const style = text(defaults, 'custom', 'thresholdsStyle', 'mode');
         if (own1 !== null) steps = own1;
         else if (style !== '' && style !== 'off') {
@@ -1259,15 +1260,15 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
         break;
       case 'barchart':
         options = barChartOptions(raw, instant, to, bars(part));
-        legend = legendOf(rec(raw, 'options'), to);
+        legend = legendOf(rec(raw, 'options'), to, 'bars');
         break;
       case 'pie':
         options = pieOptions(raw, instant, to);
-        legend = legendOf(rec(raw, 'options'), to);
+        legend = legendOf(rec(raw, 'options'), to, 'pie');
         break;
       case 'histogram':
         options = histogramOptions(raw, to);
-        legend = legendOf(rec(raw, 'options'), to);
+        legend = legendOf(rec(raw, 'options'), to, 'bars');
         break;
       case 'logs':
         options = logOptions(raw, to);

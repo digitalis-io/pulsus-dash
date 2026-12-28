@@ -5,8 +5,8 @@
  * handle in Edit mode. Tools stay in the tab order and show on hover and focus. The panel runs its
  * query through `usePanelRuns` (one run per query ref, #204) while it is in the viewport or at full screen (T07-012); a refetch
  * shows the shimmer after 300 ms (VL-015). `PanelPreview` is the panel editor's live preview (#90).
- * A line or bars body has its legend below the chart (a table, or compact on short panels), or a
- * list at the bottom or the right (#295), with local isolation and the threshold highlights; a stat body has the chart and the threshold text,
+ * A line or bars body has its legend below the chart (a table, or compact on short panels) or, where
+ * the panel is wide enough, at its right (#888), or a list at either (#295), with local isolation and the threshold highlights; a stat body has the chart and the threshold text,
  * and its state chip is a tag in the header (plan #64 Part B §3.9, §4.4, §4.5; #282 Part 2a §4.4).
  * A failing stat panel takes the failing state class (its ring and glow) and reports itself to the
  * board's health status line (#282 Part 2a §4.9). A LogQL stream panel's body is its `LogStream`
@@ -60,6 +60,7 @@ import {
   panelView,
   type PanelView,
 } from '../../boards/panelRun';
+import { DEFAULT_COLUMNS } from '../../boards/legend';
 import { useLegendLayout } from '../../boards/useLegendLayout';
 import { isCutPanel, isNewerPanel } from '../../boards/newer';
 import { logPanelPath, PANEL_PREFETCH_ROWS, streamMeta } from '../../boards/logPanel';
@@ -492,8 +493,8 @@ function StatStack({
 /**
  * A chart frame titled with the panel's current title (a rename shows at once). It shows the
  * panel's Loading until the engine has drawn it, and a new frame is sized from `sizeMemo` (#90).
- * Line and bars stack the legend under the chart; stat has the chart with the threshold text over
- * it (§3.9; #282 Part 2a). The isolation and the legend sort are this instance's own, never saved.
+ * Line and bars stack the legend under the chart or have it beside; stat has the chart with the threshold text over
+ * it (§3.9; #282 Part 2a). The isolation and a press on a legend's header are this instance's own, never saved.
  * Memoised: a board change that leaves a panel's view and title alone (an edit to another panel,
  * opening the editor) does not render its chart or legend again. The board's event markers come
  * from `BoardEventsContext` (plan #64 Part C).
@@ -522,25 +523,35 @@ const PanelChart = memo(function PanelChart({
   alerts: PanelChartAlerts | undefined;
 }) {
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
-  const [sort, setSort] = useState<SortState | null>(null);
+  // A press on a header goes before the board's own sort, until that one changes (#888, T22-019).
+  const [pressed, setPressed] = useState<{
+    readonly over: string;
+    readonly sort: SortState;
+  } | null>(null);
+  const stored = view.legend.mode === 'hidden' ? null : view.legend.sort;
+  const over = stored === null ? '' : `${stored.column} ${stored.direction}`;
+  if (pressed !== null && pressed.over !== over) setPressed(null);
+  const sort = pressed !== null && pressed.over === over ? pressed.sort : stored;
   const [hovered, onHover] = useHoveredValues();
   // #535: the chart's emphasised line and the legend row under the pointer link both ways.
   const [chartKey, setChartKey] = useState<string | null>(null);
   const [legendKey, setLegendKey] = useState<string | null>(null);
   const legendRef = useRef<HTMLDivElement>(null);
-  // While hovering, the legend keeps its height: a resized chart would end its own hover.
-  useHeightLock(legendRef, hovered !== null);
-  const [stackRef, layout, measured] = useLegendLayout();
+  const [stackRef, layout, measured] = useLegendLayout(view.legend);
+  const beside = layout.place === 'beside' ? layout.width : null;
+  // While hovering, a legend below keeps its height: a resized chart would end its own hover.
+  useHeightLock(legendRef, hovered !== null && beside === null);
   // The board's markers (plan #64 Part C §3.8): one reference for every panel.
   const { markers } = useContext(BoardEventsContext);
   const cellRef = useRef<HTMLDivElement>(null);
   const rows = legendRows(view.result, view.legendFormat);
   const legend = view.legend.mode !== 'hidden' && rows.length > 0;
-  const placement = view.legend.mode === 'list' ? view.legend.placement : undefined;
+  const placement =
+    beside !== null ? 'right' : view.legend.mode === 'list' ? ('bottom' as const) : undefined;
   // The chart cell is smaller than the body by the legend (a stat's fills it): its size
   // goes into the memo in the commit, before the chart's mount effect pre-sizes from it, so a
   // re-created chart is sized once and draws in its first frame (#90, ADR-0019).
-  const structure = `${view.vis}|${String(legend)}|${view.legend.mode}|${placement ?? ''}|${layout}|${String(measured)}|${String(view.thresholds !== null)}`;
+  const structure = `${view.vis}|${String(legend)}|${view.legend.mode}|${placement ?? ''}|${String(layout.place === 'below' && layout.compact)}|${String(measured)}|${String(view.thresholds !== null)}`;
   const ownMemo = useRef<FrameSize | null>(null);
   const memo = sizeMemo ?? ownMemo;
   // eslint-disable-next-line react-hooks/immutability -- the memo is the caller's ref, kept for the chart's pre-size (#90)
@@ -702,7 +713,7 @@ const PanelChart = memo(function PanelChart({
   const table: SeriesTableProps = {
     caption: t('panel.legend.caption'),
     captionDisplay: 'hidden',
-    columns: ['mean', 'max', 'last'],
+    columns: view.legend.mode === 'table' ? view.legend.columns : DEFAULT_COLUMNS,
     maxRows: LEGEND_ROWS,
     swatches: true,
     onIsolate: (key) => {
@@ -711,7 +722,7 @@ const PanelChart = memo(function PanelChart({
     ...(th === null ? {} : { cellState: (v: number | null) => legendState(th, v) }),
     sort,
     onSort: (c) => {
-      setSort((s) => nextSort(s, c));
+      setPressed({ over, sort: nextSort(sort, c) });
     },
     ...(selectPanelId === undefined ? {} : { selectPanelId }),
     unit: spec.unit,
@@ -741,13 +752,18 @@ const PanelChart = memo(function PanelChart({
       </div>
       {legend &&
         (view.legend.mode === 'list' ? (
-          <LegendList
+          <LegendList ref={legendRef} table={table} width={beside} value={view.legend.value} />
+        ) : beside !== null ? (
+          <div
             ref={legendRef}
-            table={table}
-            placement={view.legend.placement}
-            value={view.legend.value}
-          />
-        ) : layout === 'table' ? (
+            className={cx(styles['legend'])}
+            style={{ width: beside }}
+            data-panel-legend="table"
+            data-placement="right"
+          >
+            <SeriesTable {...table} beside />
+          </div>
+        ) : layout.place === 'below' && !layout.compact ? (
           <div ref={legendRef} className={cx(styles['legend'])} data-panel-legend="table">
             <SeriesTable {...table} />
           </div>

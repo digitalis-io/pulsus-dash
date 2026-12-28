@@ -44,6 +44,7 @@ import {
   kindFieldMessage,
   legendFormatUnsupported,
   legendListRefused,
+  legendTableRefused,
   logDisplayRefused,
   statInstantUnsupported,
   stepUnsupported,
@@ -54,7 +55,9 @@ import { FIELD_PROPS, isDraft, type FieldCard } from '../../boards/fieldsEditor'
 import { changeKind, heldProps, type HeldFields } from '../../boards/heldFields';
 import { PENDING_KINDS, runsInstant } from '../../boards/options';
 import { fieldInfosOf } from '../../boards/panelFields';
+import { besideWidth, panelLegend } from '../../boards/legend';
 import { usePanelWidth } from '../../boards/panelWidths';
+import { onPhone } from '../../boards/useLegendLayout';
 import {
   isMultiQuery,
   panelQueries,
@@ -250,6 +253,8 @@ interface VisExtrasProps {
   fields: readonly FieldError[];
   pointer: string;
   readOnly: boolean;
+  /** The panel is too narrow on the board for its legend to stand beside the chart (#888). */
+  legendBelow: boolean;
   onVis: VisEdit;
 }
 
@@ -424,6 +429,7 @@ const VisExtras = memo(function VisExtras({
   pointer,
   readOnly,
   lang,
+  legendBelow,
   onVis,
 }: VisExtrasProps) {
   const errorAt = useCallback(
@@ -437,6 +443,7 @@ const VisExtras = memo(function VisExtras({
       if (fieldStyleUnsupported(f)) return t('board.save.fieldStyleUnsupported');
       if (styleUnsupported(f)) return t('board.save.styleUnsupported');
       if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
+      if (legendTableRefused(vis, f)) return tp('board.save.legendTableUnsupported');
       if (legendListRefused(vis, f)) return t('board.save.legendListUnsupported');
       if (logDisplayRefused(vis, f)) return t('board.save.logDisplayUnsupported');
       if (statInstantUnsupported(f)) {
@@ -621,6 +628,7 @@ const VisExtras = memo(function VisExtras({
             vis={vis}
             errorAt={(suffix) => errorAt(`/vis/legend${suffix}`)}
             readOnly={readOnly}
+            below={legendBelow}
             onVis={onVis}
           />
         </div>
@@ -734,6 +742,10 @@ export function PanelEditor({
   // The panel's own body width, so the preview sends what the panel sends; its own as a fallback.
   const [previewBody, ownWidth] = useElementWidth<HTMLDivElement>();
   const shared = usePanelWidth(panel.id);
+  const legendWidth = shared ?? ownWidth;
+  const legendBelow =
+    legendWidth !== null &&
+    (onPhone() || besideWidth(legendWidth, panelLegend(panel.vis)) === null);
   const { run, refs, ranks, badSteps, wide } = usePanelRuns({
     tenant,
     panel,
@@ -1042,6 +1054,7 @@ export function PanelEditor({
                 pointer={pointer}
                 readOnly={readOnly}
                 lang={primaryLang}
+                legendBelow={legendBelow}
                 onVis={onVis}
               />
             )}

@@ -100,9 +100,13 @@ var (
 	directions  = []string{"above", "below"}
 	stepStates  = []string{"watch", "degraded", "failing"}
 	legendModes = []string{"table", "list", "hidden"}
-	// legendPlacements and legendValues are a list legend's (board spec v11, #295).
+	// legendPlacements and legendValues are a list legend's (board spec v11, #295); a table's
+	// placement, its legendColumns and the legendSorts and legendOrders came with v41 (T22-019).
 	legendPlacements = []string{"bottom", "right"}
 	legendValues     = []string{"last", "none"}
+	legendColumns    = []string{"min", "mean", "max", "last"}
+	legendSorts      = []string{"series", "min", "mean", "max", "last"}
+	legendOrders     = []string{"asc", "desc"}
 	// unitIDs are the panel unit ids of board spec v8 (#290, T22-016), in catalogue order: they
 	// equal api/fixtures/board-spec/unit-ids.json and the client's UNIT_IDS.
 	unitIDs = []string{"count", "none", "custom", "seconds", "milliseconds", "microseconds",
@@ -757,13 +761,14 @@ func (v *validator) axis(pointer string, x Axis) {
 	}
 }
 
-// legend checks a data panel's legend: the mode, then a list legend's placement and value (board
-// spec v11, the legend-list version, #295). Another mode has neither: each is an unknown key.
+// legend checks a data panel's legend: the mode, then the placement and the value (board spec v11, the
+// legend-list version, #295), the columns and the sort (v41, the legend-table version, T22-019). A
+// table has no value, a list no columns and hidden none of the four: each is an unknown key there.
 func (v *validator) legend(pointer string, l Legend) {
 	v.str(pointer+"/mode", l.Mode, oneOf(legendModes, "board.legend.mode.invalid"))
-	list := l.Mode == "list"
+	list, table := l.Mode == "list", l.Mode == "table"
 	if p := l.Placement; p != nil {
-		if list {
+		if list || table {
 			v.str(pointer+"/placement", *p, oneOf(legendPlacements, "board.legend.placement.invalid"))
 		} else {
 			v.add(pointer+"/placement", keyUnknownKey)
@@ -774,6 +779,21 @@ func (v *validator) legend(pointer string, l Legend) {
 			v.str(pointer+"/value", *x, oneOf(legendValues, "board.legend.value.invalid"))
 		} else {
 			v.add(pointer+"/value", keyUnknownKey)
+		}
+	}
+	if l.Columns != nil {
+		known := func(s string) bool { return slices.Contains(legendColumns, s) }
+		if !table {
+			v.add(pointer+"/columns", keyUnknownKey)
+		} else if len(l.Columns) < 1 || !distinct(l.Columns, known) {
+			v.add(pointer+"/columns", "board.legend.columns.invalid")
+		}
+	}
+	if s := l.Sort; s != nil {
+		if !list && !table {
+			v.add(pointer+"/sort", keyUnknownKey)
+		} else if !slices.Contains(legendSorts, s.By) || !slices.Contains(legendOrders, s.Order) {
+			v.add(pointer+"/sort", "board.legend.sort.invalid")
 		}
 	}
 }

@@ -50,9 +50,10 @@ import (
 // date units of its columns (#888, T28 §6); 37, the min-step version, adds a query's dataInterval and a
 // data panel's minStep (#888, ADR-0092); 38, the all-listed version, adds a variable's allMode (#888,
 // SRF-017); 39, the tile-fields version, adds vis.fields to the kinds gauge, bullet, bargauge, barchart
-// and pie (#565, T28 §6); 40, the description version, adds a panel's description (#888, VIZ-152). Each
-// version is a subset of the next.
-const BoardSchemaVersion int64 = 40 // adds a panel's description, the description version (VIZ-152)
+// and pie (#565, T28 §6); 40, the description version, adds a panel's description (#888, VIZ-152);
+// 41, the legend-table version, adds a legend table's placement and columns and the first sort of a
+// table or a list (#888, T22-019). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 41 // adds a legend's columns, sort and a table's placement (T22-019)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -525,11 +526,22 @@ type ThresholdStep struct {
 
 // Legend is a panel's legend; Mode is table, list or hidden. A list legend (board spec v11, the
 // legend-list version, #295) may set Placement (bottom or right; bottom when absent) and Value
-// (last or none; last when absent); the other modes have neither.
+// (last or none; last when absent). From board spec v41, the legend-table version (T22-019), a table
+// may set Placement and Columns (1 to 4 of min, mean, max and last, none twice; mean, max and last
+// when absent), and a table or a list Sort. Hidden has none of them.
 type Legend struct {
-	Mode      string  `json:"mode"`
-	Placement *string `json:"placement,omitempty"`
-	Value     *string `json:"value,omitempty"`
+	Mode      string      `json:"mode"`
+	Placement *string     `json:"placement,omitempty"`
+	Value     *string     `json:"value,omitempty"`
+	Columns   []string    `json:"columns,omitempty"`
+	Sort      *LegendSort `json:"sort,omitempty"`
+}
+
+// LegendSort is what a legend is first sorted by: By is series (the name) or a column, shown or not;
+// Order is asc or desc. Absent: the order of the answer.
+type LegendSort struct {
+	By    string `json:"by"`
+	Order string `json:"order"`
 }
 
 // ErrSchemaTooNew is returned for a spec written by a newer server (rolling upgrade, N+1).

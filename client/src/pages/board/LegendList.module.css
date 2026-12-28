@@ -1,6 +1,6 @@
 /* The list legend (#295; VIZ-057): dense items of swatch, name and last value. At the bottom they
    wrap in lines of one target height, at most two, then the list scrolls; at the right they are
-   one column of at most a third of the stack's width. No tint and no chip: the swatch carries the
+   one column, a third of the stack's width whatever it says (#888), so the plot keeps its size. No tint and no chip: the swatch carries the
    series colour and the text stays `text`. */
 .list {
   display: flex;
@@ -20,11 +20,6 @@
   padding: 0;
   overflow-y: auto;
   list-style: none;
-}
-
-.list[data-placement='right'] {
-  flex: 0 1 auto;
-  max-width: 33%;
 }
 
 .list[data-placement='right'] > .items {

@@ -359,7 +359,13 @@
                 ]
               },
               "legend": {
-                "mode": "table"
+                "mode": "table",
+                "placement": "right",
+                "columns": [
+                  "min",
+                  "mean",
+                  "last"
+                ]
               },
               "options": {
                 "lineWidth": 2,
@@ -525,19 +531,6 @@
               },
               {
                 "code": "rightPlain",
-                "level": "look",
-                "at": "/dashboard/panels/0"
-              },
-              {
-                "code": "legendValues",
-                "level": "look",
-                "at": "/dashboard/panels/0",
-                "args": {
-                  "values": "min"
-                }
-              },
-              {
-                "code": "legendPlace",
                 "level": "look",
                 "at": "/dashboard/panels/0"
               },

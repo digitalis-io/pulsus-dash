@@ -53,15 +53,15 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v40, the description version,
-// VIZ-152), whose first panel has the newest shape, a description; oldRefusal is the previous
-// release's first field error for it (a v39 binary knows no description, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v41, the legend-table version,
+// T22-019), whose first panel has the newest shape, a legend table beside the chart; oldRefusal is the
+// previous release's first field error for it (a v40 binary knows no columns, T05 §7.1).
 const (
-	newFixture = "v40-description.json"
-	oldRefusal = "/panels/0/description board.json.unknownKey"
+	newFixture = "v41-legend.json"
+	oldRefusal = "/panels/0/vis/legend/columns board.json.unknownKey"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a widget with a description) added below its top-level panels.
+// withNewestKind is spec with a panel of the newest version's shape (a legend with columns and a sort) added below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -77,10 +77,11 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "text-newest", "title": "Notes",
-		"description": "What the *team* writes down",
-		"grid":        map[string]any{"x": 0, "y": bottom, "w": 6, "h": 8},
-		"vis":         map[string]any{"kind": "text", "options": map[string]any{"content": "x"}}})
+	s["panels"] = append(panels, map[string]any{"id": "legend-newest", "title": "Errors",
+		"grid":  map[string]any{"x": 0, "y": bottom, "w": 6, "h": 8},
+		"query": map[string]any{"lang": "promql", "text": "up"},
+		"vis": map[string]any{"kind": "line", "legend": map[string]any{"mode": "table", "placement": "right",
+			"columns": []any{"last"}, "sort": map[string]any{"by": "last", "order": "desc"}}}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +198,7 @@ func TestBoardSpecOldBinary(t *testing.T) {
 				t.Errorf("N get V = %d %s, want schema_version %d and V's canonical spec", code, b, spec.BoardSchemaVersion)
 			}
 			if code, _, b := do(t, n, "PUT", boardsURL+"/"+vUID, []byte(`{"spec":`+string(withNewestKind(t, canonV))+`}`), "If-Match", `"1"`); code != 200 {
-				t.Errorf("N save V with a description = %d %s, want 200", code, b)
+				t.Errorf("N save V with a sorted legend = %d %s, want 200", code, b)
 			}
 			if code, _, b := doAt(t, old, "GET", boardsURL+"/"+vUID, nil); code != 503 || errMsg(t, b) != tooNew {
 				t.Errorf("old get V = %d %s, want 503 %s", code, b, tooNew)

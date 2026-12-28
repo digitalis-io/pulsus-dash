@@ -1,5 +1,6 @@
 /** A source panel's options as those of its kind here (#888 M3; VIZ-056, T27 §4.5, T22 §6.1). Pure. */
 import type { PanelVis, VisOptions } from '../api/types';
+import { DEFAULT_COLUMNS, LEGEND_COLUMNS } from '../boards/legend';
 import { HIST_BINS, OPTION_VALUES } from '../boards/options';
 import { FILTER_LABEL } from '../state/boardParams';
 import type { MappedColour, ValueMapping } from '../engine/api';
@@ -15,6 +16,7 @@ import { note, type Note, type NoteCode } from './report';
 import { reducerOf } from './tables';
 import { colourState } from './thresholds';
 
+type LegendSort = NonNullable<NonNullable<PanelVis['legend']>['sort']>;
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 export type Options = Mutable<VisOptions>;
 
@@ -42,26 +44,83 @@ function pick<T extends string>(set: readonly T[], o: Rec, k: string, n: Notes):
   return got;
 }
 
-/** The legend: a list or a table, with the values that ours shows. */
-export function legendOf(options: Rec, n: Notes): PanelVis['legend'] {
+interface SourceLegend {
+  readonly mode: 'table' | 'list' | 'hidden';
+  readonly placement: 'bottom' | 'right';
+  readonly calcs: readonly string[];
+}
+
+function sourceLegend(l: Rec): SourceLegend {
+  const mode = text(l, 'displayMode');
+  const off = own(l, 'showLegend') === false || own(l, 'isVisible') === false || mode === 'hidden';
+  const table = mode === 'table' || (mode === '' && flag(l, 'asTable'));
+  return {
+    mode: off ? 'hidden' : table ? 'table' : 'list',
+    placement: text(l, 'placement') === 'right' ? 'right' : 'bottom',
+    calcs: list(l, 'calcs').filter((c): c is string => typeof c === 'string'),
+  };
+}
+
+/** Says which of the values of a legend are none of `shown`. */
+function lostValues(calcs: readonly string[], shown: readonly string[], n: Notes): void {
+  const other = calcs.filter((c) => !shown.includes(reducerOf(c) ?? ''));
+  if (other.length > 0) n.say('legendValues', { values: other.join(', ') });
+}
+
+/**
+ * The legend of a kind that has one of its own: a list or a table, with the values that ours shows. A pie's stands
+ * beside it as the source's at the right does; the others' is below.
+ */
+export function legendOf(options: Rec, n: Notes, kind: 'pie' | 'bars'): PanelVis['legend'] {
   const l = rec(options, 'legend');
   if (Object.keys(l).length === 0) return { mode: 'list', placement: 'bottom', value: 'none' };
-  const mode = text(l, 'displayMode');
-  if (own(l, 'showLegend') === false || own(l, 'isVisible') === false || mode === 'hidden')
-    return { mode: 'hidden' };
-  const calcs = list(l, 'calcs').filter((c): c is string => typeof c === 'string');
-  const table = mode === 'table' || (mode === '' && flag(l, 'asTable'));
-  const right = text(l, 'placement') === 'right';
-  if (table) {
-    const other = calcs.filter((c) => !['last', 'mean', 'max'].includes(reducerOf(c) ?? ''));
-    if (other.length > 0) n.say('legendValues', { values: other.join(', ') });
-    if (right) n.say('legendPlace');
-    return { mode: 'table' };
+  const { mode, placement, calcs } = sourceLegend(l);
+  if (mode === 'hidden') return { mode };
+  if (mode === 'table') {
+    lostValues(calcs, DEFAULT_COLUMNS, n);
+    if (placement === 'right' && kind !== 'pie') n.say('legendPlace');
+    return { mode };
   }
-  const last = calcs.some((c) => reducerOf(c) === 'last');
-  const other = calcs.filter((c) => reducerOf(c) !== 'last');
-  if (other.length > 0) n.say('legendValues', { values: other.join(', ') });
-  return { mode: 'list', placement: right ? 'right' : 'bottom', value: last ? 'last' : 'none' };
+  lostValues(calcs, ['last'], n);
+  return { mode, placement, value: calcs.some((c) => reducerOf(c) === 'last') ? 'last' : 'none' };
+}
+
+/** What the source calls the columns that it can sort a legend's table by. */
+const SORTED_BY: Readonly<Record<string, LegendSort['by']>> = {
+  Name: 'series',
+  Min: 'min',
+  Mean: 'mean',
+  Max: 'max',
+  Last: 'last',
+  'Last *': 'last',
+};
+
+/**
+ * The legend of a time chart: a list, or a table with its place, its values and its sort (board spec v41). A table
+ * without values that we have is the list of the names, at the same place.
+ */
+export function chartLegendOf(options: Rec, n: Notes): PanelVis['legend'] {
+  const l = rec(options, 'legend');
+  const { mode, placement, calcs } = sourceLegend(l);
+  const name = text(l, 'sortBy');
+  if (mode === 'hidden') return { mode };
+  const columns = LEGEND_COLUMNS.filter((c) => calcs.some((x) => reducerOf(x) === c));
+  const by = Object.hasOwn(SORTED_BY, name) ? SORTED_BY[name] : undefined;
+  // The source sorts its table alone, and by a column that it shows.
+  const sorts = mode === 'table' && by !== undefined && (by === 'series' || columns.includes(by));
+  if (name !== '' && !sorts) n.say('lineOption', { what: `legend.sortBy ${line(name, 60)}` });
+  const sort: { sort?: LegendSort } = sorts
+    ? { sort: { by, order: flag(l, 'sortDesc') ? 'desc' : 'asc' } }
+    : {};
+  if (mode === 'list') return legendOf(options, n, 'bars');
+  lostValues(calcs, LEGEND_COLUMNS, n);
+  if (columns.length === 0) return { mode: 'list', placement, value: 'none', ...sort };
+  return {
+    mode,
+    ...(placement === 'right' ? { placement } : {}),
+    ...(columns.join() === DEFAULT_COLUMNS.join() ? {} : { columns }),
+    ...sort,
+  };
 }
 
 /** A time chart's options: its style, and what its tooltip shows. */

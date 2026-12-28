@@ -3013,6 +3013,13 @@ export interface components {
             placement?: "bottom" | "right";
             /** @enum {string} */
             value?: "last" | "none";
+            columns?: ("min" | "mean" | "max" | "last")[];
+            sort?: {
+                /** @enum {string} */
+                by: "series" | "min" | "mean" | "max" | "last";
+                /** @enum {string} */
+                order: "asc" | "desc";
+            };
         };
         /** @description The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system */
         Author: {
