@@ -329,6 +329,17 @@ func (q *Queries) LockSignInFailures(ctx context.Context, arg LockSignInFailures
 	return items, nil
 }
 
+const lockUserChanges = `-- name: LockUserChanges :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.users:' || $1::uuid::text, 0))
+`
+
+// LockUserChanges lets one administrator's change of users go on at a time: a transaction-scoped advisory lock on
+// 'pulsus.users:' ‖ org. Row locks alone let several of them deadlock, as each may be the target of another.
+func (q *Queries) LockUserChanges(ctx context.Context, orgID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockUserChanges, orgID)
+	return err
+}
+
 const saveKnownDevice = `-- name: SaveKnownDevice :exec
 INSERT INTO known_devices (org_id, user_id, device_hash, last_used_at) VALUES ($1, $2, $3, now())
 ON CONFLICT (org_id, user_id, device_hash) DO UPDATE SET last_used_at = now()
@@ -376,7 +387,7 @@ SELECT sign_in_since FROM install_state
 // Local users, known browsers and the counters of failed sign-ins (#60, T11 §4.2). Every query names org_id
 // explicitly (T11-002): on these tables the owner, as whom the users commands connect, passes row-level security.
 // Password hashes and sessions are reached only through the auth_* functions (T11-027, internal/store/auth.go).
-// Lock order: counters by key, users by id, user_passwords, sessions, known_devices, audit chain.
+// Lock order: the organisation's lock of changes to users, counters by key, users by id, user_passwords, sessions, known_devices, audit chain.
 func (q *Queries) SignInSince(ctx context.Context) (pgtype.Timestamptz, error) {
 	row := q.db.QueryRow(ctx, signInSince)
 	var sign_in_since pgtype.Timestamptz

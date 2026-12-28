@@ -20,7 +20,11 @@ import (
 // answer that makes it, and nowhere else; no log or error holds what was sent.
 const usersRoute = "/api/dash/v1/users"
 
-type userRoutes struct{ d Deps }
+type userRoutes struct {
+	d Deps
+	// deny is the guard's refusal, for a caller whose session still says administrator while the database doesn't.
+	deny func(w http.ResponseWriter, r *http.Request, route string, p core.Permission, role string)
+}
 
 func (a *userRoutes) mount(r chi.Router) {
 	r.Get(usersRoute, a.list)
@@ -194,20 +198,26 @@ func (a *userRoutes) fail(w http.ResponseWriter, r *http.Request, op string, err
 	conflict := func(reason, message string) {
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: message, Hint: hint("reason", reason)})
 	}
+	kept := func(reason, message string) {
+		rc := rcFrom(r.Context())
+		a.d.Logger.WarnContext(r.Context(), "user_change_refused", "reason", reason, "user_id", rc.Principal.ID, "target", chi.URLParam(r, "id"),
+			"address", clientAddress(a.d, r), "request_id", rc.RequestID)
+		conflict(reason, message)
+	}
 	switch {
 	case errors.As(err, &changed):
 		writeJSON(w, http.StatusConflict, userConflictJSON{Error: api.ErrorBody{Code: api.Conflict, Message: "the user was changed since they were read",
 			Hint: hint("reason", "users.changed")}, Current: toUserJSON(changed.Current)})
 	case errors.Is(err, core.ErrLastAdmin):
-		conflict("users.last_admin", "no other active administrator has a password of their own")
+		kept("users.last_admin", "no other active administrator has a password of their own")
 	case errors.Is(err, core.ErrOwnAccount):
-		conflict("users.self", "another administrator has to do this to your account")
+		kept("users.self", "another administrator has to do this to your account")
 	case errors.Is(err, core.ErrUserExists):
 		conflict("users.exists", "somebody has this e-mail already")
 	case errors.Is(err, core.ErrUserNotFound):
 		WriteError(w, http.StatusNotFound, api.NotFound, "user not found")
 	case errors.Is(err, core.ErrNotAdmin):
-		writeReqError(w, errRole(core.PermUserManage, authz.LeastRole(core.PermUserManage)))
+		a.deny(w, r, r.Method+" "+chi.RouteContext(r.Context()).RoutePattern(), core.PermUserManage, authz.LeastRole(core.PermUserManage))
 	case errors.Is(err, auth.ErrEmail):
 		writeReqError(w, fieldError("/email", "users.email", auth.ErrEmail.Error()))
 	case errors.Is(err, auth.ErrName):

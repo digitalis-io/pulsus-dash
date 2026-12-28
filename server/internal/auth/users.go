@@ -100,7 +100,7 @@ func (s *Service) InviteUser(ctx context.Context, by core.Actor, n NewUser, requ
 		return core.UserView{}, "", err
 	}
 	var out core.UserView
-	err = s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err = s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		if _, err := admins(ctx, tx, by); err != nil {
 			return err
 		}
@@ -142,12 +142,16 @@ func (s *Service) temporaryUntil(ctx context.Context, tx *store.OrgTx) (*time.Ti
 	return &t, nil
 }
 
-// UserViews lists the users by e-mail, as the administrator by sees them.
+// UserViews lists the users by e-mail, as the administrator by sees them. Somebody who is no active administrator any
+// more gets core.ErrNotAdmin, as in a change.
 func (s *Service) UserViews(ctx context.Context, by core.Actor) ([]core.UserView, error) {
 	var out []core.UserView
-	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.o.DB.TxWith(ctx, s.o.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		out, err = s.views(ctx, tx, by)
+		if err == nil && by.Kind == core.ActorUser && !slices.ContainsFunc(out, func(v core.UserView) bool { return v.ID == by.ID && ableAdmin(v) }) {
+			out, err = nil, core.ErrNotAdmin
+		}
 		return err
 	})
 	return out, err
@@ -250,6 +254,17 @@ func (s *Service) UserByEmail(ctx context.Context, email string) (core.User, err
 	return u, err
 }
 
+// changing is a transaction that changes users: one at a time in the organisation, so that administrators who change
+// each other don't end in a deadlock. The lock comes before all others.
+func (s *Service) changing(ctx context.Context, f func(context.Context, *store.OrgTx) error) error {
+	return s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := tx.LockUserChanges(ctx); err != nil {
+			return err
+		}
+		return f(ctx, tx)
+	})
+}
+
 // admins returns the active administrators who have a password of their own, and holds the rows of all active
 // administrators until COMMIT: two of them can't take each other out. A user as by must be one of them, here and now:
 // a session is answered from memory for 2 s, and for 60 while the database is away, and somebody whose access was just
@@ -321,7 +336,7 @@ func (s *Service) unchanged(ctx context.Context, tx *store.OrgTx, by core.Actor,
 // changeUser writes a user's name, role and activity. It refuses with core.ErrLastAdmin what would leave no active
 // administrator with a password of their own; a temporary one doesn't count. out, if not nil, is the user after it.
 func (s *Service) changeUser(ctx context.Context, by core.Actor, id uuid.UUID, etag *int64, requestID string, edit func(*core.User), out *core.UserView) error {
-	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		able, err := admins(ctx, tx, by)
 		if err != nil {
 			return err
@@ -446,7 +461,7 @@ func (s *Service) ResetUser(ctx context.Context, by core.Actor, id uuid.UUID, et
 }
 
 func (s *Service) replacePassword(ctx context.Context, by core.Actor, u core.User, h string, temporary bool, etag *int64, requestID string, out *core.UserView) error {
-	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		// The counters come first, as in a sign-in (the lock order of queries/auth.sql).
 		if err := tx.ClearAccountFailures(ctx, accountKey(u.Email)); err != nil {
 			return err

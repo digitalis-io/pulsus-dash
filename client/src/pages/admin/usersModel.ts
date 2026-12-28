@@ -92,7 +92,9 @@ export function refusalOf(e: unknown, was: User | null, password: boolean): Refu
     case 'forbidden':
       return { ...form('users.error.forbidden'), fatal: true };
     case 'unavailable':
-      return form('users.error.busy');
+      // Any other 503 may come from the end of the transaction: then nobody knows.
+      if (e.detail.hint?.['reason'] === 'sign_in.busy') return form('users.error.busy');
+      return form(password ? 'users.error.networkPassword' : 'users.error.network');
     case 'network':
       return form(password ? 'users.error.networkPassword' : 'users.error.network');
     default:

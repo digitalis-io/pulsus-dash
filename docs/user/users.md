@@ -34,6 +34,7 @@ On other servers of the same installation all this holds within 2 seconds.
 - **Overwrite somebody else's change.** When another administrator changed the same person meanwhile, nothing is written: the dialog says
   what they changed, and you decide again.
 
-If the server doesn't answer, a change may have been made or not. The list shows how things are now.
+If the server doesn't confirm a change, it may have been made or not. The list shows how things are now; after a new temporary
+password that never showed, make another.
 
 Every change is in the audit log with who made it.

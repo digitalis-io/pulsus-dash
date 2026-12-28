@@ -84,6 +84,7 @@ export const usersMessages = {
   'users.copy': 'Copy',
   'users.copied': 'Copied',
   'users.copyByHand': 'The browser doesn’t allow copying here. It is selected: press Ctrl+C or ⌘C.',
+  'users.passwordStay': 'You are still here so that it isn’t lost. Press Done when you have it.',
   'users.passwordOnce':
     'It is shown only now. Give it to them yourself; they choose their own when they first sign in. It is valid until {time}.',
 
@@ -108,9 +109,9 @@ export const usersMessages = {
   'users.error.forbidden': 'Not done: you aren’t an administrator any more.',
   'users.error.busy': 'Not done: the server is busy. Try again in a moment.',
   'users.error.network':
-    'The server didn’t answer, so this may or may not have been done. The list shows how it is now.',
+    'The server didn’t confirm this, so it may or may not have been done. The list shows how it is now.',
   'users.error.networkPassword':
-    'The server didn’t answer, so this may or may not have been done, and a password would be lost. The list shows how it is now; from there you can make a new one.',
+    'The server didn’t confirm this, so it may or may not have been done, and a password that was made is lost. The list shows how it is now; from there you can make a new one.',
   'users.error.other': 'That didn’t work. Try again.',
 
   'users.now.name': 'The name is now “{to}”.',

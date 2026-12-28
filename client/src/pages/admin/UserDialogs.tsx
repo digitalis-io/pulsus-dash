@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState, type JSX, type ReactNode, type SyntheticEvent } from 'react';
 import { Label, RadioButton, RadioField, RadioGroup, Text } from 'react-aria-components';
+import { useBlocker } from 'react-router';
 import type { TemporaryPassword, User, UsersApi } from '../../api/users';
 import type { Role } from '../../api/types';
 import { formatMoment } from '../../i18n/format';
@@ -49,6 +50,22 @@ export function UserDialogs(p: UserDialogsProps): JSX.Element {
   return <Confirm {...p} kind={p.open.kind} was={p.open.user} onMade={setMade} />;
 }
 
+/**
+ * While a password shows, or is on its way, nothing in the app leaves the page: the browser's Back would take it
+ * along, and after a reset the old one is gone already. True once somebody has tried.
+ */
+function useStay(hold: boolean): boolean {
+  const [tried, setTried] = useState(false);
+  const blocker = useBlocker(() => {
+    if (hold) setTried(true);
+    return hold;
+  });
+  useEffect(() => {
+    if (blocker.state === 'blocked') blocker.reset();
+  }, [blocker]);
+  return tried;
+}
+
 /** Runs one change at a time and words its refusal. */
 function useChange(p: UserDialogsProps, first: User | null, password: boolean) {
   const [was, setWas] = useState(first);
@@ -69,6 +86,7 @@ function useChange(p: UserDialogsProps, first: User | null, password: boolean) {
       setBusy(false);
     }
   };
+  useStay(busy && password);
   return { was, busy, refusal, setRefusal, run };
 }
 
@@ -214,44 +232,48 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
           send();
         }}
       >
-        {was === null ? (
-          <div className={cx(styles['withHint'])}>
-            <TextField
-              label={tu('users.email')}
-              name="email"
-              type="email"
-              autoComplete="off"
-              autoFocus
-              isReadOnly={busy}
-              value={email}
-              onChange={(v) => {
-                setEmail(v);
-                setRefusal(null);
-              }}
-              error={at === 'email' ? (refusal?.text ?? null) : null}
-            />
-            <p className={cx(styles['hint'])}>{tu('users.emailHint')}</p>
-          </div>
-        ) : (
-          <Who user={was} />
-        )}
-        <TextField
-          label={tu('users.name')}
-          name="name"
-          autoComplete="off"
-          autoFocus={was !== null}
-          isReadOnly={busy}
-          value={name}
-          onChange={(v) => {
-            setName(v);
-            setRefusal(null);
-          }}
-          error={at === 'name' ? (refusal?.text ?? null) : null}
-        />
-        <RolePicker value={role} onChange={setRole} kept={was?.kept} isReadOnly={busy} />
-        {was !== null && role !== was.role && (
-          <p className={cx(styles['hint'])}>{tu('users.atOnce')}</p>
-        )}
+        <div className={cx(styles['fields'])}>
+          {was === null ? (
+            <div className={cx(styles['withHint'])}>
+              <TextField
+                label={tu('users.email')}
+                name="email"
+                // Not type="email": the browser would give an international domain in another spelling.
+                inputMode="email"
+                spellCheck="false"
+                autoComplete="off"
+                autoFocus
+                isReadOnly={busy}
+                value={email}
+                onChange={(v) => {
+                  setEmail(v);
+                  setRefusal(null);
+                }}
+                error={at === 'email' ? (refusal?.text ?? null) : null}
+              />
+              <p className={cx(styles['hint'])}>{tu('users.emailHint')}</p>
+            </div>
+          ) : (
+            <Who user={was} />
+          )}
+          <TextField
+            label={tu('users.name')}
+            name="name"
+            autoComplete="off"
+            autoFocus={was !== null}
+            isReadOnly={busy}
+            value={name}
+            onChange={(v) => {
+              setName(v);
+              setRefusal(null);
+            }}
+            error={at === 'name' ? (refusal?.text ?? null) : null}
+          />
+          <RolePicker value={role} onChange={setRole} kept={was?.kept} isReadOnly={busy} />
+          {was !== null && role !== was.role && (
+            <p className={cx(styles['hint'])}>{tu('users.atOnce')}</p>
+          )}
+        </div>
         <Alert refusal={refusal} />
         <Actions
           busy={busy}
@@ -325,8 +347,12 @@ function Confirm(
     kind === 'enable' && was.password === 'expired' ? 'users.enableNeeds' : `users.${kind}Body`;
   return (
     <Shell title={tu(`users.${kind}Title`)} icon={ICON[kind]} busy={busy} onClose={p.onClose}>
-      <Who user={was} />
-      <p className={cx(styles['line'])}>{tu(body, { name: was.name, role: roleName(was.role) })}</p>
+      <div className={cx(styles['fields'])}>
+        <Who user={was} />
+        <p className={cx(styles['line'])}>
+          {tu(body, { name: was.name, role: roleName(was.role) })}
+        </p>
+      </div>
       <Alert refusal={refusal} />
       <Actions busy={busy} confirm={tu(`users.${kind}Confirm`)} onConfirm={send} />
     </Shell>
@@ -345,6 +371,7 @@ function PasswordDialog(p: {
   const text = useRef<HTMLElement>(null);
   // A reload would lose it: the browser asks first.
   useUnsaved(true);
+  const tried = useStay(true);
   const copy = (): void => {
     // Without https there is no `navigator.clipboard`: the call throws inside the promise.
     Promise.resolve()
@@ -370,32 +397,34 @@ function PasswordDialog(p: {
         if (!open) p.onClose();
       }}
     >
-      <p className={cx(styles['line'])}>
-        {tu('users.passwordFor', { name: user.name, email: user.email })}
-      </p>
-      <div className={cx(styles['secret'])}>
-        <code
-          ref={text}
-          translate="no"
-          aria-label={tu('users.passwordLabel', { name: user.name })}
-          className={cx(styles['secretText'])}
-        >
-          {/* Five at a time to read out; a copy has no gaps. */}
-          {(temporaryPassword.match(/.{1,5}/g) ?? []).map((part, i) => (
-            <span key={i}>{part}</span>
-          ))}
-        </code>
-        <Button variant="primary" autoFocus onPress={copy}>
-          <Icon name={copied === 'users.copied' ? 'check' : 'copy'} />
-          {tu('users.copy')}
-        </Button>
+      <div className={cx(styles['fields'])}>
+        <p className={cx(styles['line'])}>
+          {tu('users.passwordFor', { name: user.name, email: user.email })}
+        </p>
+        <div className={cx(styles['secret'])}>
+          <code
+            ref={text}
+            translate="no"
+            aria-label={tu('users.passwordLabel', { name: user.name })}
+            className={cx(styles['secretText'])}
+          >
+            {/* Five at a time to read out; a copy has no gaps. */}
+            {(temporaryPassword.match(/.{1,5}/g) ?? []).map((part, i) => (
+              <span key={i}>{part}</span>
+            ))}
+          </code>
+          <Button variant="primary" autoFocus onPress={copy}>
+            <Icon name={copied === 'users.copied' ? 'check' : 'copy'} />
+            {tu('users.copy')}
+          </Button>
+        </div>
+        <p role="status" className={cx(styles['copied'])}>
+          {copied !== null ? tu(copied) : tried ? tu('users.passwordStay') : ''}
+        </p>
+        <p className={cx(styles['hint'])}>
+          {tu('users.passwordOnce', { time: formatMoment(until, p.now, p.zone) })}
+        </p>
       </div>
-      <p role="status" className={cx(styles['copied'])}>
-        {copied === null ? '' : tu(copied)}
-      </p>
-      <p className={cx(styles['hint'])}>
-        {tu('users.passwordOnce', { time: formatMoment(until, p.now, p.zone) })}
-      </p>
       <div className={cx(styles['dialogActions'])}>
         <Button slot="close">{tu('users.done')}</Button>
       </div>

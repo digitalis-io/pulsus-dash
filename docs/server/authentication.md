@@ -107,13 +107,15 @@ A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporar
   make an account for the day it is turned on.
 - **A temporary password is in one answer** (`no-store`). The database has its hash; no log, audit event or later answer has it. Lost, it is
   replaced by another.
-- **Two administrators.** Each change locks the rows of all active administrators, then the user's. So two who take each
+- **Two administrators.** Changes of users go one at a time in an organisation (an advisory lock), and each holds the rows of all active administrators, then the user's. So two who take each
   other out at once can't both succeed (`TestAdminsAgainstEachOther`), and of two changes to one user the second gets `users.changed`
   (`TestEditUserStale`). The `etag` moves with a new temporary password too, and when its owner replaces it by their own.
-- **The caller must be an active administrator with a password of their own in that same transaction.** A session is answered from memory for 2 s, and for 60
+- **The caller must be an active administrator with a password of their own in that same transaction,** for the list too. A session is answered from memory for 2 s, and for 60
   while the database is away; somebody whose access was just taken away could otherwise use that time to make another account.
 - **Open sessions:** another role holds in them at once here and within 2 s on the other nodes; disabling and a new
   password end them (`TestEditUserOpenSessions`). Disabling also forgets the known browsers, and a new password the failed attempts.
+- **Refusals:** a caller who is no administrator any more is logged as `permission_denied` and counted, as by the route's own check.
+  `users.last_admin` and `users.self` are logged as `user_change_refused`, with the caller, the user and the address.
 - **Audit:** `user.create`, `user.update`, `user.password_reset`, with the caller, the user's id and the request's. Of a name it
   only says that it changed, and it never has an e-mail: the log can't be corrected.
 

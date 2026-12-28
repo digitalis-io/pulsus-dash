@@ -131,14 +131,20 @@ func (g *guard) authorise(route string, a access, h http.Handler) http.Handler {
 			g.d.Logger.ErrorContext(ctx, "permission_check", "route", route, "error", err.Error(), "request_id", rc.RequestID)
 			WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
 		case p != "":
-			g.refused.WithLabelValues(string(p)).Inc()
-			g.d.Logger.WarnContext(ctx, "permission_denied", "user_id", rc.Principal.ID, "role", rc.Principal.Role, "permission", string(p),
-				"route", route, "address", clientAddress(g.d, r), "request_id", rc.RequestID)
-			writeReqError(w, errRole(p, a.role()))
+			g.deny(w, r, route, p, a.role())
 		default:
 			h.ServeHTTP(w, r)
 		}
 	})
+}
+
+// deny refuses rc's caller, who lacks p, and says so in the log and the counter. role is the least one that has it.
+func (g *guard) deny(w http.ResponseWriter, r *http.Request, route string, p core.Permission, role string) {
+	rc := rcFrom(r.Context())
+	g.refused.WithLabelValues(string(p)).Inc()
+	g.d.Logger.WarnContext(r.Context(), "permission_denied", "user_id", rc.Principal.ID, "role", rc.Principal.Role, "permission", string(p),
+		"route", route, "address", clientAddress(g.d, r), "request_id", rc.RequestID)
+	writeReqError(w, errRole(p, role))
 }
 
 // clientAddress is the address sign_in_refused has too, for the log; without sign-in the peer's.

@@ -99,6 +99,10 @@ func authBody(w http.ResponseWriter, r *http.Request, v any, keys ...string) boo
 	for _, k := range keys {
 		shape.Keys[k] = nil
 	}
+	if !bytes.HasPrefix(bytes.TrimSpace(body), []byte("{")) { // null would pass for an empty object
+		writeReqError(w, fieldError("", "auth.schema.invalid", msgInvalidRequest))
+		return false
+	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err == nil && redact.ExactKeys(body, shape) == nil {

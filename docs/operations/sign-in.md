@@ -77,7 +77,8 @@ Every user has one role. Each holds what the one before it does, and more:
 - A new role holds on every node within 2 seconds.
 - Who tries something the role doesn't allow gets a 403 that names the role it needs, and nothing happens. The log has
   `permission_denied` with the user's id, the role, the permission, the route and the client's address, and `dash_permission_denied_total{permission}`
-  counts them. They aren't in the audit log.
+  counts them. They aren't in the audit log. `user_change_refused` in the log is an administrator who tried to take away the last
+  administrator's access, or their own.
 - While sign-in is off everybody is an administrator, whatever roles you have given.
 
 The exact table for each permission is in [the authorization page](../server/authorization.md#the-built-in-roles).

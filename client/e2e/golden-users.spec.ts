@@ -65,10 +65,11 @@ async function choose(page: Page, name: string, item: string): Promise<void> {
 const SIZES = {
   desktop: { width: 1440, height: 900 },
   phone: { width: 390, height: 844 },
+  low: { width: 844, height: 390 },
 } as const;
 
 for (const theme of ['dark', 'light'] as const) {
-  for (const size of ['desktop', 'phone'] as const) {
+  for (const size of ['desktop', 'phone', 'low'] as const) {
     test(`golden:users ${theme} ${size}`, async ({ page }) => {
       test.setTimeout(90_000);
       const at = `${size}-${theme}`;
@@ -84,6 +85,7 @@ for (const theme of ['dark', 'light'] as const) {
       const add = page.getByRole('dialog', { name: 'Add user' });
       await add.getByRole('button', { name: 'Add user' }).click();
       await expect(add.getByText('Enter an e-mail such as')).toBeVisible();
+      await expect(add.getByRole('button', { name: 'Add user' })).toBeInViewport({ ratio: 1 });
       await shot(page, `add-${at}`);
       await page.keyboard.press('Escape');
       await expect(add).toHaveCount(0);

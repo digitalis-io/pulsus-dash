@@ -9,6 +9,7 @@ import { hasUnsaved } from '../../state/unsaved';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { renderApp, T } from '../../test/renderApp';
 import { seedWith } from '../../test/seeds';
+import { refusalOf } from './usersModel';
 
 const PATH = '/t/demo/admin/users';
 let close = (): void => undefined;
@@ -104,6 +105,54 @@ describe('unit:users-page', () => {
     expect(hasUnsaved()).toBe(false);
   });
 
+  it('Back doesn’t take the password along, shown or on its way', async () => {
+    const store = new StubUsers(() => T, 'u-ada');
+    const reset = store.reset.bind(store);
+    let go = (): void => undefined;
+    vi.spyOn(store, 'reset').mockImplementation(async (id, etag) => {
+      await new Promise<void>((done) => {
+        go = done;
+      });
+      return reset(id, etag);
+    });
+    const { user, router, view } = renderApp('/t/demo/admin', { api: new Api(store) });
+    close = view.unmount;
+    await user.click(await screen.findByRole('link', { name: 'Manage users' }));
+    await screen.findByRole('table');
+    await choose(user, 'Ben Falk', 'New temporary password…');
+    await user.click(within(await dialog()).getByRole('button', { name: 'Make password' }));
+    await act(() => router.navigate(-1));
+    expect(router.state.location.pathname).toBe(PATH);
+    act(() => {
+      go();
+    });
+    const secret = await screen.findByLabelText('Temporary password of Ben Falk');
+    await act(() => router.navigate(-1));
+    expect(router.state.location.pathname).toBe(PATH);
+    expect(secret).toBeInTheDocument();
+    expect(await screen.findByText(/still here so that it isn’t lost/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await act(() => router.navigate(-1));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/t/demo/admin');
+    });
+  });
+
+  it('sends the e-mail as it was typed', async () => {
+    const { user, store } = await open();
+    const add = vi.spyOn(store, 'add');
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
+    const d = await dialog();
+    expect(within(d).getByLabelText('E-mail')).toHaveAttribute('type', 'text');
+    await user.type(within(d).getByLabelText('E-mail'), 'edie@münchen.example');
+    await user.type(within(d).getByLabelText('Name'), 'Edie Stone{Enter}');
+    await screen.findByLabelText('Temporary password of Edie Stone');
+    expect(add.mock.lastCall?.[0].email).toBe('edie@münchen.example');
+  });
+
   it('without a clipboard the password is selected', async () => {
     const { user } = await open();
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
@@ -191,6 +240,20 @@ describe('unit:users-page', () => {
       fail(new ApiError('network', 'the BFF could not be reached'));
     });
     expect(await within(d).findByText(/may or may not have been done/)).toBeInTheDocument();
+  });
+
+  it('only a busy server has certainly done nothing', () => {
+    const e = (reason?: string) =>
+      new ApiError(
+        'unavailable',
+        'x',
+        reason === undefined ? {} : { detail: { hint: { reason } } },
+      );
+    expect(refusalOf(e('sign_in.busy'), null, true).text).toMatch(/^Not done: the server is busy/);
+    expect(refusalOf(e(), null, true).text).toMatch(
+      /may or may not have been done, and a password/,
+    );
+    expect(refusalOf(e(), null, false).text).toMatch(/may or may not have been done\./);
   });
 
   it('while sign-in is off it only says so', async () => {

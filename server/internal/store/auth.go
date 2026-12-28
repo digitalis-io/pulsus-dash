@@ -141,6 +141,11 @@ func (t *OrgTx) TouchUser(ctx context.Context, id uuid.UUID) error {
 	return authErr("touch user", t.q.TouchUser(ctx, dbgen.TouchUserParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}))
 }
 
+// LockUserChanges waits for the other changes of the organisation's users and holds them off until COMMIT.
+func (t *OrgTx) LockUserChanges(ctx context.Context) error {
+	return authErr("lock changes of users", t.q.LockUserChanges(ctx, pgUUID(t.org)))
+}
+
 // LockActiveAdmins returns the ids of the active administrators and holds their rows until COMMIT.
 func (t *OrgTx) LockActiveAdmins(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := t.q.LockActiveAdmins(ctx, pgUUID(t.org))

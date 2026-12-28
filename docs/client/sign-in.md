@@ -88,7 +88,9 @@ page opened by a role that may only look is locked as a managed rule is. Losing 
 
 - **It decides nothing.** `kept` in a user says what is disabled and why; `sign_in.off` turns the page into a notice.
 - **A temporary password** is in the state of the dialog that shows it, never in a query's or mutation's cache: so there is no
-  `useMutation` here. The dialog can't be closed while the answer is on its way, and `useUnsaved` keeps the tab from reloading over it.
+  `useMutation` here. The dialog can't be closed while the answer is on its way, `useUnsaved` keeps the tab from reloading
+  over it, and `useStay` holds Back.
+- **"Not done" only when that is certain:** a 503 other than `sign_in.busy` may come from the end of the transaction, so it reads as a lost answer.
 - **An edit sends only what the person changed.** On `users.changed` the dialog says what the other one did, takes it over where this
   person had typed nothing, and waits for another press.
 

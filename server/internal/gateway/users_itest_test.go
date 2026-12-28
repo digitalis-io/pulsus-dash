@@ -113,6 +113,21 @@ func TestUsersRoutes(t *testing.T) {
 			}
 		}
 
+		if !strings.Contains(e.log.String(), `"msg":"user_change_refused","reason":"users.last_admin","user_id":"`+e.ada.ID.String()+`","target":"`+e.ada.ID.String()+`","address":"127.0.0.1"`) {
+			t.Error("the refusal isn't in the log")
+		}
+		e.want("null", e.send(ada, "PATCH", path, "null", "If-Match", `"1"`), 400, "")
+
+		// Demoted behind the server's back: the session in memory still says administrator, the database doesn't.
+		e.want("Ada before", e.send(ada, "GET", usersRoute, ""), 200, "")
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE users SET role = 'viewer' WHERE id = $1", e.ada.ID)
+		for _, x := range [][2]string{{"POST", usersRoute}, {"GET", usersRoute}} {
+			e.want("Ada after, "+x[0], e.send(ada, x[0], x[1], `{"email":"x@example.org","name":"X","role":"admin"}`), 403, "user.manage")
+			if !strings.Contains(e.log.String(), `"msg":"permission_denied","user_id":"`+e.ada.ID.String()+`","role":"admin","permission":"user.manage","route":"`+x[0]+" "+usersRoute+`","address":"127.0.0.1"`) {
+				t.Errorf("%s: the refusal isn't in the log", x[0])
+			}
+		}
+
 		all := e.log.String() + storetest.QueryString(t, e.tdb.SuperURL, `SELECT (SELECT string_agg(a::text, ' ') FROM audit_events a) || (SELECT string_agg(p::text, ' ') FROM user_passwords p)`)
 		for _, secret := range []string{cleo.TemporaryPassword, again.TemporaryPassword, vicPass} {
 			if strings.Contains(all, secret) {

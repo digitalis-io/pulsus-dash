@@ -123,12 +123,15 @@ func TestEditUserStale(t *testing.T) {
 func TestAdminsKeepAccess(t *testing.T) {
 	each(t, func(t *testing.T, tdb *storetest.TestDB, ada, ben core.User) {
 		s, b := node(t, tdb.AppURL, Options{}), node(t, tdb.AppURL, Options{})
+		etag := func(id uuid.UUID) int64 {
+			return storetest.QueryInt(t, tdb.SuperURL, "SELECT etag FROM users WHERE id = $1", id)
+		}
 		try := func(by core.User, id uuid.UUID, e UserEdit) error {
-			_, err := s.EditUser(itestCtx(t), as(by), id, viewOf(t, s, by, id).Etag, e, "")
+			_, err := s.EditUser(itestCtx(t), as(by), id, etag(id), e, "")
 			return err
 		}
 		reset := func(by core.User, id uuid.UUID) error {
-			_, _, err := s.ResetUser(itestCtx(t), as(by), id, viewOf(t, s, by, id).Etag, "")
+			_, _, err := s.ResetUser(itestCtx(t), as(by), id, etag(id), "")
 			return err
 		}
 		if a, x := viewOf(t, s, ada, ada.ID), viewOf(t, s, ada, ben.ID); a.Kept != core.KeptSelf || x.Kept != "" {
@@ -150,6 +153,8 @@ func TestAdminsKeepAccess(t *testing.T) {
 		_, _, err := b.InviteUser(itestCtx(t), as(ben), NewUser{Email: "x@example.org", Name: "X", Role: core.RoleAdmin}, "")
 		wantErr(t, "a new user by somebody who was demoted", err, core.ErrNotAdmin)
 		wantErr(t, "a new role by them", try(ben, ben.ID, UserEdit{Role: ptr(core.RoleAdmin)}), core.ErrNotAdmin)
+		_, err = b.UserViews(itestCtx(t), as(ben))
+		wantErr(t, "the list for them", err, core.ErrNotAdmin)
 		wantErr(t, "a reset by them", reset(ben, ada.ID), core.ErrNotAdmin)
 		if after := storetest.QueryString(t, tdb.SuperURL, "SELECT string_agg(u::text, ' ' ORDER BY id) || (SELECT count(*) FROM audit_events) FROM users u"); after != before {
 			t.Errorf("rows changed:\n%s\nbefore\n%s", after, before)
@@ -195,6 +200,47 @@ func TestAdminsAgainstEachOther(t *testing.T) {
 			}
 			if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(lost, core.ErrLastAdmin) && !errors.Is(lost, core.ErrNotAdmin) {
 				t.Fatalf("round %d: %v and %v", i, errs[0], errs[1])
+			}
+			storetest.Exec(t, tdb.SuperURL, "UPDATE users SET role = 'admin', active = true")
+			storetest.Exec(t, tdb.SuperURL, "UPDATE user_passwords SET temporary_until = NULL")
+		}
+	})
+}
+
+// Many administrators who change each other at once wait for each other: every refusal is one of the rules, never the
+// database's, and one who can sign in is left (row 3 of #902's review).
+func TestAdminsNoDeadlock(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, ada, ben core.User) {
+		s, b := node(t, tdb.AppURL, Options{}), node(t, tdb.AppURL, Options{})
+		all := []core.User{ada, ben, addUser(t, s, "cleo@example.org", "Cleo Marsh", core.RoleAdmin, adaPass), addUser(t, s, "dora@example.org", "Dora Lind", core.RoleAdmin, adaPass)}
+		for round := range 20 {
+			etags := map[uuid.UUID]int64{}
+			for _, u := range all {
+				etags[u.ID] = storetest.QueryInt(t, tdb.SuperURL, "SELECT etag FROM users WHERE id = $1", u.ID)
+			}
+			var wg sync.WaitGroup
+			for i := range 12 {
+				by, of, n := all[i%4], all[(i+1+i/4)%4], []*Service{s, b}[i%2]
+				wg.Go(func() {
+					var err error
+					switch i % 3 {
+					case 0:
+						_, err = n.EditUser(itestCtx(t), as(by), of.ID, etags[of.ID], UserEdit{Active: ptr(false)}, "")
+					case 1:
+						_, err = n.EditUser(itestCtx(t), as(by), of.ID, etags[of.ID], UserEdit{Role: ptr(core.RoleViewer)}, "")
+					default:
+						_, _, err = n.ResetUser(itestCtx(t), as(by), of.ID, etags[of.ID], "")
+					}
+					var changed *core.UserChangedError
+					if err != nil && !errors.As(err, &changed) && !errors.Is(err, core.ErrNotAdmin) && !errors.Is(err, core.ErrLastAdmin) {
+						t.Errorf("round %d: %v", round, err)
+					}
+				})
+			}
+			wg.Wait()
+			if n := storetest.QueryInt(t, tdb.SuperURL, `SELECT count(*) FROM users u JOIN user_passwords p ON p.user_id = u.id
+				WHERE u.role = 'admin' AND u.active AND p.temporary_until IS NULL`); n < 1 {
+				t.Fatalf("round %d: nobody is left", round)
 			}
 			storetest.Exec(t, tdb.SuperURL, "UPDATE users SET role = 'admin', active = true")
 			storetest.Exec(t, tdb.SuperURL, "UPDATE user_passwords SET temporary_until = NULL")
