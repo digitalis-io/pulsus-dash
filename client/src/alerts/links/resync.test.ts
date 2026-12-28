@@ -131,6 +131,42 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
     expect(unboundInterval(SPEC, { ...open, refs: open.refs.slice(0, 1) })).toBe(false);
   });
 
+  it('raises the interval of an expression as the drift names it, and no data query’s', () => {
+    const d = drift();
+    const spec: AlertRuleSpec = {
+      ...SPEC,
+      queries: [...SPEC.queries, { ref: 'C', lang: 'expression', text: 'A * 2', scrapeMs: 60_000 }],
+    };
+    const C = (scrapeMs?: number) => ({
+      ref: 'C' as const,
+      rule: { lang: 'expression', text: 'A * 2', scrapeMs: 60_000 },
+      panel: {
+        lang: 'expression',
+        text: 'A / B',
+        ...(scrapeMs === undefined ? {} : { scrapeMs }),
+      },
+      same: false,
+    });
+    const after = (c: ReturnType<typeof C>) =>
+      resyncedSpec(spec, { ...d, refs: [...d.refs, c] }).queries.find((q) => q.ref === 'C');
+    expect(after(C(300_000))).toEqual({
+      ref: 'C',
+      lang: 'expression',
+      text: 'A / B',
+      scrapeMs: 300_000,
+    });
+    expect(after(C())?.scrapeMs).toBe(60_000);
+    // A data query that the rule has keeps its own, whatever the panel's is.
+    const a = {
+      ...d,
+      refs: d.refs.map((r) => ({
+        ...r,
+        panel: { lang: 'promql', text: 'z', dataInterval: '5m', scrapeMs: 300_000 },
+      })),
+    };
+    expect(resyncedSpec(SPEC, a).queries[0]?.scrapeMs).toBe(60_000);
+  });
+
   it('keeps each query its own language in the preview draft', () => {
     const d = drift();
     const logql = {

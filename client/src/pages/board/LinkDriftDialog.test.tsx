@@ -239,6 +239,28 @@ describe('a data interval of an added query (ADR-0092)', () => {
     expect(saved.spec.queries.find((q) => q.ref === 'B')?.scrapeMs).toBe(60_000);
   });
 
+  it('an expression whose interval is raised says so, also when its text stays', async () => {
+    const own = { ...E, scrapeMs: 60_000 };
+    const f = await fixture({ rule: [A5, own], panel: [A5, E], refs: ['C'], next: next('5m') });
+    const r = await renderDialog(f);
+    await waitFor(() => {
+      const row = r.dialog.querySelector('[data-ref="C"]');
+      expect(row).toHaveTextContent('Data interval 1m');
+      expect(row).toHaveTextContent('Data interval becomes 5m');
+    });
+    cleanup();
+    // C names A only and was set below it; the change is A's text.
+    const low = { ...own, scrapeMs: 30_000 };
+    const A60 = { ...A5, scrapeMs: 60_000 };
+    const g = await fixture({ rule: [A60, low], panel: [A5, E], refs: ['C'], next: [A1, E] });
+    const s = await renderDialog(g);
+    await waitFor(() => {
+      expect(s.dialog.querySelector('[data-ref="C"][data-same]')).toHaveTextContent(
+        'Data interval becomes 1m',
+      );
+    });
+  });
+
   it('a variable that the rule has no value for: says what to do, and no Confirm', async () => {
     const f = await fixture({ rule: [A5, E], panel: [A5, E], refs: ['C'], next: next('$res') });
     const r = await renderDialog(f, { view: 'resync' });

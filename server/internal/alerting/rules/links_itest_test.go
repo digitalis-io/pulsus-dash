@@ -1079,3 +1079,69 @@ func TestPinNewPanelDataInterval(t *testing.T) {
 		})
 	}
 }
+
+// itest:rule-link-lifecycle, ADR-0092: a rule made on a panel stores an interval on its expression too, and
+// the planner takes that one first. A re-sync therefore raises it to the largest of the inputs it then has:
+// else B of every 5 min would be read over A's window and the rule stay silent. It never lowers one, and
+// gives none to an expression without: the planner takes the largest itself.
+func TestResyncRaisesExpressionInterval(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			h := handler(e.svc, e.org)
+			for _, tc := range []struct {
+				name     string
+				own      any // C's scrapeMs before
+				interval string
+				want     any // and after
+				named    any // what the drift answer says C gets
+			}{
+				{"below the new input", 60000, "5m", float64(300000), float64(300000)},
+				{"below an input it had", 30000, "", float64(60000), float64(60000)},
+				{"above them all, by hand", 600000, "5m", float64(600000), nil},
+				{"equal", 300000, "5m", float64(300000), nil},
+				{"none", nil, "5m", nil, nil},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					b := e.boardAt(t, e.org, 42)
+					uid := e.linkedRule(t, b, func(m map[string]any) {
+						cq := map[string]any{"ref": "C", "lang": "expression", "text": "A * 2"}
+						if tc.own != nil {
+							cq["scrapeMs"] = tc.own
+						}
+						m["queries"] = []any{map[string]any{"ref": "A", "lang": "promql", "text": "rate(x[5m])", "scrapeMs": 60000}, cq}
+						m["condition"].(map[string]any)["ref"] = "C"
+						m["links"].([]any)[0].(map[string]any)["refs"] = []string{"C"}
+					})
+					e.saveBoard(t, b, boardJSON(t, "Checkout 43", []any{ratioPanel([4]string{"A", "promql", "rate(x[5m])", "1m"},
+						[4]string{"B", "promql", "rate(y[$__rate_interval])", tc.interval}, [4]string{"C", "expression", "A / B", ""})}, nil))
+					var drift struct {
+						Refs []struct {
+							Ref   string
+							Panel map[string]any
+						} `json:"refs"`
+					}
+					r := do(t, h, http.MethodGet, linkPath(uid, b, "p-1", "/drift"), nil, "")
+					if err := json.Unmarshal(r.raw, &drift); err != nil || len(drift.Refs) != 3 {
+						t.Fatalf("drift %d %s", r.status, r.raw)
+					}
+					if got := drift.Refs[2].Panel["scrapeMs"]; got != tc.named {
+						t.Errorf("drift: C gets %v, want %v", got, tc.named)
+					}
+					r = do(t, h, http.MethodPost, linkPath(uid, b, "p-1", "/resync"), nil, e.etagOf(t, uid))
+					if r.status != http.StatusOK {
+						t.Fatalf("resync %d %s", r.status, r.raw)
+					}
+					spec := r.body["rule"].(map[string]any)["spec"].(map[string]any)
+					for _, q := range spec["queries"].([]any) {
+						if m := q.(map[string]any); m["ref"] == "C" && m["scrapeMs"] != tc.want {
+							t.Errorf("C after the re-sync %v, want scrapeMs %v", m, tc.want)
+						} else if m["ref"] == "A" && m["scrapeMs"] != float64(60000) {
+							t.Errorf("A after the re-sync %v, want its own 60000", m)
+						}
+					}
+				})
+			}
+		})
+	}
+}

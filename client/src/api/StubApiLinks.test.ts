@@ -266,6 +266,39 @@ describe('a data interval between a rule and its panel (ADR-0092)', () => {
     });
   });
 
+  it('a re-sync raises an expression’s interval to its inputs’, never lowers it', async () => {
+    const after = async (own: number) => {
+      const api = new StubApi();
+      const b = await api.createBoard('demo', ratio(null));
+      const queries = [
+        { ref: 'A', lang: 'promql', text: 'rate(x[5m])', scrapeMs: 60_000 },
+        { ref: 'C', lang: 'expression', text: 'A * 2', scrapeMs: own },
+      ] as const;
+      const r = await api.createAlertRule({
+        ...BASE,
+        queries,
+        condition: { ...BASE.condition, ref: 'C' },
+      });
+      const pinned = await api.pinAlertRuleLink(r.uid, '1', {
+        board: b.uid,
+        panel: 'p-1',
+        refs: ['C'],
+      });
+      await api.saveBoard('demo', b.uid, b.etag, ratio('5m'));
+      const d = await api.getAlertRuleLinkDrift(r.uid, b.uid, 'p-1');
+      const out = await api.resyncAlertRuleLink(r.uid, pinned.rule.etag, b.uid, 'p-1', {
+        boardVersion: d.boardVersion ?? 0,
+        panelHash: d.panelHash ?? '',
+      });
+      return [
+        d.refs.find((x) => x.ref === 'C')?.panel?.scrapeMs,
+        out.rule.spec.queries.find((q) => q.ref === 'C')?.scrapeMs,
+      ];
+    };
+    expect(await after(60_000)).toEqual([300_000, 300_000]);
+    expect(await after(600_000)).toEqual([undefined, 600_000]);
+  });
+
   it('a new chart of a rule has the intervals of its queries', async () => {
     const api = new StubApi();
     const b = await api.createBoard('demo', ratio(null));
