@@ -332,6 +332,66 @@ func (e *areaEnv) personalRoot(t *testing.T) string {
 	return storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM folders WHERE owner_id = $1 AND parent_id IS NULL", e.user.Actor.ID)
 }
 
+// Part of itest:signin-local-personal and itest:leaver-boards (#60 part E): alert rules find the boards of an area that is shared as a
+// whole, a deleted one as deleted, and only a leaver's boards forget what came before.
+func TestSharedAreaLinks(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newAreaEnv(t, c)
+			leaver := e.user
+			e.user = e.rc()
+			owner, err := store.Open(linkCtx(t), e.tdb.OwnerURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(owner.Close)
+			for _, x := range []struct {
+				who   *core.RequestCtx
+				share func(ctx context.Context, tx *store.OrgTx) (core.AreaShared, error)
+				db    *store.Db
+				since string
+			}{
+				{e.rc(), func(ctx context.Context, tx *store.OrgTx) (core.AreaShared, error) {
+					a, _, err := boards.New(owner, nil).ShareLocalArea(ctx, tx)
+					return a, err
+				}, owner, "null"},
+				{leaver, func(ctx context.Context, tx *store.OrgTx) (core.AreaShared, error) {
+					return e.boards.ShareLeaver(ctx, tx, core.User{ID: leaver.Actor.ID, Name: "Cleo"})
+				}, e.app, "1"},
+			} {
+				e.user = x.who
+				sub := e.folder(t, "Sub", core.PersonalFolder)
+				board, dead := e.board(t, "Lag", sub), e.board(t, "Dead", core.PersonalFolder)
+				rule := e.rule(t, "on both", board, dead)
+				if err := e.boards.DeleteBoard(linkCtx(t), e.user, dead, 1); err != nil {
+					t.Fatal(err)
+				}
+				if s := e.state(t, rule, board); s != "unlinked·boardMissing@0" {
+					t.Fatalf("before: %s", s)
+				}
+				storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO users (org_id, id, email, display_name, role, active) VALUES ($1, $2, 'cleo@example.org', 'Cleo', 'editor', false) ON CONFLICT DO NOTHING", uuid.UUID(e.org), leaver.Actor.ID)
+				var a core.AreaShared
+				if err := x.db.Tx(linkCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+					var err error
+					a, err = x.share(ctx, tx)
+					return err
+				}); err != nil || a.Boards != 1 {
+					t.Fatalf("share: %+v, %v", a, err)
+				}
+				if s, d := e.state(t, rule, board), e.state(t, rule, dead); s != "inSync@1" || d != "unlinked·boardDeleted@1" {
+					t.Errorf("%s: the links are %s and %s", a.Title, s, d)
+				}
+				if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT coalesce(shared_version::text, 'null') FROM boards WHERE uid = $1", board); got != x.since {
+					t.Errorf("%s: shared_version is %s, want %s", a.Title, got, x.since)
+				}
+				if n, err := e.sweep(linkCtx(t)); err != nil || n != 0 {
+					t.Errorf("the sweeper had %d boards left, %v", n, err)
+				}
+			}
+		})
+	}
+}
+
 // oneTeam reads the rules of one team; it may do everything else.
 type oneTeam struct {
 	authz.Roles
