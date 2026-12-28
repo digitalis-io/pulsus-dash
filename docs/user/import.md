@@ -10,7 +10,7 @@ the folder.
 
 **Is it a dashboard file?** Its name ends in `.json`, and its first lines or its end have names like `"panels"`, `"schemaVersion"`, `"templating"` and `"uid"`; the
 newest form has `"elements"` and `"layout"`. You get it from the export of a dashboard. A file that
-isn't one is named as "This is not a dashboard file", and nothing happens.
+isn't one is named as "Not a dashboard file", and nothing happens.
 
 ## On the screen
 

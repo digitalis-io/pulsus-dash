@@ -169,6 +169,10 @@
   background: var(--row-hover);
 }
 
+.partTitle > span:not(.means) {
+  flex: none;
+}
+
 .number {
   color: var(--text-muted);
   font-weight: var(--font-weight-regular);

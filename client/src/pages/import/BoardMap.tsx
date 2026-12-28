@@ -16,6 +16,8 @@ const FIT = 210;
 const [ROW_MIN, ROW_MAX] = [2.5, 7];
 /** The height of a section's name, CSS px (`--space-5`). */
 const BAND = 20;
+/** A panel is named from this height on, CSS px. */
+const NAMED = 16;
 
 interface Cell {
   readonly panel: PanelSpec;
@@ -44,9 +46,11 @@ function MapCell({
   cell,
   verdict,
   hot,
+  named,
   onPick,
 }: {
   cell: Cell;
+  named: boolean;
   verdict: Verdict | null;
   hot: boolean;
   onPick: () => void;
@@ -77,7 +81,7 @@ function MapCell({
       data-hot={hot ? '' : undefined}
       onClick={onPick}
     >
-      <span className={cx(styles['cellName'])}>{cell.panel.title}</span>
+      {named && <span className={cx(styles['cellName'])}>{cell.panel.title}</span>}
     </div>
   );
 }
@@ -135,6 +139,7 @@ export function BoardMap({
             cell={c}
             verdict={verdictOf(c.panel.id)}
             hot={hot.has(c.panel.id)}
+            named={c.panel.grid.h * row >= NAMED}
             onPick={() => {
               onPick(c.panel.id);
             }}
