@@ -139,6 +139,16 @@ function graphOverride(o: unknown, right: Rec, raw: Rec): Rec {
   return { matcher: { id: re ? 'byRegexp' : 'byName', options: alias }, properties };
 }
 
+/** The colours that an old graph has by series name: before its overrides, which win there too. */
+const aliasColours = (aliases: Rec): Rec[] =>
+  Object.entries(aliases)
+    // One without a name is of no series; one of a longer name can't be matched.
+    .filter(([name]) => name !== '')
+    .map(([name, value]) => ({
+      matcher: { id: 'byName', options: name },
+      properties: [{ id: 'color', value }],
+    }));
+
 function graph(raw: Rec): Modern {
   const lost: string[] = [];
   const [left, right] = [
@@ -154,7 +164,6 @@ function graph(raw: Rec): Modern {
   const bars = flag(raw, 'bars');
   const points = flag(raw, 'points');
   const log = number(left, 'logBase') ?? 1;
-  if (Object.keys(rec(raw, 'aliasColors')).length > 0) lost.push('aliasColors');
   if (list(raw, 'timeRegions').length > 0) lost.push('timeRegions');
   if (bars && lines) lost.push('lines');
   const onRight = list(raw, 'seriesOverrides').some((o) => own(o, 'yaxis') === 2);
@@ -219,6 +228,7 @@ function graph(raw: Rec): Modern {
       fieldConfig: {
         defaults,
         overrides: [
+          ...aliasColours(rec(raw, 'aliasColors')),
           ...list(raw, 'fieldConfig', 'overrides'),
           // One without a name is of no series.
           ...list(raw, 'seriesOverrides')

@@ -29,6 +29,7 @@ import { unitOf } from '../vis/units';
 import { isLegendFormat } from '../vis/legendFormat';
 import { panelApplies } from '../vis/tileFields';
 import { importBoardList } from './boardList';
+import { fixedColourOf, nearColour } from './colours';
 import { importFieldConfig, type RefPlace } from './fieldConfig';
 import { clean, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { modernise, type Modern } from './legacy';
@@ -610,6 +611,25 @@ function plainOnRight(options: Options, vis: Pick<PanelVis, 'unit' | 'fields'>):
 }
 
 const minRows = (kind: string): number => (['stat', 'text', 'gauge'].includes(kind) ? 2 : 3);
+
+/** Takes the colours of its own out of `vis`, and says how many there were. */
+function uncoloured(vis: { fields?: PanelVis['fields'] }, n: Notes): void {
+  const { fields } = vis;
+  if (fields === undefined) return;
+  const { defaults: { colour: all, ...defaults } = {}, overrides = [] } = fields;
+  const own = overrides.filter((o) => o.set.colour !== undefined).length;
+  if (own === 0 && all === undefined) return;
+  const left = overrides.flatMap(({ match, set: { colour: _, ...set } }) =>
+    Object.keys(set).length === 0 ? [] : [{ match, set }],
+  );
+  const kept: PanelVis['fields'] = {
+    ...(Object.keys(defaults).length === 0 ? {} : { defaults }),
+    ...(left.length === 0 ? {} : { overrides: left }),
+  };
+  if (Object.keys(kept).length === 0) delete vis.fields;
+  else vis.fields = kept;
+  n.say('overrideDropped', { count: own + (all === undefined ? 0 : 1), what: 'color' });
+}
 
 /** The members of a panel but those that are only read by people. */
 function choosing(raw: Rec): Rec {
@@ -1251,6 +1271,15 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       }
       case 'stat':
         options = statOptions(raw, single, instant, to);
+        {
+          // A colour without a hue: the figures in the text's, and no ground here (T28-004).
+          const said = fixedColourOf(own(defaults, 'color'));
+          if (said !== null && nearColour(said) === 'none') {
+            options.colourMode = 'none';
+            if (text(raw, 'options', 'colorMode').startsWith('background'))
+              to.say('lineOption', { what: `color ${mode} ${said}` });
+          }
+        }
         break;
       case 'gauge':
         options = gaugeOptions(raw, instant, to);
@@ -1309,6 +1338,8 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
       steps = own1 ?? fieldThresholds(defaults, false);
     else if (coloured && own1 !== null) steps = own1;
     for (const code of steps.codes) to.say(code);
+    // A state wins here over a colour of its own (T28-004); there the colour does.
+    if (as !== 'line' && steps.thresholds !== undefined) uncoloured(field.vis, to);
     // Steps in percent are a share of each series' own limits there; here they are values, of the panel's.
     const shares = steps.codes.some((x) => x === 'thresholdsPercent' || x === 'thresholdsAssumed');
     const bounded = (field.vis.fields?.overrides ?? []).filter(

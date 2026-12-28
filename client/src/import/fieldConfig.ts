@@ -22,6 +22,7 @@ import {
 } from '../boards/fields';
 import { at as path, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { changesValues, isStyle, ownStyle, settle, type Styled } from './lineStyle';
+import { fixedColourOf, joinColours, nearColour, ownColour, Shared } from './colours';
 import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
 import { importUnit } from './units';
@@ -90,7 +91,14 @@ const VALUE_STYLES = new Set(['custom.stacking', 'custom.transform', 'custom.hid
  * One override's properties as ours, for a panel of `kind` with the `custom` members `panel`, and what of them has
  * no place there.
  */
-function propsOf(xs: readonly unknown[], kind: DataVisKind, panel: Rec, notes: Note[], at: string) {
+function propsOf(
+  xs: readonly unknown[],
+  kind: DataVisKind,
+  panel: Rec,
+  notes: Note[],
+  at: string,
+  shared: Shared,
+) {
   const takes = FIELD_KIND_PROPS[kind]?.set ?? [];
   const set: FieldProps = {};
   const lost = { look: [] as string[], values: [] as string[] };
@@ -145,6 +153,16 @@ function propsOf(xs: readonly unknown[], kind: DataVisKind, panel: Rec, notes: N
         // Hidden in the legend or tooltip only: a look. Hidden in the chart: here it is drawn.
         (flag(v, 'viz') || flag(v, 'graph') ? lost.values : lost.look).push(id);
         break;
+      case 'color': {
+        const named = fixedColourOf(v);
+        const got = named === null || !takes.includes('colour') ? null : ownColour(named, kind);
+        if (named === null || got === null) lost.look.push(id);
+        else {
+          set.colour = got;
+          shared.add(named, got);
+        }
+        break;
+      }
       case 'mappings': {
         const m = mappingsOf(Array.isArray(v) ? (v as unknown[]) : []);
         if (m.noValue !== null) set.noValue ??= cps(m.noValue, MAX_NO_VALUE);
@@ -206,6 +224,7 @@ export function importOverrides(
   panel: Rec,
   refOf: RefPlace,
   at: string,
+  shared: Shared = new Shared(),
 ): { readonly overrides: FieldOverride[]; readonly notes: Note[] } {
   const notes: Note[] = [];
   const overrides: FieldOverride[] = [];
@@ -216,20 +235,23 @@ export function importOverrides(
     const props = list(o, 'properties');
     if (props.length === 0) continue;
     const here: Note[] = [];
-    const { set, lost, mine } = propsOf(props, kind, panel, here, at);
+    const { set, lost, mine } = propsOf(props, kind, panel, here, at, shared);
     const match = matcherOf(own(o, 'matcher'), refOf);
     if (match === 'elsewhere') continue;
     look.push(...lost.look);
     values.push(...lost.values);
     notes.push(...here);
     if (Object.keys(set).length === 0) continue;
-    const { style } = set;
-    if (match === null && style !== undefined && Object.keys(set).length === 1) {
-      // Which series it is of isn't known: a look is lost, no more.
-      if (!changesValues(style)) {
-        look.push(...Object.keys(mine).map((k) => `${CUSTOM}${k}`));
-        continue;
-      }
+    const { style, colour, ...rest } = set;
+    // Which series it is of isn't known: a look is lost, no more.
+    if (
+      match === null &&
+      Object.keys(rest).length === 0 &&
+      (style === undefined || !changesValues(style))
+    ) {
+      look.push(...Object.keys(mine).map((k) => `${CUSTOM}${k}`));
+      if (colour !== undefined) look.push('color');
+      continue;
     }
     if (match === null) {
       const m = path(o, 'matcher', 'options');
@@ -252,7 +274,7 @@ export function importOverrides(
     notes.push(note('overrideDropped', at, { count: look.length, what: count(look) }));
   if (values.length > 0)
     notes.push(note('overrideValues', at, { count: values.length, what: count(values) }));
-  return { overrides, notes };
+  return { overrides: joinColours(overrides), notes };
 }
 
 /** The left or right axis of a line's `custom` members; null when nothing is set. */
@@ -371,9 +393,21 @@ export function importFieldConfig(
     else first.push({ match: NUMBERS, set: { displayName: t } });
   }
   const mode = text(d, 'color', 'mode');
+  const shared = new Shared();
+  const fixed = fixedColourOf(own(d, 'color'));
+  const all = fixed === null ? null : ownColour(fixed, kind);
+  const kindTakes = FIELD_KIND_PROPS[kind];
   const byValue = mode.startsWith('continuous-');
   if (byValue) say('colourByValue', { mode });
-  else if (mode === 'fixed' || mode === 'shades')
+  else if (fixed !== null && all !== null && kindTakes?.set.includes('colour') === true) {
+    shared.add(fixed, all);
+    if (kindTakes.defaults.includes('colour')) defaults.colour = all;
+    else first.unshift({ match: NUMBERS, set: { colour: all } });
+    // There every series has a shade of its own.
+    if (mode === 'shades') say('lineOption', { what: `color ${mode} ${fixed}` });
+  } else if (kind === 'stat' && fixed !== null && nearColour(fixed) === 'none') {
+    // `panels.ts` writes its figures in the text's colour, and says what that doesn't cover.
+  } else if (mode === 'fixed' || mode === 'shades')
     say('lineOption', { what: `color ${mode} ${text(d, 'color', 'fixedColor')}`.trim() });
   else if (mode !== '' && mode !== 'thresholds' && mode !== 'palette-classic')
     say('lineOption', { what: `color ${mode}` });
@@ -388,7 +422,7 @@ export function importFieldConfig(
   const xs = list(source, 'overrides');
   let overrides: FieldOverride[] = [];
   if (takes) {
-    const got = importOverrides(xs, kind, custom, refOf, at);
+    const got = importOverrides(xs, kind, custom, refOf, at, shared);
     const all = [...first, ...got.overrides];
     overrides = all.slice(0, MAX_FIELD_OVERRIDES);
     notes.push(...got.notes);
@@ -405,6 +439,10 @@ export function importFieldConfig(
     if (rest.length > 0) say('overrideDropped', { count: rest.length, what: count(rest) });
     if (units.length > 0) say('overrideValues', { count: units.length, what: count(units) });
   }
+  // Bars that are the rows of a table have one colour as well.
+  if (rows) overrides = first.filter((o) => o.set.colour !== undefined);
+  const alike = shared.args();
+  if (alike !== null) say('coloursShared', alike);
   const fields: FieldConfig = {
     ...(Object.keys(defaults).length === 0 ? {} : { defaults }),
     ...(overrides.length === 0 ? {} : { overrides }),
