@@ -28,6 +28,15 @@ export const VIRTUAL_GROUP: Rolldown.CodeSplittingGroup = {
 };
 
 /**
+ * #60: the guard before a page leaves is shared by the board, the rule editor and the contact pages. The contacts group would take
+ * it in as a dependency, and the board would load that whole chunk (`on-demand-in-route`), so it comes before it.
+ */
+export const LEAVE_GROUP: Rolldown.CodeSplittingGroup = {
+  name: 'unsaved',
+  test: /[\\/]src[\\/]state[\\/]leaveGuard\.ts$/,
+};
+
+/**
  * #764: what the contact point list, its editor and the routing page share is one chunk. By importer
  * set, Rolldown would cut it into three small ones that compress worse.
  */

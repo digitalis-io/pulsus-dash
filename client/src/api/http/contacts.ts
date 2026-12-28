@@ -35,8 +35,8 @@ const KIND: Readonly<Record<number, ApiErrorKind>> = {
   503: 'unavailable',
 };
 
-/** The error of a refused save whose answer holds what is stored now. */
-type ConflictOf = (current: never) => ApiError;
+/** The error of a refused save whose answer holds what is stored now; `reason` is its `hint.reason`. */
+type ConflictOf = (current: never, reason?: string) => ApiError;
 
 function contactError(status: number, body: unknown, conflict: ConflictOf): ApiError {
   const b = (body ?? {}) as Refusal;
@@ -44,8 +44,10 @@ function contactError(status: number, body: unknown, conflict: ConflictOf): ApiE
   if (b.usedBy !== undefined) {
     return new ContactUsedByError(b.error?.code as unknown as ContactUsedByReason, b.usedBy);
   }
-  if (status === 409 && b.current !== undefined) return conflict(b.current as never);
   const hint = b.error?.hint;
+  if (status === 409 && b.current !== undefined) {
+    return conflict(b.current as never, hint?.['reason'] as string | undefined);
+  }
   return new ApiError(KIND[status] ?? 'unknown', message, {
     fields: (b.error?.fields ?? []).map((f) => ({
       pointer: f.pointer,

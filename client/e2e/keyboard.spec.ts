@@ -563,6 +563,21 @@ async function shellLoops(s: Script): Promise<void> {
     await expect(user).toBeFocused();
   });
 
+  await test.step('L13c Access tokens (#60)', async () => {
+    const user = page.getByRole('button', { name: 'AA, user menu: Ada Admin' });
+    const mine = page.getByRole('dialog', { name: 'Access tokens' });
+    await s.menuItem('button "AA, user menu: Ada Admin"', 'Access tokens…');
+    await expect(mine).toContainText('You have no tokens.');
+    await s.on('button "New token…"');
+    const form = page.getByRole('dialog', { name: 'New token' });
+    await expect(form).toBeVisible();
+    await press('Escape');
+    await expect(form).toBeHidden();
+    await s.on('button "Close"');
+    await expect(mine).toBeHidden();
+    await expect(user).toBeFocused();
+  });
+
   await test.step('L14 Page links', async () => {
     await s.goto('/t/demo/board/zzz');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Board not found');

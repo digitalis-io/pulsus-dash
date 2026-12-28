@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Proposed |
 | **Amends** | [ADR-0089](0089-local-users-beside-oidc.md) (who a request comes from: a third way beside a session and, while sign-in is off, the local principal) |
-| **Source** | #60, access tokens parts A and B; takes service accounts and tokens out of #392 |
+| **Source** | #60, access tokens parts A to C; takes service accounts and tokens out of #392 |
 | **See** | [T06](../technical/T06-bff-architecture.md) §4.11, T06-023; [T11](../technical/T11-postgres-schema.md) §4.2, T11-027; [T18](../technical/T18-security.md) §4.1; [11](../product/11-enterprise.md) ENT-002, ENT-015, ENT-017 |
 
 ## Context
@@ -39,7 +39,8 @@ programs tokens before sign-in is turned on, or that day stops all of them.
 12. **People make tokens of their own**, see and end those only, and no administrator can make one for them. Administrators see all, without the secret, and can end them. A new password that an administrator gives ends the person's own, and
    its answer lists the live ones that the person made for service accounts.
 13. **Service accounts are disabled, never deleted**, and keep their names. The refusal of a taken name brings the account that has it, so a program can enable it again.
-14. **One token holds 10 live feeds at most on a node**, apart from its 20 requests at once.
+14. **The pages show a token once,** in a dialog that asks before it closes uncopied. Its text is in that dialog's state only: no cache, store, address or log has it. The lists have its last four characters.
+15. **One token holds 10 live feeds at most on a node**, apart from its 20 requests at once.
 
 ## Consequences
 

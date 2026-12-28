@@ -193,6 +193,9 @@ group. `unit:initial-chunk-group` pins the order and the group's match.
 Routing page share (`alerts/contacts`, `pages/alerts/shared`, their strings and styles) in one chunk,
 `contacts-*`. By importer set it would be three small chunks that compress 950 B worse.
 
+**The leave guard's chunk (#60).** `LEAVE_GROUP` puts `state/leaveGuard.ts`, which the board, the rule editor and the contact pages share, in a chunk of its own, `unsaved-*`. It comes before `CONTACTS_GROUP`, which would take it in as a
+dependency: then the board's route would load the contacts chunk (`on-demand-in-route`).
+
 Two findings guard the result in every build `bundle-size.ts` measures:
 
 - `lazy-in-initial`: a `required.lazyModules` entry (for example
@@ -754,7 +757,7 @@ The engine suite ([below](#the-engine-in-the-browser-part-c1)) proves the defaul
    been applied (Part C's development stack is one way to get one), for example
    `postgres://pulsus_app@localhost:55432/pulsus_e2e?sslmode=disable`.
 
-3. For the specs with sign-in on (`sign-in`, `session-ends`, `users-page`, `golden-sign-in`, `golden-users`; #60) set `E2E_PG_SIGNIN_APP_URL` and
+3. For the specs with sign-in on (`sign-in`, `session-ends`, `users-page`, `tokens`, `golden-sign-in`, `golden-users`, `golden-tokens`; #60) set `E2E_PG_SIGNIN_APP_URL` and
    `E2E_PG_SIGNIN_OWNER_URL` to a second, empty database of the same cluster, since the switch is the database's. Without
    them these specs skip. `serve.sh signin 4178` runs the http build on it, adds three people and turns sign-in on
    by SQL (`server/internal/store/e2esignin`); a second dev server listens on 5175. `sign-in-switch` runs the real commands, so it has

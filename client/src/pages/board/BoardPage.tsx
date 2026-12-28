@@ -23,7 +23,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Link, useBlocker, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { chunkLoader } from '../../app/chunkLoader';
 import { useApi, useBoardPrefs } from '../../app/providers';
 import { useChunk } from '../../app/useChunk';
@@ -111,6 +111,7 @@ import { displayOf, type VarState } from '../../boards/resolveVariables';
 import { shownTitle } from '../../boards/shownTitle';
 import { useVariableLists } from '../../boards/useVariableLists';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
+import { useLeaveGuard } from '../../state/leaveGuard';
 import { useUnsaved } from '../../state/unsaved';
 import pages from '../pages.module.css';
 import styles from './Board.module.css';
@@ -382,10 +383,7 @@ function BoardEditor({
   }, [location, navigate, latest, clock, timeZone, isLeaving]);
 
   // Leaving for another page asks first; time and refresh changes (same path) never do.
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      dirty && currentLocation.pathname !== nextLocation.pathname,
-  );
+  const guard = useLeaveGuard(dirty);
   useUnsaved(dirty);
   // A member or a value this version doesn't know (#888): a server newer than this page. The panels draw what they
   // understand; nothing is written from it, a board, a rule or a threshold, until the page is new.
@@ -1171,16 +1169,7 @@ function BoardEditor({
           />
         )}
       </div>
-      {blocker.state === 'blocked' && (
-        <BoardGuard
-          onKeep={() => {
-            blocker.reset();
-          }}
-          onDiscard={() => {
-            blocker.proceed();
-          }}
-        />
-      )}
+      {guard.asked && <BoardGuard onKeep={guard.stay} onDiscard={guard.leave} />}
       {doneGuard && (
         <BoardGuard
           onKeep={() => {

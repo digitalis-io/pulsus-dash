@@ -47,6 +47,7 @@
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubImports } from './stub/imports';
 import type { StubContacts } from './stub/contacts';
+import type { StubTokens } from './stub/tokens';
 import type { StubUsers } from './stub/users';
 import type { StubEvents } from './stub/events';
 import type { StubRouting } from './stub/routing';
@@ -1453,6 +1454,11 @@ export class StubApi implements Api {
       (m) => new m.StubUsers(this.now, this.seed.session.user.id),
     );
     return this.usersStore;
+  }
+
+  /** Of the same people. */
+  async tokens(): Promise<StubTokens> {
+    return (await this.users()).tokens;
   }
 
   /** The stub's contact points; tests replace them (`reset`). */

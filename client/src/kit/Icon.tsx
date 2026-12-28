@@ -47,6 +47,7 @@ export type IconName =
   | 'cuboid'
   | 'filter'
   | 'lock'
+  | 'key'
   | 'list'
   | 'tags'
   | 'compass'
@@ -111,6 +112,7 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   cuboid: styles['cuboid'],
   filter: styles['filter'],
   lock: styles['lock'],
+  key: styles['key'],
   list: styles['list'],
   tags: styles['tags'],
   compass: styles['compass'],

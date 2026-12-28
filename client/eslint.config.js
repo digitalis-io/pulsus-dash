@@ -15,6 +15,12 @@ const URL_SEARCH_IMPORTS = {
   importNames: ['useSearchParams', 'createSearchParams'],
   message: 'Read and write the URL search only through src/state/ (contextSearch.ts).',
 };
+// The router asks only the last blocker, so a second one hides the first (#60).
+const LEAVE_IMPORTS = {
+  name: 'react-router',
+  importNames: ['useBlocker'],
+  message: 'Hold the page with useLeaveGuard (src/state/leaveGuard.ts).',
+};
 
 // The query languages of T09 §5.1: no `src/editor/lang/<id>/` imports another (ADR-0018).
 const LANG_IDS = ['promql', 'logql', 'traceql', 'profile'];
@@ -27,7 +33,7 @@ const languageIsolation = LANG_IDS.map((lang) => {
       'no-restricted-imports': [
         'error',
         {
-          paths: [URL_SEARCH_IMPORTS],
+          paths: [URL_SEARCH_IMPORTS, LEAVE_IMPORTS],
           patterns: [
             {
               regex: `^(\\.\\./)+(${others})(/|$)|(^|/)lang/(${others})(/|$)`,
@@ -183,7 +189,7 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          paths: [URL_SEARCH_IMPORTS],
+          paths: [URL_SEARCH_IMPORTS, LEAVE_IMPORTS],
         },
       ],
     },
@@ -198,7 +204,7 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          paths: [URL_SEARCH_IMPORTS],
+          paths: [URL_SEARCH_IMPORTS, LEAVE_IMPORTS],
           patterns: [
             {
               regex: '^(?!\\.\\./api$|\\./[^/]+$|virtual:dash-engine(?:-st)?$)',

@@ -83,7 +83,8 @@ page opened by a role that may only look is locked as a managed rule is. Losing 
 
 ## The Users page
 
-`pages/admin/UsersPage.tsx`, its dialogs in `UserDialogs.tsx`, the wording of states and refusals in `usersModel.ts`. The strings are
+`pages/admin/UsersPage.tsx` has the switch between three views, `?view=` in the address (`state/useUsersView.ts`): `PeopleView.tsx`, `AccountsView.tsx` and `TokensView.tsx`
+([below](#service-accounts-and-tokens)). The people's dialogs are in `UserDialogs.tsx`, the wording of states and refusals in `usersModel.ts`, and what all dialogs share in `dialogParts.tsx`: one change at a time, the field for the own password, the roles. The strings are
 `i18n/messages.users.ts`, and the calls `api/users.ts`: `Api.users()` loads both sides' code with the page, so the first load has only the route.
 
 - **It decides nothing.** `kept` in a user says what is disabled and why; `sign_in.off` turns the page into a notice.
@@ -91,13 +92,42 @@ page opened by a role that may only look is locked as a managed rule is. Losing 
   move the menu's tree is read again.
 - **A temporary password** is in the state of the dialog that shows it, never in a query's or mutation's cache: so there is no
   `useMutation` here. The dialog can't be closed while the answer is on its way, `useUnsaved` keeps the tab from reloading
-  over it, and `useStay` holds Back.
+  over it, and `useStay` holds Back ([who holds the page](#who-holds-the-page)).
 - **"Not done" only when that is certain:** a 503 other than `sign_in.busy` may come from the end of the transaction, so it reads as a lost answer.
 - **An edit sends only what the person changed.** On `users.changed` the dialog says what the other one did, takes it over where this
   person had typed nothing, and waits for another press.
 
+## Service accounts and tokens
+
+| Where | What |
+|---|---|
+| `pages/admin/AccountsView.tsx`, `AccountDialogs.tsx` | service accounts, each row opening to its tokens |
+| `pages/admin/TokensView.tsx` | everybody's tokens |
+| `shell/AccessTokensDialog.tsx` | one's own, from the user menu; asked for with the password's dialog as the menu opens, only with sign-in on |
+| `pages/admin/TokenDialogs.tsx` | a new token, its text shown once, revoking: the same for all three |
+| `pages/admin/tokensModel.ts`, `i18n/messages.tokens.ts`, `api/tokens.ts` | states and refusals, strings, calls |
+
+- **The text of a token is in the state of `NewTokenDialog`** from the answer until that dialog closes. `onMade` hands on the token without it, and there is no `useMutation`, so no cache, store, address or log has it. `unit:tokens-page` and
+  `e2e:tokens` look for it in all of them. It is selected as it opens.
+- **Until it has been copied nothing leaves the dialog without a question:** Escape, a click beside it, Done and Back; for a reload `useUnsaved` has the browser ask. What counts is what the clipboard has: copying the whole token by hand counts too, and copying the id, or a part of the token, afterwards holds the dialog again until the token is copied anew.
+- **The own password** is `useOwn`, the field of the Users page. A new token always asks. For a service account the page expects the question by the server's rule (`doesMore`: a live token may do more after the change); when the
+  server asks where the page didn't expect it, the field appears.
+- **Lifetimes** come from the list's `defaultDays` and `maxDays` (`lifetimes`); the page has only the usual steps between them.
+- **`service_accounts.changed`** goes as `users.changed` does. `service_accounts.exists` brings the account that has the name, and the dialog leads to it: to its row, or to enabling it.
+- **A lost answer to a new token**, a 500, or a 502 or 504 of a proxy reads as "may have been made": the list shows it, without its text.
+- **After a new password** for somebody the dialog lists `madeTokens`. After one's own, `TokensGoOn` says how many of one's tokens go on.
+- `sign_in.off` turns both views into a notice with the commands.
+
+## Who holds the page
+
+`state/leaveGuard.ts` is the only place with the router's `useBlocker`, and lint refuses it elsewhere. The router asks only the blocker that was registered last, whether it holds or not, so a dialog with a blocker of its own would hide
+the question of the page beneath. `useLeaveGuard(on, …)` asks everybody who holds:
+
+- **Who refuses** (`refuse`: a password or token that shows only once, or an answer with one on its way) stops every step, and nobody is asked.
+- **Else each asks in turn**, the last one first: a changed board, rule, contact point or routing. The page leaves when all agree. Steps on the same page, such as another time range, go through.
+
 ## Tests
 
-`unit:session-gate`, `unit:session-end`, `unit:sign-in-card`, `unit:storage-keys`, `unit:can`, `unit:users-page`; `e2e:sign-in`, `e2e:sign-in-dev-server`,
-`e2e:session-ends-while-editing`, `e2e:session-other-user`, `e2e:sign-out-leaves-nothing`, `e2e:switch-while-editing`, `e2e:users-page`, `golden:sign-in`, `golden:users`. The browser tests need
+`unit:session-gate`, `unit:session-end`, `unit:sign-in-card`, `unit:storage-keys`, `unit:can`, `unit:users-page`, `unit:tokens-page`, `unit:my-tokens`, `unit:tokens-model`, `unit:tokens-api`, `unit:leave-guard`, `unit:leave-under-tokens`; `e2e:sign-in`, `e2e:sign-in-dev-server`,
+`e2e:session-ends-while-editing`, `e2e:session-other-user`, `e2e:sign-out-leaves-nothing`, `e2e:switch-while-editing`, `e2e:users-page`, `e2e:tokens`, `golden:sign-in`, `golden:users`, `golden:tokens`. The browser tests need
 [a second database, and a third for the switch](../development/build-and-ci.md#end-to-end-tests).

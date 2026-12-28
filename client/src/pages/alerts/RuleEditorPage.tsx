@@ -18,7 +18,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCan } from '../../app/can';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { useBlocker, useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import {
   draftFromExplore,
   draftFromSpec,
@@ -60,6 +60,7 @@ import { useShellRoute } from '../../shell/useShellRoute';
 import { useTimeContext } from '../../state/useTimeContext';
 import { useArrival } from '../../state/useArrival';
 import { useIsLeaving } from '../../state/useLeaving';
+import { useLeaveGuard } from '../../state/leaveGuard';
 import { useUnsaved } from '../../state/unsaved';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
@@ -602,10 +603,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   }, []);
 
   // The leave guard (§4.2).
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      !allowNav.current && dirty && currentLocation.pathname !== nextLocation.pathname,
-  );
+  const guard = useLeaveGuard(dirty, { allowed: allowNav });
   useUnsaved(dirty);
 
   /** Read the rule again for an unresolved pin: only the read, never the pin (review r1 #1). */
@@ -974,14 +972,12 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           onDelete={() => void remove()}
         />
       )}
-      {blocker.state === 'blocked' && (
+      {guard.asked && (
         <LeaveGuard
-          onKeep={() => {
-            blocker.reset();
-          }}
+          onKeep={guard.stay}
           onDiscard={() => {
             alive.current = false;
-            blocker.proceed();
+            guard.leave();
           }}
         />
       )}

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.224-rc · 2026-12-28 |
+| **Version** | 1.225-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1201,7 +1201,10 @@ the merge train), nightly (release blocker).
 | `golden:sign-in` | #60: The page, its states and the cover in both themes and three sizes, with axe | PR | yes |
 | `itest:users-api` | #60: Adding, changing, disabling and resetting users: the last administrator, one's own account and somebody just demoted are refused; of two changes at once one is told; open sessions follow; no password in a log or the audit; all refused while sign-in is off | PR | yes |
 | `unit:users-page` | #60: The list, the password shown once and in no cache, why something is disabled, another administrator's change in between | PR | yes |
+| `unit:tokens-page`, `unit:my-tokens` | #60: The text of a token is in the dialog that shows it and in no cache, store, address or log; every way out asks until it is copied; the own password by the server's rule; what somebody else changed, and a name that is taken; the views while sign-in is off | PR | yes |
+| `unit:leave-guard`, `unit:leave-under-tokens` | #60: Whoever holds the page is heard, whatever dialog lies over it: a changed board and rule under New token, a copied token and Revoke; all who hold must agree | PR | yes |
 | `e2e:users-page` | #60: Add, first sign-in with the temporary password, a role and a disabling seen by the other browser; axe | PR | yes |
+| `e2e:tokens` | #60: Make, copy, leave without copying (asked), revoke: a program with the token gets 200, then 401; its text is nowhere once the dialog has closed; one's own, ended by an administrator; on the stub too; axe | PR | yes |
 | `itest:signin-local-personal` | #60: Turning sign-in on: the Personal area that everybody shared is a folder in Shared for every user, six levels deep, without an owner anywhere, numbered when its name is taken; it can be renamed, emptied and deleted | PR | yes |
 | `itest:sign-in-off-on` | #60: Off and on again: people's own areas are hidden and come back, what was made meanwhile is a second folder, `private` follows; in 50 rounds beside a first write to Personal no area is left that nobody can open | PR | yes |
 | `itest:sign-in-on-refuses` | #60: No able administrator, no live node, an older one, one without trusted proxies, without a KEK or with another, an older schema: refused with the reason, nothing changed. A new database starts with sign-in on, one that exists stays off | PR | yes |
@@ -1242,6 +1245,7 @@ the merge train), nightly (release blocker).
 | `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
 | `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
+| `golden:tokens` | #60: Service accounts, everybody's tokens, one's own, and their dialogs, in both themes and on a phone | PR | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
 | `itest:annotations-scope` | C + c10 + c11: full → 10 rows; P_eu in pages of 3 → `[c11, c6, c2]`, `[c1, c5]`; P_shop → c11, c6, c2 with c11's text and tag unchanged and its entity `service shop / payments`; P_shop with checkout@e1 → `[]`, `"orgWideHidden": null`; c10 and checkout@e2 in no structured field, page, cursor, count, CSV entity cell or Inspector fact; unset → 403; P_shop creates checkout@e1 → 403 `annotations.entity.scope`, no entity → 403 `annotations.scope`, payments@e1 → 201 (T12-018; #181) | PR | yes |
@@ -2110,8 +2114,9 @@ Meta-testing:
 | 1.220-rc | 2026-12-28 | #888 part D2: §7.1 adds `unit:board-spec-description`, `unit:panel-description`, `unit:panel-description-sanitise`, `unit:board-newer-values`, `unit:panel-boundary`, `unit:import-description` and `e2e:panel-description`; `itest:board-spec-old-binary` v40 |
 | 1.221-rc | 2026-12-28 | #60 access tokens part A: §7.1 adds the gates `unit:token-format` to `itest:tokens-command`; `itest:api-guide` runs with a token; `itest:sign-in-places` one rule for sessions and tokens |
 | 1.222-rc | 2026-12-28 | #888 part D3: §7.1 adds `unit:board-spec-legend`, `unit:legend-layout`, `unit:legend-beside`, `unit:import-legend`, `e2e:board-legend-beside` and the golden `legend-beside`; `itest:board-spec-old-binary` v41 |
-| 1.223-rc | 2026-12-28 | #60 access tokens part B: §7.1 adds `itest:token-feed-places`, `itest:me-tokens`, `itest:service-accounts-api`, `itest:own-password`, `itest:stolen-session-waits`, `itest:password-reset-told`, `itest:stolen-session-guesses` and `itest:password-changed-meanwhile` |
+| 1.225-rc | 2026-12-28 | #60 access tokens part C: §7.1 adds `unit:tokens-page`, `unit:my-tokens`, `unit:leave-guard`, `unit:leave-under-tokens`, `e2e:tokens` and `golden:tokens` |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |
+| 1.223-rc | 2026-12-28 | #60 access tokens part B: §7.1 adds `itest:token-feed-places`, `itest:me-tokens`, `itest:service-accounts-api`, `itest:own-password`, `itest:stolen-session-waits`, `itest:password-reset-told`, `itest:stolen-session-guesses` and `itest:password-changed-meanwhile` |
 | 1.219-rc | 2026-12-28 | #877 part 2: §7.1 the tests of dragging and filtering in the board tree |
 | 1.218-rc | 2026-12-28 | #565 part C: §7.1 adds `unit:board-spec-tile-fields`, `unit:tile-fields`, `unit:field-surfaces` and `e2e:tile-fields`; `itest:board-spec-old-binary` v39 |
 | 1.217-rc | 2026-12-28 | #60 part E: §7.1 adds the gates of the day sign-in is turned on, `itest:signin-local-personal` to `e2e:switch-while-editing` |
