@@ -311,7 +311,7 @@ test.describe('e2e:tokens, nothing gets lost beneath a dialog', () => {
     const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
     await page.getByRole('button', { name: 'Copy token' }).click();
     await expect(page.getByText('Copied.')).toBeVisible();
-    await page.getByRole('button', { name: 'Copy the id' }).click();
+    await page.getByRole('button', { name: 'Copy the id', exact: true }).click();
     await expect(page.getByText('The id is in the clipboard now, not the token.')).toBeVisible();
     expect(await clipboard()).toBe('s-terraform');
     await page.keyboard.press('Escape');
