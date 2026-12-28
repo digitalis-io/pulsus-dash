@@ -851,7 +851,7 @@ characters and the title 200. Components call `usePanelTitle(panel)` or `useShow
 `$` doesn't read the context, so it renders for no pick. As stored: the title fields, the board's title, a copy's title, links on
 alert pages, the import screen. Without a component:
 
-- **Announcements** get the states with the action (`keyOp`, `duplicatePanel`), so a text that was said doesn't change later.
+- **Announcements** get `shown`, the states of that moment, with the action (`keyOp`, `duplicatePanel`), so a text that was said doesn't change later.
 - **Alert windows** open on `shownPanel(saved, states)`: the rule's title is the shown one, and its link, by panel id and query hash,
   doesn't depend on it.
 - **A stat's own colour** comes from the stored title (`colourOf`), so another pick doesn't recolour the panel.

@@ -103,6 +103,7 @@ import { FollowGate, FollowGateContext } from '../../state/followGate';
 import { useBoardParams } from '../../state/useBoardParams';
 import { useIsLeaving } from '../../state/useLeaving';
 import type { VarState } from '../../boards/resolveVariables';
+import { shownTitle } from '../../boards/shownTitle';
 import { useVariableLists } from '../../boards/useVariableLists';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
 import { useUnsaved } from '../../state/unsaved';
@@ -653,9 +654,16 @@ function BoardEditor({
   }, []);
   // What the variables have picked, for the announcements (#888 A3c): read when one is made.
   const statesRef = useRef<ReadonlyMap<string, VarState>>(NO_STATES);
-  const onKeyOp = useCallback((id: string, op: LayoutOp) => {
-    dispatch({ type: 'keyOp', id, op, states: statesRef.current });
+  const shownNow = useCallback(() => {
+    const states = statesRef.current;
+    return (title: string): string => shownTitle(title, states);
   }, []);
+  const onKeyOp = useCallback(
+    (id: string, op: LayoutOp) => {
+      dispatch({ type: 'keyOp', id, op, shown: shownNow() });
+    },
+    [shownNow],
+  );
   // Closing the editor. In a one-panel edit a change is saved first: the dialog stays open, with
   // the status, until the save lands (`saveOk` then returns to View mode) or shows why it did not.
   const requestClose = (): boolean => {
@@ -676,11 +684,14 @@ function BoardEditor({
     setSolo(false);
   };
   // From the panel menu (plan #64 Q3): the change needs a save, so it enters Edit mode.
-  const onDuplicate = useCallback((id: string) => {
-    setSolo(false);
-    dispatch({ type: 'enterEdit' });
-    dispatch({ type: 'duplicatePanel', id, states: statesRef.current });
-  }, []);
+  const onDuplicate = useCallback(
+    (id: string) => {
+      setSolo(false);
+      dispatch({ type: 'enterEdit' });
+      dispatch({ type: 'duplicatePanel', id, shown: shownNow() });
+    },
+    [shownNow],
+  );
   const onRemove = useCallback((id: string) => {
     setSolo(false);
     dispatch({ type: 'enterEdit' });
@@ -733,7 +744,7 @@ function BoardEditor({
           dispatch({ type: 'layout', grid: ref, items });
         }}
         onBlocked={(p) => {
-          dispatch({ type: 'announce', text: blockedText(p, statesRef.current) });
+          dispatch({ type: 'announce', text: blockedText(p, shownNow()) });
         }}
         renderPanel={(p) => <PanelFrame {...panelProps(p)} />}
       />

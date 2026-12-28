@@ -24,10 +24,8 @@ import type {
 import type { SectionOverrides } from '../state/boardParams';
 import { isDataPanel, isWidgetKind, isWidgetPanel } from '../widgets/spec';
 import { t } from '../i18n/t';
-import type { ShownState } from './boardRunContext';
 import type { HeldFields } from './fields';
 import { applyOp, firstFree, fits, type LayoutOp, overlaps } from './layout';
-import { shownTitle } from './shownTitle';
 import { canonicalJson, MAX_PANELS, MAX_SECTIONS, nextPanelId, nextSectionId } from './spec';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'failed' | 'invalid' | 'discardFailed';
@@ -88,10 +86,10 @@ export type BoardAction =
     }
   | { type: 'updateWidget'; id: string; patch: WidgetPatch }
   | { type: 'removePanel'; id: string }
-  | { type: 'duplicatePanel'; id: string; states?: States }
+  | { type: 'duplicatePanel'; id: string; shown?: Shown }
   | { type: 'select'; id: string | null }
   | { type: 'layout'; grid: GridRef; items: LayoutItem[] }
-  | { type: 'keyOp'; id: string; op: LayoutOp; states?: States }
+  | { type: 'keyOp'; id: string; op: LayoutOp; shown?: Shown }
   | { type: 'setTime'; time: TimeRangeSpec | null }
   /** The refresh and zone the board opens with (board spec v13, #294); null removes both. */
   | {
@@ -191,25 +189,24 @@ function gridOf(spec: BoardSpec, id: string): GridRef | null {
   return allPanels(spec).find((x) => x.panel.id === id)?.grid ?? null;
 }
 
-/** The variables' states as an announcement is made (#888 A3c); none: a title as stored. */
-type States = ReadonlyMap<string, ShownState>;
+/**
+ * A title as the board shows it when an announcement is made (#888 A3c); absent: as stored. The page gives it, since
+ * this module is in the initial JS and `shownTitle` isn't.
+ */
+type Shown = (title: string) => string;
 
 /** A panel's name in an announcement: its title as the board shows it then. */
-const nameOf = (p: PanelSpec, states: States | undefined): string =>
-  p.title === ''
-    ? t('panel.untitled')
-    : states === undefined
-      ? p.title
-      : shownTitle(p.title, states);
+const nameOf = (p: PanelSpec, shown: Shown | undefined): string =>
+  p.title === '' ? t('panel.untitled') : (shown?.(p.title) ?? p.title);
 
 /** `{title}: column {x}, row {y}, {w} × {h}` (1-based column and row). */
 function position(
   id: 'panel.moved' | 'panel.blocked',
   p: PanelSpec,
-  states: States | undefined,
+  shown: Shown | undefined,
 ): string {
   return t(id, {
-    title: nameOf(p, states),
+    title: nameOf(p, shown),
     x: p.grid.x + 1,
     y: p.grid.y + 1,
     w: p.grid.w,
@@ -224,8 +221,8 @@ function copyTitle(title: string): string {
 }
 
 /** The live-region text of a refused pointer drop or keyboard step. */
-export function blockedText(p: PanelSpec, states?: States): string {
-  return position('panel.blocked', p, states);
+export function blockedText(p: PanelSpec, shown?: Shown): string {
+  return position('panel.blocked', p, shown);
 }
 
 const EDITS: ReadonlySet<BoardAction['type']> = new Set([
@@ -431,7 +428,7 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       return {
         ...edited(s, withPanels(s.draft, grid, [...panelsOf(s.draft, grid), copy])),
         held: heldWith(s.held, copy.id, s.held[p.id] ?? null),
-        announce: t('panel.duplicated', { title: nameOf(copy, a.states) }),
+        announce: t('panel.duplicated', { title: nameOf(copy, a.shown) }),
       };
     }
     case 'select':
@@ -456,10 +453,10 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       const r = applyOp(panelsOf(s.draft, grid), a.id, a.op);
       const p = r.panels.find((x) => x.id === a.id);
       if (p === undefined) return s;
-      if (!r.moved) return { ...s, announce: position('panel.blocked', p, a.states) };
+      if (!r.moved) return { ...s, announce: position('panel.blocked', p, a.shown) };
       return {
         ...edited(s, withPanels(s.draft, grid, r.panels)),
-        announce: position('panel.moved', p, a.states),
+        announce: position('panel.moved', p, a.shown),
       };
     }
     case 'setTime': {
