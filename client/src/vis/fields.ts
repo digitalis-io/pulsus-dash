@@ -57,6 +57,8 @@ export interface FieldInfo {
   readonly type: 'number' | 'string' | 'time' | 'boolean';
   /** The colour a pie gave its slice (`withPartColours`); absent: the field's own. */
   readonly colourIndex?: number;
+  /** Only outside the time shown (a store-backed line's flanks): it settles no colour of what is shown. */
+  readonly beyond?: boolean;
   /** A table column of no one query has no ref: no `query` matcher selects it. */
   readonly source: { readonly ref: FieldRef | null; readonly rateApplied: boolean };
 }

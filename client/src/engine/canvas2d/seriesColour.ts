@@ -56,6 +56,25 @@ export function seriesColourOf(
   return given ?? seriesColourIndex(s);
 }
 
+/** What a colour is settled for: a series, tile, bar or slice of one chart. */
+export interface Coloured {
+  readonly key: string;
+  readonly labels: Readonly<Record<string, string>>;
+  /** One that a person or the panel's fields chose: it never moves. */
+  readonly colourIndex?: number;
+  /** Outside the time shown: it changes no colour of what is. */
+  readonly beyond?: boolean;
+}
+
+/** The colour of each of `xs`, by key. */
+export function settleColours(
+  xs: readonly Coloured[],
+  _palette: readonly number[] = [],
+  usual: (x: Coloured) => number = seriesColourIndex,
+): ReadonlyMap<string, number> {
+  return new Map(xs.map((x) => [x.key, usual(x)]));
+}
+
 /** 0..7: the series-N token index of the series; the one its panel gave it (a pie's part, a chosen one) first. */
 export function seriesColourIndex(s: {
   readonly key: string;

@@ -9,7 +9,7 @@ import { colour } from '../../styles/tokens';
 import type { StatSpec } from '../api';
 import type { ThemeColours } from './palette';
 import { isLight } from './barFill';
-import { CALM_SERIES, seriesColourIndex } from './seriesColour';
+import { CALM_SERIES, seriesColourIndex, type Coloured } from './seriesColour';
 
 /** The figures and small text on a solid ground: white, or dark on the two bright warnings. */
 const ON_GROUND = colour.light['text-on-tint'];
@@ -145,6 +145,11 @@ export function lightOf(c: ThemeColours, spec: StatSpec, x: StatTile, single: bo
   const hex =
     state === null ? ownColour(c, spec.colourOf ?? spec.title, x, single) : c.state[state];
   return hex === '' ? '' : neon(hex, isLight(c.background));
+}
+
+/** Stub: the tests come first. */
+export function settledTiles<T extends Coloured>(tiles: readonly T[], _title: string): T[] {
+  return [...tiles];
 }
 
 /** The tiles a frame draws: a `stats` frame's, else one stateless tile of the series or scalar. */
