@@ -1,0 +1,101 @@
+{
+  "title": "Minimum steps",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Requests of data that arrives once a minute",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "minStep": "5m",
+      "query": {
+        "lang": "promql",
+        "text": "sum(rate(http_requests_total[$__rate_interval]))",
+        "dataInterval": "1m"
+      },
+      "vis": {
+        "kind": "line"
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Errors by share",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "minStep": "$res",
+      "queries": [
+        {
+          "ref": "A",
+          "lang": "promql",
+          "text": "sum(rate(http_errors_total[$__rate_interval]))",
+          "dataInterval": "${res}"
+        },
+        {
+          "ref": "B",
+          "lang": "promql",
+          "text": "sum(rate(http_requests_total[$__rate_interval]))",
+          "dataInterval": "15s",
+          "rankBy": "step"
+        },
+        {
+          "ref": "C",
+          "lang": "expression",
+          "text": "A / B"
+        }
+      ],
+      "vis": {
+        "kind": "stat"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "Logs",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-3",
+          "title": "Error lines",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "minStep": "1d",
+          "query": {
+            "lang": "logql",
+            "text": "sum(count_over_time({app=\"web\"} |= \"error\" [$__interval]))",
+            "dataInterval": "86400s"
+          },
+          "vis": {
+            "kind": "bars"
+          }
+        }
+      ]
+    }
+  ],
+  "variables": [
+    {
+      "name": "res",
+      "label": "Resolution",
+      "kind": "custom",
+      "multi": false,
+      "includeAll": false,
+      "sort": "none",
+      "values": [
+        "1m",
+        "5m",
+        "1h"
+      ]
+    }
+  ]
+}

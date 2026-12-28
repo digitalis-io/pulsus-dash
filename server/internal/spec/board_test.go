@@ -203,9 +203,9 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			// (#484), 28, the rank version (#543), 29, the instant-kinds version (#551), 30, the
 			// grouped-bars version (#434), 31, the field-config version (#421), 32, the tooltip
 			// version (#583), 33, the log-patterns version (#376), 34, the field-style version
-			// (#565), 35, the pie-style version (T22 §6.5.3), and 36, the table-fields version (#888): the
+			// (#565), 35, the pie-style version (T22 §6.5.3), 36, the table-fields version, and 37, the min-step version (#888): the
 			// identity again.
-			for _, v := range []int64{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36} {
+			for _, v := range []int64{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37} {
 				bv, err := DecodeBoard(raw, v)
 				if err != nil {
 					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
@@ -214,8 +214,8 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
 				}
 			}
-			if _, err := DecodeBoard(raw, 37); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 37) = %v, want ErrSchemaTooNew", err)
+			if _, err := DecodeBoard(raw, 38); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 38) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -262,8 +262,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 36 {
-		t.Errorf("BoardSchemaVersion = %d, want 36", BoardSchemaVersion)
+	if BoardSchemaVersion != 37 {
+		t.Errorf("BoardSchemaVersion = %d, want 37", BoardSchemaVersion)
 	}
 }
 

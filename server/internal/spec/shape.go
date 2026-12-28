@@ -60,12 +60,13 @@ var (
 	gridShape  = []field{{"x", true, tInt}, {"y", true, tInt}, {"w", true, tInt}, {"h", true, tInt}}
 	queryShape = []field{{"lang", true, tString}, {"text", true, tString}}
 	// Board spec v28 (#543, SRF-079): a panel's query takes its stable top-k statistic; a
-	// variable's query does not.
-	panelQueryShape = []field{{"lang", true, tString}, {"text", true, tString}, {"rankBy", false, tString}}
+	// variable's query does not. Board spec v37 (ADR-0092): and its data interval.
+	panelQueryShape = []field{{"lang", true, tString}, {"text", true, tString}, {"rankBy", false, tString},
+		{"dataInterval", false, tString}}
 	// Board spec v15 (#204): one query of a multi-query panel, with its own legend name template;
-	// v28 (#543) its rankBy.
+	// v28 (#543) its rankBy; v37 its data interval.
 	queryRefShape = []field{{"ref", true, tString}, {"lang", true, tString}, {"text", true, tString},
-		{"legendFormat", false, tString}, {"rankBy", false, tString}}
+		{"legendFormat", false, tString}, {"rankBy", false, tString}, {"dataInterval", false, tString}}
 	// Board spec v2 (#64 Part B §3.1): thresholds and legend are optional members of vis.
 	stepShape       = []field{{"value", true, tNumber}, {"state", true, tString}, {"label", true, tString}}
 	thresholdsShape = []field{{"direction", true, tString},
@@ -249,6 +250,8 @@ var (
 		// Board spec v15 (#204): the refs A to D of a multi-query panel; the rules pass requires
 		// exactly one of query and queries on a data panel.
 		{"queries", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: queryRefShape}}},
+		// Board spec v37 (ADR-0092): a data panel's minimum step.
+		{"minStep", false, tString},
 		{"vis", true, valueType{kind: kObject, shape: visShape}}}
 	tPanels      = valueType{kind: kArray, elem: &valueType{kind: kObject, shape: panelShape}}
 	sectionShape = []field{{"id", true, tString}, {"title", true, tString}, {"collapsed", true, tBool}, {"panels", true, tPanels}}

@@ -50,12 +50,14 @@ describe('panelRunKey and sameExceptWindow', () => {
       '[]',
       null,
       'range',
+      // The data interval (#888): null at 15 s.
+      null,
       5000,
       1,
       2,
       null,
     ]);
-    expect(PANEL_KEY_HEAD).toBe(8);
+    expect(PANEL_KEY_HEAD).toBe(9);
     expect(panelIdleKey('demo', 'p-1', 'up')).toEqual(['data', 'panel', 'demo', 'p-1', 'up', null]);
     const heads = [
       panelRunKey('other', 'p-1', R, null, 'range', 5000, W, null),
@@ -65,6 +67,8 @@ describe('panelRunKey and sameExceptWindow', () => {
       panelRunKey('demo', 'p-1', R, null, 'instant', 5000, W, null),
       // A stable top-k (#543): another rank is another head.
       panelRunKey('demo', 'p-1', R, 'mean', 'range', 5000, W, null),
+      // Another data interval has other rate windows (#888): never the placeholder.
+      panelRunKey('demo', 'p-1', { ...R, scrapeMs: 60_000 }, null, 'range', 5000, W, null),
     ];
     for (const h of heads) {
       expect(sameExceptWindow(k, h)).toBe(false);
@@ -86,8 +90,8 @@ describe('panelRunKey and sameExceptWindow', () => {
     expect(sameExceptWindow(idle, idle)).toBe(false);
     expect(sameKey(k, panelRunKey('demo', 'p-1', R, null, 'range', 5000, W, null))).toBe(true);
     const ghost = panelRunKey('demo', 'p-1', R, null, 'range', 5000, W, 86_400_000);
-    expect(ghost).toHaveLength(12);
-    expect(ghost[11]).toBe(86_400_000);
+    expect(ghost).toHaveLength(13);
+    expect(ghost[12]).toBe(86_400_000);
   });
 });
 

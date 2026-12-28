@@ -1,0 +1,36 @@
+.interval {
+  width: var(--size-chart-compact);
+}
+
+/* On the line of the fields' boxes, beside them. */
+.now {
+  align-self: end;
+  margin: 0;
+  padding-bottom: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.now:empty {
+  display: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-3);
+}
+
+/* What a setting is for, under its field. */
+.help {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+/* On a line of its own, below the language, the field and the step. */
+.whole {
+  flex: 1 0 100%;
+  margin-top: calc(-1 * var(--space-2));
+}

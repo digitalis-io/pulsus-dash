@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, PanelSpec } from '../api/types';
 import { checkBoardSpec } from '../boards/spec';
 import { convertBoard, variableQuestions, type Answers } from './convert';
-import { convertText, NO_MIN_STEP } from './queries';
+import { convertText, NO_EXTRAS } from './queries';
 import { readSource } from './read';
 import type { PanelReport } from './report';
 
@@ -984,7 +984,7 @@ it('32: a name ends where the source ends it', () => {
     ['v', { ...plan, name: 'v', value: 'x' }],
     ['sep', { ...plan, as: 'text' as const, name: 'sep', value: '', fixed: true }],
   ]);
-  expect(convertText('sum(x{a="$v${sep}db"})', 'promql', plans, NO_MIN_STEP, '').text).toBe(
+  expect(convertText('sum(x{a="$v${sep}db"})', 'promql', plans, NO_EXTRAS, '').text).toBe(
     'sum(x{a="${v}db"})',
   );
 });

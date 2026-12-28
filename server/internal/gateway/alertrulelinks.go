@@ -117,7 +117,7 @@ func (a *ruleRoutes) linkDrift(w http.ResponseWriter, r *http.Request) {
 		if q == nil {
 			return nil
 		}
-		return &linkQueryJSON{Lang: q.Lang, Text: q.Text}
+		return &linkQueryJSON{Lang: q.Lang, Text: q.Text, DataInterval: q.DataInterval, ScrapeMs: q.ScrapeMs}
 	}
 	for _, ref := range d.Refs {
 		out.Refs = append(out.Refs, linkDriftRefJSON{Ref: ref.Ref, Rule: side(ref.Rule), Panel: side(ref.Panel), Same: ref.Same})

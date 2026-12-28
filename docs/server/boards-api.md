@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v36
+## Board spec v37
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 36. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 37. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -73,7 +73,8 @@ series-style version (#565), adds `style` to a line's overrides ([a style per
 series](#a-style-per-series-v34)); version 35, the pie-style version, adds a pie's option
 `pieStyle` ([pie style](#pie-style-v35)); version 36, the table-fields version (#888), adds `vis.fields`
 to a table, whose fields are its columns, and the date units of a column ([a table's
-columns](#a-tables-columns-v36)).
+columns](#a-tables-columns-v36)); version 37, the min-step version (#888), adds a query's `dataInterval`
+and a data panel's `minStep` ([minimum step and data interval](#minimum-step-and-data-interval-v37)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -553,6 +554,29 @@ since 1970) and `dateTimeSeconds` (seconds).
 | `min`, `max`, `axisPlacement` or `style` in `set`; `min` or `max` in `defaults` | the member | `board.json.unknownKey` |
 | `dateTime` or `dateTimeSeconds` as the panel's `vis.unit`, or in an override of a line or stat | `…/unit/id` | `board.unit.id.invalid` |
 | a `suffix` beside a date unit | `…/set/unit/suffix` | `board.unit.suffix.invalid` |
+
+#### Minimum step and data interval (v37)
+
+`minStep` is an optional member of a data panel, `dataInterval` of its `query` and of each of its `queries`
+(#888, [ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md)). The first is the least
+step of the panel; the second says how often the query's data arrives, and also sets its rate window.
+Neither changes a board by itself: the client reads them and sends `step_ms`, `min_step_ms` and
+`scrape_ms` ([what a panel sends](../client/boards.md#a-minimum-step-and-data-intervals-888)). A
+variable's query has no `dataInterval`.
+
+Both are text: a whole number of `s`, `m`, `h` or `d` from `15s` to `1d` (`90s`, `24h`), or one board
+variable and nothing else, `$name` or `${name}`. The server doesn't check that the board has the variable
+or what it holds.
+
+```json
+{ "minStep": "$res", "query": { "lang": "promql", "text": "rate(x_total[$__rate_interval])", "dataInterval": "1m" } }
+```
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `10s`, `2d`, `1m30s`, `60`, `$a$b`, `$__interval`, an empty text | `…/query/dataInterval`, `…/queries/<j>/dataInterval` | `board.query.dataInterval.invalid` |
+| the same | `…/minStep` | `board.panel.minStep.invalid` |
+| `minStep` on a widget; `dataInterval` on an expression | the member | `board.json.unknownKey` |
 
 #### Line fill and stacking (v20)
 
@@ -1119,8 +1143,9 @@ defaults and a renamed scalar, and a two-query line with query overrides, and `v
 with a line in `single` mode, one sorted `asc` and one `hidden` in draw order, and
 `v33-log-patterns.json` with a Logs panel in `patterns` with the `1d` baseline and one with the
 `prev` baseline, `v34-field-style.json` with lines whose overrides set styles,
-`v35-pie-style.json` with a raised donut and a full 3D pie, and `v36-table-fields.json` with a joined
-table whose columns have names, units, a date and no-value texts, and one with a date in seconds), the option table `option-keys.json`, the unit ids
+`v35-pie-style.json` with a raised donut and a full 3D pie, `v36-table-fields.json` with a joined
+table whose columns have names, units, a date and no-value texts, and one with a date in seconds, and `v37-min-step.json` with durations and variables on a query, on refs
+and on a log query), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1144,24 +1169,25 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 36 is the current
-version; a version 1 to 35 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 36 decode unchanged; a one-query panel keeps its `query`). Every write stores version 36. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 37 is the current
+version; a version 1 to 36 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 37 decode unchanged; a one-query panel keeps its `query`). Every write stores version 37. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v35 row | Reads a v36 row | Writes |
+| Server | Reads a v1 to v36 row | Reads a v37 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 36 |
-| the previous release (v35), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 35 |
+| this release | unchanged | parsed | `schema_version` 37 |
+| the previous release (v36), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 36 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v36 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a table's `vis.fields` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/fields`,
-so nothing is written. The web client shows that refusal as "This server does not support field
-overrides yet" (`fieldsUnsupported`), and the editor keeps the last good spec. The v35 → v34
+v37 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a `minStep` or a `dataInterval` sent to the previous release (`POST`, or `PUT` over a board it can read)
+is 400, the first field `board.json.unknownKey` at `/panels/<i>/minStep` or `/panels/<i>/query/dataInterval`,
+so nothing is written. The web client shows that refusal as "This server does not support a minimum
+step or a data interval yet" (`stepUnsupported`), and the editor keeps the last good spec. The v36 → v35
+upgrade behaved the same way for a table's `vis.fields`, at `/panels/<i>/vis/fields`; the v35 → v34
 upgrade behaved the same way for a pie's `pieStyle`, at `/panels/<i>/vis/options/pieStyle` ("This
 server does not support these style options yet", `styleUnsupported`). The v34 → v33
 upgrade behaved the same way for an override's `style`, at
@@ -1631,7 +1657,9 @@ board spec v35 (the pie-style version, §6.5.3; gates `unit:board-spec-pie-style
 field-config version, §6, T28-008; gates `unit:board-spec-fields`, `itest:board-spec-old-binary`)
 in [T28](../../designs/technical/T28-field-configuration-and-import.md), as are board spec v34 (the
 series-style version, #565; the same gates) and v36 (the table-fields version, #888; gates
-`unit:board-spec-table-fields`, `itest:board-spec-old-binary`); board spec v32 (the tooltip
+`unit:board-spec-table-fields`, `itest:board-spec-old-binary`); board spec v37 (the min-step version, #888;
+gates `unit:board-spec-min-step`, `itest:board-spec-old-binary`) in
+[ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md); board spec v33 (the
 log-patterns version, T26-051, §5.3; gates `unit:board-spec-log-patterns`,

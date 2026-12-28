@@ -8,7 +8,15 @@ const B = 3_840_000;
 const plan = (
   fromMs: number,
   toMs: number,
-  o: { line?: boolean; bars?: boolean; anchorMs?: number; text?: string; widthPx?: number } = {},
+  o: {
+    line?: boolean;
+    bars?: boolean;
+    anchorMs?: number;
+    text?: string;
+    widthPx?: number;
+    minMs?: number;
+    scrapeMs?: number;
+  } = {},
 ) =>
   planRangeView({
     tenant: 'demo',
@@ -18,6 +26,8 @@ const plan = (
     rate: true,
     line: o.line ?? true,
     ...(o.bars === undefined ? {} : { bars: o.bars }),
+    ...(o.minMs === undefined ? {} : { minMs: o.minMs }),
+    ...(o.scrapeMs === undefined ? {} : { scrapeMs: o.scrapeMs }),
     window: { fromMs, toMs },
     widthPx: o.widthPx ?? 1200,
     epoch: 0,
@@ -128,5 +138,34 @@ describe('rangeView (#304 §4.1, §A.7)', () => {
     ]);
     expect(coarseStep(v, 500)).toBeNull();
     expect(plan(100 * B, 100 * B + 24 * H, { widthPx: 500 })?.id.stepMs).toBe(60_000);
+  });
+});
+
+describe('a minimum step (ADR-0092)', () => {
+  const M5 = 300_000;
+  it('bounds the view, its ladder and its coarse pass', () => {
+    const plain = plan(100 * B, 100 * B + H, { widthPx: 600 });
+    const v = plan(100 * B, 100 * B + H, { widthPx: 600, minMs: M5 });
+    if (v === null || plain === null) throw new Error('no view');
+    expect(v.id.stepMs).toBe(M5);
+    // No coarse pass: it would be no coarser than the view.
+    expect(coarseStep(v, 600)).toBeNull();
+    // The levels of 3 h and 9 h would be finer than the minimum.
+    expect(ladderOf(v, 600)).toEqual([]);
+    for (const span of [H, 24 * H, 24 * 7 * H]) {
+      const w = plan(1000 * B, 1000 * B + span, { widthPx: 600, minMs: M5, anchorMs: 10_000 * B });
+      if (w === null) throw new Error('no view');
+      for (const l of ladderOf(w, 600)) expect(l.stepMs).toBeGreaterThan(w.id.stepMs);
+      const c = coarseStep(w, 600);
+      if (c !== null) expect(c).toBeGreaterThan(w.id.stepMs);
+    }
+  });
+
+  it('a view without the settings is what it was, member for member', () => {
+    const v = plan(10 * B, 10 * B + H);
+    expect(Object.keys(v ?? {})).not.toContain('minMs');
+    expect(Object.keys(v?.id ?? {})).not.toContain('scrapeMs');
+    expect(v?.idKey).toBe('["demo","A","up","[]",true,null,15000]');
+    expect(plan(10 * B, 10 * B + H, { minMs: 0 })).toEqual(v);
   });
 });

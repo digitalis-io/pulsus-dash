@@ -309,6 +309,10 @@ function filtersMember(f: readonly LabelFilter[] | undefined): {
     : { filters: f.map(({ key, value }) => ({ name: key, value })) };
 }
 
+/** A query's data interval (ADR-0092), omitted at the server's own 15 s. */
+const scrapeMember = (ms: number | undefined): { scrape_ms?: number } =>
+  ms === undefined ? {} : { scrape_ms: ms };
+
 /** The range request body; the optional members only when given. */
 function rangeBody(req: RangeRequest): RangeBody {
   return {
@@ -320,6 +324,7 @@ function rangeBody(req: RangeRequest): RangeBody {
     ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
     ...(req.rate === undefined ? {} : { rate: req.rate }),
     ...(req.stepMs === undefined ? {} : { step_ms: req.stepMs }),
+    ...scrapeMember(req.scrapeMs),
     ...(req.rangeMs === undefined ? {} : { range_ms: req.rangeMs }),
     ...(req.rank === undefined ? {} : { rank: req.rank }),
     ...(req.rank !== undefined && req.rankFinite === true ? { rank_finite: true } : {}),
@@ -1032,6 +1037,7 @@ export class HttpApi implements Api {
       ...(req.timeoutMs === undefined ? {} : { timeout_ms: req.timeoutMs }),
       ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
       ...(req.stepMs === undefined ? {} : { step_ms: req.stepMs }),
+      ...scrapeMember(req.scrapeMs),
       ...(req.rangeMs === undefined ? {} : { range_ms: req.rangeMs }),
       ...filtersMember(req.filters),
     } as InstantBody;
@@ -1065,6 +1071,8 @@ export class HttpApi implements Api {
       from: req.fromMs,
       to: req.toMs,
       width_px: req.widthPx,
+      ...(req.minStepMs === undefined ? {} : { min_step_ms: req.minStepMs }),
+      ...scrapeMember(req.scrapeMs),
       ...(req.limit === undefined ? {} : { limit: req.limit }),
       ...(req.direction === undefined ? {} : { direction: req.direction }),
       ...(req.cursor === undefined ? {} : { cursor: req.cursor }),

@@ -14,6 +14,7 @@ import {
   type Grid,
   barSteps,
   chartGrid,
+  ladderUp,
 } from './step';
 
 interface StepCase {
@@ -135,5 +136,31 @@ describe('bars over time: at most one step per 4 px of the plot (#849)', () => {
       }
     }
     expect([barSteps(10), barSteps(300), barSteps(1200)]).toEqual([1, 50, 275]);
+  });
+});
+
+describe('a minimum step (ADR-0092)', () => {
+  const H = 3_600_000;
+  it('raises the step to the next of the ladder, and 0 changes nothing', () => {
+    for (const span of [H, 6 * H, 24 * H, 168 * H, 5_000 * H]) {
+      for (const w of [120, 400, 600, 1900]) {
+        for (const bars of [false, true]) {
+          const plain = chartGrid(0, span, w, bars);
+          expect(chartGrid(0, span, w, bars, 0)).toEqual(plain);
+          for (const min of [15e3, 45e3, 60e3, 300e3, 86400e3]) {
+            const s = chartGrid(0, span, w, bars, min)?.stepMs ?? 0;
+            const want = PROM_LADDER_MS.find((x) => x >= min && x >= (plain?.stepMs ?? 0));
+            expect(s).toBe(want);
+          }
+        }
+      }
+    }
+  });
+
+  it('ladderUp: the least step at or over a time, else none', () => {
+    expect(ladderUp(45_000, PROM_LADDER_MS)).toBe(60_000);
+    expect(ladderUp(45_000, LOG_LADDER_MS)).toBe(60_000);
+    expect(ladderUp(120_000, LOG_LADDER_MS)).toBe(300_000);
+    expect(ladderUp(86_400_001, PROM_LADDER_MS)).toBeUndefined();
   });
 });

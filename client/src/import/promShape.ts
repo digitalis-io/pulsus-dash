@@ -189,36 +189,3 @@ export function promShape(text: string): PromShape {
       kids(root)[0]?.name === 'VectorSelector');
   return { labels: k.labels, bare, scalar: k.scalar };
 }
-
-/**
- * The functions around offsets of a text, in order: `increase` for one in `increase(x{…}[$__rate_interval])`. One
- * pass, however many offsets.
- */
-export function functionsAround(text: string, offsets: readonly number[]): string[] {
-  const s = blanked(text, scan(text, 'promql'));
-  const out: string[] = [];
-  /** The open brackets; the name before a round one. */
-  const open: (string | null)[] = [];
-  let word = '';
-  let ended = false;
-  let next = 0;
-  for (let i = 0; i <= s.length && next < offsets.length; i++) {
-    while (next < offsets.length && (offsets[next] ?? 0) <= i) {
-      out.push(open.findLast((f) => f !== null)?.toLowerCase() ?? '');
-      next++;
-    }
-    const c = s.charAt(i);
-    if (/[A-Za-z0-9_]/.test(c)) {
-      word = ended ? c : word + c;
-      ended = false;
-    } else if (/\s/.test(c)) ended = true;
-    else {
-      if (c === '(') open.push(/^[A-Za-z_]/.test(word) ? word : '');
-      else if (c === '[' || c === '{') open.push(null);
-      else if (c === ')' || c === ']' || c === '}') open.pop();
-      word = '';
-      ended = false;
-    }
-  }
-  return out;
-}

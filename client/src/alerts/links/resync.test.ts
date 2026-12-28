@@ -12,6 +12,7 @@ import {
   resyncedSpec,
   resyncLink,
   specPreviewDraft,
+  unboundInterval,
   type LinkApi,
   type LinkPair,
 } from './resync';
@@ -99,6 +100,71 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
     expect(next.links?.[0]?.source).toEqual({ boardVersion: 43, queryHash: H });
     expect(next.condition).toEqual(SPEC.condition);
     expect(next.title).toBe(SPEC.title);
+  });
+
+  // ADR-0092: B's data interval comes along, what the rule has keeps its own.
+  it('a query it adds has the interval that the drift names; an unbound variable is refused', () => {
+    const d = drift();
+    const withB = (panel: object): LinkDrift => ({
+      ...d,
+      refs: d.refs.map((r) => ({
+        ...r,
+        panel: { ...(r.panel ?? { lang: 'promql', text: '' }), ...panel },
+      })),
+    });
+    const scrapes = (x: LinkDrift, spec = SPEC) =>
+      resyncedSpec(spec, x).queries.map((q) => [q.ref, q.scrapeMs]);
+    const five = withB({ dataInterval: '5m', scrapeMs: 300_000 });
+    expect(scrapes(five)).toEqual([
+      ['A', 60_000],
+      ['D', undefined],
+      ['B', 300_000],
+    ]);
+    expect(specPreviewDraft(resyncedSpec(SPEC, five)).queries[2]?.scrapeMs).toBe(300_000);
+    expect(unboundInterval(SPEC, five)).toBe(false);
+    expect(resyncedSpec(SPEC, d).queries[2]).not.toHaveProperty('scrapeMs');
+    const open = withB({ dataInterval: '$res' });
+    expect(unboundInterval(SPEC, open)).toBe(true);
+    // Bound, but to no duration: the panel has none either.
+    expect(unboundInterval({ ...SPEC, vars: { res: ['auto'] } }, open)).toBe(false);
+    // Only of what is added.
+    expect(unboundInterval(SPEC, { ...open, refs: open.refs.slice(0, 1) })).toBe(false);
+  });
+
+  it('raises the interval of an expression as the drift names it, and no data query’s', () => {
+    const d = drift();
+    const spec: AlertRuleSpec = {
+      ...SPEC,
+      queries: [...SPEC.queries, { ref: 'C', lang: 'expression', text: 'A * 2', scrapeMs: 60_000 }],
+    };
+    const C = (scrapeMs?: number) => ({
+      ref: 'C' as const,
+      rule: { lang: 'expression', text: 'A * 2', scrapeMs: 60_000 },
+      panel: {
+        lang: 'expression',
+        text: 'A / B',
+        ...(scrapeMs === undefined ? {} : { scrapeMs }),
+      },
+      same: false,
+    });
+    const after = (c: ReturnType<typeof C>) =>
+      resyncedSpec(spec, { ...d, refs: [...d.refs, c] }).queries.find((q) => q.ref === 'C');
+    expect(after(C(300_000))).toEqual({
+      ref: 'C',
+      lang: 'expression',
+      text: 'A / B',
+      scrapeMs: 300_000,
+    });
+    expect(after(C())?.scrapeMs).toBe(60_000);
+    // A data query that the rule has keeps its own, whatever the panel's is.
+    const a = {
+      ...d,
+      refs: d.refs.map((r) => ({
+        ...r,
+        panel: { lang: 'promql', text: 'z', dataInterval: '5m', scrapeMs: 300_000 },
+      })),
+    };
+    expect(resyncedSpec(SPEC, a).queries[0]?.scrapeMs).toBe(60_000);
   });
 
   it('keeps each query its own language in the preview draft', () => {

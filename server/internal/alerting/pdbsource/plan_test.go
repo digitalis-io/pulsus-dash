@@ -321,7 +321,7 @@ func TestDataInterval(t *testing.T) {
 		{"a circle ends", []rulespec.Query{q("A", "x", 60_000), q("B", "C + A", 0), q("C", "B + 1", 0)}, 60_000},
 		{"an unknown ref", []rulespec.Query{q("A", "x", 60_000), q("B", "D + A", 0)}, 60_000},
 	} {
-		if got := pdbsource.DataInterval(c.qs, c.qs[len(c.qs)-1]); got != c.want {
+		if got := rulespec.DataInterval(c.qs, c.qs[len(c.qs)-1]); got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}

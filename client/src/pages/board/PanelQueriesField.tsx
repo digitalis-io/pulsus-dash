@@ -3,7 +3,7 @@
  * Query field. Add query and Add expression add refs B–D (the first free letter, at most four);
  * with two or more, each ref is a block with its letter, Move up, Move down and Remove, its Query
  * field (PromQL or LogQL, `Query B`) or Expression field (`Expression C`, a text such as `A / B`),
- * and its Legend name; a PromQL query that may hold a top-k has its Rank series by (#543). Edits go
+ * and its Legend name; every data query has its Data interval (ADR-0092); a PromQL query that may hold a top-k has its Rank series by (#543). Edits go
  * to the draft at once (one data ref left writes `query` again,
  * `withQueries`); a ref runs on its field's Run rules, the others keep their run texts. Every data
  * ref has the panel's language.
@@ -32,6 +32,7 @@ import styles from './Board.module.css';
 import { PanelLogqlField } from './PanelLogqlField';
 import { PanelQueryField } from './PanelQueryField';
 import { RankByField } from './RankByField';
+import { DataIntervalField } from './StepFields';
 
 export interface PanelQueriesFieldProps {
   readonly panel: DataPanelSpec;
@@ -50,15 +51,21 @@ export interface PanelQueriesFieldProps {
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 
+/** `q` without the optional member `key`. */
+function omit(q: RefQuery, key: 'rankBy' | 'dataInterval' | 'legendFormat'): RefQuery {
+  return Object.fromEntries(Object.entries(q).filter(([k]) => k !== key)) as unknown as RefQuery;
+}
+
 /** `q` with `rankBy` (#543), or without the key for mean (undefined). */
 function withRankBy(q: RefQuery, rankBy: RankBy | undefined): RefQuery {
-  const rest: RefQuery = {
-    ref: q.ref,
-    lang: q.lang,
-    text: q.text,
-    ...(q.legendFormat === undefined ? {} : { legendFormat: q.legendFormat }),
-  };
+  const rest = omit(q, 'rankBy');
   return rankBy === undefined ? rest : { ...rest, rankBy };
+}
+
+/** `q` with its data interval (ADR-0092), or without the key. */
+function withInterval(q: RefQuery, dataInterval: string | undefined): RefQuery {
+  const rest = omit(q, 'dataInterval');
+  return dataInterval === undefined ? rest : { ...rest, dataInterval };
 }
 
 /** `texts` without `ref`. */
@@ -141,6 +148,17 @@ export function PanelQueriesField(p: PanelQueriesFieldProps): JSX.Element {
         />
       );
     }
+    const interval = (panel.vis.kind !== 'logs' || q.dataInterval !== undefined) && (
+      <DataIntervalField
+        queryRef={multi ? q.ref : null}
+        value={q.dataInterval}
+        error={p.errorAt(pointer.replace(/text$/, 'dataInterval'))}
+        readOnly={readOnly}
+        onChange={(next) => {
+          set(at(i, withInterval(q, next)));
+        }}
+      />
+    );
     return q.lang === 'promql' ? (
       <>
         <PanelQueryField {...common} onDegraded={p.onDegraded} />
@@ -154,9 +172,13 @@ export function PanelQueriesField(p: PanelQueriesFieldProps): JSX.Element {
             set(at(i, withRankBy(q, rankBy)));
           }}
         />
+        {interval}
       </>
     ) : (
-      <PanelLogqlField {...common} />
+      <>
+        <PanelLogqlField {...common} />
+        {interval}
+      </>
     );
   };
 
@@ -257,12 +279,7 @@ function RefLegendField({
       label={t('editor.legendFormatRef', { ref: q.ref })}
       value={q.legendFormat ?? ''}
       onChange={(next) => {
-        const rest = {
-          ref: q.ref,
-          lang: q.lang,
-          text: q.text,
-          ...(q.rankBy === undefined ? {} : { rankBy: q.rankBy }),
-        };
+        const rest = omit(q, 'legendFormat');
         onChange(next === '' ? rest : { ...rest, legendFormat: next });
       }}
       error={error ?? (local ? t('field.board.legendFormat.invalid') : null)}

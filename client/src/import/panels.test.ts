@@ -210,24 +210,14 @@ describe('never exact when unsure', () => {
       }),
     ],
     [
-      'a minimum step of the query',
-      'minStepRate',
-      panel('timeseries', [target('A', 'rate(x[$__rate_interval])', { interval: '1m' })]),
+      'a minimum step between two of the ladder',
+      'minStepUsed',
+      panel('timeseries', [target('A', 'rate(x[$__rate_interval])', { interval: '45s' })]),
     ],
     [
-      'a minimum step of the panel',
-      'minStepRateLeft',
-      panel('timeseries', [target('A', 'rate(x[$__rate_interval])')], { interval: '1m' }),
-    ],
-    [
-      'the same under increase',
-      'minStepWindow',
-      panel('timeseries', [target('A', 'increase(x[$__rate_interval])')], { interval: '1m' }),
-    ],
-    [
-      'a minimum step as the step',
-      'minStepInterval',
-      panel('timeseries', [target('A', 'rate(x[$__interval])')], { interval: '1m' }),
+      'a minimum step under a scrape',
+      'minStepRange',
+      panel('timeseries', [target('A', 'rate(x[$__interval])')], { interval: '10s' }),
     ],
     [
       'a step factor',

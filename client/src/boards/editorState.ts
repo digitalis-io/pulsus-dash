@@ -142,7 +142,7 @@ export function savedPanel(s: BoardPageState, id: string): DataPanelSpec | null 
 
 /** The fields the panel editor changes (a data panel's). */
 export type PanelPatch = {
-  [K in 'title' | 'query' | 'queries' | 'vis']?: DataPanelSpec[K] | undefined;
+  [K in 'title' | 'query' | 'queries' | 'minStep' | 'vis']?: DataPanelSpec[K] | undefined;
 };
 
 /** The fields the widget editor changes (plan #198 Part 3a §3.3). */

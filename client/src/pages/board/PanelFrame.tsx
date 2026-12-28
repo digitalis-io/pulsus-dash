@@ -67,7 +67,7 @@ import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
 import type { RankEntry } from '../../boards/rank';
 import { PanelAgeNote } from './PanelAgeNote';
-import { PanelInstantNote, PanelUnitsNote } from './PanelInstantNote';
+import { PanelInstantNote, PanelUnitsNote, PanelStepNote } from './PanelInstantNote';
 import { BarsNote, BarsNoteContext, useBarsNote } from '../../charts/barsNote';
 import { PanelRankNote } from './PanelRankNote';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
@@ -755,6 +755,7 @@ type CategoryView = Extract<PanelView, { kind: 'category' }>;
 
 const NO_FILTERS: readonly BoardFilter[] = Object.freeze([]);
 const NO_RANKS: readonly RankEntry[] = Object.freeze([]);
+const NO_NAMES: readonly string[] = [];
 
 /**
  * A saved bar chart's body (plan #173 Part 3b §4.3): `CategoryChart` with the panel's session state,
@@ -1171,6 +1172,7 @@ export const PanelPreview = memo(function PanelPreview({
   run,
   refs,
   ranks = NO_RANKS,
+  badSteps = NO_NAMES,
   bodyRef,
   onColumn,
 }: {
@@ -1180,6 +1182,8 @@ export const PanelPreview = memo(function PanelPreview({
   refs?: PanelTableBody['refs'];
   /** The stable top-k note's entries (#543); absent: none. */
   ranks?: readonly RankEntry[];
+  /** The variables of the step's settings that hold no duration (ADR-0092); absent: none. */
+  badSteps?: readonly string[];
   bodyRef?: RefCallback<HTMLDivElement>;
   /** Sets a table column's name and format from its header (#888); absent: read only. */
   onColumn?: PanelTableBody['onColumn'];
@@ -1247,6 +1251,7 @@ export const PanelPreview = memo(function PanelPreview({
           titleData={{ 'data-preview-title': '' }}
         >
           <PanelRankNote entries={ranks} />
+          <PanelStepNote names={badSteps} />
           <PanelInstantNote shown={instantIgnored(panel.vis, primaryQuery(panel).lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
           <BarsNote store={barsNote} />
@@ -1420,7 +1425,7 @@ const DataPanelFrame = forwardRef<
   useEffect(() => {
     if (widthPx !== null) widths.set(panel.id, widthPx);
   }, [widths, panel.id, widthPx]);
-  const { run, primary, refs, ranks } = usePanelRuns({
+  const { run, primary, refs, ranks, badSteps } = usePanelRuns({
     tenant,
     panel,
     ...(runTexts === undefined ? {} : { texts: runTexts }),
@@ -1667,6 +1672,7 @@ const DataPanelFrame = forwardRef<
             <PanelNotices title={title} completeness={notices} onNarrow={onNarrow} />
           )}
           <PanelRankNote entries={ranks} />
+          <PanelStepNote names={badSteps} />
           <PanelInstantNote shown={instantIgnored(panel.vis, lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
           <BarsNote store={barsNote} />

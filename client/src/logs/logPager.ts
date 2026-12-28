@@ -34,6 +34,10 @@ export interface LogPagerInput {
   readonly fromMs: number;
   readonly toMs: number;
   readonly widthPx: number;
+  /** The least step of a metric answer (ADR-0092); absent = none. */
+  readonly minStepMs?: number;
+  /** The query's data interval, for its rate windows (ADR-0092); absent = 15 s. */
+  readonly scrapeMs?: number;
   readonly direction: 'backward' | 'forward';
   /** 1..5 000; default PAGE_LIMIT. */
   readonly limit?: number;
@@ -93,6 +97,10 @@ export function logPagerKey(input: LogPagerInput): string {
     ...(input.filters === undefined || input.filters.length === 0
       ? []
       : [input.filters.map((f) => [f.key, f.value])]),
+    // The settings of the step alike (ADR-0092).
+    ...(input.minStepMs === undefined && input.scrapeMs === undefined
+      ? []
+      : [{ minStepMs: input.minStepMs, scrapeMs: input.scrapeMs }]),
   ]);
 }
 
@@ -269,6 +277,8 @@ export class LogPager {
       fromMs: i.fromMs,
       toMs: i.toMs,
       widthPx: i.widthPx,
+      ...(i.minStepMs === undefined ? {} : { minStepMs: i.minStepMs }),
+      ...(i.scrapeMs === undefined ? {} : { scrapeMs: i.scrapeMs }),
       limit: this.limit,
       direction: i.direction,
       ...(cursor === null ? {} : { cursor }),

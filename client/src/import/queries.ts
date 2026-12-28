@@ -1,5 +1,5 @@
 /**
- * A source's query texts (#888 M5): macros, minimum steps and variables written so that the server plans them, and
+ * A source's query texts (#888 M5): macros and variables written so that the server plans them, and
  * the source's answer stays the same. What can't be carried is written in as its value now, with a note. Pure.
  */
 import type { QueryLang } from '../api/types';
@@ -7,7 +7,7 @@ import { mayRank } from '../boards/rank';
 import { MAX_TITLE } from '../boards/spec';
 import { line } from './json';
 import { note, type Note, type NoteCode } from './report';
-import { functionsAround, promShape } from './promShape';
+import { promShape } from './promShape';
 import {
   blanked,
   closedToValues,
@@ -119,14 +119,11 @@ export function duration(ms: number): string {
   return `${String(Math.round(ms))}ms`;
 }
 
-export interface MinStep {
-  /** The query's own, in ms. */
-  readonly query: number | null;
-  /** The panel's, in ms. */
-  readonly panel: number | null;
+/** What of a query's step has no setting here. The minimum steps themselves are the panel's (`panels.ts`). */
+export interface StepExtras {
   /** The query's step factor. */
   readonly factor: number;
-  /** One that is not a plain duration, as it is written. */
+  /** A minimum step that can't be kept as it is written. */
   readonly unsure?: string;
   /** A log query's own step or resolution is set. */
   readonly log?: boolean;
@@ -134,8 +131,16 @@ export interface MinStep {
   readonly points?: number | null;
 }
 
-export const NO_MIN_STEP: MinStep = { query: null, panel: null, factor: 1 };
-const SCRAPE = 15_000;
+export const NO_EXTRAS: StepExtras = { factor: 1 };
+
+/** The macros of the step that a text uses: the step itself, and the window of a rate. */
+export function stepMacros(s: string, lang: QueryLang): { step: boolean; window: boolean } {
+  const names = new Set(scan(s, lang).refs.map((r) => r.name));
+  return {
+    step: names.has('__interval') || names.has('__interval_ms'),
+    window: names.has('__rate_interval'),
+  };
+}
 
 interface Edit {
   readonly from: number;
@@ -156,62 +161,23 @@ function apply(s: string, edits: readonly Edit[]): string {
 const refText = (s: string, name: string, next: string): string =>
   /[A-Za-z0-9_]/.test(next) || s.startsWith('${') ? `\${${name}}` : `$${name}`;
 
-/** The step macros of a text with a minimum step (M5, and the addendum of the plan's second review). */
-function steps(
-  text: string,
-  lang: QueryLang,
-  min: MinStep,
-  at: string,
-): { text: string; notes: Note[] } {
+/** What is said of a query's step beside its minimum. */
+function stepNotes(text: string, lang: QueryLang, x: StepExtras, at: string): Note[] {
   const notes: Note[] = [];
-  const edits: Edit[] = [];
   const say = (code: NoteCode, args?: Record<string, string | number>): void => {
     notes.push(note(code, at, args));
   };
-  const refs = scan(text, lang).refs;
-  const windows = refs.filter((r) => r.name === '__rate_interval').map((r) => r.from);
-  const around = new Map(
-    lang === 'promql' && min.query === null && min.panel !== null && min.panel > SCRAPE
-      ? functionsAround(text, windows).map((f, i) => [windows[i] ?? 0, f])
-      : [],
-  );
-  const own = min.query ?? min.panel;
-  let macro = false;
-  for (const r of refs) {
-    if (r.name === '__interval') {
-      macro = true;
-      if (own === null) continue;
-      edits.push({ from: r.from, to: r.to, text: duration(own) });
-      say('minStepInterval', { step: duration(own) });
-    } else if (r.name === '__rate_interval' && lang === 'logql') {
-      macro = true;
-      say('logWindow');
-    } else if (r.name === '__rate_interval') {
-      macro = true;
-      if (min.query !== null) {
-        if (min.query > SCRAPE) {
-          edits.push({ from: r.from, to: r.to, text: duration(4 * min.query) });
-          say('minStepRate', { step: duration(min.query), window: duration(4 * min.query) });
-        } else if (min.query < SCRAPE) say('minStepWindow', { step: duration(min.query) });
-      } else if (min.panel !== null && min.panel > SCRAPE) {
-        // The source's window grows with the step, as this macro's does; only while the step here is shorter
-        // than the minimum there do they differ: 60 s against 75 s for a minimum of 1m.
-        const f = around.get(r.from);
-        const mild = (f === 'rate' || f === 'irate') && min.panel <= 60_000;
-        say(mild ? 'minStepRateLeft' : 'minStepWindow', { step: duration(min.panel) });
-      }
-    }
+  const { step, window } = stepMacros(text, lang);
+  const macro = step || window;
+  if (window && lang === 'logql') say('logWindow');
+  if (x.factor > 1) say(macro ? 'stepFactor' : 'minStepDropped');
+  else if (!macro && (x.unsure !== undefined || x.log === true)) say('minStepDropped');
+  if (macro) {
+    if (x.unsure !== undefined) say('minStepUnsure', { step: x.unsure });
+    if (x.log === true) say('logStep');
+    if (x.points != null) say('maxPoints', { points: x.points });
   }
-  if (min.factor > 1) say(macro ? 'stepFactor' : 'minStepDropped');
-  else if (!macro && (own !== null || min.unsure !== undefined || min.log === true))
-    say('minStepDropped');
-  // `$__interval_ms` too is the step.
-  if (macro || refs.some((r) => r.name === '__interval_ms')) {
-    if (min.unsure !== undefined) say('minStepUnsure', { step: min.unsure });
-    if (min.log === true) say('logStep');
-    if (min.points != null) say('maxPoints', { points: min.points });
-  }
-  return { text: apply(text, edits), notes };
+  return notes;
 }
 
 /** What a string of a query is made of: its own text (decoded), a value written in, or a reference that stays. */
@@ -413,7 +379,7 @@ export function convertText(
   source: string,
   lang: QueryLang,
   plans: VarPlans,
-  min: MinStep,
+  extras: StepExtras,
   at: string,
 ): ConvertedText {
   let text = source.replaceAll('${__auto}', '$__auto');
@@ -426,9 +392,8 @@ export function convertText(
     );
     notes.push(note('macroAuto', at));
   }
-  const stepped = steps(text, lang, min, at);
-  const got = convertRefs(stepped.text, lang, plans, at);
-  notes.push(...stepped.notes, ...got.notes);
+  const got = convertRefs(text, lang, plans, at);
+  notes.push(...stepNotes(text, lang, extras, at), ...got.notes);
   if (lang === 'promql' && got.missing === null && promShape(got.text).bare) {
     // The server shows a bare counter as a rate, and knows counters by metadata that isn't here to see.
     notes.push(note('bareSelector', at));

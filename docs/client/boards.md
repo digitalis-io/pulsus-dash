@@ -141,6 +141,36 @@ min and max, never an average, so a peak between two points of one column is sti
 more than 11 000 steps, `promGrid` takes the next ladder entry.
 
 
+### A minimum step and data intervals (#888)
+
+A panel's `minStep` and a query's `dataInterval` (board spec v37, [ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md))
+are read by `stepLimits(panel, vars, texts)` (`boards/minStep.ts`):
+
+| Result | What it is |
+|---|---|
+| `minMs` | the largest of the panel's minimum and every query's interval; 0 for none. Every slot of the panel has it, so the panel keeps **one step**: the least of the ladder that is at least the width's and at least `minMs` (45 s gives 60 s) |
+| `scrapeMs` | each ref's own interval, an expression's the largest of the refs it names in the text it runs. None at 15 s, which is what the server takes without one |
+| `bad` | the variables of the settings whose value is no duration from 15 s to 1 d (All and several values are none either). They set nothing, and the header says "$res isn't a duration from 15 s to 1 d: the step follows the width" (`PanelStepNote`) |
+
+| Route | What is added |
+|---|---|
+| PromQL range and instant | `scrapeMs` (`scrape_ms`); the step is in `stepMs` already |
+| LogQL range (frame, stream) | `minStepMs` (`min_step_ms`), since the server takes the step from the width, and `scrapeMs` |
+| Log volume | nothing |
+
+The minimum also bounds the baseline, the 3D layers, the zoom-out ladder and the coarse pass ([range store](range-store.md#a-minimum-step-and-a-data-interval)).
+**A panel without the settings sends no new member**, and has the store entries of before.
+
+A variable in a setting blocks the panel as one in its query does (`PanelRunInput.settings`, `variableBlock`): while it loads the
+panel shows Loading, failed or unset "Set a value …", and nothing is sent. Its value isn't sent, unless the query names it too. It has a
+chip in the filter bar (`panelTexts`), and an alert can't be made until it has a value (`addAlertBlock`). An alert made on the
+panel has the panel's step as `planStepMs`, minimum included, and `scrapeMs` per query, an expression's the largest of its
+inputs'. A setting changed later is no drift of a linked rule.
+
+In the editor **Minimum step** stands beside Query language with the step of the answer that is shown ("Now one point per 1m"; a log volume's
+own), and **Data interval** under each query (`StepFields.tsx`). A text goes to the draft on Enter, Escape, the save keys or when focus leaves the
+field: `$r` on the way to `$res` would otherwise be a variable of the board. On a Logs panel they show only if they are set.
+
 ### Bars: one step per 4 px
 
 Bars over time (saved vis `bars`, Explore's `vis=bars`, the log volume) can't be reduced per pixel as a line is.
@@ -171,11 +201,13 @@ data, merged, until they are in. Never both in one chart. With the line's step a
 ## The key
 
 ```
-['data', 'panel', tenant, id, text, vars, kind, stepMs, fromMs, toMs, baselineMs]   // a run
+['data', 'panel', tenant, id, text, vars, rank, kind, scrapeMs, stepMs, fromMs, toMs, baselineMs]   // a run
 ['data', 'panel', tenant, id, text, null]                                           // idle: nothing can be sent
 ```
 
-The head is indices 0–6 (`PANEL_KEY_HEAD`). `baselineMs` is a bar chart's baseline offset in ms,
+The head is indices 0–8 (`PANEL_KEY_HEAD`). `rank` is the stable top-k statistic or null. `scrapeMs` is the query's [data
+interval](#a-minimum-step-and-data-intervals-888), null at 15 s: another one has other rate windows, so its outcome is never the
+placeholder. `baselineMs` is a bar chart's baseline offset in ms,
 or null when the panel runs no baseline ([below](#the-baseline-run)); a LogQL panel's is always
 null. `vars` is the JSON of the `panelVars` pairs. The idle
 key is used while the run is blocked, the language or width is unknown, or the board's time is not

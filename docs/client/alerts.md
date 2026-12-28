@@ -1198,7 +1198,9 @@ version ‹n›")`, closed. `reconfirm` shows the new pair under "The panel or t
 again."; `unlinked` shows its state. Refusals: managed "Managed from its source"; a 403 on
 `board.read` "You need read access to this board", on the rule "You need edit access to this
 rule"; `scope_denied` the editor's scope text; a 400 its first field's message
-(`rule.resync.var.unbound`: "The panel’s query uses a variable this rule doesn’t bind"); 503
+(`rule.resync.var.unbound`: "The panel’s query uses a variable this rule doesn’t bind"). A new query whose data interval is a
+variable without a value in the rule (`unboundInterval`, ADR-0092) is said before, and Confirm is off; the diff shows the data interval of a rule's query
+and of a panel's query that the rule gets, and says when an expression's own is raised ("Data interval becomes 5m"). 503
 "Saved by a newer version. Try later."; anything else "Couldn’t re-sync." with **Try again**, which
 reads the pair again (the user confirms again). Esc or Cancel closes and sends nothing.
 

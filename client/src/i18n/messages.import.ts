@@ -121,6 +121,9 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   format: 'The format of {format} is not kept: the value is written as it is',
   macroAuto: '$__auto is written as $__interval',
   macro: '{name} does not exist here: the query may be refused',
+  minStepUsed:
+    'All queries of a panel have one step, here at least {used}. In the source that of query {ref} may be shorter',
+  minStepRange: 'The minimum step {step} is not kept: it can be from 15 s to 1 d here',
   minStepInterval:
     'The minimum step {step} is written in for $__interval; on long ranges the source uses more',
   minStepRate:

@@ -89,15 +89,17 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // The panel's time: the board's, held across a tick while its request is in flight.
   const board = useTimeContext();
   const { window, refreshEpoch } = a.time ?? board;
-  const { tenant, panel, text, enabled, widthPx } = a;
+  const { tenant, panel, text, enabled, widthPx, scrapeMs } = a;
+  const minStepMs = a.minStepMs ?? 0;
+  const settings = a.settings ?? '';
   const runSeq = a.runSeq ?? 0;
   const editing = a.editing ?? false;
   const { fromMs, toMs } = window;
   const { lang } = useQueryLanguage(active ? 'logql' : null);
 
   const block = useMemo(
-    () => variableBlock(text, vars, states, labels),
-    [text, vars, states, labels],
+    () => variableBlock(`${text}\n${settings}`, vars, states, labels),
+    [text, settings, vars, states, labels],
   );
   const hint = block.missing;
   const refusedEarly = useMemo(() => refusalOf(text), [text]);
@@ -120,6 +122,14 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const path = logPanelPath(panel.vis.kind);
   const sentPairs = useMemo(() => panelVars(text, vars), [text, vars]);
   const sent = useMemo(() => Object.fromEntries(sentPairs), [sentPairs]);
+  // The panel's least step and the query's data interval (ADR-0092): no member without them.
+  const limits = useMemo(
+    () => ({
+      ...(minStepMs > 0 ? { minStepMs } : {}),
+      ...(scrapeMs === undefined ? {} : { scrapeMs }),
+    }),
+    [minStepMs, scrapeMs],
+  );
   const varsJson = useMemo(() => JSON.stringify(sentPairs), [sentPairs]);
 
   // The stream path (§3.3): order, wrap, minimap, prettify, dedupe, Show, the baseline and drift
@@ -160,7 +170,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   }, []);
   // An inactive run (another language's panel) takes no width (#652): the step's update while
   // rendering would run the panel's whole render again as its width arrives.
-  const step = useStepWidth(window, active && timeReady ? widthPx : null);
+  const step = useStepWidth(window, active && timeReady ? widthPx : null, minStepMs);
   const streamPath = active && path === 'stream';
   const next = useMemo<StreamRun | null>(
     () =>
@@ -174,11 +184,26 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
               fromMs,
               toMs,
               widthPx: step.widthPx,
+              ...limits,
               direction: dir,
             },
             generation: `${String(refreshEpoch)}.${String(runSeq)}.${String(driftSeq)}`,
           },
-    [runnable, path, step, tenant, text, sent, fromMs, toMs, dir, refreshEpoch, runSeq, driftSeq],
+    [
+      runnable,
+      path,
+      step,
+      limits,
+      tenant,
+      text,
+      sent,
+      fromMs,
+      toMs,
+      dir,
+      refreshEpoch,
+      runSeq,
+      driftSeq,
+    ],
   );
   // The run held across renders (T07-012): set while rendering, every render; null disposes.
   const [held, setHeld] = useState<StreamRun | null>(null);
@@ -188,7 +213,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const liveState = useLogPagerState(livePager);
   // The time range as written: a refresh keeps it (`data/answered.ts`).
   const range = `${board.search.from}|${board.search.to}|${board.timeZone}`;
-  const asked = panelQuestion([tenant, panel.id, text, varsJson], range);
+  const asked = panelQuestion([tenant, panel.id, text, varsJson, scrapeMs], range);
   const { pager, state } = useKeptEmpty(
     livePager,
     liveState,
@@ -219,7 +244,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const frameWidth = widthPx !== null && widthPx > 0 && few ? barSteps(widthPx) : widthPx;
   const stepMs =
     timeReady && frameWidth !== null && frameWidth > 0
-      ? (logGrid(fromMs, toMs, frameWidth)?.stepMs ?? null)
+      ? (logGrid(fromMs, toMs, frameWidth, minStepMs)?.stepMs ?? null)
       : null;
   const runKey = useMemo(
     () =>
@@ -227,7 +252,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
         ? panelRunKey(
             tenant,
             panel.id,
-            { text, vars: varsJson },
+            { text, vars: varsJson, scrapeMs },
             null,
             path,
             stepMs,
@@ -235,7 +260,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             null,
           )
         : null,
-    [runnable, path, stepMs, tenant, panel.id, text, varsJson, fromMs, toMs],
+    [runnable, path, stepMs, tenant, panel.id, text, varsJson, scrapeMs, fromMs, toMs],
   );
   const key = useMemo(
     () => runKey ?? panelIdleKey(tenant, panel.id, text),
@@ -265,7 +290,7 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       const o = await fetchLogFrame(
         scheduled(() => isShown(queryClient, queryKey)),
         tenant,
-        { query: text, fromMs, toMs, widthPx: width.frame ?? 0, vars: sent },
+        { query: text, fromMs, toMs, widthPx: width.frame ?? 0, vars: sent, ...limits },
         path === 'logs-bars' ? barSteps(width.panel ?? 0) : null,
         signal,
       );

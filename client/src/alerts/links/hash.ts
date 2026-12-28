@@ -6,7 +6,7 @@
  * `server/internal/alertlinks`; both read `wire/fixtures/alert-links/hash.json`. Link states
  * (T16 Table 4.17a) are #579.
  */
-import { referencedRefs } from '../../boards/panelQueries';
+import { referencedRefs } from '../../boards/refRuns';
 import { sha256Hex } from './sha256';
 
 /** One ref of a rule or a panel. */

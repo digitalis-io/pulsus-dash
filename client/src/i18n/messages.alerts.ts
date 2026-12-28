@@ -428,6 +428,8 @@ export const alertsMessages = {
   'alerts.err.rule.queries.lang.invalid': 'Choose PromQL, LogQL or an expression',
   'alerts.err.rule.queries.lang.mixed': 'Use one query language for every query',
   'alerts.err.rule.resync.var.unbound': 'The panel’s query uses a variable this rule doesn’t bind',
+  'alerts.err.rule.resync.interval.unbound':
+    'The panel has a new query whose data interval is a variable, and this rule has no value for it. Give that query a fixed data interval on the panel, such as 1m, then re-sync',
   'alerts.err.rule.queries.text.empty': 'Write the query',
   'alerts.err.rule.queries.text.tooLong': 'Shorten the query to 16 KiB',
   'alerts.err.rule.queries.rate.invalid': 'Rate must be on or off',
@@ -664,6 +666,9 @@ export const alertsMessages = {
   'alerts.drift.explain':
     'Copies the panel’s queries into rule version {n}; the link moves to board v{version}.',
   'alerts.drift.explainRule': 'Replaces the rule’s own query edits.',
+  'alerts.drift.interval': 'Data interval {interval}',
+  // Of an expression whose inputs have a longer one after the re-sync.
+  'alerts.drift.intervalRaised': 'Data interval becomes {interval}',
   'alerts.drift.before': 'Before · v{n}',
   'alerts.drift.after': 'After · v{n}',
   'alerts.drift.confirm': 'Re-sync to v{n}',

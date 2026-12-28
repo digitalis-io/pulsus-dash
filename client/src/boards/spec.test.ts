@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BoardSpec, PanelSpec, VisOptions } from '../api/types';
 import { messages } from '../i18n/messages.en-GB';
+import { panelMessages } from '../i18n/messages.panels';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
 import { GRID_LIMITS } from './layout';
 import {
@@ -669,7 +670,10 @@ describe('unit:board-spec (TS)', () => {
   it('every message key has text', () => {
     const keys = new Set(cases.flatMap((c) => c.fields.map((f) => f.message_key)));
     expect(keys.size).toBeGreaterThan(20);
-    const catalogue = new Set<string>(Object.values(messages));
+    const catalogue = new Set<string>([
+      ...Object.values(messages),
+      ...Object.values(panelMessages),
+    ]);
     for (const key of keys) {
       const text = fieldMessage(key);
       expect(text, key).not.toBe('');
@@ -2325,5 +2329,56 @@ describe('unit:board-spec-table-fields (TS)', () => {
         messageKey: 'board.json.unknownKey',
       }),
     ).toBe('This server does not support field overrides yet');
+  });
+});
+
+// unit:board-spec-min-step (T11-016, ADR-0092): board spec v37, the min-step version.
+describe('unit:board-spec-min-step (TS)', () => {
+  it("the v37 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v37-min-step.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (minstep_test.go v37CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '4b61e8b421c49f5eb5b5d887f965f0ab78780c05a5d582e995ce760e0732a086',
+    );
+    expect(checkBoardSpec(fixture('v36-table-fields.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('min-step rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('minstep-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'minstep-intervals',
+      'minstep-steps',
+      'minstep-type',
+      'minstep-null',
+      'minstep-widget',
+      'minstep-expression',
+      'minstep-order',
+      'minstep-variable-query',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+    }
+    for (const key of ['board.query.dataInterval.invalid', 'board.panel.minStep.invalid'])
+      expect(fieldMessage(key)).toBe(
+        'Enter a time from 15s to 1d, such as 30s, 1m or 1h, or one variable, such as $res',
+      );
+  });
+
+  it('the save text: an old server refuses a minimum step and a data interval', () => {
+    const spec = fixture('v37-min-step.json') as BoardSpec;
+    for (const pointer of [
+      '/panels/0/minStep',
+      '/panels/0/query/dataInterval',
+      '/sections/0/panels/0/query/dataInterval',
+      '/panels/1/queries/0/dataInterval',
+    ])
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support a minimum step or a data interval yet',
+      );
   });
 });

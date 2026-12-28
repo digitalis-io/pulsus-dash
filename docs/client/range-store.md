@@ -239,6 +239,16 @@ N/L depend on how the browser reaches the API (#554):
   any protocol.
 - The limits are read at every pump, so jobs already running are never aborted when they change.
 
+## A minimum step and a data interval
+
+A view of a panel with a minimum step (`RangeView.minMs`, [ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md)) takes the
+least step of the ladder at or over it, so its requests have that step's length and pad like any other's. The ladder's levels and the coarse
+pass are bounded by it too: none is finer than the view, and one at the view's step is left out.
+
+A query's data interval (`RangeIdentity.scrapeMs`) sets its rate windows, so at one step two intervals are other values: it is in the
+identity **and** the family key, as a tagged last member `{"scrapeMs":60000}`, and is left out at 15 s. Entries without it have the keys of
+before, a fill never comes from another interval, and each request of the identity sends it as `scrape_ms`.
+
 ## Zoom (Part B)
 
 | Producer | When |

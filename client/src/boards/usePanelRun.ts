@@ -111,6 +111,15 @@ export interface PanelRunInput {
   readonly rankFinite?: boolean;
   /** Bars have a step per 4 px (`perStep` of every query of the panel, #849); absent: of `text`. */
   readonly perStep?: boolean;
+  /** The least step of the panel (`stepLimits`, ADR-0092); absent or 0: the width's alone. */
+  readonly minStepMs?: number;
+  /** The query's data interval (`stepLimits`); absent: 15 s. */
+  readonly scrapeMs?: number | undefined;
+  /**
+   * The panel's settings as written (`settingTexts`): their variables block the run as the text's do,
+   * and aren't sent.
+   */
+  readonly settings?: string;
   /**
    * The panel's time (`usePanelTime`: the board's, held across a tick while its request is in
    * flight); absent: the board's time.
@@ -235,14 +244,16 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // The panel's time: the board's, held across a tick while its request is in flight.
   const board = useTimeContext();
   const { window, anchorMs, refreshEpoch } = a.time ?? board;
-  const { tenant, panel, text, enabled, widthPx } = a;
+  const { tenant, panel, text, enabled, widthPx, scrapeMs } = a;
+  const minStepMs = a.minStepMs ?? 0;
+  const settings = a.settings ?? '';
   const { fromMs, toMs } = window;
   const { lang, failed } = useQueryLanguage(active ? 'promql' : null);
   const degraded = a.degraded ?? false;
 
   const block = useMemo(
-    () => variableBlock(text, vars, states, labels),
-    [text, vars, states, labels],
+    () => variableBlock(`${text}\n${settings}`, vars, states, labels),
+    [text, settings, vars, states, labels],
   );
   const hint = block.missing;
   const refusedEarly = useMemo(() => refusalOf(text), [text]);
@@ -269,7 +280,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   // Nothing is planned before the board's time is set (§4.6).
   const stepMs =
     timeReady && widthPx !== null && widthPx > 0
-      ? (chartGrid(fromMs, toMs, widthPx, bars)?.stepMs ?? null)
+      ? (chartGrid(fromMs, toMs, widthPx, bars, minStepMs)?.stepMs ?? null)
       : null;
   // A panel of `INSTANT_KINDS` with `queryType: 'instant'` sends one instant query at the window's
   // end (T22-020): a stat (#292), a table (v25), a gauge and a bullet (v26), and a bar chart, pie,
@@ -316,7 +327,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
         ? panelRunKey(
             tenant,
             panel.id,
-            { text, vars: varsJson },
+            { text, vars: varsJson, scrapeMs },
             rankKey(topk, finite),
             kind,
             stepMs,
@@ -324,7 +335,20 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             baselineMs,
           )
         : null,
-    [kind, stepMs, tenant, panel.id, text, varsJson, topk, finite, fromMs, toMs, baselineMs],
+    [
+      kind,
+      stepMs,
+      tenant,
+      panel.id,
+      text,
+      varsJson,
+      scrapeMs,
+      topk,
+      finite,
+      fromMs,
+      toMs,
+      baselineMs,
+    ],
   );
   const key = useMemo(
     () => runKey ?? panelIdleKey(tenant, panel.id, text),
@@ -352,6 +376,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           vars: varsJson,
           rate: true,
           line: panel.vis.kind === 'line',
+          ...(minStepMs > 0 ? { minMs: minStepMs } : {}),
+          ...(scrapeMs === undefined ? {} : { scrapeMs }),
           window: { fromMs, toMs },
           widthPx,
           epoch: refreshEpoch,
@@ -477,6 +503,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             rate: true,
             // The step chosen above (two points per CSS px, bars a step per 4), not the server's from the width.
             stepMs,
+            ...(scrapeMs === undefined ? {} : { scrapeMs }),
             ...(topk === null ? {} : { rank: topk, rankFinite: finite }),
           };
           const r = await share.run(
@@ -518,6 +545,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
           atMs: toMs - shift,
           vars: sent,
           stepMs,
+          ...(scrapeMs === undefined ? {} : { scrapeMs }),
           rangeMs: toMs - fromMs,
         };
         const r = await share.run(
@@ -728,6 +756,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
                 vars: Object.fromEntries(sentPairs),
                 rate: true,
                 stepMs: stepMs ?? 0,
+                ...(scrapeMs === undefined ? {} : { scrapeMs }),
                 ...(topk === null ? {} : { rank: topk, rankFinite: finite }),
                 priority,
               },
@@ -738,7 +767,21 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       const result = fromRange(r);
       return result.kind === 'series' ? result.series : [];
     },
-    [stepMs, sentPairs, store, layerView, api, tenant, text, widthPx, topk, finite, qc, key],
+    [
+      stepMs,
+      scrapeMs,
+      sentPairs,
+      store,
+      layerView,
+      api,
+      tenant,
+      text,
+      widthPx,
+      topk,
+      finite,
+      qc,
+      key,
+    ],
   );
   const runAt: RunAt | undefined =
     kind !== 'range' || stepMs === null || runKey === null ? undefined : runShifted;
