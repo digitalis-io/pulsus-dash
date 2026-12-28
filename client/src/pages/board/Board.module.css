@@ -521,12 +521,24 @@
   opacity: 1;
 }
 
-/* The description's button (VIZ-152) stands at the header's end, outside the title row, and never shrinks. The tools
-   end before it, so that they show beside it and never cover it; the title gives way first. */
-.about {
+/* The description's button (VIZ-152) stands at the header's end, outside the title row, in room of its own however
+   narrow the panel is. The tools end before it, so that they show beside it and never cover it; the title gives way. */
+.panelHeader .about,
+.fullNote .about {
   flex: none;
   width: var(--size-target-min);
   height: var(--size-target-min);
+  min-height: 0;
+}
+
+.panelHeader .about {
+  position: absolute;
+  /* In the middle of a panel that is hardly wider than it, as on a phone. */
+  inset-inline-end: min(var(--space-1), calc((100% - var(--size-target-min)) / 2));
+}
+
+.panelHeader:has(> .about) {
+  padding-inline-end: calc(var(--space-2) + var(--size-target-min));
 }
 
 .panel[data-stat-ground] .panelHeader .about {
@@ -568,8 +580,17 @@
   margin: 0 0 var(--space-2);
 }
 
-.aboutText > :last-child {
+.aboutText > :last-child,
+.aboutText :where(blockquote, li) > :last-child {
   margin-bottom: 0;
+}
+
+/* The glyph of a link that opens a tab: of the text's size, on its line. */
+.aboutText a > [aria-hidden] {
+  width: var(--space-3);
+  height: var(--space-3);
+  margin-inline-start: calc(var(--space-1) / 2);
+  vertical-align: calc(0px - var(--border-hairline));
 }
 
 .aboutText :where(h4, h5, h6) {
@@ -591,6 +612,8 @@
   padding: 0 var(--space-1);
   border-radius: var(--radius-xs);
   background: var(--surface-2);
+  /* The fill alone doesn't show on a dark window. */
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--hairline);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
 }
@@ -605,6 +628,7 @@
 .aboutText :where(pre code) {
   padding: 0;
   background: none;
+  box-shadow: none;
 }
 
 /* On a phone it takes the screen's width, less 12 px a side. */

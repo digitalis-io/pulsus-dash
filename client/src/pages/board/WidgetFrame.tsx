@@ -16,7 +16,6 @@ import { isNewerPanel } from '../../boards/newer';
 import { usePanelTitle } from '../../boards/useShownTitle';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
-import { EmptyState } from '../../kit/EmptyState';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
@@ -140,7 +139,7 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
       </PanelHeader>
       <div className={cx(styles['body'])}>
         {newer ? (
-          <EmptyState title={t('panel.kindUnavailable')} />
+          <p className={cx(styles['message'])}>{t('panel.kindUnavailable')}</p>
         ) : (
           <WidgetBody
             panel={panel as WidgetPanelSpec}

@@ -74,7 +74,7 @@ function About({ text, title }: { readonly text: string; readonly title: string 
   const label = tp('panel.about', { title });
   return (
     <DialogTrigger>
-      <Tooltip label={cutText(plain, MAX_HINT)} placement="bottom" wide>
+      <Tooltip label={cutText(plain, MAX_HINT)} placement="bottom end" wide>
         <IconButton
           icon="info"
           aria-label={label}

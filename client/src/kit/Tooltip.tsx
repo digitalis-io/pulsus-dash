@@ -12,8 +12,8 @@ export interface TooltipProps {
   label: string;
   /** Show the tooltip only when true (for example, only in the collapsed sidebar). */
   isEnabled?: boolean;
-  /** Where it stands: to the right of the trigger, or below it. */
-  placement?: 'end' | 'bottom';
+  /** Where it stands: to the right of the trigger, or below it, their ends in line. */
+  placement?: 'end' | 'bottom end';
   /** For a text of a sentence or more: at most 320 px wide, on several lines. */
   wide?: boolean;
   children: ReactElement;

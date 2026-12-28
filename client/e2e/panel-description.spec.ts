@@ -248,6 +248,10 @@ test.describe('e2e:panel-description on a phone (fake)', () => {
           ...panelSpec({ id: 'p-1', title: LONG, text: 'tile_fields', grid: [0, 0, 12, 7] }),
           description: long,
         },
+        {
+          ...panelSpec({ id: 'p-2', title: 'Small', text: 'tile_fields', grid: [0, 7, 3, 5] }),
+          description: 'Small',
+        },
       ],
       sections: [],
     };
@@ -255,6 +259,14 @@ test.describe('e2e:panel-description on a phone (fake)', () => {
     const { uid } = (await created.json()) as { uid: string };
     try {
       await page.goto(boardUrl(uid));
+      // A panel three of twelve columns wide is hardly wider than the button: it is whole there.
+      const small = await about(page, 'Small').boundingBox();
+      const edge = await panel(page, 'Small').boundingBox();
+      if (small === null || edge === null) throw new Error('no box');
+      expect(small.width).toBeGreaterThanOrEqual(24);
+      expect(small.x).toBeGreaterThanOrEqual(edge.x);
+      expect(small.x + small.width).toBeLessThanOrEqual(edge.x + edge.width);
+      expect(await topmost(about(page, 'Small'))).toBe(true);
       await about(page, LONG).tap();
       const d = opened(page, LONG);
       await expect(d.locator('strong')).toBeVisible();
