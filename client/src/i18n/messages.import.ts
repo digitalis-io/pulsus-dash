@@ -74,6 +74,8 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   thresholdsRange: 'The thresholds were left out: a value is out of range',
   thresholdZero: 'A threshold at 0 is just below 0 here: tiny negative values may be missed',
   thresholdBand: 'The band of a threshold may be drawn up to its edge',
+  rightPlain:
+    'A series on the right axis is a plain line here, without the fill, points or dashes of the others',
   lineOption: 'This setting is not kept: {what}',
   settingValues: 'These settings are not kept, so what is shown may differ: {what}',
   thresholdsUnread: 'This kind is not coloured by thresholds here',
@@ -88,6 +90,10 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   overrideDropped: 'Settings of single series are not kept ({count}): {what}',
   overrideValues:
     'Settings of single series that change what is shown are not kept ({count}): {what}',
+  stackUnsure:
+    'Several overrides may meet on one series: how the series are stacked may differ from the source',
+  gradientUnsure:
+    'Several overrides may meet on one series: how strong its fill is may differ from the source',
   overrideMatcher: 'Settings for the series chosen by “{matcher}” are not kept',
   overridesCut: 'A panel has 32 overrides at most; {count} were left out',
   reducer: 'The source shows a value worked out as “{reducer}”; here it is the last value',
@@ -142,6 +148,7 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   languageGuess: 'The file does not say what the query {ref} asks: it may be of logs or of metrics',
   otherSource: 'It reads another source of metrics than most panels: {name}',
   stepFactor: 'The step factor is not kept, and the query text uses the step',
+  exemplars: 'Exemplars are not drawn',
   bareSelector:
     'The query is in parentheses, so that a counter is shown as it is and not as a rate',
   instantOnLine: 'A query for one moment is shown over time',

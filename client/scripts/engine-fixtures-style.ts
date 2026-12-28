@@ -4,7 +4,7 @@
  * `canvas2d/fill.ts`, which `dash-scene::style` must equal on the same inputs (`tests/style.rs`).
  *
  * Stack cases: groups apart, a missing sample, percent shares, a sum of 0, negative piles, a
- * series changing pile, an unstacked series beside a stack, a stack on each axis (#565), and the gallery's `line-stacked` and
+ * series changing pile, a zero of a negated series on the pile below (#888), an unstacked series beside a stack, a stack on each axis (#565), and the gallery's `line-stacked` and
  * `line-percent` data. Band cases: a flat and a stacked join, a change of pile, a pinned axis with
  * the line above and below the plot, gaps (a NaN top, a NaN base, a NaN inside a column), the
  * joins across both plot edges, and every series of the gallery's `line-stacked` at the gallery
@@ -42,9 +42,11 @@ interface Line {
 interface StyleSources {
   stackSeries: (
     s: readonly SeriesIn[],
-    styles: (key: string) => { stack: Stack },
+    styles: (key: string) => { stack: Stack; negateY?: boolean },
     right?: (key: string) => boolean,
   ) => Stacked;
+  fillEnd: (domain: { min: number; max: number }, linear: boolean) => number;
+  fillFloor: (end: number, plot: Plot, domain: { min: number; max: number }) => number;
   styleGroups: (
     spec: unknown,
     keys: readonly string[],
@@ -56,6 +58,8 @@ interface StyleSources {
     w: Window,
     plot: Plot,
     domain: { min: number; max: number },
+    mode?: 'linear',
+    floor?: number,
   ) => Pt[][];
   schemePieces: (
     polys: readonly (readonly Pt[])[],
@@ -95,13 +99,14 @@ const key = (k: number): string => k.toString(16).padStart(16, '0');
 function stackCase(
   s: StyleSources,
   name: string,
-  input: readonly { s: SeriesIn; stack: Stack; axis?: 'right' }[],
+  input: readonly { s: SeriesIn; stack: Stack; axis?: 'right'; negate?: true }[],
 ): unknown {
   const stacks = new Map(input.map((x) => [x.s.key, x.stack]));
+  const negated = new Set(input.flatMap((x) => (x.negate === true ? [x.s.key] : [])));
   const right = new Set(input.flatMap((x) => (x.axis === undefined ? [] : [x.s.key])));
   const out = s.stackSeries(
     input.map((x) => x.s),
-    (k) => ({ stack: stacks.get(k) ?? null }),
+    (k) => ({ stack: stacks.get(k) ?? null, negateY: negated.has(k) }),
     (k) => right.has(k),
   );
   return {
@@ -110,6 +115,7 @@ function stackCase(
       t: Array.from(x.s.timestamps),
       v: Array.from(x.s.values),
       ...(x.axis === undefined ? {} : { axis: x.axis }),
+      ...(x.negate === undefined ? {} : { negate: true }),
       stack: x.stack,
     })),
     out: out.series.map((o, k) => ({
@@ -233,6 +239,15 @@ export async function styleStackRows(root: string, win: Window): Promise<unknown
       { s: series(key(3), [0, 1], [3, 2]), stack: percent },
       { s: series(key(4), [0, 1], [10, 0]), stack: percent, axis: 'right' },
     ]),
+    // #888 (T27-005): the values drawn of the negated ones: a 0 stays on the pile below, also with a gap.
+    ...(['normal', 'percent'] as const).map((mode) =>
+      stackCase(s, `mirrored-zero-${mode}`, [
+        { s: series(key(1), [0, 1, 2], [4, 0, 4]), stack: { mode, group: 'A' } },
+        { s: series(key(2), [0, 1, 2], [-5, -5, -5]), stack: { mode, group: 'A' }, negate: true },
+        { s: series(key(3), [0, 1, 2], [-2, 0, NaN]), stack: { mode, group: 'A' }, negate: true },
+        { s: series(key(4), [0, 1, 2], [0, 3, 0]), stack: { mode, group: 'A' }, negate: true },
+      ]),
+    ),
   ];
   return rows;
 }
@@ -251,6 +266,8 @@ function bandCase(
     window?: Window;
     plot?: Plot;
     domain: { min: number; max: number };
+    /** An unstacked band on such an axis: it ends at `fillFloor`. */
+    linear?: boolean;
   },
 ): unknown {
   const window = o.window ?? W;
@@ -258,6 +275,8 @@ function bandCase(
   const t = f64(Array.from(o.t));
   const top = f64(Array.from(o.top));
   const base = o.base === null ? null : f64(Array.from(o.base));
+  const floor =
+    o.linear === undefined ? undefined : s.fillFloor(s.fillEnd(o.domain, o.linear), plot, o.domain);
   return {
     case: name,
     t: Array.from(t),
@@ -266,7 +285,8 @@ function bandCase(
     window,
     plot,
     domain: o.domain,
-    polys: s.bandPolygons(t, top, base, window, plot, o.domain),
+    ...(floor === undefined ? {} : { linear: o.linear, floor }),
+    polys: s.bandPolygons(t, top, base, window, plot, o.domain, 'linear', floor),
   };
 }
 
@@ -307,6 +327,25 @@ export async function styleBandRows(root: string, win: Window): Promise<unknown[
     }),
     bandCase(s, 'edges', { t: [-10, 50, 110], top: [50, 70, 50], base: null, domain: d100 }),
     bandCase(s, 'edges-across', { t: [-10, 110], top: [20, 80], base: [0, 10], domain: d100 }),
+    // #888 (T27-003): an unstacked fill ends at zero, or at the end of the axis nearest to it.
+    ...(
+      [
+        ['zero-inside', -40, 80, true],
+        ['zero-at-the-bottom', 0, 80, true],
+        ['above-zero', 10, 80, true],
+        ['below-zero', -80, -10, true],
+        ['zero-at-the-top', -80, 0, true],
+        ['no-linear-axis', -2, 3, false],
+      ] as const
+    ).map(([name, min, max, linear]) =>
+      bandCase(s, name, {
+        t: [10, 20, 30, 40],
+        top: [max / 2, min / 2, min - 10, max + 10],
+        base: null,
+        domain: { min, max },
+        linear,
+      }),
+    ),
   ];
   // The gallery's stacked page on the plot its frame draws at 1118×240 (tests/style.rs renders
   // the same page through `build`).

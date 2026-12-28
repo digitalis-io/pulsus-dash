@@ -8,6 +8,9 @@ import type { PlotRect } from '../api';
 import {
   bandPolygons,
   clipRect,
+  fillEnd,
+  fillFloor,
+  fillGradient,
   fillPaint,
   hueShift,
   schemePieces,
@@ -173,5 +176,47 @@ describe('scheme (T27-003)', () => {
     [50, 150, 800].forEach((a, k) => {
       expect(areas[k]).toBeCloseTo(a, 9);
     });
+  });
+});
+
+describe('where the fill of an unstacked series ends (T27-003, #888)', () => {
+  it('at zero, or at the end of the axis nearest to it', () => {
+    const row = (min: number, max: number, linear = true): number =>
+      fillFloor(fillEnd({ min, max }, linear), plot, { min, max });
+    expect(row(-50, 50)).toBe(50);
+    expect([row(0, 100), row(20, 80)]).toEqual([100, 100]);
+    expect([row(-80, 0), row(-80, -20)]).toEqual([0, 0]);
+    // A logarithm has no zero: its axis is filled as before.
+    expect(row(-2, 3, false)).toBe(100);
+  });
+
+  it('a line on each side of zero has a lobe on each side', () => {
+    const d = { min: -50, max: 50 };
+    const ps = bandPolygons(f64([10, 20]), f64([40, -40]), null, w, plot, d, 'linear', 50);
+    expect(ps).toHaveLength(2);
+    expect(total(ps)).toBeCloseTo(2 * ((5 * 40) / 2), 9);
+  });
+
+  it('its paint is the same above and below', () => {
+    const calls: unknown[] = [];
+    const ctx = {
+      createLinearGradient: (...at: number[]) => {
+        calls.push(at);
+        return { addColorStop: (...stop: unknown[]) => calls.push(stop) };
+      },
+    } as unknown as Parameters<typeof fillGradient>[0];
+    fillGradient(ctx, plot, 100, 'top', 'low');
+    expect(calls.splice(0)).toEqual([
+      [0, 0, 0, 100],
+      [0, 'top'],
+      [1, 'low'],
+    ]);
+    fillGradient(ctx, plot, 30, 'top', 'low');
+    expect(calls).toEqual([
+      [0, -40, 0, 100],
+      [0, 'top'],
+      [0.5, 'low'],
+      [1, 'top'],
+    ]);
   });
 });

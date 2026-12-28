@@ -109,7 +109,7 @@ impl Frame<'_> {
         } else {
             0
         };
-        self.fill_alpha = line.area.map_or(0.0, |a| a.alpha_top);
+        self.fill_area = line.area.map_or([0.0; 2], |a| [a.alpha_top, a.floor_css]);
     }
 }
 
@@ -142,10 +142,10 @@ impl Renderer {
             return;
         };
         let runs: Vec<usize> = (0..lanes.runs.len()).collect();
-        let keep = (f.line3d, f.ribbon, f.fill_alpha);
+        let keep = (f.line3d, f.ribbon, f.fill_area);
         self.fill3d_view(ctx, f, &line, lanes.follow_item);
         self.fill3d_pass(ctx, f, geom, &runs, FillPass::Under);
-        (f.line3d, f.ribbon, f.fill_alpha) = keep;
+        (f.line3d, f.ribbon, f.fill_area) = keep;
     }
 
     /// `items`' passes of `phase`, in order; true when each was drawn completely.

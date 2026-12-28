@@ -470,3 +470,50 @@ fn the_waterfall_draws_lanes_in_their_series_colours_the_front_thicker_and_the_c
         }
     }
 }
+
+/// #888 (T27-003): the fill ribbon of a segment that crosses the area's floor has a lobe on each side
+/// of it, and nothing else.
+#[test]
+fn a_ribbon_through_its_floor_has_two_lobes() {
+    let mut b = ChunkBuilder::explicit(ChunkId(0xf100));
+    for s in 0..4u64 {
+        let meta = SeriesMeta {
+            key_hash: s,
+            labels: Vec::new().into(),
+        };
+        ok(
+            b.push_series(meta, Some(&[0.5, 599.5]), &[0.9, 0.1]),
+            "series",
+        );
+    }
+    let mut front = OrbitCamera::default_pose(plot_cam(), 1.5, f64::from(SPACING) * 3.0);
+    (front.yaw, front.pitch) = (0.0, 0.0);
+    let camera = Some(Camera::Orbit3D(front));
+    let mut l = list_of(Arc::new(b.finish()), camera, DepthMode::Test, true);
+    for i in &mut l.items {
+        if let MarkItem::Line {
+            area, width_css, ..
+        } = i
+        {
+            *area = Some(dash_marks::Area {
+                alpha_top: 1.0,
+                floor_css: 200.0,
+            });
+            *width_css = 0.5;
+        }
+    }
+    for tier in [Tier::T1, Tier::T2] {
+        let img = draw(tier, &l);
+        let lit = |x: usize, y: usize| img[(y * CSS.0 as usize + x) * 4] > 20;
+        for (x, y, want) in [
+            (180, 170, true),
+            (180, 240, false),
+            (420, 230, true),
+            (420, 160, false),
+            (340, 185, false),
+            (260, 215, false),
+        ] {
+            assert_eq!(lit(x, y), want, "{tier:?} at {x}, {y}");
+        }
+    }
+}

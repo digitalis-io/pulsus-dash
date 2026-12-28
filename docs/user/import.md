@@ -97,6 +97,8 @@ A board is recognised by its id in the source, in the area (Shared or Personal) 
 - **`--replace`** writes a new version of the board. It keeps its title and its folder, and its earlier versions stay. **A board that
   anybody has edited since its import is never touched**; it is named instead, as "changed or moved": one that somebody else has moved to
   Personal and back looks the same to you. So is one that was imported several times.
+- A board that would come out the same is left as it is, **with its old report**: when a newer converter only says less or more about it, the
+  report doesn't change.
 - **`--again`** makes another board. A title that the folder has already gets " (2)".
 
 ### Taking an import back
@@ -130,6 +132,11 @@ Users, passwords and tokens are taken out of links and queries. A query in a lan
 whole if it may hold one: the report then names only the type of its source. Look at the queries in text panels before you share a board all
 the same. The report also stays with the
 board on the server ([boards API](../server/boards-api.md#imported-boards)).
+
+Series that the source draws below zero, such as traffic sent under traffic received, are below zero here too. Their tooltip, legend and
+alerts have the real value, without the minus sign. Widths, dashes, fills, points and stacks of single series are kept as well; you find them
+in the panel editor under **Overrides**. "Exemplars are not drawn" is no lost detail: the source's editor turns them on by itself, and most stores
+have none.
 
 The most common reasons for "approximated", and what to do:
 

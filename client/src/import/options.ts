@@ -1,6 +1,6 @@
 /** A source panel's options as those of its kind here (#888 M3; VIZ-056, T27 §4.5, T22 §6.1). Pure. */
 import type { PanelVis, VisOptions } from '../api/types';
-import { HIST_BINS, OPTION_VALUES, STACK_GROUP } from '../boards/options';
+import { HIST_BINS, OPTION_VALUES } from '../boards/options';
 import { FILTER_LABEL } from '../state/boardParams';
 import type { MappedColour, ValueMapping } from '../engine/api';
 import {
@@ -10,6 +10,7 @@ import {
   SERIES_COLOURS,
 } from '../vis/valueMappings';
 import { clamp, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
+import { styleOf } from './lineStyle';
 import { note, type Note, type NoteCode } from './report';
 import { reducerOf } from './tables';
 import { colourState } from './thresholds';
@@ -63,60 +64,12 @@ export function legendOf(options: Rec, n: Notes): PanelVis['legend'] {
   return { mode: 'list', placement: right ? 'right' : 'bottom', value: last ? 'last' : 'none' };
 }
 
-const NULLS_ZERO = 'zeroNulls';
-const HALF = (v: number): number => Math.round(v * 2) / 2;
-
-/** A time chart's style: every member the source leaves out has the source's default, not ours. */
+/** A time chart's options: its style, and what its tooltip shows. */
 export function lineOptions(raw: Rec, n: Notes): Options {
-  const c = rec(raw, 'fieldConfig', 'defaults', 'custom');
-  const o: Options = {};
-  const draw = pick(OPTION_VALUES.drawStyle, c, 'drawStyle', n);
-  if (draw !== undefined && draw !== 'line') o.drawStyle = draw;
-  o.lineWidth = HALF(clamp(number(c, 'lineWidth') ?? 1, 0, 10));
-  o.fillOpacity = Math.round(clamp(number(c, 'fillOpacity') ?? 0, 0, 100));
-  const gradient = pick(OPTION_VALUES.gradientMode, c, 'gradientMode', n);
-  if (gradient !== undefined && gradient !== 'none') o.gradientMode = gradient;
-  const style = text(c, 'lineStyle', 'fill');
-  if (style === 'dash' || style === 'square') {
-    o.lineStyle = 'dash';
-    const [on, off] = list(c, 'lineStyle', 'dash');
-    const px = (v: unknown): number | null =>
-      typeof v === 'number' && Number.isFinite(v) ? Math.round(clamp(v, 1, 64)) : null;
-    const [a, b] = [px(on), px(off)];
-    if (a !== null && b !== null) o.dash = [a, b];
-  } else if (style === 'dot') o.lineStyle = 'dot';
-  const shape = pick(OPTION_VALUES.lineInterpolation, c, 'lineInterpolation', n);
-  if (shape !== undefined && shape !== 'linear') o.lineInterpolation = shape;
-  const span = own(c, 'spanNulls');
-  if (flag(c, NULLS_ZERO)) o.nulls = 'zero';
-  else if (span === true) o.nulls = 'connect';
-  else if (typeof span === 'number' && span >= 1) {
-    o.nulls = 'connect';
-    o.connectBelowMs = Math.round(span);
-  }
-  const gap = own(c, 'insertNulls');
-  if (typeof gap === 'number' && gap >= 1) o.gapAboveMs = Math.round(gap);
-  const points = pick(OPTION_VALUES.showPoints, c, 'showPoints', n);
-  if (points !== undefined && points !== 'auto') o.showPoints = points;
-  const size = number(c, 'pointSize');
-  if (size !== null && (points === 'always' || draw === 'points'))
-    o.pointSize = Math.round(clamp(size, 1, 40));
-  if (draw === 'bars') {
-    const w = number(c, 'barWidthFactor');
-    if (w !== null) o.barWidth = clamp(w, 0.1, 1);
-    const side = number(c, 'barAlignment');
-    if (side === -1 || side === 1) o.barAlignment = side === -1 ? 'before' : 'after';
-  }
-  const stack = text(c, 'stacking', 'mode');
-  if (stack === 'normal' || stack === 'percent') {
-    o.stack = stack;
-    const group = text(c, 'stacking', 'group');
-    if (group !== '' && group !== 'A' && STACK_GROUP.test(group)) o.stackGroup = group;
-  } else if (stack !== '' && stack !== 'none')
-    n.say('overrideValues', { count: 1, what: `stacking ${stack}` });
-  const transform = text(c, 'transform');
-  if (transform === 'negative-Y') o.transform = 'negativeY';
-  else if (transform !== '') n.say('lineOption', { what: transform });
+  const o: Options = styleOf(rec(raw, 'fieldConfig', 'defaults', 'custom'), (k, says, rank) => {
+    if (rank === 'look') n.say('lineOption', { what: `${k} ${says}` });
+    else n.say('overrideValues', { count: 1, what: `${k} ${says}` });
+  });
   const tip = rec(raw, 'options', 'tooltip');
   const mode = { single: 'single', multi: 'all', none: 'hidden' }[text(tip, 'mode')];
   const sort = one(OPTION_VALUES.tooltipSort, text(tip, 'sort'));

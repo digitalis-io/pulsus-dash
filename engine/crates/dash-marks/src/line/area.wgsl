@@ -3,7 +3,8 @@
 // x-span and the plot's full height; the fragment stage fills it by the piecewise rule (Rust
 // `dash_scene::area_pieces` is its reference): the span splits where the line crosses the plot's
 // top and bottom rows; an Above piece fills from the top, an Inside piece from the line, a Below
-// piece not at all. Alpha runs from `area_alpha` at the top row to 0 at the bottom. Guides (kind 3)
+// piece from the bottom, each to the row `area_floor` (zero's, or the plot's edge nearest to it: with
+// the bottom a Below piece is empty). Alpha runs from 0 there to `area_alpha` at the farther edge. Guides (kind 3)
 // are drawn here as in `line.wgsl` when `guides` is set, so they lie under the areas; spans and
 // dots draw nothing. Neighbouring quads share their x edges exactly (integer column arithmetic),
 // so nothing blends twice. `common.wgsl` is prepended.
@@ -22,8 +23,8 @@ struct AOut {
   @location(3) @interpolate(flat) bounds: vec2<f32>,
   // The Inside piece's edge in device px: (xs, ys, xe, ye).
   @location(4) @interpolate(flat) iline: vec4<f32>,
-  // The plot's top and bottom rows, device px.
-  @location(5) @interpolate(flat) rows: vec2<f32>,
+  // The plot's top and bottom rows and the area's floor, device px.
+  @location(5) @interpolate(flat) rows: vec3<f32>,
 };
 
 fn class_of(y: f32) -> u32 {
@@ -148,7 +149,7 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) col: u32, @location(1) va: f3
   o.iline = vec4<f32>(ds.x, ds.y, de.x, de.y);
   let t0 = device(x0, top, z);
   let t1 = device(x1, bottom, z);
-  o.rows = vec2<f32>(t0.y, t1.y);
+  o.rows = vec3<f32>(t0.y, t1.y, device(x0, view.area_floor.x, z).y);
   o.pos = to_clip(mix(t0, t1, k));
   return o;
 }
@@ -169,22 +170,24 @@ fn fs(i: AOut) -> @location(0) vec4<f32> {
   if (x >= i.bounds.y) {
     k = (i.classes >> 4u) & 3u;
   }
-  if (k == CLS_BELOW) {
+  let floor = min(i.rows.z, i.rows.y);
+  if (k == CLS_BELOW && floor >= i.rows.y) {
     discard;
   }
-  var edge = i.rows.x;
+  var edge = select(i.rows.x, i.rows.y, k == CLS_BELOW);
   if (k == CLS_INSIDE) {
     let d = i.iline.z - i.iline.x;
     edge = i.iline.y + (x - i.iline.x) * (i.iline.w - i.iline.y) / max(d, 1e-30);
     if (d <= 0.0) {
-      edge = min(i.iline.y, i.iline.w);
+      let far = abs(i.iline.y - floor) > abs(i.iline.w - floor);
+      edge = select(i.iline.w, i.iline.y, far);
     }
   }
-  if (i.pos.y < edge || i.pos.y > i.rows.y) {
+  if (i.pos.y < min(edge, floor) || i.pos.y > max(edge, floor)) {
     discard;
   }
-  let span = max(i.rows.y - i.rows.x, 1e-30);
-  let alpha = view.area_alpha * clamp((i.rows.y - i.pos.y) / span, 0.0, 1.0);
+  let span = max(max(i.rows.y - floor, floor - i.rows.x), 1e-30);
+  let alpha = view.area_alpha * clamp(abs(floor - i.pos.y) / span, 0.0, 1.0);
   // T30-004: the area under a colour source takes the ramp or the band at its row.
   return vec4<f32>(coloured(i.colour.rgb, i.pos.y), i.colour.a * alpha);
 }

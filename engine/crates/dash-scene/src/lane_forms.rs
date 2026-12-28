@@ -13,7 +13,7 @@
 //! data. Nulls and negative-Y are the data as drawn (`style::stack_chunk`) and need nothing here.
 //!
 //! **Fills.** A lane's styled fill (the row "fill / gradient", and a stack's layers) is the 2D
-//! fill's triangles of its series ([`series_fill`], shared with the 2D build): from the floor or
+//! fill's triangles of its series ([`series_fill`], shared with the 2D build): from zero (`fill_floor`) or
 //! its stack base to its line, the gradient vertical in the lane's plane. [`fill_lanes`] groups
 //! them by lane in the 2D fill's order; the renderer draws them with the lanes (`dash-marks`
 //! `line::fill3d`): under the strokes as in 2D at the morph's start, then, as the look comes in,
@@ -43,6 +43,8 @@ pub struct LaneFrame {
     pub window: Range64,
     pub plot: PlotRect,
     pub domain: Range64,
+    /// The row its axis's unstacked fills end at (`style::fill_floor`), CSS px.
+    pub floor: f64,
 }
 
 /// Whether a Line item over the data draws `style`'s 2D stroke itself: a solid stroke with
@@ -331,7 +333,7 @@ pub struct FillLanes<'a> {
 }
 
 /// The styled fill of one series in its series colour (T27-003, the 2D fill's series colouring):
-/// its band (from `base`, else the floor, to `top`, the joins bent as the line's) in `colour`,
+/// its band (from `base`, else `f.floor`, to `top`, the joins bent as the line's) in `colour`,
 /// alpha × `mul`; `scheme` paints each threshold step's piece in its state colour. Appended to
 /// `out`.
 #[allow(clippy::too_many_arguments)]
@@ -355,10 +357,17 @@ pub fn series_fill(
         &f.plot,
         f.domain,
         spec.style.interpolation,
+        f.floor,
     );
     if polys.is_empty() {
         return;
     }
+    // A stack's paint runs to the plot's floor.
+    let floor = if base.is_some() {
+        f.plot.y + f.plot.height
+    } else {
+        f.floor
+    };
     if fv.gradient == Gradient::Scheme {
         let a = fv.opacity / 100.0 * mul;
         let pieces = scheme_pieces(
@@ -376,11 +385,11 @@ pub fn series_fill(
                 top: (col, a),
                 bottom: (col, a),
             };
-            paint_triangles(&[poly], &paint, &f.plot, out);
+            paint_triangles(&[poly], &paint, &f.plot, floor, out);
         }
         return;
     }
-    paint_triangles(&polys, &fill_paint(fv, colour, mul), &f.plot, out);
+    paint_triangles(&polys, &fill_paint(fv, colour, mul), &f.plot, floor, out);
 }
 
 /// The lanes' styled fill of the first `shown` series of `chunk` on `lanes` (one per series, T27

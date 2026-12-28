@@ -335,7 +335,10 @@
                       "ref": "B"
                     },
                     "set": {
-                      "decimals": 0
+                      "decimals": 0,
+                      "style": {
+                        "stack": "none"
+                      }
                     }
                   }
                 ]
@@ -511,15 +514,6 @@
                 }
               },
               {
-                "code": "overrideValues",
-                "level": "approximated",
-                "at": "/dashboard/panels/0",
-                "args": {
-                  "count": 1,
-                  "what": "custom.stacking"
-                }
-              },
-              {
                 "code": "panelDescription",
                 "level": "look",
                 "at": "/dashboard/panels/0",
@@ -535,6 +529,11 @@
                   "count": 1,
                   "what": "color"
                 }
+              },
+              {
+                "code": "rightPlain",
+                "level": "look",
+                "at": "/dashboard/panels/0"
               },
               {
                 "code": "legendValues",

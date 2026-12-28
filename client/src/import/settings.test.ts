@@ -89,7 +89,7 @@ const SAMPLES: Record<string, Sample> = {
   'o.legend.asTable': [false, true],
   'o.legend.sortBy': ['a', 'b'],
   'o.legend.sortDesc': [false, true],
-  'o.legend.width': [1, 2],
+  'o.legend.width': [1, 2, { 'o.legend.placement': 'right' }],
   'o.legend.hideZeros': [false, true],
   'o.legend.limit': [1, 2],
   'o.legend.values': [['value'], ['percent']],
@@ -223,6 +223,8 @@ const SAMPLES: Record<string, Sample> = {
   'c.lineStyle': [{ fill: 'solid' }, { fill: 'dash', dash: [5, 5] }],
   'c.lineInterpolation': ['linear', 'smooth'],
   'c.spanNulls': [false, true],
+  'c.axisDecimals': [0, 2],
+  'c.axisDecimalsRight': [0, 2],
   'c.zeroNulls': [false, true],
   'c.insertNulls': [false, 60000],
   'c.showPoints': ['never', 'always'],
@@ -361,7 +363,8 @@ const OLD_SAMPLES: Record<string, Sample> = {
   't.legend.hideZero': [false, true],
   't.legend.sort': ['a', 'b'],
   't.legend.sortDesc': [false, true],
-  't.legend.sideWidth': [1, 2],
+  't.legend.sideWidth': [1, 2, { 't.legend.rightSide': true }],
+  'pie:t.legend.sideWidth': [1, 2],
   't.legend.percentage': [false, true],
   't.legend.percentageDecimals': [1, 2],
   't.legend.header': ['a', 'b'],
@@ -384,8 +387,7 @@ const OLD_SAMPLES: Record<string, Sample> = {
   't.xaxis.max': [1, 2],
   't.tooltip.shared': [true, false],
   't.tooltip.sort': [1, 2],
-  't.tooltip.value_type': ['individual', 'cumulative'],
-  't.tooltip.msResolution': [false, true],
+  't.tooltip.value_type': ['individual', 'cumulative', { 't.stack': true }],
   't.thresholds': [[], [{ value: 5, op: 'gt', colorMode: 'critical' }]],
   'singlestat:t.thresholds': ['1,2', '3,4', { 't.colorValue': true }],
   't.timeRegions': [[], [{ from: 'a' }]],
@@ -493,6 +495,65 @@ it.each([
     );
     expect(out[0], `${old} ${path}`).not.toBe(out[1]);
   }
+});
+
+describe('quiet settings', () => {
+  const notes = async (type: string, more: Json, target: Json = {}): Promise<unknown> => {
+    const p = { ...base(type, [{ ...PLAIN[0], ...target }]), ...more };
+    const [b] = JSON.parse(await convert(board(p))) as {
+      report: { panels: { verdict: string; notes: { code: string; level: string }[] }[] };
+    }[];
+    const r = b?.report.panels[0];
+    return [r?.verdict, ...(r?.notes ?? []).map((n) => `${n.level} ${n.code}`)];
+  };
+  const LOOK = ['exact', 'look lineOption'];
+
+  it.each<[string, string, Json]>([
+    ['a width of a legend below', 'graph', { legend: { show: true, sideWidth: 200 } }],
+    [
+      'the same now',
+      'timeseries',
+      { options: { legend: { displayMode: 'list', placement: 'bottom', width: 200 } } },
+    ],
+    ['precision of the tooltip', 'graph', { tooltip: { msResolution: true, shared: true } }],
+    ['running sums without a stack', 'graph', { tooltip: { value_type: 'cumulative' } }],
+    [
+      'the colours that every sparkline of the source has',
+      'singlestat',
+      {
+        valueName: 'current',
+        format: 'short',
+        sparkline: {
+          show: true,
+          fillColor: 'rgba(31, 118, 189, 0.18)',
+          lineColor: 'rgb(31, 120, 193)',
+        },
+      },
+    ],
+  ])('%s', async (_what, type, more) => {
+    expect(await notes(type, more)).toEqual(['exact']);
+  });
+
+  it('where they say something they are named', async () => {
+    const right = { show: true, rightSide: true, sideWidth: 200 };
+    expect(await notes('graph', { legend: right })).toEqual(LOOK);
+    const tooltip = { value_type: 'cumulative' };
+    expect(await notes('graph', { stack: true, tooltip })).toEqual(LOOK);
+    const own = [{ alias: 'a', stack: 'B' }];
+    expect(await notes('graph', { seriesOverrides: own, tooltip })).toEqual(LOOK);
+    const sparkline = { show: true, lineColor: 'rgb(255, 0, 0)' };
+    expect(await notes('singlestat', { valueName: 'current', format: 'short', sparkline })).toEqual(
+      LOOK,
+    );
+  });
+
+  it('exemplars: told of a chart that would have them, no lost detail', async () => {
+    const on = { exemplar: true };
+    expect(await notes('timeseries', {}, on)).toEqual(['exact', 'info exemplars']);
+    expect(await notes('timeseries', {}, { exemplar: false })).toEqual(['exact']);
+    expect(await notes('piechart', {}, on)).toEqual(await notes('piechart', {}));
+    expect(await notes('timeseries', {}, { ...on, instant: true })).not.toContain('info exemplars');
+  });
 });
 
 const DIR = join(import.meta.dirname, '../../../api/fixtures/dashboard-import');
