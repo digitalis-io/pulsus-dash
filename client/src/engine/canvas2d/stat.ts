@@ -8,9 +8,10 @@
  * the series did before (`stat-sparkline`). Its delta and its name
  * (`valueAndName`) are centred at the tile's foot, in `text-muted`; `name` draws the name in the value's place.
  *
- * **A grid** (`statGrid`): each tile on a `surface-2` card of `radius-xs`, its name (always shown
- * in a grid, T22-004), its value fitted to the tile, the delta (T22-012) and, with room, its
- * sparkline. Colour (`statGround.ts`): figures and trend shine in the tile's own hue, its state's or
+ * **A grid** (`statGrid`): each tile on a `surface-2` card of `radius-xs`, its name (T22-004), its
+ * value fitted to the tile, the delta (T22-012) and, with room, its sparkline. Text never touches a
+ * tile's edge: tiles too small for name and value show the value, and smaller ones nothing but their
+ * colour and glyph (`tileText`); the DOM button over each has both. Colour (`statGround.ts`): figures and trend shine in the tile's own hue, its state's or
  * its series'; under `background` that colour fills the tile; `none` leaves the figures in the text
  * colour. Every non-OK tile draws its glyph before the value (VIZ-067, T22-023), and state colours
  * come only from `StateColours` (T02-004). A selection dims the tiles it does not hold (T25-006) and rings the
@@ -43,6 +44,21 @@ const MIN_VALUE_PX = font.size.sm;
 const MIN_SPARK_PX = size['chart-sparkline'] / 2;
 /** The name and delta line: `font.size.sm` in the UI sans. */
 const LINE_H = Math.ceil(font.size.sm * font.lineHeight.tight);
+/** The padding of a tile too low for a name over its value: across, and above and below one line. */
+const LOW_PAD = 3;
+const LOW_PAD_Y = 3;
+/** A low tile's gap between glyph and value: a thin space. */
+const LOW_GAP = '\u2009';
+/** A cut name says something with this many characters; one cut where the names differ, with fewer. */
+const MIN_CUT = 6;
+const MIN_DISTINCT = 3;
+
+/**
+ * What the tiles of a grid show, the same in all: `stack` name over value; `beside` both on one line;
+ * `one` the value alone (or, in name mode, the name); `short` the value alone in its short form
+ * (`smallValueText`); `none` no text.
+ */
+type TileText = 'stack' | 'beside' | 'one' | 'short' | 'none';
 
 const valueFont = (px: number): string =>
   `${String(font.weight.bold)} ${String(px)}px ${font.family.ui}`;
@@ -166,6 +182,18 @@ function centreSmall(
 /** A tile's value in its field format (#421, ADR-0071): `—` or its no-value text when missing. */
 function statValueText(spec: StatSpec, key: string, v: number): string {
   return formatField(v, formatOf(spec.fieldFormat, key, spec.unit));
+}
+
+/**
+ * The value of a small tile where the whole one has no room: a percentage without decimals, even where the
+ * panel asks for some. "60 %" fits where "59.7 %" doesn't, and the tile's button has it in full.
+ */
+function smallValueText(spec: StatSpec, key: string, v: number): string {
+  const f = formatOf(spec.fieldFormat, key, spec.unit);
+  if (f.unit.kind !== 'percent' && f.unit.kind !== 'percentunit') return formatField(v, f);
+  const some = f.unit.kind === 'percentunit' ? v * 100 : v;
+  // Some isn't none.
+  return some > 0 && some < 0.5 ? '<1 %' : formatField(v, { ...f, decimals: 0 });
 }
 
 /** The single tile (#282 Part 2a §4.4): as before, plus the state, name and delta when present. */
@@ -307,6 +335,47 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
 
 const baselineOf = (d: FrameData) => (d.kind === 'stats' ? d.coverage.baseline : null);
 
+/** The text that every tile of the grid has room for, at the smallest size (`w` × `h`: the smallest tile). */
+function tileText(
+  ctx: Ctx2D,
+  mode: ReturnType<typeof statTextMode>,
+  tiles: readonly {
+    readonly name: string;
+    readonly label: string;
+    readonly value: string;
+    readonly short: string;
+  }[],
+  distinct: boolean,
+  w: number,
+  h: number,
+): TileText {
+  if (h < MIN_VALUE_PX + 2 * LOW_PAD_Y) return 'none';
+  const useful = (name: string, shown: string | null, least: number): boolean =>
+    shown === name || (shown !== null && Array.from(shown.replaceAll('…', '')).length >= least);
+  if (mode === 'name') {
+    ctx.font = valueFont(MIN_VALUE_PX);
+    const named = tiles.every((x) => useful(x.name, fitText(ctx, x.name, w - 2 * PAD), MIN_CUT));
+    return named ? 'one' : 'none';
+  }
+  ctx.font = BAR_FONT;
+  const names = tiles.map((x) => ctx.measureText(x.name).width);
+  const named = tiles.every((x) =>
+    distinct
+      ? useful(x.name, x.label, MIN_DISTINCT)
+      : useful(x.name, fitText(ctx, x.label, w - 2 * PAD), MIN_CUT),
+  );
+  ctx.font = valueFont(MIN_VALUE_PX);
+  const values = tiles.map((x) => ctx.measureText(x.value).width);
+  const widest = Math.max(...values);
+  if (h >= 2 * PAD + LINE_H + MIN_VALUE_PX && named && widest <= w - 2 * PAD) return 'stack';
+  if (h < 2 * PAD + LINE_H + MIN_VALUE_PX) {
+    const glyphs = ctx.measureText('◐ ').width;
+    if (values.every((v, k) => (names[k] ?? 0) + PAD + glyphs + v <= w - 2 * PAD)) return 'beside';
+  }
+  if (widest <= w - 2 * LOW_PAD) return 'one';
+  return tiles.every((x) => ctx.measureText(x.short).width <= w - 2 * LOW_PAD) ? 'short' : 'none';
+}
+
 /** One grid tile in `r` (see the module comment). */
 function drawTile(
   i: LayerInput,
@@ -318,6 +387,7 @@ function drawTile(
   ring: boolean,
   data: FrameData,
   label: string,
+  text: TileText,
 ): void {
   const { ctx } = i;
   if (r.width < 2 * PAD || r.height < 2 * PAD) return;
@@ -333,9 +403,12 @@ function drawTile(
   const on = c.ground?.text ?? null;
   if (c.ground !== null) drawGround(ctx, r, c.ground);
   const mode = statTextMode(spec.textMode, n);
-  const room = r.width - 2 * PAD;
-  let y = r.y + PAD;
-  if (mode !== 'name') {
+  const low = r.height < 2 * PAD + LINE_H + MIN_VALUE_PX;
+  const padX = (text === 'one' || text === 'short') && mode !== 'name' ? LOW_PAD : PAD;
+  const padY = low ? Math.min(PAD, Math.max(LOW_PAD_Y, (r.height - LINE_H) / 2)) : PAD;
+  const room = r.width - 2 * padX;
+  let y = r.y + padY;
+  if (text === 'stack') {
     centreSmall(ctx, i, label, r.x + PAD, y + LINE_H / 2, room, on);
     y += LINE_H;
   }
@@ -344,51 +417,74 @@ function drawTile(
   // With a baseline run every tile keeps the delta's line, its delta still out or none (#828); a
   // tile too short for both keeps its value.
   const line =
-    spec.baselineOffset !== undefined && r.y + r.height - PAD - y - LINE_H >= MIN_VALUE_PX;
+    spec.baselineOffset !== undefined &&
+    text !== 'none' &&
+    r.y + r.height - PAD - y - LINE_H >= MIN_VALUE_PX;
   const below = line ? LINE_H : 0;
   // The value fills what is left, at most the display size; a sparkline needs MIN_SPARK_PX more.
   const wantSpark =
     spark !== null && spec.graphMode !== 'none' && finiteInWindow(spark, i.window) >= 1;
-  const free = r.y + r.height - PAD - y - below;
+  const free = r.y + r.height - padY - y - below;
   const sparkH =
     wantSpark && free - MIN_VALUE_PX * 1.25 >= MIN_SPARK_PX
       ? Math.max(MIN_SPARK_PX, free * 0.4)
       : 0;
-  const main = mode === 'name' ? x.name : statValueText(spec, x.key, x.value);
   const glyph = isNonOk(x.state) && x.state !== null ? StateColours[x.state].glyph : null;
+  const gap = low ? LOW_GAP : ' ';
+  let main =
+    mode === 'name'
+      ? x.name
+      : (text === 'short' ? smallValueText : statValueText)(spec, x.key, x.value);
+  ctx.font = valueFont(MIN_VALUE_PX);
+  if (text === 'none') main = '';
+  else if (mode !== 'name' && glyph !== null) {
+    // Beside its glyph a value can be too wide where the others fit: then a shorter one, else the glyph alone.
+    const f = formatOf(spec.fieldFormat, x.key, spec.unit);
+    const short = smallValueText(spec, x.key, x.value);
+    main =
+      [main, short, formatField(x.value, { ...f, decimals: 1 }), short.replace(' %', '%')].find(
+        (v) => ctx.measureText(`${glyph}${gap}${v}`).width <= room,
+      ) ?? '';
+  }
   let px = Math.min(statValuePx(r.height), Math.floor((free - sparkH) / font.lineHeight.tight));
   ctx.font = valueFont(font.size.display);
-  const at32 = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
+  const written = glyph === null ? main : main === '' ? glyph : `${glyph}${gap}${main}`;
+  const at32 = ctx.measureText(written).width;
   if (at32 > 0) px = Math.min(px, Math.floor((font.size.display * room) / at32));
   px = Math.max(MIN_VALUE_PX, px);
   // A name is never cut while a smaller size fits it: the scale above is measured at the display
   // size, and a size rounds, so step down until the glyph and the name fit the room.
   if (mode === 'name') {
-    const whole = glyph === null ? main : `${glyph} ${main}`;
     ctx.font = valueFont(px);
-    while (px > MIN_VALUE_PX && ctx.measureText(whole).width > room) {
+    while (px > MIN_VALUE_PX && ctx.measureText(written).width > room) {
       px -= 1;
       ctx.font = valueFont(px);
     }
   }
   // Without a trend the value (or the name) sits in the middle of what is left.
-  if (sparkH === 0) y += Math.max(0, (free - px * font.lineHeight.tight) / 2);
-  if (free >= MIN_VALUE_PX) {
+  const over = (free - px * font.lineHeight.tight) / 2;
+  if (sparkH === 0) y += low ? over : Math.max(0, over);
+  if (text === 'beside') px = MIN_VALUE_PX;
+  if (free >= MIN_VALUE_PX && written !== '') {
     ctx.font = valueFont(px);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const vy = y + (px * font.lineHeight.tight) / 2;
-    const whole = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
-    let at = r.x + PAD + Math.max(0, (room - whole) / 2);
+    const whole = ctx.measureText(written).width;
+    // Beside its name the value ends at the tile's right edge, so that the values stand in a column.
+    let at = r.x + padX + Math.max(0, text === 'beside' ? room - whole : (room - whole) / 2);
+    if (text === 'beside') {
+      fillSmall(ctx, i, x.name, r.x + PAD, r.y + r.height / 2, room - whole - PAD, on);
+      ctx.font = valueFont(px);
+    }
     if (glyph !== null && x.state !== null) {
       ctx.fillStyle = i.plain === true ? i.colours.stateText[x.state] : c.text;
       ctx.fillText(glyph, at, vy);
-      at += ctx.measureText(`${glyph} `).width;
+      at += ctx.measureText(`${glyph}${gap}`).width;
     }
     ctx.fillStyle = c.text;
     const fitted = mode === 'name' ? (fitText(ctx, main, r.x + r.width - PAD - at) ?? main) : main;
-    if (mode === 'name') ctx.fillText(fitted, at, vy);
-    else ctx.fillText(fitted, at, vy);
+    if (fitted !== '') ctx.fillText(fitted, at, vy);
     y += px * font.lineHeight.tight;
     if (d !== null && line) {
       centreSmall(ctx, i, d, r.x + PAD, y + LINE_H / 2, room, on);
@@ -426,10 +522,24 @@ export function drawStat(i: LayerInput): LayerModel {
   );
   // Names too long for their tile are cut where they still differ (`…-00`, not three `dev-pulsus…`).
   i.ctx.font = BAR_FONT;
+  const w = Math.min(...rects.map((r) => r.width));
   const labels = distinctLabels(
     (s) => i.ctx.measureText(s).width,
     tiles.map((x) => x.name),
-    Math.min(...rects.map((r) => r.width)) - 2 * PAD,
+    w - 2 * PAD,
+  );
+  const text = tileText(
+    i.ctx,
+    statTextMode(spec.textMode, tiles.length),
+    tiles.map((x, k) => ({
+      name: x.name,
+      label: labels?.[k] ?? x.name,
+      value: statValueText(spec, x.key, x.value),
+      short: smallValueText(spec, x.key, x.value),
+    })),
+    labels !== null,
+    w,
+    Math.min(...rects.map((r) => r.height)),
   );
   tiles.forEach((x, k) => {
     const r = rects[k];
@@ -445,6 +555,7 @@ export function drawStat(i: LayerInput): LayerModel {
       hit,
       i.data,
       labels?.[k] ?? x.name,
+      text,
     );
   });
   const finite = tiles.map((x) => x.value).filter((v) => Number.isFinite(v));
