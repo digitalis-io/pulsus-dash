@@ -19,14 +19,12 @@ import {
   MAX_PANEL_QUERIES,
   panelQueries,
   primaryQuery,
-  referencedRefs,
-  refRuns,
   savedRunTexts,
   type QueryRef,
-  type RefRun,
   type RunTexts,
 } from './panelQueries';
 import { rankFinite, rankToSend, type RankEntry, type RankStat } from './rank';
+import { referencedRefs, refRuns, type RefRun } from './refRuns';
 import { usePanelRun, type PanelRun, type PanelRunInput } from './usePanelRun';
 
 export interface PanelRunsInput extends Omit<PanelRunInput, 'text' | 'active'> {

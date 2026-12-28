@@ -5,7 +5,8 @@
  * at least four of its own data interval, which its request carries. Pure.
  */
 import type { DataPanelSpec, VarValue } from '../api/types';
-import { panelQueries, referencedRefs, type QueryRef, type RunTexts } from './panelQueries';
+import { panelQueries, type QueryRef, type RunTexts } from './panelQueries';
+import { referencedRefs } from './refRuns';
 import { DEFAULT_INTERVAL_MS, intervalMs, intervalVariable } from './stepInterval';
 
 /** The panel's minimum step and data intervals as written (ADR-0092), for the variables they name; [] for a panel without any. */

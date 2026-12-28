@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec } from '../api/types';
 import {
-  expandExpression,
   MAX_PANEL_QUERIES,
   nextRef,
   panelQueries,
@@ -18,6 +17,7 @@ import {
   withQueries,
   type RefQuery,
 } from './panelQueries';
+import { expandExpression } from './refRuns';
 
 interface ExpandCase {
   readonly name: string;

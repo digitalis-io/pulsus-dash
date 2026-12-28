@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec } from '../../api/types';
-import { panelQueries, referencedRefs, type QueryRef } from '../../boards/panelQueries';
+import { panelQueries, type QueryRef } from '../../boards/panelQueries';
+import { referencedRefs } from '../../boards/refRuns';
 import { closure, jcs, queryHash, type HashQuery } from './hash';
 
 /** `wire/fixtures/alert-links/hash.json`, shared with Go `internal/alertlinks`. */
