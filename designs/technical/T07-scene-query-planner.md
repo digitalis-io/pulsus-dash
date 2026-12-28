@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.29-rc · 2026-12-27 |
+| **Version** | 1.30-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -140,6 +140,7 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [PRF-022](../product/09-performance-contract.md#prf-022--200-viewports-per-board) | §4.6 (visibility), T07-012 | `itest:planner-offscreen`: a 200-viewport board plan issues 0 physical queries for viewports beyond 1 viewport-height off-screen |
 | [SRF-016](../product/04-surfaces.md#srf-016--lazy-collapsed-sections) | §4.6, T07-012 | `itest:planner-collapsed`: a collapsed section of 10 viewports issues no physical query |
 | [SRF-017](../product/04-surfaces.md#srf-017--variables) | §4.1 (variable dependency index), T07-013, T07-031 | `itest:planner-variables`: changing `$region` on a 30-viewport board where 5 use it re-plans exactly 5 (owed); v1 (#289): `unit:board-variables-run`, `unit:var-render`, `unit:regex-probe-guard`, `itest:variable-values` |
+| [SRF-080](../product/04-surfaces.md#srf-080--titles-show-the-picked-values) | T07-013 (a pick in a title asks for nothing), `client/src/boards/shownTitle.ts` | `unit:shown-title`, `unit:board-titles`, `e2e:board-variables` |
 | [PRF-025](../product/09-performance-contract.md#prf-025--local-first-analytics) | §4.5 (local placement), §4.12 (Postgres fallback pyramids) | `itest:planner-local-first` (Exact answerability issues no remote query; server refinement uses the same `LogicalQuery`); `itest:no-pulsusdb-writes` |
 | [EST-043](../product/15-estate-navigation.md#est-043--fetch-plan-budgets-and-timing) | §4.1, §4.8 (Background and Prefetch budgets per level) | `itest:fetch-plan-levels` ([T12](T12-entity-catalogue.md) co-owns Table 15-6) |
 | [SRF-044](../product/04-surfaces.md#srf-044--traceql-metrics-and-service-graph-slice) | §4.12 (R5, service-graph slice) | `itest:service-graph-slice`: a TraceQL metrics query and its service-graph slice plan to one `traceql_metrics_range` and one `service_graph` call |
@@ -1437,3 +1438,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.23-rc | 2026-12-03 | #570: §4.8 the alert evaluation row: above Interactive, its own per-binding lane, never shed (it said "after Interactive", contradicting T16-010); T07-031 note: `RegexVars` for an alert rule's fan-out (the whole-value rule, `rule.fanout.partialUse`, `=` written `=~` with several values or All) and `VarUses` |
 | 1.29-rc | 2026-12-27 | #888 part A3d ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T07-003 v1 note: `scrape_ms`, the data interval of a query, sets its rate window, and `min_step_ms`, a least step of the LogQL range route |
 | 1.28-rc | 2026-12-25 | #849: §4.3 v1 note: bars over time of queries whose window grows with the step, and the log volume, ask for at most one step per 4 CSS px of plot; other queries for a line's steps |
+| 1.30-rc | 2026-12-28 | #888 part A3c: Satisfies row SRF-080 (variables in titles) |

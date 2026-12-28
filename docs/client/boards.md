@@ -839,9 +839,22 @@ Their values are in the board URL only; nothing about a pick is saved.
 | `boards/variableQuery.ts` | `parseVariableQuery(lang, text)`, the server's `varquery.Parse` |
 | `boards/resolveVariables.ts` | `resolveVariables(defs, address, lists, legacy)`: each variable's `VarState`, in spec order; `sortValues`, `selectionBytes`, `displayOf` |
 | `boards/useVariableLists.ts` | the value lists and the states of a board |
+| `boards/shownTitle.ts`, `boards/useShownTitle.ts` | a title with the picked values (below) |
 | `boards/variableBlock.ts` | what a panel's references block: missing, too many, loading |
 | `boards/variablesSpec.ts` | the v9 rules, the server's `spec/variables.go` |
 | `pages/board/VariablePicker.tsx`, `kit/ListBox.tsx` | the chip and the picker |
+
+**Titles** (SRF-080). `shownTitle(title, states)` writes what each `$name` has picked: a value, `a, b, c +4`, "All", or "…" while it
+loads. Anything else stays as written: a variable that is unset, failed, waiting or too large, a macro, a name the
+board doesn't know. Controls, line breaks and direction characters of a value become spaces, a variable's text has at most 60
+characters and the title 200. Components call `usePanelTitle(panel)` or `useShownTitle(title)`, never `panel.title`; a title without a
+`$` doesn't read the context, so it renders for no pick. As stored: the title fields, the board's title, a copy's title, links on
+alert pages, the import screen. Without a component:
+
+- **Announcements** get the states with the action (`keyOp`, `duplicatePanel`), so a text that was said doesn't change later.
+- **Alert windows** open on `shownPanel(saved, states)`: the rule's title is the shown one, and its link, by panel id and query hash,
+  doesn't depend on it.
+- **A stat's own colour** comes from the stored title (`colourOf`), so another pick doesn't recolour the panel.
 
 **The address and the `$` escape.** For a defined variable a bare `$__all` is All; any other value
 that starts with `$` loses one `$` when read, and a literal that starts with `$` is written with one

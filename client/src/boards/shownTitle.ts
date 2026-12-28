@@ -45,12 +45,10 @@ function textOf(s: ShownState | undefined): string | null {
 /** `title` with the values of the variables in `states`; the same string when it shows none. */
 export function shownTitle(title: string, states: ReadonlyMap<string, ShownState>): string {
   if (!title.includes('$')) return title;
-  let shown = false;
-  const text = title.replace(VARIABLE_REF, (ref: string, braced?: string, bare?: string) => {
-    const value = textOf(states.get(braced ?? bare ?? ''));
-    if (value === null) return ref;
-    shown = true;
-    return value;
-  });
-  return shown ? cutText(text, MAX_TITLE) : title;
+  const text = title.replace(
+    VARIABLE_REF,
+    (ref: string, braced?: string, bare?: string) =>
+      textOf(states.get(braced ?? bare ?? '')) ?? ref,
+  );
+  return text === title ? title : cutText(text, MAX_TITLE);
 }

@@ -91,7 +91,7 @@ const SPEC: BoardSpec = {
   ],
 };
 
-async function open(extra = ''): Promise<Board> {
+function open(extra = ''): Board {
   const t = openBoard([], { seed: seedWith({ boards: [stubBoard('b-1', SPEC)] }), extra });
   t.range.mockImplementation(() => Promise.resolve(rangeByVersion()));
   return t;
@@ -135,7 +135,7 @@ async function calledSo(t: Board, id: string, title: string): Promise<void> {
 
 describe('titles with a variable (SRF-080)', () => {
   it('every place that names a panel or a section shows what is picked', async () => {
-    const t = await open();
+    const t = open();
     await drawn(t, 'Versions of checkout', 'Requests');
     await calledSo(t, 'p-1', 'Versions of checkout');
     await calledSo(t, 'p-3', 'Notes on checkout');
@@ -179,14 +179,14 @@ describe('titles with a variable (SRF-080)', () => {
   });
 
   it('All, and a value the link carries', async () => {
-    const t = await open('&var-svc=$__all');
+    const t = open('&var-svc=$__all');
     await ready('Versions of All');
     await pick(t, 'web');
     await ready('Versions of web');
   });
 
   it('the editor keeps the stored text and says what it shows', async () => {
-    const t = await open();
+    const t = open();
     await drawn(t, 'Versions of checkout', 'Requests');
     const d = await editorInEdit(t, 'Versions of checkout');
     const field = within(d).getByRole('textbox', { name: 'Title' });
@@ -199,7 +199,7 @@ describe('titles with a variable (SRF-080)', () => {
   });
 
   it('the announcement of a move and of a copy names the panel as shown; the copy keeps the variable', async () => {
-    const t = await open();
+    const t = open();
     await drawn(t, 'Versions of checkout', 'Requests');
     await t.user.click(await screen.findByRole('button', { name: 'Edit board' }));
     const live = document.querySelector('[data-board-live]');
@@ -223,7 +223,7 @@ describe('titles with a variable (SRF-080)', () => {
   });
 
   it('an alert made on the panel is called by what the panel shows', async () => {
-    const t = await open('&var-svc=payments');
+    const t = open('&var-svc=payments');
     await drawn(t, 'Versions of payments', 'Requests');
     await openMenu(t, 'Versions of payments');
     await t.user.click(screen.getByRole('menuitem', { name: /^Add alert…/ }));

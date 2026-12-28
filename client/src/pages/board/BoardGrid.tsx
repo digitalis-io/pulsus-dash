@@ -41,7 +41,6 @@ import type { LayoutItem } from '../../boards/editorState';
 import { COLS, GAP, GRID_LIMITS, gridHeightCss, placeable, ROW, rowsPx } from '../../boards/layout';
 import { createVisibilityTracker, type VisibilityTracker } from '../../boards/visibility';
 import { contentWidth } from '../../explore/useElementWidth';
-import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import styles from './Board.module.css';
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-27 |
+| **Version** | 1.16-rc · 2026-12-28 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -558,6 +558,26 @@ drawn, the top 3 of X by last value, with the note "Top 3 by last value".
 
 > Owner-approved 2026-12-01 (#543). Owner scope follow-up 2026-12-01 (#549): the reducing kinds rank
 > by their reducer.
+
+#### SRF-080 — Titles show the picked values
+**MUST** · M-UI5 · Engineer, SRE, NOC
+
+`$name` and `${name}` in the title of a panel or section MUST show what the board's variable has picked: the value, the
+first three of several and the count of the rest, or "All". Every place on the board that names the panel MUST say the
+same: header, tooltip, Inspector, full screen, 3D view, alert windows, accessible names, announcements, copied values and file
+names.
+
+- While the variable loads it is "…". Without a value, or for a name the board doesn't know, the text stays as written.
+- **The stored title doesn't change**, and it is what the editor's field, the board list and pages outside the board show: no pick is
+  known there.
+- A rule made on a panel (ALR-089, ALR-090) takes the title as shown, as it binds the same values (ALR-098). A later pick changes no
+  stored rule or link.
+- A value is plain text on one line, cut when it is long. The Inspector keeps the title of the moment it shows.
+- A pick renders the titles that use the variable and, but for the panels whose queries use it (SRF-017), asks for nothing.
+
+*Acceptance:* Given a panel titled "Errors of $svc" with checkout picked, then its header, menu and full screen read "Errors of
+checkout" and an alert made on it is called that; when payments and web are picked, then they read "Errors of payments, web",
+the alert keeps its title, and no panel without `$svc` in a query sends a request.
 
 #### SRF-031 — Metric browser and series table
 **MUST** · M-UI1 · Engineer, SRE
@@ -1174,6 +1194,7 @@ release and in the team channel.
 | SRF-077 | Release verdict | MUST | M-UI5 |
 | SRF-078 | Positioned query diagnostics before run | MUST | M-UI2 |
 | SRF-079 | Stable top-k over the visible range | MUST | M-UI1 |
+| SRF-080 | Titles show the picked values | MUST | M-UI5 |
 
 ## 6. Change log
 
@@ -1196,6 +1217,7 @@ release and in the team channel.
 | 1.13-rc | 2026-12-25 | #847: SRF-018 and R7 name the wheel zoom's modifier over a viewport as [03](03-interaction-model.md) §4.1 does (#324) |
 | 1.14-rc | 2026-12-26 | #877: SRF-026 deleting a folder moves what it holds up |
 | 1.15-rc | 2026-12-27 | #888 part B: SRF-025 as built: the screen, offered wherever a board is made |
+| 1.16-rc | 2026-12-28 | #888 part A3c: new SRF-080, titles of panels and sections show the picked values |
 
 ## Resolved during formalisation
 
