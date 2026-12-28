@@ -33,10 +33,16 @@ type Value struct {
 // Use is one reference of a variable in a query text (prom.VarUses, logs.VarUses): its byte offset
 // in the text and whether it is the whole value of a positive selector matcher, `l="$v"` or
 // `l=~"$v"` inside a selector's braces (T16-034).
+// Op is that matcher's operator, "=" or "=~"; "" when the use isn't whole.
 type Use struct {
 	Offset int
 	Whole  bool
+	Op     string
 }
+
+// EveryValue reports whether the variable may be every value of the label, ".+", in this use: the whole
+// value of a =~ matcher (SRF-017, ALR-098). Elsewhere ".+" watches other series, not only more.
+func (u Use) EveryValue() bool { return u.Whole && u.Op == "=~" }
 
 // Literal is a legacy plain string value.
 func Literal(s string) Value { return Value{Text: s, Legacy: true} }

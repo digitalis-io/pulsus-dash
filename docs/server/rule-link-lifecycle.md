@@ -170,6 +170,7 @@ checks are the pin's steps 1 to 4 with `board.read` only, then:
 | 2 | Each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (`rate`, `planStepMs` and `scrapeMs` kept; a ref the rule lacks is appended with the panel query's `dataInterval` as its `scrapeMs`, [below](#data-intervals)); the link's source becomes the head version and panel hash; `vars`, `varAll`, `fanOut` and `filters` are kept |
 | 3 | A board variable that is not a key of `vars` and is used in a changed query: 400 `rule.resync.var.unbound` at `/queries/<i>/text` |
 | 3b | The `dataInterval` of an appended query is a variable that is not a key of `vars`: 400 `rule.resync.interval.unbound` at `/queries/<i>/scrapeMs` |
+| 3c | A variable that the rule binds to every value of a label (`varAll` `.+`, [what a listed All is stored as](../client/alerts.md#a-listed-all-888)) and that a query it would then have uses otherwise than as the whole value of a `=~` matcher: 400 `rule.resync.var.every` at `/queries/<i>/text`. There `.+` watches other series: `!~".+"` finds only those without the label. All queries count, an expression's own text too, and a `.+` written by hand; other patterns are as before, and the fan-out's variable has its own rule |
 | 4 | The rule's spec validation (400, pointers relative to the spec, e.g. `rule.queries.lang.mixed`), then the data scope (403 `scope_denied`, T16-036) |
 | 5 | Saved as version n+1 (`alert_rule.resync`), the link in sync, and a notification: the evaluator re-plans the queries (T16-031) |
 

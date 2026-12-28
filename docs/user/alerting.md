@@ -276,6 +276,9 @@ refused when:
   first) (`rule.resync.var.unbound`);
 - the chart has a query that the rule doesn't have yet, whose data interval is a variable the rule has no value
   for (give that query a fixed one on the chart, such as `1m`) (`rule.resync.interval.unbound`);
+- the rule watches every value of a variable, and the chart now uses the variable otherwise than as
+  `label=~"$pod"`, where that would watch the wrong series (`rule.resync.var.every`). **Compare** says so before.
+  Make the alert again from the chart: it then watches the values themselves;
 - the chart's queries would make the rule invalid, for example PromQL and LogQL in one rule
   (`rule.queries.lang.mixed`);
 - your data scope does not cover the new query;

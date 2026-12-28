@@ -430,6 +430,8 @@ export const alertsMessages = {
   'alerts.err.rule.resync.var.unbound': 'The panel’s query uses a variable this rule doesn’t bind',
   'alerts.err.rule.resync.interval.unbound':
     'The panel has a new query whose data interval is a variable, and this rule has no value for it. Give that query a fixed data interval on the panel, such as 1m, then re-sync',
+  'alerts.err.rule.resync.var.every':
+    'This rule watches every value of a variable, and the panel now uses that variable in a way where the rule would watch the wrong series. Make the alert again from the panel: it then watches the values themselves',
   'alerts.err.rule.queries.text.empty': 'Write the query',
   'alerts.err.rule.queries.text.tooLong': 'Shorten the query to 16 KiB',
   'alerts.err.rule.queries.rate.invalid': 'Rate must be on or off',

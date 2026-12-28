@@ -1024,7 +1024,8 @@ panel's hash over the ref}}`.
 | any other use, over 200 values | refused: `tooMany` | the reason, in the menu |
 
 All of the panel's queries count, whatever the condition names, so the choice doesn't change with the condition. A list without a value
-is refused (`noValues`). Promoted thresholds take the same choice. `ListedAllChoice` draws it in both windows.
+is refused (`noValues`). Promoted thresholds take the same choice. A re-sync that would bring such a use to a rule on `.+` is
+[refused](#drift-compare-and-re-sync-674). `ListedAllChoice` draws it in both windows.
 
 **The window.** `ModalDialog size="workspace" icon="bell"`: the panel's own `PanelBody` on the left
 (the run kept going while it is open), a 400 px drawer on the right on `surface-2` (8 px radius,
@@ -1215,7 +1216,9 @@ again."; `unlinked` shows its state. Refusals: managed "Managed from its source"
 rule"; `scope_denied` the editor's scope text; a 400 its first field's message
 (`rule.resync.var.unbound`: "The panel’s query uses a variable this rule doesn’t bind"). A new query whose data interval is a
 variable without a value in the rule (`unboundInterval`, ADR-0092) is said before, and Confirm is off; the diff shows the data interval of a rule's query
-and of a panel's query that the rule gets, and says when an expression's own is raised ("Data interval becomes 5m"). 503
+and of a panel's query that the rule gets, and says when an expression's own is raised ("Data interval becomes 5m"). So is a
+variable bound to every value of a label that the queries would then use otherwise (`everyValueUnfit`,
+`rule.resync.var.every`). Compare and Re-sync both say it. 503
 "Saved by a newer version. Try later."; anything else "Couldn’t re-sync." with **Try again**, which
 reads the pair again (the user confirms again). Esc or Cancel closes and sends nothing.
 

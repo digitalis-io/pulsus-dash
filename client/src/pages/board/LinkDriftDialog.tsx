@@ -5,8 +5,8 @@
  * It reads a pair, the link's drift and the rule head with equal ETags (`readLinkPair`), never the
  * cached head (r1 #2). Compare shows the per-ref diff of the rule's and the panel's queries;
  * Re-sync adds what it does, and the before and after previews of the exact spec the server saves
- * (`resyncedSpec`, each query in its own language, r3 #1): a spec the server would refuse says so
- * and cannot be confirmed. Confirm sends the pair's ETag and `expect` (`resyncLink`): the server
+ * (`resyncedSpec`, each query in its own language, r3 #1). A spec the server would refuse says so in
+ * both views and cannot be confirmed. Confirm sends the pair's ETag and `expect` (`resyncLink`): the server
  * refuses under its link lock when the board moved (r1 #1); a pair that would preview the same is
  * sent again, else the new pair is shown to confirm again (r2 #1). Every success takes one path:
  * the rule cache, the overlays and the rule list refreshed, `onResynced` with what to announce,
@@ -31,6 +31,7 @@ import { textDiff, type DiffPart } from '../../alerts/links/diff';
 import {
   readLinkPair,
   resyncedSpec,
+  everyValueUnfit,
   unboundInterval,
   resyncLink,
   specPreviewDraft,
@@ -330,6 +331,11 @@ function Drifted(p: {
         ))}
       </p>
       <DiffTable pair={p.pair} />
+      {p.afterError !== null && (
+        <p className={cx(styles['error'], StateEncoding.failing.className)} role="alert">
+          {p.afterError}
+        </p>
+      )}
       {p.view === 'resync' && (
         <>
           <p className={cx(styles['explain'])}>
@@ -346,11 +352,6 @@ function Drifted(p: {
               </>
             )}
           </p>
-          {p.afterError !== null && (
-            <p className={cx(styles['error'], StateEncoding.failing.className)} role="alert">
-              {p.afterError}
-            </p>
-          )}
           <Previews head={head} after={p.after} afterOk={p.afterError === null} />
         </>
       )}
@@ -396,6 +397,8 @@ export function LinkDriftDialog(p: LinkDriftDialogProps): JSX.Element {
   const afterError = useMemo(() => {
     if (pair !== undefined && unboundInterval(pair.head.spec, pair.drift))
       return errorMessage('rule.resync.interval.unbound');
+    if (after !== null && everyValueUnfit(after).length > 0)
+      return errorMessage('rule.resync.var.every');
     const f = after === null ? undefined : checkRuleSpec(after)[0];
     return f === undefined ? null : errorMessage(f.messageKey);
   }, [after, pair]);

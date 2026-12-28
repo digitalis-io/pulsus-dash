@@ -23,6 +23,8 @@ import {
 import { canonicalJson } from '../../boards/spec';
 import { referencedRefs } from '../../boards/refRuns';
 import { DEFAULT_INTERVAL_MS, intervalMs, intervalVariable } from '../../boards/stepInterval';
+import { EVERY_VALUE } from '../../boards/resolveVariables';
+import { wideUse } from '../../boards/wideUses';
 import type { AlertRuleSpec, RuleQuery } from '../spec';
 
 /** The one value that `spec` binds to the variable `name`; undefined: several or All; null: not bound. */
@@ -68,6 +70,22 @@ export function unboundInterval(spec: AlertRuleSpec, drift: LinkDrift): boolean 
       !spec.queries.some((q) => q.ref === r.ref) &&
       ruleInterval(spec, r.panel.dataInterval) === 'unbound',
   );
+}
+
+/**
+ * The queries of `spec`, by index, that use a variable it binds to every value of a label where that watches
+ * other series (#888 A3f, the server's `misusesEvery`): not as the whole value of a `=~` matcher. Of a
+ * re-synced spec: the server refuses it.
+ */
+export function everyValueUnfit(spec: AlertRuleSpec): number[] {
+  const names = Object.entries(spec.varAll ?? {})
+    .filter(([n, re]) => re === EVERY_VALUE && spec.fanOut?.variable !== n)
+    .map(([n]) => n);
+  const data = spec.queries.find((q) => q.lang !== 'expression')?.lang;
+  return spec.queries.flatMap((q, i) => {
+    const lang = (q.lang === 'expression' ? data : q.lang) === 'logql' ? 'logql' : 'promql';
+    return names.every((n) => wideUse(lang, q.text, n)) ? [] : [i];
+  });
 }
 
 export type LinkApi = Pick<Api, 'getAlertRuleLinkDrift' | 'getAlertRule' | 'resyncAlertRuleLink'>;

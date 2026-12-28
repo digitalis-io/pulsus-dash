@@ -15,6 +15,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alertlinks"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/vars"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
@@ -695,7 +696,8 @@ func driftRefs(r rulespec.Rule, b linkstate.Board, l rulespec.Link) ([]core.Link
 // its scrapeMs, ADR-0092, and an expression's own scrapeMs is raised to the largest of its inputs') and the link's source becomes the head
 // version and panel hash; vars, varAll, fanOut and filters are kept. A board variable the rule
 // does not bind used in a changed query is refused (rule.resync.var.unbound), and so is
-// one that is an appended query's data interval (rule.resync.interval.unbound); then the rule
+// one that is an appended query's data interval (rule.resync.interval.unbound), and a query that uses a variable bound to every value of a
+// label where that watches other series (rule.resync.var.every); then the rule
 // passes the spec's validation and the data scope (T16-036). Audit alert_rule.resync and a
 // notification at commit, so the evaluator re-plans (T16-031). With expect (#674 §3.1), a drifted
 // link whose board head version or panel hash is not expect's is core.ErrLinkPanelChanged under
@@ -803,6 +805,27 @@ func resyncedQueries(old rulespec.Rule, p spec.Panel, closure []alertlinks.Query
 	return qs, changed, unbound
 }
 
+// everyValue is a rule's All of every value of a label (ALR-098), as the client stores a listed All.
+const everyValue = ".+"
+
+// misusesEvery reports whether q of r uses a variable that r binds to every value of a label where that
+// watches other series: not as the whole value of a =~ matcher. An expression's own text counts, in the
+// language of the rule's data. The fan-out's variable has a rule of its own (T16-034).
+func misusesEvery(r rulespec.Rule, q rulespec.Query) bool {
+	if q.Lang == langExpression {
+		q.Lang = firstDataLang(ruleQueries(r))
+	}
+	for name, re := range r.VarAll {
+		if re != everyValue || (r.FanOut != nil && r.FanOut.Variable == name) {
+			continue
+		}
+		if slices.ContainsFunc(rulespec.VarUses(q, name), func(u vars.Use) bool { return !u.EveryValue() }) {
+			return true
+		}
+	}
+	return false
+}
+
 // resynced is old with its link at re-synced from the evaluated board (ResyncLink's steps 2 to 4).
 func (s *Service) resynced(ctx context.Context, rc *core.RequestCtx, old rulespec.Rule, at int, ev evaluated) (rulespec.Rule, error) {
 	l := old.Links[at]
@@ -832,6 +855,11 @@ func (s *Service) resynced(ctx context.Context, rc *core.RequestCtx, old rulespe
 				unbound = append(unbound, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/text", MessageKey: "rule.resync.var.unbound"})
 				break
 			}
+		}
+	}
+	for i, q := range next.Queries {
+		if misusesEvery(next, q) {
+			unbound = append(unbound, rulespec.FieldError{Pointer: "/queries/" + strconv.Itoa(i) + "/text", MessageKey: "rule.resync.var.every"})
 		}
 	}
 	if len(unbound) > 0 {
