@@ -306,8 +306,9 @@ test.describe('e2e:board-legend-beside (fake)', () => {
     test.use({ viewport: { width: 440, height: 1500 }, hasTouch: true });
     test('every legend is below its chart', async ({ page }) => {
       await page.goto(boardUrl(uid ?? ''));
-      await drawn(page, 5);
+      // Alone in its row; the others have no room for a plot at this width.
       const wide = panel(page, 'Wide');
+      await expect(wide.locator('[data-frame-ready="true"]')).toHaveCount(1, { timeout: 15_000 });
       const box = await shape(wide);
       expect(box.legend[1] ?? 0).toBeGreaterThan((box.chart[1] ?? 0) + (box.chart[3] ?? 0));
       await expect(page.locator('[data-legend-placement="right"]')).toHaveCount(0);
