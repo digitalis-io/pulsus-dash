@@ -397,7 +397,7 @@ export function LinkDriftDialog(p: LinkDriftDialogProps): JSX.Element {
   const afterError = useMemo(() => {
     if (pair !== undefined && unboundInterval(pair.head.spec, pair.drift))
       return errorMessage('rule.resync.interval.unbound');
-    if (after !== null && everyValueUnfit(after).length > 0)
+    if (after !== null && pair !== undefined && everyValueUnfit(after, pair.drift).length > 0)
       return errorMessage('rule.resync.var.every');
     const f = after === null ? undefined : checkRuleSpec(after)[0];
     return f === undefined ? null : errorMessage(f.messageKey);

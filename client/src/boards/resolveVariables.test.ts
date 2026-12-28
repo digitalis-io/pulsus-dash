@@ -421,10 +421,7 @@ describe('unit:all-listed: all as listed', () => {
       tooLong: true,
     });
     // Both too long.
-    const both = of(
-      'label_values(x{job=~"$job", pod=~"$pod"}, c)',
-      pods(200, 'y'.repeat(60)),
-    );
+    const both = of('label_values(x{job=~"$job", pod=~"$pod"}, c)', pods(200, 'y'.repeat(60)));
     expect([...both.every].sort()).toEqual(['job', 'pod']);
     // Uses count: the shorter list, used twice, takes more.
     const twice = of(

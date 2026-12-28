@@ -591,6 +591,15 @@ func contractLogQL(t *testing.T, c *Client, rc *core.RequestCtx) {
 		} else if err == nil && r.Page == nil {
 			t.Error("POST fallback: no page")
 		}
+		// The labels and label values too (#888), whose query may hold the values of another variable.
+		sels := sel[:len(sel)-1] + `, dash_contract_none!="` + strings.Repeat("z", maxGetQuery) + `"}`
+		mq := LogMatchQuery{Query: sels, StartNs: lo, EndNs: hi, Limit: 10}
+		if _, err := c.LogLabels(ctx(), rc, mq); err != nil {
+			t.Errorf("POST fallback of labels: %v", err)
+		}
+		if _, err := c.LogLabelValues(ctx(), rc, "app", mq); err != nil {
+			t.Errorf("POST fallback of label values: %v", err)
+		}
 		g, err := rawLogQuery(ctx(), c, rc, logForm(long.Query, lo, hi, 10, "backward", nsParam))
 		t.Logf("a GET with a %d-byte query: status %d, %v", len(long.Query), g.status, err)
 	})

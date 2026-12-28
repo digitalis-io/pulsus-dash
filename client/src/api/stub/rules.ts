@@ -476,6 +476,10 @@ export class StubRules {
     } catch {
       ruleHash = '';
     }
+    const listedVars =
+      head.status === 'live'
+        ? (head.spec.variables ?? []).filter((v) => v.allMode !== undefined).map((v) => v.name)
+        : [];
     const drift: LinkDrift = {
       etag: String(r.etag),
       link: {
@@ -490,6 +494,7 @@ export class StubRules {
       source: { ...l.source },
       ruleHash,
       ...(ev.panelHash === undefined ? {} : { panelHash: ev.panelHash }),
+      ...(listedVars.length === 0 ? {} : { listedVars }),
       refs: refs.map((ref) => {
         const a = ruleSide.find((q) => q.ref === ref);
         const b = panelSide.find((q) => q.ref === ref);
@@ -546,7 +551,7 @@ export class StubRules {
         pointer: `/queries/${String(spec.queries.findIndex((q) => q.ref === x.ref))}/scrapeMs`,
         messageKey: 'rule.resync.interval.unbound',
       })),
-      ...everyValueUnfit(spec).map((i) => ({
+      ...everyValueUnfit(spec, d).map((i) => ({
         pointer: `/queries/${String(i)}/text`,
         messageKey: 'rule.resync.var.every',
       })),

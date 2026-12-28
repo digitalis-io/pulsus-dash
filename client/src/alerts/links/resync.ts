@@ -73,14 +73,18 @@ export function unboundInterval(spec: AlertRuleSpec, drift: LinkDrift): boolean 
 }
 
 /**
- * The queries of `spec`, by index, that use a variable it binds to every value of a label where that watches
- * other series (#888 A3f, the server's `misusesEvery`): not as the whole value of a `=~` matcher. Of a
- * re-synced spec: the server refuses it.
+ * The queries of `spec`, a re-synced spec, by index, that use a variable it binds to every value of a label where
+ * that watches other series than the panel shows (#888 A3f, the server's `misusesEvery`, which refuses it): not as
+ * the whole value of a `=~` matcher. Only of the board's variables whose All is their listed values, as the
+ * drift names them: where All is the pattern itself, panel and rule send the same.
  */
-export function everyValueUnfit(spec: AlertRuleSpec): number[] {
-  const names = Object.entries(spec.varAll ?? {})
-    .filter(([n, re]) => re === EVERY_VALUE && spec.fanOut?.variable !== n)
-    .map(([n]) => n);
+export function everyValueUnfit(
+  spec: AlertRuleSpec,
+  drift: Pick<LinkDrift, 'listedVars'>,
+): number[] {
+  const names = (drift.listedVars ?? []).filter(
+    (n) => spec.varAll?.[n] === EVERY_VALUE && spec.fanOut?.variable !== n,
+  );
   const data = spec.queries.find((q) => q.lang !== 'expression')?.lang;
   return spec.queries.flatMap((q, i) => {
     const lang = (q.lang === 'expression' ? data : q.lang) === 'logql' ? 'logql' : 'promql';

@@ -1218,7 +1218,7 @@ rule"; `scope_denied` the editor's scope text; a 400 its first field's message
 variable without a value in the rule (`unboundInterval`, ADR-0092) is said before, and Confirm is off; the diff shows the data interval of a rule's query
 and of a panel's query that the rule gets, and says when an expression's own is raised ("Data interval becomes 5m"). So is a
 variable bound to every value of a label that the queries would then use otherwise (`everyValueUnfit`,
-`rule.resync.var.every`). Compare and Re-sync both say it. 503
+`rule.resync.var.every`), if its All on the board is its listed values (the drift's `listedVars`). Compare and Re-sync both say it. 503
 "Saved by a newer version. Try later."; anything else "Couldn’t re-sync." with **Try again**, which
 reads the pair again (the user confirms again). Esc or Cancel closes and sends nothing.
 

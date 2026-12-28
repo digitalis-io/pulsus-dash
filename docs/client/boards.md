@@ -960,7 +960,7 @@ many values selected for ‹label›"; a waiting, failed or unset one "Set a val
   a `wide` variable that nobody checked as too many, so `.+` is never sent unchecked.
 - **A variable whose query uses it** follows the same rules (`listInputs`): it gets the values, or `.+` where its query allows it, and
   waits for an empty one. The metric label values route takes no POST, so there a list also counts as too long when the query with it takes over
-  7 KiB of the URL (`MAX_LIST_QUERY_BYTES`, `listQueryBytes`); a log query goes as a POST form
+  7 KiB of the URL (`MAX_LIST_QUERY_BYTES`, `listQueryBytes`), the longest list first and only until the query fits; a log query goes as a POST form
   ([the server](../server/pulsusdb.md)). A list read for every value (`VariableList.every`) and one that can't be read (`waiting`, `tooLong`) say so in
   the picker, and a panel that needs the latter names the too long variable.
 - **A query's own limit.** The planned query may have 65 536 bytes, and each use repeats the list: 200 values of 150 characters fit

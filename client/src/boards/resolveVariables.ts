@@ -181,6 +181,33 @@ export function listQueryBytes(text: string, values: ReadonlyMap<string, VarValu
 }
 const UNRESERVED = /[A-Za-z0-9\-._~]/;
 
+const NO_LISTS: ReadonlySet<string> = new Set();
+
+/** The listed Alls that make a metric list's query too long: the one that takes the most of it first, until it fits. */
+function tooLongLists(
+  text: string,
+  values: ReadonlyMap<string, VarValue>,
+  names: readonly string[],
+  earlier: ReadonlyMap<string, VarState>,
+): ReadonlySet<string> {
+  const lists = names.filter((n) => holdsList(earlier.get(n)));
+  if (lists.length === 0) return NO_LISTS;
+  const now = new Map(values);
+  const out = new Set<string>();
+  let size = listQueryBytes(text, now);
+  while (size > MAX_LIST_QUERY_BYTES && out.size < lists.length) {
+    // The size without each of those left: its values count as often as the query has them.
+    const rest = lists
+      .filter((n) => !out.has(n))
+      .map((n) => ({ n, size: listQueryBytes(text, new Map(now).set(n, { all: EVERY_VALUE })) }));
+    const most = rest.reduce((a, b) => (b.size < a.size ? b : a));
+    now.set(most.n, { all: EVERY_VALUE });
+    out.add(most.n);
+    size = most.size;
+  }
+  return out;
+}
+
 /** What a query variable's list request needs of the earlier variables (step 0 of §4.2). */
 export interface ListInputs {
   /** Why it can't be sent yet; null: it can. */
@@ -213,10 +240,7 @@ export function listInputs(
     const s = earlier.get(n);
     if (s?.kind === 'ready') values.set(n, s.value);
   }
-  const long =
-    lang === 'promql' &&
-    names.some((n) => holdsList(earlier.get(n))) &&
-    listQueryBytes(text, values) > MAX_LIST_QUERY_BYTES;
+  const long = lang === 'promql' ? tooLongLists(text, values, names, earlier) : NO_LISTS;
   let loading = false;
   let empty: VarState | null = null;
   for (const n of names) {
@@ -234,7 +258,7 @@ export function listInputs(
         empty ??= { kind: 'waiting', on: n };
         break;
       case 'ready':
-        if (s.wide === undefined && !(long && holdsList(s))) {
+        if (s.wide === undefined && !long.has(n)) {
           vars.set(n, s.value);
           break;
         }

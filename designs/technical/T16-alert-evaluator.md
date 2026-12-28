@@ -2757,7 +2757,7 @@ ref is in the panel's closure of the link's refs (a missing ref is appended with
 `scrapeMs`, [ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)), raises an expression's own `scrapeMs` to the largest of its inputs', and otherwise keeps `rate`,
 `planStepMs`, `scrapeMs`, `vars`, `varAll`, `fanOut` and `filters`, and sets the link's source to the head; a
 board variable the rule does not bind in a changed query is refused (`rule.resync.var.unbound`), and so is one that is the data interval of an
-appended query (`rule.resync.interval.unbound`). A variable bound to every value of a label (`varAll` `.+`) that a query of the result uses
+appended query (`rule.resync.interval.unbound`). A variable whose All on the board is its listed values, bound to every value of a label (`varAll` `.+`), that a query of the result uses
 otherwise than as the whole value of a `=~` matcher is refused (`rule.resync.var.every`): the rule would watch other series. A new panel has the queries' data intervals.
 The request MAY carry `expect {boardVersion, panelHash}`, the board head version and panel hash of
 the drift the caller compared (#674): under the link lock, a drifted link whose head version or
