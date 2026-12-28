@@ -94,7 +94,8 @@ test.describe('e2e:table-columns (fake)', () => {
 
     // The panel editor: Name and format… beside Last #B, by keyboard.
     await page.getByRole('button', { name: 'Edit board' }).click();
-    await page.getByRole('button', { name: 'Edit panel: Hosts' }).click();
+    await page.getByRole('button', { name: 'Panel menu: Hosts' }).click();
+    await page.getByRole('menuitem', { name: 'Edit panel' }).click();
     const editor = page.getByRole('dialog', { name: 'Edit panel' });
     const open = editor.getByRole('button', { name: 'Name and format of Last #B' });
     await open.focus();

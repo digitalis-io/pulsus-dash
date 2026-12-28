@@ -1702,7 +1702,7 @@ li[data-hovered] > .legendItem {
 .tableColumn {
   display: grid;
   grid-template-columns: var(--size-target-min) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.7fr);
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   align-items: end;
   padding: var(--space-1) var(--space-2);
   border-bottom: var(--border-hairline) solid var(--hairline);
@@ -1759,9 +1759,14 @@ li[data-hovered] > .legendItem {
   grid-column: 2 / -1;
 }
 
-/* Name and format…, under the column's name. */
+/* Name and format…, under the column's name, beside the cell and the width: the row is no taller. */
+.tableColumn > :is(.tableHandle, .tableHandle ~ :nth-child(3), .tableHandle ~ :nth-child(4)) {
+  grid-row: 1 / span 2;
+}
+
 .tableFormat {
-  grid-column: 2 / -1;
+  grid-row: 2;
+  grid-column: 2;
   justify-self: start;
   min-height: var(--size-target-min);
   margin-inline-start: var(--space-4);
@@ -1772,6 +1777,7 @@ li[data-hovered] > .legendItem {
 
 .tableCellMore {
   display: grid;
+  margin-top: var(--space-2);
   grid-column: 2 / -1;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
