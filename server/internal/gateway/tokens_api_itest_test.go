@@ -65,7 +65,7 @@ func readAs[T any](t *testing.T, a answer) T {
 
 // atField reports a 400 with the key at the field.
 func atField(a answer, pointer, key string) bool {
-	return a.status == 400 && strings.Contains(a.raw, `{"pointer":"`+pointer+`","message_key":"`+key+`"}`)
+	return a.status == 400 && strings.Contains(a.raw, `{"message_key":"`+key+`","pointer":"`+pointer+`"}`)
 }
 
 func (e *authEnv) signedIn(mail, password string) map[string]string {
@@ -496,6 +496,8 @@ func TestOwnPasswordForAdministrators(t *testing.T) {
 			method, pattern, _ := strings.Cut(route, " ")
 			for _, c := range x.changes {
 				n++
+				storetest.Exec(t, super, "DELETE FROM user_passwords WHERE user_id IN (SELECT id FROM users WHERE email = 'new@example.org')")
+				storetest.Exec(t, super, "DELETE FROM users WHERE email = 'new@example.org'")
 				at := route + ", " + c.what
 				path, target := pattern, uuid.New()
 				if strings.Contains(pattern, "{id}") {
@@ -509,8 +511,8 @@ func TestOwnPasswordForAdministrators(t *testing.T) {
 						storetest.Exec(t, super, "INSERT INTO service_accounts (org_id, id, name, name_key, role, active) VALUES ($1, $2, $3, $3, $4, $5)", uuid.UUID(e.org), target, fmt.Sprint("acc", n), c.of.role, c.of.active)
 					}
 					if c.of.token != "" {
-						storetest.Exec(t, super, "INSERT INTO api_tokens (org_id, id, secret_hash, "+kind+", name, role, last4, expires_at, created_by_kind) VALUES ($1, gen_random_uuid(), sha256($2::text::bytea), $2, 'x', $3, 'abcd', now() + interval '1 day', 'system')",
-							uuid.UUID(e.org), target, c.of.token)
+						storetest.Exec(t, super, "INSERT INTO api_tokens (org_id, id, secret_hash, "+kind+", name, role, last4, expires_at, created_by_kind) VALUES ($1, gen_random_uuid(), sha256($4::bytea), $2, 'x', $3, 'abcd', now() + interval '1 day', 'system')",
+							uuid.UUID(e.org), target, c.of.token, target[:])
 					}
 				}
 				etag := func() string {
@@ -528,7 +530,7 @@ func TestOwnPasswordForAdministrators(t *testing.T) {
 					if body = fmt.Sprintf(body, password); strings.HasPrefix(body, "{,") {
 						body = "{" + body[2:]
 					}
-					return e.send(jar, method, path, body, "If-Match", etag())
+					return e.send(jar, method, path, body, "If-Match", etag(), "X-Forwarded-For", fmt.Sprintf("198.51.100.%d", n)) // an address of its own, or the thief has to wait
 				}
 				before, events := storetest.QueryString(t, super, reachSQL), storetest.QueryInt(t, super, "SELECT count(*) FROM audit_events")
 				a := try(thief(ada), "")
@@ -541,8 +543,6 @@ func TestOwnPasswordForAdministrators(t *testing.T) {
 							t.Errorf("%s: a stolen session has made an administrator: %s", at, x)
 						}
 					}
-					storetest.Exec(t, super, "DELETE FROM user_passwords WHERE user_id IN (SELECT id FROM users WHERE email = 'new@example.org')")
-					storetest.Exec(t, super, "DELETE FROM users WHERE email = 'new@example.org'")
 					continue
 				}
 				if !atField(a, "/password", "password.required") {

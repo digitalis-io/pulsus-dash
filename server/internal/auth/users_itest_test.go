@@ -17,6 +17,14 @@ import (
 
 func as(u core.User) core.Actor { return core.Actor{Kind: core.ActorUser, ID: u.ID, Name: u.Name} }
 
+// own is what a user gives beside a change: their password.
+func own(u core.User, password string) *OwnPassword {
+	return &OwnPassword{Session: &Session{User: u.ID, Name: u.Name, Email: u.Email, Role: u.Role}, Password: password, Address: home}
+}
+
+// tooLate reports the refusal of a password whose owner lost their access while it was being looked at.
+func tooLate(err error) bool { return errors.Is(err, ErrWrongPassword) || errors.Is(err, ErrNoSession) }
+
 func ptr[T any](v T) *T { return &v }
 
 // viewOf is the user as by sees them now.
@@ -40,13 +48,13 @@ func TestInviteUser(t *testing.T) {
 	each(t, func(t *testing.T, tdb *storetest.TestDB, ada, _ core.User) {
 		s := node(t, tdb.AppURL, Options{})
 		for _, n := range []NewUser{{"cleo", "Cleo", core.RoleViewer, ""}, {"c@example.org", " ", core.RoleViewer, ""}, {"c@example.org", "Cleo", "owner", ""}} {
-			if _, _, err := s.InviteUser(itestCtx(t), as(ada), n, ""); !errors.Is(err, ErrEmail) && !errors.Is(err, ErrName) && !errors.Is(err, ErrRole) {
+			if _, _, err := s.InviteUser(itestCtx(t), as(ada), nil, n, ""); !errors.Is(err, ErrEmail) && !errors.Is(err, ErrName) && !errors.Is(err, ErrRole) {
 				t.Errorf("%+v: %v", n, err)
 			}
 		}
-		_, _, err := s.InviteUser(itestCtx(t), as(ada), NewUser{Email: " ADA@example.org", Name: "Ada again", Role: core.RoleViewer}, "")
+		_, _, err := s.InviteUser(itestCtx(t), as(ada), nil, NewUser{Email: " ADA@example.org", Name: "Ada again", Role: core.RoleViewer}, "")
 		wantErr(t, "an e-mail that is taken", err, core.ErrUserExists)
-		cleo, password, err := s.InviteUser(itestCtx(t), as(ada), NewUser{Email: " Cleo@Example.org ", Name: " Cleo Marsh ", Role: core.RoleEditor}, "req-9")
+		cleo, password, err := s.InviteUser(itestCtx(t), as(ada), nil, NewUser{Email: " Cleo@Example.org ", Name: " Cleo Marsh ", Role: core.RoleEditor}, "req-9")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,7 +69,7 @@ func TestInviteUser(t *testing.T) {
 		if v := viewOf(t, s, ada, cleo.ID); v.Password != core.PasswordExpired {
 			t.Errorf("after 72 h: %s", v.Password)
 		}
-		v, password, err := s.ResetUser(itestCtx(t), as(ada), cleo.ID, cleo.Etag, "")
+		v, password, _, err := s.ResetUser(itestCtx(t), as(ada), nil, cleo.ID, cleo.Etag, "")
 		if err != nil || v.Etag == cleo.Etag {
 			t.Fatalf("a new one: etag %d, %v", v.Etag, err)
 		}
@@ -70,7 +78,7 @@ func TestInviteUser(t *testing.T) {
 		}
 		// The list Ada has open still says "temporary": her next click must not take away the password Cleo has chosen.
 		var changed *core.UserChangedError
-		if _, _, err := s.ResetUser(itestCtx(t), as(ada), cleo.ID, v.Etag, ""); !errors.As(err, &changed) || changed.Current.Password != core.PasswordOwn || changed.Current.LastSignInAt == nil {
+		if _, _, _, err := s.ResetUser(itestCtx(t), as(ada), nil, cleo.ID, v.Etag, ""); !errors.As(err, &changed) || changed.Current.Password != core.PasswordOwn || changed.Current.LastSignInAt == nil {
 			t.Errorf("a reset of somebody who has just signed in: %v", err)
 		}
 		mustSignIn(t, s, cleo.Email, nextPass)
@@ -87,12 +95,12 @@ func TestEditUserStale(t *testing.T) {
 			errs := make([]error, 3)
 			var wg sync.WaitGroup
 			wg.Go(func() {
-				_, errs[0] = s.EditUser(itestCtx(t), as(ada), cleo.ID, at.Etag, UserEdit{Name: ptr(strings.Repeat("A", round+1))}, "")
+				_, errs[0] = s.EditUser(itestCtx(t), as(ada), nil, cleo.ID, at.Etag, UserEdit{Name: ptr(strings.Repeat("A", round+1))}, "")
 			})
 			wg.Go(func() {
-				_, errs[1] = b.EditUser(itestCtx(t), as(ben), cleo.ID, at.Etag, UserEdit{Name: ptr(strings.Repeat("B", round+1)), Role: ptr(core.Roles[round%3])}, "")
+				_, errs[1] = b.EditUser(itestCtx(t), as(ben), nil, cleo.ID, at.Etag, UserEdit{Name: ptr(strings.Repeat("B", round+1)), Role: ptr(core.Roles[round%3])}, "")
 			})
-			wg.Go(func() { _, _, errs[2] = b.ResetUser(itestCtx(t), as(ben), cleo.ID, at.Etag, "") })
+			wg.Go(func() { _, _, _, errs[2] = b.ResetUser(itestCtx(t), as(ben), nil, cleo.ID, at.Etag, "") })
 			wg.Wait()
 			done := 0
 			for _, err := range errs {
@@ -110,11 +118,11 @@ func TestEditUserStale(t *testing.T) {
 		}
 		at := viewOf(t, s, ada, cleo.ID)
 		events := storetest.QueryInt(t, tdb.SuperURL, "SELECT count(*) FROM audit_events")
-		same, err := s.EditUser(itestCtx(t), as(ada), cleo.ID, at.Etag, UserEdit{Name: &at.Name, Role: &at.Role, Active: ptr(true)}, "")
+		same, err := s.EditUser(itestCtx(t), as(ada), nil, cleo.ID, at.Etag, UserEdit{Name: &at.Name, Role: &at.Role, Active: ptr(true)}, "")
 		if err != nil || same.Etag != at.Etag || storetest.QueryInt(t, tdb.SuperURL, "SELECT count(*) FROM audit_events") != events {
 			t.Errorf("an edit that changes nothing: etag %d after %d, %v", same.Etag, at.Etag, err)
 		}
-		_, err = s.EditUser(itestCtx(t), as(ada), uuid.New(), 1, UserEdit{}, "")
+		_, err = s.EditUser(itestCtx(t), as(ada), nil, uuid.New(), 1, UserEdit{}, "")
 		wantErr(t, "nobody", err, core.ErrUserNotFound)
 	})
 }
@@ -127,11 +135,11 @@ func TestAdminsKeepAccess(t *testing.T) {
 			return storetest.QueryInt(t, tdb.SuperURL, "SELECT etag FROM users WHERE id = $1", id)
 		}
 		try := func(by core.User, id uuid.UUID, e UserEdit) error {
-			_, err := s.EditUser(itestCtx(t), as(by), id, etag(id), e, "")
+			_, err := s.EditUser(itestCtx(t), as(by), nil, id, etag(id), e, "")
 			return err
 		}
 		reset := func(by core.User, id uuid.UUID) error {
-			_, _, err := s.ResetUser(itestCtx(t), as(by), id, etag(id), "")
+			_, _, _, err := s.ResetUser(itestCtx(t), as(by), nil, id, etag(id), "")
 			return err
 		}
 		if a, x := viewOf(t, s, ada, ada.ID), viewOf(t, s, ada, ben.ID); a.Kept != core.KeptSelf || x.Kept != "" {
@@ -150,7 +158,7 @@ func TestAdminsKeepAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := storetest.QueryString(t, tdb.SuperURL, "SELECT string_agg(u::text, ' ' ORDER BY id) || (SELECT count(*) FROM audit_events) FROM users u")
-		_, _, err := b.InviteUser(itestCtx(t), as(ben), NewUser{Email: "x@example.org", Name: "X", Role: core.RoleAdmin}, "")
+		_, _, err := b.InviteUser(itestCtx(t), as(ben), nil, NewUser{Email: "x@example.org", Name: "X", Role: core.RoleAdmin}, "")
 		wantErr(t, "a new user by somebody who was demoted", err, core.ErrNotAdmin)
 		wantErr(t, "a new role by them", try(ben, ben.ID, UserEdit{Role: ptr(core.RoleAdmin)}), core.ErrNotAdmin)
 		_, err = b.UserViews(itestCtx(t), as(ben))
@@ -164,7 +172,7 @@ func TestAdminsKeepAccess(t *testing.T) {
 			t.Errorf("the last administrator: %q", v.Kept)
 		}
 		// An administrator who has only a temporary password doesn't count, and can do nothing: no session is open with one.
-		dora, _, err := s.InviteUser(itestCtx(t), as(ada), NewUser{Email: "dora@example.org", Name: "Dora Lind", Role: core.RoleAdmin}, "")
+		dora, _, err := s.InviteUser(itestCtx(t), as(ada), own(ada, adaPass), NewUser{Email: "dora@example.org", Name: "Dora Lind", Role: core.RoleAdmin}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,13 +192,13 @@ func TestAdminsAgainstEachOther(t *testing.T) {
 			errs := make([]error, 2)
 			var wg sync.WaitGroup
 			wg.Go(func() {
-				_, errs[0] = s.EditUser(itestCtx(t), as(ada), ben.ID, eb, UserEdit{Active: ptr(false)}, "")
+				_, errs[0] = s.EditUser(itestCtx(t), as(ada), nil, ben.ID, eb, UserEdit{Active: ptr(false)}, "")
 			})
 			wg.Go(func() {
 				if i%2 == 0 {
-					_, errs[1] = b.EditUser(itestCtx(t), as(ben), ada.ID, ea, UserEdit{Role: ptr(core.RoleViewer)}, "")
+					_, errs[1] = b.EditUser(itestCtx(t), as(ben), nil, ada.ID, ea, UserEdit{Role: ptr(core.RoleViewer)}, "")
 				} else {
-					_, _, errs[1] = b.ResetUser(itestCtx(t), as(ben), ada.ID, ea, "")
+					_, _, _, errs[1] = b.ResetUser(itestCtx(t), as(ben), own(ben, benPass), ada.ID, ea, "")
 				}
 			})
 			wg.Wait()
@@ -198,11 +206,12 @@ func TestAdminsAgainstEachOther(t *testing.T) {
 			if lost == nil {
 				lost = errs[1]
 			}
-			if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(lost, core.ErrLastAdmin) && !errors.Is(lost, core.ErrNotAdmin) {
+			if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(lost, core.ErrLastAdmin) && !errors.Is(lost, core.ErrNotAdmin) && !tooLate(lost) {
 				t.Fatalf("round %d: %v and %v", i, errs[0], errs[1])
 			}
 			storetest.Exec(t, tdb.SuperURL, "UPDATE users SET role = 'admin', active = true")
 			storetest.Exec(t, tdb.SuperURL, "UPDATE user_passwords SET temporary_until = NULL")
+			storetest.Exec(t, tdb.SuperURL, "DELETE FROM sign_in_failures")
 		}
 	})
 }
@@ -225,14 +234,14 @@ func TestAdminsNoDeadlock(t *testing.T) {
 					var err error
 					switch i % 3 {
 					case 0:
-						_, err = n.EditUser(itestCtx(t), as(by), of.ID, etags[of.ID], UserEdit{Active: ptr(false)}, "")
+						_, err = n.EditUser(itestCtx(t), as(by), nil, of.ID, etags[of.ID], UserEdit{Active: ptr(false)}, "")
 					case 1:
-						_, err = n.EditUser(itestCtx(t), as(by), of.ID, etags[of.ID], UserEdit{Role: ptr(core.RoleViewer)}, "")
+						_, err = n.EditUser(itestCtx(t), as(by), nil, of.ID, etags[of.ID], UserEdit{Role: ptr(core.RoleViewer)}, "")
 					default:
-						_, _, err = n.ResetUser(itestCtx(t), as(by), of.ID, etags[of.ID], "")
+						_, _, _, err = n.ResetUser(itestCtx(t), as(by), own(by, map[bool]string{true: benPass, false: adaPass}[by.ID == ben.ID]), of.ID, etags[of.ID], "")
 					}
 					var changed *core.UserChangedError
-					if err != nil && !errors.As(err, &changed) && !errors.Is(err, core.ErrNotAdmin) && !errors.Is(err, core.ErrLastAdmin) {
+					if err != nil && !errors.As(err, &changed) && !errors.Is(err, core.ErrNotAdmin) && !errors.Is(err, core.ErrLastAdmin) && !tooLate(err) {
 						t.Errorf("round %d: %v", round, err)
 					}
 				})
@@ -244,6 +253,7 @@ func TestAdminsNoDeadlock(t *testing.T) {
 			}
 			storetest.Exec(t, tdb.SuperURL, "UPDATE users SET role = 'admin', active = true")
 			storetest.Exec(t, tdb.SuperURL, "UPDATE user_passwords SET temporary_until = NULL")
+			storetest.Exec(t, tdb.SuperURL, "DELETE FROM sign_in_failures")
 		}
 	})
 }
@@ -277,7 +287,7 @@ func TestEditUserOpenSessions(t *testing.T) {
 		}
 		edit := func(e UserEdit) {
 			t.Helper()
-			if _, err := s.EditUser(itestCtx(t), as(ada), cleo.ID, viewOf(t, s, ada, cleo.ID).Etag, e, ""); err != nil {
+			if _, err := s.EditUser(itestCtx(t), as(ada), nil, cleo.ID, viewOf(t, s, ada, cleo.ID).Etag, e, ""); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -293,7 +303,7 @@ func TestEditUserOpenSessions(t *testing.T) {
 		}
 		tk = open(adaPass)
 		role(b, tk)
-		if _, _, err := s.ResetUser(itestCtx(t), as(ada), cleo.ID, viewOf(t, s, ada, cleo.ID).Etag, ""); err != nil {
+		if _, _, _, err := s.ResetUser(itestCtx(t), as(ada), nil, cleo.ID, viewOf(t, s, ada, cleo.ID).Etag, ""); err != nil {
 			t.Fatal(err)
 		}
 		check("a new temporary password", tk, core.RoleEditor, gone)

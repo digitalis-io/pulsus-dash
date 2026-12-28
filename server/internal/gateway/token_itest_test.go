@@ -47,7 +47,7 @@ func (e *authEnv) program(name, role, tokenRole string) aToken {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	text, v, err := e.svc.AddServiceAccountToken(ctx, asSystem, a.ID, "production", tokenRole, 30, "")
+	text, v, err := e.svc.AddServiceAccountToken(ctx, asSystem, nil, a.ID, auth.NewToken{Name: "production", Role: tokenRole, Days: 30}, "")
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestTokenEveryRoute(t *testing.T) {
 					for _, v := range []string{"x1", board, "a%2Fb", "%2e%2e"} {
 						method, path := fill(route, v)
 						at := fmt.Sprintf("on %v: %s %s as %s", on, method, path, c.name)
-						shut := slices.Contains(closed, route) || strings.Contains(route, "/users") || c.kind != core.ActorUser && slices.Contains(people, route)
+						shut := slices.Contains(closed, route) || strings.Contains(route, "/users") || strings.Contains(route, "/service-accounts") || strings.Contains(route, "tokens") || c.kind != core.ActorUser && slices.Contains(people, route)
 						switch {
 						case shut:
 							w := e.ask(method, path, unread{t, at}, c.k.auth()...)

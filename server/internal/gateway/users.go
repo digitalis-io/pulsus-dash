@@ -58,8 +58,9 @@ type (
 		Current userJSON      `json:"current"`
 	}
 	temporaryPasswordJSON struct {
-		User              userJSON `json:"user"`
-		TemporaryPassword string   `json:"temporaryPassword"`
+		User              userJSON    `json:"user"`
+		TemporaryPassword string      `json:"temporaryPassword"`
+		MadeTokens        []tokenJSON `json:"madeTokens,omitempty"`
 	}
 	userBoardsJSON struct {
 		User   userJSON `json:"user"`
@@ -71,24 +72,31 @@ type (
 		Email *string `json:"email"`
 		Name  *string `json:"name"`
 		Role  *string `json:"role"`
+		ownPasswordJSON
 	}
 	userEditJSON struct {
 		Name   *string `json:"name"`
 		Role   *string `json:"role"`
 		Active *bool   `json:"active"`
+		ownPasswordJSON
+	}
+	// ownPasswordJSON is the caller's own password beside a change that asks for it (auth.ErrPasswordRequired).
+	ownPasswordJSON struct {
+		Password *string `json:"password"`
 	}
 )
 
-func toUserJSON(v core.UserView) userJSON {
-	utc := func(t *time.Time) *time.Time {
-		if t == nil {
-			return nil
-		}
-		u := t.UTC()
-		return &u
+func utcTime(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
 	}
+	u := t.UTC()
+	return &u
+}
+
+func toUserJSON(v core.UserView) userJSON {
 	return userJSON{ID: v.ID.String(), Email: v.Email, Name: v.Name, Role: v.Role, Active: v.Active, Password: string(v.Password),
-		TemporaryUntil: utc(v.TemporaryUntil), Kept: v.Kept, CreatedAt: v.CreatedAt.UTC(), LastSignInAt: utc(v.LastSignInAt), PersonalBoards: v.Boards, ETag: strconv.FormatInt(v.Etag, 10)}
+		TemporaryUntil: utcTime(v.TemporaryUntil), Kept: v.Kept, CreatedAt: v.CreatedAt.UTC(), LastSignInAt: utcTime(v.LastSignInAt), PersonalBoards: v.Boards, ETag: strconv.FormatInt(v.Etag, 10)}
 }
 
 // caller is the administrator who asks. While sign-in is off there is none: everyone who reaches the server is the
@@ -103,6 +111,15 @@ func (a *userRoutes) caller(w http.ResponseWriter, r *http.Request) (core.Actor,
 		return core.Actor{}, false
 	}
 	return c.session.Actor(), true
+}
+
+// own is the password that the caller gave beside a change, nil for none.
+func (a *userRoutes) own(r *http.Request, b ownPasswordJSON) *auth.OwnPassword {
+	c, _ := callerFrom(r.Context())
+	if b.Password == nil || *b.Password == "" {
+		return nil
+	}
+	return &auth.OwnPassword{Session: c.session, Password: *b.Password, Address: a.d.Auth.Proxies().Client(r), Device: deviceOf(r), RequestID: rcFrom(r.Context()).RequestID}
 }
 
 // target is the user a change is for and the etag it was read at.
@@ -140,19 +157,19 @@ func (a *userRoutes) add(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b newUserJSON
-	if !authBody(w, r, &b, "email", "name", "role") {
+	if !authBody(w, r, &b, "email", "name", "role", "password") {
 		return
 	}
 	if b.Email == nil || b.Name == nil || b.Role == nil {
 		writeReqError(w, fieldError("", "auth.schema.invalid", msgInvalidRequest))
 		return
 	}
-	u, password, err := a.d.Auth.InviteUser(r.Context(), by, auth.NewUser{Email: *b.Email, Name: *b.Name, Role: *b.Role}, rcFrom(r.Context()).RequestID)
+	u, password, err := a.d.Auth.InviteUser(r.Context(), by, a.own(r, b.ownPasswordJSON), auth.NewUser{Email: *b.Email, Name: *b.Name, Role: *b.Role}, rcFrom(r.Context()).RequestID)
 	if err != nil {
 		a.fail(w, r, "add user", err)
 		return
 	}
-	a.temporary(w, http.StatusCreated, u, password)
+	a.temporary(w, http.StatusCreated, u, password, nil)
 }
 
 func (a *userRoutes) edit(w http.ResponseWriter, r *http.Request) {
@@ -165,10 +182,10 @@ func (a *userRoutes) edit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b userEditJSON
-	if !authBody(w, r, &b, "name", "role", "active") {
+	if !authBody(w, r, &b, "name", "role", "active", "password") {
 		return
 	}
-	u, err := a.d.Auth.EditUser(r.Context(), by, id, etag, auth.UserEdit{Name: b.Name, Role: b.Role, Active: b.Active}, rcFrom(r.Context()).RequestID)
+	u, err := a.d.Auth.EditUser(r.Context(), by, a.own(r, b.ownPasswordJSON), id, etag, auth.UserEdit{Name: b.Name, Role: b.Role, Active: b.Active}, rcFrom(r.Context()).RequestID)
 	if err != nil {
 		a.fail(w, r, "change user", err)
 		return
@@ -177,7 +194,7 @@ func (a *userRoutes) edit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toUserJSON(u))
 }
 
-// reset reads no body.
+// reset reads a body only for the caller's own password.
 func (a *userRoutes) reset(w http.ResponseWriter, r *http.Request) {
 	by, ok := a.caller(w, r)
 	if !ok {
@@ -187,12 +204,16 @@ func (a *userRoutes) reset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	u, password, err := a.d.Auth.ResetUser(r.Context(), by, id, etag, rcFrom(r.Context()).RequestID)
+	var b ownPasswordJSON
+	if r.ContentLength != 0 && !authBody(w, r, &b, "password") {
+		return
+	}
+	u, password, made, err := a.d.Auth.ResetUser(r.Context(), by, a.own(r, b), id, etag, rcFrom(r.Context()).RequestID)
 	if err != nil {
 		a.fail(w, r, "reset password", err)
 		return
 	}
-	a.temporary(w, http.StatusOK, u, password)
+	a.temporary(w, http.StatusOK, u, password, made)
 }
 
 // shareBoards moves a disabled user's Personal area to Shared as one folder. It reads no body.
@@ -236,11 +257,12 @@ func (a *userRoutes) leaver(w http.ResponseWriter, r *http.Request) (core.Actor,
 	return by, id, etag, ok
 }
 
-// temporary answers with a temporary password, this once. Like every answer of the API it is no-store.
-func (a *userRoutes) temporary(w http.ResponseWriter, status int, u core.UserView, password string) {
+// temporary answers with a temporary password, this once. Like every answer of the API it is no-store. made are the live tokens that the
+// user made for service accounts, which a new password leaves.
+func (a *userRoutes) temporary(w http.ResponseWriter, status int, u core.UserView, password string, made []core.TokenView) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("ETag", `"`+strconv.FormatInt(u.Etag, 10)+`"`)
-	writeJSON(w, status, temporaryPasswordJSON{User: toUserJSON(u), TemporaryPassword: password})
+	writeJSON(w, status, temporaryPasswordJSON{User: toUserJSON(u), TemporaryPassword: password, MadeTokens: toTokensJSON(made)})
 }
 
 func (a *userRoutes) fail(w http.ResponseWriter, r *http.Request, op string, err error) {
@@ -275,6 +297,10 @@ func (a *userRoutes) fail(w http.ResponseWriter, r *http.Request, op string, err
 		WriteError(w, http.StatusNotFound, api.NotFound, "user not found")
 	case errors.Is(err, core.ErrNotAdmin):
 		a.deny(w, r, r.Method+" "+chi.RouteContext(r.Context()).RoutePattern(), core.PermUserManage, authz.LeastRole(core.PermUserManage))
+	case errors.Is(err, auth.ErrPasswordRequired):
+		writeReqError(w, fieldError("/password", "password.required", "this needs your own password"))
+	case errors.Is(err, auth.ErrWrongPassword):
+		writeReqError(w, fieldError("/password", "password.wrong", "your password is wrong"))
 	case errors.Is(err, auth.ErrEmail):
 		writeReqError(w, fieldError("/email", "users.email", auth.ErrEmail.Error()))
 	case errors.Is(err, auth.ErrName):

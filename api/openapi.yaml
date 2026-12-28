@@ -50,7 +50,7 @@ paths:
   # (403 with hint.reason token.not_allowed). An x-access: session has to say it; user.manage is none, always, and
   # another permission any unless it says less. A refused token is 401 with token.invalid, token.expired or
   # token.revoked and WWW-Authenticate, whether sign-in is on or off; 429 token.throttled (many unknown tokens from one
-  # address) or token.busy (more than 20 requests of one token at once); 503 while it can't be checked.
+  # address), token.busy (more than 20 requests of one token at once) or token.feeds (more than 10 open feeds of one); 503 while it can't be checked.
   # Hand-written handlers; excluded from server generation.
   /auth/options:
     get:
@@ -133,14 +133,15 @@ paths:
       x-permission: user.manage
       security: [{ session: [] }]
       tags: [users]
-      description: Adds an active user with a temporary password, valid 72 h, which is in this one answer only. Hand-written handler; excluded from server generation.
+      description: 'Adds an active user with a temporary password, valid 72 h, which is in this one answer only. For an administrator the caller''s own password is needed. Hand-written handler; excluded from server generation.'
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UserNew' } } } }
       responses:
         '201': { description: Added, headers: { ETag: { description: Strong entity tag, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/TemporaryPassword' } } } }
-        '400': { description: 'Malformed (auth.schema.invalid), or users.email, users.name or users.role at its field', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Malformed (auth.schema.invalid), or users.email, users.name, users.role, password.required or password.wrong at its field', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'The role user.manage needs, or the caller is no active administrator any more', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'hint.reason users.exists or sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason sign_in.throttled: too many wrong passwords, here or at signing in', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/users/{id}:
     patch:
@@ -149,19 +150,20 @@ paths:
       x-permission: user.manage
       security: [{ session: [] }]
       tags: [users]
-      description: Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
+      description: Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. When it makes the user an active administrator the caller's own password is needed. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: If-Match, in: header, required: false, schema: { type: string } }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UserEdit' } } } }
       responses:
         '200': { description: The user after it, headers: { ETag: { description: Strong entity tag, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
-        '400': { description: 'Malformed, a malformed If-Match, or users.name or users.role at its field', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Malformed, a malformed If-Match, or users.name, users.role, password.required or password.wrong at its field', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'The role user.manage needs, or the caller is no active administrator any more', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: No such user, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'Changed since it was read (UserConflict, hint.reason users.changed), or hint.reason users.last_admin, users.self or sign_in.off', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/UserConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason sign_in.throttled: too many wrong passwords, here or at signing in', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/users/{id}/password:
     post:
@@ -170,17 +172,19 @@ paths:
       x-permission: user.manage
       security: [{ session: [] }]
       tags: [users]
-      description: Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions and forgets their failed sign-ins. No body. Hand-written handler; excluded from server generation.
+      description: Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions, revokes their own access tokens and forgets their failed sign-ins. For an active administrator the caller's own password is needed; else there need be no body. Hand-written handler; excluded from server generation.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: If-Match, in: header, required: false, schema: { type: string } }
+      requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordReset' } } } }
       responses:
         '200': { description: The user and the password, headers: { ETag: { description: Strong entity tag, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/TemporaryPassword' } } } }
-        '400': { description: A malformed If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Malformed, a malformed If-Match, or password.required or password.wrong at /password', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'The role user.manage needs, or the caller is no active administrator any more', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: No such user, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'As editUser', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/UserConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason sign_in.throttled: too many wrong passwords, here or at signing in', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/users/{id}/boards/share:
     post:
@@ -220,6 +224,178 @@ paths:
         '409': { description: 'Changed since it was read (UserConflict, hint.reason users.changed), or hint.reason users.active (only a disabled user''s), users.no_boards (nothing is left), users.boards (too many at once) or sign_in.off', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/UserConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: The database doesn't answer, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  # Service accounts and access tokens (#60, ADR-0093). As with the users, while sign-in is off each of them answers 409 sign_in.off, and none can be
+  # called with a token.
+  /api/dash/v1/service-accounts:
+    get:
+      operationId: listServiceAccounts
+      summary: 'List the service accounts, or find one by name'
+      x-permission: user.manage
+      security: [{ session: [] }]
+      tags: [tokens]
+      description: 'Every service account by name, disabled ones too. With name the one that has it, or none: case, width and the number of blanks between words make no difference. Hand-written handler; excluded from server generation.'
+      parameters:
+        - { name: name, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: 'The accounts', content: { application/json: { schema: { $ref: '#/components/schemas/ServiceAccountList' } } } }
+        '400': { description: 'A malformed query', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    post:
+      operationId: addServiceAccount
+      summary: 'Add a service account'
+      x-permission: user.manage
+      security: [{ session: [] }]
+      tags: [tokens]
+      description: 'Adds an active service account. It can do nothing until it has a token. When the name is taken, by a disabled account too, the answer has that account as current. Hand-written handler; excluded from server generation.'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceAccountNew' } } } }
+      responses:
+        '201': { description: 'Added', headers: { ETag: { description: Strong entity tag, schema: { type: string } }, Location: { description: 'The path of the account', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceAccount' } } } }
+        '400': { description: 'Malformed (auth.schema.invalid), or service_accounts.name or service_accounts.role at its field', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason service_accounts.exists (ServiceAccountConflict), service_accounts.many (100 active ones) or sign_in.off', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/ServiceAccountConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '413': { description: 'Request body too large', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/service-accounts/{id}:
+    get:
+      operationId: getServiceAccount
+      summary: 'Read a service account'
+      x-permission: user.manage
+      security: [{ session: [] }]
+      tags: [tokens]
+      description: 'One service account, a disabled one too. Hand-written handler; excluded from server generation.'
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: 'The account', headers: { ETag: { description: Strong entity tag, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceAccount' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such service account', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    patch:
+      operationId: editServiceAccount
+      summary: 'Change a service account, or disable it'
+      x-permission: user.manage
+      security: [{ session: [] }]
+      tags: [tokens]
+      description: 'Changes the name, the role or whether it is active, when If-Match equals the etag; what is absent stays. An account is never deleted: disabling it revokes its tokens for good, and it keeps its name. Enabling it brings back no token. The caller''s own password is needed to make it an administrator while it has a live token with that role. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.'
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceAccountEdit' } } } }
+      responses:
+        '200': { description: 'The account after it', headers: { ETag: { description: Strong entity tag, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceAccount' } } } }
+        '400': { description: 'Malformed, a malformed If-Match, or service_accounts.name, service_accounts.role, password.required or password.wrong at its field', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '401': { description: 'There is no session, or it ended meanwhile, with a new password too', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such service account', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason service_accounts.changed (with the account as it is now) or service_accounts.exists (with the account that has the name), service_accounts.many or sign_in.off', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/ServiceAccountConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '413': { description: 'Request body too large', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '428': { description: 'If-Match is required', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason sign_in.throttled: too many wrong passwords, here or at signing in', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy (with Retry-After)', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/service-accounts/{id}/tokens:
+    post:
+      operationId: addServiceAccountToken
+      summary: 'Make an access token for a service account'
+      x-permission: user.manage
+      security: [{ session: [] }]
+      tags: [tokens]
+      description: 'Makes a token that acts as the account, with the lower of the two roles. It needs the caller''s own password; a wrong one counts as a failed sign-in does. Hand-written handler; excluded from server generation.'
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TokenNew' } } } }
+      responses:
+        '201': { description: 'Made. The secret is in this one answer', content: { application/json: { schema: { $ref: '#/components/schemas/TokenMade' } } } }
+        '400': { description: 'Malformed (auth.schema.invalid), or tokens.name, tokens.role, tokens.expiry, password.required or password.wrong at its field', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '401': { description: 'There is no session, or it ended meanwhile, with a new password too', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such service account', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason service_accounts.disabled, tokens.many (10 live ones), tokens.nodes (a server of an older release is running) or sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: 'Request body too large', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason sign_in.throttled: too many wrong passwords, here or at signing in', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy (with Retry-After)', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/tokens:
+    get:
+      operationId: listTokens
+      summary: 'List everybody''s access tokens'
+      x-permission: user.manage
+      security: [{ session: [] }]
+      tags: [tokens]
+      description: 'Every token of people and service accounts by expiry; one that ended stays for 90 days. The secrets aren''t stored. Hand-written handler; excluded from server generation.'
+      responses:
+        '200': { description: 'The tokens', content: { application/json: { schema: { $ref: '#/components/schemas/TokenList' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/tokens/{id}:
+    delete:
+      operationId: revokeToken
+      summary: 'Revoke any access token'
+      x-permission: user.manage
+      security: [{ session: [] }]
+      tags: [tokens]
+      description: 'Ends a token for good, within 2 s on every server. Hand-written handler; excluded from server generation.'
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 'Revoked, now or before' }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/me/tokens:
+    get:
+      operationId: listMyTokens
+      summary: 'List your own access tokens'
+      x-access: session
+      x-token: none
+      security: [{ session: [] }]
+      tags: [tokens]
+      description: 'The tokens of the signed-in person by expiry; one that ended stays for 90 days. Hand-written handler; excluded from server generation.'
+      responses:
+        '200': { description: 'The tokens', content: { application/json: { schema: { $ref: '#/components/schemas/TokenList' } } } }
+        '401': { description: 'There is no session', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'hint.reason token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    post:
+      operationId: addMyToken
+      summary: 'Make an access token of your own'
+      x-access: session
+      x-token: none
+      security: [{ session: [] }]
+      tags: [tokens]
+      description: 'Makes a token that acts as the signed-in person, with the lower of the two roles, and sees their Personal boards. It needs their password; a wrong one counts as a failed sign-in does. Hand-written handler; excluded from server generation.'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TokenNew' } } } }
+      responses:
+        '201': { description: 'Made. The secret is in this one answer', content: { application/json: { schema: { $ref: '#/components/schemas/TokenMade' } } } }
+        '400': { description: 'Malformed (auth.schema.invalid), or tokens.name, tokens.role, tokens.expiry, password.required or password.wrong at its field', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '401': { description: 'There is no session, or it ended meanwhile, with a new password too', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'hint.reason token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason tokens.many (10 live ones), tokens.nodes (a server of an older release is running) or sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: 'Request body too large', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason sign_in.throttled: too many wrong passwords, here or at signing in', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy (with Retry-After)', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/me/tokens/{id}:
+    delete:
+      operationId: revokeMyToken
+      summary: 'Revoke an access token of your own'
+      x-access: session
+      x-token: none
+      security: [{ session: [] }]
+      tags: [tokens]
+      description: 'Ends one of the signed-in person''s tokens for good, within 2 s on every server. Hand-written handler; excluded from server generation.'
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: 'Revoked, now or before' }
+        '401': { description: 'There is no session', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'hint.reason token.not_allowed with an access token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'No such token, or somebody else''s', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'hint.reason sign_in.off', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'The database doesn''t answer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/csp-report:
     post:
       operationId: postCspReport
@@ -1345,6 +1521,7 @@ paths:
         '101': { description: Switching protocols; then AlertFeedClient and AlertFeedServer messages }
         '401': { description: 'Sign-in is required and there is no session, or hint.reason user_changed (#60)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'hint.reason feed.origin (Origin absent or of another host) or scope.restricted', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'hint.reason token.feeds: 10 feeds of one access token are open on this server', headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason feed.full (1 000 sockets), or the feed is not configured', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/{uid}/history:
     get:
@@ -1993,16 +2170,91 @@ components:
       type: object
       additionalProperties: false
       required: [email, name, role]
-      properties: { email: { type: string }, name: { type: string }, role: { $ref: '#/components/schemas/UserRole' } }
+      properties: { email: { type: string }, name: { type: string }, role: { $ref: '#/components/schemas/UserRole' }, password: { $ref: '#/components/schemas/OwnPassword' } }
     UserEdit:
       type: object
       additionalProperties: false
-      properties: { name: { type: string }, role: { $ref: '#/components/schemas/UserRole' }, active: { type: boolean } }
+      properties: { name: { type: string }, role: { $ref: '#/components/schemas/UserRole' }, active: { type: boolean }, password: { $ref: '#/components/schemas/OwnPassword' } }
+    PasswordReset: { type: object, additionalProperties: false, properties: { password: { $ref: '#/components/schemas/OwnPassword' } } }
     TemporaryPassword:
       type: object
       additionalProperties: false
       required: [user, temporaryPassword]
-      properties: { user: { $ref: '#/components/schemas/User' }, temporaryPassword: { type: string } }
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        temporaryPassword: { type: string }
+        madeTokens: { type: array, items: { $ref: '#/components/schemas/Token' }, description: 'After a new password: the live tokens that this person made for service accounts. They go on working; absent for none' }
+    OwnPassword: { type: string, description: 'The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does' }
+    ServiceAccount:
+      type: object
+      additionalProperties: false
+      required: [id, name, role, active, createdAt, etag]
+      properties:
+        id: { type: string, format: uuid, description: 'What a program that uses its tokens sends as X-Pulsus-User' }
+        name: { type: string, description: '1 to 100 characters. No two accounts have the same, whatever its case' }
+        role: { $ref: '#/components/schemas/UserRole' }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        etag: { type: string, description: The value of If-Match without its quotes }
+    ServiceAccountList: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/ServiceAccount' } } } }
+    ServiceAccountNew: { type: object, additionalProperties: false, required: [name, role], properties: { name: { type: string }, role: { $ref: '#/components/schemas/UserRole' } } }
+    ServiceAccountEdit:
+      type: object
+      additionalProperties: false
+      properties: { name: { type: string }, role: { $ref: '#/components/schemas/UserRole' }, active: { type: boolean }, password: { $ref: '#/components/schemas/OwnPassword' } }
+    ServiceAccountConflict:
+      type: object
+      additionalProperties: false
+      required: [error, current]
+      properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/ServiceAccount' } }
+    TokenActor:
+      type: object
+      additionalProperties: false
+      required: [kind, name]
+      properties:
+        kind: { type: string, enum: [user, service_account, system], description: 'system: a command on the server' }
+        id: { type: string, format: uuid, description: Absent for system }
+        name: { type: string }
+    Token:
+      type: object
+      additionalProperties: false
+      required: [id, name, owner, role, last4, createdAt, createdBy, expiresAt, state]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        owner: { $ref: '#/components/schemas/TokenActor' }
+        role: { $ref: '#/components/schemas/UserRole' }
+        effectiveRole: { $ref: '#/components/schemas/UserRole' }   # the lower of role and the owner's role now
+        last4: { type: string, description: 'The last four characters of the secret, to recognise it by' }
+        createdAt: { type: string, format: date-time }
+        createdBy: { $ref: '#/components/schemas/TokenActor' }
+        expiresAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time, description: Noted every 5 minutes at most; absent before the first use }
+        lastUsedIp: { type: string }
+        revokedAt: { type: string, format: date-time }
+        state: { type: string, enum: [live, expired, revoked, disabled], description: 'Only a live one works. disabled: its owner is' }
+    TokenList:
+      type: object
+      additionalProperties: false
+      required: [items, defaultDays, maxDays]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Token' } }
+        defaultDays: { type: integer, description: How long a token lives when nothing is said }
+        maxDays: { type: integer, description: The most that expiresInDays may be }
+    TokenNew:
+      type: object
+      additionalProperties: false
+      required: [name, role, password]
+      properties:
+        name: { type: string, description: '1 to 80 characters: where it is used' }
+        role: { $ref: '#/components/schemas/UserRole' }
+        expiresInDays: { type: integer, minimum: 1, description: 'At most maxDays of the list, by default its defaultDays' }
+        password: { type: string, description: The caller's own password }
+    TokenMade:
+      type: object
+      additionalProperties: false
+      required: [token, secret]
+      properties: { token: { $ref: '#/components/schemas/Token' }, secret: { type: string, description: 'The token itself, for Authorization: Bearer. It is in this answer only' } }
     UserConflict:
       type: object
       additionalProperties: false

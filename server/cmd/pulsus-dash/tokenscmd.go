@@ -69,7 +69,7 @@ func cmdServiceAccounts(ctx context.Context, e runEnv, name string, args []strin
 		case "list":
 			return u.listAccounts(ctx, e)
 		}
-		a, err := u.svc.ServiceAccountByName(ctx, *account)
+		a, err := u.svc.ServiceAccountByName(ctx, commandActor(), *account)
 		if err != nil {
 			return err
 		}
@@ -78,7 +78,7 @@ func cmdServiceAccounts(ctx context.Context, e runEnv, name string, args []strin
 			active := name == "enable"
 			edit.Active = &active
 		}
-		if a, err = u.svc.EditServiceAccount(ctx, commandActor(), a.ID, edit, ""); err != nil {
+		if a, err = u.svc.EditServiceAccount(ctx, commandActor(), nil, a.ID, nil, edit, ""); err != nil {
 			return err
 		}
 		switch name {
@@ -114,11 +114,11 @@ func when(t *time.Time) string {
 }
 
 func (u *usersEnv) listAccounts(ctx context.Context, e runEnv) error {
-	as, err := u.svc.ServiceAccounts(ctx)
+	as, err := u.svc.ServiceAccounts(ctx, commandActor())
 	if err != nil {
 		return err
 	}
-	ts, err := u.svc.Tokens(ctx)
+	ts, err := u.svc.Tokens(ctx, commandActor())
 	if err != nil {
 		return err
 	}
@@ -225,11 +225,11 @@ func nowhere(w io.Writer) bool {
 }
 
 func (u *usersEnv) addToken(ctx context.Context, e runEnv, account, name, role string, n int) error {
-	a, err := u.svc.ServiceAccountByName(ctx, account)
+	a, err := u.svc.ServiceAccountByName(ctx, commandActor(), account)
 	if err != nil {
 		return err
 	}
-	text, v, err := u.svc.AddServiceAccountToken(ctx, commandActor(), a.ID, name, role, n, "")
+	text, v, err := u.svc.AddServiceAccountToken(ctx, commandActor(), nil, a.ID, auth.NewToken{Name: name, Role: role, Days: n}, "")
 	if err != nil {
 		return err
 	}
@@ -252,7 +252,7 @@ func tokenOwner(v core.TokenView) string {
 }
 
 func (u *usersEnv) listTokens(ctx context.Context, e runEnv) error {
-	ts, err := u.svc.Tokens(ctx)
+	ts, err := u.svc.Tokens(ctx, commandActor())
 	if err != nil {
 		return err
 	}
@@ -274,7 +274,7 @@ func (u *usersEnv) listTokens(ctx context.Context, e runEnv) error {
 // tokensMadeBy prints the live tokens for service accounts that a person made. A new password doesn't end them, and whoever
 // knew the old one may have them.
 func (u *usersEnv) tokensMadeBy(ctx context.Context, e runEnv, who core.User) error {
-	all, err := u.svc.Tokens(ctx)
+	all, err := u.svc.Tokens(ctx, commandActor())
 	if err != nil {
 		return fmt.Errorf("the password is set; the tokens that %s made couldn't be read: %w", who.Email, err)
 	}

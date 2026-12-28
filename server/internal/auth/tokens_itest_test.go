@@ -34,7 +34,7 @@ func account(t *testing.T, s *Service, name, role string) core.ServiceAccount {
 // accountToken makes a token for a service account.
 func accountToken(t *testing.T, s *Service, a uuid.UUID, role string) (Secret, core.TokenView) {
 	t.Helper()
-	text, v, err := s.AddServiceAccountToken(itestCtx(t), system, a, "production", role, 30, "")
+	text, v, err := s.AddServiceAccountToken(itestCtx(t), system, nil, a, NewToken{"production", role, 30}, "")
 	if err != nil {
 		t.Fatalf("add a token: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestTokenEnds(t *testing.T) {
 			{"revoked", false, true, ErrTokenRevoked, func(id uuid.UUID) error { _, err := a.RevokeToken(itestCtx(t), system, id, ""); return err }},
 			{"the account disabled", false, true, ErrTokenRevoked, func(uuid.UUID) error {
 				no := false
-				_, err := a.EditServiceAccount(itestCtx(t), system, sa.ID, AccountEdit{Active: &no}, "")
+				_, err := a.EditServiceAccount(itestCtx(t), system, nil, sa.ID, nil, AccountEdit{Active: &no}, "")
 				return err
 			}},
 			{"the account disabled by a statement", false, false, ErrTokenRevoked, func(uuid.UUID) error { return app("UPDATE service_accounts SET active = false") }},
@@ -192,7 +192,7 @@ func TestTokenRole(t *testing.T) {
 			if err := a.SetRole(itestCtx(t), system, ben.ID, x.owner, ""); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := a.EditServiceAccount(itestCtx(t), system, sa.ID, AccountEdit{Role: &x.owner}, ""); err != nil {
+			if _, err := a.EditServiceAccount(itestCtx(t), system, nil, sa.ID, nil, AccountEdit{Role: &x.owner}, ""); err != nil {
 				t.Fatal(err)
 			}
 			if p, q := role(a, person), role(a, program); p != x.want || q != x.want {
@@ -219,7 +219,7 @@ func TestTokenRole(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if all, err := a.Tokens(itestCtx(t)); err != nil || len(MadeFor(all, ben.ID)) != 1 || len(MadeFor(all, ada.ID)) != 0 || MadeFor(all, ben.ID)[0].Owner.Name != "reports" {
+		if all, err := a.Tokens(itestCtx(t), system); err != nil || len(MadeFor(all, ben.ID)) != 1 || len(MadeFor(all, ada.ID)) != 0 || MadeFor(all, ben.ID)[0].Owner.Name != "reports" {
 			t.Errorf("what Ben made: %v, %v", MadeFor(all, ben.ID), err)
 		}
 		if err := a.SetActive(itestCtx(t), system, ben.ID, false, ""); err != nil {
@@ -237,7 +237,7 @@ func TestTokenRefusedWhenMade(t *testing.T) {
 		s := node(t, tdb.AppURL, Options{})
 		sa := account(t, s, "terraform", core.RoleEditor)
 		add := func(by core.Actor, id uuid.UUID, name, role string, days int) error {
-			_, _, err := s.AddServiceAccountToken(itestCtx(t), by, id, name, role, days, "")
+			_, _, err := s.AddServiceAccountToken(itestCtx(t), by, nil, id, NewToken{name, role, days}, "")
 			return err
 		}
 		wantErr(t, "a day over", add(system, sa.ID, "x", core.RoleViewer, core.TokenMaxDays+1), ErrTokenExpiry)
@@ -247,8 +247,8 @@ func TestTokenRefusedWhenMade(t *testing.T) {
 		wantErr(t, "81 characters", add(system, sa.ID, strings.Repeat("ü", 81), core.RoleViewer, 1), ErrTokenName)
 		wantErr(t, "no such role", add(system, sa.ID, "x", "owner", 1), ErrRole)
 		wantErr(t, "above the owner", add(system, sa.ID, "x", core.RoleAdmin, 1), core.ErrTokenRole)
-		wantErr(t, "nobody", add(system, uuid.New(), "x", core.RoleViewer, 1), core.ErrTokenOwner)
-		wantErr(t, "a user as an account", add(system, ada.ID, "x", core.RoleViewer, 1), core.ErrTokenOwner)
+		wantErr(t, "nobody", add(system, uuid.New(), "x", core.RoleViewer, 1), core.ErrServiceAccountNotFound)
+		wantErr(t, "a user as an account", add(system, ada.ID, "x", core.RoleViewer, 1), core.ErrServiceAccountNotFound)
 		if err := add(system, sa.ID, strings.Repeat("ü", 80), core.RoleEditor, core.TokenMaxDays); err != nil {
 			t.Errorf("a year and a day, 80 characters: %v", err)
 		}
@@ -264,14 +264,14 @@ func TestTokenRefusedWhenMade(t *testing.T) {
 				"an account":   func() error { _, err := s.AddServiceAccount(itestCtx(t), by, "y", core.RoleAdmin, ""); return err },
 				"an account's role": func() error {
 					r := core.RoleAdmin
-					_, err := s.EditServiceAccount(itestCtx(t), by, sa.ID, AccountEdit{Role: &r}, "")
+					_, err := s.EditServiceAccount(itestCtx(t), by, nil, sa.ID, nil, AccountEdit{Role: &r}, "")
 					return err
 				},
 				"a role":            func() error { return s.SetRole(itestCtx(t), by, ben.ID, core.RoleViewer, "") },
 				"a disabling":       func() error { return s.SetActive(itestCtx(t), by, ben.ID, false, "") },
 				"the list of users": func() error { _, err := s.UserViews(itestCtx(t), by); return err },
 				"an invitation": func() error {
-					_, _, err := s.InviteUser(itestCtx(t), by, NewUser{Email: "x@example.org", Name: "X", Role: core.RoleAdmin}, "")
+					_, _, err := s.InviteUser(itestCtx(t), by, nil, NewUser{Email: "x@example.org", Name: "X", Role: core.RoleAdmin}, "")
 					return err
 				},
 				"a new password":     func() error { _, err := s.ResetPassword(itestCtx(t), by, ben, ""); return err },
@@ -311,16 +311,16 @@ func TestTokenRefusedWhenMade(t *testing.T) {
 		for what, n := range map[string]string{"another case": "sASS  äRGER", "one space": "Sass Ärger", "a long s": "\u017fass Ärger", "wide letters": "\uff33ass Ärger", "composed otherwise": "Sass A\u0308rger", "sharp s": "Saß Ärger"} {
 			_, err := s.AddServiceAccount(itestCtx(t), system, n, core.RoleViewer, "")
 			wantErr(t, "a second account, "+what, err, core.ErrServiceAccountExists)
-			if a, err := s.ServiceAccountByName(itestCtx(t), n); err != nil || a.ID != sass.ID || a.Name != "Sass  Ärger" {
+			if a, err := s.ServiceAccountByName(itestCtx(t), system, n); err != nil || a.ID != sass.ID || a.Name != "Sass  Ärger" {
 				t.Errorf("by name, %s: %v, %v", what, a, err)
 			}
 		}
-		_, err0 := s.ServiceAccountByName(itestCtx(t), "Sass")
+		_, err0 := s.ServiceAccountByName(itestCtx(t), system, "Sass")
 		wantErr(t, "a part of a name", err0, core.ErrServiceAccountNotFound)
 		// Names, whatever their case.
 		_, err = s.AddServiceAccount(itestCtx(t), system, "TERRAFORM", core.RoleViewer, "")
 		wantErr(t, "a name taken", err, core.ErrServiceAccountExists)
-		if a, err := s.ServiceAccountByName(itestCtx(t), "Terraform "); err != nil || a.ID != sa.ID {
+		if a, err := s.ServiceAccountByName(itestCtx(t), system, "Terraform "); err != nil || a.ID != sa.ID {
 			t.Errorf("by name: %v", err)
 		}
 		storetest.Exec(t, tdb.SuperURL, "INSERT INTO service_accounts (org_id, id, name, name_key, role) SELECT $1, gen_random_uuid(), 'n' || i, 'n' || i, 'viewer' FROM generate_series(1, 97) i", uuid.UUID(s.o.Org))
@@ -740,7 +740,7 @@ func TestTokenLog(t *testing.T) {
 		var log bytes.Buffer
 		reg := prometheus.NewRegistry()
 		s := node(t, tdb.AppURL, Options{Elapsed: clock.now, Registerer: reg, Logger: slog.New(slog.NewTextHandler(&log, nil))})
-		text, v, err := s.AddServiceAccountToken(itestCtx(t), system, account(t, s, "terraform", core.RoleEditor).ID, "production", core.RoleEditor, 15, "")
+		text, v, err := s.AddServiceAccountToken(itestCtx(t), system, nil, account(t, s, "terraform", core.RoleEditor).ID, NewToken{"production", core.RoleEditor, 15}, "")
 		if err != nil {
 			t.Fatal(err)
 		}

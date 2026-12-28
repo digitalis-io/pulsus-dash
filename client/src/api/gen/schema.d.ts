@@ -181,7 +181,7 @@ export interface paths {
         put?: never;
         /**
          * Add a user with a temporary password
-         * @description Adds an active user with a temporary password, valid 72 h, which is in this one answer only. Hand-written handler; excluded from server generation.
+         * @description Adds an active user with a temporary password, valid 72 h, which is in this one answer only. For an administrator the caller's own password is needed. Hand-written handler; excluded from server generation.
          */
         post: operations["addUser"];
         delete?: never;
@@ -205,7 +205,7 @@ export interface paths {
         head?: never;
         /**
          * Change a user's name or role, or disable them
-         * @description Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
+         * @description Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. When it makes the user an active administrator the caller's own password is needed. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
          */
         patch: operations["editUser"];
         trace?: never;
@@ -221,7 +221,7 @@ export interface paths {
         put?: never;
         /**
          * Give a user a new temporary password
-         * @description Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions and forgets their failed sign-ins. No body. Hand-written handler; excluded from server generation.
+         * @description Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions, revokes their own access tokens and forgets their failed sign-ins. For an active administrator the caller's own password is needed; else there need be no body. Hand-written handler; excluded from server generation.
          */
         post: operations["resetUserPassword"];
         delete?: never;
@@ -265,6 +265,158 @@ export interface paths {
          * @description Deletes the boards and folders in the Personal area of a disabled user, when If-Match equals the etag. No body. Hand-written handler; excluded from server generation.
          */
         delete: operations["deleteUserBoards"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/service-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the service accounts, or find one by name
+         * @description Every service account by name, disabled ones too. With name the one that has it, or none: case, width and the number of blanks between words make no difference. Hand-written handler; excluded from server generation.
+         */
+        get: operations["listServiceAccounts"];
+        put?: never;
+        /**
+         * Add a service account
+         * @description Adds an active service account. It can do nothing until it has a token. When the name is taken, by a disabled account too, the answer has that account as current. Hand-written handler; excluded from server generation.
+         */
+        post: operations["addServiceAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/service-accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a service account
+         * @description One service account, a disabled one too. Hand-written handler; excluded from server generation.
+         */
+        get: operations["getServiceAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a service account, or disable it
+         * @description Changes the name, the role or whether it is active, when If-Match equals the etag; what is absent stays. An account is never deleted: disabling it revokes its tokens for good, and it keeps its name. Enabling it brings back no token. The caller's own password is needed to make it an administrator while it has a live token with that role. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
+         */
+        patch: operations["editServiceAccount"];
+        trace?: never;
+    };
+    "/api/dash/v1/service-accounts/{id}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make an access token for a service account
+         * @description Makes a token that acts as the account, with the lower of the two roles. It needs the caller's own password; a wrong one counts as a failed sign-in does. Hand-written handler; excluded from server generation.
+         */
+        post: operations["addServiceAccountToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List everybody's access tokens
+         * @description Every token of people and service accounts by expiry; one that ended stays for 90 days. The secrets aren't stored. Hand-written handler; excluded from server generation.
+         */
+        get: operations["listTokens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke any access token
+         * @description Ends a token for good, within 2 s on every server. Hand-written handler; excluded from server generation.
+         */
+        delete: operations["revokeToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/me/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your own access tokens
+         * @description The tokens of the signed-in person by expiry; one that ended stays for 90 days. Hand-written handler; excluded from server generation.
+         */
+        get: operations["listMyTokens"];
+        put?: never;
+        /**
+         * Make an access token of your own
+         * @description Makes a token that acts as the signed-in person, with the lower of the two roles, and sees their Personal boards. It needs their password; a wrong one counts as a failed sign-in does. Hand-written handler; excluded from server generation.
+         */
+        post: operations["addMyToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/me/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an access token of your own
+         * @description Ends one of the signed-in person's tokens for good, within 2 s on every server. Hand-written handler; excluded from server generation.
+         */
+        delete: operations["revokeMyToken"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2155,15 +2307,118 @@ export interface components {
             email: string;
             name: string;
             role: components["schemas"]["UserRole"];
+            password?: components["schemas"]["OwnPassword"];
         };
         UserEdit: {
             name?: string;
             role?: components["schemas"]["UserRole"];
             active?: boolean;
+            password?: components["schemas"]["OwnPassword"];
+        };
+        PasswordReset: {
+            password?: components["schemas"]["OwnPassword"];
         };
         TemporaryPassword: {
             user: components["schemas"]["User"];
             temporaryPassword: string;
+            /** @description After a new password: the live tokens that this person made for service accounts. They go on working; absent for none */
+            madeTokens?: components["schemas"]["Token"][];
+        };
+        /** @description The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does */
+        OwnPassword: string;
+        ServiceAccount: {
+            /**
+             * Format: uuid
+             * @description What a program that uses its tokens sends as X-Pulsus-User
+             */
+            id: string;
+            /** @description 1 to 100 characters. No two accounts have the same, whatever its case */
+            name: string;
+            role: components["schemas"]["UserRole"];
+            active: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The value of If-Match without its quotes */
+            etag: string;
+        };
+        ServiceAccountList: {
+            items: components["schemas"]["ServiceAccount"][];
+        };
+        ServiceAccountNew: {
+            name: string;
+            role: components["schemas"]["UserRole"];
+        };
+        ServiceAccountEdit: {
+            name?: string;
+            role?: components["schemas"]["UserRole"];
+            active?: boolean;
+            password?: components["schemas"]["OwnPassword"];
+        };
+        ServiceAccountConflict: {
+            error: components["schemas"]["ErrorBody"];
+            current: components["schemas"]["ServiceAccount"];
+        };
+        TokenActor: {
+            /**
+             * @description system: a command on the server
+             * @enum {string}
+             */
+            kind: "user" | "service_account" | "system";
+            /**
+             * Format: uuid
+             * @description Absent for system
+             */
+            id?: string;
+            name: string;
+        };
+        Token: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            owner: components["schemas"]["TokenActor"];
+            role: components["schemas"]["UserRole"];
+            effectiveRole?: components["schemas"]["UserRole"];
+            /** @description The last four characters of the secret, to recognise it by */
+            last4: string;
+            /** Format: date-time */
+            createdAt: string;
+            createdBy: components["schemas"]["TokenActor"];
+            /** Format: date-time */
+            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Noted every 5 minutes at most; absent before the first use
+             */
+            lastUsedAt?: string;
+            lastUsedIp?: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            /**
+             * @description Only a live one works. disabled: its owner is
+             * @enum {string}
+             */
+            state: "live" | "expired" | "revoked" | "disabled";
+        };
+        TokenList: {
+            items: components["schemas"]["Token"][];
+            /** @description How long a token lives when nothing is said */
+            defaultDays: number;
+            /** @description The most that expiresInDays may be */
+            maxDays: number;
+        };
+        TokenNew: {
+            /** @description 1 to 80 characters: where it is used */
+            name: string;
+            role: components["schemas"]["UserRole"];
+            /** @description At most maxDays of the list, by default its defaultDays */
+            expiresInDays?: number;
+            /** @description The caller's own password */
+            password: string;
+        };
+        TokenMade: {
+            token: components["schemas"]["Token"];
+            /** @description The token itself, for Authorization: Bearer. It is in this answer only */
+            secret: string;
         };
         UserConflict: {
             error: components["schemas"]["ErrorBody"];
@@ -6916,7 +7171,7 @@ export interface operations {
                     "application/json": components["schemas"]["TemporaryPassword"];
                 };
             };
-            /** @description Malformed (auth.schema.invalid), or users.email, users.name or users.role at its field */
+            /** @description Malformed (auth.schema.invalid), or users.email, users.name, users.role, password.required or password.wrong at its field */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6946,6 +7201,16 @@ export interface operations {
             /** @description Request body too large */
             413: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.throttled: too many wrong passwords, here or at signing in */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6991,7 +7256,7 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
-            /** @description Malformed, a malformed If-Match, or users.name or users.role at its field */
+            /** @description Malformed, a malformed If-Match, or users.name, users.role, password.required or password.wrong at its field */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7045,6 +7310,16 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description hint.reason sign_in.throttled: too many wrong passwords, here or at signing in */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description The database doesn't answer, or hint.reason sign_in.busy */
             503: {
                 headers: {
@@ -7067,7 +7342,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PasswordReset"];
+            };
+        };
         responses: {
             /** @description The user and the password */
             200: {
@@ -7080,7 +7359,7 @@ export interface operations {
                     "application/json": components["schemas"]["TemporaryPassword"];
                 };
             };
-            /** @description A malformed If-Match */
+            /** @description Malformed, a malformed If-Match, or password.required or password.wrong at /password */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7119,6 +7398,16 @@ export interface operations {
             /** @description If-Match is required */
             428: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.throttled: too many wrong passwords, here or at signing in */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7274,6 +7563,723 @@ export interface operations {
             };
             /** @description If-Match is required */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The database doesn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listServiceAccounts: {
+        parameters: {
+            query?: {
+                name?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The accounts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccountList"];
+                };
+            };
+            /** @description A malformed query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The database doesn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    addServiceAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceAccountNew"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    /** @description Strong entity tag */
+                    ETag?: string;
+                    /** @description The path of the account */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccount"];
+                };
+            };
+            /** @description Malformed (auth.schema.invalid), or service_accounts.name or service_accounts.role at its field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason service_accounts.exists (ServiceAccountConflict), service_accounts.many (100 active ones) or sign_in.off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccountConflict"] | components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The database doesn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getServiceAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account */
+            200: {
+                headers: {
+                    /** @description Strong entity tag */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccount"];
+                };
+            };
+            /** @description The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such service account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The database doesn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    editServiceAccount: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceAccountEdit"];
+            };
+        };
+        responses: {
+            /** @description The account after it */
+            200: {
+                headers: {
+                    /** @description Strong entity tag */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccount"];
+                };
+            };
+            /** @description Malformed, a malformed If-Match, or service_accounts.name, service_accounts.role, password.required or password.wrong at its field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description There is no session, or it ended meanwhile, with a new password too */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such service account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason service_accounts.changed (with the account as it is now) or service_accounts.exists (with the account that has the name), service_accounts.many or sign_in.off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccountConflict"] | components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.throttled: too many wrong passwords, here or at signing in */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The database doesn't answer, or hint.reason sign_in.busy (with Retry-After) */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    addServiceAccountToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenNew"];
+            };
+        };
+        responses: {
+            /** @description Made. The secret is in this one answer */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenMade"];
+                };
+            };
+            /** @description Malformed (auth.schema.invalid), or tokens.name, tokens.role, tokens.expiry, password.required or password.wrong at its field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description There is no session, or it ended meanwhile, with a new password too */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such service account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason service_accounts.disabled, tokens.many (10 live ones), tokens.nodes (a server of an older release is running) or sign_in.off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.throttled: too many wrong passwords, here or at signing in */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The database doesn't answer, or hint.reason sign_in.busy (with Retry-After) */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenList"];
+                };
+            };
+            /** @description The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The database doesn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    revokeToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked, now or before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The role user.manage needs, or the caller is no active administrator any more; token.not_allowed with an access token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such token */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The database doesn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listMyTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenList"];
+                };
+            };
+            /** @description There is no session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason token.not_allowed with an access token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The database doesn't answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    addMyToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenNew"];
+            };
+        };
+        responses: {
+            /** @description Made. The secret is in this one answer */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenMade"];
+                };
+            };
+            /** @description Malformed (auth.schema.invalid), or tokens.name, tokens.role, tokens.expiry, password.required or password.wrong at its field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description There is no session, or it ended meanwhile, with a new password too */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason token.not_allowed with an access token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason tokens.many (10 live ones), tokens.nodes (a server of an older release is running) or sign_in.off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.throttled: too many wrong passwords, here or at signing in */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The database doesn't answer, or hint.reason sign_in.busy (with Retry-After) */
+            503: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    revokeMyToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked, now or before */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description There is no session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason token.not_allowed with an access token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such token, or somebody else's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason sign_in.off */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11452,6 +12458,16 @@ export interface operations {
             /** @description hint.reason feed.origin (Origin absent or of another host) or scope.restricted */
             403: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason token.feeds: 10 feeds of one access token are open on this server */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

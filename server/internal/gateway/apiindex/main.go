@@ -45,6 +45,7 @@ var areas = []struct {
 }{
 	{"Server", []string{"/healthz", "/startupz", "/readyz", "/api/dash/v1/version", "/api/dash/v1/bootstrap", "/api/dash/v1/datasource/", "/api/dash/v1/csp-report"}},
 	{"Sign-in and users", []string{"/auth/", "/api/dash/v1/users"}},
+	{"Service accounts and access tokens", []string{"/api/dash/v1/service-accounts", "/api/dash/v1/tokens", "/api/dash/v1/me/tokens"}},
 	{"Metrics and logs", []string{"/api/dash/v1/query/", "/api/dash/v1/prom/", "/api/dash/v1/logs/", "/api/dash/v1/variables/"}},
 	{"Boards and folders", []string{"/api/dash/v1/board", "/api/dash/v1/folders", "/api/dash/v1/me/"}},
 	{"Annotations", []string{"/api/dash/v1/annotations"}},

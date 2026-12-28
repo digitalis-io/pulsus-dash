@@ -86,8 +86,8 @@ func insertUser(ctx context.Context, tx *store.OrgTx, by core.Actor, u core.User
 	return audit(ctx, tx, by, "user.create", u.ID, requestID, map[string]any{"role": u.Role, "temporary": until != nil})
 }
 
-// InviteUser adds a user with a temporary password, valid 72 h, and returns it, this once. n.Password isn't read.
-func (s *Service) InviteUser(ctx context.Context, by core.Actor, n NewUser, requestID string) (core.UserView, string, error) {
+// InviteUser adds a user with a temporary password, valid 72 h, and returns it, this once. n.Password isn't read. own may be nil.
+func (s *Service) InviteUser(ctx context.Context, by core.Actor, own *OwnPassword, n NewUser, requestID string) (core.UserView, string, error) {
 	u, err := n.Check()
 	if err != nil {
 		return core.UserView{}, "", err
@@ -95,24 +95,28 @@ func (s *Service) InviteUser(ctx context.Context, by core.Actor, n NewUser, requ
 	if u.ID, err = core.NewID(); err != nil {
 		return core.UserView{}, "", fmt.Errorf("auth: user id: %w", err)
 	}
-	password, h, err := s.temporary(ctx)
-	if err != nil {
-		return core.UserView{}, "", err
-	}
 	var out core.UserView
-	err = s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
-		if _, err := admins(ctx, tx, by); err != nil {
+	var password string
+	err = s.proven(ctx, by, own, func(p *proof) error {
+		var h string
+		var err error
+		if password, h, err = s.temporary(ctx); err != nil {
 			return err
 		}
-		until, err := s.temporaryUntil(ctx, tx)
-		if err != nil {
+		return s.changing(ctx, by, p, func(ctx context.Context, tx *store.OrgTx) error {
+			if _, err := admins(ctx, tx, by); err != nil {
+				return err
+			}
+			until, err := s.temporaryUntil(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if err := insertUser(ctx, tx, by, u, h, until, requestID); err != nil {
+				return err
+			}
+			out, err = s.view(ctx, tx, by, u.ID)
 			return err
-		}
-		if err := insertUser(ctx, tx, by, u, h, until, requestID); err != nil {
-			return err
-		}
-		out, err = s.view(ctx, tx, by, u.ID)
-		return err
+		})
 	})
 	if err != nil {
 		return core.UserView{}, "", err
@@ -258,17 +262,6 @@ func (s *Service) UserByEmail(ctx context.Context, email string) (core.User, err
 	return u, err
 }
 
-// changing is a transaction that changes users: one at a time in the organisation, so that administrators who change
-// each other don't end in a deadlock. The lock comes before all others.
-func (s *Service) changing(ctx context.Context, f func(context.Context, *store.OrgTx) error) error {
-	return s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		if err := tx.LockUserChanges(ctx); err != nil {
-			return err
-		}
-		return f(ctx, tx)
-	})
-}
-
 // admins returns the active administrators who have a password of their own, and holds the rows of all active
 // administrators until COMMIT: two of them can't take each other out. A user as by must be one of them, here and now:
 // a session is answered from memory for 2 s, and for 60 while the database is away, and somebody whose access was just
@@ -301,8 +294,8 @@ type UserEdit struct {
 
 // EditUser changes a user as an administrator sees them. etag is of the user as they were read: when they were changed
 // since, nothing is written, and the error is a *core.UserChangedError with how they are now. Its other errors are
-// ErrName, ErrRole, core.ErrUserNotFound, core.ErrNotAdmin, core.ErrOwnAccount and core.ErrLastAdmin.
-func (s *Service) EditUser(ctx context.Context, by core.Actor, id uuid.UUID, etag int64, e UserEdit, requestID string) (core.UserView, error) {
+// ErrName, ErrRole, core.ErrUserNotFound, core.ErrNotAdmin, core.ErrOwnAccount, core.ErrLastAdmin and those of proven.
+func (s *Service) EditUser(ctx context.Context, by core.Actor, own *OwnPassword, id uuid.UUID, etag int64, e UserEdit, requestID string) (core.UserView, error) {
 	if e.Name != nil {
 		name, err := normalName(*e.Name)
 		if err != nil {
@@ -314,17 +307,19 @@ func (s *Service) EditUser(ctx context.Context, by core.Actor, id uuid.UUID, eta
 		return core.UserView{}, ErrRole
 	}
 	var out core.UserView
-	err := s.changeUser(ctx, by, id, &etag, requestID, func(u *core.User) {
-		if e.Name != nil {
-			u.Name = *e.Name
-		}
-		if e.Role != nil {
-			u.Role = *e.Role
-		}
-		if e.Active != nil {
-			u.Active = *e.Active
-		}
-	}, &out)
+	err := s.proven(ctx, by, own, func(p *proof) error {
+		return s.changeUser(ctx, by, p, id, &etag, requestID, func(u *core.User) {
+			if e.Name != nil {
+				u.Name = *e.Name
+			}
+			if e.Role != nil {
+				u.Role = *e.Role
+			}
+			if e.Active != nil {
+				u.Active = *e.Active
+			}
+		}, &out)
+	})
 	return out, err
 }
 
@@ -342,8 +337,8 @@ func (s *Service) unchanged(ctx context.Context, tx *store.OrgTx, by core.Actor,
 
 // changeUser writes a user's name, role and activity. It refuses with core.ErrLastAdmin what would leave no active
 // administrator with a password of their own; a temporary one doesn't count. out, if not nil, is the user after it.
-func (s *Service) changeUser(ctx context.Context, by core.Actor, id uuid.UUID, etag *int64, requestID string, edit func(*core.User), out *core.UserView) error {
-	err := s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+func (s *Service) changeUser(ctx context.Context, by core.Actor, p *proof, id uuid.UUID, etag *int64, requestID string, edit func(*core.User), out *core.UserView) error {
+	err := s.changing(ctx, by, p, func(ctx context.Context, tx *store.OrgTx) error {
 		able, err := admins(ctx, tx, by)
 		if err != nil {
 			return err
@@ -410,12 +405,12 @@ func (s *Service) SetRole(ctx context.Context, by core.Actor, id uuid.UUID, role
 	if !slices.Contains(core.Roles, role) {
 		return ErrRole
 	}
-	return s.changeUser(ctx, by, id, nil, requestID, func(u *core.User) { u.Role = role }, nil)
+	return s.changeUser(ctx, by, nil, id, nil, requestID, func(u *core.User) { u.Role = role }, nil)
 }
 
 // SetActive disables a user, which ends their sessions and forgets their devices, or enables them again.
 func (s *Service) SetActive(ctx context.Context, by core.Actor, id uuid.UUID, active bool, requestID string) error {
-	return s.changeUser(ctx, by, id, nil, requestID, func(u *core.User) { u.Active = active }, nil)
+	return s.changeUser(ctx, by, nil, id, nil, requestID, func(u *core.User) { u.Active = active }, nil)
 }
 
 // SetPassword gives a user an own password: the way back in from the server. It ends their sessions and clears
@@ -428,7 +423,8 @@ func (s *Service) SetPassword(ctx context.Context, by core.Actor, u core.User, p
 	if err != nil {
 		return err
 	}
-	return s.replacePassword(ctx, by, u, h, false, nil, requestID, nil)
+	_, err = s.replacePassword(ctx, by, nil, u, h, false, nil, requestID, nil)
+	return err
 }
 
 // ResetPassword gives a user a random temporary password, valid 72 h, and returns it, this once. It ends their
@@ -439,36 +435,44 @@ func (s *Service) ResetPassword(ctx context.Context, by core.Actor, u core.User,
 	if err != nil {
 		return "", err
 	}
-	if err := s.replacePassword(ctx, by, u, h, true, nil, requestID, nil); err != nil {
+	if _, err := s.replacePassword(ctx, by, nil, u, h, true, nil, requestID, nil); err != nil {
 		return "", err
 	}
 	return password, nil
 }
 
-// ResetUser is ResetPassword for an administrator who read the user at etag; its refusals are EditUser's.
-func (s *Service) ResetUser(ctx context.Context, by core.Actor, id uuid.UUID, etag int64, requestID string) (core.UserView, string, error) {
+// ResetUser is ResetPassword for an administrator who read the user at etag, and returns too the live tokens that the user made for service
+// accounts, which stay (MadeFor); its refusals are EditUser's.
+func (s *Service) ResetUser(ctx context.Context, by core.Actor, own *OwnPassword, id uuid.UUID, etag int64, requestID string) (core.UserView, string, []core.TokenView, error) {
 	var u core.User
 	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		u, err = tx.UserForUpdate(ctx, id) // the e-mail never changes, and it names the counters
 		return err
 	})
-	if err != nil {
-		return core.UserView{}, "", err
-	}
-	password, h, err := s.temporary(ctx)
-	if err != nil {
-		return core.UserView{}, "", err
-	}
 	var out core.UserView
-	if err := s.replacePassword(ctx, by, u, h, true, &etag, requestID, &out); err != nil {
-		return core.UserView{}, "", err
+	var password string
+	var made []core.TokenView
+	if err == nil {
+		err = s.proven(ctx, by, own, func(p *proof) error {
+			var h string
+			var err error
+			if password, h, err = s.temporary(ctx); err != nil {
+				return err
+			}
+			made, err = s.replacePassword(ctx, by, p, u, h, true, &etag, requestID, &out)
+			return err
+		})
 	}
-	return out, password, nil
+	if err != nil {
+		return core.UserView{}, "", nil, err
+	}
+	return out, password, made, nil
 }
 
-func (s *Service) replacePassword(ctx context.Context, by core.Actor, u core.User, h string, temporary bool, etag *int64, requestID string, out *core.UserView) error {
-	err := s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+func (s *Service) replacePassword(ctx context.Context, by core.Actor, p *proof, u core.User, h string, temporary bool, etag *int64, requestID string, out *core.UserView) ([]core.TokenView, error) {
+	var made []core.TokenView
+	err := s.changing(ctx, by, p, func(ctx context.Context, tx *store.OrgTx) error {
 		// The counters come first, as in a sign-in (the lock order of queries/auth.sql).
 		if err := tx.ClearAccountFailures(ctx, accountKey(u.Email)); err != nil {
 			return err
@@ -521,15 +525,22 @@ func (s *Service) replacePassword(ctx context.Context, by core.Actor, u core.Use
 		if err := audit(ctx, tx, by, "user.password_reset", u.ID, requestID, map[string]any{"temporary": temporary}); err != nil {
 			return err
 		}
-		if out != nil {
-			*out, err = s.view(ctx, tx, by, u.ID)
+		if out == nil {
+			return nil
 		}
+		all, err := tx.Tokens(ctx)
+		if err != nil {
+			return err
+		}
+		made = MadeFor(all, u.ID)
+		*out, err = s.view(ctx, tx, by, u.ID)
 		return err
 	})
-	if err == nil {
-		s.dropUser(u.ID)
+	if err != nil {
+		return nil, err
 	}
-	return err
+	s.dropUser(u.ID)
+	return made, nil
 }
 
 // Leavers is what becomes of the Personal boards of a disabled user, in the transaction of the change (boards.Service).
@@ -567,7 +578,7 @@ func (s *Service) DeleteBoards(ctx context.Context, by core.Actor, l Leavers, id
 
 func (s *Service) leaver(ctx context.Context, by core.Actor, id uuid.UUID, etag int64, f func(context.Context, *store.OrgTx, core.User) error) (core.UserView, error) {
 	var out core.UserView
-	err := s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.changing(ctx, by, nil, func(ctx context.Context, tx *store.OrgTx) error {
 		if _, err := admins(ctx, tx, by); err != nil {
 			return err
 		}

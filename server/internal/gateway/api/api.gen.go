@@ -3950,6 +3950,51 @@ func (e ThresholdsDirection) Valid() bool {
 	}
 }
 
+// Defines values for TokenState.
+const (
+	TokenStateDisabled TokenState = "disabled"
+	TokenStateExpired  TokenState = "expired"
+	TokenStateLive     TokenState = "live"
+	TokenStateRevoked  TokenState = "revoked"
+)
+
+// Valid indicates whether the value is a known member of the TokenState enum.
+func (e TokenState) Valid() bool {
+	switch e {
+	case TokenStateDisabled:
+		return true
+	case TokenStateExpired:
+		return true
+	case TokenStateLive:
+		return true
+	case TokenStateRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TokenActorKind.
+const (
+	TokenActorKindServiceAccount TokenActorKind = "service_account"
+	TokenActorKindSystem         TokenActorKind = "system"
+	TokenActorKindUser           TokenActorKind = "user"
+)
+
+// Valid indicates whether the value is a known member of the TokenActorKind enum.
+func (e TokenActorKind) Valid() bool {
+	switch e {
+	case TokenActorKindServiceAccount:
+		return true
+	case TokenActorKindSystem:
+		return true
+	case TokenActorKindUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TooltipOptionsMode.
 const (
 	TooltipOptionsModeAll    TooltipOptionsMode = "all"
@@ -8595,6 +8640,9 @@ type OrgInfo struct {
 	Slug string `json:"slug"`
 }
 
+// OwnPassword The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does
+type OwnPassword = string
+
 // PagerDutyCustomDetail A static custom detail sent in the event's custom_details (#754): the key unique, 1 to 64 bytes, not text, firing, resolved, labels, reason or incident (contact.customDetails.key.invalid); the value at most 1024 bytes (contact.customDetails.value.invalid). Both pass the redaction policy.
 type PagerDutyCustomDetail struct {
 	Key   string `json:"key"`
@@ -8712,6 +8760,12 @@ type PanelUnit struct {
 type PasswordChange struct {
 	Current string `json:"current"`
 	New     string `json:"new"`
+}
+
+// PasswordReset defines model for PasswordReset.
+type PasswordReset struct {
+	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does
+	Password *OwnPassword `json:"password,omitempty"`
 }
 
 // PasswordSignIn defines model for PasswordSignIn.
@@ -9793,6 +9847,49 @@ type SeriesLabels struct {
 	Labels map[string]string `json:"labels"`
 }
 
+// ServiceAccount defines model for ServiceAccount.
+type ServiceAccount struct {
+	Active    bool      `json:"active"`
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Etag The value of If-Match without its quotes
+	Etag string `json:"etag"`
+
+	// Id What a program that uses its tokens sends as X-Pulsus-User
+	Id openapi_types.UUID `json:"id"`
+
+	// Name 1 to 100 characters. No two accounts have the same, whatever its case
+	Name string   `json:"name"`
+	Role UserRole `json:"role"`
+}
+
+// ServiceAccountConflict defines model for ServiceAccountConflict.
+type ServiceAccountConflict struct {
+	Current ServiceAccount `json:"current"`
+	Error   ErrorBody      `json:"error"`
+}
+
+// ServiceAccountEdit defines model for ServiceAccountEdit.
+type ServiceAccountEdit struct {
+	Active *bool   `json:"active,omitempty"`
+	Name   *string `json:"name,omitempty"`
+
+	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does
+	Password *OwnPassword `json:"password,omitempty"`
+	Role     *UserRole    `json:"role,omitempty"`
+}
+
+// ServiceAccountList defines model for ServiceAccountList.
+type ServiceAccountList struct {
+	Items []ServiceAccount `json:"items"`
+}
+
+// ServiceAccountNew defines model for ServiceAccountNew.
+type ServiceAccountNew struct {
+	Name string   `json:"name"`
+	Role UserRole `json:"role"`
+}
+
 // SignInOptions defines model for SignInOptions.
 type SignInOptions struct {
 	Methods []SignInOptionsMethods `json:"methods"`
@@ -10040,8 +10137,10 @@ type TemplatePreviewRequest struct {
 
 // TemporaryPassword defines model for TemporaryPassword.
 type TemporaryPassword struct {
-	TemporaryPassword string `json:"temporaryPassword"`
-	User              User   `json:"user"`
+	// MadeTokens After a new password: the live tokens that this person made for service accounts. They go on working; absent for none
+	MadeTokens        *[]Token `json:"madeTokens,omitempty"`
+	TemporaryPassword string   `json:"temporaryPassword"`
+	User              User     `json:"user"`
 }
 
 // TenantInfo defines model for TenantInfo.
@@ -10090,6 +10189,75 @@ type TimedValue struct {
 
 	// Value A finite number; the string NaN, +Inf or -Inf; or null for an absent point (T04-005).
 	Value FrameValue `json:"value"`
+}
+
+// Token defines model for Token.
+type Token struct {
+	CreatedAt     time.Time          `json:"createdAt"`
+	CreatedBy     TokenActor         `json:"createdBy"`
+	EffectiveRole *UserRole          `json:"effectiveRole,omitempty"`
+	ExpiresAt     time.Time          `json:"expiresAt"`
+	Id            openapi_types.UUID `json:"id"`
+
+	// Last4 The last four characters of the secret, to recognise it by
+	Last4 string `json:"last4"`
+
+	// LastUsedAt Noted every 5 minutes at most; absent before the first use
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	LastUsedIp *string    `json:"lastUsedIp,omitempty"`
+	Name       string     `json:"name"`
+	Owner      TokenActor `json:"owner"`
+	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+	Role       UserRole   `json:"role"`
+
+	// State Only a live one works. disabled: its owner is
+	State TokenState `json:"state"`
+}
+
+// TokenState Only a live one works. disabled: its owner is
+type TokenState string
+
+// TokenActor defines model for TokenActor.
+type TokenActor struct {
+	// Id Absent for system
+	Id *openapi_types.UUID `json:"id,omitempty"`
+
+	// Kind system: a command on the server
+	Kind TokenActorKind `json:"kind"`
+	Name string         `json:"name"`
+}
+
+// TokenActorKind system: a command on the server
+type TokenActorKind string
+
+// TokenList defines model for TokenList.
+type TokenList struct {
+	// DefaultDays How long a token lives when nothing is said
+	DefaultDays int     `json:"defaultDays"`
+	Items       []Token `json:"items"`
+
+	// MaxDays The most that expiresInDays may be
+	MaxDays int `json:"maxDays"`
+}
+
+// TokenMade defines model for TokenMade.
+type TokenMade struct {
+	// Secret The token itself, for Authorization: Bearer. It is in this answer only
+	Secret string `json:"secret"`
+	Token  Token  `json:"token"`
+}
+
+// TokenNew defines model for TokenNew.
+type TokenNew struct {
+	// ExpiresInDays At most maxDays of the list, by default its defaultDays
+	ExpiresInDays *int `json:"expiresInDays,omitempty"`
+
+	// Name 1 to 80 characters: where it is used
+	Name string `json:"name"`
+
+	// Password The caller's own password
+	Password string   `json:"password"`
+	Role     UserRole `json:"role"`
 }
 
 // TooltipOptions defines model for TooltipOptions.
@@ -10175,9 +10343,12 @@ type UserConflict struct {
 
 // UserEdit defines model for UserEdit.
 type UserEdit struct {
-	Active *bool     `json:"active,omitempty"`
-	Name   *string   `json:"name,omitempty"`
-	Role   *UserRole `json:"role,omitempty"`
+	Active *bool   `json:"active,omitempty"`
+	Name   *string `json:"name,omitempty"`
+
+	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does
+	Password *OwnPassword `json:"password,omitempty"`
+	Role     *UserRole    `json:"role,omitempty"`
 }
 
 // UserList defines model for UserList.
@@ -10187,9 +10358,12 @@ type UserList struct {
 
 // UserNew defines model for UserNew.
 type UserNew struct {
-	Email string   `json:"email"`
-	Name  string   `json:"name"`
-	Role  UserRole `json:"role"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+
+	// Password The password of the caller, not of the user or account that is changed. Needed (400 password.required) for what gives somebody else the access of an administrator: adding one, making or enabling one, a new password for one. A wrong one is 400 password.wrong and counts as a failed sign-in does
+	Password *OwnPassword `json:"password,omitempty"`
+	Role     UserRole     `json:"role"`
 }
 
 // UserRole defines model for UserRole.

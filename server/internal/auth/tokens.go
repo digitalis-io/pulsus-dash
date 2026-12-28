@@ -83,7 +83,7 @@ func (s *Service) newTokens(pool int32) {
 	s.strangers = &strangers{now: s.o.Elapsed, unknown: map[[32]byte]time.Time{}, tries: map[string]*tries{},
 		perAddress: &lanes{each: int32(max(n/2, 1)), most: tokensWaiting, m: map[laneKey]*lane{}}, // #nosec G115 -- maxTokenPlaces at most
 		slow:       &lanes{each: 1, most: slowWaiting, m: map[laneKey]*lane{}}}
-	s.running.m = map[uuid.UUID]int{}
+	s.running = running{most: maxRunning, m: map[uuid.UUID]int{}}
 	s.refusedTokens = &seldom[string]{now: s.o.Elapsed, every: time.Minute, m: map[string]time.Time{}}
 	s.expiring = &seldom[uuid.UUID]{now: s.o.Elapsed, every: 24 * time.Hour, m: map[uuid.UUID]time.Time{}}
 }
@@ -160,16 +160,17 @@ func (s *Service) dropTokensOf(owner uuid.UUID) {
 	s.tokens.dropIf(func(k knownToken) bool { return k.Owner.ID == owner })
 }
 
-// running counts the requests under way of each token.
+// running counts the requests under way, or the open feeds, of each token.
 type running struct {
-	mu sync.Mutex
-	m  map[uuid.UUID]int
+	most int
+	mu   sync.Mutex
+	m    map[uuid.UUID]int
 }
 
 func (r *running) enter(id uuid.UUID) (func(), bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.m[id] >= maxRunning {
+	if r.m[id] >= r.most {
 		return nil, false
 	}
 	r.m[id]++
@@ -309,7 +310,8 @@ func (x *strangers) first(ctx context.Context, hash [32]byte, from netip.Addr, a
 	return err
 }
 
-// The changes of service accounts and tokens. They are the commands' today (docs/operations/access-tokens.md).
+// The changes of service accounts and tokens, by the commands (docs/operations/access-tokens.md) and by the API. by is who asks: a command, or
+// an administrator who is one still when it is written; only MyTokens, AddMyToken and RevokeMyToken are for everybody.
 
 // The refusals of a name.
 var (
@@ -338,10 +340,31 @@ func auditToken(ctx context.Context, tx *store.OrgTx, by core.Actor, action, kin
 	return err
 }
 
+// reading runs f for a command, or for an active administrator with a password of their own; else it is core.ErrNotAdmin, as in a change.
+func (s *Service) reading(ctx context.Context, by core.Actor, f func(context.Context, *store.OrgTx) error) error {
+	return s.o.DB.TxWith(ctx, s.o.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		if !command(by) {
+			us, err := tx.Users(ctx)
+			if err != nil {
+				return err
+			}
+			own, err := tx.OwnPasswords(ctx)
+			if err != nil {
+				return err
+			}
+			if by.Kind != core.ActorUser || by.Token != uuid.Nil || !slices.Contains(own, by.ID) ||
+				!slices.ContainsFunc(us, func(u core.User) bool { return u.ID == by.ID && u.Active && u.Role == core.RoleAdmin }) {
+				return core.ErrNotAdmin
+			}
+		}
+		return f(ctx, tx)
+	})
+}
+
 // ServiceAccounts lists the service accounts by name.
-func (s *Service) ServiceAccounts(ctx context.Context) ([]core.ServiceAccount, error) {
+func (s *Service) ServiceAccounts(ctx context.Context, by core.Actor) ([]core.ServiceAccount, error) {
 	var out []core.ServiceAccount
-	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.reading(ctx, by, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		out, err = tx.ServiceAccounts(ctx)
 		return err
@@ -349,10 +372,22 @@ func (s *Service) ServiceAccounts(ctx context.Context) ([]core.ServiceAccount, e
 	return out, err
 }
 
+// ServiceAccount is one of them, or core.ErrServiceAccountNotFound.
+func (s *Service) ServiceAccount(ctx context.Context, by core.Actor, id uuid.UUID) (core.ServiceAccount, error) {
+	all, err := s.ServiceAccounts(ctx, by)
+	if err != nil {
+		return core.ServiceAccount{}, err
+	}
+	if i := slices.IndexFunc(all, func(a core.ServiceAccount) bool { return a.ID == id }); i >= 0 {
+		return all[i], nil
+	}
+	return core.ServiceAccount{}, core.ErrServiceAccountNotFound
+}
+
 // ServiceAccountByName finds the one service account that a name can mean (nameKey), or returns core.ErrServiceAccountNotFound.
-func (s *Service) ServiceAccountByName(ctx context.Context, name string) (core.ServiceAccount, error) {
+func (s *Service) ServiceAccountByName(ctx context.Context, by core.Actor, name string) (core.ServiceAccount, error) {
 	var out core.ServiceAccount
-	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.reading(ctx, by, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		out, err = tx.ServiceAccountByKey(ctx, nameKey(name))
 		return err
@@ -360,8 +395,20 @@ func (s *Service) ServiceAccountByName(ctx context.Context, name string) (core.S
 	return out, err
 }
 
+// taken says whose the name is that err refused. It is read after the refusal, which ended the transaction.
+func (s *Service) taken(ctx context.Context, by core.Actor, name string, err error) error {
+	if !errors.Is(err, core.ErrServiceAccountExists) {
+		return err
+	}
+	a, aerr := s.ServiceAccountByName(ctx, by, name)
+	if aerr != nil {
+		return err
+	}
+	return &core.AccountConflictError{Why: core.ErrServiceAccountExists, Current: a}
+}
+
 // AddServiceAccount adds an active service account. Its refusals are ErrAccountName, ErrRole, core.ErrNotAdmin,
-// core.ErrServiceAccountExists and core.ErrServiceAccountMany.
+// *core.AccountConflictError and core.ErrServiceAccountMany.
 func (s *Service) AddServiceAccount(ctx context.Context, by core.Actor, name, role, requestID string) (core.ServiceAccount, error) {
 	name, err := visibleName(name, 100, ErrAccountName)
 	if err != nil {
@@ -374,7 +421,7 @@ func (s *Service) AddServiceAccount(ctx context.Context, by core.Actor, name, ro
 	if a.ID, err = core.NewID(); err != nil {
 		return core.ServiceAccount{}, fmt.Errorf("auth: service account id: %w", err)
 	}
-	err = s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+	err = s.changing(ctx, by, nil, func(ctx context.Context, tx *store.OrgTx) error {
 		if _, err := admins(ctx, tx, by); err != nil {
 			return err
 		}
@@ -387,7 +434,7 @@ func (s *Service) AddServiceAccount(ctx context.Context, by core.Actor, name, ro
 		return auditToken(ctx, tx, by, "service_account.create", "service_account", a.ID, requestID, map[string]any{"role": role})
 	})
 	if err != nil {
-		return core.ServiceAccount{}, err
+		return core.ServiceAccount{}, s.taken(ctx, by, name, err)
 	}
 	return a, nil
 }
@@ -411,50 +458,68 @@ func roomForAccount(ctx context.Context, tx *store.OrgTx) error {
 
 // AccountEdit is a change to a service account; what is nil stays.
 type AccountEdit struct {
-	Role   *string
-	Active *bool
+	Name, Role *string
+	Active     *bool
 }
 
-// EditServiceAccount gives a service account another role, disables it, which revokes its tokens for good, or enables it again.
-func (s *Service) EditServiceAccount(ctx context.Context, by core.Actor, id uuid.UUID, e AccountEdit, requestID string) (core.ServiceAccount, error) {
+// EditServiceAccount gives a service account another name or role, disables it, which revokes its tokens for good, or enables it again. etag, if not
+// nil, is of the account as it was read; own may be nil. Its refusals are ErrAccountName, ErrRole, core.ErrNotAdmin, core.ErrServiceAccountNotFound,
+// core.ErrServiceAccountMany, *core.AccountConflictError and those of proven.
+func (s *Service) EditServiceAccount(ctx context.Context, by core.Actor, own *OwnPassword, id uuid.UUID, etag *int64, e AccountEdit, requestID string) (core.ServiceAccount, error) {
+	name := ""
+	if e.Name != nil {
+		var err error
+		if name, err = visibleName(*e.Name, 100, ErrAccountName); err != nil {
+			return core.ServiceAccount{}, err
+		}
+	}
 	if e.Role != nil && !slices.Contains(core.Roles, *e.Role) {
 		return core.ServiceAccount{}, ErrRole
 	}
 	var out core.ServiceAccount
-	err := s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
-		if _, err := admins(ctx, tx, by); err != nil {
-			return err
-		}
-		old, err := tx.ServiceAccountForUpdate(ctx, id)
-		if err != nil {
-			return err
-		}
-		out = old
-		diff := map[string]any{}
-		if e.Role != nil && *e.Role != old.Role {
-			out.Role = *e.Role
-			diff["role"] = []string{old.Role, out.Role}
-		}
-		if e.Active != nil && *e.Active != old.Active {
-			out.Active = *e.Active
-			diff["active"] = out.Active
-		}
-		if len(diff) == 0 {
-			return nil
-		}
-		if out.Active && !old.Active {
-			if err := roomForAccount(ctx, tx); err != nil {
+	err := s.proven(ctx, by, own, func(p *proof) error {
+		return s.changing(ctx, by, p, func(ctx context.Context, tx *store.OrgTx) error {
+			if _, err := admins(ctx, tx, by); err != nil {
 				return err
 			}
-		}
-		if err := tx.UpdateServiceAccount(ctx, out, nameKey(out.Name)); err != nil {
-			return err
-		}
-		out.Etag++
-		return auditToken(ctx, tx, by, "service_account.update", "service_account", id, requestID, diff)
+			old, err := tx.ServiceAccountForUpdate(ctx, id)
+			if err != nil {
+				return err
+			}
+			if etag != nil && *etag != old.Etag {
+				return &core.AccountConflictError{Why: core.ErrServiceAccountChanged, Current: old}
+			}
+			out = old
+			diff := map[string]any{}
+			if name != "" && name != old.Name {
+				out.Name = name
+				diff["name"] = true // not which: the log can't be corrected
+			}
+			if e.Role != nil && *e.Role != old.Role {
+				out.Role = *e.Role
+				diff["role"] = []string{old.Role, out.Role}
+			}
+			if e.Active != nil && *e.Active != old.Active {
+				out.Active = *e.Active
+				diff["active"] = out.Active
+			}
+			if len(diff) == 0 {
+				return nil
+			}
+			if out.Active && !old.Active {
+				if err := roomForAccount(ctx, tx); err != nil {
+					return err
+				}
+			}
+			if err := tx.UpdateServiceAccount(ctx, out, nameKey(out.Name)); err != nil {
+				return err
+			}
+			out.Etag++
+			return auditToken(ctx, tx, by, "service_account.update", "service_account", id, requestID, diff)
+		})
 	})
 	if err != nil {
-		return core.ServiceAccount{}, err
+		return core.ServiceAccount{}, s.taken(ctx, by, name, err)
 	}
 	s.dropTokensOf(id)
 	return out, nil
@@ -467,13 +532,28 @@ func (e *OldNodesError) Error() string {
 	return "these nodes run a release that doesn't check tokens: " + e.Names
 }
 
-// AddServiceAccountToken makes a token for a service account, valid for days, and returns its text, this once. Its refusals are
-// ErrTokenName, ErrRole, ErrTokenExpiry, core.ErrNotAdmin, *OldNodesError and those of store.OrgTx.AddToken.
-func (s *Service) AddServiceAccountToken(ctx context.Context, by core.Actor, account uuid.UUID, name, role string, days int, requestID string) (string, core.TokenView, error) {
-	return s.addToken(ctx, by, core.NewToken{ServiceAccount: account, Name: name, Role: role, By: by}, days, requestID)
+// NewToken is a token to make; it lives for Days.
+type NewToken struct {
+	Name, Role string
+	Days       int
 }
 
-func (s *Service) addToken(ctx context.Context, by core.Actor, n core.NewToken, days int, requestID string) (string, core.TokenView, error) {
+// AddServiceAccountToken makes a token for a service account and returns its text, this once. An administrator gives their own password for it; a
+// command has none. Its refusals are ErrTokenName, ErrRole, ErrTokenExpiry, ErrPasswordRequired, core.ErrNotAdmin, core.ErrServiceAccountNotFound,
+// *OldNodesError, and those of proven and of store.OrgTx.AddToken.
+func (s *Service) AddServiceAccountToken(ctx context.Context, by core.Actor, own *OwnPassword, account uuid.UUID, n NewToken, requestID string) (string, core.TokenView, error) {
+	return s.addToken(ctx, by, own, core.NewToken{ServiceAccount: account, Name: n.Name, Role: n.Role, By: by}, n.Days, requestID)
+}
+
+// AddMyToken makes a token for the user who asks, as AddServiceAccountToken does.
+func (s *Service) AddMyToken(ctx context.Context, by core.Actor, own *OwnPassword, n NewToken, requestID string) (string, core.TokenView, error) {
+	if by.Kind != core.ActorUser || by.Token != uuid.Nil {
+		return "", core.TokenView{}, core.ErrNotAdmin
+	}
+	return s.addToken(ctx, by, own, core.NewToken{User: by.ID, Name: n.Name, Role: n.Role, By: by}, n.Days, requestID)
+}
+
+func (s *Service) addToken(ctx context.Context, by core.Actor, own *OwnPassword, n core.NewToken, days int, requestID string) (string, core.TokenView, error) {
 	none := core.TokenView{}
 	var err error
 	if n.Name, err = visibleName(n.Name, 80, ErrTokenName); err != nil {
@@ -498,39 +578,41 @@ func (s *Service) addToken(ctx context.Context, by core.Actor, n core.NewToken, 
 	}
 	n.Hash, n.Last4 = secret.hash, text[len(text)-4:]
 	var out core.TokenView
-	err = s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
-		if _, err := admins(ctx, tx, by); err != nil {
+	err = s.proven(ctx, by, own, func(p *proof) error {
+		return s.changing(ctx, by, p, func(ctx context.Context, tx *store.OrgTx) error {
+			if owner == core.ActorServiceAccount {
+				if _, err := admins(ctx, tx, by); err != nil {
+					return err
+				}
+			}
+			switch {
+			case p != nil:
+				n.Maker, n.PasswordVersion = by.ID, p.version
+			case !command(by):
+				return ErrPasswordRequired
+			}
+			live, err := tx.LiveMembers(ctx, signInLive, marksSeen)
+			if err != nil {
+				return err
+			}
+			if names := Nodes(live).lacking(core.CapTokensV1); names != "" {
+				return &OldNodesError{Names: names}
+			}
+			now, err := tx.AuthClock(ctx)
+			if err != nil {
+				return err
+			}
+			n.Expires = now.Add(time.Duration(days) * 24 * time.Hour)
+			if err := s.insertToken(ctx, tx, n); err != nil {
+				return err
+			}
+			if err := auditToken(ctx, tx, by, "token.create", "token", n.ID, requestID,
+				map[string]any{"owner_kind": string(owner), "owner_id": ownerID.String(), "role": n.Role, "expires_at": n.Expires.UTC().Format(time.RFC3339)}); err != nil {
+				return err
+			}
+			out, err = tokenOf(ctx, tx, n.ID)
 			return err
-		}
-		live, err := tx.LiveMembers(ctx, signInLive, marksSeen)
-		if err != nil {
-			return err
-		}
-		if names := Nodes(live).lacking(core.CapTokensV1); names != "" {
-			return &OldNodesError{Names: names}
-		}
-		now, err := tx.AuthClock(ctx)
-		if err != nil {
-			return err
-		}
-		n.Expires = now.Add(time.Duration(days) * 24 * time.Hour)
-		if err := tx.AddToken(ctx, n); err != nil {
-			return err
-		}
-		if err := auditToken(ctx, tx, by, "token.create", "token", n.ID, requestID,
-			map[string]any{"owner_kind": string(owner), "owner_id": ownerID.String(), "role": n.Role, "expires_at": n.Expires.UTC().Format(time.RFC3339)}); err != nil {
-			return err
-		}
-		all, err := tx.Tokens(ctx)
-		if err != nil {
-			return err
-		}
-		i := slices.IndexFunc(all, func(v core.TokenView) bool { return v.ID == n.ID })
-		if i < 0 {
-			return core.ErrTokenNotFound
-		}
-		out = all[i]
-		return nil
+		})
 	})
 	if err != nil {
 		return "", none, err
@@ -538,12 +620,58 @@ func (s *Service) addToken(ctx context.Context, by core.Actor, n core.NewToken, 
 	return text, out, nil
 }
 
+// insertToken words what AddToken refuses: an account that isn't there apart from a disabled one, and a password that changed as the end of the session.
+func (s *Service) insertToken(ctx context.Context, tx *store.OrgTx, n core.NewToken) error {
+	err := tx.AddToken(ctx, n)
+	switch {
+	case errors.Is(err, core.ErrTokenPassword):
+		return ErrNoSession
+	case errors.Is(err, core.ErrTokenOwner) && n.ServiceAccount != uuid.Nil:
+		all, aerr := tx.ServiceAccounts(ctx)
+		if aerr != nil {
+			return aerr
+		}
+		if !slices.ContainsFunc(all, func(a core.ServiceAccount) bool { return a.ID == n.ServiceAccount }) {
+			return core.ErrServiceAccountNotFound
+		}
+	}
+	return err
+}
+
+// tokenOf is one token of the organisation, or core.ErrTokenNotFound.
+func tokenOf(ctx context.Context, tx *store.OrgTx, id uuid.UUID) (core.TokenView, error) {
+	all, err := tx.Tokens(ctx)
+	if err != nil {
+		return core.TokenView{}, err
+	}
+	if i := slices.IndexFunc(all, func(v core.TokenView) bool { return v.ID == id }); i >= 0 {
+		return all[i], nil
+	}
+	return core.TokenView{}, core.ErrTokenNotFound
+}
+
 // Tokens lists everybody's tokens by expiry, those that ended for 90 days more.
-func (s *Service) Tokens(ctx context.Context) ([]core.TokenView, error) {
+func (s *Service) Tokens(ctx context.Context, by core.Actor) ([]core.TokenView, error) {
 	var out []core.TokenView
-	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+	err := s.reading(ctx, by, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		out, err = tx.Tokens(ctx)
+		return err
+	})
+	return out, err
+}
+
+// mine reports a token that belongs to by, a person.
+func mine(by core.Actor, v core.TokenView) bool {
+	return by.Kind == core.ActorUser && by.Token == uuid.Nil && v.Owner.Kind == core.ActorUser && v.Owner.ID == by.ID
+}
+
+// MyTokens lists the tokens of the user who asks, as Tokens does.
+func (s *Service) MyTokens(ctx context.Context, by core.Actor) ([]core.TokenView, error) {
+	var out []core.TokenView
+	err := s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		all, err := tx.Tokens(ctx)
+		out = slices.DeleteFunc(all, func(v core.TokenView) bool { return !mine(by, v) })
 		return err
 	})
 	return out, err
@@ -558,22 +686,38 @@ func MadeFor(all []core.TokenView, user uuid.UUID) []core.TokenView {
 
 // RevokeToken ends a token for good; false when it had been revoked already. core.ErrTokenNotFound: there is none.
 func (s *Service) RevokeToken(ctx context.Context, by core.Actor, id uuid.UUID, requestID string) (bool, error) {
+	return s.revokeToken(ctx, by, id, requestID, func(ctx context.Context, tx *store.OrgTx) error {
+		_, err := admins(ctx, tx, by)
+		return err
+	})
+}
+
+// RevokeMyToken is RevokeToken for a token of the user who asks. Another's is core.ErrTokenNotFound.
+func (s *Service) RevokeMyToken(ctx context.Context, by core.Actor, id uuid.UUID, requestID string) error {
+	_, err := s.revokeToken(ctx, by, id, requestID, func(ctx context.Context, tx *store.OrgTx) error {
+		v, err := tokenOf(ctx, tx, id)
+		if err == nil && !mine(by, v) {
+			err = core.ErrTokenNotFound
+		}
+		return err
+	})
+	return err
+}
+
+func (s *Service) revokeToken(ctx context.Context, by core.Actor, id uuid.UUID, requestID string, may func(context.Context, *store.OrgTx) error) (bool, error) {
 	revoked := false
-	err := s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
-		if _, err := admins(ctx, tx, by); err != nil {
+	err := s.changing(ctx, by, nil, func(ctx context.Context, tx *store.OrgTx) error {
+		err := may(ctx, tx)
+		if err != nil {
 			return err
 		}
-		var err error
 		if revoked, err = tx.RevokeToken(ctx, id); err != nil {
 			return err
 		}
 		if revoked {
 			return auditToken(ctx, tx, by, "token.revoke", "token", id, requestID, map[string]any{})
 		}
-		all, err := tx.Tokens(ctx)
-		if err == nil && !slices.ContainsFunc(all, func(v core.TokenView) bool { return v.ID == id }) {
-			err = core.ErrTokenNotFound
-		}
+		_, err = tokenOf(ctx, tx, id)
 		return err
 	})
 	if err != nil {

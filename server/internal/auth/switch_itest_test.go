@@ -413,7 +413,7 @@ func TestLeaverBoards(t *testing.T) {
 		if after := state(); after != before {
 			t.Error("a refusal wrote something")
 		}
-		off, err := s.EditUser(itestCtx(t), as(ada), cleo.ID, at.Etag, UserEdit{Active: ptr(false)}, "")
+		off, err := s.EditUser(itestCtx(t), as(ada), nil, cleo.ID, at.Etag, UserEdit{Active: ptr(false)}, "")
 		if err != nil || off.Boards != 2 {
 			t.Fatalf("disable: %+v, %v", off, err)
 		}
@@ -451,7 +451,7 @@ func TestLeaverBoards(t *testing.T) {
 		dora := addUser(t, s, "dora@example.org", "Dora", core.RoleEditor, benPass)
 		dctx, drc := request(t, s.o.Org, dora)
 		boardIn(t, b, dctx, drc, "secret", folderIn(t, b, dctx, drc, "Mine", core.PersonalFolder))
-		off, err = s.EditUser(itestCtx(t), as(ada), dora.ID, dora.Etag+1, UserEdit{Active: ptr(false)}, "")
+		off, err = s.EditUser(itestCtx(t), as(ada), nil, dora.ID, dora.Etag+1, UserEdit{Active: ptr(false)}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -460,7 +460,7 @@ func TestLeaverBoards(t *testing.T) {
 			t.Fatalf("delete: %d, etag %d after %d, %v", n, gone.Etag, off.Etag, err)
 		}
 		refuse("deleted again", ada, dora.ID, gone.Etag, core.ErrNoPersonalBoards)
-		if _, err := s.EditUser(itestCtx(t), as(ada), dora.ID, gone.Etag, UserEdit{Active: ptr(true)}, ""); err != nil {
+		if _, err := s.EditUser(itestCtx(t), as(ada), nil, dora.ID, gone.Etag, UserEdit{Active: ptr(true)}, ""); err != nil {
 			t.Fatal(err)
 		}
 		if got := titles(treeOf(t, b, dctx, drc)); strings.Contains(got, "secret") || strings.Contains(got, "Mine") {
