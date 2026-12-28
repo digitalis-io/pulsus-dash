@@ -303,7 +303,9 @@ describe('unit:users-page', () => {
     const d = await dialog();
     expect(d).not.toHaveTextContent('password from before');
     expect(d).toHaveTextContent('with a temporary password: the one they were given last');
-    expect(d).toHaveTextContent(/replaced by somebody else on .*13:03, while they were disabled/);
+    expect(d).toHaveTextContent(
+      /replaced by somebody else on 19 Nov 20\d\d, 13:03.*, while they were disabled/,
+    );
     await prove(user, 'Enable');
     await waitFor(() => {
       expect(row('Dora')).not.toHaveTextContent('Disabled');

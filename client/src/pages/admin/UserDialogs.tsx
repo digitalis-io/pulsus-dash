@@ -8,7 +8,7 @@ import { Label, RadioButton, RadioField, RadioGroup, Text } from 'react-aria-com
 import { useBlocker } from 'react-router';
 import type { TemporaryPassword, User, UsersApi } from '../../api/users';
 import type { Role } from '../../api/types';
-import { formatMoment } from '../../i18n/format';
+import { formatDate, formatMoment, formatTime } from '../../i18n/format';
 import { tu, type UsersMessageId } from '../../i18n/messages.users';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -107,7 +107,7 @@ function useChange(p: UserDialogsProps, first: User | null, password: boolean) {
  * It proves that the caller is there, so no browser may fill it in: `new-password` is the value for which browsers offer no saved
  * password (they ignore `off` there), and nothing says whose it is.
  */
-function useOwn(expected: boolean, change: ReturnType<typeof useChange>) {
+function useOwn(expected: boolean, change: ReturnType<typeof useChange>, first = false) {
   const { refusal, setRefusal, busy } = change;
   const [value, setValue] = useState('');
   const [told, setTold] = useState(false);
@@ -133,6 +133,7 @@ function useOwn(expected: boolean, change: ReturnType<typeof useChange>) {
         <TextField
           label={tu('users.own')}
           name="own"
+          autoFocus={first && !told}
           type="password"
           autoComplete="new-password"
           isReadOnly={busy}
@@ -345,11 +346,7 @@ function UserForm(p: MadeProps & { readonly was: User | null }): JSX.Element {
             <p className={cx(styles['hint'])}>{tu('users.atOnce')}</p>
           )}
           {was !== null && role === 'admin' && role !== was.role && (
-            <WasReset
-              user={was}
-              text="users.resetWhileAway"
-              moment={(at) => formatMoment(Date.parse(at), p.now(), p.timeZone)}
-            />
+            <WasReset user={was} text="users.resetWhileAway" zone={p.timeZone} />
           )}
           {own.field}
         </div>
@@ -385,15 +382,17 @@ function Actions(p: {
 function WasReset(p: {
   readonly user: User;
   readonly text: 'users.enableReset' | 'users.resetWhileAway';
-  readonly moment: (at: string) => string;
+  readonly zone: string;
 }): JSX.Element | null {
   const { passwordResetAt: at, resetWhileAway, name } = p.user;
   if (at === undefined || resetWhileAway !== true) return null;
   const s = StateEncoding.watch;
+  const ms = Date.parse(at);
+  const time = `${formatDate(ms, p.zone)}, ${formatTime(ms, p.zone)}`;
   return (
     <p className={cx(styles['error'], s.className)}>
       <span aria-hidden="true">{s.glyph}</span>
-      <span>{tu(p.text, { name, time: p.moment(at) })}</span>
+      <span>{tu(p.text, { name, time })}</span>
     </p>
   );
 }
@@ -428,7 +427,7 @@ function Confirm(
     kind === 'reset' ||
     ((kind === 'enable' || kind === 'disable') &&
       asksOwn(was, { role: was.role, active: kind === 'enable' }));
-  const own = useOwn(asks, change);
+  const own = useOwn(asks, change, true);
   const send = (): void => {
     if (own.missing()) return;
     const { password } = own;
@@ -497,7 +496,7 @@ function Confirm(
           {kind === 'disable' && was.personalBoards !== undefined && (
             <p className={cx(styles['line'])}>{tu('users.disableBoards', { boards })}</p>
           )}
-          {kind === 'enable' && <WasReset user={was} text="users.enableReset" moment={moment} />}
+          {kind === 'enable' && <WasReset user={was} text="users.enableReset" zone={p.timeZone} />}
           {own.field}
         </div>
         <Alert refusal={refusal} />

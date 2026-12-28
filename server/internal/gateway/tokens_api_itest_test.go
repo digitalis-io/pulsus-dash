@@ -567,7 +567,7 @@ func TestStolenSessionWaitsForRepair(t *testing.T) {
 			}
 			chosen := func() { // the thief goes on as far as it leads
 				if a.status == 200 {
-					in, _ := json.Marshal(map[string]string{"email": mail, "password": readAs[temporaryPasswordJSON](t, a).TemporaryPassword, "new_password": "the thief's own words"})
+					in, _ := json.Marshal(map[string]string{"email": mail, "password": readAs[temporaryPasswordJSON](t, a).TemporaryPassword, "new_password": "the thief's own words"}) // #nosec G101 -- a password of a throwaway database
 					e.send(nil, "POST", authPasswordPath, string(in))
 				}
 			}
