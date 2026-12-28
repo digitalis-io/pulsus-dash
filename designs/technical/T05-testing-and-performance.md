@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.221-rc · 2026-12-28 |
+| **Version** | 1.222-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1221,6 +1221,12 @@ the merge train), nightly (release blocker).
 | `itest:token-cross-origin` | #60: A token needs no `Origin`; a cookie, `Basic`, a JWT and signing out are checked as before | PR | yes |
 | `itest:foreign-authorization` | #60: What sign-in proxies add changes nothing for pages and the live feed | PR | yes |
 | `itest:token-feed` | #60: The feed with a token, without `Origin`; it holds none of the 20 places and closes when the token is revoked | PR | yes |
+| `itest:token-feed-places` | #60: 10 live feeds for each token on a node, the 11th 429; another token and its other requests go on | PR | yes |
+| `itest:me-tokens` | #60: One's own tokens: every refusal at its field, the own password, another's is 404, ten at most however many ask at once; an administrator's new password ends them, one's own doesn't | PR | yes |
+| `itest:service-accounts-api` | #60: Make, find by id and name, change with `If-Match`, disable in use; whose a taken name is; tokens and what a reset lists; refused off, to other roles and after a demotion; each secret in one answer only | PR | yes |
+| `itest:own-password` | #60: Every route that changes users, service accounts or tokens, by a stolen session: whatever makes an administrator or a token is refused without the password and with a wrong one, and writes nothing. A route that isn't in the table fails it | PR | yes |
+| `itest:stolen-session-guesses` | #60: Five guesses from an address, on all routes and signing in together; the owner goes on in their browser | PR | yes |
+| `itest:password-changed-meanwhile` | #60: The password changed, reset or its owner disabled between check and write: nothing is made | PR | yes |
 | `itest:token-revoke` | #60: Eight ways to end a token, also as an older release does it: at once here, within 2 s on another server, for good; disabling beside making one, 50 rounds | PR | yes |
 | `itest:token-subset-of-owner` | #60: The lower of two roles, the owner's as it is now; an unknown role holds nothing | PR | yes |
 | `itest:token-expiry-scope` | #60: What is refused when a token is made: length, role, name, the 11th, the maker's password, a live older node, any caller with a token | PR | yes |
@@ -2088,6 +2094,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.222-rc | 2026-12-28 | #60 access tokens part B: §7.1 adds `itest:token-feed-places`, `itest:me-tokens`, `itest:service-accounts-api`, `itest:own-password`, `itest:stolen-session-guesses` and `itest:password-changed-meanwhile` |
 | 1.221-rc | 2026-12-28 | #60 access tokens part A: §7.1 adds the gates `unit:token-format` to `itest:tokens-command`; `itest:api-guide` runs with a token; `itest:sign-in-places` one rule for sessions and tokens |
 | 1.220-rc | 2026-12-28 | #888 part D2: §7.1 adds `unit:board-spec-description`, `unit:panel-description`, `unit:panel-description-sanitise`, `unit:board-newer-values`, `unit:panel-boundary`, `unit:import-description` and `e2e:panel-description`; `itest:board-spec-old-binary` v40 |
 | 1.219-rc | 2026-12-28 | #877 part 2: §7.1 the tests of dragging and filtering in the board tree |

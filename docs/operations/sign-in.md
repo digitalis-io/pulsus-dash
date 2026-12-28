@@ -276,7 +276,7 @@ sign-ins have connections of their own, up to 2 more on a node.
 Who is signed in notices nothing of an attack. Shut the client out at the proxy;
 `sign_in_refused` has the addresses.
 
-`dash_sign_ins_total{result}` counts the outcomes: `ok`, `failed`, `throttled`, `busy`, `change_required`, `weak` and
+`dash_sign_ins_total{result}` counts the outcomes of sign-ins, password changes and passwords asked for beside a change: `ok`, `failed`, `throttled`, `busy`, `change_required`, `weak` and
 `error`. The log line `sign_in_refused` holds the reason and the address, and never what was typed.
 
 ## When the database is away

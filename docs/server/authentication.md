@@ -85,9 +85,9 @@ password in its place.
 | Route | Body | Answers |
 |---|---|---|
 | `GET /api/dash/v1/users` | — | `{"items": […]}`, every user by e-mail, disabled ones too |
-| `POST /api/dash/v1/users` | `{"email", "name", "role"}` | 201 `{"user", "temporaryPassword"}` |
-| `PATCH /api/dash/v1/users/{id}` | `{"name"?, "role"?, "active"?}` | 200, the user after it |
-| `POST /api/dash/v1/users/{id}/password` | none | 200 `{"user", "temporaryPassword"}` |
+| `POST /api/dash/v1/users` | `{"email", "name", "role", "password"?}` | 201 `{"user", "temporaryPassword"}` |
+| `PATCH /api/dash/v1/users/{id}` | `{"name"?, "role"?, "active"?, "password"?}` | 200, the user after it |
+| `POST /api/dash/v1/users/{id}/password` | none, or `{"password"}` | 200 `{"user", "temporaryPassword", "madeTokens"?}`: the live tokens that this person made for service accounts, which go on |
 | `POST /api/dash/v1/users/{id}/boards/share` | none | 200 `{"user", "boards", "folder"?, "title"?}`: the Personal area of a disabled user is one folder in Shared now |
 | `DELETE /api/dash/v1/users/{id}/boards` | none | 200 `{"user", "boards"}`: what was in it is deleted |
 
@@ -104,6 +104,7 @@ A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporar
 | The boards of a user who isn't disabled; who has none; more than 10,000 at once | 409 | `users.active`; `users.no_boards`; `users.boards` |
 | A malformed e-mail or name, or an unknown role | 400 | none; `users.email`, `users.name`, `users.role` at the field |
 | No `If-Match`; a malformed one | 428; 400 | none |
+| The caller's [own password](#the-own-password) is missing or wrong; too many wrong ones | 400; 429 | none, `password.required` or `password.wrong` at `/password`; `sign_in.throttled` |
 | The caller is no active administrator any more | 403 | `user.manage` |
 
 - **While sign-in is off none of them answers.** Everybody who reaches the server is an administrator then, and could
@@ -121,6 +122,24 @@ A user has `id`, `email`, `name`, `role`, `active`, `password` (`own`, `temporar
   `users.last_admin` and `users.self` are logged as `user_change_refused`, with the caller, the user and the address.
 - **Audit:** `user.create`, `user.update`, `user.password_reset`, with the caller, the user's id and the request's. Of a name it
   only says that it changed, and it never has an e-mail: the log can't be corrected.
+
+## The own password
+
+**A stolen session mustn't lead to access that outlasts it.** So a caller gives their own password again (`password` in the body) for:
+
+- any access token, for a service account or for themselves;
+- whatever leaves somebody else with an administrator's access who had none: adding one, another role, enabling one; raising a service account that has a live token with the role `admin`;
+- a new temporary password for an active administrator.
+
+**The rule stands in one place,** `Service.changing` (`auth/own.go`), through which every change of users, service accounts and tokens goes. It reads who has an administrator's access before and after the change, in the same transaction, and
+takes the change back with `ErrPasswordRequired` when somebody was added. So it goes by what a change does, and a new route can't forget it. `TestOwnPasswordForAdministrators` has a table of all these routes; one
+that is missing there fails it. Commands on the server aren't asked: whoever runs one has the database.
+
+**The password is an attempt like a sign-in** (`Service.proven`): the same gate, places and [counters](#counting-guesses), whichever route it comes by. A thief without the browser's second cookie has a stranger's five guesses for each address, and the
+owner goes on in their own browser (`TestStolenSessionGuesses`). What else is wrong with the request is said first where it needs no database. Its version is compared again when the change is written, under the lock of the user's row: changed meanwhile, or
+the user disabled, nothing is made (`TestPasswordChangedMeanwhile`). A password that is sent where none is needed is checked all the same.
+
+A page of the release before gets the 400 without a field to type into: it says "That didn't work. Try again.", keeps what was typed, and works after a reload.
 
 ## Passwords
 
@@ -190,7 +209,7 @@ from when it has its place, and one that got no place says nothing of the databa
 
 ## Access tokens
 
-A program sends `Authorization: Bearer pulsus_sa_…` (a service account's token) or `pulsus_pat_…` (a person's; only the tests can make one so far). [What an operator does](../operations/access-tokens.md), [what a program does](../api/access.md).
+A program sends `Authorization: Bearer pulsus_sa_…` (a service account's token) or `pulsus_pat_…` (a person's). [What an operator does](../operations/access-tokens.md), [what a program does](../api/access.md).
 
 **The text** (`token.go`) is the prefix, 32 random bytes as 43 base62 characters, and the CRC-32 of all before as 6 more. A mistyped one is refused without a look-up. The database has its SHA-256 and
 the last four characters. `auth.Secret` holds the hash alone and prints as `[token]`.
@@ -211,7 +230,8 @@ the last four characters. `auth.Secret` holds the hash alone and prints as `[tok
 1. The database says whose it is (`auth_lookup_token`), and by its own clock whether it has expired. The caller is the owner, with the lower of the two roles; the actor of writes also has `Token` and `TokenName`.
 2. The answer holds for 2 s, and for 60 while the database doesn't answer ([as for sessions](#sessions)). A token that has ended is remembered too, with its reason. A change made here holds at once.
 3. `X-Pulsus-User`, when it is sent, must be the owner's id, in upper or lower case: else 401 `user_changed`.
-4. At most 20 requests of one token run at once on a node (429 `token.busy`). An open feed holds no place.
+4. At most 20 requests of one token run at once on a node (429 `token.busy`). An open feed holds none of these places. It has its own, 10 for each token (429 `token.feeds`), so that one token can't take
+   the 1,000 feeds of a node (`TestTokenFeedPlaces`).
 
 **Who sends made-up ones** (`strangers`). First look-ups have places of their own, an eighth of the pool, 1 to 4, of which one address gets half. An unknown token is refused from memory for 5 s, 1,000 of them at most. An
 address with 30 different unknown ones within a minute goes on one look-up at a time, 16 may wait for 3 s, and the rest gets 429 `token.throttled`. Asking again about a known token passes all that by, and has one place
@@ -222,7 +242,7 @@ more that first look-ups can't take (`TestTokenFlood`, `TestTokenStrangers`).
 | Malformed, unknown, another organisation's | 401 | `token.invalid` |
 | Ran out; revoked, or its owner disabled | 401 | `token.expired`; `token.revoked` |
 | A route closed to tokens | 403 | `token.not_allowed` |
-| Too many unknown ones; too many at once | 429, `Retry-After` | `token.throttled`; `token.busy` |
+| Too many unknown ones; too many at once; too many feeds | 429, `Retry-After` | `token.throttled`; `token.busy`; `token.feeds` |
 | No answer from the database, or no turn | 503, `Retry-After` | none |
 
 All are JSON, for a page load too. Each 401 has `WWW-Authenticate: Bearer error="invalid_token"`.
@@ -242,7 +262,29 @@ While sign-in is off that is the local principal, as for whoever sends nothing. 
 **Names** of accounts and tokens refuse what people's names refuse. `nameKey` makes an account's name comparable: without case, width, composition and extra blanks. The unique index and the look-up go by it, so a name
 means one account or none.
 
-**Making one** (`AddServiceAccountToken`) needs every live node to have the capability `api_tokens_v1`: an older one ignores tokens. `admins` lets only a command or an able administrator without a token do it.
+**Making one** (`addToken`) needs every live node to have the capability `api_tokens_v1`: an older one ignores tokens. For a service account `admins` lets only a command or an able administrator without a token do it; for themselves
+anybody may who is signed in. Both give their [own password](#the-own-password).
+
+### Over the API
+
+`gateway/tokens.go`. All are closed to tokens (`x-token: none`), answer 409 `sign_in.off` while sign-in is off, and are `no-store`. Bodies are read as strictly as a sign-in's, and a refusal repeats nothing of them.
+
+| Route | Who | Body | Answers |
+|---|---|---|---|
+| `GET /api/dash/v1/service-accounts`, `?name=` | `user.manage` | — | `{"items": […]}`; with `name` the one that has it, or none |
+| `POST /api/dash/v1/service-accounts` | `user.manage` | `{"name", "role"}` | 201, the account, `ETag`, `Location` |
+| `GET`, `PATCH /api/dash/v1/service-accounts/{id}` | `user.manage` | `{"name"?, "role"?, "active"?, "password"?}` with `If-Match` | 200, the account, `ETag` |
+| `POST /api/dash/v1/service-accounts/{id}/tokens` | `user.manage` | `{"name", "role", "expiresInDays"?, "password"}` | 201 `{"token", "secret"}` |
+| `GET /api/dash/v1/tokens` | `user.manage` | — | `{"items": […], "defaultDays", "maxDays"}`: everybody's |
+| `DELETE /api/dash/v1/tokens/{id}` | `user.manage` | — | 204, also when it was revoked before |
+| `GET`, `POST /api/dash/v1/me/tokens`; `DELETE /api/dash/v1/me/tokens/{id}` | whoever is signed in | as above | as above, for their own only: another's is 404 |
+
+The refusals, and how a program goes on after each, are in [the API guide](../api/access.md#for-terraform-and-the-like).
+
+- **The secret is in the one 201**, which has no `ETag`. A test looks for it in every log line, table and other answer.
+- **An account is never deleted.** Disabled, it keeps its name, so `service_accounts.exists` brings it as `current`: a program that wants the name back enables it.
+- An administrator sees whose tokens there are, their names, last use and address, and can end them. A person sees their own.
+- Lists of everybody's look the caller up in the transaction that reads, as for the users.
 
 ## The switch
 
@@ -278,4 +320,4 @@ lock and only while the switch is off: no root can appear after step 2 (`TestSig
 
 ## Not built
 
-OIDC and a second factor, which comes with it. Making tokens over the API and on the pages, and people's own tokens (#60, parts B and C).
+OIDC and a second factor, which comes with it. The pages for service accounts and tokens (#60, part C).

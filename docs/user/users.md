@@ -25,6 +25,17 @@ nothing by itself: at their first sign-in they choose a password of their own. I
 
 On other servers of the same installation all this holds within 2 seconds.
 
+## When it asks for your password
+
+The dialog asks for **your own password** before it
+
+- adds an administrator, or makes somebody one,
+- enables somebody who is an administrator,
+- gives an administrator a new temporary password.
+
+So nobody who finds your browser open, or has stolen your session, can make themselves an administrator for good. The field shows once you choose the role Admin. Wrong passwords count like failed sign-ins: after a few you
+have to wait. For everything else you aren't asked.
+
 ## The boards of somebody who left
 
 Personal boards are closed to everybody but their owner, to administrators too. That is a rule, not a safe: an administrator who gives somebody a
