@@ -6,7 +6,7 @@
  * main thread; the engine draws the `stats` frame it gives.
  */
 import type { VisOptions } from '../api/types';
-import { fieldFormatOf, resolveFields, tileFieldInfos } from './fields';
+import { coloursOnly, fieldFormatOf, resolveFields, tileFieldInfos } from './fields';
 import { statOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import { MAX_STAT_TILES, type Coverage, type Reducer, type StatTile } from '../data/frames';
@@ -182,10 +182,11 @@ function statFields(
   const overrides = fields.vis.fields?.overrides ?? [];
   const formats: Record<string, FieldFormat> = {};
   const ranges: Record<string, ValueRange> = {};
+  const plain = coloursOnly(fields.vis.fields);
   const out = tiles.map((x, i) => {
     const r = resolved[i];
     if (r === undefined) return x;
-    if (!isPlainFormat(fieldFormatOf(r), unit)) formats[x.key] = fieldFormatOf(r);
+    if (!plain && !isPlainFormat(fieldFormatOf(r), unit)) formats[x.key] = fieldFormatOf(r);
     const bounded = r.matchedBy.some((k) => {
       const set = overrides[k]?.set;
       return set?.min !== undefined || set?.max !== undefined;

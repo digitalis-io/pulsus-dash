@@ -21,7 +21,8 @@
  * (`sidesOf`). Each axis's unit is written with it, percent included, so the renderers take the units
  * as they are.
  *
- * A colour of its own (T28-004) goes on the series' entry, never into the data: a change of it uploads no samples.
+ * A colour of its own (T28-004) goes on the series' entry, never into the data: a change of it uploads no samples. A configuration of colours
+ * alone writes those and nothing else (`applyColours`).
  *
  * Without a configuration (`vis.fields` absent, `{}` or no overrides) nothing changes: the inputs
  * are returned as they are.
@@ -30,6 +31,7 @@ import type { DataPanelSpec, VisOptions } from '../api/types';
 import type { AxisSpec, FieldFormat, SeriesStyle, VisSpec } from '../engine/api';
 import type { ExploreResult } from '../vis/autovis';
 import {
+  coloursOnly,
   fieldFormatOf,
   fieldsActive,
   lineFieldInfos,
@@ -275,6 +277,16 @@ function greatest(vs: readonly (number | null)[]): number | null {
   return out;
 }
 
+/** `spec` with the colours of `lf` alone: no side, format or axis (`coloursOnly`). */
+function applyColours(spec: LineSpec, { resolved }: LineFields): LineSpec {
+  const given = resolved.filter((f) => f.colour !== undefined);
+  if (given.length === 0) return spec;
+  const styles: Record<string, SeriesStyle> = { ...spec.seriesStyle };
+  for (const { key, colour } of given)
+    if (colour !== undefined) styles[key] = { ...styles[key], colour };
+  return { ...spec, seriesStyle: styles };
+}
+
 /**
  * `spec` with `lf`'s formats, sides, own styles, axis units and limits (see the module comment);
  * `r` the panel's result.
@@ -365,6 +377,7 @@ export function withFields(
   const input = originOf.get(shown) ?? shown;
   const lf = lineFields(panelVis, input, sources ?? UNRATED);
   if (lf === null) return v;
+  if (coloursOnly(panelVis.fields)) return { ...v, spec: applyColours(v.spec, lf) };
   return {
     ...v,
     spec: applyLine(v.spec, lf, panelVis, v.result),

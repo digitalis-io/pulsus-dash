@@ -313,6 +313,15 @@ export function fieldsActive(cfg: FieldConfig | undefined): cfg is FieldConfig {
 }
 
 /**
+ * Whether `cfg` sets nothing but colours (T28-004): then the colours alone change, and every unit, format and axis
+ * stays as without a configuration (ADR-0094).
+ */
+export function coloursOnly(cfg: FieldConfig | undefined): boolean {
+  const all = [cfg?.defaults ?? {}, ...(cfg?.overrides ?? []).map((o) => o.set)];
+  return all.every((set) => Object.keys(set).every((k) => k === 'colour'));
+}
+
+/**
  * Whether matcher `m` selects field `f`, of normalised names `shown` (`shownLong`: over 256 code
  * points) and `label`; `name` and `prog` are the matcher's compiled forms.
  */

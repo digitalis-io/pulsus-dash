@@ -57,6 +57,8 @@ export interface PanelTableBody {
   ) => boolean;
   /** Sets a series' colour from its swatch in a time chart's legend (T28-004); not a table's. */
   readonly onColour?: OnSeriesColour;
+  /** The board is being saved: `onColour` waits. */
+  readonly busy?: boolean;
   /** The editor's preview: its columns are edited whatever the mode of the board behind. */
   readonly preview?: boolean;
   /** False in the editor preview: rows select and inspect nothing. */

@@ -3,7 +3,8 @@
  * swatch in the legend, in the table, the list and the chips: one override, seen at once, undone, kept by Escape and
  * brought back by Discard. The row stays one tab stop, and no button is in a button.
  */
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DataPanelSpec, FieldOverride } from '../../api/types';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
@@ -17,6 +18,7 @@ import {
 } from '../../test/fakeIntersectionObserver';
 import { F } from '../../test/fakePromSource';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { LegendSwatch } from './LegendSwatch';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 
@@ -46,11 +48,12 @@ const own = (name: string, n: number): FieldOverride => ({
 async function open(vis: Vis) {
   const t = openBoard([{ ...panel('p-1', 'Load', 'up'), vis }]);
   t.range.mockResolvedValue(L);
+  const real = t.api.saveBoard.bind(t.api);
   const spy = vi.spyOn(t.api, 'saveBoard');
   await ready('Load');
   show('Load');
   await settled(t, 'Load');
-  return { t, spy };
+  return { t, spy, real };
 }
 const swatches = (el: HTMLElement = panelOf('Load')): HTMLElement[] =>
   within(el).queryAllByRole('button', { name: /^Colour of / });
@@ -157,6 +160,75 @@ describe('unit:legend-swatch', () => {
       legend: { mode: 'list' },
       fields: { overrides: [own('checkout', 6)] },
     });
+  });
+
+  it('the open picker, its Undo and the focus survive a save', async () => {
+    const { t, spy, real } = await open({ ...NAMED, legend: { mode: 'list' } });
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
+    await t.user.click(await screen.findByRole('button', { name: 'Colour of checkout' }));
+    const d = await picker('checkout');
+    await t.user.click(within(d).getByRole('radio', { name: 'Coral' }));
+    expect(within(d).getByRole('radio', { name: 'Coral' })).toHaveFocus();
+    let answer = (): void => undefined;
+    spy.mockImplementationOnce(async (...a) => {
+      await new Promise<void>((r) => {
+        answer = r;
+      });
+      return real(...a);
+    });
+    await t.user.keyboard('{Control>}s{/Control}');
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+    // While it is on its way nothing changes, and nothing goes away.
+    expect(d).toBeInTheDocument();
+    expect(within(d).getByRole('radio', { name: 'Coral' })).toHaveFocus();
+    await t.user.click(within(d).getByRole('radio', { name: 'Olive' }));
+    expect(coloursDrawn(t)).toEqual([5]);
+    answer();
+    await screen.findByText('Saved', { exact: false, ignore: false }).catch(() => null);
+    expect(d).toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(d).getByRole('button', { name: 'Undo' })).toBeEnabled();
+    });
+    await t.user.click(within(d).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(coloursDrawn(t)).toEqual([]);
+    });
+  });
+
+  it('says when it closes: the legend may take its order again; busy, it opens nothing', async () => {
+    const user = userEvent.setup();
+    const onClosed = vi.fn();
+    const series = {
+      key: 'k',
+      shownName: 'a',
+      labelText: 'a',
+      labels: {},
+      type: 'number',
+      source: { ref: 'A', rateApplied: false },
+    } as const;
+    const at = (busy: boolean) => (
+      <LegendSwatch
+        name="a"
+        panel={{ ...panel('p-1', 'Load', 'up'), vis: NAMED }}
+        series={series}
+        all={[series]}
+        onColour={() => () => undefined}
+        busy={busy}
+        onClosed={onClosed}
+      />
+    );
+    const { rerender } = render(at(true));
+    const button = screen.getByRole('button', { name: 'Colour of a' });
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    rerender(at(false));
+    await user.click(button);
+    await picker('a');
+    expect(onClosed).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(onClosed).toHaveBeenCalledTimes(1);
   });
 
   it('Automatic takes the colour away; Discard brings back what the board had', async () => {

@@ -10,25 +10,26 @@ import type { CategoryRow } from '../data/frames';
 import { levelColourIndex, seriesColourIndex } from '../engine/canvas2d/seriesColour';
 
 const PALETTE = 8;
+type Part = Pick<CategoryRow, 'key' | 'labels' | 'state' | 'colourIndex'>;
 
 /** `rows` in their order, each with its `colourIndex`. */
-export function withPartColours(rows: readonly CategoryRow[]): CategoryRow[] {
+export function withPartColours<R extends Part>(rows: readonly R[]): (R & Part)[] {
   const taken = new Set<number>();
   const given = new Map<string, number>();
-  const give = (r: CategoryRow, i: number): void => {
+  const give = (r: R, i: number): void => {
     taken.add(i);
     given.set(r.key, i);
   };
   const plain = rows
     .filter((r) => r.state === null)
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const free: CategoryRow[] = [];
+  const free: R[] = [];
   for (const r of plain) {
     const level = r.colourIndex ?? levelColourIndex(r.labels);
     if (level === null) free.push(r);
     else give(r, level);
   }
-  const moved: CategoryRow[] = [];
+  const moved: R[] = [];
   for (const r of free) {
     const own = seriesColourIndex(r);
     if (taken.has(own)) moved.push(r);

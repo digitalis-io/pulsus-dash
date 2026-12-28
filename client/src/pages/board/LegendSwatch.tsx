@@ -51,6 +51,10 @@ export interface LegendSwatchProps {
   readonly series: FieldInfo;
   readonly all: readonly FieldInfo[];
   readonly onColour: OnSeriesColour;
+  /** The board is being saved: all stays where it is, and nothing changes. */
+  readonly busy: boolean;
+  /** The colours were closed. A closed popover sends no leave of the pointer that was over it. */
+  readonly onClosed: () => void;
 }
 
 export const colourPickerLoader = chunkLoader(
@@ -79,8 +83,10 @@ export function LegendSwatch(p: LegendSwatchProps): JSX.Element {
         aria-haspopup="dialog"
         aria-expanded={open}
         data-colour-of=""
+        // Not `disabled`, which would lose the focus.
+        aria-disabled={p.busy ? true : undefined}
         onClick={() => {
-          setOpen(true);
+          if (!p.busy) setOpen(true);
         }}
         onKeyDown={(e) => {
           if (e.key !== 'ArrowRight') return;
@@ -94,7 +100,9 @@ export function LegendSwatch(p: LegendSwatchProps): JSX.Element {
           isOpen
           placement="bottom start"
           onOpenChange={(o) => {
-            if (!o) setOpen(false);
+            if (o) return;
+            setOpen(false);
+            p.onClosed();
           }}
         >
           <Dialog aria-label={tp('colour.of', { name: p.name })} className={cx(styles['picker'])}>

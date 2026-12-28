@@ -121,7 +121,8 @@ export const panelMessages = {
   // A colour of its own for a series, tile, bar or slice (board spec v42).
   'editor.fields.colour': 'Colour',
   'colour.byThresholds': 'Thresholds colour this panel: this colour doesn’t show.',
-  'colour.byValue': 'The chart is coloured by value: this colour doesn’t show on the lines.',
+  'colour.byValue': 'The chart is coloured by value: this colour shows only on a second axis.',
+  'colour.nowhere': 'This panel’s colour is None: this colour doesn’t show.',
   'colour.trendOnly': 'This panel’s colour is None: only the trend line shows this colour.',
   'colour.tiles': 'The colours that would read as a warning on a tile are left out.',
   'colour.of': 'Colour of {name}',

@@ -67,6 +67,7 @@ import { Popover } from '../../kit/Popover';
 import { Select } from '../../kit/Select';
 import { SuggestField } from '../../kit/SuggestField';
 import { fieldsKindOf, resolveFields, type FieldInfo, type FieldsKind } from '../../vis/fields';
+import { withPartColours } from '../../vis/pieColours';
 import type { TileScales, ValueRange } from '../../engine/api';
 import { unitLabel } from '../../i18n/format';
 import { rated, unitOf, type PanelUnit } from '../../vis/units';
@@ -468,7 +469,9 @@ function Card(p: {
                 id={id}
                 set={card.set}
                 column={kind === 'table'}
-                {...(id === 'colour' ? { tokens: tokensOf(vis.kind), note: colourNote(vis) } : {})}
+                {...(id === 'colour'
+                  ? { tokens: tokensOf(vis.kind), note: colourNote(vis, card.set) }
+                  : {})}
                 {...(kind === 'table' && id === 'displayName'
                   ? { placeholder: only?.shownName ?? '' }
                   : {})}
@@ -686,15 +689,19 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     () => (fields === null ? null : matchedFields(vis, cards, fields)),
     [vis, cards, fields],
   );
-  const given = useMemo(
-    () =>
-      new Map(
-        resolveFields(vis, kind, fields ?? []).flatMap((f) =>
-          f.colour === undefined ? [] : [[f.key, f.colour] as const],
-        ),
-      ),
-    [vis, kind, fields],
-  );
+  const given = useMemo(() => {
+    const all = resolveFields(vis, kind, fields ?? []).map(({ key, colour }, i) => ({
+      key,
+      labels: fields?.[i]?.labels ?? {},
+      ...(colour === undefined ? {} : { colourIndex: colour }),
+      state: null,
+    }));
+    // The slices beside a chosen colour give way to it, as they are drawn.
+    const drawn = kind === 'slices' ? withPartColours(all) : all;
+    return new Map(
+      drawn.flatMap((x) => (x.colourIndex === undefined ? [] : [[x.key, x.colourIndex] as const])),
+    );
+  }, [vis, kind, fields]);
   const inherited = useMemo(() => inheritedStyles(vis, cards, fields), [vis, cards, fields]);
   // A scale or a state colours the chart then, not the series.
   const bySeries =

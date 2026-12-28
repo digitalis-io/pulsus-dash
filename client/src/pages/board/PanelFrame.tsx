@@ -511,6 +511,7 @@ interface LegendColouring {
   readonly onColour: OnSeriesColour;
   /** The editor's preview: editable whatever the mode of the board behind. */
   readonly preview: boolean;
+  readonly busy: boolean;
 }
 
 /** The buttons over the swatches of a time chart's legend, in Edit mode and in the editor's preview (T28-004). */
@@ -519,6 +520,7 @@ function useSwatchEdit(
   edit: boolean,
   c: LegendColouring | undefined,
   hintId: string,
+  onClosed: () => void,
 ): SwatchEdit | undefined {
   const on = c !== undefined && (edit || c.preview) && view.spec.kind === 'line';
   const sources = c?.sources;
@@ -536,6 +538,8 @@ function useSwatchEdit(
             series={series}
             all={infos}
             onColour={c.onColour}
+            busy={c.busy}
+            onClosed={onClosed}
           />
         )
       );
@@ -622,7 +626,6 @@ const PanelChart = memo(function PanelChart({
   // Drag-to-create over a line's or bars' display thresholds (#673 §4.5); a board line panel's
   // linked rules (#526 part B §4.1), none in Edit mode.
   const mode = useContext(BoardModeContext);
-  const swatchEdit = useSwatchEdit(view, mode === 'edit', colouring, hintId);
   const { kind } = frame.spec;
   const alerted = mode === 'edit' || !marksTime(kind) ? undefined : alerts;
   // Bars of several series are stacked: the axis has their sum, which no condition compares. A log volume's
@@ -660,6 +663,7 @@ const PanelChart = memo(function PanelChart({
     sorted,
     sort === null ? '' : `${sort.column} ${sort.direction}`,
   );
+  const swatchEdit = useSwatchEdit(view, mode === 'edit', colouring, hintId, hold.onPointerLeave);
   // A stat's value target carries its chip's state (plan #192 §3).
   const baseInspect = inspect?.onInspect;
   const onInspect = useMemo<ChartFrameProps['onInspect']>(() => {
@@ -1111,12 +1115,12 @@ function ViewBody({
   thresholdPanel,
   alerts,
 }: PanelBodyProps) {
-  const { panel: coloured, onColour, preview = false } = table ?? {};
+  const { panel: coloured, onColour, preview = false, busy = false } = table ?? {};
   const sources = table?.run.outcome?.sources;
   const colouring = useMemo<LegendColouring | undefined>(() => {
     if (coloured?.vis.kind !== 'line' || onColour === undefined) return undefined;
-    return { panel: coloured, sources, onColour, preview };
-  }, [coloured, sources, onColour, preview]);
+    return { panel: coloured, sources, onColour, preview, busy };
+  }, [coloured, sources, onColour, preview, busy]);
   switch (view.kind) {
     case 'stream': {
       const s = view.stream;
@@ -1756,7 +1760,7 @@ const DataPanelFrame = forwardRef<
       inspectorSource: true,
       ...(onVis === undefined ? {} : { onVis }),
       ...(onColumn === undefined ? {} : { onColumn }),
-      ...(onColour === undefined || readOnly ? {} : { onColour }),
+      ...(onColour === undefined ? {} : { onColour, busy: readOnly }),
       ...(onInspect === undefined ? {} : { onInspect }),
     }),
     [panel, title, refs, run, onVis, onColumn, onColour, readOnly, onInspect],

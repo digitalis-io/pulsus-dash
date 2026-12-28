@@ -359,6 +359,29 @@ describe('Overrides section (#565)', () => {
     expect(m.card(1).querySelector('[data-colour-note]')).toBeNull();
   });
 
+  it('a pie: a slice that gives way to a chosen colour has its new one on its card', () => {
+    // Both slices would have the colour 3.
+    const slice = (name: string, key: string) => ({ ...info(name), key });
+    const fields = [slice('a', '01'), slice('e', '02')];
+    const m = mountFields(
+      {
+        kind: 'pie',
+        fields: {
+          overrides: [
+            {
+              match: { by: 'name', name: 'a' },
+              set: { colour: { mode: 'fixed', token: 'series-3' } },
+            },
+            { match: { by: 'name', name: 'e' }, set: { decimals: 1 } },
+          ],
+        },
+      },
+      { fields },
+    );
+    expect(m.card(1)).toHaveAttribute('data-hue', '3');
+    expect(m.card(2)).toHaveAttribute('data-hue', '4');
+  });
+
   it('a stat: five colours for all tiles, taken away with the focus kept; thresholds say they win', async () => {
     const m = mountFields({ kind: 'stat' });
     const all = screen.getByRole('group', { name: 'All tiles' });

@@ -31,6 +31,7 @@ export function SeriesColourPicker({
   series,
   all,
   onColour,
+  busy,
 }: LegendSwatchProps): JSX.Element {
   const { vis } = panel;
   // Asked once, as it opens: an override of its own there already has room for a colour.
@@ -51,6 +52,7 @@ export function SeriesColourPicker({
   const to = seriesTarget(series, all);
   const own = typeof to !== 'string' && ownFormat(vis.fields, series, to).colour !== undefined;
   const set = (colour: FieldColour | null): void => {
+    if (busy) return;
     const back = onColour(panel.id, series, all, colour, 'set');
     // Undo goes back to the start, not to the choice before.
     if (typeof back !== 'string') setUndo((first) => first ?? back);
@@ -93,6 +95,7 @@ export function SeriesColourPicker({
             variant="ghost"
             isDisabled={undo === null}
             onPress={() => {
+              if (busy) return;
               undo?.();
               setUndo(null);
               toColours();

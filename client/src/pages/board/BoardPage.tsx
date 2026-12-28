@@ -737,8 +737,10 @@ function BoardEditor({
     return () => {
       const at = allPanels(latestState.current.draft).find((x) => x.panel.id === id)?.panel;
       if (at === undefined || !isDataPanel(at)) return;
-      const vis = withFields(at.vis, was.fields);
-      dispatch({ type: 'updatePanel', id, patch: { vis }, held: was.held });
+      const patch = { vis: withFields(at.vis, was.fields) };
+      // A save in between dropped what was held.
+      const kept = (latestState.current.held[id] ?? null) === next.held;
+      dispatch({ type: 'updatePanel', id, patch, ...(kept ? { held: was.held } : {}) });
     };
   }, []);
   // The Inspector (T25-001, T25-012): it closes when its panel goes or its query or vis changes.

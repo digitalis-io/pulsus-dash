@@ -14,6 +14,7 @@ import type { PanelVis } from '../api/types';
 import type { Labels } from '../data/frames';
 import type { FieldFormat, FieldFormats, TileScales, Unit, ValueRange } from '../engine/api';
 import {
+  coloursOnly,
   fieldFormatOf,
   fieldsActive,
   fieldsKindOf,
@@ -71,10 +72,11 @@ export function markFields(
   const { vis, sources } = fields;
   const byKey = new Map<string, ResolvedField>();
   const formats: Record<string, FieldFormat> = {};
+  const plain = coloursOnly(vis.fields);
   for (const f of resolveFields(vis, fieldsKindOf(vis.kind), tileFieldInfos(marks, sources))) {
     byKey.set(f.key, f);
     const format = fieldFormatOf(f);
-    if (!isPlainFormat(format, unit)) formats[f.key] = format;
+    if (!plain && !isPlainFormat(format, unit)) formats[f.key] = format;
   }
   return {
     byKey,

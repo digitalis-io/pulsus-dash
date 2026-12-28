@@ -13,7 +13,7 @@ import { seriesColourIndex, seriesColourOf } from '../engine/canvas2d/seriesColo
 import { colourNote } from '../pages/board/colourNote';
 import { C0, R_A, T0 } from '../test/rangeFixtures';
 import { fromRange } from '../vis/autovis';
-import { resolveFields, type FieldInfo } from '../vis/fields';
+import { resolveFields, type FieldInfo, type FieldSources } from '../vis/fields';
 import { styleGroups } from '../vis/style';
 import { formatColumn } from './columnFormat';
 import { COLOUR_TOKENS, FIELD_KINDS, MAX_FIELD_OVERRIDES, tokensOf } from './fields';
@@ -116,6 +116,62 @@ describe('unit:series-colour, a line', () => {
   });
 });
 
+describe('unit:series-colour, a rated query beside one that is not', () => {
+  const outcome = {
+    key: ['p', 1],
+    planned: { ...R_A.planned, rateApplied: true },
+    result: fromRange({ ...R_A, series: [A, B], completeness: C0 }),
+    sources: {
+      all: { ref: 'A', rateApplied: true },
+      byKey: new Map([
+        [A.key, { ref: 'A', rateApplied: true }],
+        [B.key, { ref: 'B', rateApplied: false }],
+      ]),
+    } as FieldSources,
+  };
+  const of = (vis: Vis): PanelView => panelView({ ...RUN, outcome }, vis, 'T');
+  const lineOf = (vis: Vis) => {
+    const v = of(vis);
+    if (v.kind !== 'frame' || v.spec.kind !== 'line') throw new Error(v.kind);
+    return v;
+  };
+
+  it('a line: only the colour slots change, whoever wrote the colours', () => {
+    const plain = lineOf(line());
+    // From the legend.
+    const all = seriesInfosOf(plain, outcome.sources);
+    const [a] = all;
+    const to = a === undefined ? 'twins' : seriesTarget(a, all);
+    if (a === undefined || typeof to === 'string') throw new Error('no name');
+    const pressed = formatColumn(line(), null, a, { colour: c(6) }, to)?.vis ?? line();
+    // As the import writes them: names in one pattern, and one colour for all.
+    const joined: FieldOverride[] = [
+      { match: { by: 'type', type: 'number' }, set: { colour: c(3) } },
+      { match: { by: 'regex', pattern: '^(a|x)$' }, set: { colour: c(6) } },
+    ];
+    for (const vis of [pressed, line(...joined)]) {
+      const v = lineOf(vis);
+      const { seriesStyle, ...rest } = v.spec as Extract<typeof v.spec, { kind: 'line' }>;
+      expect(rest).toEqual(plain.spec);
+      expect(
+        Object.values(seriesStyle ?? {}).every((s) => Object.keys(s).join() === 'colour'),
+      ).toBe(true);
+      expect(seriesColourOf(v.spec, A)).toBe(5);
+      expect(v.unitsNote).toBeUndefined();
+    }
+  });
+
+  it('tiles, bars and slices: no format of their own', () => {
+    for (const kind of ['stat', 'bargauge', 'barchart', 'pie'] as const) {
+      const bare: Vis = { kind, legendFormat: '{{svc}}' };
+      const [x, y] = [of(bare), of({ ...bare, fields: { overrides: [own('a', 7)] } })];
+      const specOf = (v: PanelView) =>
+        v.kind === 'frame' ? v.spec : 'model' in v ? (v.model as { spec: unknown }).spec : v;
+      expect(specOf(y), kind).toEqual(specOf(x));
+    }
+  });
+});
+
 describe('unit:series-colour, tiles, bars and slices', () => {
   const COLOURS = themeColours('dark');
   const spec = { colourMode: 'background', title: 'T' } as const;
@@ -210,11 +266,20 @@ describe('unit:series-colour, tiles, bars and slices', () => {
     }
     expect(colourNote({ kind: 'line', thresholds })).toBeNull();
     for (const colourBy of ['value', 'thresholds'] as const)
-      expect(colourNote({ kind: 'line', options: { colourBy } })).toMatch(/coloured by value/);
+      expect(colourNote({ kind: 'line', options: { colourBy } })).toBe(
+        'The chart is coloured by value: this colour shows only on a second axis.',
+      );
     // It ignores the thresholds.
-    expect(colourNote({ kind: 'stat', thresholds, options: { colourMode: 'none' } })).toMatch(
-      /only the trend line/,
-    );
+    const none = (options: object) =>
+      colourNote({ kind: 'stat', thresholds, options: { colourMode: 'none', ...options } });
+    expect(none({})).toMatch(/only the trend line/);
+    // Without a trend it shows nowhere.
+    for (const o of [{ graphMode: 'none' }, { queryType: 'instant' }])
+      expect(none(o)).toBe('This panel’s colour is None: this colour doesn’t show.');
+    // A bar whose unit isn't the panel's isn't judged by the panel's thresholds.
+    const bar = { kind: 'bargauge', unit: { id: 'percent' }, thresholds } as const;
+    expect(colourNote(bar, { unit: { id: 'bytes' } })).toBeNull();
+    expect(colourNote(bar, { unit: { id: 'percent' } })).toBe(states);
   });
 });
 
