@@ -6,7 +6,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PanelVis } from '../api/types';
+import type { DataPanelSpec, DataVisKind } from '../api/types';
 import { fieldInfosOf } from '../boards/panelFields';
 import { bargaugeView, categoryView, pieView } from '../boards/panelRun';
 import { EMPTY_COVERAGE } from '../data/frames';
@@ -43,7 +43,7 @@ const TWO = instant([
 const SIZE = { width: 400, height: 300 };
 const measure = (s: string): number => 6 * Array.from(s).length;
 const SHOWN = '1.235 s';
-const vis = (kind: PanelVis['kind']): PanelVis => ({
+const vis = (kind: DataVisKind): DataPanelSpec['vis'] => ({
   kind,
   unit: { id: 'seconds' },
   legendFormat: '{{n}}',

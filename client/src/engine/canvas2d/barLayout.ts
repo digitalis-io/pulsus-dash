@@ -9,9 +9,9 @@
  * above it, the bottom value room and the name band (at most 0.4 of the height) below it.
  */
 import { size, space } from '../../styles/tokens';
-import { formatValue } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { StateColours } from '../../theme/stateColours';
+import { formatMark, formatOf } from '../../vis/fieldFormat';
 import type { BarchartSpec, CategoryRow, PlotRect } from '../api';
 import { BAR_LABEL_HEIGHT, BAR_VALUE_BAND, categoryExtent, EVENT_BAND, GLYPH_COL } from './layout';
 import { distinctLabels, type Measure } from './text';
@@ -38,9 +38,9 @@ export interface BarLayout {
   readonly glyphW: number;
 }
 
-/** The text of a bar's value label: `formatValue`, or `no data` for a non-finite value. */
+/** The text of a bar's value label in its field's format; `no data`, or its own text, for a non-finite value. */
 export function valueText(r: CategoryRow, spec: BarchartSpec): string {
-  return Number.isFinite(r.value) ? formatValue(r.value, spec.unit) : t('chart.bar.noData');
+  return formatMark(r.value, formatOf(spec.fieldFormat, r.key, spec.unit), t('chart.bar.noData'));
 }
 
 /** The value-label rooms: H the widest negative and the widest other label plus a gap. */

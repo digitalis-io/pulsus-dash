@@ -25,7 +25,8 @@
  * version, by #583: a line's `options.tooltip`; v33, the log-patterns version, by #376: a Logs
  * panel's `mode` (lines or patterns) and `patternBaseline`; v37, the min-step version, by #888: a
  * query's `dataInterval` and a panel's `minStep`; v38, the all-listed version, by #888: a variable's
- * `allMode`): the server's validator
+ * `allMode`; v39, the tile-fields version, by #565: `vis.fields` on a gauge, bullet, bar gauge, bar chart
+ * and pie): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *

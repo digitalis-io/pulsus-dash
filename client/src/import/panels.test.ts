@@ -527,3 +527,62 @@ it('old kinds: a label shown as a value, a limit that is no number, texts of a t
   );
   expect(codes(table.report)).toEqual(['mappings', 'columnOption', 'columnOption']);
 });
+
+// #565 part C (board spec v39): what the settings of single tiles and bars become, end to end.
+describe('settings of single tiles and bars', () => {
+  const own = (options: string, ...properties: object[]) => ({
+    matcher: { id: 'byName', options },
+    properties,
+  });
+  const steps = {
+    mode: 'absolute',
+    steps: [
+      { value: null, color: 'green' },
+      { value: 80, color: 'red' },
+    ],
+  };
+  const gauge = (unit: string, more: object = {}) =>
+    panel('gauge', [target('A', 'x', { legendFormat: '{{a}}' })], {
+      fieldConfig: {
+        defaults: { unit, decimals: 1, thresholds: steps, ...more },
+        overrides: [own('mem', { id: 'unit', value: 'bytes' })],
+      },
+    });
+  const said = (r: ImportReport) =>
+    (r.panels[0]?.notes ?? [])
+      .filter((n) => n.code.startsWith('override') || n.code === 'decimals')
+      .map((n) => [n.code, n.args?.['what']]);
+
+  it('a gauge keeps decimals and a unit of its own', async () => {
+    const { spec, report } = await convert(gauge('short'));
+    expect(spec.panels[0]?.vis.fields).toEqual({
+      defaults: { decimals: 1 },
+      overrides: [{ match: { by: 'name', name: 'mem' }, set: { unit: { id: 'bytes' } } }],
+    });
+    expect(said(report)).toEqual([]);
+  });
+
+  it('thresholds and limits that do not reach a tile of another unit are said', async () => {
+    const { report } = await convert(gauge('percent', { max: 90 }));
+    expect(said(report)).toEqual([
+      ['overrideValues', 'thresholds of another unit'],
+      ['overrideDropped', 'limits of another unit'],
+    ]);
+    expect(report.panels[0]?.verdict).toBe('approximated');
+    expect(said((await convert(gauge('decbytes', { max: 90 }))).report)).toEqual([]);
+  });
+
+  it('the bars of a table’s rows keep the decimals of all, and drop what is of a column', async () => {
+    const { spec, report } = await convert(
+      panel('barchart', [target('A', 'sum by (a) (x)', { format: 'table', instant: true })], {
+        options: { xField: 'a' },
+        fieldConfig: {
+          defaults: { decimals: 2 },
+          overrides: [own('Value', { id: 'displayName', value: 'Total' })],
+        },
+      }),
+    );
+    expect(spec.panels[0]?.vis.fields).toEqual({ defaults: { decimals: 2 } });
+    expect(said(report)).toEqual([['overrideDropped', 'displayName']]);
+  });
+});

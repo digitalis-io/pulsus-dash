@@ -16,6 +16,10 @@ export function formatField(v: number | null, f: FieldFormat, missing = '—'): 
   return f.decimals === null ? formatValue(v, f.unit) : formatTick(v, f.unit, f.decimals);
 }
 
+/** A mark's value: one that is not finite is the field's `noValue`, else `missing` (#565). */
+export const formatMark = (v: number, f: FieldFormat, missing: string): string =>
+  formatField(Number.isFinite(v) ? v : null, f, missing);
+
 /** Key `key`'s format of `formats`, else `unit` at three significant digits. */
 export function formatOf(
   formats: FieldFormats | null | undefined,

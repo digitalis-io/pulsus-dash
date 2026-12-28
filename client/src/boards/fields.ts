@@ -42,18 +42,28 @@ const EVERY: KindProps = {
   set: ['unit', 'decimals', 'noValue', 'displayName'],
 };
 const STAT_PROPS: KindProps = { ...EVERY, set: [...EVERY.set, 'min', 'max'] };
+const CATEGORY_PROPS: KindProps = {
+  defaults: EVERY.defaults,
+  set: ['decimals', 'noValue', 'displayName'],
+};
 const LINE_PROPS: KindProps = {
   defaults: [...EVERY.defaults, 'min', 'max'],
   set: [...STAT_PROPS.set, 'axisPlacement', 'style'],
 };
 /**
  * The kinds that take `vis.fields`, and what each takes of it (Go `fieldKindProps`). A stat's min and
- * max live in its options (T28-003); a table's fields are its columns (board spec v36). Any other
- * property is an unknown key at its place.
+ * max live in its options (T28-003), as a gauge's, a bullet's and a bar gauge's do (v39); a table's
+ * fields are its columns (v36); the bars of a bar chart and the slices of a pie share one unit (v39).
+ * Any other property is an unknown key at its place.
  */
 export const FIELD_KIND_PROPS: Readonly<Partial<Record<PanelVisKind, KindProps>>> = {
   line: LINE_PROPS,
   stat: STAT_PROPS,
+  gauge: STAT_PROPS,
+  bullet: STAT_PROPS,
+  bargauge: STAT_PROPS,
+  barchart: CATEGORY_PROPS,
+  pie: CATEGORY_PROPS,
   table: EVERY,
 };
 export const FIELD_KINDS = Object.keys(FIELD_KIND_PROPS) as readonly PanelVisKind[];
@@ -163,7 +173,10 @@ function props(
     (x) => x !== undefined,
   ).length;
   if (n === 0 || n > MAX_FIELD_PROPS) r.add(sp, 'board.fields.set.count');
-  if (s.unit !== undefined) r.unit(`${sp}/unit`, s.unit, dates);
+  if (s.unit !== undefined) {
+    if (takes.includes('unit')) r.unit(`${sp}/unit`, s.unit, dates);
+    else r.add(`${sp}/unit`, 'board.json.unknownKey');
+  }
   if (s.decimals !== undefined && !decimalsValid(s.decimals)) {
     r.add(`${sp}/decimals`, 'board.fields.decimals.invalid');
   }

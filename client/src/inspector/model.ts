@@ -16,7 +16,7 @@ import {
 } from '../i18n/format';
 import { t } from '../i18n/t';
 import { LEVEL_NAME } from '../logs/levels';
-import { formatField } from '../vis/fieldFormat';
+import { formatField, formatMark } from '../vis/fieldFormat';
 import {
   checkFilterKey,
   checkParamValue,
@@ -171,17 +171,16 @@ function body(req: InspectRequest, tz: string): Body {
     }
     case 'mark': {
       // A bar is reduced over the window: no instant, its value in the target's unit (T25-002).
-      const { mark, unit: u, window: w } = target.target;
-      const primary = Number.isFinite(mark.value)
-        ? formatValue(mark.value, u)
-        : t('chart.bar.noData');
+      const { mark, unit: u, window: w, unjudged = null } = target.target;
+      const f = target.target.format ?? { unit: u, decimals: null, noValue: null };
+      const primary = formatMark(mark.value, f, t('chart.bar.noData'));
       const facts: InspectorFact[] = [
         { label: t('inspector.fact.raw'), value: String(mark.value) },
       ];
       // A gauge's or bullet's target and scale (T22-034, #431).
       const goal = target.target.target;
       if (goal !== undefined && goal !== null) {
-        facts.push({ label: t('inspector.fact.target'), value: formatValue(goal, u) });
+        facts.push({ label: t('inspector.fact.target'), value: formatField(goal, f) });
       }
       const sc = target.target.scale;
       if (sc !== undefined) {
@@ -191,10 +190,12 @@ function body(req: InspectRequest, tz: string): Body {
         });
       }
       if (mark.baseline !== null && Number.isFinite(mark.baseline)) {
-        facts.push({ label: t('inspector.fact.baseline'), value: formatValue(mark.baseline, u) });
+        facts.push({ label: t('inspector.fact.baseline'), value: formatField(mark.baseline, f) });
       }
       if (mark.state !== null) {
         facts.push({ label: t('inspector.fact.state'), value: t(StateEncoding[mark.state].label) });
+      } else if (unjudged !== null) {
+        facts.push({ label: t('inspector.fact.state'), value: unjudged });
       }
       facts.push({ label: t('inspector.fact.seriesKey'), value: mark.key });
       facts.push({

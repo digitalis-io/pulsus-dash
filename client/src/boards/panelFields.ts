@@ -371,12 +371,14 @@ export function withFields(
 
 /**
  * The fields the matchers read in `v`, the view of a panel drawn without its configuration (an
- * override goes by the names before any display name, T28-002): a stat's tiles, every one before
+ * override goes by the names before any display name, T28-002): the tiles, bars or slices, every one before
  * the cap, or a line's series (the held span's when store-backed). Null for any other view.
  */
 export function fieldInfosOf(v: PanelView, sources?: FieldSources): readonly FieldInfo[] | null {
-  if (v.kind !== 'frame') return null;
   const from = sources ?? UNRATED;
+  if (v.kind === 'category' || v.kind === 'pie' || v.kind === 'bargauge')
+    return tileFieldInfos(v.model.all, from);
+  if (v.kind !== 'frame') return null;
   if (v.stat !== undefined) return tileFieldInfos(v.stat.all, from);
   return v.vis === 'line' ? lineFieldInfos(v.held ?? v.result, v.legendFormat, from) : null;
 }

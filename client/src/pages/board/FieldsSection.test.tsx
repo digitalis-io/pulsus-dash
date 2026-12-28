@@ -531,7 +531,7 @@ describe('Overrides section (#565)', () => {
 describe('Overrides section on the tile and category kinds', () => {
   const steps = [{ value: 80, state: 'failing' as const, label: '' }];
   const hosts = ['cpu', 'mem'].map(info);
-  const mem = (set: object): Vis['fields'] => ({
+  const mem = (set: object): NonNullable<Vis['fields']> => ({
     overrides: [{ match: { by: 'name', name: 'mem' }, set }],
   });
 
@@ -582,9 +582,7 @@ describe('Overrides section on the tile and category kinds', () => {
       text({ kind: 'bullet', unit, thresholds, options: { target: 90, max: 95 }, fields: bytes }),
     ).toBe('The panel’s thresholds, target and limits are in %, so they don’t apply here.');
     // Of one dimension, on a panel without a unit, and with nothing to miss: nothing to say.
-    expect(
-      text({ kind: 'gauge', unit: { id: 'bytesSI' }, thresholds, fields: bytes }),
-    ).toBe('');
+    expect(text({ kind: 'gauge', unit: { id: 'bytesSI' }, thresholds, fields: bytes })).toBe('');
     expect(text({ kind: 'gauge', thresholds, fields: bytes })).toBe('');
     expect(text({ kind: 'gauge', unit: { id: 'none' }, thresholds, fields: bytes })).toBe('');
     expect(text({ kind: 'gauge', unit, fields: bytes })).toBe('');

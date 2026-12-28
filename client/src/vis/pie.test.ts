@@ -26,6 +26,7 @@ import { accentOf } from '../inspector/accent';
 import { PIE_STYLES, fitPie, OTHER_PIE_KEY, pieGuard, piePlan, type PieModel } from './pie';
 import { coverageText, panelCsv, panelRows } from './reduce';
 
+const PLAIN = { unit: { kind: 'none' }, decimals: null, noValue: null } as const;
 const NONE: Unit = { kind: 'none' };
 type NonString = Exclude<ExploreResult, { kind: 'string' }>;
 
@@ -360,7 +361,7 @@ describe('unit:pie-shares (merged large values, review r2)', () => {
     expect(Number.isFinite(other.value)).toBe(true);
     expect(validateFrameData(fit.spec, fit.data)).toBeNull();
     expect(pieRowShares(fit.data.categories)).toEqual([1]);
-    expect(pieValueText(other, NONE)).toBe(`≥ ${formatValue(1e308, NONE)}`);
+    expect(pieValueText(other, PLAIN)).toBe(`≥ ${formatValue(1e308, NONE)}`);
   });
 
   it('[1.5e308, 1e308, 1e308] at a 3 px radius: other (2) keeps the sum of its members’ shares', () => {
@@ -388,6 +389,6 @@ describe('unit:pie-shares (merged large values, review r2)', () => {
     const other = fit.data.categories.at(-1);
     if (other === undefined) throw new Error('no aggregate');
     expect(other.value).toBe(4);
-    expect(pieValueText(other, NONE)).toBe(formatValue(4, NONE));
+    expect(pieValueText(other, PLAIN)).toBe(formatValue(4, NONE));
   });
 });

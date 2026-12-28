@@ -58,6 +58,7 @@ import { tp } from './t';
 import { histogramOptions } from './options';
 import { axisSpecs } from './axes';
 import { fieldsActive, type FieldSources } from '../vis/fields';
+import type { PlanFields } from '../vis/tileFields';
 import { defaultSources, renamedInput, withFields } from './panelFields';
 
 export { withFields } from './panelFields';
@@ -721,7 +722,7 @@ function frameView(
   const r = chosen === 'line' ? renamedInput(panelVis, input, sources).input : input;
   // A gauge or a bullet is its plan over the stat's tiles (ADR-0057, #431); none draws empty.
   if ((chosen === 'gauge' || chosen === 'bullet') && r.kind !== 'string') {
-    return gaugeView(chosen, r, units, panelVis, title, baseline);
+    return gaugeView(chosen, r, units, panelVis, title, baseline, sources);
   }
   // A stat of series or a scalar is its tiles (ADR-0051, #174).
   if (chosen === 'stat' && (r.kind === 'scalar' || (r.kind === 'series' && r.series.length > 0))) {
@@ -767,6 +768,18 @@ function frameView(
   );
 }
 
+/** The field settings of a plan (#421, #565), and their part of its cache key; none without any. */
+function planFields(
+  panelVis: DataPanelSpec['vis'],
+  sources: FieldSources,
+): { readonly fields: PlanFields | undefined; readonly key: unknown } {
+  if (!fieldsActive(panelVis.fields)) return { fields: undefined, key: null };
+  return {
+    fields: { vis: panelVis, sources },
+    key: [panelVis.fields, panelVis.unit ?? null, sources.all, [...(sources.byKey ?? [])]],
+  };
+}
+
 /** The stat plans of one result: by baseline object, then for none, one still out and a failed one. */
 interface StatPlansOf {
   readonly byBase: WeakMap<ExploreResult, Map<string, StatPlan>>;
@@ -809,14 +822,8 @@ function statView(
   const thresholds = panelVis.thresholds ?? null;
   const legendFormat = panelVis.legendFormat ?? null;
   // A stat's fields (#421): resolved in the plan, keyed by the configuration and the sources.
-  const fields = fieldsActive(panelVis.fields) ? { vis: panelVis, sources } : undefined;
-  const k = JSON.stringify([
-    units.value,
-    panelVis.options ?? null,
-    thresholds,
-    legendFormat,
-    fields === undefined ? null : [panelVis.fields, sources.all, [...(sources.byKey ?? [])]],
-  ]);
+  const { fields, key } = planFields(panelVis, sources);
+  const k = JSON.stringify([units.value, panelVis.options ?? null, thresholds, legendFormat, key]);
   let plan = byInput.get(k);
   if (plan === undefined) {
     plan = statPlan(r, {
@@ -873,6 +880,7 @@ function gaugeView(
   panelVis: DataPanelSpec['vis'],
   title: string,
   b: Baseline | undefined,
+  sources: FieldSources,
 ): PanelView {
   const base = baselineResult(b);
   let byInput: Map<string, GaugePlan | BulletPlan> | undefined;
@@ -896,6 +904,7 @@ function gaugeView(
   }
   const thresholds = panelVis.thresholds ?? null;
   const legendFormat = panelVis.legendFormat ?? null;
+  const { fields, key } = planFields(panelVis, sources);
   const k = JSON.stringify([
     kind,
     typeof b === 'string' ? b : null,
@@ -903,6 +912,7 @@ function gaugeView(
     panelVis.options ?? null,
     thresholds,
     legendFormat,
+    key,
   ]);
   let plan = byInput.get(k);
   if (plan === undefined) {
@@ -914,6 +924,7 @@ function gaugeView(
       legendFormat,
       base,
       ...comparisonOf(b),
+      fields,
     };
     plan = kind === 'gauge' ? gaugePlan(r, input) : bulletPlan(r, input);
     byInput.set(k, plan);
@@ -1016,6 +1027,8 @@ export function categoryView(
     readonly rateApplied: boolean;
     readonly panelVis: DataPanelSpec['vis'];
     readonly lang: 'promql' | 'logql';
+    /** Where each field came from; absent: ref A, rated as `rateApplied`. */
+    readonly sources?: FieldSources | undefined;
     readonly baseline: Baseline | undefined;
   },
 ): PanelView {
@@ -1038,7 +1051,15 @@ export function categoryView(
   const thresholds = o.panelVis.thresholds ?? null;
   const unit = panelUnits(o.panelVis, 'barchart', o.rateApplied).value;
   const legendFormat = o.panelVis.legendFormat ?? null;
-  const k = JSON.stringify([o.title, unit, o.panelVis.options ?? null, thresholds, legendFormat]);
+  const { fields, key } = planFields(o.panelVis, o.sources ?? defaultSources(o.rateApplied));
+  const k = JSON.stringify([
+    o.title,
+    unit,
+    o.panelVis.options ?? null,
+    thresholds,
+    legendFormat,
+    key,
+  ]);
   let model = byInput.get(k);
   if (model === undefined) {
     model = barchartModel(r, {
@@ -1048,6 +1069,7 @@ export function categoryView(
       thresholds,
       legendFormat,
       base: baselineResult(b),
+      fields,
     });
     byInput.set(k, model);
   }
@@ -1068,6 +1090,8 @@ export function pieView(
     readonly rateApplied: boolean;
     readonly panelVis: DataPanelSpec['vis'];
     readonly lang: 'promql' | 'logql';
+    /** Where each field came from; absent: ref A, rated as `rateApplied`. */
+    readonly sources?: FieldSources | undefined;
   },
 ): PanelView {
   let byInput = piePlans.get(r);
@@ -1078,7 +1102,15 @@ export function pieView(
   const thresholds = o.panelVis.thresholds ?? null;
   const unit = panelUnits(o.panelVis, 'pie', o.rateApplied).value;
   const legendFormat = o.panelVis.legendFormat ?? null;
-  const k = JSON.stringify([o.title, unit, o.panelVis.options ?? null, thresholds, legendFormat]);
+  const { fields, key } = planFields(o.panelVis, o.sources ?? defaultSources(o.rateApplied));
+  const k = JSON.stringify([
+    o.title,
+    unit,
+    o.panelVis.options ?? null,
+    thresholds,
+    legendFormat,
+    key,
+  ]);
   let plan = byInput.get(k);
   if (plan === undefined) {
     plan = piePlan(r, {
@@ -1087,6 +1119,7 @@ export function pieView(
       options: o.panelVis.options,
       thresholds,
       legendFormat,
+      fields,
     });
     byInput.set(k, plan);
   }
@@ -1114,6 +1147,8 @@ export function bargaugeView(
     readonly rateApplied: boolean;
     readonly panelVis: DataPanelSpec['vis'];
     readonly lang: 'promql' | 'logql';
+    /** Where each field came from; absent: ref A, rated as `rateApplied`. */
+    readonly sources?: FieldSources | undefined;
   },
 ): PanelView {
   let byInput = gaugeModels.get(r);
@@ -1124,7 +1159,15 @@ export function bargaugeView(
   const thresholds = o.panelVis.thresholds ?? null;
   const unit = panelUnits(o.panelVis, 'bargauge', o.rateApplied).value;
   const legendFormat = o.panelVis.legendFormat ?? null;
-  const k = JSON.stringify([o.title, unit, o.panelVis.options ?? null, thresholds, legendFormat]);
+  const { fields, key } = planFields(o.panelVis, o.sources ?? defaultSources(o.rateApplied));
+  const k = JSON.stringify([
+    o.title,
+    unit,
+    o.panelVis.options ?? null,
+    thresholds,
+    legendFormat,
+    key,
+  ]);
   let model = byInput.get(k);
   if (model === undefined) {
     model = bargaugeModel(r, {
@@ -1133,6 +1176,7 @@ export function bargaugeView(
       options: o.panelVis.options,
       thresholds,
       legendFormat,
+      fields,
     });
     byInput.set(k, model);
   }
@@ -1320,6 +1364,7 @@ function viewOf(
       rateApplied: o.planned.rateApplied,
       panelVis,
       lang: o.logKind !== undefined ? 'logql' : 'promql',
+      sources: o.sources,
     });
   }
   // A saved bar chart (#173 Part 3b §4.1): PromQL with its baseline, LogQL's series answer without.
@@ -1331,6 +1376,7 @@ function viewOf(
       panelVis,
       lang: logql ? 'logql' : 'promql',
       baseline: logql ? undefined : o.baseline,
+      sources: o.sources,
     });
   }
   // A saved bar gauge (#415): its own model, PromQL and LogQL's series answer alike.
@@ -1340,6 +1386,7 @@ function viewOf(
       rateApplied: o.planned.rateApplied,
       panelVis,
       lang: o.logKind !== undefined ? 'logql' : 'promql',
+      sources: o.sources,
     });
   }
   // A board `auto` panel chooses from the default set (T22 §4.5, owner): never a bar chart; the

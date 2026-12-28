@@ -12,10 +12,11 @@
  * holds.
  */
 import { font, space } from '../../styles/tokens';
-import { formatValue } from '../../i18n/format';
 import { t } from '../../i18n/t';
+import { formatMark, formatOf } from '../../vis/fieldFormat';
 import type { Thresholds } from '../../vis/thresholds';
 import type { BargaugeSpec, CategoryRow, PlotRect, ValueRange } from '../api';
+import { unjudgedText } from './gaugeTiles';
 import { BAR_LABEL_HEIGHT } from './layout';
 import { distinctLabels, type Measure } from './text';
 
@@ -67,14 +68,31 @@ export interface GaugeLayout {
   readonly valueW: number;
 }
 
-/** A value's text: `formatValue`, or `no data` for a non-finite value. */
+/** A value's text in its field's format; `no data`, or its own text, for a non-finite value. */
 export function gaugeValueText(r: CategoryRow, spec: BargaugeSpec): string {
-  return Number.isFinite(r.value) ? formatValue(r.value, spec.unit) : t('chart.bar.noData');
+  return formatMark(r.value, formatOf(spec.fieldFormat, r.key, spec.unit), t('chart.bar.noData'));
 }
 
 /** The width of `s` in `GAUGE_VALUE_FONT` from the mono advance (every caller gets this number). */
 export function monoWidth(s: string): number {
   return Array.from(s).length * font.size.sm * font.advance.mono;
+}
+
+/** The room between a name and why its row is not judged (`unjudgedText`), CSS px. */
+export const WHY_GAP = space['1'];
+
+/**
+ * The widest name with, after it, why its row is not judged (#565): the words stand there where the
+ * column has the room, and never cut a name.
+ */
+function widestName(spec: BargaugeSpec, rows: readonly CategoryRow[], measure: Measure): number {
+  let widest = 0;
+  for (const r of rows) {
+    const why = unjudgedText(spec, r.key);
+    const more = why === null ? 0 : WHY_GAP + measure(why);
+    widest = Math.max(widest, measure(r.name) + more);
+  }
+  return widest;
 }
 
 const nonOk = (r: CategoryRow): boolean =>
@@ -120,8 +138,7 @@ function horizontalLayout(
   let names: string[] | null = null;
   let nameW = 0;
   if (spec.names !== 'hidden' && n > 0) {
-    let widest = 0;
-    for (const r of rows) widest = Math.max(widest, measure(r.name));
+    const widest = widestName(spec, rows, measure);
     // The names start at `space.2`; the track starts one `space.2` after the widest.
     nameW = Math.min(Math.ceil(widest) + 2 * space['2'], Math.floor(0.4 * cssW));
     names = distinctLabels(
@@ -168,8 +185,7 @@ function verticalLayout(
   let names: string[] | null = null;
   let nameW = 0;
   if (spec.names !== 'hidden' && n > 0) {
-    let widest = 0;
-    for (const r of rows) widest = Math.max(widest, measure(r.name));
+    const widest = widestName(spec, rows, measure);
     nameW = Math.min(Math.ceil(widest) + space['2'], Math.floor(0.4 * cssH));
     names = distinctLabels(
       measure,

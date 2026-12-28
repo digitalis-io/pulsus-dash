@@ -1,7 +1,7 @@
 /**
  * The Canvas 2D bar gauge (ADR-0047; T22-028 to T22-030, T22-023): one row (horizontal) or column
  * (vertical) per `categories` row in data order, laid out by `gaugeLayout`, every one on the spec's
- * shared scale. Each row has its name, its track (the headroom up to max, `surface-2`), its fill
+ * shared scale, or its own (#565, `tileSpec`). Each row has its name, its track (the headroom up to max, `surface-2`), its fill
  * from the scale start to the value, a 1 px tick per threshold step, and its value in the mono face
  * with the state glyph before it when the row is not OK.
  *
@@ -22,11 +22,19 @@ import { radius, space } from '../../styles/tokens';
 import { StateColours } from '../../theme/stateColours';
 import type { State } from '../../data/frames';
 import { stateOf, type Thresholds } from '../../vis/thresholds';
-import type { BargaugeSpec, CategoryRow, Coverage, FrameSummary, PlotRect } from '../api';
+import type {
+  BargaugeSpec,
+  CategoryRow,
+  Coverage,
+  FrameSummary,
+  PlotRect,
+  ValueRange,
+} from '../api';
 import type { BarHit, BarPick, BarScroll } from './barchart';
 import { darken, grooveFill, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
+import { tileSpec, unjudgedText } from './gaugeTiles';
 import {
   gaugeLayout,
   gaugeValueText,
@@ -38,6 +46,7 @@ import {
   monoWidth,
   SCROLLBAR,
   specThresholds,
+  WHY_GAP,
   type GaugeLayout,
 } from './gaugeLayout';
 import { BAR_FONT } from './layout';
@@ -126,6 +135,7 @@ function rampStops(
 /** Keys and bands of a row set, kept while its layout holds (ADR-0047: no per-scroll garbage). */
 interface Bands {
   readonly sig: string;
+  readonly scales: BargaugeSpec['tileScale'];
   readonly keys: readonly string[];
   readonly bands: readonly BarHit[];
 }
@@ -143,15 +153,14 @@ function bandsOf(spec: BargaugeSpec, rows: readonly CategoryRow[], lay: GaugeLay
     spec.scale.max,
   ].join('|');
   const hit = bandCache.get(rows);
-  if (hit?.sig === sig) return hit;
-  const { min, max } = spec.scale;
-  const frac = (v: number): number =>
+  if (hit?.sig === sig && hit.scales === spec.tileScale) return hit;
+  const frac = (v: number, { min, max }: ValueRange): number =>
     Number.isFinite(v) ? Math.min(1, Math.max(0, (v - min) / (max - min))) : 0;
   const len = lay.horizontal ? lay.track1 - lay.track0 : lay.track0 - lay.track1;
   const bands = rows.map((r, k): BarHit => {
     const lo = (lay.horizontal ? lay.viewport.y : lay.viewport.x) + k * lay.pitch;
     const centre = lo + lay.pitch / 2;
-    const end = frac(r.value) * len;
+    const end = frac(r.value, spec.tileScale?.[r.key]?.scale ?? spec.scale) * len;
     return {
       key: r.key,
       index: k,
@@ -167,7 +176,7 @@ function bandsOf(spec: BargaugeSpec, rows: readonly CategoryRow[], lay: GaugeLay
       },
     };
   });
-  const out = { sig, keys: rows.map((r) => r.key), bands };
+  const out = { sig, scales: spec.tileScale, keys: rows.map((r) => r.key), bands };
   bandCache.set(rows, out);
   return out;
 }
@@ -200,6 +209,8 @@ function drawFill(
   i: LayerInput,
   spec: BargaugeSpec,
   th: Thresholds | null,
+  /** The colour of a row without a state's: its series', or muted when it is not judged. */
+  own: string,
   r: CategoryRow,
   g: Track,
   horizontal: boolean,
@@ -222,7 +233,7 @@ function drawFill(
       ctx.fillStyle = !lit
         ? colours.chip
         : th === null
-          ? seriesColour(colours, r)
+          ? own
           : colours.state[stateOf(th, at) ?? 'ok'];
       const off = k * (LCD_SEGMENT + LCD_GAP);
       if (horizontal) ctx.fillRect(g.x + off, g.y, LCD_SEGMENT, g.h);
@@ -231,7 +242,7 @@ function drawFill(
     return finite && along > 0 ? box : null;
   }
   if (!(along > 0) || !finite) return null;
-  const solid = r.state !== null && th !== null ? colours.state[r.state] : seriesColour(colours, r);
+  const solid = r.state !== null && th !== null ? colours.state[r.state] : own;
   if (spec.mode === 'basic' || i.plain === true) {
     ctx.fillStyle = solid;
   } else if (th !== null) {
@@ -372,8 +383,6 @@ export function drawBargauge(
   };
   const model: LayerModel = { summary, pick, labelW: 0, valueDomain: null, bandHeld: false };
   if (!(len > 0) || rows.length === 0) return model;
-  const th = specThresholds(spec);
-  const { min, max } = spec.scale;
   const grow = i.barMotion?.grow ?? 1;
   const plain = i.plain === true;
   const matched = matchedKeys(i.selection, keys);
@@ -390,6 +399,11 @@ export function drawBargauge(
   for (let k = first; k <= last; k++) {
     const r = rows[k];
     if (r === undefined) continue;
+    const at = tileSpec(spec, r.key);
+    const th = specThresholds(at);
+    const { min, max } = at.scale;
+    const why = unjudgedText(spec, r.key);
+    const own = why === null ? seriesColour(colours, r) : colours.axisText;
     const lo = (horizontal ? lay.viewport.y : lay.viewport.x) + k * lay.pitch - off;
     const centre = lo + lay.pitch / 2;
     const across = Math.round(centre - lay.thick / 2);
@@ -410,13 +424,13 @@ export function drawBargauge(
       }
     }
     const v = Number.isFinite(r.value) ? Math.min(max, Math.max(min, r.value)) : min;
-    const box = drawFill(i, spec, th, r, g, horizontal, ((v - min) / (max - min)) * grow);
+    const box = drawFill(i, at, th, own, r, g, horizontal, ((v - min) / (max - min)) * grow);
     if (plain) {
       ctx.strokeStyle = FORCED_OUTLINE;
       ctx.lineWidth = 1;
       ctx.strokeRect(g.x + 0.5, g.y + 0.5, g.w - 1, g.h - 1);
     }
-    drawTicks(i, spec, g, horizontal);
+    drawTicks(i, at, g, horizontal);
     if (hit && box !== null) drawFocusRing(ctx, colours, box.x, box.y, box.w, box.h);
     // T25-006: a selection dims the names and values too; the hover dims only the fill.
     ctx.globalAlpha = matched !== null ? alpha : 1;
@@ -428,6 +442,12 @@ export function drawBargauge(
       if (name !== null) {
         ctx.textAlign = 'left';
         ctx.fillText(name, space['2'], centre);
+        // Why the row has no state, after its name where the column has the room (#565).
+        const x = space['2'] + ctx.measureText(name).width + WHY_GAP;
+        if (why !== null && x + ctx.measureText(why).width <= lay.nameW - space['2']) {
+          ctx.fillStyle = colours.text;
+          ctx.fillText(why, x, centre);
+        }
       }
       drawValue(i, spec, r, right, centre, 'right');
     } else {
@@ -437,7 +457,13 @@ export function drawBargauge(
         ctx.translate(centre, lay.track0 + space['1']);
         ctx.rotate(-Math.PI / 2);
         ctx.textAlign = 'right';
-        ctx.fillText(name, 0, 0);
+        const w = why === null ? 0 : ctx.measureText(why).width + WHY_GAP;
+        const both = w > 0 && ctx.measureText(name).width + w <= lay.nameW - space['1'];
+        ctx.fillText(name, both ? -w : 0, 0);
+        if (why !== null && both) {
+          ctx.fillStyle = colours.text;
+          ctx.fillText(why, 0, 0);
+        }
         ctx.restore();
       }
       drawValue(i, spec, r, centre, lay.track1 - lay.valueW / 2, 'center');

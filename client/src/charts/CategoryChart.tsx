@@ -23,7 +23,7 @@ import type { BarContext } from '../vis/barAction';
 import { barLayout } from '../engine/canvas2d/barLayout';
 import { BAR_FONT } from '../engine/canvas2d/layout';
 import type { Measure } from '../engine/canvas2d/text';
-import { formatHourMinute, formatValue } from '../i18n/format';
+import { formatHourMinute } from '../i18n/format';
 import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
 import { cx } from '../kit/cx';
@@ -32,6 +32,7 @@ import { useTimeZone } from '../state/timeZone';
 import { useTimeContext } from '../state/useTimeContext';
 import { font } from '../styles/tokens';
 import { barHint } from '../vis/barAction';
+import { formatField, formatOf } from '../vis/fieldFormat';
 import { fitBarchart, type BarchartFit, type BarchartModel } from '../vis/barchart';
 import styles from './CategoryChart.module.css';
 import { ChartFrame, type ChartFrameProps, type FrameSize } from './ChartFrame';
@@ -110,7 +111,9 @@ export function markLines(
     const gap = baselineGap(o.model);
     if (gap !== null) out.push(gap);
     else if (row.baseline !== null && Number.isFinite(row.baseline)) {
-      out.push(t('chart.bar.baseline', { value: formatValue(row.baseline, o.model.spec.unit) }));
+      const { fieldFormat, unit } = o.model.spec;
+      const value = formatField(row.baseline, formatOf(fieldFormat, row.key, unit));
+      out.push(t('chart.bar.baseline', { value }));
     }
   }
   if (o.context !== undefined) {

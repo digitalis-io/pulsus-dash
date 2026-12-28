@@ -13,7 +13,14 @@ import type { VisOptions } from '../api/types';
 import { barchartOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import type { CapCounts, CategoryRow, Coverage, FrameData, Reducer, State } from '../data/frames';
-import type { BarchartSpec, SummaryFacts, ThresholdState, Unit, ValueRange } from '../engine/api';
+import type {
+  BarchartSpec,
+  FieldFormats,
+  SummaryFacts,
+  ThresholdState,
+  Unit,
+  ValueRange,
+} from '../engine/api';
 import { barLayout, minPlotPx } from '../engine/canvas2d/barLayout';
 import { categoryExtent } from '../engine/canvas2d/layout';
 import { t } from '../i18n/t';
@@ -32,6 +39,7 @@ import {
   type PanelRows,
 } from './reduce';
 import { SEVERITY, thresholdLines, type Thresholds } from './thresholds';
+import { markFields, type PlanFields } from './tileFields';
 import {
   capGroups,
   categoryPlans,
@@ -167,11 +175,13 @@ export function barchartModel(
     /** The panel's legend name template (#204): the marks' base names; absent = none. */
     readonly legendFormat?: string | null;
     readonly base?: Exclude<ExploreResult, { kind: 'string' }> | null;
+    /** The panel's field settings (#565); absent: none. */
+    readonly fields?: PlanFields | undefined;
   },
 ): BarchartModel {
   const b = barchartOptions(o.options);
   const { unit } = o;
-  const spec: BarchartSpec = {
+  const spec: BarchartSpec & { fieldFormat?: FieldFormats } = {
     kind: 'barchart',
     title: o.title,
     unit,
@@ -190,11 +200,15 @@ export function barchartModel(
     legendFormat: o.legendFormat ?? null,
     exclude: b.groupBy,
   });
+  // A new name comes after the sort: it moves no bar and changes no colour (T28-006).
+  const f = markFields(c.rows, o.fields, unit);
+  const rows = f === null ? c.rows : c.rows.map(f.named);
+  if (f?.formats !== undefined) spec.fieldFormat = f.formats;
   return {
     // An instant answer and a scalar aren't reduced.
     single: SINGLE.includes(b.reducer) || r.kind !== 'series' || r.source === 'instant',
     spec,
-    all: c.rows,
+    all: rows,
     label: c.label,
     duplicates: c.duplicates,
     conflicts: c.conflicts,
@@ -203,8 +217,7 @@ export function barchartModel(
     min: b.min,
     max: b.max,
     result: r,
-    groups:
-      b.groupBy === null ? null : groupedModel(c.rows, c.label, b.groupBy, b.groupMode, b.sort),
+    groups: b.groupBy === null ? null : groupedModel(rows, c.label, b.groupBy, b.groupMode, b.sort),
   };
 }
 
@@ -252,10 +265,10 @@ export function fitBarchart(
 ): BarchartFit {
   if (m.groups !== null) return fitGrouped(m, m.groups, size, measure);
   const { width, height } = size;
-  const unit = m.spec.unit;
+  const { unit, fieldFormat: formats } = m.spec;
   const n = m.all.length;
   const cap = barCap(categoryExtent(m.spec, width, height));
-  const facts = summaryFacts('barchart', m.spec.title, m.result, m.all, unit, m.baseline);
+  const facts = summaryFacts('barchart', m.spec.title, m.result, m.all, unit, m.baseline, formats);
   const coverageOf = (drawn: Capped<CategoryRow>, outside: number): Coverage =>
     categoryCoverage({
       all: m.all,
@@ -269,9 +282,9 @@ export function fitBarchart(
   const tooSmall = (): BarchartFit => ({
     notice: 'tooSmall',
     cap,
-    text: tooSmallText(m.all, unit),
+    text: tooSmallText(m.all, unit, formats),
     coverage: coverageOf({ drawn: [], kept: NOTHING_KEPT }, 0),
-    rows: panelRows('barchart', m.all, [], unit),
+    rows: panelRows('barchart', m.all, [], unit, formats),
     facts,
   });
   if ((n >= 2 && cap < 2) || (n === 1 && cap < 1)) return tooSmall();
@@ -304,7 +317,7 @@ export function fitBarchart(
     spec,
     data: { kind: 'categories', categories: drawn, coverage },
     coverage,
-    rows: panelRows('barchart', m.all, drawn, unit),
+    rows: panelRows('barchart', m.all, drawn, unit, formats),
     facts,
     hidden,
   };
@@ -358,11 +371,11 @@ function fitGrouped(
   measure: (text: string) => number,
 ): BarchartFit {
   const { width, height } = size;
-  const unit = m.spec.unit;
+  const { unit, fieldFormat: formats } = m.spec;
   const band =
     g.mode === 'grouped' ? Math.max(BAND_PX, GROUP_BAND_PX * g.cap.drawn.length) : BAND_PX;
   const cap = barCap(categoryExtent(m.spec, width, height), band);
-  const facts = summaryFacts('barchart', m.spec.title, m.result, m.all, unit, m.baseline);
+  const facts = summaryFacts('barchart', m.spec.title, m.result, m.all, unit, m.baseline, formats);
   const coverageOf = (drawn: readonly CategoryRow[], outside: number): Coverage =>
     categoryCoverage({
       all: m.all,
@@ -374,11 +387,11 @@ function fitGrouped(
       conflicts: m.conflicts,
     });
   const nothing = coverageOf([], 0);
-  const none = panelRows('barchart', m.all, [], unit);
+  const none = panelRows('barchart', m.all, [], unit, formats);
   const tooSmall = (): BarchartFit => ({
     notice: 'tooSmall',
     cap,
-    text: tooSmallText(m.all, unit),
+    text: tooSmallText(m.all, unit, formats),
     coverage: nothing,
     rows: none,
     facts,
@@ -529,7 +542,7 @@ function fitGrouped(
     },
     planned: {
       data: { kind: 'categories', categories: rows, coverage },
-      rows: panelRows('barchart', m.all, rows, unit),
+      rows: panelRows('barchart', m.all, rows, unit, formats),
       coverage,
     },
   };

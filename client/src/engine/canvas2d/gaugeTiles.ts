@@ -6,7 +6,9 @@
  * (`vis/gauge.ts`), so a button covers its tile exactly. No CSS modules, so the e2e specs can read it.
  */
 import { font, space } from '../../styles/tokens';
-import type { BulletSpec, GaugeRange, GaugeSpec, PlotRect, ValueRange } from '../api';
+import { t } from '../../i18n/t';
+import { formatOf } from '../../vis/fieldFormat';
+import type { BargaugeSpec, BulletSpec, GaugeRange, GaugeSpec, PlotRect, ValueRange } from '../api';
 import { statGrid, TILE_GAP } from './statLayout';
 
 /** The arc's sweep (T22-032): 240°, open at the bottom. */
@@ -154,6 +156,37 @@ export function bandAlpha(kind: 'gauge' | 'bullet', b: GaugeRange, current: bool
   if (b.state === 'ok') return 1;
   if (kind === 'gauge') return current ? 1 : 0.35;
   return current ? 0.3 : 0.18;
+}
+
+/**
+ * `spec` as tile or row `key` draws it (#565): its unit and, where it has one, its own scale and bands. One
+ * that the panel does not judge has no steps and no target. `spec` itself where nothing is its own.
+ */
+export function tileSpec<S extends GaugeSpec | BulletSpec | BargaugeSpec>(spec: S, key: string): S {
+  const own = spec.tileScale?.[key];
+  const { unit } = formatOf(spec.fieldFormat, key, spec.unit);
+  if (own === undefined) return unit === spec.unit ? spec : { ...spec, unit };
+  const at: S & { thresholds?: unknown; direction?: unknown } = {
+    ...spec,
+    unit,
+    scale: own.scale,
+    ...(spec.kind === 'bargauge' ? {} : { ranges: own.ranges }),
+    ...(spec.kind === 'bullet' && !own.judged ? { target: null } : {}),
+  };
+  if (!own.judged) {
+    delete at.thresholds;
+    delete at.direction;
+  }
+  return at;
+}
+
+/** Why tile or row `key` has no state though the panel judges its values; null when it is judged. */
+export function unjudgedText(
+  spec: Pick<GaugeSpec | BulletSpec | BargaugeSpec, 'tileScale' | 'thresholds'>,
+  key: string,
+): string | null {
+  if (spec.tileScale?.[key]?.judged !== false) return null;
+  return t(spec.thresholds === undefined ? 'gauge.noTarget' : 'gauge.noThresholds');
 }
 
 /** Whether any of a gauge's tiles `rects` is too small for an arc (`Arc hidden: tile too small`). */

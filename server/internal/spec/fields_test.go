@@ -171,7 +171,7 @@ func TestFieldsRules(t *testing.T) {
 		{"stat", "stat", `{"defaults":{"decimals":2,"noValue":"n/a"},"overrides":[{"match":{"by":"query","ref":"B"},"set":{"min":0,"max":5}}]}`, ""},
 		{"empty", "line", `{}`, ""},
 		{"none", "line", `{"overrides":[]}`, ""},
-		{"pie", "pie", `{}`, "/panels/0/vis/fields board.json.unknownKey"},
+		{"heatmap", "heatmap", `{}`, "/panels/0/vis/fields board.json.unknownKey"},
 		{"stat axis", "stat", `{"overrides":[{"match":{"by":"name","name":"a"},"set":{"axisPlacement":"left"}}]}`,
 			"/panels/0/vis/fields/overrides/0/set/axisPlacement board.json.unknownKey"},
 		{"regex", "line", `{"overrides":[{"match":{"by":"regex","pattern":"\\b"},"set":{"decimals":1}}]}`,

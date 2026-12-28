@@ -49,8 +49,9 @@ import (
 // options.pieStyle (T22 §6.5.3); 36, the table-fields version, adds a table's vis.fields and the
 // date units of its columns (#888, T28 §6); 37, the min-step version, adds a query's dataInterval and a
 // data panel's minStep (#888, ADR-0092); 38, the all-listed version, adds a variable's allMode (#888,
-// SRF-017). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 38 // adds a variable's allMode, the all-listed version (SRF-017)
+// SRF-017); 39, the tile-fields version, adds vis.fields to the kinds gauge, bullet, bargauge, barchart
+// and pie (#565, T28 §6). Each version is a subset of the next.
+const BoardSchemaVersion int64 = 39 // adds vis.fields to five more kinds, the tile-fields version (T28 §6)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -167,8 +168,8 @@ type Vis struct {
 	// Axes are the value axes (board spec v24, the axes version, #408, T27 §6): line and bars
 	// take both, a heatmap its left axis's scale only.
 	Axes *Axes `json:"axes,omitempty"`
-	// Fields are a line's or stat's field defaults and overrides (board spec v31, the
-	// field-config version, #421, T28 §6).
+	// Fields are the field defaults and overrides (board spec v31, the field-config version, #421,
+	// T28 §6) of the kinds of fieldKindProps.
 	Fields *FieldConfig `json:"fields,omitempty"`
 }
 

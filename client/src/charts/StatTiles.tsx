@@ -31,12 +31,12 @@ import type {
   TimeWindow,
 } from '../engine/api';
 import type { Coverage } from '../data/frames';
-import { gaugeTileRects } from '../engine/canvas2d/gaugeTiles';
+import { gaugeTileRects, tileSpec, unjudgedText } from '../engine/canvas2d/gaugeTiles';
 import { statGrid } from '../engine/canvas2d/statLayout';
-import { formatRange, formatValue } from '../i18n/format';
+import { formatRange } from '../i18n/format';
 import { useTimeZone } from '../state/timeZone';
 import { vsTarget } from '../vis/gauge';
-import { formatField, formatOf } from '../vis/fieldFormat';
+import { formatField, formatMark, formatOf } from '../vis/fieldFormat';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { StateEncoding } from '../theme/stateEncoding';
@@ -56,26 +56,31 @@ export function tileRects(spec: TileSpec, n: number, w: number, h: number): Plot
   return spec.kind === 'stat' ? statGrid(n, w, h, spec.orientation) : gaugeTileRects(spec, n, w, h);
 }
 
-/** A bullet's target, or null (a stat and a gauge have none). */
-const targetOf = (spec: TileSpec): number | null => (spec.kind === 'bullet' ? spec.target : null);
+/** A bullet tile's target, or null (a stat and a gauge have none, nor has a tile it does not judge). */
+const targetOf = (spec: TileSpec, x: StatTile): number | null =>
+  spec.kind === 'bullet' ? tileSpec(spec, x.key).target : null;
 
-/** A tile's field format (#421, ADR-0071): a stat's by key, else the spec's unit at 3 digits. */
-function tileFormat(spec: TileSpec, x: StatTile): FieldFormat {
-  return formatOf(spec.kind === 'stat' ? spec.fieldFormat : undefined, x.key, spec.unit);
+/** A tile's field format (#421, #565, ADR-0071), else the spec's unit at 3 digits. */
+const tileFormat = (spec: TileSpec, x: StatTile): FieldFormat =>
+  formatOf(spec.fieldFormat, x.key, spec.unit);
+
+/** A tile's state as text, or why the panel's thresholds or target do not judge it; null for neither. */
+function stateText(spec: TileSpec, x: StatTile, glyph: boolean): string | null {
+  if (x.state === null) return spec.kind === 'stat' ? null : unjudgedText(spec, x.key);
+  const label = t(StateEncoding[x.state].label);
+  return glyph ? `${StateEncoding[x.state].glyph} ${label}` : label;
 }
 
 /** A tile's value text: its field format; no finite value reads its no-value text, else no data. */
-function tileValue(spec: TileSpec, x: StatTile): string {
-  const f = tileFormat(spec, x);
-  return Number.isFinite(x.value) ? formatField(x.value, f) : (f.noValue ?? t('chart.bar.noData'));
-}
+const tileValue = (spec: TileSpec, x: StatTile): string =>
+  formatMark(x.value, tileFormat(spec, x), t('chart.bar.noData'));
 
 /** A gauge's or bullet's `target <v>` and `vs target` texts (T22-033, T22-034); none for a stat. */
 function targetLines(spec: TileSpec, x: StatTile): string[] {
-  const goal = targetOf(spec);
+  const goal = targetOf(spec, x);
   if (goal === null) return [];
   const vs = vsTarget(x.value, goal, null);
-  const lines = [t('gauge.target', { value: formatValue(goal, spec.unit) })];
+  const lines = [t('gauge.target', { value: formatField(goal, tileFormat(spec, x)) })];
   if (vs !== null) lines.push(vs.text);
   return lines;
 }
@@ -104,10 +109,17 @@ export function tileTarget(x: StatTile, spec: TileSpec, window: TimeWindow): Mar
       mark,
       members: null,
       unit: tileFormat(spec, x).unit,
+      ...(spec.fieldFormat?.[x.key] === undefined ? {} : { format: tileFormat(spec, x) }),
       window,
       query: null,
       // A gauge's and bullet's target and scale (T22-034).
-      ...(spec.kind === 'stat' ? {} : { target: targetOf(spec), scale: spec.scale }),
+      ...(spec.kind === 'stat'
+        ? {}
+        : {
+            target: targetOf(spec, x),
+            scale: tileSpec(spec, x.key).scale,
+            unjudged: unjudgedText(spec, x.key),
+          }),
     },
   };
 }
@@ -116,8 +128,8 @@ export function tileTarget(x: StatTile, spec: TileSpec, window: TimeWindow): Mar
 export function tileLines(spec: TileSpec, x: StatTile, coverage: Coverage | null): string[] {
   const value = tileValue(spec, x);
   const lines = [x.name === '' ? spec.title : x.name, value];
-  if (x.state !== null)
-    lines.push(`${StateEncoding[x.state].glyph} ${t(StateEncoding[x.state].label)}`);
+  const state = stateText(spec, x, true);
+  if (state !== null) lines.push(state);
   lines.push(...targetLines(spec, x));
   if (spec.baselineOffset === undefined) return lines;
   // The panel's note says it.
@@ -131,7 +143,7 @@ export function tileLines(spec: TileSpec, x: StatTile, coverage: Coverage | null
     lines.push(d.text);
     lines.push(
       t('stat.baselineAgo', {
-        value: formatValue(x.baseline, spec.unit),
+        value: formatField(x.baseline, tileFormat(spec, x)),
         offset: t(`stat.offset.${spec.baselineOffset}`),
       }),
     );
@@ -147,10 +159,9 @@ export function tileLines(spec: TileSpec, x: StatTile, coverage: Coverage | null
 function tileName(spec: TileSpec, x: StatTile, delta: string | null): string {
   const name = x.name === '' ? spec.title : x.name;
   const value = tileValue(spec, x);
+  const state = stateText(spec, x, false);
   const head =
-    x.state === null
-      ? t('stat.tile', { name, value })
-      : t('stat.tile.state', { name, value, state: t(StateEncoding[x.state].label) });
+    state === null ? t('stat.tile', { name, value }) : t('stat.tile.state', { name, value, state });
   const parts = [head, ...targetLines(spec, x)];
   if (delta !== null) parts.push(delta);
   return parts.join(', ');

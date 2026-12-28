@@ -7,8 +7,8 @@
  */
 import { selectionOf } from '../charts/inspectTarget';
 import type { CategoryRow, Mark } from '../data/frames';
-import type { PickEvent, TimeWindow } from '../engine/api';
-import type { Unit } from '../i18n/format';
+import type { PickEvent, ThresholdLine, TileScales, TimeWindow } from '../engine/api';
+import { unjudgedText } from '../engine/canvas2d/gaugeTiles';
 import { t } from '../i18n/t';
 import type { InspectOrigin, InspectorTarget, Selection } from '../inspector/types';
 import type { BoardFilter } from '../state/boardParams';
@@ -35,7 +35,11 @@ export type BarAction =
  * `BarchartModel` or a bar gauge's `BargaugeModel` (ADR-0047: the same interactions).
  */
 export type BarModel = Pick<BarchartModel, 'all' | 'label'> & {
-  readonly spec: { readonly unit: Unit; readonly kind?: string };
+  readonly spec: Pick<BarchartModel['spec'], 'unit' | 'fieldFormat'> & {
+    readonly kind?: string;
+    readonly tileScale?: TileScales;
+    readonly thresholds?: readonly ThresholdLine[];
+  };
 };
 
 export interface BarContext {
@@ -66,6 +70,8 @@ export function barAction(e: PickEvent, c: BarContext): BarAction {
   const row =
     c.model.all.find((r) => r.key === key) ?? c.drawn?.find((r) => r.key === key && r.members);
   if (row === undefined) return { kind: 'none' };
+  const spec: BarModel['spec'] = c.model.spec;
+  const format = spec.fieldFormat?.[row.key];
   const target: Extract<InspectorTarget, { type: 'mark' }> = {
     type: 'mark',
     target: {
@@ -83,7 +89,9 @@ export function barAction(e: PickEvent, c: BarContext): BarAction {
         ...(row.colourIndex === undefined ? {} : { colourIndex: row.colourIndex }),
       },
       members: row.members,
-      unit: c.model.spec.unit,
+      unit: format?.unit ?? spec.unit,
+      ...(format === undefined ? {} : { format }),
+      ...('tileScale' in spec ? { unjudged: unjudgedText(spec, row.key) } : {}),
       window: c.window,
       query: c.origin.query,
     },

@@ -276,14 +276,17 @@ export function summaryLabel(spec: VisSpec, s: FrameSummary, tz: string): string
   const base =
     spec.kind === 'barchart'
       ? t('chart.bar.label', { title: spec.title, count: s.seriesShown })
-      : spec.kind === 'bargauge'
-        ? t('chart.gauge.label', {
-            title: spec.title,
-            count: s.seriesShown,
-            min: formatValue(spec.scale.min, spec.unit),
-            max: formatValue(spec.scale.max, spec.unit),
-          })
-        : summaryBase(spec, s, tz);
+      : spec.kind === 'bargauge' && spec.tileScale !== undefined
+        ? // No one range holds the rows (#565).
+          t('chart.gauge.labelOwn', { title: spec.title, count: s.seriesShown })
+        : spec.kind === 'bargauge'
+          ? t('chart.gauge.label', {
+              title: spec.title,
+              count: s.seriesShown,
+              min: formatValue(spec.scale.min, spec.unit),
+              max: formatValue(spec.scale.max, spec.unit),
+            })
+          : summaryBase(spec, s, tz);
   const th = thresholdsText(spec);
   const withThresholds = th === '' ? base : `${base} ${th}`;
   let count = 0;
@@ -309,6 +312,20 @@ function summaryBase(
 ): string {
   const unit = valueUnit(spec);
   const v = (x: number | null): string => (x === null ? '—' : formatValue(x, unit));
+  // Tiles with units of their own have no common min and max: their buttons have the values (#565).
+  const own =
+    spec.kind === 'stat' || spec.kind === 'gauge' || spec.kind === 'bullet'
+      ? Object.values(spec.fieldFormat ?? {})
+      : [];
+  if (own.some((f) => JSON.stringify(f.unit) !== JSON.stringify(unit))) {
+    return t('chart.summaryOwn', {
+      title: spec.title,
+      kind: t(KIND[spec.kind]),
+      count: s.seriesTotal,
+      noun: t('chart.noun.series'),
+      range: formatRangeShort(s.fromMs, s.toMs, tz),
+    });
+  }
   const text = t('chart.summary', {
     title: spec.title,
     kind: t(KIND[spec.kind]),

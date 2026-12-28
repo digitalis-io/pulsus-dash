@@ -17,7 +17,7 @@ import {
   pieWhole,
   type PieWhole,
 } from '../engine/canvas2d/pieLayout';
-import { formatHourMinute, formatValue } from '../i18n/format';
+import { formatHourMinute } from '../i18n/format';
 import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
 import { cx } from '../kit/cx';
@@ -27,6 +27,7 @@ import { useTimeContext } from '../state/useTimeContext';
 import { StateEncoding } from '../theme/stateEncoding';
 import { useChartPatterns } from '../theme/useChartPatterns';
 import { barHint, type BarContext } from '../vis/barAction';
+import { formatField, formatOf } from '../vis/fieldFormat';
 import { fitPie, type PieFit, type PieModel } from '../vis/pie';
 import { coverageText } from '../vis/reduce';
 import categoryStyles from './CategoryChart.module.css';
@@ -63,9 +64,10 @@ export function wedgeLines(
     readonly timeZone: string;
   },
 ): string[] {
+  const { fieldFormat, unit } = o.model.spec;
   const out = [percentText(row, o.whole)];
   for (const m of row.members ?? [])
-    out.push(`${m.name} ${formatValue(m.value, o.model.spec.unit)}`);
+    out.push(`${m.name} ${formatField(m.value, formatOf(fieldFormat, m.key, unit))}`);
   if (o.context !== undefined) {
     const hint = barHint(row, { model: o.model, surface: o.context.surface });
     if (hint !== null) out.push(hint);
@@ -169,7 +171,9 @@ function Legend({
                   ? r.name
                   : t('pie.legend.otherOf', { names: r.members.map((m) => m.name).join(', ') })}
               </span>
-              <span className={cx(styles['value'])}>{pieValueText(r, spec.unit)}</span>
+              <span className={cx(styles['value'])}>
+                {pieValueText(r, formatOf(spec.fieldFormat, r.key, spec.unit))}
+              </span>
               <span className={cx(styles['percent'])}>{percentText(r, whole)}</span>
             </button>
             {/* The aggregate's members as their own buttons, while it holds a share. */}

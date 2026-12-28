@@ -123,7 +123,8 @@ import {
 } from './chartText';
 import { geoTooltip, hoverItemOf, statTarget, targetOf } from './inspectTarget';
 import { StatTiles } from './StatTiles';
-import { arcHidden, gaugeTileRects } from '../engine/canvas2d/gaugeTiles';
+import { formatOf } from '../vis/fieldFormat';
+import { arcHidden, gaugeTileRects, unjudgedText } from '../engine/canvas2d/gaugeTiles';
 import { laneNames } from '../vis/laneNames';
 import { tooltipOf, withoutTooltip } from '../vis/tooltip';
 import { namedHover, seriesNames } from '../vis/legendFormat';
@@ -1895,6 +1896,12 @@ function ChartFrameBody({
           row={markRow}
           unit={spec.unit}
           ghost={spec.kind === 'barchart' && spec.ghost}
+          {...(markRow === undefined
+            ? {}
+            : {
+                format: formatOf(spec.fieldFormat, markRow.key, spec.unit),
+                unjudged: spec.kind === 'bargauge' ? unjudgedText(spec, markRow.key) : null,
+              })}
           {...(markLines === undefined || markRow === undefined
             ? {}
             : { lines: markLines(markRow) })}

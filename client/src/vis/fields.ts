@@ -5,8 +5,8 @@
  * (`formatField`, ADR-0071). Pure, the main thread; the engine's `dash-fieldcfg` mirrors it on the
  * shared corpus `api/fixtures/field-config/` (VIZ-057).
  *
- * A field is one series of a line (its shown name, `seriesDisplayName`), one tile of a stat (its
- * T22-004 name) or one column of a table (its built-in header, `vis/table/columns.ts`; v36). Matchers read normalised names (U+000A, U+000D, U+2028 and U+2029 as a space):
+ * A field is one series of a line (its shown name, `seriesDisplayName`), one tile, bar or slice of a stat,
+ * gauge, bullet, bar gauge, bar chart or pie (its T22-004 name; v39 but for the stat, `tileFields.ts`) or one column of a table (its built-in header, `vis/table/columns.ts`; v36). Matchers read normalised names (U+000A, U+000D, U+2028 and U+2029 as a space):
  * `name` equals the shown name or the label text (`seriesName`, `scalar` for a scalar); `regex`
  * fully matches the shown name with the portable subset (`regexVm.ts`, never `RegExp`; a subject
  * over 256 code points never matches; a pattern that does not compile matches nothing); `type` is
@@ -49,6 +49,8 @@ export interface FieldInfo {
   readonly labelText: string;
   readonly labels: Labels;
   readonly type: 'number' | 'string' | 'time' | 'boolean';
+  /** The colour a pie gave its slice (`withPartColours`); absent: the field's own. */
+  readonly colourIndex?: number;
   /** A table column of no one query has no ref: no `query` matcher selects it. */
   readonly source: { readonly ref: FieldRef | null; readonly rateApplied: boolean };
 }
@@ -280,8 +282,11 @@ export function lineFieldInfos(
   }));
 }
 
-/** A stat's fields: one per tile, by its T22-004 name; a scalar's label text is `scalar`. */
-export function tileFieldInfos(tiles: readonly StatTile[], s: FieldSources): readonly FieldInfo[] {
+/** One field per tile, bar or slice, by its T22-004 name; a scalar's label text is `scalar`. */
+export function tileFieldInfos(
+  tiles: readonly (Pick<StatTile, 'key' | 'labels' | 'name'> & { readonly colourIndex?: number })[],
+  s: FieldSources,
+): readonly FieldInfo[] {
   return tiles.map((x) => ({
     key: x.key,
     shownName: x.name,
@@ -289,6 +294,7 @@ export function tileFieldInfos(tiles: readonly StatTile[], s: FieldSources): rea
     labels: x.labels,
     type: 'number',
     source: sourceOf(s, x.key),
+    ...(x.colourIndex === undefined ? {} : { colourIndex: x.colourIndex }),
   }));
 }
 
@@ -331,10 +337,28 @@ function selects(
   }
 }
 
-/** The kinds whose fields are resolved: a line's series, a stat's tiles, a table's columns. */
-export type FieldsKind = 'line' | 'stat' | 'table';
-export const fieldsKindOf = (kind: PanelVis['kind']): FieldsKind =>
-  kind === 'stat' || kind === 'table' ? kind : 'line';
+/**
+ * What the fields of a kind are: a line's series, a stat's tiles, a table's columns; the tiles of a gauge
+ * or bullet, the bars of a bar gauge or bar chart, the slices of a pie (#565).
+ */
+export type FieldsKind = 'line' | 'stat' | 'table' | 'tiles' | 'bars' | 'slices';
+export function fieldsKindOf(kind: PanelVis['kind']): FieldsKind {
+  switch (kind) {
+    case 'stat':
+    case 'table':
+      return kind;
+    case 'gauge':
+    case 'bullet':
+      return 'tiles';
+    case 'bargauge':
+    case 'barchart':
+      return 'bars';
+    case 'pie':
+      return 'slices';
+    default:
+      return 'line';
+  }
+}
 
 /**
  * Every field's resolved properties (T28-001): the panel unit (`panelUnits`, rated per the field's
@@ -355,7 +379,7 @@ export function resolveFields(
   const line = kind === 'line';
   const table = kind === 'table';
   // A table's numbers have the units of any value, never a heatmap's bounds.
-  const drawn = table ? 'line' : kind;
+  const drawn = kind === 'stat' ? kind : 'line';
   const unitBy = [panelUnits(vis, drawn, false).value, panelUnits(vis, drawn, true).value] as const;
   const own = line ? d : kind === 'stat' ? vis.options : undefined;
   const baseMin = own?.min ?? null;

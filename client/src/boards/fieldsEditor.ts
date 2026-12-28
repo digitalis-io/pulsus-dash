@@ -19,6 +19,7 @@ import { t } from '../i18n/t';
 import { fieldsKindOf, normaliseName, resolveFields, type FieldInfo } from '../vis/fields';
 import { overStyle } from '../vis/overStyle';
 import { plainOptions } from '../vis/style';
+import { panelApplies } from '../vis/tileFields';
 import { dateOf } from '../vis/units';
 import { fieldMessage } from './fieldMessages';
 import { FIELD_KIND_PROPS } from './fields';
@@ -230,6 +231,21 @@ export function propError(vis: Vis, at: 'defaults' | 'override', all: FieldProps
       ? { defaults: set }
       : { overrides: [{ match: { by: 'name', name: 'x' }, set }] },
   );
+}
+
+/** What a panel sets for its values, that a tile of another unit is without (#565). */
+export type PanelSetting = 'thresholds' | 'target' | 'limits';
+
+/** The settings of the panel that do not apply to a card's tiles, as `set` gives them another unit. */
+export function apartFrom(vis: Vis, set: FieldProps): readonly PanelSetting[] {
+  const tiles = vis.kind === 'gauge' || vis.kind === 'bullet' || vis.kind === 'bargauge';
+  if (!tiles || set.unit === undefined || panelApplies(vis.unit, set.unit)) return [];
+  const o = vis.options;
+  return [
+    ...((vis.thresholds?.steps.length ?? 0) > 0 ? (['thresholds'] as const) : []),
+    ...(vis.kind === 'bullet' && typeof o?.target === 'number' ? (['target'] as const) : []),
+    ...(o?.min !== undefined || o?.max !== undefined ? (['limits'] as const) : []),
+  ];
 }
 
 /** The fields each card's stored matcher selects (a draft's too), in card order. */

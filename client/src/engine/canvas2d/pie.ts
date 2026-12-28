@@ -13,6 +13,7 @@
  */
 import type { CategoryRow, Coverage } from '../../data/frames';
 import { formatValue, type Unit } from '../../i18n/format';
+import { formatOf } from '../../vis/fieldFormat';
 import { t } from '../../i18n/t';
 import { font, space } from '../../styles/tokens';
 import type { PieSpec, PieStyle } from '../api';
@@ -26,6 +27,7 @@ import {
   pieLayout,
   pieRowShare,
   pieRowWhole,
+  OTHER_PIE_KEY,
   pieTotalText,
   pieValueText,
   polar,
@@ -82,7 +84,7 @@ export function wedgeLabel(spec: PieSpec, row: CategoryRow, whole: PieWhole): st
     case 'name':
       return row.name;
     case 'value':
-      return pieValueText(row, spec.unit);
+      return pieValueText(row, formatOf(spec.fieldFormat, row.key, spec.unit));
     case 'percent':
       return whole.sum > 0 ? shareText(pieRowShare(row, whole) * 100) : null;
   }
@@ -288,7 +290,7 @@ export function drawPie(
   // The donut's hole holds the total (overflow-safe: `≥ ‹the largest part›` when the true sum
   // overflows) in figures sized to the hole, its caption `total` under them when there is room.
   if (l.room >= 1.5 * BAR_LABEL_HEIGHT) {
-    const text = pieTotalText(rows, spec.unit);
+    const text = pieTotalText(rows, formatOf(spec.fieldFormat, OTHER_PIE_KEY, spec.unit));
     const room = 2 * l.room * 0.78;
     let px = Math.max(font.size.md, Math.min(TOTAL_MAX_PX, Math.floor(l.room * 0.46)));
     ctx.font = totalFont(px);

@@ -1,6 +1,6 @@
 /**
- * The panel editor's Overrides section (#565 part A; T28 §4.2, VIZ-140, VIZ-144) on a line, stat or
- * table panel: the defaults of every field, then one card per override of chosen fields, in the order
+ * The panel editor's Overrides section (#565 part A; T28 §4.2, VIZ-140, VIZ-144) on a panel of a kind
+ * with fields (`FIELD_KINDS`): the defaults of every field, then one card per override of chosen fields, in the order
  * they apply. A card selects its fields (a name, a pattern, a type or a query), says how many of
  * the preview's fields it matches, in their colours, and sets the properties added to it.
  *
@@ -33,6 +33,7 @@ import {
   type HeldOverride,
 } from '../../boards/heldFields';
 import {
+  apartFrom,
   fitCard,
   inheritedStyles,
   isDraft,
@@ -66,6 +67,10 @@ import { Popover } from '../../kit/Popover';
 import { Select } from '../../kit/Select';
 import { SuggestField } from '../../kit/SuggestField';
 import { fieldsKindOf, type FieldInfo, type FieldsKind } from '../../vis/fields';
+import type { TileScales, ValueRange } from '../../engine/api';
+import { unitLabel } from '../../i18n/format';
+import { unitOf } from '../../vis/units';
+import { unitName } from './UnitField';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './FieldsSection.module.css';
 import { PropControl, propName, usePropEdits } from './FieldControls';
@@ -98,6 +103,8 @@ export interface FieldsSectionProps {
   readonly onWent?: () => void;
   /** The query's missing-data default from the preview's answer; null before one. */
   readonly implicitNulls: 'gap' | 'zero' | null;
+  /** The scales the preview draws: a tile's Min and Max show its range where it has none; else null. */
+  readonly scales: { readonly all: ValueRange; readonly own?: TileScales | undefined } | null;
   /** What the panel's kind refuses of its overrides (#565): goes and comes back with its card. */
   readonly held: HeldFields | null;
   /** A valid edit; `typing` when it came from a keystroke in a text field; `held` when it changed. */
@@ -109,12 +116,39 @@ const TYPES = ['number', 'string', 'time', 'boolean'] as const;
 /** The most colours a card shows of its fields. */
 const MAX_HUES = 4;
 
-/** The texts that name what the kind's fields are: series, tiles or columns. */
+/** The texts that name what the kind's fields are: series, tiles, columns, bars or slices. */
 const kindText = (
   id: 'all' | 'closingMatch' | 'draftMatch' | 'empty' | 'matchesNone' | 'with',
   kind: FieldsKind,
-): string =>
-  kind === 'table' ? tp(`editor.fields.${id}.table`) : t(`editor.fields.${id}.${kind}`);
+): string => {
+  switch (kind) {
+    case 'line':
+      return t(`editor.fields.${id}.line`);
+    case 'stat':
+    case 'tiles':
+      return t(`editor.fields.${id}.stat`);
+    default:
+      return tp(`editor.fields.${id}.${kind}`);
+  }
+};
+
+/** Which of the panel's settings do not apply to a card's tiles, and why; null when all do. */
+function apartText(vis: Vis, set: FieldProps): string | null {
+  const names = apartFrom(vis, set).map((id) => tp(`editor.fields.apart.${id}`));
+  const [a, b, c] = names;
+  if (a === undefined || vis.unit === undefined || set.unit === undefined) return null;
+  const what =
+    b === undefined
+      ? a
+      : c === undefined
+        ? tp('editor.fields.apart.two', { a, b })
+        : tp('editor.fields.apart.three', { a, b, c });
+  // Two units can have one sign, as the two of percent.
+  const sign = unitLabel(unitOf(vis.unit));
+  const unit = sign === null || sign === unitLabel(unitOf(set.unit)) ? unitName(vis.unit) : sign;
+  const one = names.length === 1 && what === tp('editor.fields.apart.target');
+  return tp(one ? 'editor.fields.apart.one' : 'editor.fields.apart.many', { what, unit });
+}
 
 /** The colours of `fields` in the chart (1 to 8), each once, in order. */
 function huesOf(fields: readonly FieldInfo[]): readonly number[] {
@@ -235,6 +269,7 @@ function Card(p: {
   /** What its series are drawn with without it (`inheritedStyles`). */
   readonly inherited: readonly VisOptions[];
   readonly implicitNulls: 'gap' | 'zero' | null;
+  readonly scales: FieldsSectionProps['scales'];
   readonly names: readonly string[];
   readonly refs: readonly string[];
   readonly errorAt: (suffix: string) => string | null;
@@ -270,6 +305,15 @@ function Card(p: {
   const fields = shown.filter((id) => id !== 'style');
   const addable = offered.filter((id) => !shown.includes(id));
   const newer = newerIn(card);
+  const apart = apartText(vis, card.set);
+  // The range that the card's one tile has now: several have several.
+  const only = matched?.length === 1 ? matched[0] : undefined;
+  const range =
+    p.scales === null
+      ? undefined
+      : only === undefined
+        ? null
+        : (p.scales.own?.[only.key]?.scale ?? p.scales.all);
   const hues = matched === null || !p.bySeries ? [] : huesOf(matched);
   const onMatch = (match: FieldMatcher, typing: boolean): void => {
     const ok = matchError(vis, match) === null;
@@ -402,7 +446,10 @@ function Card(p: {
                 set={card.set}
                 column={kind === 'table'}
                 {...(kind === 'table' && id === 'displayName'
-                  ? { placeholder: matched?.length === 1 ? (matched[0]?.shownName ?? '') : '' }
+                  ? { placeholder: only?.shownName ?? '' }
+                  : {})}
+                {...((id === 'min' || id === 'max') && range !== undefined
+                  ? { placeholder: range === null ? '' : String(Number(range[id].toPrecision(6))) }
                   : {})}
                 error={
                   edits.errorOf(id) ??
@@ -446,6 +493,11 @@ function Card(p: {
           }}
         />
       )}
+      {apart !== null && (
+        <p className={cx(styles['note'])} data-unit-apart="">
+          {apart}
+        </p>
+      )}
       {newer.length > 0 && <NewerNote refused={newer.some((s) => p.errorAt(s) !== null)} />}
       {(addable.length > 0 || note !== null) && (
         <div className={cx(styles['foot'])}>
@@ -463,6 +515,11 @@ function Card(p: {
               </Button>
               <Popover placement="bottom start">
                 <Menu aria-label={t('editor.fields.addProperty')}>
+                  {oneUnit(kind, vis) !== null && (
+                    <MenuItem id="unit" isDisabled>
+                      {propName('unit')}
+                    </MenuItem>
+                  )}
                   {addable.map((id) => (
                     <MenuItem
                       key={id}
@@ -485,6 +542,12 @@ function Card(p: {
     </div>
   );
 }
+
+/** Why the bars or slices of `vis` have no unit of their own (T28-003); null where they can. */
+const oneUnit = (kind: FieldsKind, vis: Vis): string | null =>
+  (kind === 'bars' || kind === 'slices') && !propsOf(vis.kind, 'override').includes('unit')
+    ? tp(`editor.fields.oneUnit.${kind}`)
+    : null;
 
 /** The matcher member that holds the value of kind `by`. */
 const matchMember = (by: By): string => (by === 'regex' ? 'pattern' : by === 'query' ? 'ref' : by);
@@ -582,7 +645,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     from: HeldFields | null = p.held,
     exact = false,
   ): HeldFields | null => {
-    const fitted = next.map((c) => fitCard(c, kind));
+    const fitted = next.map((c) => fitCard(c, vis.kind));
     onCards(fitted, vis.kind);
     const held = exact ? from : moveHeld(from, storedIds(cards), storedIds(fitted));
     const overrides = overridesOf(fitted);
@@ -606,7 +669,8 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     vis.options?.colourBy !== 'thresholds' &&
     // A table has no colour of a column's own.
     kind !== 'table' &&
-    !(kind === 'stat' && vis.thresholds !== undefined);
+    // A state colours these.
+    !(kind !== 'line' && vis.thresholds !== undefined);
   const full = cards.length >= MAX_FIELD_OVERRIDES;
 
   const add = (): void => {
@@ -696,6 +760,7 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
         bySeries={bySeries}
         inherited={inherited[i] ?? []}
         implicitNulls={p.implicitNulls}
+        scales={p.scales}
         names={names}
         refs={p.refs}
         errorAt={(suffix) => (draft ? null : p.errorAt(`${at}${suffix}`))}
@@ -807,6 +872,9 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
           </div>
           {items}
           {items.length === 0 && <p className={cx(styles['note'])}>{kindText('empty', kind)}</p>}
+          {oneUnit(kind, vis) !== null && (
+            <p className={cx(styles['note'])}>{oneUnit(kind, vis)}</p>
+          )}
           {cards.length > 1 && !full && (
             <p className={cx(styles['note'])}>{t('editor.fields.order')}</p>
           )}

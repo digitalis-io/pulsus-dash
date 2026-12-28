@@ -11,8 +11,9 @@ import (
 )
 
 // FieldConfig is a panel's field configuration (board spec v31, the field-config version, #421;
-// from v36, the table-fields version, a table's too; T28 §6, T28-001): defaults for every field,
-// then overrides in list order. Which kind takes which property is fieldKindProps.
+// from v36, the table-fields version, a table's too, and from v39, the
+// tile-fields version, a gauge's, bullet's, bar gauge's, bar chart's and pie's; T28 §6, T28-001):
+// defaults for every field, then overrides in list order. Which kind takes which property is fieldKindProps.
 type FieldConfig struct {
 	Defaults  *FieldDefaults  `json:"defaults,omitempty"`
 	Overrides []FieldOverride `json:"overrides,omitempty"`
@@ -75,15 +76,24 @@ var (
 	fieldTypes      = []string{"number", "string", "time", "boolean"}
 	fieldRefs       = []string{"A", "B", "C", "D"}
 	fieldPlacements = []string{"left", "right", "hidden"}
+	tileProps       = kindProps{defaults: []string{"decimals", "noValue"},
+		set: []string{"unit", "decimals", "min", "max", "noValue", "displayName"}}
+	categoryProps = kindProps{defaults: []string{"decimals", "noValue"},
+		set: []string{"decimals", "noValue", "displayName"}}
 	// fieldKindProps are the kinds that take vis.fields, and the properties each takes in its
 	// defaults and in an override's set (the client's boards/fields.ts FIELD_KIND_PROPS). A stat's
-	// min and max live in its options (T28-003); a table's fields are its columns (v36). Any other
-	// property is an unknown key at its place.
+	// min and max live in its options (T28-003), as a gauge's, a bullet's and a bar gauge's do (v39);
+	// a table's fields are its columns (v36); the bars of a bar chart and the slices of a pie share
+	// one unit and one scale (v39). Any other property is an unknown key at its place.
 	fieldKindProps = map[string]kindProps{
 		"line": {defaults: []string{"decimals", "min", "max", "noValue"},
 			set: []string{"unit", "decimals", "min", "max", "noValue", "displayName", "axisPlacement", "style"}},
-		"stat": {defaults: []string{"decimals", "noValue"},
-			set: []string{"unit", "decimals", "min", "max", "noValue", "displayName"}},
+		"stat":     tileProps,
+		"gauge":    tileProps,
+		"bullet":   tileProps,
+		"bargauge": tileProps,
+		"barchart": categoryProps,
+		"pie":      categoryProps,
 		"table": {defaults: []string{"decimals", "noValue"},
 			set: []string{"unit", "decimals", "noValue", "displayName"}},
 	}
@@ -372,8 +382,8 @@ func (v *validator) fieldMatcher(mp string, m FieldMatcher) {
 }
 
 // fieldProps checks an override's properties (T28-003, T28-006, T27-006) in member order: 1 to 24
-// of them; the unit by vis.unit's rules (a table's may be a date, dateUnitIDs); decimals, min and
-// max; the no-value text; the display name; the axis placement and the style (a line's only), which sets at least one key, each by its
+// of them; the unit, where the kind takes one, by vis.unit's rules (a table's may be a date,
+// dateUnitIDs); decimals, min and max; the no-value text; the display name; the axis placement and the style (a line's only), which sets at least one key, each by its
 // vis.options rule: a key that needs another needs it in the same style.
 func (v *validator) fieldProps(sp string, s FieldProps, kind string, takes []string) {
 	n := 0
@@ -387,11 +397,14 @@ func (v *validator) fieldProps(sp string, s FieldProps, kind string, takes []str
 		v.add(sp, "board.fields.set.count")
 	}
 	if s.Unit != nil {
-		ids := unitIDs
-		if kind == "table" {
-			ids = columnUnitIDs
+		switch {
+		case !slices.Contains(takes, "unit"):
+			v.add(sp+"/unit", keyUnknownKey)
+		case kind == "table":
+			v.unitOf(sp+"/unit", *s.Unit, columnUnitIDs)
+		default:
+			v.unitOf(sp+"/unit", *s.Unit, unitIDs)
 		}
-		v.unitOf(sp+"/unit", *s.Unit, ids)
 	}
 	if s.Decimals != nil && !fieldDecimalsValid(*s.Decimals) {
 		v.add(sp+"/decimals", "board.fields.decimals.invalid")

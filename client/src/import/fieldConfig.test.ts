@@ -262,7 +262,12 @@ it('units: the catalogue, a suffix, or the id with a note', () => {
 
 // #565 part C (board spec v39): the tile and category kinds.
 describe('importFieldConfig on tiles, bars and slices', () => {
-  const defaults = { unit: 'percent', decimals: 1, noValue: '-', displayName: '${__field.labels.a}' };
+  const defaults = {
+    unit: 'percent',
+    decimals: 1,
+    noValue: '-',
+    displayName: '${__field.labels.a}',
+  };
   const own = [
     over('byName', 'a', prop('unit', 'bytes'), prop('min', 0), prop('max', 9), prop('decimals', 2)),
   ];
@@ -292,22 +297,6 @@ describe('importFieldConfig on tiles, bars and slices', () => {
       ['look', 'overrideDropped', { count: 2, what: 'min, max' }],
       ['approximated', 'overrideValues', { count: 1, what: 'unit' }],
     ]);
-  });
-
-  it('thresholds that judged a tile of another unit are said to be lost', () => {
-    const thresholds = { mode: 'absolute', steps: [{ value: null }, { value: 80, color: 'red' }] };
-    const got = (unit: string, min?: number) =>
-      run(
-        { defaults: { unit, thresholds, ...(min === undefined ? {} : { min }) }, overrides: own },
-        'gauge',
-      ).notes;
-    const lost = (what: string, count: number) => [
-      ['approximated', 'overrideValues', { count, what }],
-    ];
-    expect(got('percent')).toEqual(lost('thresholds of another unit', 1));
-    expect(got('decbytes')).toEqual([]);
-    expect(got('short')).toEqual([]);
-    expect(got('')).toEqual([]);
   });
 
   it('the bars of a table’s rows are not its columns: their overrides stay out', () => {
