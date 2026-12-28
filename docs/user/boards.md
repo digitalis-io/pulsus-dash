@@ -134,6 +134,26 @@ room for. **CSV** gives the same with the time in UTC. The values are those of t
 pressed the key. It works on every chart with a tooltip, in Explore too, and from the keyboard
 crosshair.
 
+### Panels without data
+
+A panel whose query has nothing to show says **No data**, whatever its kind:
+
+- **Nothing in this time range**: the query gave no series, rows or log lines. Try a wider range, or
+  check the query's labels.
+- **The series have no values in this time range**: a line, bars or histogram panel found series, but no
+  number in them.
+
+While a first answer is out the panel says **Loading**, and a query that fails shows its error, so
+**No data** always is the answer. A refresh leaves it as it is until data come. Another time range or
+another value of a variable shows **Loading** until its answer. If the panel has a text for **No value**
+([Overrides per series](#overrides-per-series)), that text shows instead when there are no series.
+
+### Boards of a newer version
+
+"This board uses settings of a newer version. Reload the page." shows when the server was updated while the
+page was open and the board has a setting the page doesn't know. The panels show what they can. Editing the
+board, **Add alert** and **Promote thresholds to alerts** are off until you reload, so no setting is lost.
+
 ### Inspect and select
 
 **Click** (or tap) a point on a line, a bar segment, a heatmap cell or a log line, or **Inspect `<panel>`**
@@ -599,7 +619,7 @@ discarded the drawing while the tile was off screen does not leave it blank. Wit
 - a **state chip** in the panel's header: the state of the value (OK when it crosses no threshold,
   Unknown when there is no value);
 - the **threshold text** under it: the threshold the value crossed, in its state's colour, or else
-  the next threshold it would reach, muted.
+  the next threshold it would reach, muted. A tile too low for it leaves it out.
 
 The number and its trend shine in one colour: the state's with thresholds, else the panel's own. **Colour**
 in the panel editor's stat options chooses how it is used:
@@ -1380,7 +1400,10 @@ Keys: the shapes and each choice row are one tab stop: the arrow keys move and S
 number field, the Up and Down arrows step it (from its placeholder when blank). On the opacity
 slider, the arrows move by 1, Page Up and Page Down by 10, Home and End to the ends.
 
-**Tooltip.** The sort also orders the rows the keyboard steps through: on the crosshair, **↑** and
+**Tooltip.** With many series the card lists them in up to four columns, as far as there is room beside the chart, and says how many
+more there are; **C** opens them all as a list. The list doesn't move while you move the mouse up and down. The line you
+point at is marked in it, or stands under it when it isn't among those listed. When
+one label tells the series apart, such as `pod`, the card says it once and lists only its values. The sort also orders the rows the keyboard steps through: on the crosshair, **↑** and
 **↓** move through the series in the order the card shows (and **Enter** inspects the selected
 one). **Hidden** hides only the card: the crosshair, the time under it, the highlighted series and
 its legend row stay, and a screen reader still reads each value as you move. The **Mode** and
@@ -1586,6 +1609,9 @@ If the board cannot be read again while it is open (the connection dropped, or i
 elsewhere), the board and your unsaved changes stay on screen with a note: "Could not reload this
 board. Your changes are kept." or "This board was deleted elsewhere. Your changes are kept here
 but cannot be saved." Leaving the page still asks first.
+
+If their version has settings of a newer version of the app, yours can't be saved over it, since that would remove them.
+**Keep editing** closes the question and leaves your changes open, so you can note them before you reload.
 
 ## Keys
 

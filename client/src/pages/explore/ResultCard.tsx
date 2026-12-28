@@ -47,6 +47,7 @@ import type { AutoVis, VisKind, VisParam } from '../../vis/autovis';
 import { barAction, type BarContext } from '../../vis/barAction';
 import type { BarchartModel } from '../../vis/barchart';
 import type { FramePlan } from '../../vis/framePlan';
+import { noDataOf } from '../../vis/noData';
 import { panelUnits } from '../../vis/units';
 import type { RankBy, RankEntry } from '../../boards/rank';
 import { PanelRankNote } from '../board/PanelRankNote';
@@ -55,6 +56,7 @@ import { View3dTool } from '../../panels/View3DButton';
 import pageStyles from '../pages.module.css';
 import { CompletenessNotice } from './CompletenessNotice';
 import styles from './Explore.module.css';
+import { NothingToDraw } from './NothingToDraw';
 
 /** Explore applies no board filters (T25-010). */
 const NO_FILTERS: readonly BoardFilter[] = Object.freeze([]);
@@ -129,7 +131,8 @@ function noticeText(p: FramePlan, run: ExploreRun): string {
       return t('explore.vis.noBuckets');
     case 'tooManyTimestamps':
       return t('explore.vis.tooManyTimestamps');
-    // Explore never chooses a geomap (T24-099 is step 2).
+    // Explore never chooses a geomap (T24-099 is step 2); no series is `NothingToDraw`.
+    case 'noData':
     case 'geomap':
     case null:
       return '';
@@ -145,6 +148,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const empty = p.q === '';
   const rateCandidate = shown?.planned.rateCandidate === true;
   const { onRank, onView3d } = p;
+  const why = shown === null || p.vis === null ? null : noDataOf(p.vis, shown.result);
   // The stable top-k note (#543): the set kept, or why the query ran per step.
   const plannedRank = shown?.planned.rank;
   const rankEntries: readonly RankEntry[] =
@@ -295,6 +299,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           <EmptyState title={t('explore.metrics.empty')}>
             <p className={cx(pageStyles['muted'])}>{t('explore.metrics.emptyDetail')}</p>
           </EmptyState>
+        ) : why !== null ? (
+          <NothingToDraw why={why} settled={p.run.settled} fetching={p.run.fetching} />
         ) : p.vis === 'pie' && pie !== null ? (
           <div className={cx(styles['bars'])}>
             <PieChart

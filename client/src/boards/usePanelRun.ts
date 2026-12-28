@@ -24,6 +24,7 @@ import {
 } from 'react';
 import { useApi } from '../app/providers';
 import { isApiError, type DataPanelSpec } from '../api/types';
+import { useAnswers } from '../data/answered';
 import { isShown } from '../data/isShown';
 import { StoreBypass, type RangeView } from '../data/rangeStore';
 import { withTimeout } from '../data/requestTimeout';
@@ -34,6 +35,7 @@ import type { Diagnostic } from '../editor/lang/types';
 import type { TimeWindow } from '../engine/api';
 import { refusalOf, runKind, type Refusal } from '../explore/useExploreRun';
 import { asOf, fromInstant, fromRange } from '../vis/autovis';
+import { noDataOf } from '../vis/noData';
 import { baselineOffset, OFFSET_MS } from './baseline';
 import { BoardRunContext } from './boardRunContext';
 import type { PanelTime } from './heldTime';
@@ -41,6 +43,7 @@ import { useTimeContext } from '../state/useTimeContext';
 import { PENDING_KINDS, runsInstant } from './options';
 import {
   panelIdleKey,
+  panelQuestion,
   panelRunKey,
   sameExceptWindow,
   sameKey,
@@ -147,6 +150,11 @@ export interface PanelRun {
   readonly placeholder: boolean;
   /** Runs the current key again (TanStack `refetch()`; the geomap's Retry). */
   readonly retry: () => void;
+  /**
+   * `outcome` was given to another question (`data/answered.ts`): the time range was changed, not
+   * refreshed, and its own answer is out. Older data stand in the meantime; "No data" doesn't (#888).
+   */
+  readonly moved?: boolean;
   /** `held`: the range store serves it; `bypass`: admission refused, the single request; `off`: not eligible (#304 §4.1). */
   readonly store: 'held' | 'bypass' | 'off';
   /** The outcome's rank (Part B): 0 a fill from other steps, 1 the view's own step; null: none. */
@@ -406,17 +414,22 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
               : undefined;
           },
     placeholderData: (prev: PanelOutcome | undefined, prevQuery) => {
-      if (view !== null && filled !== null) return outcomeOf(key, filled, view.id.scope);
-      if (
+      const before =
         prevQuery === undefined ||
         prevQuery.state.status === 'error' ||
-        !sameExceptWindow(prevQuery.queryKey, key)
-      ) {
-        return undefined;
-      }
-      // Store-derived data is reused only under its scope and a valid lease (§4.5).
-      if (fromStore(prev) && (!sr.lease || prev?.scope !== sr.scope)) return undefined;
-      return prev;
+        !sameExceptWindow(prevQuery.queryKey, key) ||
+        // Store-derived data is reused only under its scope and a valid lease (§4.5).
+        (fromStore(prev) && (!sr.lease || prev?.scope !== sr.scope))
+          ? undefined
+          : prev;
+      if (view === null || filled === null) return before;
+      const fill = outcomeOf(key, filled, view.id.scope);
+      // With nothing to draw in it yet, it doesn't take the place of a whole answer (#888).
+      return before !== undefined &&
+        before.partial !== true &&
+        noDataOf(panel.vis.kind, fill.result) !== null
+        ? before
+        : fill;
     },
     // Each request is bounded (`withTimeout`, here and in the store) from its start: a stalled one
     // settles as a `timeout` error, and time in the scheduler's queue doesn't count (#811).
@@ -668,6 +681,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     shownRef.current = outcome === null ? null : { key: outcome.key, rank: outcome.rank ?? 1 };
   }, [outcome]);
   const { isPlaceholderData } = query;
+  const question = useMemo(() => panelQuestion(key, range), [key, range]);
+  const moved = !useAnswers(outcome, !isPlaceholderData, question) && outcome !== null;
   useEffect(() => {
     if (outcome === null) comparedRef.current = null;
     else if (!isPlaceholderData)
@@ -754,6 +769,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       stepMs,
       expanded,
       stream: null,
+      moved,
       placeholder: false,
       retry: NO_RETRY,
       perStep: covers,
@@ -780,6 +796,7 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       storeState,
       rank,
       stale,
+      moved,
       runAt,
       runScope,
     ],

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-12-27 |
+| **Version** | 1.26-rc · 2026-12-27 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -299,6 +299,30 @@ renders, then a sample at 31.6 ms takes the ramp's middle colour and the colour 
 the 3D view, then every lane is coloured by band, the colour bar shows three bands with their glyphs,
 and the tooltip for a sample at 90 names Watch. Under forced colours, the bands are told apart by line
 pattern.
+
+#### VIZ-151 — A panel without data says so
+**MUST** · M-UI5 · Engineer, SRE, NOC
+
+A panel of any kind, and a chart of Explore, whose complete answer has nothing to draw MUST say "No data"
+in the middle of its body, in one look: two muted lines, no icon, border, axes or legend. A map keeps its
+basemap under them. The second line says why: nothing in the time range, or, on a line, bars or a
+histogram, series without a value in it. A panel with a text of its own for no value (VIZ-140) shows that text instead when
+the answer has no series.
+
+- **Only a whole answer to what the panel asks now is "No data".** It MUST NOT show while a first load is
+  out, for an answer that is still partial, on an error, for a variable without a value, or in place of
+  older data that still stand.
+- **A refresh keeps it.** While a refresh of the same question is out, "No data" stays, and the panel's
+  layout doesn't move. The question is the query, the values of its variables, the label filters and the
+  time range as written (`now-1h`): when one of them changes, the panel shows Loading until its answer.
+- **Log lines alike.** An empty answer that is kept over a refresh of a log query belongs to the same
+  question too.
+- It has no state: it is never green and never failing, and it is no live region.
+
+*Acceptance:* Given a board with a panel of every kind over a range without data, when it loads, then every
+panel reads "No data" and none has axes; when it is refreshed, then nothing changes until data come, and no
+panel shows "Loading"; when the user picks another range, then the panels show Loading until their
+answers.
 
 ### 1.1 Axes as a design tool
 
@@ -1752,6 +1776,7 @@ board.
 | VIZ-147 | Every time-series style morphs into 3D | MUST | M-UI3 |
 | VIZ-148 | Board cursor sync | MUST | M-UI1 |
 | VIZ-149 | Style editor at the product bar | MUST | M-UI1 |
+| VIZ-151 | A panel without data says so | MUST | M-UI5 |
 
 ## 16. Change log
 
@@ -1783,6 +1808,7 @@ board.
 | 1.23-rc | 2026-11-30 | Owner decision: VIZ-085 look: the 3D workspace modal, the waterfall in one cool hue with a white selected lane and a warm comparison lane, a Perspective toggle on a level floor, no darkening |
 | 1.24-rc | 2026-12-22 | Owner decision 2026-12-22 ([08](08-visual-language.md) VL-004): VIZ-086 a 2D panel's marks may be lit in their own colour, never tilted or foreshortened; VIZ-027 a chart panel's coverage meter is hidden when nothing is missing |
 | 1.25-rc | 2026-12-27 | Owner decision 2026-12-27: VIZ-031 and VIZ-038 allow a tilted pie as a style a person chooses, never by default (T22-001) |
+| 1.26-rc | 2026-12-27 | #888: VIZ-151 a panel without data says so, in one look for every kind and Explore |
 
 ## Resolved during formalisation
 

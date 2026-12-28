@@ -688,6 +688,7 @@
 .streamBody {
   height: 100%;
   min-height: 0;
+  container-type: size;
 }
 
 /* A geomap panel's body (plan #234 Part 3 §4.10): the lazy map fills it. */
@@ -1456,6 +1457,13 @@ li[data-hovered] > .legendItem {
   pointer-events: none;
   /* A crossed step's colour crossfades with the refresh (the follow's token). */
   transition: color var(--motion-range-follow) var(--motion-easing-out);
+}
+
+/* No room under the value: 8 + 40 + 20 px. The state is the header's tag; assistive technology keeps the text. */
+@container (height < 68px) {
+  .statThreshold {
+    opacity: 0;
+  }
 }
 
 .statStack[data-trend] .statThreshold {

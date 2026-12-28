@@ -90,9 +90,13 @@ describe('unit:hist-panel', () => {
     expect(lines.map((l) => l.textContent)).toContain('B: 1 ≤ 0, 1 infinite');
   });
 
-  it('H8a: no series reads "No values in this window", and no meter: nothing is missing', async () => {
+  it('H8a: nothing received reads "No data", and no meter: nothing is missing', async () => {
     mount([], opt());
-    expect(await screen.findByText('No values in this window')).toBeTruthy();
+    expect(await screen.findByText('No data')).toBeTruthy();
+    // The focus target the table view returns to (T22-013), and no live region (#888).
+    const notice = document.querySelector('[data-hist-notice]');
+    expect(notice).toHaveAttribute('tabindex', '0');
+    expect(notice).toHaveAttribute('role', 'group');
     expect(document.querySelector('[data-hist-meter]')).toBeNull();
   });
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-26 |
+| **Version** | 1.17-rc · 2026-12-27 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0045](../adr/0045-histogram-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -453,7 +453,7 @@ log-axis brush endpoints with a relative tolerance of 1e−12 (other end edges e
 
 | Result | Plot text | Legend | Meter | Table / CSV |
 |---|---|---|---|---|
-| `empty` | "No values in this window" | none | query parts, or none | one notice row |
+| `empty` | "No data" (VIZ-151) | none | query parts, or none | one notice row |
 | `noneShown` | "No values shown: " + the exclusion parts | each source group "<name> (no values shown)" | the parts and their popover | the exclusion rows per group |
 | `tooMany` | the T21-012 text | none | query parts | one notice row |
 
@@ -1244,3 +1244,4 @@ None.
 | 1.14-rc | 2026-12-26 | #857: T21-004 which way a sample goes and the newest sample; T21-003 alert runs in a reduction in their colour, over the row's marks, and the newest run its own; T21-005 the page marker counts what the rows draw |
 | 1.15-rc | 2026-12-26 | #856: T21-003 rows give way to the band of the panel's alerts |
 | 1.16-rc | 2026-12-26 | #869: T21-004 the last value's time when a window up to now is asked for again; T21-005 a mark focused by the keyboard holds a refresh and stays the same mark |
+| 1.17-rc | 2026-12-27 | #888: the empty state says "No data" (VIZ-151) |

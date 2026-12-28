@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.210-rc · 2026-12-27 |
+| **Version** | 1.211-rc · 2026-12-27 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1769,6 +1769,7 @@ the import's strict reader. Fixtures: `wire/fixtures/alert-rule-spec/`,
 | `e2e:contact-points` | Chromium, http-mode BFF (#763, ALR-060, ALR-062; `client/e2e/contact-points.spec.ts`): a contact point with every kind made in the app and read back with every secret saved; server errors on their fields; another writer's save as a conflict, saved over with their templates kept | PR | yes |
 | `golden:panel-alert-overlays` (dark, light, greyscale, forced colours) | T16 §10, [T27](T27-time-series-style-axes-and-overlays.md) T27-013 | PR |
 | `itest:explore-overlays-read` (#647: the Explore read by query hash, `internal/alerting/overlays/overlays_itest_test.go`, PostgreSQL 15 and 16; `make itest`) | T16 §10 | PR |
+| `e2e:panel-no-data` | Chromium, http-mode BFF with the query routes answered by the test (#888, VIZ-151; `client/e2e/panel-no-data.spec.ts`): a panel of every kind through refreshes with data, empty, empty and data, in both themes: "No data" on each, no chart left, the bodies' boxes never move and "Loading" never shows; full screen; another range shows Loading until its answer |
 | `e2e:viewport-firing-bands` (#647, ALR-040: Explore's alert layer, on bars too (#856), `client/e2e/viewport-firing-bands.spec.ts`; Chromium, the default Playwright project) | T16 §10 | PR |
 | `unit:alert-under-parity` | #526 part B, [T27](T27-time-series-style-axes-and-overlays.md) T27-010, T27-013 (b), (c): `engine/fixtures/alert-under.json` (from `canvas2d/alertUnder.ts`): the range areas and the per-column tint raster of `dash_scene::text_layer::alert_under_rects` equal TS within ±0.5 px; the raster's adjacent severities hold their columns, 1 200 intervals on 400 px are one rect, on 3 840 px each its own | PR |
 | `perf:alert-layer` | #526 part B §4.4: a board line panel 3 840 px wide with 8 alert lines and 4 lanes × 200 hatched spans; each placement a `performance.measure('alert-layer')`, p95 ≤ 2 ms reported (report-only on shared hosts) | report |
@@ -2025,7 +2026,8 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
-| 1.210-rc | 2026-12-27 | #888 part B: §7.1 adds `unit:import-dialog`, `unit:import-ways-in`, `unit:import-run`, `e2e:import` and `golden:import` |
+| 1.211-rc | 2026-12-27 | #888 part B: §7.1 adds `unit:import-dialog`, `unit:import-ways-in`, `unit:import-run`, `e2e:import` and `golden:import` |
+| 1.210-rc | 2026-12-27 | #888 part A3a: §7.1 adds `e2e:panel-no-data` |
 | 1.209-rc | 2026-12-27 | #888 part A3d: §7.1 adds `unit:rule-data-interval`, `unit:rules-skipped`, `itest:rule-spec-version` and `itest:rule-spec-old-binary`; `unit:log-step` a least step, `unit:plan-parity` the data interval |
 | 1.208-rc | 2026-12-27 | #60 part C: §7.1 adds the gates of the sign-in page and of pages whose session ends, `itest:document-choice` to `golden:sign-in`, `itest:sign-in-many-addresses`, `itest:sign-in-targeted-attack` and `unit:device-tag` |
 | 1.207-rc | 2026-12-27 | #565 part B ([T27](T27-time-series-style-axes-and-overlays.md), [T28](T28-field-configuration-and-import.md)): §7.1 `golden:engine-style` gains `line-mixed`, `golden:3d-style-forms` `style-mixed`, `e2e:panel-field-overrides` a style per series on both renderers, `unit:board-spec-fields` v34, `bench:frame-line-1e8` a mixed case |

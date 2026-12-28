@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.36-rc · 2026-12-27 |
+| **Version** | 1.37-rc · 2026-12-27 |
 | **Milestone** | M-UI1 (stat delta), M-UI2 (bar chart), M-UI5 (pie, stat grid, table, bar gauge, gauge); M-UI1 (bullet) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0028](../adr/0028-chart-seam-bar-chart.md) (the I1 seam, #173 Part 2), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md) (the bar chart's keys and brush, #173 Part 3a), [ADR-0051](../adr/0051-chart-seam-stat-tiles.md) (the I2 and I3 seam: stat tiles, #174; the pie, #175) |
 | **Source draft** | plans/151/plan.md (not tracked) |
@@ -54,6 +54,7 @@ The 3D forms of the bar chart, pie and stat are #404's (§4.2); the category mat
 | [VIZ-068](../product/05-visualisation-catalogue.md#viz-068--screen-reader-summary-per-viewport) | T22-014 (facts; text in #160) | `unit:category-summary-facts` |
 | [VIZ-095](../product/05-visualisation-catalogue.md#viz-095--stat-baseline-delta) | T22-012 | `e2e:board-stat-delta` |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) (board panels: queries A–D and expressions, #204) | §6.6; [T07](T07-scene-query-planner.md) §4.14 v1 | `unit:board-spec-queries`, `unit:expr-expand-line-comment`, `unit:panel-merge`, `itest:planner-expressions`, `e2e:board-two-queries` |
+| [VIZ-151](../product/05-visualisation-catalogue.md#viz-151--a-panel-without-data-says-so) (every kind, and Explore, #888) | §4.1 | `e2e:panel-no-data` |
 | [VIZ-040](../product/05-visualisation-catalogue.md#viz-040--table-cell-types), [VIZ-100](../product/05-visualisation-catalogue.md#viz-100--tables-from-query-results) | T22-024, T22-025 (#155) | `unit:table-model`, `unit:table-cells`, `golden:gallery` |
 | [VIZ-041](../product/05-visualisation-catalogue.md#viz-041--table-interactions), [VIZ-042](../product/05-visualisation-catalogue.md#viz-042--rows-are-selection-sources) | T22-026 (#155) | `unit:table-view`, `unit:table-keys`, `e2e:table-panel`, `itest:export-parquet` |
 | [VIZ-043](../product/05-visualisation-catalogue.md#viz-043--gpu-text-grid-above-10k-rows) | T22-027 (#155) | `e2e:table-grid`, `bench:table-grid-1e6` |
@@ -1298,3 +1299,4 @@ None.
 | 1.34-rc | 2026-12-26 | #865: T22-003 a panel says how old its newest value is when it is clearly out of date |
 | 1.35-rc | 2026-12-27 | Owner decision 2026-12-25: §4.2 a stat's figures and trend shine in the tile's hue on a plain card; under `background`, now the default, that colour fills the tile and its header; a pie's wedges are cut facets, a donut's hole 70 % |
 | 1.36-rc | 2026-12-27 | Owner decision 2026-12-27: §4.2 a pie has four styles (`dial` the default, `clean`, `raised`, `3d`), in place of the cut facets; T22-001 allows the tilted `3d` as a chosen style only; T22-004 two parts of one pie never share a colour while the palette lasts; §6.5.3 board spec v35, the pie-style version |
+| 1.37-rc | 2026-12-27 | #888: §3 VIZ-151 (a panel without data says so) for every kind |
