@@ -47,6 +47,7 @@
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubImports } from './stub/imports';
 import type { StubContacts } from './stub/contacts';
+import type { StubUsers } from './stub/users';
 import type { StubEvents } from './stub/events';
 import type { StubRouting } from './stub/routing';
 import type { StubRuleState, StubRules } from './stub/rules';
@@ -529,6 +530,7 @@ export class StubApi implements Api {
   private rulesStore: Promise<StubRules> | null = null;
   private imports: Promise<StubImports> | null = null;
   private contactsStore: Promise<StubContacts> | null = null;
+  private usersStore: Promise<StubUsers> | null = null;
   private routingStore: Promise<StubRouting> | null = null;
   private eventsStore: Promise<StubEvents> | null = null;
   /** Deleted boards and their last version: a link to one is unlinked `boardDeleted` (#674). */
@@ -1427,6 +1429,14 @@ export class StubApi implements Api {
   ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
     const r = await this.rules();
     return settle(() => r.resync(uid, etag, board, panel, expect));
+  }
+
+  /** The stub's users (#60). */
+  users(): Promise<StubUsers> {
+    this.usersStore ??= import('./stub/users').then(
+      (m) => new m.StubUsers(this.now, this.seed.session.user.id),
+    );
+    return this.usersStore;
   }
 
   /** The stub's contact points; tests replace them (`reset`). */

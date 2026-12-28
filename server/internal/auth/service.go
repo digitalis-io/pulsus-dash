@@ -48,7 +48,7 @@ type Service struct {
 	refusals          *refusals    // of the counters, remembered for a moment
 	doubtful          *places      // attempts with a device cookie, but no tag, that would be refused without it
 	vouched           *places      // attempts whose cookie has a true tag: beside the others' places, for all of an attempt
-	perDevice         *lanes       // of those, for the whole attempt
+	perDevice         *lanes       // of those, for the whole attempt; by the browser and the person
 	perAccount        *lanes       // the same
 	deviceLooks       atomic.Int64 // the questions for known devices
 	hostMismatch      atomic.Int64 // when the last one was seen, in Unix ms; 0 is never
@@ -193,7 +193,7 @@ func (s *Service) firstTx(ctx context.Context, a *attempt, addr netip.Addr, vouc
 }
 
 // inTurn runs a whole attempt, its password check too. One with a true tag waits for its turn first: one at a time for
-// each browser, so that a stolen cookie takes one place however many use it, and two for each person, who can get
+// each person on each browser, so that a stolen cookie takes one place however many use it, and two for each person, who can get
 // tagged cookies without end by signing in. What its counter refuses needs no turn: begin says so at once. An error
 // before the attempt has begun is ErrBusy or ctx's, and is reported here.
 func (s *Service) inTurn(ctx context.Context, email string, device Device, addr netip.Addr, requestID string, f func() (SignedIn, error)) (SignedIn, error) {
@@ -202,7 +202,9 @@ func (s *Service) inTurn(ctx context.Context, email string, device Device, addr 
 	}
 	var out SignedIn
 	began := false
-	err := s.perDevice.do(ctx, laneKey{address: string(device.hash[:])}, func() error {
+	// The browser's turn is the person's own there: people who share it share its value, and one of them who goes on
+	// signing in, from wherever, mustn't hold the others' turns.
+	err := s.perDevice.do(ctx, laneKey{address: string(device.hash[:]) + email}, func() error {
 		return s.perAccount.do(ctx, laneKey{address: email}, func() error {
 			began = true
 			var err error
@@ -471,6 +473,10 @@ func (s *Service) signIn(ctx context.Context, a *attempt, in SignIn) (SignedIn, 
 				return errChanged
 			}
 			version = v
+			// An administrator who still sees the temporary password must look again before giving another.
+			if err := tx.TouchUser(ctx, a.pw.User); err != nil {
+				return err
+			}
 			if _, err := tx.CloseUserSessions(ctx, a.pw.User); err != nil {
 				return err
 			}

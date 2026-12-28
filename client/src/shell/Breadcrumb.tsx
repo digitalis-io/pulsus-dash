@@ -1,7 +1,7 @@
 /**
  * Ancestors of the page title (IA-016): `Boards` on a board page, `Explore` on Explore pages,
  * `Alerts` on History, Rules, Routing and Contact points, and `Alerts / Rules` or `Alerts / Contact points` on their
- * editors (#528, #763).
+ * editors (#528, #763), and `Admin` on Users (#60).
  */
 import { Link } from 'react-router';
 import { t, type MessageId } from '../i18n/t';
@@ -23,13 +23,15 @@ export function Breadcrumb({ routeId, tenant }: { routeId: string | undefined; t
   const { search } = useTimeContext();
   let crumb;
   const editor = ALERT_EDITORS[routeId ?? ''];
-  if (routeId === 'board') {
+  if (routeId === 'board' || routeId === 'users') {
+    const [path, name] =
+      routeId === 'board' ? (['boards', 'nav.boards'] as const) : (['admin', 'nav.admin'] as const);
     crumb = (
       <Link
-        to={{ pathname: `/t/${tenant}/boards`, search: contextSearchString(search) }}
+        to={{ pathname: `/t/${tenant}/${path}`, search: contextSearchString(search) }}
         className={cx(styles['crumbLink'])}
       >
-        {t('nav.boards')}
+        {t(name)}
       </Link>
     );
   } else if (routeId === 'metrics' || routeId === 'logs') {

@@ -13,7 +13,7 @@ const (
 	// attemptsWaiting is how many sign-ins may wait for a connection; the next is refused at once.
 	attemptsWaiting = 64
 	placeWait       = 3 * time.Second
-	// deviceWaiting is how many attempts may wait behind another of the same known browser.
+	// deviceWaiting is how many attempts may wait behind another of the same person on the same known browser.
 	deviceWaiting = 2
 	// accountAttempts and accountWaiting bound the attempts of one person on known browsers, whichever they are.
 	accountAttempts = 2
@@ -77,7 +77,7 @@ type lanes struct {
 }
 
 type laneKey struct {
-	address string // or a browser's hash, or an e-mail
+	address string // or a browser's hash with an e-mail, or an e-mail
 	device  bool
 }
 

@@ -1,0 +1,45 @@
+/** `unit:users-api` (#60): what goes over the wire, and the refusal that brings the user as they are now. */
+import createClient from 'openapi-fetch';
+import { expect, it, vi } from 'vitest';
+import type { paths } from '../gen/schema';
+import { ApiError } from '../types';
+import { UserChangedError } from '../users';
+import { HttpUsers } from './users';
+
+function api(status: number, body: unknown) {
+  const fetch = vi.fn<(r: Request) => Promise<Response>>(() =>
+    Promise.resolve(Response.json(body, { status })),
+  );
+  return { fetch, users: new HttpUsers(createClient<paths>({ baseUrl: 'http://x.test', fetch })) };
+}
+const ben = { id: 'u-ben', name: 'Ben', etag: '3' };
+
+it('sends the etag and only what changes', async () => {
+  const { fetch, users } = api(200, ben);
+  await users.edit('u-ben', '2', { role: 'viewer' });
+  const r = fetch.mock.lastCall?.[0];
+  expect([r?.method, r?.url, r?.headers.get('If-Match'), await r?.text()]).toEqual([
+    'PATCH',
+    'http://x.test/api/dash/v1/users/u-ben',
+    '"2"',
+    '{"role":"viewer"}',
+  ]);
+  await users.reset('u-ben', '3');
+  const x = fetch.mock.lastCall?.[0];
+  expect([x?.method, x?.url, x?.headers.get('If-Match')]).toEqual([
+    'POST',
+    'http://x.test/api/dash/v1/users/u-ben/password',
+    '"3"',
+  ]);
+});
+
+it('a stale etag brings the user as they are now; any other conflict its reason', async () => {
+  const error = { code: 'conflict', message: 'x', hint: { reason: 'users.changed' } };
+  const stale = api(409, { error, current: ben }).users;
+  await expect(stale.reset('u-ben', '1')).rejects.toBeInstanceOf(UserChangedError);
+  await expect(stale.edit('u-ben', '1', {})).rejects.toMatchObject({ current: ben });
+  const last = api(409, { error: { ...error, hint: { reason: 'users.last_admin' } } }).users;
+  const e: unknown = await last.edit('u-ben', '1', {}).catch((x: unknown) => x);
+  expect(e).toBeInstanceOf(ApiError);
+  expect(e).toMatchObject({ kind: 'conflict', detail: { hint: { reason: 'users.last_admin' } } });
+});

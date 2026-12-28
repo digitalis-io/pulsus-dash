@@ -55,6 +55,8 @@ pulsus-dash sign-in status --config pulsus.yaml
 - **There is no default password** and no user after an installation.
 - The e-mail is only the name to sign in with. Nothing is sent to it. Upper and lower case are the same.
 - The last active administrator with a password of their own can't be given another role.
+- Once sign-in is on, administrators do the same [on the Users page](../user/users.md), but for the first administrator and the way
+  back in. While it is off, that page only names these commands: anybody could open it.
 - Each change is in the audit log, by the name of the account that ran the command, without the password or the e-mail.
 
 ## Roles
@@ -75,7 +77,8 @@ Every user has one role. Each holds what the one before it does, and more:
 - A new role holds on every node within 2 seconds.
 - Who tries something the role doesn't allow gets a 403 that names the role it needs, and nothing happens. The log has
   `permission_denied` with the user's id, the role, the permission, the route and the client's address, and `dash_permission_denied_total{permission}`
-  counts them. They aren't in the audit log.
+  counts them. They aren't in the audit log. `user_change_refused` in the log is an administrator who tried to take away the last
+  administrator's access, or their own.
 - While sign-in is off everybody is an administrator, whatever roles you have given.
 
 The exact table for each permission is in [the authorization page](../server/authorization.md#the-built-in-roles).
@@ -159,7 +162,10 @@ sign-ins have connections of their own, up to 2 more on a node.
 - It holds for the last four people who signed in on a browser.
 - **It doesn't cover new browsers.** While an account is under attack, its owner may have to wait up to an hour on a browser that isn't
   known, or be told that too many people are signing in.
-- Whoever copies a browser's cookies can make that browser wait, with ten wrong passwords. Clearing the site's data ends it.
+- Whoever copies a browser's cookies can make a person wait there, with ten wrong passwords for their e-mail. Clearing the site's
+  data ends it.
+- **People who share a browser don't hold each other up.** Each has a turn and a count of failures of their own there, whatever the
+  other does with the cookie, here or elsewhere.
 - One user can't crowd the others out, whatever they do with cookies of their own; many who work together could. `sign_in_refused`
   and the audit log name the address and the user: disable them.
 

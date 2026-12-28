@@ -1430,7 +1430,7 @@ is off.
 - **Functions.** `auth_password`, `auth_set_password`, `auth_own_passwords`, `auth_open_session` and
   `auth_close_user_sessions` work in the bound organisation only. `auth_lookup_session`, `auth_touch_session`,
   `auth_close_session` and `auth_prune` need none.
-- **Lock order:** counters by key, users by id, the password, sessions, devices, the audit chain.
+- **Lock order:** the advisory lock of changes to users (one administrator's change at a time), counters by key, users by id, the password, sessions, devices, the audit chain.
 - **Binding.** This release binds with `pulsus_bind_org(org, audit_floor, caps, viewer)`; the viewer is null until part E.
   The form with two arguments, which earlier releases call, works as before while sign-in is off and raises **`PD401`**
   while it is on.

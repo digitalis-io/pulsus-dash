@@ -11,6 +11,7 @@
       "src/pages/explore/MetricsPage.tsx",
       "src/pages/explore/LogsPage.tsx",
       "src/pages/admin/AdminPage.tsx",
+      "src/pages/admin/UsersPage.tsx",
       "src/signin/veil.ts",
       "src/shell/ChangePasswordDialog.tsx",
       "src/shell/TimeRangeDialog.tsx",
