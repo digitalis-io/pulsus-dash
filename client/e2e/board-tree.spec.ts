@@ -157,7 +157,7 @@ async function filledOutside(page: Page, rgb: readonly number[]): Promise<number
 }
 
 test.describe('e2e:board-tree-selection', () => {
-  test('one fill, also with the current row scrolled out; Metrics then has it alone', async ({
+  test('one fill, also with the current row scrolled out; PromQL then has it alone', async ({
     page,
   }) => {
     await seedTree(page, flat(30));
