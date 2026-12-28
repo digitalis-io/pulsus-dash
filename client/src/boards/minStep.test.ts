@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, PanelQueryRef, VarValue } from '../api/types';
 import { chartGrid, logGrid } from '../data/step';
-import { intervalMs, isInterval, settingTexts, stepLimits } from './minStep';
+import { settingTexts, stepLimits } from './minStep';
+import { intervalMs, isInterval } from './stepInterval';
 
 const H = 3_600_000;
 const at: Pick<DataPanelSpec, 'id' | 'title' | 'grid' | 'vis'> = {

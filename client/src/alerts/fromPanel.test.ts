@@ -212,13 +212,13 @@ describe('a minimum step and data intervals (ADR-0092)', () => {
   });
 
   it("a setting's variable that isn't ready refuses the alert", () => {
-    expect(addAlertBlock(RATIO, RATIO, new Map())).toBe('variables');
-    expect(addAlertBlock(RATIO, RATIO, vars)).toBeNull();
+    expect(addAlertBlock(RATIO, RATIO, new Map(), new Map())).toBe('variables');
+    expect(addAlertBlock(RATIO, RATIO, vars, new Map())).toBeNull();
     const one: DataPanelSpec = {
       ...CPU,
       query: { lang: 'promql', text: 'up', dataInterval: '$x' },
     };
-    expect(addAlertBlock(one, one, vars)).toBe('variables');
+    expect(addAlertBlock(one, one, vars, new Map())).toBe('variables');
   });
 });
 

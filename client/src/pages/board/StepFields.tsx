@@ -4,7 +4,7 @@
  * Escape or when focus leaves the field, so a name half typed asks for nothing.
  */
 import { useState, type JSX } from 'react';
-import { isInterval } from '../../boards/minStep';
+import { isInterval } from '../../boards/stepInterval';
 import { tp } from '../../boards/t';
 import { formatSpan } from '../../i18n/span';
 import { TextField } from '../../kit/TextField';

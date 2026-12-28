@@ -32,7 +32,7 @@
  * a duplicate key, and an integer written as `1e2` or `6.0` (the server rejects those; the client
  * only ever sends `JSON.stringify` output).
  */
-import { isInterval } from './minStep';
+import { isInterval } from './stepInterval';
 import { MAX_PANEL_QUERIES, QUERY_REFS } from './panelQueries';
 import { RANK_BY } from './rank';
 import { checkVariables } from './variablesSpec';

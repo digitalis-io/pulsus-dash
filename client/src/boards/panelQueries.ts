@@ -29,6 +29,12 @@ export type Expansion =
       readonly ref?: QueryRef;
     };
 
+/** A query's own settings: those it has. */
+const settingsOf = (q: PanelQuery | RefQuery): Pick<PanelQuery, 'rankBy' | 'dataInterval'> => ({
+  ...(q.rankBy === undefined ? {} : { rankBy: q.rankBy }),
+  ...(q.dataInterval === undefined ? {} : { dataInterval: q.dataInterval }),
+});
+
 /** The panel's refs in display order: a one-query panel is ref A. */
 export function panelQueries(p: DataPanelSpec): readonly RefQuery[] {
   if (p.queries !== undefined) return p.queries;
@@ -38,8 +44,7 @@ export function panelQueries(p: DataPanelSpec): readonly RefQuery[] {
       ref: 'A',
       lang: q.lang,
       text: q.text,
-      ...(q.rankBy === undefined ? {} : { rankBy: q.rankBy }),
-      ...(q.dataInterval === undefined ? {} : { dataInterval: q.dataInterval }),
+      ...settingsOf(q),
     },
   ];
 }
@@ -55,8 +60,7 @@ export function primaryQuery(p: DataPanelSpec): PanelQuery {
       return {
         lang: q.lang,
         text: q.text,
-        ...(q.rankBy === undefined ? {} : { rankBy: q.rankBy }),
-        ...(q.dataInterval === undefined ? {} : { dataInterval: q.dataInterval }),
+        ...settingsOf(q),
       };
     }
   }
@@ -92,8 +96,7 @@ export function withQueries(p: DataPanelSpec, list: readonly RefQuery[]): PanelP
       query: {
         lang: only.lang,
         text: only.text,
-        ...(only.rankBy === undefined ? {} : { rankBy: only.rankBy }),
-        ...(only.dataInterval === undefined ? {} : { dataInterval: only.dataInterval }),
+        ...settingsOf(only),
       },
       queries: undefined,
       ...(legend !== undefined && p.vis.legendFormat === undefined

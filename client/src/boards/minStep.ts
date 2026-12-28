@@ -6,28 +6,7 @@
  */
 import type { DataPanelSpec, VarValue } from '../api/types';
 import { panelQueries, referencedRefs, type QueryRef, type RunTexts } from './panelQueries';
-
-/** The data interval of a query without one: PulsusDB's scrape interval. */
-export const DEFAULT_INTERVAL_MS = 15_000;
-const MAX_INTERVAL_MS = 86_400_000;
-const UNIT_MS: Readonly<Record<string, number>> = { s: 1e3, m: 6e4, h: 36e5, d: 864e5 };
-
-/** `s` in ms: a whole number of s, m, h or d from 15 s to 1 d (the Go `stepDuration`); else null. */
-export function intervalMs(s: string): number | null {
-  const m = /^([1-9]\d{0,4})([smhd])$/.exec(s);
-  const ms = Number(m?.[1]) * (UNIT_MS[m?.[2] ?? ''] ?? NaN);
-  return ms >= DEFAULT_INTERVAL_MS && ms <= MAX_INTERVAL_MS ? ms : null;
-}
-
-/** The variable that `s` is, `$name` or `${name}` and nothing else (the Go `stepVariable`); else null. */
-function intervalVariable(s: string): string | null {
-  const m = /^\$(?!\{?__)(?:([A-Za-z_]\w{0,63})|\{([A-Za-z_]\w{0,63})\})$/.exec(s);
-  return m?.[1] ?? m?.[2] ?? null;
-}
-
-/** Whether a setting can be saved. */
-export const isInterval = (s: string): boolean =>
-  intervalMs(s) !== null || intervalVariable(s) !== null;
+import { DEFAULT_INTERVAL_MS, intervalMs, intervalVariable } from './stepInterval';
 
 /** The panel's settings as written, for the variables they name; [] for a panel without any. */
 export function settingTexts(p: DataPanelSpec): string[] {
