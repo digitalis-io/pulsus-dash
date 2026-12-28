@@ -439,7 +439,11 @@ describe('unit:import-ways-in', () => {
 
   it('files dropped on New board are imported into its folder; on another dialog nothing happens', async () => {
     const { user } = renderApp('/t/demo/boards');
-    await user.click(await screen.findByRole('button', { name: 'Actions for Service overview' }));
+    // The table's: the row in the menu, which loads in its own time, has a button of the same name.
+    const table = await screen.findByRole('table', { name: 'All boards' });
+    await user.click(
+      await within(table).findByRole('button', { name: 'Actions for Service overview' }),
+    );
     await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
     const field = await screen.findByRole('textbox', { name: 'Name' });
     expect(fireEvent.drop(field, dropped())).toBe(false);
