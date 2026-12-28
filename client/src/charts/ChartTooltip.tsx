@@ -1,12 +1,12 @@
 /**
- * The chart tooltip (DOM, not canvas; plan #58 §3.5): the time and a 20-row window of the sorted
- * rows. Hidden from assistive technology: the crosshair slider's value text reads the same data.
+ * The chart tooltip (DOM, not canvas; plan #58 §3.5): the time and the sorted rows, in up to
+ * four columns; the list never moves with the pointer. Hidden from assistive technology: the crosshair slider's value text reads the same data.
  * A manual popover in the top layer, placed outside the panel so it never covers the plot
  * (`readout.ts`). A line's tooltip mode and sort (T27-016, #583): `all` lists the rows in `sort`
  * order, `single` only the hovered line's row (else the row nearest the pointer, `singleRow`),
  * `hidden` no card.
  */
-import { useId, type Ref } from 'react';
+import { useCallback, useId, useState, type Ref } from 'react';
 import type {
   FieldFormats,
   HoverRow,
@@ -32,12 +32,12 @@ import styles from './ChartFrame.module.css';
 import {
   hasCard,
   nearestLanes,
-  pointerWindowStart,
   rowValueText,
   rowWindow,
   singleRow,
   sortedRows,
-  TOOLTIP_ROWS,
+  oneLabel,
+  tooltipGrid,
 } from './chartText';
 import { StateLines } from './StateTooltip';
 import { StateEncoding } from '../theme/stateEncoding';
@@ -58,6 +58,7 @@ export interface ChartTooltipProps {
   } | null;
   readonly hover: HoverEvent | null;
   readonly selected: number;
+  /** The plot in the chart: the card's rows take the height over or under it. */
   readonly plot: PlotRect | null;
   readonly unit: Unit;
   /** Each row's field format by key (#421, ADR-0071); absent or null = `unit` for every row. */
@@ -86,8 +87,7 @@ export interface ChartTooltipProps {
   readonly lanes3d?: boolean;
   /**
    * The emphasised series (#535): the line under the pointer or the keyboard's row; its row is
-   * marked `data-hovered` (the pointer's 20-row window still follows the pointer's height, which is
-   * where the hovered line is). Absent or null = none.
+   * marked `data-hovered`, and stands under the list where that hasn't room for it. Absent or null = none.
    */
   readonly emphasis?: string | null;
   /** T27-016: the card's mode; absent = `all`. */
@@ -268,14 +268,77 @@ export function ChartTooltip({
               : [],
         }),
   );
-  let start: number;
-  let end: number;
-  if (one !== null) [start, end] = [0, 1];
-  else if (keyboard) [start, end] = rowWindow(n, selected);
-  else {
-    start = plot === null || shown === null ? 0 : pointerWindowStart(n, shown.yCss, plot, sort);
-    end = Math.min(n, start + TOOLTIP_ROWS);
-  }
+  // Measured as the card opens (its time line comes into the page), not at every move: the list keeps
+  // its form.
+  const [height, setHeight] = useState(Infinity);
+  const [plotY, plotH] = [plot?.y ?? 0, plot?.height ?? 0];
+  const measure = useCallback(
+    (time: HTMLDivElement | null) => {
+      const host = time?.parentElement?.parentElement;
+      if (!host) return;
+      const top = host.getBoundingClientRect().top + plotY;
+      setHeight(Math.max(top, globalThis.innerHeight - top - plotH));
+    },
+    [plotY, plotH],
+  );
+  const grid = tooltipGrid(n, globalThis.innerWidth, height);
+  const { columns } = grid;
+  const label = one === null && nearby === null ? oneLabel(rows) : null;
+  const [start, end] = rowWindow(n, columns * grid.rows, keyboard ? selected : null);
+  const listed = rows.slice(start, end);
+  // The hovered line's row, where the list hasn't room for it.
+  const apart =
+    emphasis === null || listed.some((r) => r.key === emphasis)
+      ? undefined
+      : rows.find((r) => r.key === emphasis);
+  const row = (r: HoverRow, selectedRow: boolean) => {
+    const paint = swatchPaint(scale, r.value);
+    return (
+      <div
+        key={r.key}
+        className={cx(styles['row'])}
+        data-row=""
+        data-selected={selectedRow ? '' : undefined}
+        data-hovered={emphasis !== null && r.key === emphasis ? '' : undefined}
+      >
+        <span
+          {...shapeProps(
+            shapeOf(r.key),
+            cx(
+              styles['swatch'],
+              paint === null && r.colourIndex !== null
+                ? styles[`s${String(r.colourIndex + 1)}`]
+                : undefined,
+              paint?.kind === 'state' ? styles['swatchState'] : undefined,
+              paint?.kind === 'state' ? StateEncoding[paint.state].className : undefined,
+            ),
+          )}
+          data-band={paint?.kind === 'state' ? paint.state : undefined}
+          ref={(el) => {
+            // The ramp's colour at the value, through CSSOM (T01-010).
+            if (el !== null) {
+              el.style.backgroundColor = paint?.kind === 'colour' ? paint.colour : '';
+            }
+          }}
+        />
+        <span className={cx(styles['name'])} data-name="">
+          {label?.values.get(r.key) ?? r.name}
+          {paint?.kind === 'state' && (
+            <span
+              className={cx(styles['band'], StateEncoding[paint.state].className)}
+              data-band-name=""
+            >
+              {' '}
+              {paint.text}
+            </span>
+          )}
+        </span>
+        <span className={cx(styles['value'])} data-value="">
+          {rowValueText(r.value, unit, formats?.[r.key])}
+        </span>
+      </div>
+    );
+  };
   return (
     <div
       ref={ref}
@@ -348,64 +411,28 @@ export function ChartTooltip({
       )}
       {shown !== null && nearby === null && !('item' in shown && shown.item.kind === 'segment') && (
         <>
-          <div className={cx(styles['time'])} data-time="">
+          <div className={cx(styles['time'])} data-time="" ref={measure}>
             {shown.tMs === null ? '' : timeText(shown.tMs)}
           </div>
+          {label !== null && (
+            <div className={cx(styles['range'])} data-label="">
+              {label.label}
+            </div>
+          )}
           {steps !== undefined && (
             <div className={cx(styles['range'])} data-steps="">
               {t('chart.highestOf', { n: steps })}
             </div>
           )}
-          {rows.slice(start, end).map((r, k) => {
-            const paint = swatchPaint(scale, r.value);
-            return (
-              <div
-                key={r.key}
-                className={cx(styles['row'])}
-                data-row=""
-                data-selected={
-                  keyboard && (one !== null || start + k === selected) ? '' : undefined
-                }
-                data-hovered={emphasis !== null && r.key === emphasis ? '' : undefined}
-              >
-                <span
-                  {...shapeProps(
-                    shapeOf(r.key),
-                    cx(
-                      styles['swatch'],
-                      paint === null && r.colourIndex !== null
-                        ? styles[`s${String(r.colourIndex + 1)}`]
-                        : undefined,
-                      paint?.kind === 'state' ? styles['swatchState'] : undefined,
-                      paint?.kind === 'state' ? StateEncoding[paint.state].className : undefined,
-                    ),
-                  )}
-                  data-band={paint?.kind === 'state' ? paint.state : undefined}
-                  ref={(el) => {
-                    // The ramp's colour at the value, through CSSOM (T01-010).
-                    if (el !== null) {
-                      el.style.backgroundColor = paint?.kind === 'colour' ? paint.colour : '';
-                    }
-                  }}
-                />
-                <span className={cx(styles['name'])} data-name="">
-                  {r.name}
-                  {paint?.kind === 'state' && (
-                    <span
-                      className={cx(styles['band'], StateEncoding[paint.state].className)}
-                      data-band-name=""
-                    >
-                      {' '}
-                      {paint.text}
-                    </span>
-                  )}
-                </span>
-                <span className={cx(styles['value'])} data-value="">
-                  {rowValueText(r.value, unit, formats?.[r.key])}
-                </span>
-              </div>
-            );
-          })}
+          <div
+            className={cx(styles['rows'])}
+            data-columns={columns}
+            ref={(el) => {
+              el?.style.setProperty('--rows', String(Math.ceil(listed.length / columns)));
+            }}
+          >
+            {listed.map((r, k) => row(r, keyboard && (one !== null || start + k === selected)))}
+          </div>
           {totals.map((x) => (
             <div key={x.name} className={cx(styles['row'])} data-stacked-total="">
               <span {...shapeProps(shapes === null ? null : 'none', styles['swatch'])} />
@@ -413,9 +440,18 @@ export function ChartTooltip({
               <span className={cx(styles['value'])}>{formatValue(x.value, x.unit)}</span>
             </div>
           ))}
-          {one === null && n > TOOLTIP_ROWS && (
-            <div className={cx(styles['range'])} data-range="">
-              {t('chart.tooltip.range', { from: start + 1, to: end, total: n })}
+          {listed.length < n && (
+            <div className={cx(styles['rest'])}>
+              <span className={cx(styles['range'])} data-range="">
+                {start === 0
+                  ? t('chart.tooltip.more', { count: n - end })
+                  : t('chart.tooltip.range', { from: start + 1, to: end, total: n })}
+              </span>
+              {apart !== undefined && (
+                <div className={cx(styles['apart'])} data-apart="">
+                  {row(apart, false)}
+                </div>
+              )}
             </div>
           )}
         </>

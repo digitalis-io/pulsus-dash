@@ -371,6 +371,43 @@
   font: inherit;
 }
 
+/* The rows run down the columns; every card has at least one. */
+.rows {
+  display: grid;
+  grid-auto-columns: minmax(0, auto);
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--rows), auto);
+  gap: var(--space-1) var(--space-4);
+}
+
+.tooltip:has([data-columns='2']) {
+  max-width: min(calc(var(--size-sidebar-expanded) * 3), 100vw - var(--space-8));
+}
+
+.tooltip:has([data-columns='3']) {
+  max-width: min(calc(var(--size-sidebar-expanded) * 4), 100vw - var(--space-8));
+}
+
+.tooltip:has([data-columns='4']) {
+  max-width: min(calc(var(--size-sidebar-expanded) * 5.5), 100vw - var(--space-8));
+}
+
+/* How many are not listed, and beside it the hovered line's row when it is one of them: the line is
+   always there, so nothing moves as the pointer goes from line to line. */
+.rest {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.rest > .range {
+  flex: none;
+}
+
+.apart {
+  min-width: 0;
+}
+
 .range {
   color: var(--text-muted);
   font-family: var(--font-mono);

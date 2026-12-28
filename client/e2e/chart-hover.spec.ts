@@ -1,6 +1,5 @@
 /** `e2e:chart-hover` (plan #58 §5, INT-033): the tooltip shows every series' value and label. */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { pointerWindowStart } from '../src/charts/chartText.ts';
 import { seriesName } from '../src/data/frames.ts';
 import { GALLERY_SEED } from '../src/dev/gallery.ts';
 import { LEVELS, synthLineValue } from '../src/dev/synth.ts';
@@ -74,27 +73,31 @@ test.describe('e2e:chart-hover', () => {
     expect(await tooltipRows(f)).toEqual(want);
   });
 
-  test('many series: the pointer row window reaches every series', async ({ page }) => {
+  test('many series: every one is listed, and the list stays as the pointer moves', async ({
+    page,
+  }) => {
     test.setTimeout(120_000);
     await open(page, GALLERY_URL);
     await galleryReady(page);
     const f = frame(page, 'line-50');
     const { x, plot, box } = await hoverSample(page, f, 0);
-    const range = f.locator('[data-chart-tooltip] [data-range]');
     const top = Math.ceil(box.y + plot.y);
     const bottom = Math.floor(box.y + plot.y + plot.height);
+    const listed = async (): Promise<string[]> => (await tooltipRows(f)).map(([n]) => n);
     await page.mouse.move(x, top);
-    await expect(range).toHaveText('Rows 1–20 of 50');
-    const names = new Set<string>();
-    for (let y = top; y <= bottom; y++) {
+    await expect.poll(async () => (await listed()).length).toBe(50);
+    const first = await listed();
+    for (let y = top; y <= bottom; y += 7) {
       await page.mouse.move(x, y);
-      // Wait for the frame's hover at this height: the window the pointer position gives.
-      const start = pointerWindowStart(50, y - box.y, plot);
-      await expect(range).toHaveText(`Rows ${String(start + 1)}–${String(start + 20)} of 50`);
-      for (const [n] of await tooltipRows(f)) names.add(n);
+      expect(await listed()).toEqual(first);
     }
-    await expect(range).toHaveText('Rows 31–50 of 50');
-    expect(names.size).toBe(50);
+    await expect(f.locator('[data-chart-tooltip] [data-range]')).toHaveCount(0);
+    // The whole card is on the page.
+    const card = await f.locator('[data-chart-tooltip]').boundingBox();
+    const size = page.viewportSize();
+    if (card === null || size === null) throw new Error('no card');
+    expect(card.x).toBeGreaterThanOrEqual(0);
+    expect(card.x + card.width).toBeLessThanOrEqual(size.width);
 
     const b = frame(page, 'bars');
     await b.scrollIntoViewIfNeeded();
