@@ -276,8 +276,10 @@ describe('unit:board-list-preview (body)', () => {
     expect(p.querySelector('[aria-live]')).toBeNull();
     expect(h.dialog()).toHaveTextContent('Preview');
 
-    // Tab from Title goes to Show, past the preview.
+    // Tab from the description, after Title, goes to Show, past the preview.
     within(h.dialog()).getByRole('textbox', { name: 'Title' }).focus();
+    await h.user.tab();
+    expect(within(h.dialog()).getByRole('textbox', { name: 'Description' })).toHaveFocus();
     await h.user.tab();
     expect(p.contains(document.activeElement)).toBe(false);
     const showGroup = within(h.dialog()).getByRole('radiogroup', { name: 'Show' });

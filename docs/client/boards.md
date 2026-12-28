@@ -897,7 +897,7 @@ Markdown source:
 - The hint and the fallback: `shownText(plainText(description), states)`. `plainText` takes the commonest marks off; the hint is cut to 300
   characters.
 - The window: `renderMarkdown` with the policy `note` and `pickedWords(description, states)` as its variables, which it writes in after the
-  parse ([Widgets](widgets.md#render-policies)). It is a chunk of its own, `PanelAboutText`, asked for on the first press.
+  parse ([Widgets](widgets.md#render-policies)). It is in the Text widget's chunk (`NoteText` of `TextMarkdown`), asked for on the first press.
 
 Both say of a variable what a title does, but no name is cut, as it may stand in an address, and a list that loads leaves `$name`. A
 description is no reference: `boardVariables`, the keys and alert rules never read it. `DescriptionField` is in both editors.

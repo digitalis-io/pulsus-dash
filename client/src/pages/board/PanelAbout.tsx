@@ -4,7 +4,7 @@
  * formatting. It is text written by others: Markdown under the policy `note` (T24-018), which has no HTML and loads
  * nothing, and a variable's value goes in once it is parsed (T24-008), never as Markdown.
  *
- * The renderer is a chunk of its own, asked for on the first press; until it is in, or if it fails, the plain text
+ * The renderer is the Text widget's chunk, asked for on the first press; until it is in, or if it fails, the plain text
  * stands there. The description is no use of its variables (T07-013): it asks for nothing.
  */
 import { use, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
@@ -25,7 +25,9 @@ import styles from './Board.module.css';
 /** The most characters of the hint. */
 const MAX_HINT = 300;
 
-export const panelAboutLoader = chunkLoader(async () => (await import('./PanelAboutText')).default);
+export const panelAboutLoader = chunkLoader(
+  async () => (await import('../../widgets/text/TextMarkdown')).NoteText,
+);
 
 function AboutText({ text, plain }: { readonly text: string; readonly plain: string }) {
   const { states } = use(BoardRunContext);

@@ -1,5 +1,5 @@
 /**
- * The Text widget's one dynamic entry (plan #198 Part 3a §3.1): the only module that imports the
+ * The one dynamic entry of the Text widget and of a panel's description (plan #198 Part 3a §3.1): the only module that imports the
  * Markdown renderer, so commonmark, parse5 and the sanitiser load with the first Text panel that
  * shows content, never with the board route (`markdown-in-route`, ADR-0014 §8).
  *
@@ -8,12 +8,13 @@
  *   per distinct result (T24-007). Code mode: the source verbatim (`renderCode`).
  * - `TextRemovals`: the editor's "Not shown in the panel" list, from the same (memoised) render;
  *   each line names a kind and a line only.
+ * - `NoteText`: a panel's description under the policy `note` (VIZ-152, `PanelAbout`).
  *
  * Stub and dev builds only (plan #198 Part 3b §4.3): each render that misses the memo leaves a
  * `markdown:render:<bucket>` measure (`le4k`, `le16k` or `le64k` by the content's UTF-8 bytes), for
  * `bench:text-widget-render`. The condition is static, so http builds drop the measure.
  */
-import { useEffect, useId, useLayoutEffect, type ReactElement } from 'react';
+import { useEffect, useId, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import {
@@ -103,6 +104,18 @@ export function TextContent({
       {md === null ? renderCode(options.content, options.language) : md.node}
     </div>
   );
+}
+
+/** A panel's description; `words`: what its variables have picked, by name (`pickedWords`). */
+export function NoteText(p: {
+  readonly text: string;
+  readonly words: ReadonlyMap<string, string>;
+}): ReactNode {
+  return renderMarkdown(
+    p.text,
+    { vars: p.words, entity: null },
+    { policy: 'note', appOrigin: location.origin },
+  ).node;
 }
 
 export function TextRemovals({ options, vars, loading }: Props): ReactElement | null {
