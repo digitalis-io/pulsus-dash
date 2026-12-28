@@ -203,6 +203,89 @@ describe('unit:board-newer-values: what is drawn', () => {
     });
   });
 
+  // Review r2, 6: what is taken out must not make a bad value a good one.
+  describe('no value reads healthier than on the stored board', () => {
+    const drawnVis = (vis: object) => drawnBoard(one({ vis })).panels[0]?.vis;
+    const at = (value: number, colour: object, text = 'x') => ({
+      match: { kind: 'value', value },
+      text,
+      colour,
+    });
+    const FINE = {
+      match: { kind: 'range', from: 0, to: 10 },
+      text: 'Fine',
+      colour: { role: 'state', state: 'ok' },
+    };
+    const mapped = (...mappings: object[]) =>
+      drawnVis({ kind: 'stateTimeline', options: { mappings } })?.options?.mappings;
+
+    it('a mapping of an unknown state, or an unknown role of its colour, stays and is Unknown', () => {
+      const unknown = { role: 'state', state: 'unknown' };
+      expect(mapped(at(1, { role: 'state', state: LATER }, 'New trouble'), FINE)).toEqual([
+        at(1, unknown, 'New trouble'),
+        FINE,
+      ]);
+      expect(mapped(at(1, { role: LATER, of: 1 }, 'New trouble'), FINE)).toEqual([
+        at(1, unknown, 'New trouble'),
+        FINE,
+      ]);
+    });
+
+    it('after a mapping that nobody can match, no other one matches either', () => {
+      const before = at(3, { role: 'state', state: 'failing' });
+      const later = { ...FINE, match: { kind: LATER } };
+      expect(mapped(before, later, FINE)).toEqual([before]);
+      expect(mapped(later, FINE)).toEqual([]);
+    });
+
+    const STEPS = [
+      { value: 1, state: 'watch', label: '' },
+      { value: 2, state: 'failing', label: '' },
+    ];
+    const thresholds = { direction: 'above', steps: STEPS };
+    const bytes = { match: { by: 'name', name: 'a' }, set: { unit: { id: 'bytes' } } };
+    it.each([
+      [
+        'a step out of this version’s limits',
+        {
+          kind: 'stat',
+          thresholds: {
+            direction: 'above',
+            steps: [...STEPS, { value: 1e16, state: 'failing', label: '' }],
+          },
+        },
+      ],
+      ['another number', { kind: 'gauge', thresholds, options: { reducer: LATER } }],
+      ['another query', { kind: 'stat', thresholds, options: { queryType: LATER } }],
+      [
+        'the unit of one tile',
+        {
+          kind: 'gauge',
+          thresholds,
+          fields: { overrides: [{ ...bytes, set: { unit: { id: LATER }, decimals: 1 } }] },
+        },
+      ],
+      [
+        'which tile has a unit of its own',
+        { kind: 'gauge', thresholds, fields: { overrides: [{ ...bytes, match: { by: LATER } }] } },
+      ],
+    ])('%s is unknown: nothing is judged', (_name, vis) => {
+      expect(isNewerBoard(one({ vis: { ...vis, later: 1 } }))).toBe(true);
+      expect(drawnVis(vis)).not.toHaveProperty('thresholds');
+    });
+
+    it('a look that is unknown leaves the states as they are, and a line its thresholds', () => {
+      const look = { kind: 'stat', thresholds, options: { graphMode: LATER } };
+      expect(drawnVis(look)?.thresholds).toEqual(thresholds);
+      const line = {
+        kind: 'line',
+        thresholds,
+        fields: { overrides: [{ ...bytes, set: { unit: { id: LATER } } }] },
+      };
+      expect(drawnVis(line)?.thresholds).toEqual(thresholds);
+    });
+  });
+
   it('a panel is not drawn from some of its queries', () => {
     const q = (ref: string, lang = 'promql') => ({ ref, lang, text: 'up' });
     const three = { query: undefined, queries: [q('A'), q('B'), q('F')], vis: { kind: 'line' } };

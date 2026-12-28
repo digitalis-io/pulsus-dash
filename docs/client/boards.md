@@ -481,7 +481,9 @@ panel's width goes and a new panel that reuses its id starts without it.
 
 Each `PanelFrame` stands in a `PanelBoundary`: an error thrown while a panel draws, in its hooks too, shows its frame with "This panel could not
 be drawn." and **Try again**, and its menu, so that it can be edited or removed. The board and the other panels stay. A new panel object is a
-new try. The editor's preview has a boundary of its own, and so have both editors, whose fallback can close or remove the panel.
+new try, and `PanelRetry` in the frame finds others: it asks the panel's queries itself, under the same keys, and tries once per new answer, so
+a panel that fails again never leaves its place. A widget, a log list and a panel whose queries are what throws are tried on a refresh, another
+time or another pick. `reportCaught` (`app/caughtErrors.ts`, the root's `onCaughtError`) reports an error once per panel and message. The editor's preview has a boundary of its own, and so have both editors, whose fallback can close or remove the panel.
 
 ## Panel states (`panelView`)
 
@@ -1371,7 +1373,9 @@ there is no other list of such members. `newer.test.ts` puts an unknown value in
 
 **What is drawn** is `drawnBoard(head)`: each panel without what this version's rules refuse, so nothing that draws ever meets an unknown
 value. Such a panel has the note "Some settings need a newer version of the page" (`isCutPanel`). A threshold's unknown state becomes
-`unknown`: its values are Unknown and no line, band or colour is drawn for it. A panel of an unknown kind, with a query in an unknown
+`unknown`: its values are Unknown and no line, band or colour is drawn for it. So does the state or the role of a mapping's colour. **What is left out
+never makes a bad value a good one**: after a mapping that can't be read the later ones go too, and where a step, the reducer, the query type or
+a tile's own unit goes, the panel has no thresholds. A panel of an unknown kind, with a query in an unknown
 language, or that would lose a query, has `WidgetFrame` with the text of a pending kind and runs nothing (`isNewerPanel`). A variable of an
 unknown kind is `failed` with `newer`, before its address and default are read; so is one whose list is in an unknown language or whose All
 has an unknown meaning, when it needs them. Its chip's dialog has no list and no Retry, and a panel that uses it is `variableNewer`.

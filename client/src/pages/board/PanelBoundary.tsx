@@ -1,6 +1,7 @@
 /**
  * What keeps one panel's fault its own (#888): an error thrown while a panel draws shows `fallback` in its place,
- * and the rest of the board stays. It tries again when the panel or its query changes, and when somebody asks.
+ * and the rest of the board stays. It tries again when the panel changes, when somebody asks, and when `PanelRetry` in the
+ * fallback finds a new answer.
  */
 import { Component, type ReactNode } from 'react';
 import { tp } from '../../boards/t';
@@ -14,6 +15,8 @@ export interface PanelBoundaryProps {
   readonly fallback: (again: () => void) => ReactNode;
   readonly children: ReactNode;
 }
+
+const MAX_SAID = 20;
 
 interface State {
   readonly failed: boolean;
@@ -29,6 +32,18 @@ export class PanelBoundary extends Component<PanelBoundaryProps, State> {
 
   static getDerivedStateFromProps(p: PanelBoundaryProps, s: State): Partial<State> | null {
     return p.of === s.of ? null : { failed: false, of: p.of };
+  }
+
+  private readonly said = new Set<string>();
+
+  /** Whether `error` hasn't been reported of this panel yet: it is tried again on each refresh (`caughtErrors.ts`). */
+  isNews(error: unknown): boolean {
+    const text = error instanceof Error ? error.message : String(error);
+    if (this.said.has(text)) return false;
+    // Of messages that are each another, the first ones are enough.
+    if (this.said.size >= MAX_SAID) return false;
+    this.said.add(text);
+    return true;
   }
 
   private readonly again = (): void => {

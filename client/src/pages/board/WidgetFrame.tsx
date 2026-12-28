@@ -27,6 +27,7 @@ import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { PanelAbout } from './PanelAbout';
 import { PanelBroken } from './PanelBoundary';
+import { PanelRetry } from './PanelRetry';
 import { PanelNewerNote } from './PanelInstantNote';
 import { keyOp, PanelHeader, PanelLayoutTool, type PanelFrameProps } from './PanelFrame';
 
@@ -37,7 +38,7 @@ export type WidgetFrameProps = PanelFrameProps & {
 };
 
 export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function WidgetFrame(
-  { panel, readOnly, selected, onEdit, onKeyOp, onDuplicate, onRemove, className, again },
+  { panel, tenant, readOnly, selected, onEdit, onKeyOp, onDuplicate, onRemove, className, again },
   ref,
 ) {
   const headingId = useId();
@@ -146,7 +147,10 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
       </PanelHeader>
       <div className={cx(styles['body'])}>
         {again !== undefined ? (
-          <PanelBroken again={again} />
+          <>
+            <PanelBroken again={again} />
+            <PanelRetry panel={panel} tenant={tenant} again={again} />
+          </>
         ) : newer ? (
           <p className={cx(styles['message'])}>{t('panel.kindUnavailable')}</p>
         ) : (

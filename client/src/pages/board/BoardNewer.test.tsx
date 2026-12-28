@@ -3,11 +3,12 @@
  * knows. The bar shows and nothing can be written; what uses it says so, asks for nothing, and never says that it
  * loads; the rest of the board draws.
  */
+import { createRoot } from 'react-dom/client';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardSpec, BoardVariable, PanelSpec } from '../../api/types';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
-import { flush, openBoard, ready, reqs, settled, show } from '../../test/boardPanelKit';
+import { flush, openBoard, ready, reqs, settled, show, type Board } from '../../test/boardPanelKit';
 import { panel, panelOf, stubBoard } from '../../test/boardTestKit';
 import { fakeEditorSource } from '../../test/fakeEditor';
 import {
@@ -18,7 +19,9 @@ import { F } from '../../test/fakePromSource';
 import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
 import { newerCases } from '../../test/newerBoards';
 import { BY_VERSION_Q, rangeByVersion } from '../../test/rangeFixtures';
+import { reportCaught } from '../../app/caughtErrors';
 import * as thresholds from '../../vis/thresholds';
+import { PanelBoundary } from './PanelBoundary';
 import { seedWith } from '../../test/seeds';
 
 vi.mock('../../vis/thresholds', { spy: true });
@@ -326,6 +329,138 @@ describe('unit:panel-boundary: a panel that throws while it is drawn', () => {
     });
     await waitFor(() => {
       expect(panelOf('Breaks')).toHaveAttribute('data-panel-state', 'frame');
+    });
+  });
+
+  // Review r2, 7: nobody presses Try again on a wall.
+  const NARROW = [{ value: 1, state: 'watch' as const, label: '' }];
+  const breaks = (): PanelSpec => {
+    const p = panel('p-1', 'Breaks', BY_VERSION_Q, 'stat');
+    return {
+      ...p,
+      vis: { ...p.vis, thresholds: { direction: 'above', steps: NARROW } },
+    };
+  };
+  /** The states a panel shows from now on, as they come. */
+  const statesOf = (title: string): { readonly seen: string[]; stop: () => void } => {
+    const seen: string[] = [];
+    const cell = panelOf(title).parentElement as HTMLElement;
+    const note = (): void => {
+      const now = cell.querySelector('[data-panel]')?.getAttribute('data-panel-state') ?? 'none';
+      if (seen.at(-1) !== now) seen.push(now);
+    };
+    note();
+    const o = new MutationObserver(note);
+    o.observe(cell, { subtree: true, childList: true, attributes: true });
+    return {
+      seen,
+      stop: () => {
+        o.disconnect();
+      },
+    };
+  };
+  const refresh = async (t: Board): Promise<void> => {
+    await t.user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await flush();
+  };
+
+  it('is tried again with the next answer, without a flicker or a loop', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // A browser measures as an element comes in: the new try has its width and its place at once.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 1000, 240),
+    );
+    let bad = true;
+    const real = thresholds.stateOf;
+    const first = vi.mocked(real);
+    first.mockImplementation((th, v) => {
+      if (bad) throw new TypeError('no such state');
+      return v === null || th === null ? null : 'ok';
+    });
+    const t = open([breaks(), panel('p-2', 'Another', BY_VERSION_Q, 'line')], []);
+    let answers = 0;
+    t.range.mockImplementation(() => Promise.resolve(rangeByVersion(1 + answers++ / 10)));
+    await ready('Breaks', 'Another');
+    show('Breaks', 'Another');
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await settled(t, 'Another');
+    await within(panelOf('Breaks')).findByRole('alert');
+    // What stands in its place is in view too.
+    show('Breaks');
+    await flush();
+    const sent = reqs(t).length;
+    const tries = first.mock.calls.length;
+    await flush();
+    // Nothing is asked or tried until something is new.
+    expect(reqs(t)).toHaveLength(sent);
+    expect(first.mock.calls).toHaveLength(tries);
+
+    // The next answer is as bad: it is tried once, and all along the panel says the same.
+    const still = statesOf('Breaks');
+    await refresh(t);
+    await waitFor(() => {
+      expect(first.mock.calls.length).toBeGreaterThan(tries);
+    });
+    await flush();
+    still.stop();
+    expect(still.seen).toEqual(['broken']);
+    const after = { sent: reqs(t).length, tries: first.mock.calls.length };
+    expect(after.sent).toBeLessThanOrEqual(sent + 3);
+    await flush();
+    expect(reqs(t)).toHaveLength(after.sent);
+    expect(first.mock.calls).toHaveLength(after.tries);
+
+    // Then one that can be drawn: the panel is back by itself, and never says Loading.
+    bad = false;
+    const back = statesOf('Breaks');
+    await refresh(t);
+    await waitFor(() => {
+      expect(panelOf('Breaks')).toHaveAttribute('data-panel-state', 'frame');
+    });
+    back.stop();
+    expect(back.seen).toEqual(['broken', 'frame']);
+  });
+
+  it('is reported once per panel and message', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const host = document.createElement('div');
+    const root = createRoot(host, { onCaughtError: reportCaught });
+    const Child = ({ message }: { message: string }) => {
+      throw new Error(message);
+    };
+    let again: () => void = () => undefined;
+    const draw = (message: string): void => {
+      act(() => {
+        root.render(
+          ['a', 'b'].map((id) => (
+            <PanelBoundary
+              key={id}
+              of="same"
+              fallback={(f) => {
+                if (id === 'a') again = f;
+                return null;
+              }}
+            >
+              <Child message={message} />
+            </PanelBoundary>
+          )),
+        );
+      });
+    };
+    draw('one');
+    expect(said).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 5; i++) act(again);
+    expect(said).toHaveBeenCalledTimes(2);
+    draw('two');
+    act(again);
+    expect(said).toHaveBeenCalledTimes(3);
+    act(again);
+    expect(said).toHaveBeenCalledTimes(3);
+    expect(said.mock.calls.map((c) => (c[0] as Error).message)).toEqual(['one', 'one', 'two']);
+    act(() => {
+      root.unmount();
     });
   });
 });

@@ -5,6 +5,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApi } from './api';
 import { App } from './app/App';
+import { reportCaught } from './app/caughtErrors';
 import { createQueryClient } from './app/queryClient';
 import { browserWarmupDeps, createChartWarmup } from './app/chartWarmup';
 import { createAppRouter, type RouterDeps } from './app/router';
@@ -70,7 +71,7 @@ if (
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('index.html has no #root element');
-createRoot(root).render(
+createRoot(root, { onCaughtError: reportCaught }).render(
   <StrictMode>
     <App deps={deps} router={router} />
   </StrictMode>,

@@ -165,8 +165,8 @@ another value of a variable shows **Loading** until its answer. If the panel has
 
 ### A panel that could not be drawn
 
-"This panel could not be drawn." is a fault of the app in one panel; the others go on. **Try again** draws it anew, and its menu still has
-**Edit panel** and **Remove**. Please report it.
+"This panel could not be drawn." is a fault of the app in one panel; the others go on. It is drawn again by itself when
+its next data are in, or at once with **Try again**, and its menu still has **Edit panel** and **Remove**. Please report it.
 
 ### Boards of a newer version
 

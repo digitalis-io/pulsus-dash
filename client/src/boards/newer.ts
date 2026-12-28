@@ -36,9 +36,14 @@ const cut = new WeakSet<PanelSpec>();
 export const isCutPanel = (p: PanelSpec): boolean => cut.has(p);
 
 type Rec = Record<string, unknown>;
+type FieldSet = NonNullable<NonNullable<PanelSpec['vis']['fields']>['overrides']>[number]['set'];
 /** The most settings taken out of a panel before it is given up. */
 const MAX_CUTS = 200;
 const STATE = /^\/vis\/thresholds\/steps\/\d+\/state$/;
+
+/** A mapping that the rules refuse, and the member they point at. */
+const MAPPING = /^\/vis\/options\/mappings\/(\d+)(?:\/(match|text|colour))?$/;
+const UNKNOWN_COLOUR = { role: 'state', state: 'unknown' };
 
 const undrawable = (p: PanelSpec): PanelSpec =>
   ({ ...p, vis: { kind: NO_KIND } }) as unknown as PanelSpec;
@@ -60,10 +65,23 @@ function takeOut(root: Rec, path: readonly string[]): readonly string[] {
   return path.slice(0, depth);
 }
 
+/** What the states of `p`'s values come from, beside the values of its steps. */
+function judgedBy(p: PanelSpec): string {
+  const { kind, options, thresholds, fields } = p.vis;
+  // A line's values stay what they are, whatever its options and overrides say.
+  const line = kind === 'line' || kind === 'bars';
+  const units = fields?.overrides?.map((o) => (o.set as FieldSet | undefined)?.unit?.id ?? null);
+  return JSON.stringify([
+    thresholds?.steps.length,
+    ...(line ? [] : [options?.reducer, options?.queryType, units?.filter((u) => u !== null)]),
+  ]);
+}
+
 /**
  * `p` as this version can draw it: itself when its rules allow it, else without what they refuse. A threshold's
- * state becomes `unknown`, since a step that is left out would call its values healthy. A panel that loses a query,
- * or what it can't be without, isn't drawn.
+ * state becomes `unknown`, since a step that is left out would call its values healthy. What else is left out never makes a bad value a
+ * good one: its state is then Unknown, or there is none. A panel that loses a query, or what it can't be without,
+ * isn't drawn.
  */
 function drawnPanel(p: PanelSpec): PanelSpec {
   if (isNewerPanel(p)) return p;
@@ -80,6 +98,12 @@ function drawnPanel(p: PanelSpec): PanelSpec {
       if (n === 0) return p;
       for (const s of states) s['state'] = 'unknown';
       const out = work as unknown as PanelSpec;
+      // Another number, or a step fewer, under the same thresholds would be a judgement that nobody made.
+      if (out.vis.thresholds !== undefined && judgedBy(p) !== judgedBy(out)) {
+        delete out.vis.thresholds;
+        states.length = 0;
+        continue;
+      }
       cut.add(out);
       return out;
     }
@@ -88,6 +112,15 @@ function drawnPanel(p: PanelSpec): PanelSpec {
       .split('/')
       .slice(1)
       .map((k) => k.replaceAll('~1', '/').replaceAll('~0', '~'));
+    // A mapping that is left out would leave its values to a later one, which may call them healthy.
+    const mapping = MAPPING.exec(at);
+    if (mapping !== null) {
+      const all = ((work['vis'] as Rec)['options'] as Rec)['mappings'] as Rec[];
+      const i = Number(mapping[1]);
+      if (mapping[2] === 'colour') Object.assign(all[i] ?? {}, { colour: UNKNOWN_COLOUR });
+      else all.splice(i);
+      continue;
+    }
     if (STATE.test(at)) {
       // A state that the rules know, until they have seen the rest.
       const step = stepOf(work, Number(path[3]));
