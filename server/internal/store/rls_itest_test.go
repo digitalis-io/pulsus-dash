@@ -151,6 +151,8 @@ var fixtures = map[string]rlsFixture{
 	"users":            {"org_id", "INSERT INTO users (org_id, id, email, display_name, role) VALUES ($1, $2, $3 || '@example.org', $3, 'viewer')"},
 	"user_passwords":   {"org_id", "INSERT INTO user_passwords (org_id, user_id, hash) SELECT $1, u.id, $3 FROM users u WHERE u.org_id = $1 AND $2::uuid IS NOT NULL"},
 	"sessions":         {"org_id", "INSERT INTO sessions (sid_hash, org_id, user_id, method, auth_time, idle_expires_at, absolute_expires_at) SELECT sha256($2::uuid::text::bytea), $1, u.id, 'password', now(), now() + interval '1 day', now() + interval '1 day' FROM users u WHERE u.org_id = $1 AND $3::text IS NOT NULL"},
+	"service_accounts": {"org_id", "INSERT INTO service_accounts (org_id, id, name, name_key, role) SELECT $1, $2, $3 || $2::uuid::text, $2::uuid::text, 'viewer'"},
+	"api_tokens":       {"org_id", "INSERT INTO api_tokens (org_id, id, secret_hash, service_account_id, name, role, last4, created_by_kind, expires_at) SELECT $1, $2, sha256($2::uuid::text::bytea), a.id, $3, 'viewer', 'abcd', 'system', now() + interval '1 day' FROM service_accounts a WHERE a.org_id = $1"},
 	"known_devices":    {"org_id", "INSERT INTO known_devices (org_id, user_id, device_hash, last_used_at) SELECT $1, u.id, sha256($2::uuid::text::bytea), now() FROM users u WHERE u.org_id = $1 AND $3::text IS NOT NULL"},
 	"sign_in_failures": {"org_id", "INSERT INTO sign_in_failures (org_id, key, failures, first_at, next_at) SELECT $1, sha256($2::uuid::text::bytea), 1, now(), now() WHERE $3::text IS NOT NULL"},
 	"incident_origin_runs": {"org_id", `INSERT INTO incident_origin_runs (org_id, incident_id, inputs_hash, engine_version, degraded, unit, fencing)
@@ -171,11 +173,11 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"org_sequences", "incidents", "incident_alerts", "incident_grouper_state", "incident_grouper_pending", "push_subscription_state",
 	"notification_templates",
 	"incident_routes", "incident_route_fallbacks", "incident_origin_results", "incident_origin_runs",
-	"users", "user_passwords", "sessions", "known_devices", "sign_in_failures"}
+	"users", "user_passwords", "sessions", "known_devices", "sign_in_failures", "service_accounts", "api_tokens"}
 
 // authTables have the policy owner_all (#60): the auth_* functions run as the owner before an organisation is bound.
 // pulsus_app has no grant at all on those that are true.
-var authTables = map[string]bool{"users": false, "user_passwords": true, "sessions": true, "known_devices": false, "sign_in_failures": false}
+var authTables = map[string]bool{"users": false, "user_passwords": true, "sessions": true, "known_devices": false, "sign_in_failures": false, "service_accounts": false, "api_tokens": true}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

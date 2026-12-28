@@ -66,7 +66,7 @@ api -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD" -H "If-Match: $(jq .etag board.
 Saving with the old mark once more shows the refusal:
 
 ```sh
-curl -sS -b "${JAR:-}" -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD" -H "If-Match: $(jq .etag board.json)" \
+curl -sS -H "@$HEADERS" -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD" -H "If-Match: $(jq .etag board.json)" \
   -H 'Content-Type: application/json' --data-binary '{"spec": {"title": "Mine", "panels": [], "sections": []}}' |
   jq '{code: .error.code, version_now: .current.version}'
 ```
@@ -86,8 +86,8 @@ One request answers all folders, and where each board is:
 api "$PULSUSIX/api/dash/v1/board-tree" | jq '{folders, boards: .boards[:3]}'
 ```
 
-`folder` and `parent` hold the uid of a folder, `root` for the top of Shared, or `personal` for your own Personal area. A script's Personal
-area belongs to the script's user: nobody else sees what is in it.
+`folder` and `parent` hold the uid of a folder, `root` for the top of Shared, or `personal` for the Personal area of a person who is
+signed in. **A service account has none:** with its token `personal` is refused with 400 and the key `boards.folder.unknown`. Save into Shared.
 
 Make a folder and move the board there:
 
@@ -103,7 +103,7 @@ api -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD/folder" -H 'Content-Type: applic
   `folders.title.taken`: look the folder up in `board-tree` then.
 - `PATCH /api/dash/v1/folders/{uid}` with `title`, `parent` or both renames or moves a folder with all that is in it.
 
-**Between Shared and Personal** a move changes who sees the board, so it may be refused with 409 until you say that you mean it. Nothing is
+**Between Shared and Personal**, which only a person can do, a move changes who sees the board, so it may be refused with 409 until you say that you mean it. Nothing is
 moved then. `hint.reason` in the answer says which of the two it is:
 
 - `confirm`, to Personal: others lose the board. Send the move again with `"confirm": true`.
@@ -115,12 +115,12 @@ moved then. `hint.reason` in the answer says which of the two it is:
 ```
 
 If you send another number than there is, because a board came into the folder in between, you get the 409 again with the new one. You can send
-`confirm` and `shares` with the first request too; where nothing is asked, they change nothing:
+`confirm` and `shares` with the first request too; where nothing is asked, they change nothing. So for somebody [signed in](access.md#sign-in-from-a-script):
 
-```sh
-api -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD/folder" -H 'Content-Type: application/json' \
+```sh hand
+curl -sS --fail-with-body -b "$JAR" -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD/folder" -H 'Content-Type: application/json' \
   --data-binary '{"folder": "personal", "confirm": true}'
-api -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD/folder" -H 'Content-Type: application/json' \
+curl -sS --fail-with-body -b "$JAR" -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD/folder" -H 'Content-Type: application/json' \
   --data-binary "{\"folder\": \"$FOLDER\", \"shares\": 1}"
 ```
 
@@ -150,8 +150,8 @@ npm run import-boards -- ~/dashboards --server "$PULSUSIX" --out ~/import       
 npm run import-boards -- ~/dashboards --server "$PULSUSIX" --out ~/import --import   # import
 ```
 
-It converts the files, makes the folders, and doesn't import the same file twice. If people sign in on your server,
-[sign in](access.md#sign-in-from-a-script) and give the command your session in its environment:
+It converts the files, makes the folders, and doesn't import the same file twice. This command doesn't take an access token
+yet. If people sign in on your server, [sign in](access.md#sign-in-from-a-script) and give it your session in its environment:
 
 ```sh hand
 export PULSUS_DASH_COOKIE=$(awk '$6 == "__Host-dash_session" {print $6 "=" $7}' "$JAR")

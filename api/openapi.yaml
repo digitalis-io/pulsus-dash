@@ -1,15 +1,19 @@
 openapi: 3.1.0
 info: { title: Pulsus Dash API, version: 0.1.0, license: { name: AGPL-3.0-only, identifier: AGPL-3.0-only } }
+# A request comes with the session cookie of the pages or with an access token (docs/server/authentication.md). An
+# operation that x-token closes to tokens has the session alone, a public one neither; accessgen compares them.
+security: [{ session: [] }, { token: [] }]
 paths:
   /healthz:
-    get: { operationId: getHealthz, summary: 'Whether the process is alive', x-access: public, tags: [ops], responses: { '200': { description: Process alive, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } } } }
+    get: { operationId: getHealthz, summary: 'Whether the process is alive', x-access: public, security: [], tags: [ops], responses: { '200': { description: Process alive, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } } } }
   /startupz:
-    get: { operationId: getStartupz, summary: 'Whether the server has started', x-access: public, tags: [ops], responses: { '200': { description: Start-up complete, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } } } }
+    get: { operationId: getStartupz, summary: 'Whether the server has started', x-access: public, security: [], tags: [ops], responses: { '200': { description: Start-up complete, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } } } }
   /readyz:
     get:
       operationId: getReadyz
       summary: 'Whether the server can serve: its database and schema'
       x-access: public
+      security: []
       tags: [ops]
       responses:
         '200': { description: Ready, content: { application/json: { schema: { $ref: '#/components/schemas/Ready' } } } }
@@ -19,6 +23,7 @@ paths:
       operationId: getVersion
       summary: 'The server''s version and commit'
       x-access: session
+      x-token: any
       tags: [meta]
       responses:
         '200': { description: Server version, content: { application/json: { schema: { $ref: '#/components/schemas/Version' } } } }
@@ -26,8 +31,9 @@ paths:
   /api/dash/v1/bootstrap:
     get:
       operationId: getBootstrap
-      summary: 'What a page needs first: who asks, the organisation, its tenants'
+      summary: 'Who you are and what you may do; the organisation and its tenants'
       x-access: session
+      x-token: any
       tags: [meta]
       responses:
         '200': { description: 'Principal, organisation, tenants and server', content: { application/json: { schema: { $ref: '#/components/schemas/Bootstrap' } } } }
@@ -40,12 +46,18 @@ paths:
   # docs/server/authorization.md): a role without the permission gets 403 forbidden, with the permission as
   # hint.reason and the least role that has it as hint.request_access.role, before anything is read. While sign-in
   # is off everybody is an administrator. An operation that declares neither stops the generator and the server.
+  # x-token says whether an access token may call it: any, user (a person's token, not a service account's) or none
+  # (403 with hint.reason token.not_allowed). An x-access: session has to say it; user.manage is none, always, and
+  # another permission any unless it says less. A refused token is 401 with token.invalid, token.expired or
+  # token.revoked and WWW-Authenticate, whether sign-in is on or off; 429 token.throttled (many unknown tokens from one
+  # address) or token.busy (more than 20 requests of one token at once); 503 while it can't be checked.
   # Hand-written handlers; excluded from server generation.
   /auth/options:
     get:
       operationId: getSignInOptions
       summary: 'Whether people have to sign in, and how'
       x-access: public
+      security: []
       tags: [auth]
       responses:
         '200': { description: Whether and how to sign in, content: { application/json: { schema: { $ref: '#/components/schemas/SignInOptions' } } } }
@@ -55,6 +67,7 @@ paths:
       operationId: signInWithPassword
       summary: 'Sign in with e-mail and password, and get a session cookie'
       x-access: public
+      security: []
       tags: [auth]
       description: 'Opens a session under a new id and sets its cookie, and one that marks the browser as known. A temporary password opens none: it needs new_password in the same request, which is read only then.'
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordSignIn' } } } }
@@ -72,6 +85,7 @@ paths:
       operationId: signOut
       summary: 'End this session, or all sessions of the user'
       x-access: public
+      security: []
       tags: [auth]
       description: Ends the session and clears its cookie. Without a session it does nothing.
       requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/SignOut' } } } }
@@ -86,6 +100,8 @@ paths:
       operationId: changePassword
       summary: 'Change your own password; ends your other sessions'
       x-access: session
+      x-token: none
+      security: [{ session: [] }]
       tags: [auth]
       description: Sets the signed-in user's password, ends all their sessions and gives this browser a new one. A wrong current password counts as a failed sign-in does.
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PasswordChange' } } } }
@@ -103,6 +119,7 @@ paths:
       operationId: listUsers
       summary: 'List the users'
       x-permission: user.manage
+      security: [{ session: [] }]
       tags: [users]
       description: Every user by e-mail, disabled ones too. Hand-written handler; excluded from server generation.
       responses:
@@ -114,6 +131,7 @@ paths:
       operationId: addUser
       summary: 'Add a user with a temporary password'
       x-permission: user.manage
+      security: [{ session: [] }]
       tags: [users]
       description: Adds an active user with a temporary password, valid 72 h, which is in this one answer only. Hand-written handler; excluded from server generation.
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UserNew' } } } }
@@ -129,6 +147,7 @@ paths:
       operationId: editUser
       summary: 'Change a user''s name or role, or disable them'
       x-permission: user.manage
+      security: [{ session: [] }]
       tags: [users]
       description: Changes the name, the role or whether the user is active, when If-Match equals the etag; what is absent stays. Disabling ends the user's sessions. An edit that changes nothing writes nothing. Hand-written handler; excluded from server generation.
       parameters:
@@ -149,6 +168,7 @@ paths:
       operationId: resetUserPassword
       summary: 'Give a user a new temporary password'
       x-permission: user.manage
+      security: [{ session: [] }]
       tags: [users]
       description: Replaces the user's password by a temporary one, valid 72 h, which is in this one answer only, when If-Match equals the etag. It ends the user's sessions and forgets their failed sign-ins. No body. Hand-written handler; excluded from server generation.
       parameters:
@@ -167,6 +187,7 @@ paths:
       operationId: shareUserBoards
       summary: 'Move the Personal boards of a disabled user to Shared'
       x-permission: user.manage
+      security: [{ session: [] }]
       tags: [users]
       description: Moves the Personal area of a disabled user to Shared, as one folder named after them, when If-Match equals the etag.  No body. Hand-written handler; excluded from server generation.
       parameters:
@@ -185,6 +206,7 @@ paths:
       operationId: deleteUserBoards
       summary: 'Delete the Personal boards of a disabled user'
       x-permission: user.manage
+      security: [{ session: [] }]
       tags: [users]
       description: Deletes the boards and folders in the Personal area of a disabled user, when If-Match equals the etag. No body. Hand-written handler; excluded from server generation.
       parameters:
@@ -203,6 +225,7 @@ paths:
       operationId: postCspReport
       summary: 'Take a browser''s report of a blocked resource'
       x-access: public
+      security: []
       tags: [ops]
       description: CSP violation reports (T18-003). Hand-written handler; excluded from server generation.
       requestBody:
@@ -393,6 +416,7 @@ paths:
       operationId: listStarredBoards
       summary: 'List your starred boards'
       x-access: session
+      x-token: user
       tags: [boards]
       responses:
         '200': { description: Boards starred by the principal, content: { application/json: { schema: { $ref: '#/components/schemas/BoardRefList' } } } }
@@ -402,6 +426,8 @@ paths:
       operationId: starBoard
       summary: 'Star a board'
       x-access: session
+      x-token: none
+      security: [{ session: [] }]
       tags: [boards]
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -413,6 +439,8 @@ paths:
       operationId: unstarBoard
       summary: 'Take the star off a board'
       x-access: session
+      x-token: none
+      security: [{ session: [] }]
       tags: [boards]
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -424,6 +452,7 @@ paths:
       operationId: listRecentBoards
       summary: 'List the boards you opened last'
       x-access: session
+      x-token: user
       tags: [boards]
       parameters:
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 50, default: 5 } }
@@ -435,6 +464,8 @@ paths:
       operationId: recordBoardView
       summary: 'Note that you opened a board'
       x-access: session
+      x-token: none
+      security: [{ session: [] }]
       tags: [boards]
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
@@ -1850,6 +1881,9 @@ paths:
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '504': { description: The check's deadline passed while the tenant was resolved, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
 components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-dash_session, description: 'The session of somebody who signed in with POST /auth/password. While sign-in is off nothing is needed: everybody is the local administrator.' }
+    token: { type: http, scheme: bearer, description: 'An access token, "Authorization: Bearer pulsus_sa_…" for a service account or "pulsus_pat_…" for a person. It is checked whether sign-in is on or off, and cookies beside it are ignored. It may do what the lower of its own role and its owner''s allows, but nothing with x-token none and nothing of user.manage. Send X-Pulsus-User with the owner''s id too: the request is then refused, not taken for somebody else''s, where a proxy strips this header.' }
   parameters:
     Tenant: { name: tenant, in: query, required: true, schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }
     From: { name: from, in: query, required: true, description: ms since the epoch, schema: { type: integer, format: int64 } }
@@ -2395,9 +2429,19 @@ components:
         default_tenant: { type: string }
         server: { $ref: '#/components/schemas/Version' }
         can_sign_out: { type: boolean }
-        sign_in: { type: boolean, description: 'Present and true while sign-in is required (#60); principal is then the signed-in user.' }
-        permissions: { type: array, items: { type: string }, description: 'Present while sign-in is required (#60): what the user''s role allows, as in x-permission.' }
+        sign_in: { type: boolean, description: 'Present and true for a session, while sign-in is required (#60); principal is then the signed-in user.' }
+        permissions: { type: array, items: { type: string }, description: 'Present while sign-in is required (#60), and with an access token: what the caller may do, as in x-permission.' }
+        token: { $ref: '#/components/schemas/CallerToken' }   # present for a request with an access token
         http2_limits: { $ref: '#/components/schemas/Http2Limits' }   # #554; absent from an old BFF
+    CallerToken:   # which token a request came with (#60); principal is its owner
+      type: object
+      additionalProperties: false
+      required: [id, name, kind, expiresAt]
+      properties:
+        id: { type: string, format: uuid, x-go-type: string }
+        name: { type: string }
+        kind: { type: string, enum: [service_account, user], description: Whose it is }
+        expiresAt: { type: string, format: date-time }
     Http2Limits:   # the board range scheduler's caps over HTTP/2 or HTTP/3 (config client.http2_*, #554)
       type: object
       additionalProperties: false

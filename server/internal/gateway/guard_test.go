@@ -251,6 +251,29 @@ func TestRouteAccess(t *testing.T) {
 	}
 }
 
+// x-token (#60): the zero access lets no token in, and none that manages users does.
+func TestRouteTokens(t *testing.T) {
+	program, person := core.Actor{Kind: core.ActorServiceAccount, Token: uuid.New()}, core.Actor{Kind: core.ActorUser, Token: uuid.New()}
+	if !(access{}).closed(program) || !(access{}).closed(person) || !(access{session: true}).closed(person) || (access{}).closed(core.Actor{Kind: core.ActorUser}) {
+		t.Error("a route that says nothing of tokens is open to them, or closed to people")
+	}
+	if a := (access{token: tokenUser}); !a.closed(program) || a.closed(person) {
+		t.Error("x-token: user is for people's tokens")
+	}
+	open := 0
+	for route, a := range operationAccess {
+		if a.token != tokenNone {
+			open++
+		}
+		if a.token != tokenNone && (a.public || slices.Contains(a.all, core.PermUserManage) || slices.Contains(a.either, core.PermUserManage) || route == "POST "+authChangePath) {
+			t.Errorf("%s is open to tokens", route)
+		}
+	}
+	if open < 80 {
+		t.Errorf("only %d routes are open to tokens", open)
+	}
+}
+
 // A route that declares nothing can't be registered, in whatever way: New would panic, and the server not start.
 func TestGuardUndeclared(t *testing.T) {
 	const p = "/api/dash/v1/planted"

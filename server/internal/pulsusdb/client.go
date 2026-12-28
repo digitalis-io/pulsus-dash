@@ -320,7 +320,7 @@ func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*respons
 		return nil, err
 	}
 	red := newRedactor(b, cred)
-	release, err := c.limiter.acquire(ctx, b.ID, classOf(rc.Priority))
+	release, err := c.limiter.acquireFor(ctx, b.ID, rc)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctxError(ctx)

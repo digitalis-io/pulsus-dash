@@ -79,7 +79,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What a page needs first: who asks, the organisation, its tenants */
+        /** Who you are and what you may do; the organisation and its tenants */
         get: operations["getBootstrap"];
         put?: never;
         post?: never;
@@ -2568,11 +2568,24 @@ export interface components {
             default_tenant: string;
             server: components["schemas"]["Version"];
             can_sign_out: boolean;
-            /** @description Present and true while sign-in is required (#60); principal is then the signed-in user. */
+            /** @description Present and true for a session, while sign-in is required (#60); principal is then the signed-in user. */
             sign_in?: boolean;
-            /** @description Present while sign-in is required (#60): what the user's role allows, as in x-permission. */
+            /** @description Present while sign-in is required (#60), and with an access token: what the caller may do, as in x-permission. */
             permissions?: string[];
+            token?: components["schemas"]["CallerToken"];
             http2_limits?: components["schemas"]["Http2Limits"];
+        };
+        CallerToken: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * @description Whose it is
+             * @enum {string}
+             */
+            kind: "service_account" | "user";
+            /** Format: date-time */
+            expiresAt: string;
         };
         Http2Limits: {
             /** Format: int32 */

@@ -37,7 +37,7 @@ func (s *Service) unimported(ctx context.Context, tx *store.OrgTx, rc *core.Requ
 	if i == nil || i.Again {
 		return nil
 	}
-	have, err := tx.ImportedBoards(ctx, rc.Actor.ID, []string{i.Key}, &personal)
+	have, err := tx.ImportedBoards(ctx, rc.Actor.Viewer(), []string{i.Key}, &personal)
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func (s *Service) unimported(ctx context.Context, tx *store.OrgTx, rc *core.Requ
 // replaceable refuses a replace of a board whose newest record has another key, or whose head is not that
 // record's version. The caller holds the board's row.
 func (s *Service) replaceable(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, head store.BoardHead, key string) error {
-	r, err := tx.BoardImport(ctx, rc.Actor.ID, head.UID, false)
+	r, err := tx.BoardImport(ctx, rc.Actor.Viewer(), head.UID, false)
 	switch {
 	case err != nil && !errors.Is(err, core.ErrNotFound):
 		return err
@@ -71,7 +71,7 @@ func (s *Service) LookupImports(ctx context.Context, rc *core.RequestCtx, keys [
 	var out []core.ImportedBoard
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		out, err = tx.ImportedBoards(ctx, rc.Actor.ID, keys, nil)
+		out, err = tx.ImportedBoards(ctx, rc.Actor.Viewer(), keys, nil)
 		return err
 	})
 	return out, err
@@ -82,7 +82,7 @@ func (s *Service) ImportReport(ctx context.Context, rc *core.RequestCtx, uid str
 	var out core.ImportRecord
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		out, err = tx.BoardImport(ctx, rc.Actor.ID, uid, true)
+		out, err = tx.BoardImport(ctx, rc.Actor.Viewer(), uid, true)
 		return err
 	})
 	return out, err

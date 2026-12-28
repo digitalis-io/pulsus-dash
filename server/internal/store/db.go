@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -771,6 +772,30 @@ func (d *Db) LookupSession(ctx context.Context, sidHash [32]byte) (*SessionRow, 
 func (d *Db) TouchSession(ctx context.Context, sidHash [32]byte) error {
 	_, err := d.pool.Exec(ctx, "SELECT public.auth_touch_session($1)", sidHash[:])
 	return scrub(authErr("touch session", err), d.password)
+}
+
+// LookupToken returns whose a hashed token is, nil when nobody has it. It runs before an organisation is known.
+func (d *Db) LookupToken(ctx context.Context, hash [32]byte) (*TokenRow, error) {
+	var r TokenRow
+	var org pgtype.UUID
+	var kind, state string
+	err := d.pool.QueryRow(ctx, `SELECT org_id, token_id, token_name, owner_kind, owner_id, owner_name, owner_email, owner_role, token_role, expires_at, state, touch
+		FROM public.auth_lookup_token($1)`, hash[:]).
+		Scan(&org, &r.ID, &r.Name, &kind, &r.Owner.ID, &r.Owner.Name, &r.OwnerEmail, &r.OwnerRole, &r.Role, &r.Expires, &state, &r.TouchDue)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, scrub(authErr("look up token", err), d.password)
+	}
+	r.Org, r.Owner.Kind, r.State = core.OrgID(org.Bytes), core.ActorKind(kind), core.TokenState(state)
+	return &r, nil
+}
+
+// TouchToken notes that a live token was used, at most once in 5 minutes. It waits for no lock.
+func (d *Db) TouchToken(ctx context.Context, hash [32]byte, from netip.Addr) error {
+	_, err := d.pool.Exec(ctx, "SELECT public.auth_touch_token($1, $2)", hash[:], pgAddr(from))
+	return scrub(authErr("touch token", err), d.password)
 }
 
 // PruneAuth deletes, over all organisations, expired sessions, old counters and devices unused for 180 days.

@@ -25,6 +25,14 @@ func WithSystem(ctx context.Context) context.Context {
 	return context.WithValue(ctx, viewerKey{}, systemViewer)
 }
 
+// sharedViewer is nobody in particular: it matches no owner, so it sees Shared only and makes nothing in Personal.
+const sharedViewer = "shared"
+
+// WithShared says that they are for a caller who has no Personal area: a service account.
+func WithShared(ctx context.Context) context.Context {
+	return context.WithValue(ctx, viewerKey{}, sharedViewer)
+}
+
 // viewerOf is nil when nobody said. The database then shows shared boards only, once sign-in is on.
 func viewerOf(ctx context.Context) *string {
 	if v, ok := ctx.Value(viewerKey{}).(string); ok {

@@ -30,8 +30,13 @@ type places struct {
 }
 
 func newPlaces(pool int32, most int64) *places {
-	return &places{c: make(chan struct{}, min(max(pool/4, 1), maxPlaces)), most: most}
+	p := placesOf(int(min(max(pool/4, 1), maxPlaces)))
+	p.most = most
+	return p
 }
+
+// placesOf is n places, for which any number may wait.
+func placesOf(n int) *places { return &places{c: make(chan struct{}, n)} }
 
 // do runs f with a place, or returns ErrBusy (or ctx's error) without running it. finishing is for an attempt that
 // is already under way: it waits however many wait, since its count has to be settled.

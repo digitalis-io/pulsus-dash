@@ -8,7 +8,7 @@ import (
 )
 
 // The scrub rules of T18-030 (#571 §4.6), applied in order to the message and to every string,
-// error and fmt.Stringer attribute: credentials in a URL's userinfo, bearer tokens, key=value or
+// error and fmt.Stringer attribute: credentials in a URL's userinfo, access tokens, bearer tokens, key=value or
 // key: value credentials, and the chat incoming-webhook path. Defence in depth: secret values
 // never reach a logger by construction (secrets.Plain, secrets.SendError).
 var scrubRules = []struct {
@@ -16,6 +16,7 @@ var scrubRules = []struct {
 	repl string
 }{
 	{regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@`), "${1}[redacted]@"},
+	{regexp.MustCompile(`(?i)pulsus_(sa|pat)_[0-9A-Za-z]+`), "pulsus_${1}_[redacted]"}, // access tokens (#60), before what may cut them
 	{regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+`), "Bearer [redacted]"},
 	{regexp.MustCompile(`(?i)\b(authorization|password|passwd|secret|token|api[_-]?key)(["']?\s*[:=]\s*["']?)[^\s"',;&]+`), "${1}${2}[redacted]"},
 	{regexp.MustCompile(`/services/[A-Z0-9]{6,}/[A-Z0-9]{6,}/[A-Za-z0-9]{16,}`), "/services/[redacted]"},

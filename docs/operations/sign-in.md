@@ -22,12 +22,14 @@ network. `serve` warns at every start (`sign_in_off`).
 3. **Check [the proxy](#what-the-proxy-must-do):** HTTPS, `Host` and `X-Forwarded-For`.
 4. **Add an administrator** with a password of their own, and whom else you like. Everybody else can be added afterwards,
    [on the Users page](../user/users.md).
-5. **Ask what is missing**, then turn it on:
+5. **Give your programs [access tokens](access-tokens.md).** They work while sign-in is off too, and go on unchanged on the day. Those without one stop.
+6. **Ask what is missing**, then turn it on:
 
 ```console
 $ pulsus-dash sign-in status --config pulsus.yaml
 sign-in is off: everyone who reaches the server is the local administrator
 active administrators with a password of their own: 1
+live access tokens of service accounts: 2; programs without one stop when sign-in is turned on
 nothing stands in the way of "pulsus-dash sign-in on"
 
 $ pulsus-dash sign-in on --config pulsus.yaml
@@ -40,7 +42,7 @@ Turning sign-in on for the organisation "Default organisation" (default) does th
 - From then on each person has a Personal area that nobody else can open.
   Administrators can't open it either, but they can give somebody a new password and sign in as them, or disable them and share their boards. Both are in the audit log.
 - Starred and recent boards start empty for everybody.
-- Scripts that call the API without signing in stop: there are no access tokens yet.
+- Scripts and programs that call the API without an access token stop. Live tokens of service accounts, which go on: 2.
 - Alert rules and notifications go on as before.
 "pulsus-dash sign-in off" takes it back; no board, user or password is lost by either.
 Turn sign-in on? Type yes: yes
@@ -77,6 +79,7 @@ it before you answer. Anybody can cause these with a made-up request, so they ar
 | Who takes what | People [move what is theirs](../user/boards.md#shared-and-personal) from that folder to their own Personal area |
 | Starred and recent boards | Start empty. What was starred before belongs to nobody |
 | Old versions, annotations, acknowledgements, the audit log | Go on saying "Local user" |
+| Programs with an access token | As before: they had their own identity and role already |
 | Open pages | Ask for signing in at their next request. A draft stays, and is saved under the name of who signs in |
 | Who signs in first | Nobody has a session: everybody signs in |
 
@@ -139,11 +142,13 @@ pulsus-dash sign-in off --config pulsus.yaml
 | Command | What it does |
 |---|---|
 | `users add` | Adds an active user with a password of their own. The roles are `viewer`, `responder`, `editor` and `admin` |
-| `users set-password` | Sets a new password, ends the user's sessions, and forgets every failed attempt on the account. **It is the way back in** when nobody can sign in |
+| `users set-password` | Sets a new password, ends the user's sessions and access tokens, forgets every failed attempt on the account, and lists the live tokens that they made for service accounts: [those go on](access-tokens.md#when-one-leaks). **It is the way back in** when nobody can sign in |
 | `users set-role` | Gives another role. It holds on every node within 2 seconds |
 | `users list` | E-mail, name, role, state, whether the password is the user's own, and the last sign-in |
 | `sign-in status` | Whether sign-in is on, how many administrators could sign in, what keeps it from being turned on, or, once it is on, what may keep people out, and the warnings about proxies. It changes nothing |
 | `sign-in on`, `sign-in off` | [Turn the switch](#turning-it-on). They say what will happen and ask first |
+
+The commands for programs, `service-accounts` and `tokens`, are on [their own page](access-tokens.md#the-commands).
 
 - **The password is asked for twice, without showing it.** In a script, give it as the first line of standard input with
   `--password-stdin`. It is never an argument, since arguments show in the process list and the shell's history. Without a
@@ -244,7 +249,7 @@ They hold for all nodes together. A user who is kept out can use a browser they 
 
 A node checks at most two passwords at once, with 32 MiB each, one of the places being for known browsers. When too many
 wait, the answer is 503 with `Retry-After`. The same answer comes when too many sign-ins wait for the database: they, and the
-look-ups of sessions, each hold at most a quarter of `postgres.pool_max` and never more than 8 connections, so that boards
+look-ups of sessions, each hold at most a quarter of `postgres.pool_max` and never more than 8 connections, and first look-ups of access tokens an eighth, 4 at most, so that boards
 and alert rules keep theirs. With `pool_max` below 4 that can't be kept. Of the sign-ins' share one address gets half at
 most, and what a limit above refuses is refused from memory for up to 5 seconds, so that a client that tries again and again
 doesn't keep others from signing in. For the same reason a limit that you clear with
@@ -277,7 +282,10 @@ Who is signed in notices nothing of an attack. Shut the client out at the proxy;
 ## When the database is away
 
 Who was signed in goes on for up to 60 seconds, for example during a failover. After that the server answers 503 until
-the database is back. Nobody is signed out by it.
+the database is back. Nobody is signed out by it. [Access tokens](access-tokens.md#what-ends-a-token) are the same.
+
+**Only a database that doesn't answer does this.** When so many made-up sessions or tokens come in that a node has no turn to ask, it answers 503 rather than go by what it knew: so
+nobody can keep an ended session alive by sending many.
 
 **Limits.** During a failover a user who was just disabled may go on for those 60 seconds instead of 2. A long answer that has
 begun, such as an export or a backtest, runs to its end after a sign-out; the page doesn't show it any more.

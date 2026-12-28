@@ -217,3 +217,27 @@ func TestTypesCacheLateJoiner(t *testing.T) {
 		}
 	})
 }
+
+// The fetch is for everybody, so it isn't the access token's that asked first (#60, review R2-4): with the tokens' lane
+// full, boards still get their types.
+func TestTypesCacheNotTheTokens(t *testing.T) {
+	var got core.Actor
+	c := NewTypesCache(func(_ context.Context, rc *core.RequestCtx) (MetricTypes, error) {
+		got = rc.Actor
+		if rc.Actor.Token != uuid.Nil {
+			return nil, errors.New("no place in the tokens' lane")
+		}
+		return xCounter, nil
+	}, CacheOptions{})
+	rc := rcFor(binding1, "demo")
+	rc.Actor = core.Actor{Kind: core.ActorServiceAccount, ID: binding2, Token: uuid.New()}
+	if types, err := c.Types(t.Context(), rc); err != nil || !reflect.DeepEqual(types, xCounter) {
+		t.Errorf("for the token: %v, %v", types, err)
+	}
+	if types, err := c.Types(t.Context(), rcFor(binding1, "demo")); err != nil || !reflect.DeepEqual(types, xCounter) {
+		t.Errorf("for a board: %v, %v", types, err)
+	}
+	if got.ID != binding2 || rc.Actor.Token == uuid.Nil {
+		t.Error("the caller's own context was changed")
+	}
+}

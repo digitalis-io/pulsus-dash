@@ -23,8 +23,8 @@ const (
 	signInLive = time.Minute
 	// marksSeen is how long a request that points at a wrong proxy is reported.
 	marksSeen = 24 * time.Hour
-	// signInSchema is the schema with row security by viewer (migration 50).
-	signInSchema = 50
+	// signInSchema is the schema that the plan of the switch reads: row security by viewer (migration 50) and the tokens (51).
+	signInSchema = 51
 )
 
 // SawHostMismatch notes a request whose Origin wasn't its Host, which is refused once sign-in is on.
@@ -173,7 +173,9 @@ type SwitchPlan struct {
 	People, Admins int
 	// LocalBoards is the live boards in the area that everybody shares while it is off, Personal those of all users.
 	LocalBoards, Personal int64
-	Warnings              []string
+	// AccountTokens is the live tokens of service accounts: the programs that go on when it is turned on.
+	AccountTokens int
+	Warnings      []string
 	// HTTPS: every live node's server.public_url says that people come over it, or are on localhost.
 	HTTPS bool
 	// Faults keep it from being turned on.
@@ -210,6 +212,15 @@ func (s *Service) switchPlan(ctx context.Context, tx *store.OrgTx) (SwitchPlan, 
 			p.LocalBoards = n
 		} else {
 			p.Personal += n
+		}
+	}
+	tokens, err := tx.Tokens(ctx)
+	if err != nil {
+		return p, err
+	}
+	for _, v := range tokens {
+		if v.State == core.TokenLive && v.Owner.Kind == core.ActorServiceAccount {
+			p.AccountTokens++
 		}
 	}
 	members, err := tx.LiveMembers(ctx, signInLive, marksSeen)

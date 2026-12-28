@@ -22,8 +22,8 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
-// itest:api-guide: the examples of the API guide (docs/api) run as they stand there, in bash with curl and jq, first
-// with sign-in off and then with it on. Of a page all sh blocks run in one shell, in order; any failure fails the test.
+// itest:api-guide: the examples of the API guide (docs/api) run as they stand there, in bash with curl and jq, with an access token
+// (#60), first with sign-in off and then with it on. Of a page all sh blocks run in one shell, in order; any failure fails the test.
 // A json block right after a sh block is what that block prints: the values differ, the fields and their types don't.
 // A block marked "sh hand" isn't run; only its syntax is checked.
 
@@ -139,8 +139,9 @@ func TestGuideForm(t *testing.T) {
 // guide runs pages against one server.
 type guide struct {
 	addr     string
-	preamble []string // what every page takes from "Start here", and the sign-in
-	stdin    string   // what is typed: the e-mail and password of the preamble
+	preamble []string // what every page takes from "Start here", and the token's file
+	stdin    string   // what is typed: the token and its account's id
+	until    string   // only the blocks before the one with this in it; "" for all
 }
 
 func (g *guide) run(t *testing.T, page, typed string) {
@@ -154,6 +155,9 @@ func (g *guide) run(t *testing.T, page, typed string) {
 	blocks := guideBlocks(t, page)
 	ran := map[int]guideBlock{}
 	for i, b := range blocks {
+		if g.until != "" && strings.Contains(b.text, g.until) {
+			break
+		}
 		if b.info == "sh" {
 			fmt.Fprintf(&script, "printf '\\036%d\\n'\n%s", i, b.text)
 			ran[i] = b
@@ -249,7 +253,8 @@ func TestAPIGuide(t *testing.T) {
 		return ""
 	}
 	common := []string{block("start-here.md", "api() {"), block("start-here.md", "HOUR_AGO=")}
-	signIn := block("access.md", "JAR=$(mktemp)") // its answer goes before the first block, so it isn't compared
+	const cookies = "JAR=$(mktemp)" // from this block on access.md is about signing in with a password
+	token := block("access.md", "read -rsp 'Token: '")
 
 	fake := httptest.NewServer(guideFake())
 	defer fake.Close()
@@ -267,6 +272,16 @@ func TestAPIGuide(t *testing.T) {
 	s := p.serve(t, firing())
 
 	// alert makes a rule and waits until it fires and has an incident; it returns what deletes the rule.
+	addToken := func() string { // the token, the id of its account, as they are typed
+		t.Helper()
+		if r := cli(t, cfg, env, nil, "", "service-accounts", "add", "--name", "guide", "--role", "admin"); r.code != 0 {
+			t.Fatal(r.stderr)
+		}
+		k, _ := tokenAdd(t, cfg, env, "--service-account", "guide", "--name", "the pages", "--role", "admin")
+		return k + "\n" + storetest.QueryString(t, db.SuperURL, "SELECT id::text FROM service_accounts") + "\n"
+	}
+	waitUntil(t, 20*time.Second, "the heartbeat", func() bool { return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM members") == 1 })
+	program := addToken()
 	alert := func(cookie string) func() {
 		t.Helper()
 		code, h, b := do(t, s, "POST", "/api/dash/v1/alerting/rules", []byte(`{"spec":{"title":"Checkout errors","ownerTeam":"shop","kind":"threshold",
@@ -291,12 +306,20 @@ func TestAPIGuide(t *testing.T) {
 	typed := map[string]string{"contact-points.md": hook.URL + "/hook\n"}
 
 	remove := alert("")
-	off := &guide{addr: s.addr, preamble: common}
-	for _, page := range pages {
-		if page != "access.md" { // about sign-in
-			t.Run("off/"+page, func(t *testing.T) { off.run(t, page, typed[page]) })
+	with := append(common[:len(common):len(common)], token)
+	run := func(state string, until string, after string) {
+		for _, page := range pages {
+			t.Run(state+"/"+page, func(t *testing.T) {
+				if page == "access.md" { // writes the file itself
+					(&guide{addr: s.addr, preamble: common, stdin: program, until: until}).run(t, page, after)
+					return
+				}
+				(&guide{addr: s.addr, preamble: with, stdin: program}).run(t, page, typed[page])
+			})
 		}
 	}
+	run("off", cookies, "")
+	t.Run("off, without a token", func(t *testing.T) { (&guide{addr: s.addr, preamble: common}).run(t, "start-here.md", "") })
 	remove()
 
 	addPerson(t, cfg, env, adaMail, "admin")
@@ -305,16 +328,9 @@ func TestAPIGuide(t *testing.T) {
 	}
 	waitUntil(t, 5*time.Second, "sign-in", func() bool { code, _, _ := do(t, s, "GET", "/api/dash/v1/version", nil); return code == 401 })
 	alert(signInAt(t, s.addr, adaMail))
-	person := adaMail + "\n" + benPass + "\n"
-	on := &guide{addr: s.addr, preamble: append(common[:len(common):len(common)], signIn), stdin: person}
-	for _, page := range pages {
-		t.Run("on/"+page, func(t *testing.T) {
-			if page == "access.md" {
-				(&guide{addr: s.addr, preamble: common, stdin: person}).run(t, page, "")
-				return
-			}
-			on.run(t, page, typed[page])
-		})
+	run("on", "", adaMail+"\n"+benPass+"\n")
+	if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM board_versions WHERE author_kind <> 'service_account' OR source = 'ui'"); n != 0 {
+		t.Errorf("%d versions of boards weren't written with the token", n)
 	}
 	s.stop(t)
 }

@@ -69,6 +69,15 @@ func pgUserTime(t pgtype.Timestamptz) *time.Time {
 	return &t.Time
 }
 
+// pgAddr is an address for an inet column, null when it isn't known.
+func pgAddr(a netip.Addr) *netip.Addr {
+	if !a.IsValid() {
+		return nil
+	}
+	a = a.WithZone("")
+	return &a
+}
+
 // AuthPruned is what one PruneAuth deleted.
 type AuthPruned struct{ Sessions, Failures, Devices int64 }
 
@@ -212,13 +221,8 @@ func (t *OrgTx) SetPassword(ctx context.Context, user uuid.UUID, hash string, te
 
 // OpenSession opens a session; false when the user is disabled or the password was changed since it was read.
 func (t *OrgTx) OpenSession(ctx context.Context, s NewSession) (bool, error) {
-	var ip *netip.Addr
-	if s.IP.IsValid() {
-		a := s.IP.WithZone("")
-		ip = &a
-	}
 	var ok bool
-	err := t.tx.QueryRow(ctx, "SELECT public.auth_open_session($1, $2, $3, $4, $5)", pgUUID(t.org), s.User, s.PasswordVersion, s.SIDHash[:], ip).Scan(&ok)
+	err := t.tx.QueryRow(ctx, "SELECT public.auth_open_session($1, $2, $3, $4, $5)", pgUUID(t.org), s.User, s.PasswordVersion, s.SIDHash[:], pgAddr(s.IP)).Scan(&ok)
 	return ok, authErr("open session", err)
 }
 

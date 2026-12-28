@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.37-rc · 2026-12-28 |
+| **Version** | 1.38-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -762,6 +762,12 @@ at most every 2 s, sign-ins and these look-ups hold a quarter of the connection 
 until then, and a new one starts with it on unless `bootstrap.sign_in` is false. The request's user is the viewer its transactions are bound with
 ([T11](T11-postgres-schema.md) §4.3); the server's own loops are bound as the system.
 
+**Access tokens (#60, [ADR-0093](../adr/0093-access-tokens-for-programs.md)).** A program sends `Authorization: Bearer pulsus_sa_…` (a service account's) or
+`pulsus_pat_…` (a person's). It is checked whether sign-in is on or off, and acts as its owner with the lower of the owner's role now and its own. Whatever else
+holds or looks like such a token is 401 `token.invalid`, never the local principal; `Basic`, JWTs and a browser's opaque bearer are ignored, as proxies add them. Its first look-ups hold an eighth of the
+connection pool, 1 to 4 places, and one more is kept for tokens that are known. An answer holds 2 s, and 60 only while the database doesn't answer. One token has 20 requests at once, and all
+together half of a tenant's query places.
+
 **In the browser (#60 part C).** A page load without a session is answered with the sign-in page at its own address, so there is no
 return address. An open page whose session has ended reloads, or, when it has unsaved changes, is covered by the sign-in form; what it
 has asked for is held and sent again once the same person is back. Every call names the page's user in `X-Pulsus-User`.
@@ -811,7 +817,8 @@ operation in `api/openapi.yaml`, for example `query.read` on the query routes; t
 from M-UI6. *(2026-12-27, #60:)* routes for everyone, or for whoever is signed in, declare `x-access: public` or `x-access: session`
 instead; the generated table is `internal/gateway/access.gen.go`, and a comma in `x-permission` means all of them. `x-permission-any: [<permission>, …]` lists alternative permissions, any one of which
 allows the operation, beside its `x-permission` (#530: detach by `alert.rule.write` or
-`board.write`).)*
+`board.write`).)* *(2026-12-28, #60:)* `x-token` says whether an access token may call it: `any`, `user` (a person's only) or `none`. Every `x-access: session` MUST declare it; `user.manage` is
+always `none`; another permission is `any` unless it says less. `security` MUST say the same, or the generator fails. A closed route is 403 `token.not_allowed`.
 
 #### T06-024 — Credentials never reach the browser
 **MUST** — Datasource credentials, IdP client secrets and notification secrets MUST NOT be sent to
@@ -1096,3 +1103,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.35-rc | 2026-12-27 | #60 part B: T06-023 as built: `x-access`, no route without a declaration; §4.11 the roles' table; §5.2 `request_access{role}` |
 | 1.36-rc | 2026-12-27 | #60 part C: §4.11 the sign-in page at the address asked for, and open pages whose session ends |
 | 1.37-rc | 2026-12-28 | #60 part E: §4.11 the command that turns sign-in on, and the viewer of a transaction |
+| 1.38-rc | 2026-12-28 | #60 access tokens part A ([ADR-0093](../adr/0093-access-tokens-for-programs.md)): §4.11 the check of tokens; T06-023 `x-token` |

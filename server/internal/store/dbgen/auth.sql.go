@@ -89,6 +89,36 @@ func (q *Queries) HasActiveAdmin(ctx context.Context, orgID pgtype.UUID) (bool, 
 	return found, err
 }
 
+const insertServiceAccount = `-- name: InsertServiceAccount :one
+INSERT INTO service_accounts (org_id, id, name, name_key, role) VALUES ($1, $2, $3, $4, $5) RETURNING etag, created_at
+`
+
+type InsertServiceAccountParams struct {
+	OrgID   pgtype.UUID
+	ID      pgtype.UUID
+	Name    string
+	NameKey string
+	Role    string
+}
+
+type InsertServiceAccountRow struct {
+	Etag      int64
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) InsertServiceAccount(ctx context.Context, arg InsertServiceAccountParams) (InsertServiceAccountRow, error) {
+	row := q.db.QueryRow(ctx, insertServiceAccount,
+		arg.OrgID,
+		arg.ID,
+		arg.Name,
+		arg.NameKey,
+		arg.Role,
+	)
+	var i InsertServiceAccountRow
+	err := row.Scan(&i.Etag, &i.CreatedAt)
+	return i, err
+}
+
 const insertSignInFailures = `-- name: InsertSignInFailures :exec
 INSERT INTO sign_in_failures (org_id, key, account, failures, first_at, next_at)
 SELECT $1::uuid, k, a, 0, clock_timestamp(), clock_timestamp()
@@ -164,6 +194,49 @@ func (q *Queries) KnownDevice(ctx context.Context, arg KnownDeviceParams) (bool,
 	var found bool
 	err := row.Scan(&found)
 	return found, err
+}
+
+const listServiceAccounts = `-- name: ListServiceAccounts :many
+
+SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 ORDER BY name_key
+`
+
+type ListServiceAccountsRow struct {
+	ID        pgtype.UUID
+	Name      string
+	Role      string
+	Active    bool
+	Etag      int64
+	CreatedAt pgtype.Timestamptz
+}
+
+// Service accounts (#60, migration 51). The tokens are reached only through the auth_* functions, as passwords are.
+// Lock order: users, user_passwords, service_accounts, api_tokens, audit chain.
+func (q *Queries) ListServiceAccounts(ctx context.Context, orgID pgtype.UUID) ([]ListServiceAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listServiceAccounts, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListServiceAccountsRow
+	for rows.Next() {
+		var i ListServiceAccountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Role,
+			&i.Active,
+			&i.Etag,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUsers = `-- name: ListUsers :many
@@ -403,6 +476,70 @@ func (q *Queries) SaveSignInFailure(ctx context.Context, arg SaveSignInFailurePa
 	return err
 }
 
+const serviceAccountByKey = `-- name: ServiceAccountByKey :one
+SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 AND name_key = $2
+`
+
+type ServiceAccountByKeyParams struct {
+	OrgID   pgtype.UUID
+	NameKey string
+}
+
+type ServiceAccountByKeyRow struct {
+	ID        pgtype.UUID
+	Name      string
+	Role      string
+	Active    bool
+	Etag      int64
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ServiceAccountByKey(ctx context.Context, arg ServiceAccountByKeyParams) (ServiceAccountByKeyRow, error) {
+	row := q.db.QueryRow(ctx, serviceAccountByKey, arg.OrgID, arg.NameKey)
+	var i ServiceAccountByKeyRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Role,
+		&i.Active,
+		&i.Etag,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const serviceAccountForUpdate = `-- name: ServiceAccountForUpdate :one
+SELECT id, name, role, active, etag, created_at FROM service_accounts WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
+`
+
+type ServiceAccountForUpdateParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+type ServiceAccountForUpdateRow struct {
+	ID        pgtype.UUID
+	Name      string
+	Role      string
+	Active    bool
+	Etag      int64
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ServiceAccountForUpdate(ctx context.Context, arg ServiceAccountForUpdateParams) (ServiceAccountForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, serviceAccountForUpdate, arg.OrgID, arg.ID)
+	var i ServiceAccountForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Role,
+		&i.Active,
+		&i.Etag,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const setSignIn = `-- name: SetSignIn :exec
 UPDATE install_state SET sign_in_since = CASE WHEN $1::boolean THEN now() END WHERE singleton
 `
@@ -441,6 +578,34 @@ type TouchUserParams struct {
 func (q *Queries) TouchUser(ctx context.Context, arg TouchUserParams) error {
 	_, err := q.db.Exec(ctx, touchUser, arg.OrgID, arg.ID)
 	return err
+}
+
+const updateServiceAccount = `-- name: UpdateServiceAccount :execrows
+UPDATE service_accounts SET name = $3, name_key = $4, role = $5, active = $6, etag = etag + 1 WHERE org_id = $1 AND id = $2
+`
+
+type UpdateServiceAccountParams struct {
+	OrgID   pgtype.UUID
+	ID      pgtype.UUID
+	Name    string
+	NameKey string
+	Role    string
+	Active  bool
+}
+
+func (q *Queries) UpdateServiceAccount(ctx context.Context, arg UpdateServiceAccountParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateServiceAccount,
+		arg.OrgID,
+		arg.ID,
+		arg.Name,
+		arg.NameKey,
+		arg.Role,
+		arg.Active,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateUser = `-- name: UpdateUser :execrows
@@ -543,7 +708,8 @@ func (q *Queries) UserForUpdate(ctx context.Context, arg UserForUpdateParams) (U
 }
 
 const userNames = `-- name: UserNames :many
-SELECT id, display_name FROM users WHERE org_id = $1 AND id = ANY($2::uuid[])
+SELECT id, display_name FROM users WHERE users.org_id = $1 AND id = ANY($2::uuid[])
+UNION ALL SELECT a.id, a.name FROM service_accounts a WHERE a.org_id = $1 AND a.id = ANY($2::uuid[])
 `
 
 type UserNamesParams struct {
@@ -556,7 +722,7 @@ type UserNamesRow struct {
 	DisplayName string
 }
 
-// UserNames is for answers that mention users by id; a disabled one is still there.
+// UserNames is for answers that mention users and service accounts by id; a disabled one is still there.
 func (q *Queries) UserNames(ctx context.Context, arg UserNamesParams) ([]UserNamesRow, error) {
 	rows, err := q.db.Query(ctx, userNames, arg.OrgID, arg.Ids)
 	if err != nil {

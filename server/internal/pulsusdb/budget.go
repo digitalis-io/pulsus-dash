@@ -23,6 +23,9 @@ const (
 	// capacity 1, runtimeinfo only, on the alerting transport and retry budget. Rule queries never
 	// take it and probes never take a rule slot.
 	classAlertingProbe
+	// classToken is no class of its own calls: a call with an access token holds one of its places beside an interactive one (#60),
+	// so all tokens together get half of a tenant's and a program in a loop can't keep the boards waiting.
+	classToken
 )
 
 // classOf is the class of a request's priority.
@@ -46,6 +49,8 @@ func (c class) String() string {
 		return "alerting"
 	case classAlertingProbe:
 		return "alerting_probe"
+	case classToken:
+		return "token"
 	}
 	return "interactive"
 }
@@ -133,6 +138,24 @@ type tenantLimiter struct {
 	slots       sync.Map // laneKey → chan struct{} with the class's capacity
 }
 
+// acquireFor takes the slots of a request's call: for one with an access token a token's first, then an interactive one.
+func (l *tenantLimiter) acquireFor(ctx context.Context, id uuid.UUID, rc *core.RequestCtx) (func(), error) {
+	c := classOf(rc.Priority)
+	if c != classInteractive || rc.Actor.Token == uuid.Nil {
+		return l.acquire(ctx, id, c)
+	}
+	token, err := l.acquire(ctx, id, classToken)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := l.acquire(ctx, id, c)
+	if err != nil {
+		token()
+		return nil, err
+	}
+	return func() { shared(); token() }, nil
+}
+
 // acquire takes a slot of binding id in class c; the returned func frees it once. An interactive
 // call waits at most 50 ms (then KindBusy); an alerting call or a probe waits until ctx ends, never
 // shed (its caller maps the ctx error: KindTimeout at the deadline).
@@ -146,6 +169,8 @@ func (l *tenantLimiter) acquire(ctx context.Context, id uuid.UUID, c class) (fun
 			n = l.alerting
 		case classAlertingProbe:
 			n = 1
+		case classToken:
+			n = max(1, l.n/2)
 		}
 		v, _ = l.slots.LoadOrStore(k, make(chan struct{}, n))
 	}

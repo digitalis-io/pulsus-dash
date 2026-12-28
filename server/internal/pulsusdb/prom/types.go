@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -197,7 +198,11 @@ func (c *TypesCache) Types(ctx context.Context, rc *core.RequestCtx) (MetricType
 		}
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.o.FetchTimeout)
 		defer cancel()
-		t, err := c.fetch(fctx, rc)
+		// For everybody: it doesn't count as the access token's that happened to ask first (#60), or a full lane of the
+		// tokens would leave all boards without types.
+		shared := *rc
+		shared.Actor.Token = uuid.Nil
+		t, err := c.fetch(fctx, &shared)
 		e := entry{types: t, expires: c.o.Now().Add(c.o.TTL)}
 		if err != nil {
 			e = entry{err: err, expires: c.o.Now().Add(c.o.ErrorTTL)}

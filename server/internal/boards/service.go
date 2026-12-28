@@ -4,7 +4,7 @@
 // and recent boards of the principal. A create, a save that moves the head and a delete
 // recompute the alert rule link rows of the board in the same transaction (T16-032, #579).
 //
-// Every method answers for the caller (rc.Actor.ID): a board or folder in another person's Personal area
+// Every method answers for the caller (rc.Actor.Viewer()): a board or folder in another person's Personal area
 // is one that doesn't exist (#879, IA-029).
 package boards
 
@@ -119,7 +119,7 @@ func (s *Service) ListBoards(ctx context.Context, rc *core.RequestCtx, f core.Bo
 	var p core.BoardPage
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		p.Items, p.Truncated, p.TagsStale, err = tx.ListBoards(ctx, rc.Actor.ID, f)
+		p.Items, p.Truncated, p.TagsStale, err = tx.ListBoards(ctx, rc.Actor.Viewer(), f)
 		return err
 	})
 	if err != nil {
@@ -132,7 +132,7 @@ func (s *Service) ListBoards(ctx context.Context, rc *core.RequestCtx, f core.Bo
 func (s *Service) GetBoard(ctx context.Context, rc *core.RequestCtx, uid string) (core.Board, error) {
 	var b core.Board
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		h, err := tx.BoardHead(ctx, rc.Actor.ID, uid)
+		h, err := tx.BoardHead(ctx, rc.Actor.Viewer(), uid)
 		if err != nil {
 			return err
 		}
@@ -176,7 +176,7 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 				return err
 			}
 		}
-		folder, personal, err := s.boardFolder(ctx, tx, rc.Actor.ID, in)
+		folder, personal, err := s.boardFolder(ctx, tx, rc.Actor.Viewer(), in)
 		if err != nil {
 			return err
 		}
@@ -229,7 +229,7 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 		if _, err := tx.AppendAudit(ctx, ev); err != nil {
 			return err
 		}
-		h, err := tx.BoardHead(ctx, rc.Actor.ID, uid)
+		h, err := tx.BoardHead(ctx, rc.Actor.Viewer(), uid)
 		if err != nil {
 			return err
 		}
@@ -264,11 +264,11 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 	hash := spec.ContentHash(canon)
 	var res core.SaveResult
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		at, err := tx.LockBoard(ctx, rc.Actor.ID, uid)
+		at, err := tx.LockBoard(ctx, rc.Actor.Viewer(), uid)
 		if err != nil {
 			return err
 		}
-		head, err := tx.BoardHead(ctx, rc.Actor.ID, uid)
+		head, err := tx.BoardHead(ctx, rc.Actor.Viewer(), uid)
 		if err != nil {
 			return err
 		}
@@ -326,7 +326,7 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 		if _, err := tx.AppendAudit(ctx, ev); err != nil {
 			return err
 		}
-		h, err := tx.BoardHead(ctx, rc.Actor.ID, uid)
+		h, err := tx.BoardHead(ctx, rc.Actor.Viewer(), uid)
 		if err != nil {
 			return err
 		}
@@ -344,12 +344,12 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 // its link rows become unlinked · boardDeleted (#579), and no rule changes (T16-033).
 func (s *Service) DeleteBoard(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
 	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		at, err := tx.LockBoard(ctx, rc.Actor.ID, uid)
+		at, err := tx.LockBoard(ctx, rc.Actor.Viewer(), uid)
 		if err != nil {
 			return err
 		}
 		if at.ETag != ifMatch {
-			head, err := tx.BoardHead(ctx, rc.Actor.ID, uid)
+			head, err := tx.BoardHead(ctx, rc.Actor.Viewer(), uid)
 			if err != nil {
 				return err
 			}
@@ -380,7 +380,7 @@ func (s *Service) ListStarred(ctx context.Context, rc *core.RequestCtx) ([]core.
 	var more bool
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		out, more, err = tx.ListStarred(ctx, rc.Actor.ID)
+		out, more, err = tx.ListStarred(ctx, rc.Actor.Viewer())
 		return err
 	})
 	return out, more, err
@@ -390,7 +390,7 @@ func (s *Service) ListStarred(ctx context.Context, rc *core.RequestCtx) ([]core.
 // core.ErrNotFound; unstarring one is a no-op.
 func (s *Service) SetStarred(ctx context.Context, rc *core.RequestCtx, uid string, starred bool) error {
 	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, err := tx.BoardID(ctx, rc.Actor.ID, uid)
+		id, err := tx.BoardID(ctx, rc.Actor.Viewer(), uid)
 		if errors.Is(err, core.ErrNotFound) && !starred {
 			return nil
 		}
@@ -398,9 +398,9 @@ func (s *Service) SetStarred(ctx context.Context, rc *core.RequestCtx, uid strin
 			return err
 		}
 		if starred {
-			return tx.Star(ctx, rc.Actor.ID, id)
+			return tx.Star(ctx, rc.Actor.Viewer(), id)
 		}
-		return tx.Unstar(ctx, rc.Actor.ID, id)
+		return tx.Unstar(ctx, rc.Actor.Viewer(), id)
 	})
 }
 
@@ -412,7 +412,7 @@ func (s *Service) ListRecent(ctx context.Context, rc *core.RequestCtx, limit int
 	var more bool
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		out, more, err = tx.ListRecent(ctx, rc.Actor.ID, limit)
+		out, more, err = tx.ListRecent(ctx, rc.Actor.Viewer(), limit)
 		return err
 	})
 	return out, more, err
@@ -421,10 +421,10 @@ func (s *Service) ListRecent(ctx context.Context, rc *core.RequestCtx, limit int
 // RecordView records that the principal viewed a live board, or returns core.ErrNotFound.
 func (s *Service) RecordView(ctx context.Context, rc *core.RequestCtx, uid string, at *time.Time) error {
 	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		id, err := tx.BoardID(ctx, rc.Actor.ID, uid)
+		id, err := tx.BoardID(ctx, rc.Actor.Viewer(), uid)
 		if err != nil {
 			return err
 		}
-		return tx.RecordView(ctx, rc.Actor.ID, id, at)
+		return tx.RecordView(ctx, rc.Actor.Viewer(), id, at)
 	})
 }

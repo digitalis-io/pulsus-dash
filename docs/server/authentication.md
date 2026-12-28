@@ -1,30 +1,29 @@
 # Authentication
 
-Local users, passwords and sessions (#60). Sign-in is **off** until the last part of #60, and then nothing here is
-asked: every request is the local principal, as before.
+Local users, passwords, sessions and access tokens (#60). While sign-in is **off**, every request without an access token is the local principal.
 
-Design: [ADR-0089](../../designs/adr/0089-local-users-beside-oidc.md);
+Design: [ADR-0089](../../designs/adr/0089-local-users-beside-oidc.md), [ADR-0093](../../designs/adr/0093-access-tokens-for-programs.md);
 [T06](../../designs/technical/T06-bff-architecture.md) §4.11, T06-022;
 [T11](../../designs/technical/T11-postgres-schema.md) §4.2, T11-027;
-[T18](../../designs/technical/T18-security.md) §4.1. For operators: [sign-in](../operations/sign-in.md). What a user may
+[T18](../../designs/technical/T18-security.md) §4.1. For operators: [sign-in](../operations/sign-in.md), [access tokens](../operations/access-tokens.md). What a user may
 do: [authorization](authorization.md).
 
 | Package | Holds |
 |---|---|
-| `internal/auth` | passwords and their rules, the gate of the hashes, the client's address, the counters, the sessions and the switch, the changes to users |
-| `internal/store/auth.go`, `db.go` | the statements; hashes and sessions only through the `auth_*` functions of [migration 48](database.md#schema-migration-48) |
-| `internal/gateway/session.go`, `auth.go`, `users.go` | who a request comes from; the four routes of sign-in; the users for administrators |
-| `cmd/pulsus-dash/userscmd.go` | the commands |
+| `internal/auth` | passwords and their rules, the gate of the hashes, the client's address, the counters, the sessions and the switch, the changes to users; `token.go` a token's text and the header, `tokens.go` their check and changes, `memory.go` what a process remembers of sessions and tokens |
+| `internal/store/auth.go`, `tokens.go`, `db.go` | the statements; hashes, sessions and tokens only through the `auth_*` functions of migrations [48](database.md#schema-migration-48) and [51](database.md#schema-migration-51) |
+| `internal/gateway/session.go`, `token.go`, `auth.go`, `users.go` | who a request comes from; the four routes of sign-in; the users for administrators |
+| `cmd/pulsus-dash/userscmd.go`, `tokenscmd.go` | the commands |
 | `client/src/signin/`, `client/src/app/sessionEnd.ts` | the sign-in page, and open pages whose session ends: [the client's page](../client/sign-in.md) |
 
 ## The path of a request
 
-`commonHeaders` → `accessLog` → `recoverer` → `crossOrigin` → `session` → `bodyLimit` → … → the route's check of the
+`commonHeaders` → `accessLog` → `recoverer` → `readBearer` → `crossOrigin` → `session` → `bodyLimit` → … → the route's check of the
 permission → the route. Nothing reads a body before the caller is known and allowed.
 
 1. **`crossOrigin`** refuses every method but `GET`, `HEAD` and `OPTIONS` that comes from another origin
    (`http.CrossOriginProtection`: `Sec-Fetch-Site`, or `Origin` against `Host`). Only CSP reports are exempt. A program
-   that sends neither header passes: it has no user's cookies. When only `Origin` against `Host` speaks against a request,
+   that sends neither header passes: it has no user's cookies. So does a request with a well-formed access token: another site's page can't send one, and cookies beside it are ignored. When only `Origin` against `Host` speaks against a request,
    a proxy that sets its own `Host` is the likely cause. While sign-in is off it is served, since an update must not stop
    boards; on, it is refused. Both log `origin_host_mismatch` at most once a minute, and the time goes to the other nodes
    as `hostMismatchAtMs` in [`members.stats`](alerting-leader.md).
@@ -32,6 +31,7 @@ permission → the route. Nothing reads a body before the caller is known and al
 
 | Case | Caller or answer |
 |---|---|
+| `Authorization` holds one of our [access tokens](#access-tokens), or what looks like one | the token's owner, or a refusal; nothing below is asked |
 | Sign-in off | the local principal |
 | A public path: the probes, `csp-report`, `/auth/options`, `/auth/password`, `/auth/logout`, `/assets/…`, the manifest, root files of the client that aren't documents | nobody |
 | On, a live session | its user |
@@ -147,7 +147,7 @@ counter of its account and address, or of its device, but not the totals. The li
 the same pool. So sign-ins have a set of places, and look-ups of sessions, `/auth/options` and signing out another
 (`places.go`): a quarter of the pool each, 8 at most (those for tagged browsers come on top, 2 at most). 64 sign-ins may wait for a place; the next gets `sign_in.busy` at
 once, and who waits for 3 s gets it then. An attempt that has been counted may always wait, so that its count is settled. A
-look-up without a place is 503, or served from the 60 seconds' memory. Before that, an attempt waits for one of its own
+look-up without a place is 503. Of the look-ups' places a quarter, at least one, is kept for asking again about sessions that are remembered. Before that, an attempt waits for one of its own
 address's places (IPv6: its /64), kept in memory: a quarter of the sign-ins' places for attempts with the cookie of a known
 browser and as many for those without. So one client, refused or not, never has all the shared ones, and a known browser
 gets in beside it, behind the same address too (`TestOneClientLeavesPlaces`).
@@ -184,8 +184,65 @@ active and the password still has the version that was checked. The locks put a 
 before it or wholly after it.
 
 A process keeps an answer for 2 s, and asks once for all who wait. A change made here holds here at once: the entries
-are dropped, and an answer asked for before is not used. Every node deletes what has run out once an hour
+are dropped, and an answer asked for before is not used. **The last answer goes on for up to 60 s only while the database was asked and didn't answer** (`memory.go`, the same for tokens): the question's 2 s count
+from when it has its place, and one that got no place says nothing of the database, so it is 503. Else whoever sends enough made-up cookies could keep an ended session alive (`TestLateTurnKeepsNoSession`, `TestLateTurnKeepsNoToken`). Every node deletes what has run out once an hour
 (`auth_prune`).
+
+## Access tokens
+
+A program sends `Authorization: Bearer pulsus_sa_…` (a service account's token) or `pulsus_pat_…` (a person's; only the tests can make one so far). [What an operator does](../operations/access-tokens.md), [what a program does](../api/access.md).
+
+**The text** (`token.go`) is the prefix, 32 random bytes as 43 base62 characters, and the CRC-32 of all before as 6 more. A mistyped one is refused without a look-up. The database has its SHA-256 and
+the last four characters. `auth.Secret` holds the hash alone and prints as `[token]`.
+
+**The header** is read once (`readBearer`, `auth.ParseBearer`), for `crossOrigin` and for `session`. A public path reads none.
+
+| `Authorization` | Is |
+|---|---|
+| One `Bearer` with a well-formed token, checksum included | that token, whether sign-in is on or off |
+| Anything else that holds `pulsus_sa_` or `pulsus_pat_`, in any case, encoded as in `Basic` or for a URL, twice, or with its beginning mistyped | 401 `token.invalid` |
+| More than 66,000 characters, all values together | 431 `authorization.too_long`, before anything is looked at |
+| `Basic`, a `Bearer` with a JWT (three parts, `eyJ…`), another scheme | as if it weren't there: sign-in proxies add these |
+| Another `Bearer`, or an empty one | as if it weren't there when the request has `Sec-Fetch-Site`, our session cookie or, for the live feed, `Origin`. Else 401 `token.invalid`: an empty variable in a script |
+| None, but a whole token with its checksum in the query, a cookie or another header, and no such sign of a browser | 401 `token.invalid` |
+
+**The check** (`Service.Token`):
+
+1. The database says whose it is (`auth_lookup_token`), and by its own clock whether it has expired. The caller is the owner, with the lower of the two roles; the actor of writes also has `Token` and `TokenName`.
+2. The answer holds for 2 s, and for 60 while the database doesn't answer ([as for sessions](#sessions)). A token that has ended is remembered too, with its reason. A change made here holds at once.
+3. `X-Pulsus-User`, when it is sent, must be the owner's id, in upper or lower case: else 401 `user_changed`.
+4. At most 20 requests of one token run at once on a node (429 `token.busy`). An open feed holds no place.
+
+**Who sends made-up ones** (`strangers`). First look-ups have places of their own, an eighth of the pool, 1 to 4, of which one address gets half. An unknown token is refused from memory for 5 s, 1,000 of them at most. An
+address with 30 different unknown ones within a minute goes on one look-up at a time, 16 may wait for 3 s, and the rest gets 429 `token.throttled`. Asking again about a known token passes all that by, and has one place
+more that first look-ups can't take (`TestTokenFlood`, `TestTokenStrangers`).
+
+| Refusal | Status | `hint.reason` |
+|---|---|---|
+| Malformed, unknown, another organisation's | 401 | `token.invalid` |
+| Ran out; revoked, or its owner disabled | 401 | `token.expired`; `token.revoked` |
+| A route closed to tokens | 403 | `token.not_allowed` |
+| Too many unknown ones; too many at once | 429, `Retry-After` | `token.throttled`; `token.busy` |
+| No answer from the database, or no turn | 503, `Retry-After` | none |
+
+All are JSON, for a page load too. Each 401 has `WWW-Authenticate: Bearer error="invalid_token"`.
+
+**PulsusDB.** A query with a token takes a place in the tokens' lane first, half of `pulsusdb.tenant_concurrency` and at least one, then an ordinary one (`budget.go`). The metric types, which are fetched
+once for everybody, don't count as the token's.
+
+**Who did it.** Boards, annotations and acknowledgements name the owner. A rule's version stores `terraform (production)`, the account or person and the token. Versions of boards and rules have the source `api`, but
+an import stays `import`. Each audit event has `token_id`; `service_account.create`, `service_account.update`, `token.create` and `token.revoke` have ids and roles, no names. The `http` and `permission_denied`
+records have `token_id`; `token_refused` comes at most once a minute for each address and reason. The scrubber masks what looks like a token in any record.
+
+**A service account has no Personal area.** `core.Actor.Viewer` is nobody's id for it, and its transactions are bound to the viewer `shared`, which is no owner. A person's token sees that person's.
+
+**What isn't recognised** is as if it weren't there: a secret without its prefix behind another scheme, a prefix encoded twice, base64 in another header, an empty `Authorization`, and a token in the query of a browser's request.
+While sign-in is off that is the local principal, as for whoever sends nothing. `X-Pulsus-User` is what refuses it.
+
+**Names** of accounts and tokens refuse what people's names refuse. `nameKey` makes an account's name comparable: without case, width, composition and extra blanks. The unique index and the look-up go by it, so a name
+means one account or none.
+
+**Making one** (`AddServiceAccountToken`) needs every live node to have the capability `api_tokens_v1`: an older one ignores tokens. `admins` lets only a command or an able administrator without a token do it.
 
 ## The switch
 
@@ -221,4 +278,4 @@ lock and only while the switch is off: no root can appear after step 2 (`TestSig
 
 ## Not built
 
-OIDC and a second factor, which comes with it.
+OIDC and a second factor, which comes with it. Making tokens over the API and on the pages, and people's own tokens (#60, parts B and C).

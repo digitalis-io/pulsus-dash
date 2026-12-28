@@ -119,8 +119,8 @@ func TestSessionExpiries(t *testing.T) {
 			t.Errorf("a new session has %s hours, want 72 336", got)
 		}
 		look := func() {
-			s.cache.drop([32]byte{})
-			s.cache.sessions = map[[32]byte]entry{}
+			s.sessions.drop([32]byte{})
+			s.sessions.m = map[[32]byte]remembered[knownSession]{}
 			if _, err := s.Session(itestCtx(t), ParseToken(x.Session)); err != nil {
 				t.Fatal(err)
 			}
@@ -333,7 +333,7 @@ func TestSessionDBAway(t *testing.T) {
 			if _, err := s.Session(itestCtx(t), ParseToken(x.Session)); err != nil {
 				t.Errorf("within 60 s: %v", err)
 			}
-			if s.cache.readSwitch(itestCtx(t)); !s.On() {
+			if s.readSwitch(itestCtx(t)); !s.On() {
 				t.Error("sign-in is taken for off")
 			}
 		}
@@ -343,7 +343,7 @@ func TestSessionDBAway(t *testing.T) {
 			clock.add(time.Millisecond)
 			_, err = s.Session(itestCtx(t), ParseToken(x.Session))
 			wantErr(t, "after 60 s", err, ErrUnavailable)
-			if s.cache.readSwitch(itestCtx(t)); !s.On() {
+			if s.readSwitch(itestCtx(t)); !s.On() {
 				t.Error("sign-in is taken for off after 60 s")
 			}
 			clock.add(time.Hour)
@@ -436,9 +436,9 @@ func TestPoolShare(t *testing.T) {
 			})
 		}
 		const stuck = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
-		for deadline := time.Now().Add(10 * time.Second); storetest.QueryInt(t, tdb.SuperURL, stuck) < 4; time.Sleep(5 * time.Millisecond) {
+		for deadline := time.Now().Add(10 * time.Second); storetest.QueryInt(t, tdb.SuperURL, stuck) < 3; time.Sleep(5 * time.Millisecond) {
 			if time.Now().After(deadline) {
-				t.Fatal("the four places aren't taken")
+				t.Fatal("the three places aren't taken")
 			}
 		}
 		for range 20 { // the evaluator's share: four transactions side by side, again and again
@@ -457,8 +457,8 @@ func TestPoolShare(t *testing.T) {
 				})
 			}
 			ev.Wait()
-			if n := storetest.QueryInt(t, tdb.SuperURL, stuck); n > 4 {
-				t.Fatalf("they hold %d of 8 connections, want 4 at most", n)
+			if n := storetest.QueryInt(t, tdb.SuperURL, stuck); n > 3 {
+				t.Fatalf("they hold %d of 8 connections, want 3 at most: two for sign-ins, one for look-ups, and one is kept for known sessions", n)
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
@@ -479,20 +479,105 @@ func TestLookupBehindSignOut(t *testing.T) {
 	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
 		s := node(t, tdb.AppURL, Options{})
 		x := ParseToken(mustSignIn(t, s, adaMail, adaPass).Session)
-		s.cache.mu.Lock()
-		gen := s.cache.gen
-		s.cache.mu.Unlock()
+		s.sessions.mu.Lock()
+		gen := s.sessions.gen
+		s.sessions.mu.Unlock()
 		if err := s.SignOut(itestCtx(t), x, false, ""); err != nil {
 			t.Fatal(err)
 		}
 		storetest.Exec(t, tdb.SuperURL, `INSERT INTO sessions (sid_hash, org_id, user_id, method, auth_time, idle_expires_at, absolute_expires_at)
 			SELECT $1, org_id, id, 'password', now(), now() + interval '1 day', now() + interval '1 day' FROM users WHERE email = $2`, x.hash[:], adaMail)
-		if _, err := s.cache.ask(itestCtx(t), x, gen); err != nil { // the answer of before
+		if _, err := s.sessions.ask(itestCtx(t), x.hash, gen, true, nil); err != nil { // the answer of before
 			t.Fatal(err)
 		}
 		storetest.Exec(t, tdb.SuperURL, "DELETE FROM sessions")
 		_, err := s.Session(itestCtx(t), x)
 		wantErr(t, "the ended session", err, ErrNoSession)
+	})
+}
+
+// lateTurn: a question that got its place late, or none, says nothing of the database, so the old answer isn't used. Otherwise
+// whoever sends enough made-up ids could keep an ended one alive for a minute. fresh gives something that works, and what ends it on
+// another server.
+func lateTurn[V any](t *testing.T, m *memory[V], clock *setClock, ended error, fresh func() (ask, end func() error)) {
+	t.Helper()
+	look := m.look
+	// The database takes its time, well within the 2 s that a question has.
+	m.look = func(ctx context.Context, h [32]byte) (V, time.Time, bool, error) {
+		select {
+		case <-time.After(400 * time.Millisecond):
+			return look(ctx, h)
+		case <-ctx.Done():
+			var none V
+			return none, time.Time{}, false, ctx.Err()
+		}
+	}
+	// Every place is taken, for almost as long as a question may last, and then for longer than anybody waits.
+	for _, hold := range []time.Duration{dbTimeout - 200*time.Millisecond, placeWait + 500*time.Millisecond} {
+		ask, end := fresh()
+		if err := ask(); err != nil {
+			t.Fatal(err)
+		}
+		if err := end(); err != nil {
+			t.Fatal(err)
+		}
+		clock.add(freshFor)
+		var free []func()
+		for _, p := range []*places{m.turns.first, m.turns.again} {
+			for range cap(p.c) {
+				p.c <- struct{}{}
+				free = append(free, func() { <-p.c })
+			}
+		}
+		done := make(chan error, 1)
+		go func() { done <- ask() }()
+		time.Sleep(hold)
+		for _, f := range free {
+			f()
+		}
+		if err := <-done; hold < placeWait && !errors.Is(err, ended) || hold > placeWait && !errors.Is(err, ErrBusy) && !errors.Is(err, ErrUnavailable) {
+			t.Errorf("after a wait of %v: %v", hold, err)
+		}
+		if m.failed != (time.Time{}) {
+			t.Error("the database is taken for away")
+		}
+	}
+}
+
+func TestLateTurnKeepsNoSession(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+		clock := newClock()
+		s := nodeOf(t, tdb.AppURL, Options{Elapsed: clock.now}, 8)
+		lateTurn(t, s.sessions, clock, ErrNoSession, func() (ask, end func() error) {
+			x := ParseToken(mustSignIn(t, s, adaMail, adaPass).Session)
+			return func() error { _, err := s.Session(itestCtx(t), x); return err }, func() error {
+				storetest.Exec(t, tdb.SuperURL, "DELETE FROM sessions")
+				return nil
+			}
+		})
+	})
+}
+
+// Made-up cookies take the places of first look-ups, and a session that is known is asked about all the same.
+func TestKnownSessionHasATurn(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, _, _ core.User) {
+		clock := newClock()
+		s := nodeOf(t, tdb.AppURL, Options{Elapsed: clock.now}, 8)
+		x := ParseToken(mustSignIn(t, s, adaMail, adaPass).Session)
+		if _, err := s.Session(itestCtx(t), x); err != nil {
+			t.Fatal(err)
+		}
+		clock.add(freshFor)
+		for range cap(s.sessions.turns.first.c) {
+			s.sessions.turns.first.c <- struct{}{}
+		}
+		if _, err := s.Session(itestCtx(t), x); err != nil {
+			t.Errorf("a known session behind a flood: %v", err)
+		}
+		storetest.Exec(t, tdb.SuperURL, "DELETE FROM sessions")
+		clock.add(freshFor)
+		_, err := s.Session(itestCtx(t), x)
+		wantErr(t, "once it has ended", err, ErrNoSession)
 	})
 }
 

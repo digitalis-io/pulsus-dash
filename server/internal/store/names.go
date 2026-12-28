@@ -11,10 +11,10 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 )
 
-// The names of the users that answers mention by id (#60): as they are now, also of a disabled user, whose row stays.
+// The names of the users and service accounts that answers mention by id (#60): as they are now, also of a disabled user, whose row stays.
 // Only the API's reads and the alert feed ask, never the evaluation or the delivery of alerts.
 
-// UserNames are the display names of ids. An id that is no user's has none, and the local principal is never asked
+// UserNames are the display names of ids, of users and service accounts. An id that is neither's has none, and the local principal is never asked
 // about: while nobody has signed in, this costs no statement.
 func (t *OrgTx) UserNames(ctx context.Context, ids ...*uuid.UUID) (map[uuid.UUID]string, error) {
 	seen := map[uuid.UUID]bool{uuid.Nil: true, core.LocalPrincipalID: true}
@@ -39,11 +39,16 @@ func (t *OrgTx) UserNames(ctx context.Context, ids ...*uuid.UUID) (map[uuid.UUID
 	return out, nil
 }
 
-// NameActors fills in the names of the users among actors that have none.
+// unnamed: a person or a service account whose name isn't known yet.
+func unnamed(a *core.Actor) bool {
+	return (a.Kind == core.ActorUser || a.Kind == core.ActorServiceAccount) && a.Name == ""
+}
+
+// NameActors fills in the names of the users and service accounts among actors that have none.
 func (t *OrgTx) NameActors(ctx context.Context, actors ...*core.Actor) error {
 	var ids []*uuid.UUID
 	for _, a := range actors {
-		if a.Kind == core.ActorUser && a.Name == "" {
+		if unnamed(a) {
 			ids = append(ids, &a.ID)
 		}
 	}
@@ -52,7 +57,7 @@ func (t *OrgTx) NameActors(ctx context.Context, actors ...*core.Actor) error {
 		return err
 	}
 	for _, a := range actors {
-		if a.Kind == core.ActorUser && a.Name == "" {
+		if unnamed(a) {
 			a.Name = names[a.ID]
 		}
 	}

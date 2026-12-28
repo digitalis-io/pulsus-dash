@@ -34,6 +34,8 @@ func TestDefaultFloor(t *testing.T) {
 		{"", "card 4111 1111 1111 1111", "card [redacted-card]"},
 		{"", "GB82WEST12345698765432", "[redacted-iban]"},
 		{"", "id AKIAZZZZZZZZZZZZZZZZ", "id [redacted-secret]"},
+		{"", "with pulsus_sa_" + strings.Repeat("a", 49) + ", pulsus_pat_" + strings.Repeat("a", 49), "with [redacted-secret], [redacted-secret]"},
+		{"", "pulsus_sa_production", "pulsus_sa_production"},
 		{"", s36, "[redacted-secret]"},
 		{"", "password=Zq8vT2mL9xR4kP7w", "password=[redacted-secret]"},
 		{"", "call +44 20 7946 0958", "call [redacted-phone]"},

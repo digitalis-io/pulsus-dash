@@ -59,20 +59,30 @@ func (m *meta) GetBootstrap(ctx context.Context, _ api.GetBootstrapRequestObject
 	principal := localPrincipal
 	var signIn *bool
 	var permissions *[]string
-	if c, ok := callerFrom(ctx); ok && c.session != nil {
-		p, on := c.session.Principal(), true
+	var token *api.CallerToken
+	if c, ok := callerFrom(ctx); ok && (c.session != nil || c.token != nil) {
+		p, _ := c.who()
 		held := make([]string, 0, len(authz.RolePermissions[p.Role]))
 		for _, x := range authz.RolePermissions[p.Role] {
-			held = append(held, string(x))
+			if c.token == nil || x != core.PermUserManage {
+				held = append(held, string(x))
+			}
 		}
 		permissions = &held
-		principal, signIn = api.Principal{Id: p.ID, Name: p.Name, Email: p.Email, Role: api.PrincipalRole(p.Role)}, &on
+		principal = api.Principal{Id: p.ID, Name: p.Name, Email: p.Email, Role: api.PrincipalRole(p.Role)}
+		if t := c.token; t != nil { // the same whether sign-in is on or off
+			token = &api.CallerToken{Id: t.ID.String(), Name: t.Name, Kind: api.CallerTokenKind(t.Owner.Kind), ExpiresAt: t.Expires.UTC()}
+		} else {
+			on := true
+			signIn = &on
+		}
 	}
 	return api.GetBootstrap200JSONResponse{
 		Http2Limits:   limits,
 		Principal:     principal,
 		SignIn:        signIn,
 		Permissions:   permissions,
+		Token:         token,
 		Org:           api.OrgInfo{Slug: view.Org.Slug, Name: view.Org.Name},
 		Tenants:       tenants,
 		DefaultTenant: tenants[0].Slug,

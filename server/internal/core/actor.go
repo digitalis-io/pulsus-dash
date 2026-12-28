@@ -15,6 +15,9 @@ const ActorSystem ActorKind = "system"
 // ActorUser is a signed-in user (#60), and the fixture principals of the tests (#530).
 const ActorUser ActorKind = "user"
 
+// ActorServiceAccount is a program with an identity of its own (#60). It comes with a token only.
+const ActorServiceAccount ActorKind = "service_account"
+
 // LocalPrincipalID is the user id of the fixed local principal in stars, recent_views and audit
 // rows: 00000000-0000-0000-0000-000000000001.
 var LocalPrincipalID = uuid.UUID{15: 1}
@@ -26,6 +29,27 @@ type Actor struct {
 	Kind ActorKind
 	ID   uuid.UUID
 	Name string
+	// Token is the access token that the request came with, uuid.Nil for none. It is stored in audit_events only.
+	Token uuid.UUID
+	// TokenName is the token's name, for AuthorName.
+	TokenName string
+}
+
+// AuthorName is the name stored with a version that keeps its author's: with a token "terraform (production)", the account or
+// the person, and the token.
+func (a Actor) AuthorName() string {
+	if a.Token == uuid.Nil || a.TokenName == "" {
+		return a.Name
+	}
+	return a.Name + " (" + a.TokenName + ")"
+}
+
+// Viewer is whose Personal area the actor sees: uuid.Nil, which is nobody's, for a service account.
+func (a Actor) Viewer() uuid.UUID {
+	if a.Kind == ActorServiceAccount {
+		return uuid.Nil
+	}
+	return a.ID
 }
 
 // LocalActor returns the fixed local principal.

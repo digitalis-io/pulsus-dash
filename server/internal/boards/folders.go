@@ -208,10 +208,12 @@ func (s *Service) Tree(ctx context.Context, rc *core.RequestCtx) (core.BoardTree
 	var out core.BoardTree
 	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		if out, err = tx.BoardTree(ctx, rc.Actor.ID); err != nil {
+		if out, err = tx.BoardTree(ctx, rc.Actor.Viewer()); err != nil {
 			return err
 		}
 		out.Private, err = tx.SignInOn(ctx)
+		// Whoever comes with a token is somebody of their own, on or off.
+		out.Private = out.Private || rc.Actor.Token != uuid.Nil
 		return err
 	})
 	return out, err
@@ -225,7 +227,7 @@ func (s *Service) CreateFolder(ctx context.Context, rc *core.RequestCtx, title, 
 	}
 	out := core.Folder{Title: title, Parent: parent}
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		t, err := s.lockTree(ctx, tx, rc.Actor.ID, title, parent)
+		t, err := s.lockTree(ctx, tx, rc.Actor.Viewer(), title, parent)
 		if err != nil {
 			return err
 		}
@@ -290,7 +292,7 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 	}
 	var out core.Folder
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		t, err := s.lockTree(ctx, tx, rc.Actor.ID, title, parent)
+		t, err := s.lockTree(ctx, tx, rc.Actor.Viewer(), title, parent)
 		if err != nil {
 			return err
 		}
@@ -367,7 +369,7 @@ func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid str
 	}
 	var out core.FolderDeleted
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
-		t, err := s.lockTree(ctx, tx, rc.Actor.ID, "", "")
+		t, err := s.lockTree(ctx, tx, rc.Actor.Viewer(), "", "")
 		if err != nil {
 			return err
 		}
@@ -433,11 +435,11 @@ func (s *Service) MoveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 		if err := tx.FolderLockTimeout(ctx); err != nil {
 			return err
 		}
-		to, personal, err := s.boardFolder(ctx, tx, rc.Actor.ID, m.Folder)
+		to, personal, err := s.boardFolder(ctx, tx, rc.Actor.Viewer(), m.Folder)
 		if err != nil {
 			return err
 		}
-		at, err := tx.LockBoard(ctx, rc.Actor.ID, uid)
+		at, err := tx.LockBoard(ctx, rc.Actor.Viewer(), uid)
 		if err != nil || at.FolderID == to {
 			return err
 		}
