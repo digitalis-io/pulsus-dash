@@ -56,11 +56,15 @@ function names(m: FieldMatcher | null, to: FieldTarget): boolean {
   return to.own.some((x) => normaliseName(x) === name);
 }
 
-/** What the overrides of column `c` alone set, the last of each property. */
-export const ownFormat = (fields: FieldConfig | undefined, c: FieldInfo): FieldProps =>
+/** What the overrides of column `c`, or of the field that `to` names, alone set, the last of each property. */
+export const ownFormat = (
+  fields: FieldConfig | undefined,
+  c: FieldInfo,
+  to: FieldTarget = columnTarget(c),
+): FieldProps =>
   Object.assign(
     {},
-    ...(fields?.overrides ?? []).filter((o) => names(o.match, columnTarget(c))).map((o) => o.set),
+    ...(fields?.overrides ?? []).filter((o) => names(o.match, to)).map((o) => o.set),
   ) as FieldProps;
 
 /** The last card of `c` alone, the one its settings go to. */

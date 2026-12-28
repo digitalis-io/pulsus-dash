@@ -21,8 +21,8 @@ import {
   OPTION_TYPES,
   PENDING_KINDS,
   runsInstant,
-  withKind,
 } from './options';
+import { withKind } from './kindChange';
 
 import { mappingMembers } from './spec';
 

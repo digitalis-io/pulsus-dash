@@ -2,15 +2,13 @@
  * A panel's field configuration in the board spec (board spec v31, the field-config version, #421;
  * T28 §6, T28-008): the rules the client's validator shares with the server's
  * (`server/internal/spec/fields.go` `fieldConfig`, same order, pointers and keys), and the
- * configuration a kind keeps on a kind change.
+ * properties each kind takes (`kindChange.ts` has what a kind keeps on a kind change).
  */
 import { listed } from './listed';
 import type {
   FieldColour,
-  FieldConfig,
   FieldDefaults,
   FieldMatcher,
-  FieldOverride,
   FieldProps,
   LineStyleOptions,
   PanelVis,
@@ -18,7 +16,7 @@ import type {
 } from '../api/types';
 import { CALM_SERIES } from '../engine/canvas2d/seriesColour';
 import { portableRegexIssue } from '../vis/fields';
-import { dateOf, type PanelUnit } from '../vis/units';
+import type { PanelUnit } from '../vis/units';
 
 /** At most this many overrides; each sets 1 to this many properties (T28-008). */
 export const MAX_FIELD_OVERRIDES = 32;
@@ -37,16 +35,10 @@ const PLACEMENTS: readonly string[] = ['left', 'right', 'hidden'];
 const COLOUR_MODES: readonly string[] = ['fixed'];
 export type ColourToken = FieldColour['token'];
 /** The colours a series, a bar or a slice can have of its own (board spec v42, T28-004), in the palette's order. */
-export const COLOUR_TOKENS: readonly ColourToken[] = [
-  'series-1',
-  'series-2',
-  'series-3',
-  'series-4',
-  'series-5',
-  'series-6',
-  'series-7',
-  'series-8',
-];
+export const COLOUR_TOKENS = Array.from(
+  { length: 8 },
+  (_, i) => `series-${String(i + 1)}` as ColourToken,
+) as readonly ColourToken[];
 /** A stat's tile takes these: the ground of the others would read as a warning or a failure (T22-023). */
 const CALM_TOKENS = COLOUR_TOKENS.filter((_, i) => CALM_SERIES.includes(i));
 /** The colours that `kind` takes. */
@@ -283,98 +275,3 @@ export function checkFields(r: FieldRules, pointer: string, vis: PanelVis): void
     props(r, `${op}/set`, o.set, takes.set, vis.kind);
   });
 }
-
-/**
- * One override's part that a kind refuses, and its place, counted in the overrides the kind keeps:
- * with `kept` the rest of the override is the one at `at`; without, all of it is held, and `at` of
- * the kept ones come before it. Several at one place are in their order.
- */
-export interface HeldOverride {
-  readonly at: number;
-  readonly kept: boolean;
-  /** The editor's card it belongs to, while that stores nothing (a draft, its value being typed). */
-  readonly card?: number;
-  readonly override: FieldOverride;
-}
-
-/** What a kind refuses of a field configuration (#565): held beside the draft, never saved. */
-export interface HeldFields {
-  readonly defaults?: FieldDefaults;
-  readonly overrides: readonly HeldOverride[];
-}
-
-/** `o` cut in two: the members of `refused`, and the others; each undefined when empty. */
-function cut<T extends object>(o: T | undefined, refused: readonly (keyof T)[]) {
-  const all = Object.entries(o ?? {});
-  const part = (take: boolean): T | undefined => {
-    const some = all.filter(([k]) => refused.includes(k as keyof T) === take);
-    return some.length === 0 ? undefined : (Object.fromEntries(some) as T);
-  };
-  return { kept: part(false), held: part(true) };
-}
-
-/** Every member that some kind takes: what a kind may refuse. A newer version's key is no one's to refuse. */
-const ALL_PROPS = Object.values(FIELD_KIND_PROPS);
-const refusedDefaults = (taken: KindProps): (keyof FieldDefaults)[] =>
-  [...new Set(ALL_PROPS.flatMap((p) => p.defaults))].filter((k) => !taken.defaults.includes(k));
-const refusedSet = (taken: KindProps): (keyof FieldProps)[] =>
-  [...new Set(ALL_PROPS.flatMap((p) => p.set))].filter((k) => !taken.set.includes(k));
-
-/** The members of `s` that `kind` takes, but not with this value: a date but on a table, a warm colour on a stat. */
-export const refusedValues = (kind: PanelVisKind, s: FieldProps): ('unit' | 'colour')[] => [
-  ...(kind !== 'table' && dateOf(s.unit) !== null ? (['unit'] as const) : []),
-  ...refusedColour(kind, s),
-];
-const refusedColour = (kind: PanelVisKind, { colour }: Pick<FieldProps, 'colour'>): 'colour'[] =>
-  colour === undefined || tokensOf(kind).includes(colour.token) ? [] : ['colour'];
-
-/**
- * A field configuration for `kind` (#421, #565): `kept`, what the kind takes (`FIELD_KIND_PROPS`), and
- * `held`, the rest: the members it refuses, a value it refuses (`refusedValues`), and an override
- * left with nothing to set. A kind without fields keeps nothing. Undefined and null when there is none.
- */
-export function splitFields(
-  kind: PanelVisKind,
-  fields: FieldConfig | undefined,
-): { readonly kept: FieldConfig | undefined; readonly held: HeldFields | null } {
-  if (fields === undefined) return { kept: undefined, held: null };
-  const { defaults, overrides = [], ...other } = fields;
-  const takes = FIELD_KIND_PROPS[kind];
-  if (takes === undefined) {
-    const held = overrides.map((override) => ({ at: 0, kept: false, override }));
-    if (defaults === undefined && held.length === 0) return { kept: undefined, held: null };
-    return {
-      kept: undefined,
-      held: { ...(defaults === undefined ? {} : { defaults }), overrides: held },
-    };
-  }
-  const d = cut(defaults, [...refusedDefaults(takes), ...refusedColour(kind, defaults ?? {})]);
-  const refused = refusedSet(takes);
-  const left: FieldOverride[] = [];
-  const held: HeldOverride[] = [];
-  overrides.forEach((o) => {
-    const set = cut<FieldProps>(o.set, [...refused, ...refusedValues(kind, o.set)]);
-    const kept = set.kept !== undefined;
-    if (set.held !== undefined) {
-      held.push({ at: left.length, kept, override: { ...o, set: set.held } });
-    }
-    if (set.kept !== undefined) left.push({ ...o, set: set.kept });
-  });
-  const none = d.held === undefined && held.length === 0;
-  if (none && kind === 'line') return { kept: fields, held: null };
-  const kept: FieldConfig = {
-    ...other,
-    ...(d.kept === undefined ? {} : { defaults: d.kept }),
-    ...(left.length === 0 ? {} : { overrides: left }),
-  };
-  return {
-    kept: Object.keys(kept).length === 0 ? undefined : kept,
-    held: none ? null : { ...(d.held === undefined ? {} : { defaults: d.held }), overrides: held },
-  };
-}
-
-/** The field configuration `kind` keeps (`splitFields`). */
-export const keepFields = (
-  kind: PanelVisKind,
-  fields: FieldConfig | undefined,
-): FieldConfig | undefined => splitFields(kind, fields).kept;

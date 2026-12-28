@@ -185,6 +185,33 @@ describe('unit:legend-swatch', () => {
     });
   });
 
+  it('a colour that a pattern gives is shown, and is not its own to take away', async () => {
+    const pattern: FieldOverride = {
+      match: { by: 'regex', pattern: 'ch.*' },
+      set: { colour: { mode: 'fixed', token: 'series-3' } },
+    };
+    const { t } = await open({
+      ...NAMED,
+      legend: { mode: 'list' },
+      fields: { overrides: [pattern] },
+    });
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
+    await t.user.click(await screen.findByRole('button', { name: 'Colour of checkout' }));
+    const d = await picker('checkout');
+    expect(within(d).getByRole('radio', { name: 'Green' })).toBeChecked();
+    const automatic = within(d).getByRole('button', { name: 'Automatic' });
+    expect(automatic).toBeDisabled();
+    // Its own goes before the pattern's.
+    await t.user.click(within(d).getByRole('radio', { name: 'Blue' }));
+    await waitFor(() => {
+      expect(coloursDrawn(t)).toEqual([0]);
+    });
+    await t.user.click(automatic);
+    await waitFor(() => {
+      expect(coloursDrawn(t)).toEqual([2]);
+    });
+  });
+
   it('two series of one name: each by its labels', async () => {
     const { t, spy } = await open({ ...NAMED, legend: { mode: 'list' } });
     await t.user.click(screen.getByRole('button', { name: 'Edit board' }));

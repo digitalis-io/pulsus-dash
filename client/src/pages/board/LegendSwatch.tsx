@@ -9,7 +9,8 @@
 import { useRef, useState, type JSX } from 'react';
 import type { DataPanelSpec, FieldColour } from '../../api/types';
 import { COLOUR_TOKENS, MAX_FIELD_NAME, MAX_FIELD_OVERRIDES } from '../../boards/fields';
-import type { NoTarget } from '../../boards/seriesTarget';
+import { ownFormat } from '../../boards/columnFormat';
+import { seriesTarget, type NoTarget } from '../../boards/seriesTarget';
 import { tp } from '../../boards/t';
 import type { SwatchEdit } from '../../charts/SeriesTable';
 import { Button } from '../../kit/Button';
@@ -120,6 +121,9 @@ function Picker({
     root.current?.querySelector<HTMLElement>('input:checked, input')?.focus();
   };
   const at = resolveFields(vis, 'line', all)[all.indexOf(series)]?.colour;
+  // One that a pattern gives it isn't its own to take away.
+  const to = seriesTarget(series, all);
+  const own = typeof to !== 'string' && ownFormat(vis.fields, series, to).colour !== undefined;
   const set = (colour: FieldColour | null): void => {
     const back = onColour(panel.id, series, all, colour, 'set');
     // Undo goes back to the start, not to the choice before.
@@ -151,7 +155,7 @@ function Picker({
         <div className={cx(styles['actions'])}>
           <Button
             variant="ghost"
-            isDisabled={at === undefined}
+            isDisabled={!own}
             onPress={() => {
               set(null);
               toColours();

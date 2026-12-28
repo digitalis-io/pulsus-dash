@@ -24,7 +24,7 @@ import type {
 import type { SectionOverrides } from '../state/boardParams';
 import { isDataPanel, isWidgetKind, isWidgetPanel } from '../widgets/spec';
 import { t } from '../i18n/t';
-import type { HeldFields } from './fields';
+import type { HeldFields } from './kindChange';
 import { applyOp, firstFree, fits, type LayoutOp, overlaps } from './layout';
 import { canonicalJson, MAX_PANELS, MAX_SECTIONS, nextPanelId, nextSectionId } from './spec';
 

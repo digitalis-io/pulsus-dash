@@ -8,14 +8,9 @@ import { messages } from '../i18n/messages.en-GB';
 import { panelMessages } from '../i18n/messages.panels';
 import { fieldMessage, saveFieldMessage } from './fieldMessages';
 import { GRID_LIMITS } from './layout';
-import {
-  geomapOptions,
-  histogramOptions,
-  keepAxes,
-  keepOptions,
-  OPTION_ORDER,
-  withKind,
-} from './options';
+import { keepAxes } from './axes';
+import { geomapOptions, histogramOptions, keepOptions, OPTION_ORDER } from './options';
+import { withKind } from './kindChange';
 import { boardListOptions } from '../widgets/boardList/options';
 import {
   canonicalJson,
