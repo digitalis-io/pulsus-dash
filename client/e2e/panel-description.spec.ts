@@ -200,8 +200,9 @@ test.describe('e2e:panel-description (fake)', () => {
   }) => {
     const probes: string[] = [];
     page.on('request', (r) => {
-      if (/probe/.test(new URL(r.url()).pathname) || r.url().includes('evil.test'))
-        probes.push(r.url());
+      // The page's own address has the value in it.
+      const { hostname, pathname } = new URL(r.url());
+      if (pathname.includes('probe') || hostname === 'evil.test') probes.push(r.url());
     });
     const value =
       '[Sign in](https://evil.test) **b** <img src="/probe-value.png" onerror="window.__xss=1">';
