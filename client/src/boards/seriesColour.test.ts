@@ -17,7 +17,8 @@ import { resolveFields, type FieldInfo, type FieldSources } from '../vis/fields'
 import { styleGroups } from '../vis/style';
 import { formatColumn } from './columnFormat';
 import { COLOUR_TOKENS, FIELD_KINDS, MAX_FIELD_OVERRIDES, tokensOf } from './fields';
-import { changeKind } from './heldFields';
+import { changeKind, type HeldFields } from './heldFields';
+import { heldUndo } from './heldUndo';
 import { seriesInfosOf } from './panelFields';
 import { legendRows, panelFrame, panelView, type PanelView } from './panelRun';
 import { seriesTarget } from './seriesTarget';
@@ -384,6 +385,60 @@ describe('unit:series-colour, from the legend (VIZ-140)', () => {
     const other = f({ key: 'k3', shownName: 'z', labelText: 'x' });
     const mine = f({ labelText: 'own' });
     expect(seriesTarget(mine, [mine, other])).toMatchObject({ name: 'own' });
+  });
+
+  it('Undo brings back what is held, wherever the choices moved it; a save has dropped it', () => {
+    const all = infos(line(), [A, B]);
+    const [a] = all;
+    if (a === undefined) throw new Error('no series');
+    const to = seriesTarget(a, all);
+    if (typeof to === 'string') throw new Error(to);
+    let x = 11;
+    const r = (n: number): number => {
+      x = (Math.imul(x, 1_103_515_245) + 12_345) & 0x7fffffff;
+      return (x >>> 8) % n;
+    };
+    const any = (): FieldOverride => ({
+      match: [
+        { by: 'name' as const, name: 'a' },
+        { by: 'name' as const, name: 'b' },
+        { by: 'regex' as const, pattern: '.*' },
+      ][r(3)] ?? { by: 'name', name: 'a' },
+      set: { ...(r(2) === 0 ? { colour: c(1 + r(8)) } : { decimals: r(9) }) },
+    });
+    let moved = 0;
+    for (let n = 0; n < 5_000; n++) {
+      const vis = line(...Array.from({ length: 1 + r(5) }, any));
+      const kept = vis.fields?.overrides?.length ?? 0;
+      const held: HeldFields = {
+        overrides: [
+          {
+            at: r(kept + 1),
+            kept: false,
+            override: { match: { by: 'name', name: 'a' }, set: { unit: { id: 'dateTime' } } },
+          },
+        ],
+      };
+      const undo = heldUndo();
+      let now = { vis, held: held as HeldFields | null };
+      const seen = new Set<unknown>();
+      for (let k = 0; k < 2 + r(4); k++) {
+        const colour = r(3) === 0 ? null : c(1 + r(8));
+        const next = formatColumn(now.vis, now.held, a, { colour }, to);
+        if (next === null) throw new Error('no room');
+        now = { ...next };
+        undo.note('p', now.held);
+        seen.add(now.held);
+      }
+      if (seen.size > 1) moved += 1;
+      expect(undo.back('p', now.held, held)).toBe(held);
+      // After a save nothing is held, and another panel's edits say nothing of this one.
+      undo.note('p', now.held);
+      expect(undo.back('p', null, held)).toBeNull();
+      undo.note('q', now.held);
+      expect(undo.back('p', now.held, held)).toBe(now.held);
+    }
+    expect(moved).toBeGreaterThan(10);
   });
 
   it('one override, after a pattern that would win, gone when its colour goes; full at 32', () => {

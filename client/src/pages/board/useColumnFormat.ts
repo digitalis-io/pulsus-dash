@@ -10,6 +10,7 @@ import { cardOf, columnCard, formatCards, storeCards, withFields } from '../../b
 import { MAX_FIELD_NAME, MAX_FIELD_OVERRIDES } from '../../boards/fields';
 import type { FieldCard, FieldPropId } from '../../boards/fieldsEditor';
 import type { HeldFields } from '../../boards/heldFields';
+import { heldUndo } from '../../boards/heldUndo';
 import { seriesTarget } from '../../boards/seriesTarget';
 import { tp } from '../../boards/t';
 import type { FieldInfo } from '../../vis/fields';
@@ -66,22 +67,28 @@ export function useColumnFormat(input: ColumnFormatInput) {
     [],
   );
   // A series' colour from its swatch in the preview's legend (T28-004).
-  const onColour = useCallback<OnSeriesColour>((_id, series, all, colour, how) => {
-    const { cards, setCards, vis, held, onVis } = latest.current;
-    const target = seriesTarget(series, all);
-    if (typeof target === 'string') return target;
-    const next = formatCards(vis, cards, series, { colour }, target);
-    if (next === null) return 'full';
-    if (how === 'set') {
-      const to = storeCards(vis, held, cards, next);
-      setCards(next);
-      onVis(to.vis, to.held, false);
-    }
-    return () => {
-      setCards(cards);
-      latest.current.onVis(withFields(latest.current.vis, vis.fields), held, false);
-    };
-  }, []);
+  const [colourHeld] = useState(heldUndo);
+  const onColour = useCallback<OnSeriesColour>(
+    (_id, series, all, colour, how) => {
+      const { cards, setCards, vis, held, onVis } = latest.current;
+      const target = seriesTarget(series, all);
+      if (typeof target === 'string') return target;
+      const next = formatCards(vis, cards, series, { colour }, target);
+      if (next === null) return 'full';
+      if (how === 'set') {
+        const to = storeCards(vis, held, cards, next);
+        setCards(next);
+        colourHeld.note('', to.held);
+        onVis(to.vis, to.held, false);
+      }
+      return () => {
+        setCards(cards);
+        const now = latest.current;
+        now.onVis(withFields(now.vis, vis.fields), colourHeld.back('', now.held, held), false);
+      };
+    },
+    [colourHeld],
+  );
   const onColumnCard = useCallback((field: string): string | null => {
     const { cards, setCards, infos, vis } = latest.current;
     const column = infos?.find((c) => c.key === field) ?? unseen(field);

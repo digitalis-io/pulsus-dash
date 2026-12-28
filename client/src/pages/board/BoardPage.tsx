@@ -59,6 +59,7 @@ import { BoardHealthContext, useBoardHealthStore } from '../../boards/boardHealt
 import { BoardRunProvider } from '../../boards/boardRun';
 import { boardTimeInit, isTimeReady, type TimeTarget } from '../../boards/boardTime';
 import { formatColumn, withFields } from '../../boards/columnFormat';
+import { heldUndo } from '../../boards/heldUndo';
 import { seriesTarget } from '../../boards/seriesTarget';
 import type { OnSeriesColour } from './LegendSwatch';
 import {
@@ -723,26 +724,31 @@ function BoardEditor({
     [],
   );
   // A series' colour from its swatch in the legend (#888, T28-004).
-  const onColour = useCallback<OnSeriesColour>((id, series, all, colour, how) => {
-    const { draft: now, held } = latestState.current;
-    const p = allPanels(now).find((x) => x.panel.id === id)?.panel;
-    if (p === undefined || !isDataPanel(p)) return 'full';
-    const to = seriesTarget(series, all);
-    if (typeof to === 'string') return to;
-    const was = { fields: p.vis.fields, held: held[id] ?? null };
-    const next = formatColumn(p.vis, was.held, series, { colour }, to);
-    if (next === null) return 'full';
-    if (how === 'set')
-      dispatch({ type: 'updatePanel', id, patch: { vis: next.vis }, held: next.held });
-    return () => {
-      const at = allPanels(latestState.current.draft).find((x) => x.panel.id === id)?.panel;
-      if (at === undefined || !isDataPanel(at)) return;
-      const patch = { vis: withFields(at.vis, was.fields) };
-      // A save in between dropped what was held.
-      const kept = (latestState.current.held[id] ?? null) === next.held;
-      dispatch({ type: 'updatePanel', id, patch, ...(kept ? { held: was.held } : {}) });
-    };
-  }, []);
+  const [colourHeld] = useState(heldUndo);
+  const onColour = useCallback<OnSeriesColour>(
+    (id, series, all, colour, how) => {
+      const { draft: now, held } = latestState.current;
+      const p = allPanels(now).find((x) => x.panel.id === id)?.panel;
+      if (p === undefined || !isDataPanel(p)) return 'full';
+      const to = seriesTarget(series, all);
+      if (typeof to === 'string') return to;
+      const was = { fields: p.vis.fields, held: held[id] ?? null };
+      const next = formatColumn(p.vis, was.held, series, { colour }, to);
+      if (next === null) return 'full';
+      if (how === 'set') {
+        colourHeld.note(id, next.held);
+        dispatch({ type: 'updatePanel', id, patch: { vis: next.vis }, held: next.held });
+      }
+      return () => {
+        const at = allPanels(latestState.current.draft).find((x) => x.panel.id === id)?.panel;
+        if (at === undefined || !isDataPanel(at)) return;
+        const patch = { vis: withFields(at.vis, was.fields) };
+        const back = colourHeld.back(id, latestState.current.held[id] ?? null, was.held);
+        dispatch({ type: 'updatePanel', id, patch, held: back });
+      };
+    },
+    [colourHeld],
+  );
   // The Inspector (T25-001, T25-012): it closes when its panel goes or its query or vis changes.
   const draft = s.draft;
   const originKey = useCallback(
