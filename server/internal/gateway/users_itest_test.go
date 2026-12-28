@@ -57,7 +57,7 @@ func TestUsersRoutes(t *testing.T) {
 			`{"email":"cleo@example.org","name":"Cleo","role":"owner"}`:                 "users.role",
 			`{"email":"cleo@example.org","name":"Cleo"}`:                                "auth.schema.invalid",
 			`{"email":"cleo@example.org","name":"Cleo","role":"viewer","active":false}`: "auth.schema.invalid",
-			`{"email":"cleo@example.org","name":"Cleo","role":"viewer","password":"x"}`: "auth.schema.invalid",
+			`{"email":"cleo@example.org","name":"Cleo","role":"viewer","password":"x"}`: "password.wrong",
 		} {
 			if a := e.send(ada, "POST", usersRoute, body); a.status != 400 || !strings.Contains(a.raw, `"`+field+`"`) {
 				t.Errorf("%s: %d %s, want %s", body, a.status, a.raw, field)
@@ -102,9 +102,9 @@ func TestUsersRoutes(t *testing.T) {
 		for _, body := range []string{`{"password":1}`, `{"x":"y"}`, "null", "x"} {
 			e.want("a body that is none of it: "+body, e.send(ada, "POST", path+"/password", body, "If-Match", `"`+u.ETag+`"`), 400, "")
 		}
-		chunked := httptest.NewRequest("POST", path+"/password", strings.NewReader("")) // nothing, of a length that isn't said, with an etag that is too old
+		chunked := httptest.NewRequest("POST", path+"/password", strings.NewReader("")) // nothing, of a length that isn't said, with an etag that isn't theirs
 		chunked.ContentLength = -1
-		chunked.Header.Set("If-Match", `"0"`)
+		chunked.Header.Set("If-Match", `"999"`)
 		chunked.AddCookie(&http.Cookie{Name: sessionCookie, Value: ada[sessionCookie]}) //nolint:gosec // a request's cookie has no flags
 		w := httptest.NewRecorder()
 		e.srv.Config.Handler.ServeHTTP(w, chunked)
