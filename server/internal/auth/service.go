@@ -63,7 +63,7 @@ type Service struct {
 	sessions          *memory[knownSession]
 	tokens            *memory[knownToken]
 	strangers         *strangers // the tokens nobody has
-	running           running    // the requests of each token
+	running, feeds    running    // the requests of each token, and its open feeds
 	refusedTokens     *seldom[string]
 	expiring          *seldom[uuid.UUID]
 	results, asked    *prometheus.CounterVec

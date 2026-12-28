@@ -96,6 +96,7 @@ var (
 	errTokenRevoked      = tokenRefusal(http.StatusUnauthorized, api.Unauthenticated, "the access token was revoked", "token.revoked", 0)
 	errTokenClosed       = tokenRefusal(http.StatusForbidden, api.Forbidden, "this can't be done with an access token", "token.not_allowed", 0)
 	errTokenBusy         = tokenRefusal(http.StatusTooManyRequests, api.Unavailable, "too many requests with this access token at once", "token.busy", time.Second)
+	errTokenFeeds        = tokenRefusal(http.StatusTooManyRequests, api.Unavailable, "too many live feeds are open with this access token", "token.feeds", 10*time.Second)
 	errTokenAway         = &reqError{status: http.StatusServiceUnavailable, body: api.ErrorBody{Code: api.Unavailable, Message: msgUnavailable}, retryAfter: "1"}
 )
 
@@ -159,7 +160,7 @@ func withToken(d Deps, b bearer, w http.ResponseWriter, r *http.Request, as func
 		token = c.token.ID
 		noteToken(ctx, token)
 	}
-	if e == nil && r.URL.EscapedPath() != feedRoute { // an open feed holds no place
+	if e == nil && r.URL.EscapedPath() != feedRoute { // it has places of its own (feedRoutes)
 		leave, ok := d.Auth.EnterToken(token)
 		if !ok {
 			result, e = "token.busy", errTokenBusy

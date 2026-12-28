@@ -519,7 +519,7 @@ func TestTokenFeed(t *testing.T) {
 				t.Errorf("a wrong form: %v", err)
 			}
 			var open []*feedtest.Conn
-			for range 21 { // an open feed holds none of the token's 20 places
+			for range 10 { // as many as one token may have (TestTokenFeedPlaces)
 				c, err := feedtest.Dial(url, "", k.auth()...)
 				if err != nil {
 					t.Fatal(err)
@@ -527,7 +527,7 @@ func TestTokenFeed(t *testing.T) {
 				open = append(open, c)
 			}
 			if a := e.send(nil, "GET", "/api/dash/v1/version", "", k.auth()...); a.status != 200 {
-				t.Errorf("beside 21 feeds: %d %s", a.status, a.raw)
+				t.Errorf("beside 10 feeds: %d %s", a.status, a.raw)
 			}
 			time.Sleep(4 * feedSessionCheck)
 			if err := open[0].Send([]byte(`{"type":"ping"}`)); err != nil {

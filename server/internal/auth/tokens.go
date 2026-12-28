@@ -65,6 +65,9 @@ const (
 	maxAddresses = 10_000
 	// maxRunning is how many requests of one token run at once.
 	maxRunning = 20
+	// maxFeeds is how many live feeds one token keeps open: enough for a program with several replicas behind one server, and a hundredth of the
+	// connections of a server (feed).
+	maxFeeds = 10
 	// expiringFor is how long before its end the use of a token is logged, once a day.
 	expiringFor = 14 * 24 * time.Hour
 )
@@ -84,6 +87,7 @@ func (s *Service) newTokens(pool int32) {
 		perAddress: &lanes{each: int32(max(n/2, 1)), most: tokensWaiting, m: map[laneKey]*lane{}}, // #nosec G115 -- maxTokenPlaces at most
 		slow:       &lanes{each: 1, most: slowWaiting, m: map[laneKey]*lane{}}}
 	s.running = running{most: maxRunning, m: map[uuid.UUID]int{}}
+	s.feeds = running{most: maxFeeds, m: map[uuid.UUID]int{}}
 	s.refusedTokens = &seldom[string]{now: s.o.Elapsed, every: time.Minute, m: map[string]time.Time{}}
 	s.expiring = &seldom[uuid.UUID]{now: s.o.Elapsed, every: 24 * time.Hour, m: map[uuid.UUID]time.Time{}}
 }
@@ -140,6 +144,9 @@ func (s *Service) Token(ctx context.Context, t Secret, from netip.Addr) (*APITok
 
 // EnterToken takes one of the places of a token's requests; the returned func gives it back. false: 20 are running.
 func (s *Service) EnterToken(id uuid.UUID) (func(), bool) { return s.running.enter(id) }
+
+// EnterFeed is EnterToken for a live feed, of which there are 10 for each token.
+func (s *Service) EnterFeed(id uuid.UUID) (func(), bool) { return s.feeds.enter(id) }
 
 // TokenResult counts a request with a token, and logs a refusal, at most once a minute for each address and reason. id is
 // uuid.Nil when the token isn't known.
