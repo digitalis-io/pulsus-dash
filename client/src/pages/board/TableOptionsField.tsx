@@ -151,23 +151,41 @@ function ColumnRow(p: {
       >
         <span aria-hidden="true">⋮⋮</span>
       </button>
-      <Checkbox
-        isSelected={e.hidden !== true}
-        isDisabled={p.readOnly}
-        onChange={(on) => {
-          const rest = omit(e, 'hidden');
-          p.onEntry(on ? rest : { ...rest, hidden: true });
-        }}
-      >
-        {p.header === e.field ? (
-          <span className={cx(styles['tableField'])}>{e.field}</span>
-        ) : (
-          <span className={cx(styles['tableNamed'])}>
-            <span>{p.header}</span>
-            <span className={cx(styles['tableOf'])}>{e.field}</span>
-          </span>
+      <div className={cx(styles['tableName'])}>
+        <Checkbox
+          isSelected={e.hidden !== true}
+          isDisabled={p.readOnly}
+          onChange={(on) => {
+            const rest = omit(e, 'hidden');
+            p.onEntry(on ? rest : { ...rest, hidden: true });
+          }}
+        >
+          {p.header === e.field ? (
+            <span className={cx(styles['tableField'])}>{e.field}</span>
+          ) : (
+            <span className={cx(styles['tableNamed'])}>
+              <span>{p.header}</span>
+              <span className={cx(styles['tableOf'])}>{e.field}</span>
+            </span>
+          )}
+        </Checkbox>
+        <Button
+          variant="ghost"
+          className={cx(styles['tableFormat'])}
+          aria-label={tp('column.format', { column: p.header })}
+          isDisabled={p.readOnly}
+          onPress={() => {
+            setRefused(p.onFormat());
+          }}
+        >
+          {tp('column.formatOf')}
+        </Button>
+        {refused !== null && (
+          <p role="alert" className={cx(styles['optionsHint'])}>
+            {refused}
+          </p>
         )}
-      </Checkbox>
+      </div>
       <Select<CellType>
         label={t('editor.table.cell')}
         value={CELL_TYPES.includes(type) ? type : 'auto'}
@@ -195,22 +213,6 @@ function ColumnRow(p: {
             p.onEntry({ ...rest, width: v });
         }}
       />
-      <Button
-        variant="ghost"
-        className={cx(styles['tableFormat'])}
-        aria-label={tp('column.format', { column: p.header })}
-        isDisabled={p.readOnly}
-        onPress={() => {
-          setRefused(p.onFormat());
-        }}
-      >
-        {tp('column.formatOf')}
-      </Button>
-      {refused !== null && (
-        <p role="alert" className={cx(styles['optionsHint'], styles['tableRefused'])}>
-          {refused}
-        </p>
-      )}
       {type === 'colorBackground' && (
         <details className={cx(styles['tableCellMore'])} open>
           <summary>{t('editor.table.cell.backgroundSettings')}</summary>
