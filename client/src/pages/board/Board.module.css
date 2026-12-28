@@ -1741,6 +1741,35 @@ li[data-hovered] > .legendItem {
   font-size: var(--font-size-sm);
 }
 
+/* A renamed column: its name over the one it goes by. */
+.tableNamed {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tableOf {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+/* A column's name over its Name and format…, beside the cell and the width: the row is no taller. */
+.tableName {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.tableFormat {
+  min-height: var(--size-target-min);
+  margin-inline-start: var(--space-4);
+  padding: 0 var(--space-2);
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+}
+
 .tableCellMore {
   display: grid;
   grid-column: 2 / -1;

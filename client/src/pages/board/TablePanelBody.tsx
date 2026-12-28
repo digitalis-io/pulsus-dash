@@ -2,8 +2,9 @@
  * A board table panel's body (T22 §4.7, #414): each ref's own run (a join needs the refs apart)
  * into one table model, the panel's stored options as the grid's state, and the rows as
  * selection sources through the T25 host. In Edit mode a sort, filter, resize, move, hide or
- * freeze writes the panel's `vis.options` (saved with the board); in View mode it is the
- * session's only. `Show issues only` is always the session's (T22-023).
+ * freeze writes the panel's `vis.options` (saved with the board), and a header's Rename, Unit and
+ * Decimals its `vis.fields` (#888); in View mode a change is the session's only. `Show issues only`
+ * is always the session's (T22-023).
  *
  * A row click or Enter selects the row's keys (a joined row's members, a time row its interval)
  * and opens the Inspector on its `tableRow` target; Shift and Ctrl/Cmd select ranges and sets of
@@ -11,9 +12,11 @@
  */
 import { useCallback, useContext, useMemo, useState, type JSX } from 'react';
 import type { DataPanelSpec } from '../../api/types';
-import { panelQueries, type QueryRef } from '../../boards/panelQueries';
+import type { ColumnPatch } from '../../boards/columnFormat';
+import { tableData, type TableRef } from '../../boards/tableData';
 import { isAnswered } from '../../boards/isAnswered';
 import type { PanelRun } from '../../boards/usePanelRun';
+import type { ColumnEditor } from '../../charts/table/TableGrid';
 import { TablePanel } from '../../charts/table/TablePanel';
 import { errorView } from '../../explore/statusText';
 import { t } from '../../i18n/t';
@@ -23,40 +26,36 @@ import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
 import { NoData } from '../../kit/NoData';
 import { useTimeContext } from '../../state/useTimeContext';
-import { tableModel, type RefResult } from '../../vis/table/model';
+import type { FieldInfo } from '../../vis/fields';
+import { columnInfos, withFormats } from '../../vis/table/columns';
 import { tableRowTarget } from '../../vis/table/rowTarget';
-import {
-  modelOptions,
-  tableState,
-  writeOptions,
-  type TableState,
-} from '../../vis/table/tableState';
-import { panelUnits } from '../../vis/units';
+import { tableState, writeOptions, type TableState } from '../../vis/table/tableState';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
-
-const resultIds = new WeakMap<object, number>();
-let nextResultId = 1;
-
-/** A stable number per result object (the model cache's key). */
-function resultId(r: object): number {
-  let id = resultIds.get(r);
-  if (id === undefined) {
-    id = nextResultId++;
-    resultIds.set(r, id);
-  }
-  return id;
-}
+import { ColumnFormatPopover } from './ColumnFormatPopover';
 
 export interface PanelTableBody {
   readonly panel: DataPanelSpec;
   readonly title: string;
   /** Each ref's own run, in the panel's order. */
-  readonly refs: readonly { readonly ref: QueryRef; readonly run: PanelRun }[];
+  readonly refs: readonly TableRef[];
   /** The panel's run (the merged one): its step names a time row's interval. */
   readonly run: PanelRun;
   /** Writes the panel's `vis` (Edit mode); absent in the preview. */
   readonly onVis?: (id: string, vis: DataPanelSpec['vis']) => void;
+  /**
+   * Sets a column's name, unit, decimals and no-value text from its header's menu, in Edit mode and in
+   * the editor's preview (#888); absent where the panel can't be edited. False, and nothing is set, when
+   * the overrides have no room for it; `check` only asks.
+   */
+  readonly onColumn?: (
+    id: string,
+    column: FieldInfo,
+    patch: ColumnPatch,
+    how: 'set' | 'typing' | 'check',
+  ) => boolean;
+  /** The editor's preview: its columns are edited whatever the mode of the board behind. */
+  readonly preview?: boolean;
   /** False in the editor preview: rows select and inspect nothing. */
   readonly inspectorSource: boolean;
   /** The Inspector's inspect (`useChartInspect`); absent without a host. */
@@ -103,6 +102,8 @@ export function TablePanelBody({
   refs,
   run,
   onVis,
+  onColumn,
+  preview = false,
   inspectorSource,
   onInspect,
 }: PanelTableBody): JSX.Element {
@@ -112,34 +113,15 @@ export function TablePanelBody({
   const { timeZone, window: win } = useTimeContext();
   const vis = panel.vis;
   const options = vis.options;
-  const legends = useMemo(
-    () => new Map(panelQueries(panel).map((q) => [q.ref, q.legendFormat ?? null])),
-    [panel],
-  );
   const failed = refs.find((r) => r.run.error !== null && errorView(r.run.error, []) !== null);
   const loading = refs.some((r) => r.run.outcome === null && r.run.blocked === null);
-  const rated = refs.some((r) => r.run.outcome?.planned.rateApplied === true);
-  const unit = panelUnits(vis, 'line', rated).value;
-  const thresholds = vis.thresholds ?? null;
-  const legendFormat = vis.legendFormat ?? null;
-  const results: RefResult[] = refs.flatMap((r) => {
-    const o = r.run.outcome;
-    return o === null
-      ? []
-      : [{ ref: r.ref, legendFormat: legends.get(r.ref) ?? null, result: o.result }];
-  });
-  // The model is cached on the results' identities and every other input's value.
-  const key = JSON.stringify([
-    results.map((r) => [r.ref, r.legendFormat, resultId(r.result)]),
-    modelOptions(options),
-    unit,
-    thresholds,
-    legendFormat,
-  ]);
+  const { model: base, sources, results } = useMemo(() => tableData(panel, refs), [panel, refs]);
+  // The columns' own names and formats over the rows: by value, so an equal draft formats nothing again.
+  const formatKey = JSON.stringify([vis.unit, vis.fields, sources]);
   const model = useMemo(
-    () => tableModel(results, null, modelOptions(options), { unit, thresholds, legendFormat }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` holds every input
-    [key],
+    () => withFormats(base, vis, sources),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `formatKey` holds the other inputs
+    [base, formatKey],
   );
 
   // The stored state, and the session's own changes over it (View mode, Show issues only).
@@ -200,6 +182,24 @@ export function TablePanelBody({
     [inspectorSource, api, model, stepMs, panel.id],
   );
 
+  const formatEditor = useCallback<ColumnEditor>(
+    ({ field, part, triggerRef, onClose }) => {
+      const column = columnInfos(base, sources).find((c) => c.key === field.id);
+      if (column === undefined || onColumn === undefined) return null;
+      return (
+        <ColumnFormatPopover
+          vis={vis}
+          column={column}
+          part={part}
+          triggerRef={triggerRef}
+          onPatch={(patch, how) => onColumn(panel.id, column, patch, how)}
+          onClose={onClose}
+        />
+      );
+    },
+    [base, sources, vis, onColumn, panel.id],
+  );
+
   if (failed !== undefined) {
     const ev = errorView(failed.run.error, failed.run.diagnostics);
     return (
@@ -236,6 +236,7 @@ export function TablePanelBody({
         window={tableWindow}
         onPick={onPick}
         onSelectRows={onSelectRows}
+        {...((preview || mode === 'edit') && onColumn !== undefined ? { formatEditor } : {})}
       />
     </div>
   );

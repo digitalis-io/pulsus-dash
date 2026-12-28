@@ -55,6 +55,32 @@ describe('unit:held-fields', () => {
     expect(changeKind({ kind: 'line' }, null, 'heatmap').held).toBeNull();
   });
 
+  it('a table takes names, units, decimals and no-value texts; its dates are its own (v36)', () => {
+    const line: Vis = {
+      kind: 'line',
+      fields: {
+        defaults: { decimals: 1, max: 5, noValue: '-' },
+        overrides: [
+          over('a', { displayName: 'A', min: 0 }),
+          over('b', { style: { lineWidth: 3 } }),
+        ],
+      },
+    };
+    const table = changeKind(line, null, 'table');
+    expect(table.vis.fields).toEqual({
+      defaults: { decimals: 1, noValue: '-' },
+      overrides: [over('a', { displayName: 'A' })],
+    });
+    expect(changeKind(table.vis, table.held, 'line')).toEqual({ vis: line, held: null });
+    const dated: Vis = {
+      kind: 'table',
+      fields: { overrides: [over('a', { displayName: 'A', unit: { id: 'dateTime' } })] },
+    };
+    const back = changeKind(dated, null, 'line');
+    expect(back.vis.fields?.overrides).toEqual([over('a', { displayName: 'A' })]);
+    expect(changeKind(back.vis, back.held, 'table')).toEqual({ vis: dated, held: null });
+  });
+
   it('a newer value wins, whatever the matcher is by now', () => {
     const { held } = changeKind(LINE, null, 'stat');
     const now = [

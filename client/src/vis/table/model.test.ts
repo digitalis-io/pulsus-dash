@@ -128,6 +128,31 @@ describe('unit:table-model', () => {
     expect(m.coverage.conflicts).toBe(0);
   });
 
+  it('a range query without series keeps its column’s id, and so what is set on it', () => {
+    const [a] = joinRefs();
+    const ranged = pair();
+    if (a === undefined || ranged.kind !== 'series') throw new Error('refs');
+    const ref = (r: 'A' | 'B', result: RefResult['result']): RefResult => ({
+      ref: r,
+      legendFormat: null,
+      result,
+    });
+    const none = { ...ranged, series: [] };
+    const by = opts({ joinBy: ['instance'] });
+    const ids = (rs: RefResult[], o = by) => tableModel(rs, null, o, CTX).fields.map((f) => f.id);
+    expect(ids([ref('A', ranged), ref('B', none)])).toEqual(['instance', 'Last #A', 'Last #B']);
+    expect(ids([ref('A', ranged), ref('B', ranged)])).toEqual(['instance', 'Last #A', 'Last #B']);
+    // An instant one is an instant one without series too.
+    const now = instances();
+    if (now.kind !== 'series') throw new Error('series');
+    expect(ids([a, ref('B', { ...now, series: [] })])).toEqual([
+      'instance',
+      'Value #A',
+      'Value #B',
+    ]);
+    expect(ids([ref('A', none)], opts())).toEqual(['Last']);
+  });
+
   it('without joinBy: 5 rows after a Query column, B keys distinct from A', () => {
     const m = tableModel(joinRefs(), null, opts(), CTX);
     expect(m.n).toBe(5);

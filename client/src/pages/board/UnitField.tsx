@@ -16,12 +16,16 @@ import { cx } from '../../kit/cx';
 import { Select, type SelectOption } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import type { VisKind } from '../../engine/api';
+import { tp } from '../../boards/t';
+import { tableTime } from '../../vis/table/cells';
 import {
+  DATE_UNIT_IDS,
   isUnitSuffix,
   rated,
   UNIT_CATALOGUE,
   unitEntry,
   unitOf,
+  type PanelUnit,
   type UnitId,
 } from '../../vis/units';
 import styles from './Board.module.css';
@@ -59,6 +63,30 @@ export function unitChoices(): SelectOption<UnitId>[] {
         : t('editor.unit.option', { name: t(e.label), example: formatValue(e.example, e.unit) }),
     group: t(`unit.group.${e.group}`),
   }));
+}
+
+/** A stored unit's name, a date's too. */
+export function unitName(u: PanelUnit): string {
+  const date = DATE_UNIT_IDS.find((id) => id === u.id);
+  return date === undefined ? t(unitEntry(u.id)?.label ?? 'unit.id.custom') : tp(`unit.id.${date}`);
+}
+
+/** An example of a date, in every unit's: 27 December 2025, 12:00. */
+const EXAMPLE_MS = Date.UTC(2025, 11, 27, 12);
+
+/** What a table's column can have (board spec v36): the catalogue, and dates after the times. */
+export function columnUnitChoices(): SelectOption<string>[] {
+  const all: SelectOption<string>[] = unitChoices();
+  const at = all.findLastIndex((c) => c.group === t('unit.group.time')) + 1;
+  const dates = DATE_UNIT_IDS.map((id) => ({
+    id,
+    label: t('editor.unit.option', {
+      name: tp(`unit.id.${id}`),
+      example: tableTime(EXAMPLE_MS, 'UTC'),
+    }),
+    group: tp('unit.group.date'),
+  }));
+  return [...all.slice(0, at), ...dates, ...all.slice(at)];
 }
 
 const options = (): SelectOption<Choice>[] => [

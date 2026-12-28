@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.212-rc · 2026-12-28 |
+| **Version** | 1.213-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -694,7 +694,7 @@ the merge train), nightly (release blocker).
 | `unit:field-config` | [T28](T28-field-configuration-and-import.md) T28-001 to T28-004, T28-006 (#158): precedence (panel, defaults, overrides in order; `style` and `hideFrom` merge per key), every matcher (name, regex full match, type, query, value re-evaluated per run), per-field unit with T22-017 rating, decimals, min/max per axis, noValue, colour modes |
 | `unit:value-mappings` | [T28](T28-field-configuration-and-import.md) T28-005: first match wins, half-open and inclusive and open ranges, regex groups, every special, the T21 `nan` alias unchanged, missing data never recoloured as healthy |
 | `unit:field-format-parity` | [T28](T28-field-configuration-and-import.md) VIZ-057: `api/fixtures/field-config/*.json` formatted by TS `formatField` and Rust `dash-fieldcfg`, byte for byte (text, colour, icon) |
-| `unit:board-spec-fields` | [T28](T28-field-configuration-and-import.md) §6: the field-config version's `vN-fields.json` round-trip with one hash in TS and Go, every §6 row's key and pointer, the previous version upcasts unchanged (F-1, #421: `v31-fields.json`, the `fields-*` rows of `invalid.json`, the portable regex corpus `regex.json` in Go and TS, #434's v30 fixture upcast to 31; #565 part B: `v34-field-style.json` and the `style` rows) |
+| `unit:board-spec-fields` | [T28](T28-field-configuration-and-import.md) §6: the field-config version's `vN-fields.json` round-trip with one hash in TS and Go, every §6 row's key and pointer, the previous version upcasts unchanged (F-1, #421: `v31-fields.json`, the `fields-*` rows of `invalid.json`, the portable regex corpus `regex.json` in Go and TS, #434's v30 fixture upcast to 31; #565 part B: `v34-field-style.json` and the `style` rows; #888: `v36-table-fields.json` and the `tablefields-` rows, `unit:board-spec-table-fields`) |
 | `unit:data-links` | [T28](T28-field-configuration-and-import.md) T28-007: every template variable, URL encoding per position, the T18-011 allowlist before and after substitution |
 | `unit:import-fields` | [T28](T28-field-configuration-and-import.md) T28-009: the import corpus fixture converts every §4.3 row with its ordered notes and JSON pointers; colours snap to tokens; unsafe links removed; T21's `import-null-mapping.json` |
 | `unit:import-options` | The kind-level option imports (T22 §4.5, T21 §4.5, T24-099, T27 §4.5) as pure functions on their fixtures, every output valid at its board spec version, notes in order |
@@ -1658,10 +1658,10 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `itest:planned-partition` | T22 §4.5 (#175): `count by (a)`, `sum by (L) (rate|increase(counter[…]))` with counter metadata are partitions; a gauge, no metadata, `avg`, two labels, `without` and a bare sum are not; instant and range. `TestPlannedPartitionShapes`: a nested `count by` and an `offset` rate are partitions, as are variables expanding to a counter and one label; a nested `sum`, a binary expression around a partition (`+ 0`, `/ 2`, `2 *`, a ratio), a subquery, `max`/`topk` of a partition, a variable to a gauge or to two labels are not | PR |
 | `e2e:pie-guard` | T22-009: a board pie of 9 parts is a bar chart in order 9…1 with `9 parts: shown as bars`; one with a −1 part says `Negative or missing parts: shown as bars` | PR |
 | `e2e:pie-table-view` | T22-013, VIZ-066: `Shift+T` on `pie-small` shows `shown as` (own names, then `other (4)`); `Export CSV` has `name,value,percent,state,drawn,shown as`, 6 rows and `other (4)` on 4 of them | PR |
-| `unit:table-model` | T22-024, VIZ-100 (#155): series, reducer and time rows; joins by label with blank cells and conflicts; `Query` rows; `labels: 'name'`; row keys | PR |
+| `unit:table-model` | T22-024, VIZ-100 (#155): series, reducer and time rows; joins by label with blank cells and conflicts; `Query` rows; `labels: 'name'`; row keys; each column's header, unit, decimals and rate (#888), its id unchanged | PR |
 | `unit:table-view` | T22-024, T22-026: stable multi-sort with nulls last; contains, regex, comparison, between and expression filters; issues only; groups worst first | PR |
 | `unit:table-view-perf` | T22-024: 2 000-row sort on main ≤ 16 ms; larger views go through the worker | PR |
-| `unit:table-cells` | T22-025, VIZ-040: every cell type; refused `javascript:` links; images blocked by policy; Markdown sanitised; the delta's σ | PR |
+| `unit:table-cells` | T22-025, VIZ-040: every cell type; refused `javascript:` links; images blocked by policy; Markdown sanitised; the delta's σ; dates in the zone and no-value texts (#888) | PR |
 | `unit:table-keys` | T22-026: grid keys, row pick and range, header menu, resize separator (from the width on screen), shared and user-set widths, frozen offsets, column move | PR |
 | `unit:board-spec-table` | §4.7.8: the table version's fixtures in TS and Go with the same hash; the `table-` invalid rows; the previous version upcasts unchanged | PR |
 | `unit:bargauge-plan` | T22-028 to T22-030, VIZ-101: `niceMax`, `worst` sort, the cap past 2 000, LCD segment states | PR |
@@ -1670,6 +1670,8 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `unit:depth-targets` | [T29](T29-3d-forms-of-the-metrics-kinds.md) T29-001, T29-002: each kind's `depth_targets` gives the exact lane, `h3` and equal-pose class per instance on its fixture | PR |
 | `unit:comparison-categories` | [T29](T29-3d-forms-of-the-metrics-kinds.md) T29-003: comparison layers at −1 d and −7 d for the bar chart, pie and ungrouped histogram only in 3D, matched by key, a missing key drawing nothing, cancelled on leaving 3D | PR |
 | `e2e:table-panel` | VIZ-041, VIZ-042: sort, filter, resize, reorder and hide survive a save; copy and CSV export only the filtered rows; a row selects across panels and opens the Inspector | PR |
+| `unit:column-format`, `unit:column-format-editor` | [T28](T28-field-configuration-and-import.md) §4.2 (#888): a column's name, unit and decimals from its header and from the Columns list are one override of its id, after what would replace it; Reset; what another kind holds stays | PR |
+| `e2e:table-columns` | T22-024 to T22-026, [T28](T28-field-configuration-and-import.md) §4.2 (#888, Chromium): by keyboard, `Name and format…` gives a joined column a name and a unit, its header's menu another a date; one override each, saved and reloaded; sort, filter and hidden columns go by the id; the CSV has the names and the raw numbers | PR |
 | `e2e:table-grid` | VIZ-043: 10⁶ rows reach the end; a sort leaves no main-thread task over 16 ms | PR |
 | `e2e:bargauge-panel` | VIZ-101, VIZ-102: the issue chip and its focus, `Show issues only`, a row click sets the filter | PR |
 | `itest:export-parquet` | T22-026: 10 000 rows round-trip; a body over 64 MiB → 413 | PR |
@@ -2030,6 +2032,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.213-rc | 2026-12-28 | #888 part A3b ([T22](T22-value-categorical-and-table-panels.md), [T28](T28-field-configuration-and-import.md)): §7.1 adds `unit:column-format`, `unit:column-format-editor` and `e2e:table-columns`; `unit:board-spec-fields` v36, `unit:table-model` and `unit:table-cells` the columns' own formats |
 | 1.212-rc | 2026-12-28 | #888 part B: §7.1 adds `unit:import-dialog`, `unit:import-ways-in`, `unit:import-run`, `e2e:import` and `golden:import` |
 | 1.211-rc | 2026-12-28 | #60 part D: §7.1 adds the gates of the Users page, `itest:users-api`, `unit:users-page`, `e2e:users-page` and `golden:users` |
 | 1.210-rc | 2026-12-27 | #888 part A3a: §7.1 adds `e2e:panel-no-data` |

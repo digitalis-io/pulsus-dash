@@ -15,8 +15,11 @@ function run(raw: object, queries: readonly TableQuery[], refs?: Record<string, 
   const letters: QueryRef[] = ['A', 'B', 'C', 'D'];
   const map =
     refs ?? Object.fromEntries(queries.slice(0, 4).map((x, i) => [x.source, letters[i] ?? 'A']));
+  const of = new Map(Object.entries(map));
+  const overrides = p.overrides(of);
   return {
-    options: p.part(new Map(Object.entries(map))),
+    options: p.part(of),
+    ...(overrides.length === 0 ? {} : { overrides }),
     unit: p.unit,
     thresholds: p.thresholds,
     // That the source's column of times isn't there is said of most tables.
@@ -132,7 +135,11 @@ it('columns: hidden, ordered, sorted under the names they have by then', () => {
     columns: [{ field: 'Value', footer: 'mean' }, { field: 'pod' }, { field: 'job', hidden: true }],
     sort: [{ field: 'Value', dir: 'desc' }],
   });
-  expect(r.codes).toEqual(['columnNames']);
+  expect(r.codes).toEqual([]);
+  expect(r.overrides).toEqual([
+    { match: { by: 'name', name: 'pod' }, set: { displayName: 'Pod' } },
+    { match: { by: 'name', name: 'Value' }, set: { displayName: 'Load' } },
+  ]);
   // A range query's column is that of its reducer.
   expect(
     run(
@@ -146,7 +153,7 @@ it('columns: hidden, ordered, sorted under the names they have by then', () => {
   expect(run({}, [q('A', ['a'], false)]).options).toEqual({ rows: 'time' });
 });
 
-it('units: one for the table, or none when the columns differ', () => {
+it('units: one for the table, and a column’s own where it has another', () => {
   const unit = (name: string, u: string) => ({
     matcher: { id: 'byName', options: name },
     properties: [{ id: 'unit', value: u }],
@@ -159,8 +166,9 @@ it('units: one for the table, or none when the columns differ', () => {
   expect(run(raw(), two)).toMatchObject({ unit: { id: 'bytes' }, codes: [] });
   // A count never gets the bytes of its neighbour.
   expect(run(raw(unit('Value #B', 'short')), two)).toMatchObject({
-    unit: { id: 'none' },
-    codes: ['columnUnits'],
+    unit: { id: 'bytes' },
+    overrides: [{ match: { by: 'name', name: 'Value #B' }, set: { unit: { id: 'count' } } }],
+    codes: [],
   });
   expect(run(raw(unit('Value #A', 's'), unit('Value #B', 's')), two)).toMatchObject({
     unit: { id: 'seconds' },
@@ -239,4 +247,207 @@ it('grouped, or changed by something else: said', () => {
       q('A', ['a']),
     ]).codes,
   ).toEqual(['transformation']);
+});
+
+describe('the columns’ own settings', () => {
+  const by = (options: string, properties: Record<string, unknown>, id = 'byName') => ({
+    matcher: { id, options },
+    properties: Object.entries(properties).map(([k, value]) => ({ id: k, value })),
+  });
+  const three = ['A', 'B', 'C'].map((s) => q(s, ['pod']));
+  const name = (n: string) => ({ by: 'name', name: n });
+
+  it('import: a join with names, units, decimals, no-value texts and a date', () => {
+    const raw = {
+      fieldConfig: {
+        defaults: {},
+        overrides: [
+          by('CPU', { unit: 'percentunit' }),
+          by('Value #B', { displayName: 'Memory', unit: 'bytes', decimals: 1 }),
+          by('Value #C', {
+            unit: 'dateTimeAsIso',
+            mappings: [{ type: 'special', options: { match: 'null', result: { text: 'never' } } }],
+          }),
+        ],
+      },
+      transformations: [
+        join('pod'),
+        t('organize', { renameByName: { 'Value #A': 'CPU', pod: 'Pod' } }),
+      ],
+    };
+    const r = run(raw, three);
+    expect(r.codes).toEqual([]);
+    expect(r.unit).toBeUndefined();
+    expect(r.overrides).toEqual([
+      { match: name('pod'), set: { displayName: 'Pod' } },
+      { match: name('Value #A'), set: { displayName: 'CPU', unit: { id: 'percentUnit' } } },
+      {
+        match: name('Value #B'),
+        set: { displayName: 'Memory', unit: { id: 'bytes' }, decimals: 1 },
+      },
+      { match: name('Value #C'), set: { unit: { id: 'dateTime' }, noValue: 'never' } },
+    ]);
+    // Another part has other letters, and only the settings of its own columns.
+    expect(run(raw, three, { C: 'A' }).overrides).toEqual([
+      { match: name('pod'), set: { displayName: 'Pod' } },
+      { match: name('Value'), set: { unit: { id: 'dateTime' }, noValue: 'never' } },
+    ]);
+  });
+
+  it('a range query’s column goes by its reducer, a calculation by the name the file gives it', () => {
+    const raw = {
+      fieldConfig: { defaults: {}, overrides: [by('Value #A', { displayName: 'Load' })] },
+      transformations: [join('pod')],
+    };
+    const range = three.slice(0, 2).map((x) => ({ ...x, instant: false }));
+    expect(run(raw, range).overrides).toEqual([
+      { match: name('Last #A'), set: { displayName: 'Load' } },
+    ]);
+    const old = {
+      transform: 'timeseries_aggregations',
+      columns: [
+        { text: 'Avg', value: 'avg' },
+        { text: 'Max', value: 'max' },
+      ],
+      styles: [{ pattern: 'Metric', alias: 'Host', type: 'string' }],
+    };
+    expect(run(old, [q('A', null, false)]).overrides).toEqual([
+      { match: name('Series'), set: { displayName: 'Host' } },
+      { match: name('Mean'), set: { displayName: 'Avg' } },
+    ]);
+  });
+
+  it('dates: other forms are said, an age stays a number', () => {
+    const date = (u: string) =>
+      run({ fieldConfig: { defaults: { unit: u }, overrides: [] } }, [q('A', ['pod'])]);
+    for (const u of ['dateTimeAsIso', 'dateTimeAsSystem'])
+      expect(date(u)).toMatchObject({
+        unit: undefined,
+        overrides: [{ match: name('Value'), set: { unit: { id: 'dateTime' } } }],
+        codes: [],
+      });
+    for (const u of ['dateTimeAsUS', 'time:DD.MM.YY'])
+      expect(date(u)).toMatchObject({
+        overrides: [{ match: name('Value'), set: { unit: { id: 'dateTime' } } }],
+        codes: ['columnOption'],
+      });
+    expect(date('dateTimeFromNow')).toMatchObject({ unit: { id: 'none' }, codes: ['unitTime'] });
+    expect(date('dateTimeFromNow').overrides).toBeUndefined();
+  });
+
+  it('over time: the queries’ columns together, the time by its name; a value’s name is said', () => {
+    const raw = {
+      fieldConfig: {
+        defaults: {},
+        overrides: [
+          by('Time', { displayName: 'When' }),
+          by('Value', { unit: 'dateTimeAsIso', decimals: 0, displayName: 'Seen' }),
+        ],
+      },
+    };
+    const r = run(raw, [q('A', ['pod'], false)]);
+    expect(r.overrides).toEqual([
+      { match: name('Time'), set: { displayName: 'When' } },
+      { match: { by: 'type', type: 'number' }, set: { unit: { id: 'dateTime' }, decimals: 0 } },
+    ]);
+    expect(r.codes).toEqual(['columnNames', 'timeRows']);
+  });
+
+  it('rows one after another share a column: its names and units stay said', () => {
+    const raw = {
+      fieldConfig: {
+        defaults: {},
+        overrides: [
+          by('Value #A', { unit: 's', displayName: 'Age' }),
+          by('Value #B', { unit: 'bytes' }),
+        ],
+      },
+    };
+    const r = run(raw, [q('A', ['a']), q('B', ['b'])]);
+    expect(r.overrides).toBeUndefined();
+    expect(r.unit).toEqual({ id: 'none' });
+    expect(r.codes).toEqual(['rowsAfter', 'columnUnits', 'columnNames']);
+  });
+
+  it('a joined label by the name the source numbers it with', () => {
+    const raw = {
+      transformations: [
+        join('workload'),
+        t('organize', { renameByName: { 'kind 1': 'Type' }, excludeByName: { 'kind 2': true } }),
+      ],
+    };
+    const r = run(raw, [q('A', ['workload', 'kind']), q('B', ['workload', 'kind'])]);
+    expect(r.overrides).toEqual([{ match: name('kind'), set: { displayName: 'Type' } }]);
+    expect(r.codes).toEqual(['joinKey']);
+  });
+
+  it('a join of calculations: a column for each query', () => {
+    const raw = {
+      fieldConfig: { defaults: {}, overrides: [by('Max', { displayName: 'Peak', unit: 's' })] },
+      transformations: [join('pod'), t('reduce', { reducers: ['max'], labelsToFields: true })],
+    };
+    const range = three.slice(0, 2).map((x) => ({ ...x, instant: false }));
+    const r = run(raw, range);
+    expect(r.unit).toEqual({ id: 'seconds' });
+    expect(r.overrides).toEqual([
+      { match: name('Max #A'), set: { displayName: 'Peak' } },
+      { match: name('Max #B'), set: { displayName: 'Peak' } },
+    ]);
+  });
+
+  it('rows one after another keep what all queries agree on', () => {
+    const date = { unit: 'dateTimeAsIso' };
+    const raw = {
+      fieldConfig: {
+        defaults: {},
+        overrides: [by('Value #A', { ...date, decimals: 1 }), by('Value #B', date)],
+      },
+    };
+    const r = run(raw, [q('A', ['a']), q('B', ['b'])]);
+    expect(r.overrides).toEqual([{ match: name('Value'), set: { unit: { id: 'dateTime' } } }]);
+    expect(r.codes).toEqual(['rowsAfter', 'columnOption']);
+  });
+
+  it('old styles: a date, a text without maps, and a name made of a pattern’s groups', () => {
+    const old = (...styles: object[]) => run({ transform: 'table', styles }, [q('A', ['pod'])]);
+    const date = old({ pattern: 'Value', type: 'date', alias: 'Seen' });
+    expect(date.overrides).toEqual([
+      { match: name('Value'), set: { displayName: 'Seen', unit: { id: 'dateTime' } } },
+    ]);
+    expect(date.codes).toEqual([]);
+    const other = old({ pattern: 'Value', type: 'date', dateFormat: 'MM/DD/YY' });
+    expect(other.overrides).toEqual([{ match: name('Value'), set: { unit: { id: 'dateTime' } } }]);
+    expect(other.codes).toEqual(['columnOption']);
+    // A style of nothing says nothing, and one that finds no column isn't a lost value.
+    expect(old({ pattern: 'gone', type: 'string' }).codes).toEqual([]);
+    expect(old({ pattern: 'gone', type: 'date' }).codes).toEqual(['columnOption']);
+    const groups = old({ pattern: '/(Val)ue/', type: 'number', alias: '$1' });
+    expect(groups.overrides).toBeUndefined();
+    expect(groups.codes).toEqual(['columnNames']);
+  });
+
+  it('the later of two texts for null wins', () => {
+    const none = (text: string) => ({
+      mappings: [{ type: 'special', options: { match: 'null', result: { text } } }],
+    });
+    const raw = {
+      fieldConfig: {
+        defaults: {},
+        overrides: [by('/.*/', none('-'), 'byRegexp'), by('Value', none('never'))],
+      },
+    };
+    expect(run(raw, [q('A', ['pod'])]).overrides).toContainEqual({
+      match: name('Value'),
+      set: { noValue: 'never' },
+    });
+  });
+
+  it('a name with a variable is written as it is, and said', () => {
+    const raw = {
+      transformations: [t('organize', { renameByName: { Value: 'Load of $host' } })],
+    };
+    const r = run(raw, [q('A', ['pod'])]);
+    expect(r.overrides).toEqual([{ match: name('Value'), set: { displayName: 'Load of $host' } }]);
+    expect(r.codes).toEqual(['columnOption']);
+  });
 });

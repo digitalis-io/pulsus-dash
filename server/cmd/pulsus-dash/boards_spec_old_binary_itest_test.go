@@ -53,15 +53,15 @@ func firstField(t *testing.T, b []byte) string {
 	return p + " " + k
 }
 
-// newFixture is this release's fixture of its newest spec version (v35, the pie-style version,
-// T22 §6.5.3), whose first panel has the newest key, a pie's pieStyle; oldRefusal is the previous
-// release's first field error for it (a v34 binary knows no pieStyle, T05 §7.1).
+// newFixture is this release's fixture of its newest spec version (v36, the table-fields version,
+// T28 §6), whose first panel has the newest shape, a table's vis.fields; oldRefusal is the previous
+// release's first field error for it (a v35 binary takes no fields on a table, T05 §7.1).
 const (
-	newFixture = "v35-pie-style.json"
-	oldRefusal = "/panels/0/vis/options/pieStyle board.json.unknownKey"
+	newFixture = "v36-table-fields.json"
+	oldRefusal = "/panels/0/vis/fields board.json.unknownKey"
 )
 
-// withNewestKind is spec with a panel of the newest version's shape (a raised pie) added below its top-level panels.
+// withNewestKind is spec with a panel of the newest version's shape (a table with a named column) added below its top-level panels.
 func withNewestKind(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var s map[string]any
@@ -76,10 +76,12 @@ func withNewestKind(t *testing.T, raw []byte) []byte {
 		h, _ := g["h"].(float64)
 		bottom = max(bottom, y+h)
 	}
-	s["panels"] = append(panels, map[string]any{"id": "pie-newest", "title": "Pie",
+	s["panels"] = append(panels, map[string]any{"id": "table-newest", "title": "Table",
 		"grid":  map[string]any{"x": 0, "y": bottom, "w": 6, "h": 8},
 		"query": map[string]any{"lang": "promql", "text": "up"},
-		"vis":   map[string]any{"kind": "pie", "options": map[string]any{"pieStyle": "raised"}}})
+		"vis": map[string]any{"kind": "table", "fields": map[string]any{"overrides": []any{map[string]any{
+			"match": map[string]any{"by": "name", "name": "Last"},
+			"set":   map[string]any{"displayName": "Up"}}}}}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)

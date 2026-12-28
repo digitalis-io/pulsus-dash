@@ -739,7 +739,16 @@ The caption above the grid reads `<shown> of <n> rows`.
 - **Column menu.** Open it with the menu button next to the name, or press Enter on a focused
   header. It sorts, filters (`Filter…`: contains, regex, comparison, between or an expression such
   as `Value > 5 and not job = "api"`), hides, freezes the columns up to that one, and moves the
-  column left or right. A filtered column shows a funnel.
+  column left or right. A filtered column shows a funnel. An expression names a renamed column as it was
+  before (`` `Last #B` ``, in back quotes); the filter window says which.
+- **Name, unit and decimals.** In Edit mode, and in the panel editor's preview, the column menu starts with
+  **Rename…** and, on a column of numbers, **Unit…** and **Decimals…**. They open a small window at the
+  column: give it a **Name** (`Memory` instead of `Last #B`), a **Unit** of its own (or **As the table**),
+  **Decimals**, and a text to show **When empty**. The table changes as you type; **Reset** gives back what the
+  column had. Only the header changes with the name: sorting, filters, links and the column's place stay.
+- **Dates.** For a column whose numbers are times, choose the unit **Date from milliseconds** or **Date from
+  seconds**: the cells read as `2025-12-27 12:00:00` in the board's time zone. Sorting, filters and the export
+  use the number.
 - **Resize.** Drag a column's right edge, or focus it and use the arrow keys (8 px, or 32 px with
   Shift). Double-click the edge to fit the column to its contents. Columns you have not resized share
   the panel's width.
@@ -747,12 +756,13 @@ The caption above the grid reads `<shown> of <n> rows`.
 - **Columns.** The Columns button lists every column with a checkbox to show or hide it, and
   Alt+↑ and Alt+↓ move the focused one.
 - **Copy and export.** The table actions menu (⋯) has **Copy as TSV** and **Export CSV**. Both
-  hold the filtered rows and the visible columns, in their shown order.
+  hold the filtered rows and the visible columns, in their shown order, under the names shown. The values are
+  the raw ones, without units.
 - **Keys.** Move between cells with the arrow keys, Home and End, Ctrl+Home and Ctrl+End, and
   PageUp and PageDown. Ctrl+C (Cmd+C on a Mac) copies the selected rows.
 
 **Saving your changes.** In Edit mode, the sort, filters, widths, order, hidden columns and frozen
-columns are saved with the board. In View mode they last until you leave the board.
+columns are saved with the board, as are names, units and decimals. In View mode they last until you leave the board.
 
 **Rows select across the board.** Choose a row, or press Enter on it, to select its series on
 every panel and open the Inspector with the row's values and labels. A joined row selects every
@@ -767,7 +777,9 @@ In the panel editor, the Table card has **Rows**, **Labels** (a column per label
 name), **Reducers**, **Join by** (with two or more queries), **Frozen columns** and **Columns**.
 Columns sets each column's visibility, order (Alt+↑/↓ on its handle), **Cell** (Auto, Coloured
 text, State, or Link with a URL template such as `/explore?q=${instance}`) and **Width**. Coloured
-text and State need thresholds, and say so otherwise.
+text and State need thresholds, and say so otherwise. **Name and format…** under a column goes to its card under
+[Overrides](#overrides-per-series), where a rule can also cover several columns at once: **Columns with** a name, a
+pattern such as `^Last.*`, a type or a query.
 
 A server that does not know tables yet refuses the save with "This server does not support table
 panels yet". It refuses a bar gauge the same way.
@@ -1271,17 +1283,17 @@ field.
 
 ### Overrides per series
 
-A **Line** or **Stat** panel has an **Overrides** section in the editor. It changes how chosen
-series (or a stat's tiles) read, for example one series in bits on the right axis beside two in
+A **Line**, **Stat** or **Table** panel has an **Overrides** section in the editor. It changes how chosen
+series (a stat's tiles, a table's columns) read, for example one series in bits on the right axis beside two in
 bytes.
 
-**All series** (**All tiles** on a stat) holds what applies where no override says otherwise:
+**All series** (**All tiles** on a stat, **All columns** on a table) holds what applies where no override says otherwise:
 **Decimals** and **No value**, the text shown for a missing value, and on a line **Min** and
 **Max**. An empty field is automatic.
 
 **Add override** adds a card. A card says which series it changes, then what it sets:
 
-1. **Series with** (**Tiles with** on a stat) chooses how to select: by **Name** (pick one of the preview's series or type
+1. **Series with** (**Tiles with** on a stat, **Columns with** on a table) chooses how to select: by **Name** (pick one of the preview's series or type
    any name), **Regex** (a pattern that fits the whole name), **Type** or **Query** (`A` to `D`).
    The card then says how many series of the preview it matches, in their chart colours.
    **matches 0 series** is not an error: the override waits for such a series. Selecting always uses the
@@ -1300,8 +1312,8 @@ applied when another edit allows it, for example once you raise **Max**.
 
 A card with a dashed edge is not saved yet: it says what it still needs. If you close the editor
 with such a card, the editor stays open once and points at it; close again to drop the card.
-Changing the visualisation between Line and Stat keeps the overrides. What the new one does not have
-(a stat has no axis or style; other visualisations have no overrides) is set aside, and the editor
+Changing the visualisation between Line, Stat and Table keeps the overrides. What the new one does not have
+(a stat has no axis or style, a table no limits either, and only a table has dates; other visualisations have no overrides) is set aside, and the editor
 says so: change back before you save, and it returns. Saving the board drops it.
 
 ### A style per series

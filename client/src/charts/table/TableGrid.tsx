@@ -4,7 +4,8 @@
  * overscan 10). One cell holds the focus (a roving tab stop); `gridKeys` decides each key.
  *
  * - **Header.** A click on the name sorts (asc → desc → none; Shift adds a key); the menu
- *   (its button, or Enter on the header) sorts, filters, hides, freezes and moves; a filtered
+ *   (its button, or Enter on the header) sorts, filters, hides, freezes and moves, and where the
+ *   table is edited renames the column and sets its unit and decimals (`formatEditor`); a filtered
  *   column shows a funnel; Alt+Shift+←/→ moves the column; a header drags onto another.
  * - **Resize.** A 4 px `role="separator"` per column: drag, ±8 px by arrow, ±32 px with Shift,
  *   a double click fits the header and the shown rows (at most 480 px).
@@ -31,16 +32,18 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type RefObject,
 } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { TABLE_LIMITS } from '../../boards/options';
+import { tp } from '../../boards/t';
 import type { TimeWindow } from '../../engine/api';
 import type { Selection } from '../../inspector/types';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
-import { Menu, MenuItem } from '../../kit/Menu';
+import { Menu, MenuItem, MenuSection } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { size, space } from '../../styles/tokens';
 import { StateEncoding, stateRampClass } from '../../theme/stateEncoding';
@@ -82,6 +85,16 @@ export interface TableGridHandle {
   focusRow(index: number): void;
 }
 
+/** What a header's menu asks the editor of its column for. */
+export type FormatPart = 'displayName' | 'unit' | 'decimals';
+/** The editor of a column's name and format, at its header; null for a column without one. */
+export type ColumnEditor = (p: {
+  readonly field: TableField;
+  readonly part: FormatPart;
+  readonly triggerRef: RefObject<HTMLElement | null>;
+  readonly onClose: () => void;
+}) => JSX.Element | null;
+
 export interface TableGridProps {
   readonly model: TableModel;
   readonly view: View;
@@ -99,6 +112,8 @@ export interface TableGridProps {
   readonly onMoveColumn: (field: string, by: -1 | 1) => void;
   /** Shift+T (T22-011): the table view's key, on a panel that is its own table. */
   readonly onOwnTable?: () => void;
+  /** Where the table is edited: the menu has Rename, Unit and Decimals, which open it (#888). */
+  readonly formatEditor?: ColumnEditor;
 }
 
 interface Shown {
@@ -108,6 +123,8 @@ interface Shown {
 }
 
 function defaultWidth(f: TableField): number {
+  // A date is as long as a name.
+  if ((f.format?.date ?? null) !== null) return DEFAULT_TEXT;
   return f.type === 'number' || f.type === 'time' ? DEFAULT_NUMBER : DEFAULT_TEXT;
 }
 
@@ -347,6 +364,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
     onCopy,
     onMoveColumn,
     onOwnTable,
+    formatEditor,
   },
   ref,
 ): JSX.Element {
@@ -378,13 +396,15 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   });
   const [menuCol, setMenuCol] = useState<number | null>(null);
   const [filterCol, setFilterCol] = useState<number | null>(null);
+  const [format, setFormat] = useState<{ field: string; part: FormatPart } | null>(null);
   const [dropAt, setDropAt] = useState<{ col: number; after: boolean } | null>(null);
   const drag = useRef<string | null>(null);
   // The local row selection (model rows) and the range anchor (a position in the order).
   const [picked, setPicked] = useState<readonly number[]>([]);
   const anchor = useRef<number | null>(null);
   const headerRefs = useRef(new Map<number, HTMLDivElement>());
-  const openingFilter = useRef(false);
+  /** A popover opens on the header next: the menu gives it no focus back. */
+  const opening = useRef(false);
 
   // The body (its virtualiser) scrolls; the header does not render again on a scroll.
   const body = useRef<GridBodyHandle>(null);
@@ -608,6 +628,15 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
     onState(dropColumn(state, from, to.col.field, e.clientX > box.left + box.width / 2));
   };
 
+  /** Opens a popover on the header once its menu has closed. */
+  const openNext = (open: () => void): void => {
+    opening.current = true;
+    setTimeout(() => {
+      opening.current = false;
+      open();
+    }, 0);
+  };
+
   const filtered = new Set(state.filters.map((f) => f.field));
   const primary = state.sort[0];
   const tabbable = (row: number, col: number): 0 | -1 =>
@@ -617,6 +646,9 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
 
   const filterField = filterCol === null ? undefined : shown[filterCol];
   const filterHeader = filterCol === null ? undefined : headerRefs.current.get(filterCol);
+  const formatCol = format === null ? -1 : shown.findIndex((s) => s.col.field === format.field);
+  const formatField = shown[formatCol];
+  const formatHeader = headerRefs.current.get(formatCol);
 
   return (
     <div
@@ -711,7 +743,12 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                     sortBy(s.col.field, e.shiftKey);
                   }}
                 >
-                  <span className={cx(styles['headText'])} data-text="">
+                  <span
+                    className={cx(styles['headText'])}
+                    data-text=""
+                    // A renamed column says what it is of.
+                    {...(header === s.field.name ? {} : { title: `${header} (${s.field.name})` })}
+                  >
                     {header}
                   </span>
                   {dir !== undefined && (
@@ -731,7 +768,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                   isOpen={menuCol === col}
                   onOpenChange={(open) => {
                     setMenuCol(open ? col : null);
-                    if (!open && !openingFilter.current) {
+                    if (!open && !opening.current) {
                       requestAnimationFrame(() => headerRefs.current.get(col)?.focus());
                     }
                   }}
@@ -757,12 +794,16 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                             });
                             return;
                           case 'filter':
-                            // After the menu has closed: the popover opens on the header.
-                            openingFilter.current = true;
-                            setTimeout(() => {
-                              openingFilter.current = false;
+                            openNext(() => {
                               setFilterCol(col);
-                            }, 0);
+                            });
+                            return;
+                          case 'displayName':
+                          case 'unit':
+                          case 'decimals':
+                            openNext(() => {
+                              setFormat({ field: s.col.field, part: id });
+                            });
                             return;
                           case 'hide':
                             onState(setHidden(state, s.col.field, true));
@@ -779,6 +820,17 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                         }
                       }}
                     >
+                      {formatEditor !== undefined && (
+                        <MenuSection aria-label={tp('column.format', { column: header })}>
+                          <MenuItem id="displayName">{tp('column.rename')}</MenuItem>
+                          {s.field.type === 'number' && (
+                            <>
+                              <MenuItem id="unit">{tp('column.unit')}</MenuItem>
+                              <MenuItem id="decimals">{tp('column.decimals')}</MenuItem>
+                            </>
+                          )}
+                        </MenuSection>
+                      )}
                       <MenuItem id="asc">{t('table.sortAsc')}</MenuItem>
                       <MenuItem id="desc">{t('table.sortDesc')}</MenuItem>
                       <MenuItem id="clear" isDisabled={k === -1}>
@@ -855,10 +907,23 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
         onClick={onRowClickRef}
         onLayout={onBodyLayout}
       />
+      {format !== null &&
+        formatField !== undefined &&
+        formatHeader !== undefined &&
+        formatEditor?.({
+          field: formatField.field,
+          part: format.part,
+          triggerRef: { current: formatHeader },
+          onClose: () => {
+            setFormat(null);
+            requestAnimationFrame(() => headerRefs.current.get(formatCol)?.focus());
+          },
+        })}
       {filterField !== undefined && filterHeader !== undefined && (
         <FilterPopover
           triggerRef={{ current: filterHeader }}
           field={filterField.field}
+          renamed={model.fields.filter((f) => f.header !== f.name)}
           current={state.filters.find((f) => f.field === filterField.col.field) ?? null}
           error={
             view.errors.find((e) => state.filters[e.index]?.field === filterField.col.field)
