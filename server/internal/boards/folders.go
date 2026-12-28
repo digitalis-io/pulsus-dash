@@ -180,7 +180,7 @@ func (t *folderTree) clash(parent uuid.UUID, same func(store.FolderRow) bool, bu
 	return ""
 }
 
-// folder is f as an answer has it, with the title and parent given.
+// folderAs is f as an answer has it, with the title and parent given.
 func folderAs(f store.FolderRow, title, parent string) core.Folder {
 	return core.Folder{UID: f.UID, Title: title, Parent: parent, ETag: folderTag(f.ID, title, parent)}
 }
