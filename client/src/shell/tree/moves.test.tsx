@@ -186,18 +186,49 @@ describe('unit:area-moves', () => {
     expect(focused()).toBe('Overview');
   });
 
-  it('Undo of a move to Shared: boards alone are confirmed for the user', async () => {
+  it('Undo of a move to Shared asks as the move does, also about boards alone', async () => {
     const a = personalApi({ private: true });
     const { user } = await show('/t/demo/admin', [], a);
     await move(user, 'Mine', 'Shared');
     await noDialog();
     const sent = asks(a, {});
     await user.click(undo());
+    const d = await dialog('Move “Mine” to Personal?');
+    expect(d).toHaveTextContent('Other people can no longer open it.');
+    expect(await places(a, 'mine')).toBe('root');
+    const go = within(d).getByRole('button', { name: 'Move to Personal' });
     await waitFor(() => {
-      expect(status()).toBe('Moved “Mine” back to Personal');
+      expect(go).toBeEnabled();
     });
+    await user.click(go);
+    await noDialog();
     expect(sent.mock.calls.map((c) => c[3])).toEqual([false, true]);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(status()).toBe('Moved “Mine” back to Personal');
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('Undo of a move to Personal publishes nothing without a press, and says what stays', async () => {
+    const a = personalApi({ private: true });
+    asks(a, { filed: { count: 1, hidden: false } });
+    const { user } = await show('/t/demo/admin', [], a);
+    await move(user, 'Overview', 'Personal');
+    const ask = await dialog('Move “Overview” to Personal?');
+    const go = within(ask).getByRole('button', { name: 'Move to Personal' });
+    await waitFor(() => {
+      expect(go).toBeEnabled();
+    });
+    await user.click(go);
+    await noDialog();
+    await user.click(undo());
+    const d = await dialog('Move “Overview”');
+    expect(d).toHaveTextContent('Everyone in the organisation will see it.');
+    expect(await places(a, 'over')).toBe('personal');
+    await user.click(within(d).getByRole('button', { name: 'Move' }));
+    await noDialog();
+    expect(await places(a, 'over')).toBe('root');
+    expect(status()).toBe(
+      'Moved “Overview” back to Shared. Its alert rules stay at the top level of Shared',
+    );
   });
 
   it('Undo that would cost alert rules their link asks', async () => {
@@ -354,6 +385,29 @@ describe('unit:area-moves', () => {
       vi.advanceTimersByTime(200);
     });
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+});
+
+describe('unit:area-moves (who will see it)', () => {
+  it('a folder to Shared: how many boards everyone will see; nothing while it is not private', async () => {
+    const seed = async (o: { private?: true }) => {
+      const a = personalApi(o);
+      await a.moveBoard('demo', 'mine', 'drafts');
+      await a.createFolder('demo', 'Old', 'drafts');
+      const old = (await a.getBoardTree('demo')).folders.find((x) => x.title === 'Old');
+      await a.moveBoard('demo', 'pay', old?.uid ?? '', true);
+      return a;
+    };
+    const { user } = await show('/t/demo/admin', [], await seed({ private: true }));
+    const d = await pick(user, 'Drafts', 'Move to…');
+    expect(d).not.toHaveTextContent('Everyone');
+    await user.click(within(d).getByRole('treeitem', { name: 'Shop' }));
+    expect(d).toHaveTextContent('Everyone in the organisation will see its 2 boards.');
+    cleanup();
+    const open = await show('/t/demo/admin', [], await seed({}));
+    const e = await pick(open.user, 'Drafts', 'Move to…');
+    await open.user.click(within(e).getByRole('treeitem', { name: 'Shop' }));
+    expect(e).not.toHaveTextContent('Everyone in');
   });
 });
 

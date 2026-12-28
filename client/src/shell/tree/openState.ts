@@ -8,6 +8,8 @@
  *
  * The areas (#879) open and close as folders do, by their uids `root` and `personal`. Shared is open by
  * default, Personal once it holds something; only what differs from that is kept.
+ *
+ * The matches of the filter (`filter.ts`) have a view of their own, `TreeView.found`: it keeps nothing.
  */
 import { readTreeMemory, writeTreeMemory } from '../boardsNavState';
 import {
@@ -38,8 +40,8 @@ function readView(storage: Storage | null): { at: string | null; revealed: strin
   }
 }
 
-/** Shared is open, Personal once it holds something. */
-const byDefault = (area: AreaNode): boolean => !area.personal || area.items.length > 0;
+/** What a drag shows on a row: it is dragged (or its move waits), it can't take it, or it would. */
+export type RowFlag = 'drag' | 'bar' | 'drop';
 
 export class TreeView {
   private model = EMPTY_MODEL;
@@ -68,6 +70,9 @@ export class TreeView {
   awaited: string | null = null;
   /** The last change was the user's: folders unfold with motion. */
   animate = false;
+  private readonly flags = new Map<RowFlag, ReadonlySet<string>>();
+  /** Matches: both areas are open, and the current board is not revealed. */
+  private matches = false;
 
   constructor(
     private readonly local: Storage | null,
@@ -80,6 +85,21 @@ export class TreeView {
     this.at = v.at;
     this.revealed = new Set(v.revealed);
     this.told = this.states();
+  }
+
+  /** The view of the filter's matches, with the folders around them open. */
+  static found(model: TreeModel, open: readonly string[]): TreeView {
+    const view = new TreeView(null, null);
+    view.matches = true;
+    for (const uid of open) view.opened.add(uid);
+    view.settle(model, null, true);
+    return view;
+  }
+
+  static found(model: TreeModel, _open: readonly string[]): TreeView {
+    const view = new TreeView(null, null);
+    view.settle(model, null, true);
+    return view;
   }
 
   /** Every change. A row uses `subscribeRow`. */
@@ -109,8 +129,23 @@ export class TreeView {
   readonly isOpen = (uid: string): boolean => {
     if (this.opened.has(uid) || this.revealed.has(uid)) return true;
     const area = this.area(uid);
-    return area !== undefined && (this.areas.get(area.key) ?? byDefault(area));
+    return area !== undefined && (this.areas.get(area.key) ?? this.byDefault(area));
   };
+
+  /** Shared is open, Personal once it holds something. */
+  private byDefault(area: AreaNode): boolean {
+    return this.matches || !area.personal || area.items.length > 0;
+  }
+
+  has(flag: RowFlag, key: string): boolean {
+    return this.flags.get(flag)?.has(key) === true;
+  }
+
+  /** The rows that have `flag` now. */
+  flag(flag: RowFlag, keys: Iterable<string>): void {
+    this.flags.set(flag, new Set(keys));
+    this.emit();
+  }
 
   private area(uid: string): AreaNode | undefined {
     return this.model.areas.find((a) => a.uid === uid);
@@ -157,7 +192,7 @@ export class TreeView {
       for (const uid of set)
         if (!model.folders.has(uid) && this.area(uid) === undefined) set.delete(uid);
     const board = current === null ? undefined : model.boards.get(current);
-    if (shown && board !== undefined && this.at !== current) {
+    if (!this.matches && shown && board !== undefined && this.at !== current) {
       this.at = current;
       for (const f of around(board)) if (!this.isOpen(f.uid)) this.revealed.add(f.uid);
       this.stop = board.key;
@@ -185,7 +220,7 @@ export class TreeView {
       const area = this.area(uid);
       if (area !== undefined) {
         // As by default is not kept: Personal, closed while it is empty, opens with its first board.
-        if (open === byDefault(area)) this.areas.delete(area.key);
+        if (open === this.byDefault(area)) this.areas.delete(area.key);
         else this.areas.set(area.key, open);
       } else if (open) this.opened.add(uid);
       else this.opened.delete(uid);
@@ -257,6 +292,7 @@ export class TreeView {
     add(this.stop, 'stop');
     add(this.marked, 'marked');
     add(this.soft, 'soft');
+    for (const [flag, keys] of this.flags) for (const key of keys) add(key, flag);
     return states;
   }
 
