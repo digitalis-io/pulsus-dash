@@ -17,6 +17,7 @@ import type { Diagnostic } from '../editor/lang/types';
 import type { HistogramSpec, TimeWindow, VisSpec } from '../engine/api';
 import type { HistogramOptions } from '../vis/transforms/histogram';
 import { emptyVolume, volumePlan } from '../explore/logsRun';
+import { seriesColourOf } from '../engine/canvas2d/seriesColour';
 import { seriesRows, type SeriesRow } from '../explore/seriesRows';
 import { errorView, refusalText } from '../explore/statusText';
 import { t } from '../i18n/t';
@@ -42,6 +43,7 @@ import {
   seriesSide,
   ZERO_NULLS,
 } from '../vis/style';
+import { withSeriesColours } from '../vis/distinctColours';
 import { resolveColourBy } from '../vis/colourBy';
 import { resolveTooltip } from '../vis/tooltip';
 import { bulletPlan, gaugePlan, type BulletPlan, type GaugePlan } from '../vis/gauge';
@@ -417,7 +419,14 @@ function cachedPlan(
   const k = `${vis}|${JSON.stringify(units)}|${isolatedKey ?? ''}|${String(perStep)}|${String(emptyAxes)}`;
   let plan = byVis.get(k);
   if (plan === undefined) {
-    plan = framePlan(vis, r, { isolatedKey, title: '', units, perStep, emptyAxes });
+    plan = framePlan(vis, r, {
+      isolatedKey,
+      title: '',
+      units,
+      perStep,
+      emptyAxes,
+      ownColours: true,
+    });
     byVis.set(k, plan);
   }
   return plan.spec === null ? plan : { ...plan, spec: { ...plan.spec, title } };
@@ -519,6 +528,8 @@ export function withStyle(
  * still counts as one without styles per series.
  */
 function sameStyle(spec: VisSpec, from: VisSpec, key: string, all: readonly string[]): VisSpec {
+  if (spec.kind === 'bars' && from.kind === 'bars' && from.colours !== undefined)
+    return { ...spec, colours: from.colours };
   if (spec.kind !== 'line' || from.kind !== 'line' || from.style === undefined) return spec;
   const entry = from.seriesStyle?.[key];
   const split = all.some((k) => seriesSide(from, k) === 'left');
@@ -627,7 +638,7 @@ const rowsOf = new WeakMap<ExploreResult, Map<string | null, readonly SeriesRow[
 
 /**
  * seriesRows(result, legendFormat), cached per result (WeakMap) and template (#204), each in the colour that `spec`
- * draws it in (T28-004).
+ * draws it in (T28-004, ADR-0095).
  */
 export function legendRows(
   r: ExploreResult,
@@ -635,8 +646,9 @@ export function legendRows(
   spec?: VisSpec,
 ): readonly SeriesRow[] {
   const rows = plainRows(r, legendFormat);
-  const given = spec?.kind === 'line' ? spec.seriesStyle : undefined;
-  if (given === undefined) return rows;
+  const given =
+    spec?.kind === 'line' ? spec.seriesStyle : spec?.kind === 'bars' ? spec.colours : undefined;
+  if (spec === undefined || given === undefined || r.kind !== 'series') return rows;
   let bySpec = colouredRows.get(rows);
   if (bySpec === undefined) {
     bySpec = new WeakMap();
@@ -644,16 +656,14 @@ export function legendRows(
   }
   let out = bySpec.get(given);
   if (out === undefined) {
-    out = rows.map((x) => {
-      const colourIndex = given[x.key]?.colour;
-      return colourIndex === undefined ? x : { ...x, colourIndex };
-    });
+    const byKey = new Map(r.series.map((s) => [s.key, seriesColourOf(spec, s)]));
+    out = rows.map((x) => ({ ...x, colourIndex: byKey.get(x.key) ?? x.colourIndex }));
     bySpec.set(given, out);
   }
   return out;
 }
 
-/** By the plain rows, then by the styles of the spec. */
+/** By the plain rows, then by the styles or colours of the spec. */
 const colouredRows = new WeakMap<readonly SeriesRow[], WeakMap<object, readonly SeriesRow[]>>();
 
 function plainRows(r: ExploreResult, legendFormat: string | null): readonly SeriesRow[] {
@@ -745,6 +755,8 @@ function frameView(
   sources: FieldSources = defaultSources(rateApplied),
   perStep = false,
   emptyAxes = false,
+  /** What is in the time shown of `input`, a held span: the colours are settled by it alone. */
+  visible: ExploreResult = input,
 ): PanelView {
   const units = panelUnits(panelVis, chosen, rateApplied);
   // A line's display names (#421, T28-006): the frame is planned from the renamed input.
@@ -768,7 +780,7 @@ function frameView(
   // `chosen` is never a geomap here: a geomap panel is routed to its host above.
   if (plan.notice === 'geomap') return message('kindUnavailable', t('panel.kindUnavailable'));
   const thresholds = panelVis.thresholds ?? null;
-  return withFields(
+  const v = withFields(
     {
       kind: 'frame',
       spec: withAxes(
@@ -795,6 +807,8 @@ function frameView(
     panelVis,
     sources,
   );
+  if (visible.kind !== 'series' || input.kind !== 'series') return v;
+  return { ...v, spec: withSeriesColours(v.spec, visible.series, input.series) };
 }
 
 /** The field settings of a plan (#421, #565), and their part of its cache key; none without any. */
@@ -1459,6 +1473,8 @@ function viewOf(
       : undefined,
     sources,
     run.perStep,
+    false,
+    r,
   );
   if (v.kind !== 'frame' || chosen !== 'line' || o.held === undefined) return v;
   // A store-backed line (#304 §4.1): drawn from the held span with the visible fit; the legend

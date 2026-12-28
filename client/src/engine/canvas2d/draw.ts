@@ -82,13 +82,7 @@ import {
   type DimScratch,
   type LineReveal,
 } from './lineMarks';
-import {
-  rampIndex,
-  seriesColourIndex,
-  seriesColourOf,
-  withAlpha,
-  type ThemeColours,
-} from './palette';
+import { rampIndex, seriesColourOf, withAlpha, type ThemeColours } from './palette';
 import {
   barStats,
   extent,
@@ -227,6 +221,8 @@ export type PickModel =
       readonly ref: Float64Array;
       readonly series: readonly SeriesFrame[];
       readonly categoryLabel: string;
+      /** The colour index each is drawn in; absent: its key's or level's. */
+      readonly colourOf?: (s: SeriesFrame) => number;
       /** From a step's start to the time shown for it (`stepMs` of the spec; 0 for counts). */
       readonly lag: number;
       readonly y: (v: number) => number;
@@ -875,6 +871,7 @@ function drawBars(
     ref: binned === undefined ? ref : ts,
     series: binned === undefined ? shown : merged,
     categoryLabel: spec.categoryLabel,
+    colourOf: (s) => seriesColourOf(spec, s),
     lag: spec.counts === true ? 0 : (spec.stepMs ?? 0),
     y,
     drawn: { ts, at, series: merged, lastEnd },
@@ -931,7 +928,7 @@ function drawBars(
         // T25-006: unselected segments at `dimmed`; a selected one gets a 2 px inner focus stroke.
         const hit = matched?.has(s.key) === true;
         if (matched !== null) i.ctx.globalAlpha = hit ? 1 : i.colours.dimmed;
-        const colour = i.colours.series[seriesColourIndex(shown[k] ?? s)] ?? '';
+        const colour = i.colours.series[seriesColourOf(i.spec, shown[k] ?? s)] ?? '';
         const rect = { x: bx, y: top, w: bw, h };
         if (shaped) {
           const ramp = { end: y(total), base: y(0) };

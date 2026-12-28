@@ -17,6 +17,7 @@ import type { BarchartSpec, SummaryFacts, ThresholdState, Unit, ValueRange } fro
 import { barLayout, minPlotPx } from '../engine/canvas2d/barLayout';
 import { categoryExtent } from '../engine/canvas2d/layout';
 import { t } from '../i18n/t';
+import { withDistinct } from './distinctColours';
 import type { ExploreResult } from './autovis';
 import {
   barCap,
@@ -193,9 +194,10 @@ export function barchartModel(
     legendFormat: o.legendFormat ?? null,
     exclude: b.groupBy,
   });
-  // A new name comes after the sort: it moves no bar and changes no colour (T28-006), unless one is chosen (T28-004).
+  // A new name comes after the sort: it moves no bar and changes no colour (T28-006). The colours are settled over every
+  // bar before the cap, so the panel's size changes none (ADR-0095).
   const f = markFields(c.rows, o.fields, unit);
-  const rows = f === null ? c.rows : c.rows.map(f.shown);
+  const rows = withDistinct(f === null ? c.rows : c.rows.map(f.shown));
   return {
     // An instant answer and a scalar aren't reduced.
     single: SINGLE.includes(b.reducer) || r.kind !== 'series' || r.source === 'instant',

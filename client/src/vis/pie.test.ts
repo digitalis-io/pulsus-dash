@@ -22,6 +22,7 @@ import { fitBarchart } from './barchart';
 import { pieLayout, pieRowShares, pieShares, pieValueText } from '../engine/canvas2d/pieLayout';
 import { validateFrameData } from '../data/frames';
 import { formatValue } from '../i18n/format';
+import { seriesColourIndex } from '../engine/canvas2d/seriesColour';
 import { accentOf } from '../inspector/accent';
 import { PIE_STYLES, fitPie, OTHER_PIE_KEY, pieGuard, piePlan, type PieModel } from './pie';
 import { coverageText, panelCsv, panelRows } from './reduce';
@@ -59,7 +60,7 @@ describe('unit:pie-styles', () => {
 
   it('no two parts share a colour, and the Inspector opens in the part’s own', () => {
     const m = pieModel(instant(PIE_SIX));
-    const colours = m.all.map((r) => r.colourIndex);
+    const colours = m.all.map(seriesColourIndex);
     expect(new Set(colours).size).toBe(6);
     for (const r of m.all) {
       const a = barAction(
@@ -73,7 +74,7 @@ describe('unit:pie-styles', () => {
         },
       );
       if (a.kind !== 'click') throw new Error('not a click');
-      expect(accentOf(a.target, null)).toEqual({ kind: 'series', index: r.colourIndex });
+      expect(accentOf(a.target, null)).toEqual({ kind: 'series', index: seriesColourIndex(r) });
     }
   });
 });

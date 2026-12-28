@@ -23,6 +23,7 @@ import { bandAt, tileSpec, unjudgedText } from '../engine/canvas2d/gaugeTiles';
 import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { State } from '../theme/stateEncoding';
+import { withDistinct } from './distinctColours';
 import type { ExploreResult } from './autovis';
 import {
   categoryCoverage,
@@ -235,7 +236,7 @@ function planOf<S extends GaugeSpec | BulletSpec>(
     (i: ScaleInput) => gaugeScale(i.values, i),
     gaugeBands,
   );
-  const all = f === null ? set.tiles : judgedOnly(set.tiles, scales).map(f.shown);
+  const all = withDistinct(f === null ? set.tiles : judgedOnly(set.tiles, scales).map(f.shown));
   const capped = capTiles(all);
   const drawn = capped.drawn;
   const scale = gaugeScale(

@@ -6,10 +6,11 @@
  */
 import { statValue, type FrameData, type StatTile } from '../../data/frames';
 import { colour } from '../../styles/tokens';
-import type { StatSpec } from '../api';
+import { coloursOn } from '../../vis/distinctColours';
+import type { StatSpec, VisSpec } from '../api';
 import type { ThemeColours } from './palette';
 import { isLight } from './barFill';
-import { CALM_SERIES, seriesColourIndex, type Coloured } from './seriesColour';
+import { CALM_SERIES, seriesColourIndex, settleColours, type Coloured } from './seriesColour';
 
 /** The figures and small text on a solid ground: white, or dark on the two bright warnings. */
 const ON_GROUND = colour.light['text-on-tint'];
@@ -74,22 +75,23 @@ function solid(hex: string, turn = 0): string {
 }
 
 /**
- * A series' own colour: the one a person chose (T28-004). A total has no labels, so its key says nothing and every total would share
+ * A series' own colour: the one it was given (chosen, T28-004, or settled among the tiles, `settledTiles`). A total has no labels, so its key says nothing and every total would share
  * one colour: it takes a colour of its panel's title instead, the same on every load. So does a
  * tile on its own, which has nothing beside it to be told apart from.
  */
 function ownColour(c: ThemeColours, title: string, x: StatTile, single: boolean): string {
   if (!Number.isFinite(x.value)) return '';
   if (x.colourIndex !== undefined) return c.series[x.colourIndex] ?? '';
-  if (!single && Object.keys(x.labels).length > 0) return calm(c, seriesColourIndex(x));
-  if (title === '') return calm(c, seriesColourIndex(x));
-  let h = 0;
-  for (const ch of title) h = (Math.imul(h, 31) + (ch.codePointAt(0) ?? 0)) >>> 0;
-  return calm(c, h);
+  return c.series[calmIndex(title, x, single)] ?? '';
 }
 
-const calm = (c: ThemeColours, at: number): string =>
-  c.series[CALM_SERIES[at % CALM_SERIES.length] ?? 0] ?? '';
+/** The usual colour of a tile: a calm one of its key's, or of the title. */
+function calmIndex(title: string, x: Coloured, single: boolean): number {
+  let h = 0;
+  if ((!single && Object.keys(x.labels).length > 0) || title === '') h = seriesColourIndex(x);
+  else for (const ch of title) h = (Math.imul(h, 31) + (ch.codePointAt(0) ?? 0)) >>> 0;
+  return CALM_SERIES[h % CALM_SERIES.length] ?? 0;
+}
 
 /** The tile's hue as light on a plain card: bright on dark, deep on white. */
 function neon(hex: string, light: boolean): string {
@@ -147,9 +149,18 @@ export function lightOf(c: ThemeColours, spec: StatSpec, x: StatTile, single: bo
   return hex === '' ? '' : neon(hex, isLight(c.background));
 }
 
-/** Stub: the tests come first. */
-export function settledTiles<T extends Coloured>(tiles: readonly T[], _title: string): T[] {
-  return [...tiles];
+/**
+ * `tiles` with the colour of each, told apart within the calm ones (T22-023, ADR-0095). `title`: `StatSpec.colourOf`,
+ * else its title. A level is no colour of its own here, since the calm ones have none for trouble.
+ */
+export function settledTiles<T extends Coloured>(tiles: readonly T[], title: string): T[] {
+  const settled = settleColours(
+    tiles,
+    CALM_SERIES,
+    (x) => calmIndex(title, x, tiles.length < 2),
+    (x) => x.colourIndex ?? null,
+  );
+  return tiles.map((x) => ({ ...x, colourIndex: settled.get(x.key) ?? 0 }));
 }
 
 /** The tiles a frame draws: a `stats` frame's, else one stateless tile of the series or scalar. */
@@ -174,4 +185,24 @@ export function tilesOf(data: FrameData): readonly StatTile[] {
 export function panelGround(c: ThemeColours, spec: StatSpec, data: FrameData): Ground | null {
   const [x, second] = tilesOf(data);
   return x === undefined || second !== undefined ? null : groundOf(c, spec, x, true);
+}
+
+/**
+ * The colours that a chart of `spec` over `data` draws its series or tiles in, by key, for the Inspector's accent;
+ * undefined where each has its usual one.
+ */
+export function drawnColours(
+  spec: VisSpec,
+  data: FrameData | null,
+): Readonly<Record<string, number>> | undefined {
+  if (data === null || (spec.kind !== 'stat' && data.kind !== 'stats')) return coloursOn(spec);
+  const tiles =
+    spec.kind === 'stat'
+      ? settledTiles(tilesOf(data), spec.colourOf ?? spec.title)
+      : data.kind === 'stats'
+        ? data.tiles
+        : [];
+  return Object.fromEntries(
+    tiles.flatMap(({ key, colourIndex: i }) => (i === undefined ? [] : [[key, i] as const])),
+  );
 }

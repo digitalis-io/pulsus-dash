@@ -291,9 +291,9 @@ export function MetricsPage() {
   const problem = kind === 'line' ? alertModel?.problemKeys : undefined;
   const rows = useMemo(() => {
     if (shown === null) return [];
-    const parts = pie?.kind === 'pie' ? pie.model.all : [];
+    const parts = pie?.kind === 'pie' ? pie.model.all : (model?.all ?? []);
     return problemRows(seriesRows(shown.result, null, parts), sort, problem);
-  }, [shown, sort, problem, pie]);
+  }, [shown, sort, problem, pie, model]);
   const isolatable = shown !== null && canIsolate(vis, shown.result);
   const onIsolate = useMemo(
     () =>

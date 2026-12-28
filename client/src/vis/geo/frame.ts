@@ -17,7 +17,7 @@ import {
   type State,
 } from '../../data/frames';
 import type { GeoView, ThresholdState } from '../../engine/api';
-import { seriesColourIndex } from '../../engine/canvas2d/seriesColour';
+import { settleColours } from '../../engine/canvas2d/seriesColour';
 import { CATEGORY_PATTERNS, HEALTH_PATTERN, OTHER_PATTERN } from '../../engine/patterns';
 import { t } from '../../i18n/t';
 import { capMarks, disambiguator, mergeDuplicates, part, reduceSeries } from '../reduce';
@@ -320,6 +320,8 @@ function groupsOf(
     aggregated ? [...entries, { key: '', labels: {}, base: otherLabel }] : entries,
     aggregated ? n : -1,
   );
+  const own = distinct.slice(0, aggregated ? OWN_GROUPS : n).flatMap(({ row }) => rows[row] ?? []);
+  const settled = settleColours(own);
   const groups: GeoGroup[] = distinct
     .slice(0, aggregated ? OWN_GROUPS : n)
     .map(({ id, row }, j) => {
@@ -328,10 +330,7 @@ function groupsOf(
         id,
         label: labels[j] ?? '',
         pattern: n === 1 ? HEALTH_PATTERN : (CATEGORY_PATTERNS[j] ?? OTHER_PATTERN),
-        colourIndex:
-          groupBy === null
-            ? seriesColourIndex({ key: r?.key ?? '', labels: r?.labels ?? {} })
-            : j % MAX_GROUPS,
+        colourIndex: groupBy === null ? (settled.get(r?.key ?? '') ?? 0) : j % MAX_GROUPS,
         members: null,
         memberLabels: null,
       };

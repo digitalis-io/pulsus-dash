@@ -100,7 +100,7 @@ describe('unit:series-colour, a line', () => {
     expect(styleGroups(v.spec, keys)).toHaveLength(1);
     expect(v.spec.axes).toEqual(plain.spec.kind === 'line' ? plain.spec.axes : null);
     // Without one, the spec is what it was.
-    expect(plain.spec.kind === 'line' && plain.spec.seriesStyle).toBeUndefined();
+    expect(frame(line(), [A, B]).spec).not.toHaveProperty('seriesStyle');
   });
 
   it('chart, legend and an isolated series agree', () => {

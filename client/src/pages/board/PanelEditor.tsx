@@ -224,6 +224,8 @@ interface VisExtrasProps {
   rightDrawn: boolean | null;
   /** The preview's fields as the overrides' matchers read them; null before a result (#565). */
   infos: readonly FieldInfo[] | null;
+  /** `FieldsSectionProps.title`. */
+  tileTitle: string;
   /** The Overrides section's cards, its drafts included, and whether closing asked about them. */
   cards: readonly FieldCard[];
   held: HeldFields | null;
@@ -420,6 +422,7 @@ const VisExtras = memo(function VisExtras({
   refs,
   fields,
   infos,
+  tileTitle,
   cards,
   held,
   onCards,
@@ -471,6 +474,7 @@ const VisExtras = memo(function VisExtras({
       <div className={cx(styles['editorWide'])}>
         <FieldsSection
           vis={vis}
+          title={tileTitle}
           cards={cards}
           onCards={onCards}
           fields={infos}
@@ -811,6 +815,11 @@ export function PanelEditor({
     };
     return fieldInfosOf(panelView(run, bare, '', 'preview'), run.outcome?.sources);
   }, [table, run, visKind, legendFormat, options]);
+  // Only where it colours a tile, so a title being typed draws no section again.
+  const byTitle =
+    visKind === 'stat' &&
+    (infos?.length === 1 || infos?.some((f) => Object.keys(f.labels).length === 0) === true);
+  const tileTitle = byTitle ? panel.title : '';
   const columns = useMemo(
     () =>
       table === null || table.results.length === 0
@@ -1043,6 +1052,7 @@ export function PanelEditor({
                 drawnLeftScale={drawnLeftScale}
                 rightDrawn={rightDrawn}
                 infos={infos}
+                tileTitle={tileTitle}
                 cards={cards}
                 held={held}
                 onCards={onCards}

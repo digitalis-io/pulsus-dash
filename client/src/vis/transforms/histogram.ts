@@ -5,7 +5,7 @@
  * (`fixtures/histogram.json`, shared with the engine port).
  */
 import type { SummaryFacts } from '../../engine/api';
-import { seriesColourIndex } from '../../engine/canvas2d/palette';
+import { settleColours } from '../../engine/canvas2d/seriesColour';
 import { CATEGORY_PATTERNS, LINE_DASHES, OTHER_DASH, OTHER_PATTERN } from '../../engine/patterns';
 import type { Completeness } from '../../data/decode';
 import {
@@ -401,12 +401,13 @@ function drawnGroups(
     .sort((x, y) => y.b.values.length - x.b.values.length || x.i - y.i);
   const top = candidates.slice(0, DRAWN_GROUPS).sort((x, y) => x.i - y.i);
   const rest = candidates.slice(DRAWN_GROUPS).sort((x, y) => x.i - y.i);
+  const settled = settleColours(top.map(({ b }) => b));
   top.forEach(({ b, i }, j) => {
     drawnAs[i] = j;
     groups.push({
       key: b.key,
       name: b.name,
-      colourIndex: seriesColourIndex({ key: b.key, labels: b.labels }),
+      colourIndex: settled.get(b.key) ?? 0,
       pattern: CATEGORY_PATTERNS[j] ?? 'solid',
       dash: LINE_DASHES[j] ?? [],
       members: [i],

@@ -117,7 +117,7 @@ import { useElementWidth } from '../../explore/useElementWidth';
 import { unjudgedText } from '../../engine/canvas2d/gaugeTiles';
 import { marksTime } from '../../engine/canvas2d/layout';
 import { themeColours } from '../../engine/canvas2d/palette';
-import { panelGround } from '../../engine/canvas2d/statGround';
+import { drawnColours, panelGround } from '../../engine/canvas2d/statGround';
 import { statHasTrend } from '../../engine/canvas2d/statLayout';
 import { unitLabel } from '../../i18n/format';
 import { t } from '../../i18n/t';
@@ -1478,17 +1478,6 @@ export interface PanelFrameProps {
   className?: string;
 }
 
-/** The colours given to the series or tiles of `view`, by key (T28-004); null for none. */
-function coloursOf(view: PanelView): Record<string, number> | null {
-  if (view.kind !== 'frame') return null;
-  const given =
-    view.spec.kind === 'line'
-      ? Object.entries(view.spec.seriesStyle ?? {}).map(([k, s]) => [k, s.colour] as const)
-      : (view.stat?.all ?? []).map((x) => [x.key, x.colourIndex] as const);
-  const some = given.filter((x): x is readonly [string, number] => x[1] !== undefined);
-  return some.length === 0 ? null : Object.fromEntries(some);
-}
-
 function assignRef<T>(ref: ForwardedRef<T>, value: T | null): void {
   if (typeof ref === 'function') ref(value);
   else if (ref !== null) ref.current = value;
@@ -1638,7 +1627,10 @@ const DataPanelFrame = forwardRef<
   // A line's field formats (#421): the Inspector reads each series in its own.
   const originFormats =
     view.kind === 'frame' && view.spec.kind === 'line' ? (view.spec.fieldFormat ?? null) : null;
-  const originColours = useMemo(() => coloursOf(view), [view]);
+  const originColours = useMemo(
+    () => (view.kind === 'frame' ? drawnColours(view.spec, view.data) : undefined),
+    [view],
+  );
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
       surface: 'board',
@@ -1647,7 +1639,7 @@ const DataPanelFrame = forwardRef<
       query: expanded === null ? null : { lang, text: expanded },
       unit: originUnit,
       ...(originFormats === null ? {} : { formats: originFormats }),
-      ...(originColours === null ? {} : { colours: originColours }),
+      ...(originColours === undefined ? {} : { colours: originColours }),
     }),
     [panel.id, title, expanded, lang, originUnit, originFormats, originColours],
   );
