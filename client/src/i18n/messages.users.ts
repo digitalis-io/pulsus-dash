@@ -42,12 +42,11 @@ export const usersMessages = {
   'users.kept.password': 'Your own password: use Change password in the user menu.',
 
   // While sign-in is off.
-  'users.off.title': 'Sign-in is off',
   'users.off.body':
     'Everyone who can open this site is the local administrator, so users can’t be managed here yet. Whoever runs the server can add them:',
 
   // The Admin page's card.
-  'users.card': 'Who can sign in here, and what they may do.',
+  'users.card': 'Who can sign in here and what they may do, and the access tokens of programs.',
   'users.manage': 'Manage users',
 
   // The dialogs.
@@ -72,11 +71,11 @@ export const usersMessages = {
     'It is asked for whenever somebody gets access or more of it, or an administrator loses theirs.',
   'users.resetTitle': 'New temporary password',
   'users.resetBody':
-    '{name} gets a temporary password in place of the one they have now, and is signed out everywhere.',
+    '{name} gets a temporary password in place of the one they have now, and is signed out everywhere. Their own access tokens end for good.',
   'users.resetConfirm': 'Make password',
   'users.disableTitle': 'Disable user',
   'users.disableBody':
-    '{name} is signed out everywhere and can’t sign in any more. Their boards, rules and history stay, and you can enable them again.',
+    '{name} is signed out everywhere and can’t sign in any more. Their own access tokens end for good. Their boards, rules and history stay, and you can enable them again.',
   'users.disableBoards':
     'Nobody can open their {boards} then. You can move them to Shared afterwards, or delete them.',
   'users.disableConfirm': 'Disable',

@@ -87,7 +87,8 @@ export const tokensMessages = {
   'account.addTitle': 'Add service account',
   'account.addConfirm': 'Add',
   'account.editTitle': 'Edit service account',
-  'account.nameHint': 'What the program is, one account for each. The audit log and its boards name it.',
+  'account.nameHint':
+    'What the program is, one account for each. The audit log and its boards name it.',
   'account.follow': 'Its tokens follow at once, each up to its own role.',
   'account.disableTitle': 'Disable service account',
   'account.disableBody':
@@ -127,7 +128,8 @@ export const tokensMessages = {
   'once.label': 'The token {name}',
   'once.hint':
     'It won’t be shown again. In the list you recognise it by its last 4 characters. It works until {day}.',
-  'once.id': 'Have the program send this id too, as X-Pulsus-User: a request that loses its token on the way is refused then.',
+  'once.id':
+    'Have the program send this id too, as X-Pulsus-User: a request that loses its token on the way is refused then.',
   'once.idLabel': 'The id for X-Pulsus-User',
   'once.copyId': 'Copy the id',
   'once.idCopied': 'The id was copied.',
@@ -161,7 +163,8 @@ export const tokensMessages = {
   // Refusals.
   'error.accountName': 'Enter a name of 1 to 100 characters.',
   'error.exists': 'A service account has this name already.',
-  'error.existsDisabled': 'A disabled service account has this name. It keeps it, so enable that one.',
+  'error.existsDisabled':
+    'A disabled service account has this name. It keeps it, so enable that one.',
   'error.accountMany': 'Not done: there are too many active service accounts. Disable one first.',
   'error.accountChanged':
     'Not done: somebody else has just changed this service account. {what} Look again, then repeat it if you still want to.',

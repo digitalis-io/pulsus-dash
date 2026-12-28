@@ -76,7 +76,8 @@ describe('unit:tokens-model', () => {
       token({ id: 'just', state: 'revoked', revokedAt: at(-1), expiresAt: at(70) }),
     ];
     expect(tokensInOrder(list, NOW).map((t) => t.id)).toEqual(['soon', 'late', 'just', 'gone']);
-    for (const q of ['prod', 'terra', 'okafor', 'x7qf']) expect(tokenMatches(token(), q)).toBe(true);
+    for (const q of ['prod', 'terra', 'okafor', 'x7qf'])
+      expect(tokenMatches(token(), q)).toBe(true);
     expect(tokenMatches(token(), 'ben')).toBe(false);
     expect(recognise(token())).toBe('pulsus_sa_…x7Qf');
     expect(recognise(token({ owner: { kind: 'user', name: 'Ben' } }))).toBe('pulsus_pat_…x7Qf');

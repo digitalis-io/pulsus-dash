@@ -47,9 +47,7 @@ export class HttpTokens implements TokensApi {
   }
 
   add(account: string, token: TokenNew): Promise<TokenMade> {
-    return call(() =>
-      this.client.POST(`${ACCOUNTS}/{id}/tokens`, { ...at(account), body: token }),
-    );
+    return call(() => this.client.POST(`${ACCOUNTS}/{id}/tokens`, { ...at(account), body: token }));
   }
 
   async revoke(id: string): Promise<void> {

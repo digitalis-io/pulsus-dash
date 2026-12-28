@@ -6,7 +6,6 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
-import type { StubTokens } from '../../api/stub/tokens';
 import { OWN_PASSWORD, StubUsers } from '../../api/stub/users';
 import type { TokenMade } from '../../api/tokens';
 import { ApiError } from '../../api/types';
@@ -67,8 +66,7 @@ function everywhere(client: QueryClient): string {
     ...[...document.querySelectorAll('input, textarea')].map((x) => (x as HTMLInputElement).value),
     JSON.stringify(cache.map((q) => [q.queryKey, q.state])),
     JSON.stringify(client.getMutationCache().getAll()),
-    JSON.stringify({ ...localStorage }),
-    JSON.stringify({ ...sessionStorage }),
+    ...[localStorage, sessionStorage].map((s) => JSON.stringify(Object.entries(s))),
     location.href,
     JSON.stringify(history.state),
     getSelection()?.toString() ?? '',
@@ -97,9 +95,14 @@ describe('unit:tokens-page, the text of a token', () => {
     expect(secret).toMatch(/^pulsus_sa_[0-9A-Za-z]{49}$/);
     // Selected, so that it can be copied by hand; and the page beneath knows the token, not its text.
     expect(getSelection()?.toString()).toBe(secret);
-    expect(JSON.stringify(queryClient.getQueryCache().getAll().map((q) => q.state))).not.toContain(
-      secret,
-    );
+    expect(
+      JSON.stringify(
+        queryClient
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.state),
+      ),
+    ).not.toContain(secret);
     expect(hasUnsaved()).toBe(true);
     expect(JSON.stringify(router.state)).not.toContain(secret);
     const d = await dialog('Copy the token now');
@@ -200,12 +203,11 @@ describe('unit:tokens-page, a new token', () => {
     const d = await dialog('New token');
     expect(within(d).getByRole('radio', { name: 'Viewer' })).toBeChecked();
     const times = within(d).getByRole('radiogroup', { name: 'Expires after' });
-    expect(within(times).getAllByRole('radio').map((x) => x.textContent)).toEqual([
-      '30 days',
-      '60 days',
-      '90 days',
-      '120 days',
-    ]);
+    expect(
+      within(times)
+        .getAllByRole('radio')
+        .map((x) => x.textContent),
+    ).toEqual(['30 days', '60 days', '90 days', '120 days']);
     expect(within(times).getByRole('radio', { name: '60 days' })).toBeChecked();
     expect(d).toHaveTextContent('It stops on 18 Jan 2027');
     await user.click(within(times).getByRole('radio', { name: '120 days' }));
@@ -508,7 +510,7 @@ describe('unit:my-tokens', () => {
     close = app.view.unmount;
     await app.user.click(await screen.findByRole('button', { name: /user menu/ }));
     await screen.findByRole('menu');
-    return { ...app, store: people.tokens as StubTokens };
+    return { ...app, store: people.tokens };
   };
   const signedOff = async () => ({ ...(await new StubApi().getSession()), canSignOut: false });
 
@@ -517,8 +519,8 @@ describe('unit:my-tokens', () => {
     const add = vi.spyOn(store, 'addMine');
     const everybody = vi.spyOn(store, 'all');
     await user.click(screen.getByRole('menuitem', { name: 'Access tokens…' }));
+    await screen.findByText('You have no tokens.');
     const d = await dialog('Access tokens');
-    expect(await within(d).findByText('You have no tokens.')).toBeInTheDocument();
     await user.click(button(d, 'New token…'));
     const n = await dialog('New token');
     expect(n).toHaveTextContent('opens your Personal boards too');

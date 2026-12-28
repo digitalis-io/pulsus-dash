@@ -7,6 +7,18 @@
   gap: var(--space-3);
 }
 
+/* The switch of the views and the bar of the one that shows in one line, the list below. */
+.views {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.views > :not(:first-child, .toolbar) {
+  grid-column: 1 / -1;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -323,6 +335,13 @@
   overflow-wrap: anywhere;
 }
 
+.commands {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* ---- The dialogs ---- */
 
 .form {
@@ -495,6 +514,12 @@
   user-select: all;
 }
 
+.madeTokens {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .copied {
   flex: 1;
   align-self: center;
@@ -503,6 +528,12 @@
 }
 
 /* By the page's own width: the menu beside it may be open or folded away. */
+@container users (max-width: 1000px) {
+  .views {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @container users (max-width: 760px) {
   .nameLine {
     flex-wrap: wrap;

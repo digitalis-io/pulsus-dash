@@ -80,6 +80,8 @@ export interface Refusal<T = never> {
   readonly text: string;
   /** How it is now, when somebody changed it. */
   readonly current?: T;
+  /** The list is older than this. */
+  readonly stale?: true;
   /** The caller may not manage users any more. */
   readonly fatal?: true;
 }

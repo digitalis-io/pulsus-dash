@@ -1,9 +1,9 @@
 /**
  * The user menu (D9): identity, theme (Dark, Light, System; VL-001), motion (Follow system, Full,
  * Reduced; VL-016 as amended), the "Patterns on charts" toggle (off by default; T21-003 as amended
- * 2026-11-30), About, and with sign-in on Change password, Sign out and Sign out everywhere (#60).
+ * 2026-11-30), About, and with sign-in on Change password, Access tokens, Sign out and Sign out everywhere (#60).
  */
-import { useRef, useState } from 'react';
+import { useRef, useState, type ComponentType } from 'react';
 import { Button as AriaButton, MenuTrigger } from 'react-aria-components';
 import { chunkLoader } from '../app/chunkLoader';
 import { useApi, useSession } from '../app/providers';
@@ -64,19 +64,26 @@ export function userMenuButtonLabel(name: string): string {
   return i === '' ? t('user.menu', { name }) : t('user.menuButton', { initials: i, name });
 }
 
-const passwordLoader = chunkLoader(() => import('./ChangePasswordDialog'));
+const passwordLoader = chunkLoader(() =>
+  import('./ChangePasswordDialog').then((m) => m.ChangePasswordDialog),
+);
+const tokensLoader = chunkLoader(() =>
+  import('./AccessTokensDialog').then((m) => m.AccessTokensDialog),
+);
+interface OwnDialog {
+  readonly email: string;
+  readonly onClose: () => void;
+}
 
-/** The dialog once its chunk is in; it is small, and asked for as the menu opens. */
-function ChangePassword({ email, onClose }: { email: string; onClose: () => void }) {
-  const chunk = useChunk(passwordLoader);
-  if (chunk.kind === 'ready') {
-    const { ChangePasswordDialog } = chunk.value;
-    return <ChangePasswordDialog email={email} onClose={onClose} />;
-  }
+/** The dialog once its chunk is in; both are asked for as the menu opens. */
+function Own({ tokens, ...p }: OwnDialog & { tokens: boolean }) {
+  const chunk = useChunk<ComponentType<OwnDialog>>(tokens ? tokensLoader : passwordLoader);
+  if (chunk.kind === 'ready') return <chunk.value {...p} />;
+  const { onClose } = p;
   return (
     <ModalDialog
-      title={t('user.changeTitle')}
-      icon="lock"
+      title={t(tokens ? 'user.tokens' : 'user.changeTitle')}
+      icon={tokens ? 'key' : 'lock'}
       isOpen
       busy={chunk.kind === 'loading'}
       onOpenChange={onClose}
@@ -95,7 +102,8 @@ export function UserMenu() {
   const [about, setAbout] = useState(false);
   /** What failed, for Retry: `everywhere`. */
   const [signOutFailed, setSignOutFailed] = useState<boolean | null>(null);
-  const [changing, setChanging] = useState(false);
+  /** Which dialog of one's own account is open; true: the tokens. */
+  const [own, setOwn] = useState<boolean | null>(null);
   /** Signing out would lose changes: asked first. The value is `everywhere`. */
   const [leaving, setLeaving] = useState<boolean | null>(null);
   const unsaved = useAnyUnsaved();
@@ -129,7 +137,9 @@ export function UserMenu() {
     <>
       <MenuTrigger
         onOpenChange={(open) => {
-          if (open && session.canSignOut) passwordLoader.load().catch(() => undefined);
+          if (open && session.canSignOut) {
+            for (const l of [passwordLoader, tokensLoader]) l.load().catch(() => undefined);
+          }
         }}
       >
         <AriaButton
@@ -211,10 +221,19 @@ export function UserMenu() {
                   id="password"
                   icon={<Icon name="lock" />}
                   onAction={() => {
-                    setChanging(true);
+                    setOwn(false);
                   }}
                 >
                   {t('user.changePassword')}
+                </MenuItem>
+                <MenuItem
+                  id="tokens"
+                  icon={<Icon name="key" />}
+                  onAction={() => {
+                    setOwn(true);
+                  }}
+                >
+                  {`${t('user.tokens')}…`}
                 </MenuItem>
                 <MenuItem id="signOut" icon={<Icon name="log-out" />} onAction={askSignOut(false)}>
                   {t('user.signOut')}
@@ -264,11 +283,12 @@ export function UserMenu() {
           if (!open) refocus();
         }}
       />
-      {changing && (
-        <ChangePassword
+      {own !== null && (
+        <Own
+          tokens={own}
           email={user.email}
           onClose={() => {
-            setChanging(false);
+            setOwn(null);
             refocus();
           }}
         />

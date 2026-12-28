@@ -1301,6 +1301,7 @@ export const messages = {
   'user.about': 'About Pulsus Dash',
   'user.changePassword': 'Change password…',
   'user.changeTitle': 'Change password',
+  'user.tokens': 'Access tokens',
   'user.passwordChanged': 'Password changed',
   'user.signOut': 'Sign out',
   'user.signOutEverywhere': 'Sign out everywhere',

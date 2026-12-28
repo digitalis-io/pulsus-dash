@@ -16,11 +16,7 @@ const DAY = 86_400_000;
 const SOON = 14 * DAY;
 
 export const tokensOf = (n: number): string =>
-  n === 0
-    ? tk('accounts.noLive')
-    : n === 1
-      ? tk('accounts.liveOne')
-      : tk('accounts.live', { n });
+  n === 0 ? tk('accounts.noLive') : n === 1 ? tk('accounts.liveOne') : tk('accounts.live', { n });
 
 /** `28 Mar`, with the year when it isn't this one. */
 export function dayOf(ms: number, now: number, zone: string): string {
@@ -150,7 +146,7 @@ export function accountRefusal(e: unknown, was: ServiceAccount | null): AccountR
     const { current } = e;
     if (e.why === 'exists') {
       const text = tk(current.active ? 'error.exists' : 'error.existsDisabled');
-      return { at: 'name', text, other: current };
+      return { at: 'name', text, stale: true, other: current };
     }
     const what = was === null ? '' : changesSince(was, current);
     const text = tk('error.accountChanged', { what }).replace('  ', ' ');
