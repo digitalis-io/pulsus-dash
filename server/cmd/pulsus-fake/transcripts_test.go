@@ -106,7 +106,7 @@ func TestE2ETranscripts(t *testing.T) {
 		// The stat tiles (#468): bounds, a rate and a series without a baseline, with their baselines.
 		"stat-bounds", "stat-nobase-base", "stat-nobase", "stat-rate-base", "stat-rate",
 		// The table panel's join fixture (#414 e2e:table-panel): A and B.
-		"table-cpu", "table-mem",
+		"table-cpu", "table-mem", "tile-fields",
 		"too-broad",
 		// The line tooltip's mode and sort (#583 e2e:panel-tooltip): a = 10, b = 30, c = 20.
 		"tooltip-three",
