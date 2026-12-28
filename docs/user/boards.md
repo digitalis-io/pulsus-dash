@@ -367,6 +367,27 @@ minutes at 24 hours, 2 to 3 hours at 30 days. Use 6 hours or less for the curren
 value says "2 h behind" in its header when that is clearly out of date: 2 hours before the end of the time range. Hover it for the
 exact time.
 
+### Data that arrives less often
+
+Rates need at least two samples in their window. The step follows the width of the panel, and the window follows the step as if data
+arrived every 15 seconds. If yours arrives once a minute, a chart of one hour has gaps or stays empty. Two settings in the panel editor
+help:
+
+| Setting | What it does |
+|---|---|
+| **Data interval**, on a query | How often this data arrives, for example `1m`. The panel's points are never closer than that, and `$__rate_interval` spans at least four of it (`4m`) |
+| **Minimum step**, on a panel | The points are never closer than this. The rate windows only follow the step |
+
+Enter a time from `15s` to `1d` (`30s`, `1m`, `1h`), or a variable such as `$res`. Leave the field empty for the automatic step. All queries
+of a panel have one step, the longest that any of them asks for. It is taken from a fixed list, so `45s` gives one point per minute; beside
+**Minimum step** you see which one the panel has now: "Now one point per 1m". On long time ranges the step of the width is longer, and the
+settings change nothing.
+
+With a variable the panel waits for its value. If that is not such a time, the panel says "$res isn't a duration from 15 s to 1 d: the step
+follows the width" in its header. An alert rule made on the panel keeps the panel's step and data interval of that moment.
+
+Explore doesn't take the two settings: a panel opened there has the step of Explore's own chart.
+
 ### Bars over time
 
 A panel with the visualisation **Bars** shows its query's values as bars over time. A bar stands over the time that its value is about: the
@@ -1235,6 +1256,8 @@ The fields:
 | **Title** | at most 200 characters; empty shows "Untitled panel". A `$name` in it [shows what is picked](#the-filter-bar): the field keeps the text, with "Shows: …" under it |
 | **Query language** | PromQL or LogQL |
 | **Query** | the query text, at most 16 384 bytes; the PromQL editor of Explore › Metrics, or the LogQL editor of Explore › Logs (below) |
+| **Minimum step** | the points are never closer than this, `15s` to `1d` or a variable ([data that arrives less often](#data-that-arrives-less-often)); beside it the step that the panel has now |
+| **Data interval** | how often the query's data arrives, the same times; one field per query |
 | **Visualisation** | **Auto (`<vis>`)**, naming what auto-vis picked for the current result (see [PromQL panels](#promql-panels); a LogQL panel's reads **Auto (Logs)** for log lines and **Auto (Line)** for a metric query), Line, Bars, Heatmap, Stat or Logs |
 | **Unit** | **Auto** or a unit of the catalogue, and **Suffix** for **Custom** (see [Choosing a unit](#choosing-a-unit)); not on a Logs panel |
 | **Thresholds** | **Add threshold** (up to 8; "Up to 8 thresholds" when full), then per threshold **Value**, **State** and **Label**, and **Remove threshold n**; **Worse when** sets the direction (see [Thresholds](#thresholds)) |

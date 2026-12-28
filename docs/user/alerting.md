@@ -554,6 +554,8 @@ data interval (`scrapeMs` in the rule's YAML and in the API, in milliseconds, fr
 `$__rate_interval`, and the rate of a counter written bare, then span at least four of it. With one minute the
 window is at least 4 minutes.
 
+- A rule made on a panel takes the data intervals of the panel's queries, and the panel's step with its minimum, as they
+  are at that moment. Changing them on the panel later doesn't change the rule, and doesn't mark it as drifted.
 - The rule, its preview and its backtest all use it, and a re-sync keeps it.
 - An expression such as C = `A / B` takes the largest interval of the queries it names, unless it has one of its own.
   The editor shows an interval under the query or expression that has it, and **Remove** takes away that one only:

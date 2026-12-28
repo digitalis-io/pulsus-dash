@@ -21,7 +21,7 @@ text ─ readSource ─▶ SourceBoard ─ variableQuestions ⇄ the server ─�
 | `read.ts` | limits, then `JSON.parse`; every form of the format as one `SourceBoard`; the key and the hash |
 | `json.ts` | typed reads of own members; a member of another type is its default |
 | `variables.ts` | variables, and the questions about their values |
-| `refs.ts`, `queries.ts` | where a query text refers to variables; texts, macros, minimum steps, packing |
+| `refs.ts`, `queries.ts` | where a query text refers to variables; texts, macros, packing |
 | `promShape.ts` | the labels a PromQL result keeps, whether it is a scalar or one bare selector, by the editor's parser |
 | `legacy.ts` | the oldest panel kinds rewritten as the current ones, with their own defaults |
 | `panels.ts` | one source panel as one or more of ours |
@@ -181,18 +181,24 @@ where no healthy value would get a state. An old graph's `gt` and `lt` are both 
 | more than four queries | on a line whose PromQL queries all have legends: packed into four, as `label_replace((q), "import_name", …) or …`; else split over panels. Parts of a stack aren't stacked |
 | math over refs | an expression, approximated |
 
-**Minimum steps.** The source's `$__rate_interval` is `max(step + scrape, 4 × scrape)`, where `scrape` is the query's own minimum step, or 15 s. The
-panel's only raises the step.
+**Minimum steps** ([ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md)). The source's `$__rate_interval` is `max(step + scrape, 4 × scrape)`,
+where `scrape` is the query's own minimum step, or 15 s. The panel's only raises the step, and only for queries without their own. So a query's own
+minimum becomes its `dataInterval`, the panel's becomes `minStep` (left out when every query has its own), and the macros stay as they are. A
+minimum that is one variable of the board stays that variable, if its value now is a duration that the setting takes.
 
-| | `$__interval` | `$__rate_interval` |
-|---|---|---|
-| Query's minimum `m` over 15 s | `m` written in | `4m` written in |
-| Query's minimum under 15 s | `m` written in | stays; the source's window is shorter |
-| Panel's minimum `m` over 15 s | `m` written in | stays; while the step here is under `m`, the source's window is longer |
+A panel is exact when the minimum that counts for each query is the same step of the ladder. Otherwise, said only of queries whose text uses the
+step:
 
-All of them are approximated. So are a macro of the step in a panel with its own number of points (`maxDataPoints`), in a log query with a step or
-a resolution, and with a minimum step that follows a variable. A minimum step without a macro is only noted. In a log query `$__rate_interval` always is approximated:
-the source's window there isn't certain.
+| | Note |
+|---|---|
+| 45 s, which gives 60 s here; or another query of the panel, or of the same packed one, has a longer minimum | `minStepUsed`, with the step |
+| under 15 s or over a day | left out, `minStepRange`. A panel's under 15 s changes no rate window |
+| a variable that the board doesn't have, or whose value now is no such duration | its value now is written in, or nothing; `minStepUnsure` |
+
+Log lines have no step and get no setting. A macro of the step in a panel with its own number of points (`maxDataPoints`), with a step factor, or in
+a log query with a step or a resolution is approximated. In a log query `$__rate_interval` always is approximated:
+the source's window there isn't certain. Reports of converters before 4 have `minStepInterval`, `minStepRate`, `minStepRateLeft` and `minStepWindow`: those
+wrote the minimum into the text.
 
 ### Tables
 

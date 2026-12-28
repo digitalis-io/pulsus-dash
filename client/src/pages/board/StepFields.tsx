@@ -1,7 +1,7 @@
 /**
  * The panel editor's settings of the step (#888, ADR-0092): a query's Data interval and the panel's
  * Minimum step, each a duration from 15 s to 1 d or one variable. A text goes to the draft on Enter,
- * Escape or when focus leaves the field, so a name half typed asks for nothing.
+ * Escape or the save keys, or when focus leaves the field, so a name half typed asks for nothing.
  */
 import { useState, type JSX } from 'react';
 import { isInterval } from '../../boards/stepInterval';
@@ -39,7 +39,8 @@ function StepField(p: StepFieldProps & { label: string; hint: string }): JSX.Ele
       onChange={setText}
       onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === 'Escape') commit();
+        const save = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's';
+        if (e.key === 'Enter' || e.key === 'Escape' || save) commit();
         // The dialog's own Escape still closes it.
         e.continuePropagation();
       }}
