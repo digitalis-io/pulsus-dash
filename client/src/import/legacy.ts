@@ -38,6 +38,25 @@ function legendOf(l: Rec): Rec {
   };
 }
 
+/** The columns of an old graph's legend by the name that the current form sorts by. */
+const SORT_NAMES: Readonly<Record<string, string>> = {
+  min: 'Min',
+  max: 'Max',
+  avg: 'Mean',
+  current: 'Last',
+};
+/**
+ * What an old graph sorts its legend table by, in the current form; null when it isn't sorted, or not by a column
+ * that the table shows, or draws bars by series or a histogram.
+ */
+export function graphSort(raw: Rec): string | null {
+  const l = rec(raw, 'legend');
+  const by = text(l, 'sort');
+  const time = !['series', 'histogram'].includes(text(raw, 'xaxis', 'mode'));
+  const shown = flag(l, 'alignAsTable') && flag(l, 'values') && by !== '' && flag(l, by);
+  return time && shown && Object.hasOwn(SORT_NAMES, by) ? (SORT_NAMES[by] ?? null) : null;
+}
+
 const limit = (y: unknown): Record<string, number> => ({
   ...(number(y, 'min') === null ? {} : { min: number(y, 'min') ?? 0 }),
   ...(number(y, 'max') === null ? {} : { max: number(y, 'max') ?? 0 }),
@@ -150,7 +169,11 @@ function graph(raw: Rec): Modern {
   const [ticks, rightTicks] = [number(left, 'decimals'), number(right, 'decimals')];
   // The values have the panel's decimals; without any, those of the axis.
   const decimals = number(raw, 'decimals') ?? ticks;
-  const calcs = legendOf(rec(raw, 'legend'));
+  const sortBy = graphSort(raw);
+  const calcs = {
+    ...legendOf(rec(raw, 'legend')),
+    ...(sortBy === null ? {} : { sortBy, sortDesc: flag(raw, 'legend', 'sortDesc') }),
+  };
   const type = mode === 'series' ? 'barchart' : mode === 'histogram' ? 'histogram' : 'timeseries';
   /** How a time chart draws; bars by series and a histogram have none of it. */
   const drawn = {

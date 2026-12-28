@@ -144,7 +144,9 @@ board on the server ([boards API](../server/boards-api.md#imported-boards)).
 
 Series that the source draws below zero, such as traffic sent under traffic received, are below zero here too. Their tooltip, legend and
 alerts have the real value, without the minus sign. Widths, dashes, fills, points and stacks of single series are kept as well; you find them
-in the panel editor under **Overrides**. "Exemplars are not drawn" is no lost detail: the source's editor turns them on by itself, and most stores
+in the panel editor under **Overrides**. The legend of a time chart comes along with its place, its values and what it is sorted by; a legend table
+without values is a list of names. In a panel that is too narrow for a legend beside the chart it stands below
+([Beside the chart](boards.md#beside-the-chart)). "Exemplars are not drawn" is no lost detail: the source's editor turns them on by itself, and most stores
 have none.
 
 The most common reasons for "approximated", and what to do:

@@ -8,6 +8,7 @@
  * is lost of it, for that kind; `settings.test.ts` changes each one and looks for the change.
  */
 import type { DataVisKind } from '../api/types';
+import { graphSort } from './legacy';
 import { isRec, line, list, number, own, rec, type Rec } from './json';
 
 /** Paths from the panel; a path stands for all that is under it. `o.` options, `d.` field defaults, `c.` their custom. */
@@ -47,6 +48,7 @@ const KINDS: Readonly<Partial<Record<DataVisKind, Catalogue>>> = {
   line: {
     read: [
       ...LEGEND,
+      ...words('o.legend.sortBy o.legend.sortDesc'),
       ...words('o.tooltip.mode o.tooltip.sort o.dataLinks d.min d.max'),
       ...words(
         'c.drawStyle c.lineWidth c.fillOpacity c.gradientMode c.lineStyle c.lineInterpolation',
@@ -60,9 +62,7 @@ const KINDS: Readonly<Partial<Record<DataVisKind, Catalogue>>> = {
       ...words('c.axisDecimals c.axisDecimalsRight'),
     ],
     look: [
-      ...words(
-        'o.legend.sortBy o.legend.sortDesc o.legend.width o.legend.hideZeros o.legend.limit',
-      ),
+      ...words('o.legend.width o.legend.hideZeros o.legend.limit'),
       ...words(
         'o.tooltip.hideZeros o.tooltip.maxWidth o.tooltip.maxHeight o.orientation o.timezone',
       ),
@@ -463,6 +463,8 @@ export const OLD: Readonly<Record<string, Catalogue>> = {
     inert: [],
   },
 };
+const sortLost = (raw: Rec): boolean =>
+  graphSort(raw) === null && rec(raw, 'legend')['show'] !== false;
 /** The channels of a colour with nothing between them but spaces. */
 const channels = (v: unknown): string =>
   typeof v === 'string' ? (v.match(/[\d.]+/g) ?? []).join(' ') : '';
@@ -478,6 +480,10 @@ const OLD_ONLY_WITH: Readonly<Record<string, (raw: Rec) => boolean>> = {
   't.legend.sideWidth': (raw) =>
     raw['type'] !== 'graph' ||
     (rec(raw, 'legend')['rightSide'] === true && rec(raw, 'legend')['show'] !== false),
+  // Carried over, or of a legend that isn't there; a direction alone says nothing.
+  't.legend.sort': (raw) => raw['type'] !== 'graph' || sortLost(raw),
+  't.legend.sortDesc': (raw) =>
+    raw['type'] !== 'graph' || (sortLost(raw) && Boolean(rec(raw, 'legend')['sort'])),
   // Running sums are those of a stack.
   't.tooltip.value_type': (raw) =>
     raw['stack'] === true || list(raw, 'seriesOverrides').some((o) => Boolean(own(o, 'stack'))),

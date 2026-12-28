@@ -2,7 +2,7 @@
  * The text of a field error (plan #61 Part B §3.5, Appendix B-A §A.3): `message_key` → the
  * catalogue id `field.<key>` (T08-027). Unknown keys fall back to the generic "could not be read".
  * A save's errors read through `saveFieldMessage` (an older server's geomap, tags, units,
- * variables, legend name, list legend, log display, refresh and zone, instant stat, table, bar
+ * variables, legend name, list legend, legend table, log display, refresh and zone, instant stat, table, bar
  * chart, pie, bar gauge or histogram, grouped bars, field overrides, or multiple queries refusal).
  */
 import type { BoardSpec, FieldError, PanelSpec } from '../api/types';
@@ -39,6 +39,7 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (unitsUnsupported(f)) return t('board.save.unitsUnsupported');
   if (variablesUnsupported(f)) return t('board.save.variablesUnsupported');
   if (legendFormatUnsupported(f)) return t('board.save.legendFormatUnsupported');
+  if (legendTableUnsupported(spec, f)) return tp('board.save.legendTableUnsupported');
   if (legendListUnsupported(spec, f)) return t('board.save.legendListUnsupported');
   if (logDisplayUnsupported(spec, f)) return t('board.save.logDisplayUnsupported');
   if (refreshZoneUnsupported(f)) return t('board.save.refreshZoneUnsupported');
@@ -206,6 +207,31 @@ export function legendListRefused(vis: PanelSpec['vis'] | undefined, f: FieldErr
     vis !== undefined &&
     'legend' in vis &&
     vis.legend.mode === 'list'
+  );
+}
+
+const LEGEND_PLACEMENT_POINTER = /^(?:\/sections\/(\d+))?\/panels\/(\d+)\/vis\/legend\/placement$/;
+
+/**
+ * Whether `f` is an older server's refusal of a legend setting of board spec v41 (#888): a server before the
+ * legend-table version answers `board.json.unknownKey` at a legend's `columns` or `sort`, or at the `placement` of a
+ * table, shown as "This server does not support this legend setting yet".
+ */
+export function legendTableUnsupported(spec: BoardSpec, f: FieldError): boolean {
+  const m = LEGEND_PLACEMENT_POINTER.exec(f.pointer);
+  const panels = m?.[1] === undefined ? spec.panels : spec.sections[Number(m[1])]?.panels;
+  return legendTableRefused(m === null ? undefined : panels?.[Number(m[2])]?.vis, f);
+}
+
+/** `legendTableUnsupported` for a panel's `vis` (the panel editor's errors). */
+export function legendTableRefused(vis: PanelSpec['vis'] | undefined, f: FieldError): boolean {
+  if (f.messageKey !== 'board.json.unknownKey') return false;
+  return (
+    /\/vis\/legend\/(?:columns|sort)$/.test(f.pointer) ||
+    (LEGEND_PLACEMENT_POINTER.test(f.pointer) &&
+      vis !== undefined &&
+      'legend' in vis &&
+      vis.legend.mode === 'table')
   );
 }
 

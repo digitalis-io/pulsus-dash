@@ -1,6 +1,6 @@
 /**
  * The series table's rows (plan #63 §4.3; SRF-031 subset): one row per series in response order,
- * with its colour, mean, last and max (mean by #64 Part B for the board legend); sorting and the
+ * with its colour, mean, last, max and min (mean by #64 Part B and min by #888 for the board legend); sorting and the
  * isolation toggle. Explore and the board legend render them (`charts/SeriesTable`).
  */
 import type { Mark } from '../data/frames';
@@ -19,11 +19,13 @@ export interface SeriesRow {
   readonly last: number | null;
   /** The largest non-NaN value (±Inf included); `null` when none. */
   readonly max: number | null;
+  /** The smallest non-NaN value (±Inf included); `null` when none. */
+  readonly min: number | null;
   /** The mean of the non-NaN values (±Inf included); `null` when none or when it is NaN. */
   readonly mean: number | null;
 }
 
-export type SortColumn = 'series' | 'mean' | 'last' | 'max';
+export type SortColumn = 'series' | 'min' | 'mean' | 'last' | 'max';
 
 export interface SortState {
   readonly column: SortColumn;
@@ -57,6 +59,7 @@ export function seriesRows(
           last: v,
           max: v,
           mean: v,
+          min: v,
         },
       ];
     }
@@ -64,10 +67,12 @@ export function seriesRows(
       return r.series.map((s) => {
         let last: number | null = null;
         let max: number | null = null;
+        let min: number | null = null;
         for (const v of s.values) {
           if (Number.isNaN(v)) continue;
           last = v;
           if (max === null || v > max) max = v;
+          if (min === null || v < min) min = v;
         }
         // Compensated, as the server's and the reducers' mean (#549); NaN skipped, ±Inf counted.
         const m = compensatedMean(s.values, false);
@@ -79,6 +84,7 @@ export function seriesRows(
           last,
           max,
           mean,
+          min,
         };
       });
   }
@@ -112,7 +118,7 @@ export function sortRows(
   );
 }
 
-/** A new column sorts `series` ascending and `mean`, `last`, `max` descending; the same one flips. */
+/** A new column sorts `series` ascending and the values descending; the same one flips. */
 export function nextSort(current: SortState | null, column: SortColumn): SortState {
   if (current?.column === column) {
     return {

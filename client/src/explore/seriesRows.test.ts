@@ -23,6 +23,7 @@ const row = (
   last,
   max,
   mean,
+  min: null,
 });
 const ROWS = [row('a', 3, 1), row('b', 2, 2), row('c', null, null), row('d', 3, 0.5)];
 const keys = (rows: readonly SeriesRow[]) => rows.map((r) => r.key);
@@ -74,6 +75,7 @@ describe('unit:series-rows', () => {
         last: 3,
         max: 3,
         mean: 2,
+        min: 1,
       },
       {
         key: series[1]?.key,
@@ -82,6 +84,7 @@ describe('unit:series-rows', () => {
         last: null,
         max: null,
         mean: null,
+        min: null,
       },
     ]);
     const scalar = { value: 7, timestampMs: 0 };
@@ -93,6 +96,7 @@ describe('unit:series-rows', () => {
         last: 7,
         max: 7,
         mean: 7,
+        min: 7,
       },
     ]);
     expect(seriesRows({ kind: 'string', value: 's', completeness: EMPTY_COMPLETENESS })).toEqual(
@@ -134,6 +138,33 @@ describe('unit:series-rows', () => {
     expect(mean([1, N, 3])).toBe(2);
     expect(mean([Infinity, -Infinity])).toBeNull();
     expect(mean([N])).toBeNull();
+  });
+
+  it('seriesRows min: NaN skipped, −Inf kept, none → null; sorted as max is', () => {
+    const min = (values: number[]): number | null => {
+      const series = fixture(
+        [{ labels: { __name__: 'm' }, values }],
+        values.map((_, i) => i),
+      );
+      const rows = seriesRows({
+        kind: 'series',
+        source: 'range',
+        series,
+        stepMs: 1,
+        completeness: EMPTY_COMPLETENESS,
+      });
+      return rows[0]?.min ?? null;
+    };
+    expect(min([3, N, 2, 5])).toBe(2);
+    expect(min([1, -Infinity])).toBe(-Infinity);
+    expect(min([N, N])).toBeNull();
+    const rows = [3, null, 1].map((v, i) => ({ ...row('xyz'.charAt(i), 0, 0), min: v }));
+    expect(keys(sortRows(rows, { column: 'min', direction: 'ascending' }))).toEqual([
+      'z',
+      'x',
+      'y',
+    ]);
+    expect(nextSort(null, 'min')).toEqual({ column: 'min', direction: 'descending' });
   });
 
   it('sort by mean', () => {

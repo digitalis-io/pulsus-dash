@@ -1,0 +1,200 @@
+{
+  "title": "Legends beside the chart",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Beside, two columns, sorted",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(up[5m])"
+      },
+      "vis": {
+        "kind": "line",
+        "legend": {
+          "mode": "table",
+          "placement": "right",
+          "columns": [
+            "min",
+            "last"
+          ],
+          "sort": {
+            "by": "last",
+            "order": "desc"
+          }
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Below, one column",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(up[5m])"
+      },
+      "vis": {
+        "kind": "bars",
+        "legend": {
+          "mode": "table",
+          "placement": "bottom",
+          "columns": [
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "id": "p-3",
+      "title": "A sorted list",
+      "grid": {
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(up[5m])"
+      },
+      "vis": {
+        "kind": "line",
+        "legend": {
+          "mode": "list",
+          "placement": "right",
+          "value": "none",
+          "sort": {
+            "by": "series",
+            "order": "asc"
+          }
+        }
+      }
+    },
+    {
+      "id": "p-4",
+      "title": "Sorted by what it does not show",
+      "grid": {
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(up[5m])"
+      },
+      "vis": {
+        "kind": "auto",
+        "legend": {
+          "mode": "table",
+          "columns": [
+            "mean",
+            "max"
+          ],
+          "sort": {
+            "by": "min",
+            "order": "asc"
+          }
+        }
+      }
+    },
+    {
+      "id": "p-5",
+      "title": "A pie ignores them",
+      "grid": {
+        "x": 0,
+        "y": 16,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(up[5m])"
+      },
+      "vis": {
+        "kind": "pie",
+        "legend": {
+          "mode": "table",
+          "placement": "right",
+          "columns": [
+            "last"
+          ],
+          "sort": {
+            "by": "mean",
+            "order": "desc"
+          }
+        }
+      }
+    },
+    {
+      "id": "p-6",
+      "title": "As before",
+      "grid": {
+        "x": 6,
+        "y": 16,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "promql",
+        "text": "rate(up[5m])"
+      },
+      "vis": {
+        "kind": "line",
+        "legend": {
+          "mode": "hidden"
+        }
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "s-1",
+      "title": "More",
+      "collapsed": false,
+      "panels": [
+        {
+          "id": "p-7",
+          "title": "All four",
+          "grid": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "query": {
+            "lang": "promql",
+            "text": "rate(up[5m])"
+          },
+          "vis": {
+            "kind": "line",
+            "legend": {
+              "mode": "table",
+              "placement": "right",
+              "columns": [
+                "last",
+                "max",
+                "mean",
+                "min"
+              ],
+              "sort": {
+                "by": "max",
+                "order": "desc"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.28-rc · 2026-12-28 |
+| **Version** | 1.29-rc · 2026-12-28 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -1352,7 +1352,7 @@ These are needed for 1:1 dashboard import and expected by every power user.
 | **Overrides** | By field name, regex, type, query, or value; any property | M-UI1 |
 | **Data links** | URL templates with field/Context variables; **pivot chips** are the structured, preferred form | M-UI5 |
 | **Transformations** | Reduce, join (by field / time / labels), merge, group-by, pivot ("rows to fields"), organise/rename, filter by value, calculate field (binary/unary/expressions), sort, limit, histogram, partition, config-from-query, extract fields (JSON/logfmt/regex), labels-to-fields, concatenate, series-to-rows | M-UI5 |
-| **Legends** | List / table, placement, values (last, mean, max…), click to isolate, shift-click to multi-select | M-UI1 |
+| **Legends** | List / table, both beside or below the chart; a table's columns (min, mean, max, last); a first sort by name or value ([T22](../technical/T22-value-categorical-and-table-panels.md) T22-019); click to isolate, shift-click to multi-select | M-UI1 |
 | **Tooltips** | Single / all / hidden; sort; pinned tooltips (click to keep); tooltip from field | M-UI1 |
 | **Repeat** | Repeat viewport per variable value or per entity; the Lens and small-multiples mechanism generalises it | M-UI5 |
 
@@ -1832,6 +1832,7 @@ board.
 | 1.26-rc | 2026-12-27 | #888: VIZ-151 a panel without data says so, in one look for every kind and Explore |
 | 1.27-rc | 2026-12-28 | #565: VIZ-140 is of the kinds whose marks are fields, each with the properties it takes; the others refuse them (T28 §6) |
 | 1.28-rc | 2026-12-28 | #888: VIZ-152 a panel says what it shows |
+| 1.29-rc | 2026-12-28 | #888: Table 5-10 legends: a table's placement and columns, the first sort |
 
 ## Resolved during formalisation
 

@@ -1025,7 +1025,7 @@ describe('unit:board-spec-legend-list (TS)', () => {
   });
 
   it('list legend rows match the server, and their keys have en-GB text', () => {
-    const rows = cases.filter((c) => c.name.startsWith('legend-'));
+    const rows = cases.filter((c) => /^legend-(?!v41-)/.test(c.name));
     expect(rows.map((c) => c.name).filter((n) => !n.startsWith('legend-format-'))).toEqual([
       'legend-mode',
       'legend-list-placement',
@@ -2504,5 +2504,61 @@ describe('unit:board-spec-description (TS)', () => {
     expect(fieldMessage('board.panel.description.invalid')).toBe(
       'Use 1 to 2,000 characters, without control characters',
     );
+  });
+});
+
+// unit:board-spec-legend (VIZ-057, T22-019, T11-016): board spec v41, the legend-table version.
+describe('unit:board-spec-legend (TS)', () => {
+  it("the v41 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v41-legend.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (legend_test.go v41CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '94769a0d12c954358086ee995147e6d01a609bc768ebab2644011359b8e2506b',
+    );
+  });
+
+  it('every refusal is the server’s, and has its text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('legend-v41-'));
+    expect(rows).toHaveLength(14);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+    }
+    expect(fieldMessage('board.legend.columns.invalid')).toBe(
+      'Choose 1 to 4 of Min, Mean, Max and Last',
+    );
+    expect(fieldMessage('board.legend.sort.invalid')).toBe(
+      'Sort by Name, Min, Mean, Max or Last, up or down',
+    );
+  });
+
+  it('the save text: an old server refuses each new setting by name', () => {
+    const x = fixture('v41-legend.json') as BoardSpec;
+    const says = (pointer: string): string =>
+      saveFieldMessage(x, { pointer, messageKey: 'board.json.unknownKey' });
+    const now = 'This server does not support this legend setting yet';
+    // A table's place, its columns and a sort, a list's too, in a section and out of one.
+    for (const at of [
+      '/panels/0/vis/legend/placement',
+      '/panels/0/vis/legend/columns',
+      '/panels/0/vis/legend/sort',
+      '/panels/2/vis/legend/sort',
+      '/sections/0/panels/0/vis/legend/placement',
+    ])
+      expect(says(at), at).toBe(now);
+    // A server that has no lists at all.
+    const list = 'This server does not support list legends yet';
+    expect(says('/panels/2/vis/legend/placement')).toBe(list);
+    expect(says('/panels/2/vis/legend/value')).toBe(list);
+    expect(
+      saveFieldMessage(x, {
+        pointer: '/panels/2/vis/legend/mode',
+        messageKey: 'board.legend.mode.invalid',
+      }),
+    ).toBe(list);
   });
 });
