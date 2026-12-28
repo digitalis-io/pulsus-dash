@@ -1057,3 +1057,159 @@ describe('withStyle carries tooltip; isolation keeps it', () => {
     });
   });
 });
+
+// #888 A3a (VIZ-151): what a complete answer with nothing to draw shows, and what doesn't.
+describe('no data (#888)', () => {
+  const NO = { kind: 'message', state: 'noData', text: 'No data' } as const;
+  const SERIES = { ...NO, detail: 'Nothing in this time range' };
+  const VALUES = { ...NO, detail: 'The series have no values in this time range' };
+  const planned = R_A.planned;
+  const EMPTY_RANGE = fromRange({ ...R_A, series: [] });
+  const EMPTY_INSTANT = fromInstant({
+    planned,
+    kind: 'series',
+    resultType: 'vector',
+    series: [],
+    atMs: 1,
+    completeness: EC,
+  });
+  const nan = (...values: number[]): ExploreResult =>
+    fromRange({
+      ...R_A,
+      series: R_A.series.map((s) => ({ ...s, values: Float64Array.from(values) })),
+    });
+  const show = (
+    result: ExploreResult,
+    vis: Parameters<typeof panelView>[1],
+    run: Partial<PanelRun> = {},
+    more: Partial<NonNullable<PanelRun['outcome']>> = {},
+  ) => panelView({ ...BASE, ...run, outcome: { key: [], planned, result, ...more } }, vis, 'T');
+
+  const KINDS = [
+    'auto',
+    'line',
+    'bars',
+    'heatmap',
+    'stat',
+    'gauge',
+    'bullet',
+    'barchart',
+    'bargauge',
+    'pie',
+    'histogram',
+    'stateTimeline',
+  ] as const;
+
+  it('no series is no data on every kind', () => {
+    for (const kind of KINDS) {
+      for (const result of [EMPTY_RANGE, EMPTY_INSTANT]) {
+        expect(show(result, { kind }), kind).toEqual(SERIES);
+        expect(show(result, { kind }, {}, { logKind: 'series' }), `${kind} LogQL`).toEqual(SERIES);
+      }
+    }
+    // A map keeps its basemap and a table its body: they say it themselves.
+    for (const kind of ['geomap', 'table'] as const) {
+      expect(show(EMPTY_RANGE, { kind }), kind).toEqual({ kind, noData: true });
+      expect(show(EMPTY_RANGE, { kind }, { moved: true }), kind).toEqual({ kind });
+      expect(show(fromRange(R_A), { kind }), kind).toEqual({ kind });
+    }
+    // With series it does need buckets.
+    expect(show(fromRange(R_A), { kind: 'heatmap' })).toMatchObject({ state: 'noBuckets' });
+  });
+
+  it('a LogQL metric answer without series on the stream path, and an empty log volume', () => {
+    const state = { phase: 'series', series: { ...seriesResult(), series: [] } };
+    const stream = { pager: {}, state } as unknown as NonNullable<PanelRun['stream']>;
+    for (const kind of ['auto', 'barchart', 'pie', 'bargauge'] as const) {
+      expect(panelView({ ...BASE, stream }, { kind }, 'T'), kind).toEqual(SERIES);
+    }
+    const volume = (values: number[]): VolumeResult => ({
+      ...R_A,
+      planned: { language: 'logql' } as unknown as VolumeResult['planned'],
+      series:
+        values.length === 0
+          ? []
+          : [{ ...(R_A.series[0] as SeriesFrame), values: Float64Array.from(values) }],
+    });
+    for (const v of [volume([]), volume([0, 0, NaN])]) {
+      const o = { logKind: 'streams', volume: v } as const;
+      expect(show(EMPTY_RANGE, { kind: 'bars' }, {}, o)).toEqual(SERIES);
+      expect(show(EMPTY_RANGE, { kind: 'bars' }, { moved: true }, o)).toEqual({ kind: 'loading' });
+    }
+    // Not told as "no data": log lines on a kind that draws metrics.
+    expect(show(EMPTY_RANGE, { kind: 'line' }, {}, { logKind: 'streams' })).toMatchObject({
+      state: 'notMetric',
+    });
+  });
+
+  it('only NaN; the no-value text', () => {
+    const none = nan(NaN, NaN, Infinity);
+    for (const kind of ['auto', 'line', 'bars'] as const) {
+      expect(show(none, { kind }), kind).toEqual(VALUES);
+      // Finite values beside the window only: the window's axes would be bare.
+      expect(show(none, { kind }, {}, { held: fromRange(R_A) }), kind).toEqual(VALUES);
+    }
+    for (const kind of ['stat', 'gauge', 'stateTimeline'] as const) {
+      expect(show(none, { kind }), kind).toMatchObject({ kind: 'frame', vis: kind });
+    }
+    expect(show(nan(NaN, 1, NaN), { kind: 'line' })).toMatchObject({ kind: 'frame' });
+    const fields = { defaults: { noValue: '0' }, overrides: [] };
+    expect(show(EMPTY_RANGE, { kind: 'stat', fields })).toEqual({
+      kind: 'message',
+      state: 'noData',
+      text: '0',
+      large: true,
+    });
+    expect(show(EMPTY_RANGE, { kind: 'line', fields })).toEqual({
+      kind: 'message',
+      state: 'noData',
+      text: '0',
+    });
+    expect(show(none, { kind: 'line', fields })).toEqual(VALUES);
+  });
+
+  it('a histogram without a number bins nothing: as a line, and Loading over another question', () => {
+    const none = nan(NaN, NaN, NaN);
+    expect(show(none, { kind: 'histogram' })).toEqual(VALUES);
+    expect(show(none, { kind: 'histogram' }, { moved: true })).toEqual({ kind: 'loading' });
+    // It counts what it can't place: that is not nothing.
+    expect(show(nan(NaN, Infinity, NaN), { kind: 'histogram' })).toMatchObject({
+      kind: 'histogram',
+    });
+  });
+
+  it('a string is an answer: a table shows it as the other kinds do', () => {
+    const text = fromInstant({
+      planned,
+      kind: 'string',
+      value: 'hello',
+      timestampMs: 1,
+      atMs: 1,
+      completeness: EC,
+    });
+    for (const kind of ['table', 'line', 'stat'] as const) {
+      expect(show(text, { kind }), kind).toEqual({
+        kind: 'message',
+        state: 'string',
+        text: 'String result: hello',
+      });
+    }
+  });
+
+  it('a partial answer, or one to another question, is Loading; an error stays an error', () => {
+    for (const kind of KINDS) {
+      expect(show(EMPTY_RANGE, { kind }, {}, { partial: true }), kind).toEqual({ kind: 'loading' });
+      expect(show(EMPTY_RANGE, { kind }, { moved: true }), kind).toEqual({ kind: 'loading' });
+    }
+    expect(show(nan(NaN), { kind: 'line' }, {}, { partial: true })).toEqual({ kind: 'loading' });
+    // Older data that still stand are drawn.
+    expect(show(fromRange(R_A), { kind: 'line' }, { moved: true })).toMatchObject({
+      kind: 'frame',
+    });
+    const error = new ApiError('network', 'x');
+    expect(show(EMPTY_RANGE, { kind: 'line' }, { error })).toMatchObject({ kind: 'error' });
+    expect(
+      show(EMPTY_RANGE, { kind: 'line' }, { blocked: 'variable', missing: ['x'] }),
+    ).toMatchObject({ state: 'variable' });
+  });
+});

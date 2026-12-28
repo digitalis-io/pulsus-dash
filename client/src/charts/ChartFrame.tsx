@@ -81,6 +81,7 @@ import { FOLLOW_HOLD_MS } from '../engine/controller/morph';
 import { ChartEngineContext } from '../engine/index';
 import { formatTime, unitLabel } from '../i18n/format';
 import { t } from '../i18n/t';
+import { BeforeDrawContext } from './beforeDraw';
 import { useSelection } from '../inspector/host';
 import type { InspectorTarget } from '../inspector/types';
 import { Button } from '../kit/Button';
@@ -679,6 +680,11 @@ function ChartFrameBody({
 }: BodyProps) {
   const engine = useContext(ChartEngineContext);
   const gate = useContext(FollowGateContext);
+  const before = useContext(BeforeDrawContext);
+  const beforeRef = useRef(before);
+  useLayoutEffect(() => {
+    beforeRef.current = before;
+  }, [before]);
   const [gateKey] = useState<FollowGateKey>(() => ({}));
   const page = useTimeContext();
   // An own window (#673): fixed, untouched by the page's gestures and refreshes.
@@ -1095,6 +1101,7 @@ function ChartFrameBody({
     const setDrawnTo = (v: boolean, sync: boolean): void => {
       if (drawnRef.current === v) return;
       drawnRef.current = v;
+      if (v) beforeRef.current?.drawn();
       if (sync) {
         flushSync(() => {
           setDrawn(v);
@@ -2050,11 +2057,13 @@ function ChartFrameBody({
       {unsupported && <p className={cx(styles['notice'])}>{t('chart.unsupported')}</p>}
       {!isStat && !isGeo && !isBar && !isPie && !isHist && wheelHint.hint}
       {spec.kind === 'line' && fixedViewHint.hint}
-      {pending !== undefined && !drawn && !unsupported && (
-        <div className={cx(styles['pending'])} data-chart-pending="">
-          {pending}
-        </div>
-      )}
+      {(before === null ? pending !== undefined : before.node !== null) &&
+        !drawn &&
+        !unsupported && (
+          <div className={cx(styles['pending'])} data-chart-pending="">
+            {before === null ? pending : before.node}
+          </div>
+        )}
     </div>
   );
 }

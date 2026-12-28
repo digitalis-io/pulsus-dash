@@ -81,7 +81,7 @@ export function MetricsPage() {
   const api = useApi();
   const queryClient = useQueryClient();
   const { tenant } = useShellRoute();
-  const { window: win, dispatch, anchorMs, refreshEpoch, search } = useTimeContext();
+  const { window: win, dispatch, anchorMs, refreshEpoch, search, timeZone } = useTimeContext();
   const navigate = useNavigate();
   const { params, set } = useExploreParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
@@ -114,6 +114,7 @@ export function MetricsPage() {
     widthPx,
     window: win,
     toNow: search.to === 'now',
+    range: `${search.from}|${search.to}|${timeZone}`,
     anchorMs,
     epoch: refreshEpoch,
     filters: exploreFilters.filters,
@@ -269,7 +270,9 @@ export function MetricsPage() {
   const tenantInfo = useSessionTenant(tenant);
   // Bound to the run: only the current key's settled answer (its text, window and run) in 2D.
   const [flat, onView3d] = useFlat();
-  const kind = plan?.data == null ? undefined : plan.spec.kind;
+  // An answer without series is still the query's (#888): its rules are listed, on no chart.
+  const kind =
+    plan !== null && (plan.data !== null || plan.notice === 'noData') ? plan.spec.kind : undefined;
   const timed = flat && kind !== undefined && marksTime(kind);
   const alerts = useExploreAlerts(
     tenantInfo,

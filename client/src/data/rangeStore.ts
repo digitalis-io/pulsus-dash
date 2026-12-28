@@ -97,6 +97,8 @@ export interface Assembled {
   readonly rank: 0 | 1;
   /** The visible part's identity (its segments and stale spans): equal when only flanks changed. */
   readonly vsig: string;
+  /** A fill (`peekFilled`): requests of the view are still out, so what it lacks may yet come (#888). */
+  readonly partial?: true;
 }
 
 /** Admission refused (§4.2): the panel uses today's single request. */
@@ -1245,6 +1247,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       stale: [],
       rank: f.rank,
       vsig: `fill|${sig}`,
+      partial: true,
     };
     fills.set(vk, { sig, a });
     if (fills.size > 256) {

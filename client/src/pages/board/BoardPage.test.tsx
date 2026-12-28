@@ -1837,3 +1837,103 @@ describe('stored auto keeps line (T22 §4.5, owner; #173 Part 3b)', () => {
     }
   });
 });
+
+// #888: a board written by a newer server. The page reads what it knows and writes nothing.
+describe('a board of a newer version', () => {
+  const TEXT = 'This board uses settings of a newer version. Reload the page.';
+  const future = (): DataPanelSpec => {
+    const p = panel('p-1', 'Mem', 'node_memory_free_bytes', 'line');
+    const fields = {
+      overrides: [{ match: { by: 'name', name: 'a' }, set: { decimals: 1, future: 'x' } }],
+    };
+    return {
+      ...p,
+      vis: {
+        ...p.vis,
+        thresholds: { direction: 'above', steps: [{ value: 9, state: 'watch', label: '' }] },
+        fields,
+      },
+    } as unknown as DataPanelSpec;
+  };
+
+  it('an unknown key stops editing, not showing', async () => {
+    installIntersectionObserver();
+    try {
+      const t = openBoard([future()]);
+      const save = vi.spyOn(t.api, 'saveBoard');
+      await ready('Mem');
+      show('Mem');
+      expect(screen.getByText(TEXT)).toHaveAttribute('data-board-newer');
+      await waitFor(() => {
+        expect(panelOf('Mem')).toHaveAttribute('data-panel-state', 'frame');
+      });
+      expect(screen.queryByRole('button', { name: 'Edit board' })).toBeNull();
+      fireEvent.keyDown(document.body, { key: 'E', shiftKey: true });
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+      await t.user.click(screen.getByRole('button', { name: 'Panel menu: Mem' }));
+      const menu = await screen.findByRole('menu', { name: 'Panel menu: Mem' });
+      const items = within(menu).getAllByRole('menuitem');
+      const names = items.map((x) => x.textContent);
+      expect(names).toContain('Copy query');
+      for (const off of [/^Edit panel/, /^Duplicate/, /^Remove/, /^Add alert/, /^Promote/]) {
+        expect(
+          names.filter((x) => off.test(x)),
+          String(off),
+        ).toEqual([]);
+      }
+      expect(save).not.toHaveBeenCalled();
+      const kept = await t.api.getBoard('demo', 'b-1');
+      expect(kept.spec.panels[0]).toEqual(future());
+    } finally {
+      uninstallIntersectionObserver();
+    }
+  });
+
+  it('a save that meets one: no overwrite, and the reason; Keep editing keeps the draft', async () => {
+    const t = openBoard([panel('p-1', 'Mem', 'node_memory_free_bytes', 'line')]);
+    await ready('Mem');
+    await editMode(t.user);
+    await addPanel(t.user);
+    const head = await t.api.getBoard('demo', 'b-1');
+    const theirs: Board = {
+      ...head,
+      version: 7,
+      etag: '7',
+      spec: { ...head.spec, panels: [future()] },
+    };
+    const save = vi.spyOn(t.api, 'saveBoard').mockRejectedValue(new BoardConflictError(theirs));
+    await t.user.click(screen.getByRole('button', { name: 'Save' }));
+    const d = await screen.findByRole('dialog', { name: 'This board was changed' });
+    expect(d).toHaveTextContent(
+      'It uses settings of a newer version, which yours would remove. Reload the page to save changes.',
+    );
+    expect(within(d).queryByRole('button', { name: 'Save mine as a new version' })).toBeNull();
+    await t.user.click(within(d).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(panelTitles()).toHaveLength(2);
+    expect(save).toHaveBeenCalledTimes(1);
+    // Their version, then: shown, and not written.
+    await t.user.click(screen.getByRole('button', { name: 'Save' }));
+    const again = await screen.findByRole('dialog', { name: 'This board was changed' });
+    await t.user.click(within(again).getByRole('button', { name: 'Discard mine and load theirs' }));
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('a link into Edit mode shows it in View mode; a board this version knows has no bar', async () => {
+    const t = openBoard([future()], { url: '/t/demo' });
+    await act(() =>
+      t.router.navigate('/t/demo/board/b-1', { state: { applySavedTime: true, edit: true } }),
+    );
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    cleanup();
+    openBoard([panel('p-1', 'Mem', 'node_memory_free_bytes', 'line')]);
+    await ready('Mem');
+    expect(screen.queryByText(TEXT)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit board' })).toBeInTheDocument();
+  });
+});

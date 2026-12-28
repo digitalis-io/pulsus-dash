@@ -37,8 +37,10 @@ import { t } from '../i18n/t';
 import { useInspector, useSelection } from '../inspector/host';
 import type { InspectorTarget } from '../inspector/types';
 import { usePoliteAnnouncer } from '../kit/announce';
+import { isAnswered } from '../boards/isAnswered';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
+import { NoData } from '../kit/NoData';
 import { useTimeZone } from '../state/timeZone';
 import { loadGeoData } from '../vis/geo/assets';
 import type { GeoRow } from '../vis/geo/frame';
@@ -250,6 +252,8 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
 
   const plan = useGeoPlan({ ...props, geoData }, size, view, motion, staleAtMs);
   const state = plan.state;
+  // An empty answer of another range, or a part of one, is not "No data" (#888).
+  const answered = isAnswered(run) && run.error === null;
   const rows = 'rows' in plan ? plan.rows : null;
   const rowMap = useMemo(
     () => new Map<string, GeoRow>((rows?.rows ?? []).map((r) => [r.key, r])),
@@ -457,12 +461,16 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
       case 'noneShown': {
         const s = q('[data-geo-status]');
         s?.focus();
-        announce(s?.textContent ?? '');
+        // Two lines of "No data" (#888) are two sentences.
+        announce(
+          [...(s?.querySelectorAll('p') ?? [])].map((x) => x.textContent).join('. ') ||
+            (s?.textContent ?? ''),
+        );
         return;
       }
       case 'mapDataUnavailable':
       case 'tooSmall':
-        q('[data-geo-show-table]')?.focus();
+        (q('[data-geo-show-table]') ?? q('[data-geo-status]'))?.focus();
         announce(q('[data-geo-status] p')?.textContent ?? '');
         return;
       case 'ok':
@@ -543,6 +551,12 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
     </span>
   );
 
+  const smallEmpty = state === 'tooSmall' && rows?.rows.length === 0 && !showTable;
+  const emptyText = answered ? (
+    <NoData />
+  ) : (
+    t(run.error === null ? 'geo.state.loading' : 'geo.state.error')
+  );
   let body: JSX.Element | null = null;
   if (showTable && tableRows !== null) {
     body = (
@@ -600,6 +614,15 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
         body = status(<p>{t('geo.state.mapDataUnavailable')}</p>, showTableButton);
         break;
       case 'tooSmall':
+        if (plan.rows.rows.length === 0) {
+          // Without a series, its size is not what a small map has to say (#888).
+          body = (
+            <div className={cx(styles['smallEmpty'])} tabIndex={-1} data-geo-status="">
+              {emptyText}
+            </div>
+          );
+          break;
+        }
         body = status(
           <p>{t('geo.state.tooSmall', { n: plan.rows.rows.length })}</p>,
           showTableButton,
@@ -641,13 +664,16 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
         )}
         {framed !== null && framed.state !== 'ok' && (
           <div className={cx(styles['overlay'])}>
-            <p className={cx(styles['over'])} role="status" tabIndex={-1} data-geo-status="">
-              {framed.state === 'empty'
-                ? t('geo.state.empty')
-                : t('geo.state.noneShown', {
-                    parts: coverageText(framed.rows.coverage, timeZone),
-                  })}
-            </p>
+            {framed.state === 'empty' ? (
+              // No live region (#888): a refresh would read it out again and again.
+              <div className={cx(styles['overEmpty'])} tabIndex={-1} data-geo-status="">
+                {emptyText}
+              </div>
+            ) : (
+              <p className={cx(styles['over'])} role="status" tabIndex={-1} data-geo-status="">
+                {t('geo.state.noneShown', { parts: coverageText(framed.rows.coverage, timeZone) })}
+              </p>
+            )}
             {framed.state === 'noneShown' && showTableButton}
           </div>
         )}
@@ -669,9 +695,15 @@ export default function GeoMapFrame(props: GeoMapFrameHostProps): JSX.Element {
             announce={announce}
           />
         )}
-        {body}
+        {!smallEmpty && body}
       </div>
-      <div className={cx(styles['under'])}>
+      {smallEmpty && body}
+      <div
+        className={cx(styles['under'])}
+        // A small map without a series: "No data" has the whole body (#888). The line keeps its
+        // room, or the cell could grow into a map's size and back.
+        data-unseen={smallEmpty ? '' : undefined}
+      >
         {rows !== null && (
           <GeoLegend
             title={title}

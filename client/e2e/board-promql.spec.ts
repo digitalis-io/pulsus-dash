@@ -171,7 +171,8 @@ test.describe('e2e:board-promql (fake)', () => {
     try {
       uid = await createBoard(request, `E2 ${info.project.name} ${crypto.randomUUID()}`, panels);
       await page.goto(boardUrl(uid, from));
-      await expect(page.locator('[data-frame-ready="true"]')).toHaveCount(6);
+      // An empty answer is "No data" (#888), without a chart.
+      await expect(page.locator('[data-panel-state="noData"]')).toHaveCount(6);
       await settle(page);
       const v1 = await onScreen(page);
       expect(v1).toHaveLength(6);
@@ -183,7 +184,9 @@ test.describe('e2e:board-promql (fake)', () => {
       const v2 = await onScreen(page);
       expect(v2.filter((id) => !v1.includes(id)).length).toBeGreaterThan(0);
       for (const id of v2) {
-        await expect(page.locator(`[data-panel="${id}"] [data-frame-ready="true"]`)).toHaveCount(1);
+        await expect(page.locator(`[data-panel="${id}"][data-panel-state="noData"]`)).toHaveCount(
+          1,
+        );
       }
       await settle(page);
       const union = new Set([...v1, ...v2]);

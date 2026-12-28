@@ -14,6 +14,7 @@ import { ExploreAlertsTool, useChartAlerts } from './ExploreAlerts';
 import { metricPlan, metricResult } from '../../explore/logsRun';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useFollowing } from '../../state/followWindow';
+import { noDataOf } from '../../vis/noData';
 import { t } from '../../i18n/t';
 import type { InspectOrigin } from '../../inspector/types';
 import { useChartInspect } from '../../inspector/useChartInspect';
@@ -21,6 +22,7 @@ import { Card } from '../../kit/Card';
 import { cx } from '../../kit/cx';
 import { CompletenessNotice } from './CompletenessNotice';
 import styles from './Explore.module.css';
+import { NothingToDraw } from './NothingToDraw';
 import { SHIMMER_DELAY_MS } from './ResultCard';
 
 export interface LogsMetricCardProps {
@@ -30,6 +32,8 @@ export interface LogsMetricCardProps {
   readonly series: Extract<LogsResult, { kind: 'series' }> | null;
   /** state null or phase `pending`. */
   readonly fetching: boolean;
+  /** `series` answers what is asked now, or a refresh of it is out (#888). */
+  readonly settled: boolean;
   readonly onNarrow: () => void;
   /** The rules covering the shown query (#647); absent: none. */
   readonly alerts?: ExploreAlerts;
@@ -43,6 +47,7 @@ export function LogsMetricCard({
   q,
   series,
   fetching,
+  settled,
   onNarrow,
   alerts = NO_ALERTS,
   onView3d,
@@ -69,6 +74,7 @@ export function LogsMetricCard({
   const line = spec?.kind === 'line' && plan?.data != null;
   const model = useExploreAlertModel(alerts.rules, unit, result, line);
   const { list, chartSpec, overlay } = useChartAlerts(model, spec, plan?.data ?? null);
+  const why = result === null ? null : noDataOf('line', result);
   return (
     <Card title={t('explore.result.card')}>
       {/* Mounted while the list is open too, so the tool closes it when the rules go. */}
@@ -88,7 +94,8 @@ export function LogsMetricCard({
       )}
       <div className={cx(styles['chartHost'])} aria-busy={shimmer}>
         {shimmer && <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />}
-        {plan !== null && chartSpec !== null && plan.data !== null && (
+        {why !== null && <NothingToDraw why={why} settled={settled} fetching={fetching} />}
+        {why === null && plan !== null && chartSpec !== null && plan.data !== null && (
           <ChartFrame
             spec={chartSpec}
             data={plan.data}

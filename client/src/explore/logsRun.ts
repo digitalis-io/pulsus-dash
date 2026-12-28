@@ -125,6 +125,11 @@ export function volumePlan(v: VolumeResult): { readonly spec: VisSpec; readonly 
   };
 }
 
+/** No line was counted: no level at all, or only zeros (#888). */
+export function emptyVolume(v: VolumeResult): boolean {
+  return !v.series.some((s) => s.values.some((n) => n > 0));
+}
+
 /** A log metric answer as Explore's range result (the alert model's problem series, #647). */
 export function metricResult(s: SeriesResult): ExploreResult {
   return {
