@@ -683,7 +683,9 @@ Auto choose a pie for such a query. **Query type** comes first
 **Several series.** A stat whose query returns more than one series shows a **grid of tiles**, one
 per series (at most 64; the largest, the smallest and the worst are always kept, and the line under
 the grid says how many are shown). Every tile shows its series' name and value, sorted largest
-first. A stat set to **Single** that gets several series says so under the grid (`3 series: shown
+first. Tiles too small for both show the value alone (a
+percentage without its decimals, if they have no room), and still smaller ones only their colour and, with a
+problem, its glyph: point at a tile, or tab to it, to read its name and value. A stat set to **Single** that gets several series says so under the grid (`3 series: shown
 as a grid`). A tile whose value crosses a threshold shows its state's glyph and colour, so a
 failing tile stands out from the healthy ones, and the panel header counts them (`■ 1 failing · ◐
 1 watch`). In the panel editor:
