@@ -39,6 +39,10 @@ export function changesSince(was: User, now: User): string {
   else if (now.password !== 'own' && now.temporaryUntil !== was.temporaryUntil) {
     out.push(tu('users.now.temporary'));
   }
+  if ((now.personalBoards ?? 0) !== (was.personalBoards ?? 0)) {
+    const n = now.personalBoards ?? 0;
+    out.push(n === 0 ? tu('users.now.noBoards') : tu('users.now.boards', { boards: boardsOf(n) }));
+  }
   return out.join(' ');
 }
 
@@ -49,6 +53,10 @@ export function editOf(was: User, name: string, role: Role): UserEdit {
     ...(role === was.role ? {} : { role }),
   };
 }
+
+/** How many Personal boards somebody has: all that anybody else learns of them. */
+export const boardsOf = (n: number): string =>
+  n === 1 ? tu('users.boardsOne') : tu('users.boards', { n });
 
 export interface Refusal {
   readonly at: 'email' | 'name' | 'form';
@@ -84,6 +92,12 @@ export function refusalOf(e: unknown, was: User | null, password: boolean): Refu
           return form('users.error.last_admin');
         case 'users.self':
           return form('users.error.self');
+        case 'users.active':
+          return form('users.error.active');
+        case 'users.no_boards':
+          return form('users.error.no_boards');
+        case 'users.boards':
+          return form('users.error.boards');
         default:
           return form('users.error.other');
       }

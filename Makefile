@@ -278,9 +278,10 @@ dev-db:
 
 # The order is in the recipes, not in sibling prerequisites, so it holds under make -j: dev-env
 # first (a missing settings file stops before anything starts), then each step in turn.
+# A new dev database starts without sign-in, unlike a real installation (#60); an old one stays as it is.
 dev-migrate: dev-env
 	$(MAKE) server-build
-	$(LOAD_ENV) && PULSUS_DASH_DATASOURCE_URL="$${PULSUS_DASH_DATASOURCE_URL:-http://localhost:$(DEV_PULSUS_FAKE_PORT)}" build/pulsus-dash migrate
+	$(LOAD_ENV) && PULSUS_DASH_DATASOURCE_URL="$${PULSUS_DASH_DATASOURCE_URL:-http://localhost:$(DEV_PULSUS_FAKE_PORT)}" PULSUS_DASH_BOOTSTRAP_SIGN_IN="$${PULSUS_DASH_BOOTSTRAP_SIGN_IN:-false}" build/pulsus-dash migrate
 
 # Postgres (healthy), the PulsusDB fake (running, built on first use), migrations, then the server
 # in the foreground: Ctrl-C stops it, the containers keep running. server-build has no embedded
@@ -370,9 +371,11 @@ bench-leader:
 	  -v ./cmd/pulsus-dash/
 
 # The BFF budgets (plan #62 §8.1, T05-006). bench-bff runs the two time budgets: under
-# REFERENCE_LAB=1 they fail over their thresholds, elsewhere they skip (reference lab only).
+# REFERENCE_LAB=1 they fail over their thresholds, elsewhere they skip (reference lab only). With
+# DASH_ITEST_PG_URLS set, also the board list under row security (#60).
 bench-bff:
 	go -C server test -count=1 -run '^TestBudget' -v ./internal/gateway
+	@test -z "$${DASH_ITEST_PG_URLS:-}" || go -C server test -tags itest -count=1 -run '^TestBudgetBoardList$$' -v ./internal/gateway
 
 # bench:cpu-instr: instruction counts of the BFF workloads under cachegrind; more than +3 % over
 # the committed baseline fails (needs valgrind). cpu-instr-update rewrites the baseline: it is run

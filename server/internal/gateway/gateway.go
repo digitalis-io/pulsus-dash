@@ -107,6 +107,8 @@ type Deps struct {
 	Authz core.Authorizer
 	// Auth is sign-in (#60); nil is a server without it, where everyone is the local principal.
 	Auth *auth.Service
+	// Leavers moves or deletes the Personal boards of disabled users (boards.Service); nil answers those two routes with 503.
+	Leavers auth.Leavers
 	// Registerer takes dash_permission_denied_total; nil registers nothing.
 	Registerer prometheus.Registerer
 	// Identify is the principal and the actor of a request; nil is the session's, or the local principal.

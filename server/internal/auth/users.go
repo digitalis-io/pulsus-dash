@@ -174,13 +174,17 @@ func (s *Service) views(ctx context.Context, tx *store.OrgTx, by core.Actor) ([]
 	if err != nil {
 		return nil, err
 	}
+	boards, err := tx.PersonalBoards(ctx)
+	if err != nil {
+		return nil, err
+	}
 	own := make(map[uuid.UUID]bool, len(ids))
 	for _, id := range ids {
 		own[id] = true
 	}
 	out, able := make([]core.UserView, 0, len(us)), 0
 	for _, u := range us {
-		v := core.UserView{User: u, Password: core.PasswordExpired}
+		v := core.UserView{User: u, Password: core.PasswordExpired, Boards: boards[u.ID]}
 		if t, ok := until[u.ID]; ok {
 			v.TemporaryUntil = &t
 			if now.Before(t) {
@@ -521,32 +525,69 @@ func (s *Service) replacePassword(ctx context.Context, by core.Actor, u core.Use
 	return err
 }
 
-// signInLive is how recent the heartbeat of a node must be for the node to count (#60 §4).
-const signInLive = time.Minute
-
-// NodesWithoutProxies names the live nodes whose server.trusted_proxies isn't set. Sign-in can't be required
-// while there is one: behind a proxy all clients would share one address there, and one of them could keep
-// out everybody else.
-func NodesWithoutProxies(ctx context.Context, db *store.Db) ([]string, error) {
-	return db.LiveMembersLacking(ctx, core.CapTrustedProxies, signInLive)
+// Leavers is what becomes of the Personal boards of a disabled user, in the transaction of the change (boards.Service).
+type Leavers interface {
+	ShareLeaver(ctx context.Context, tx *store.OrgTx, u core.User) (core.AreaShared, error)
+	DeleteLeaver(ctx context.Context, tx *store.OrgTx, u core.User) (int64, error)
 }
 
-// hostMismatchSeen is how long a request whose Origin wasn't its Host is reported.
-const hostMismatchSeen = 24 * time.Hour
-
-// SawHostMismatch notes such a request; the heartbeat carries HostMismatchAt to the other nodes and commands.
-func (s *Service) SawHostMismatch(at time.Time) { s.hostMismatch.Store(at.UnixMilli()) }
-
-// HostMismatchAt is when the last one came; the zero time is never.
-func (s *Service) HostMismatchAt() time.Time {
-	if ms := s.hostMismatch.Load(); ms > 0 {
-		return time.UnixMilli(ms)
-	}
-	return time.Time{}
+// ShareBoards moves the Personal area of a disabled user to Shared as one folder. etag is of the user as they were read. Its
+// refusals are EditUser's, core.ErrUserActive and core.ErrNoPersonalBoards.
+func (s *Service) ShareBoards(ctx context.Context, by core.Actor, l Leavers, id uuid.UUID, etag int64, requestID string) (core.UserView, core.AreaShared, error) {
+	var a core.AreaShared
+	v, err := s.leaver(ctx, by, id, etag, func(ctx context.Context, tx *store.OrgTx, u core.User) error {
+		var err error
+		if a, err = l.ShareLeaver(ctx, tx, u); err != nil {
+			return err
+		}
+		return audit(ctx, tx, by, "user.boards_share", u.ID, requestID, map[string]any{"folder": a.Folder, "boards": a.Boards})
+	})
+	return v, a, err
 }
 
-// NodesWithHostMismatch names the live nodes that got one in the last 24 hours, since their start. While sign-in is
-// on they refuse such requests, so a proxy there has to pass on Host first.
-func NodesWithHostMismatch(ctx context.Context, db *store.Db) ([]string, error) {
-	return db.LiveMembersHostMismatch(ctx, signInLive, hostMismatchSeen)
+// DeleteBoards deletes the Personal boards of a disabled user, and returns how many. Its refusals are ShareBoards'.
+func (s *Service) DeleteBoards(ctx context.Context, by core.Actor, l Leavers, id uuid.UUID, etag int64, requestID string) (core.UserView, int64, error) {
+	var n int64
+	v, err := s.leaver(ctx, by, id, etag, func(ctx context.Context, tx *store.OrgTx, u core.User) error {
+		var err error
+		if n, err = l.DeleteLeaver(ctx, tx, u); err != nil {
+			return err
+		}
+		return audit(ctx, tx, by, "user.boards_delete", u.ID, requestID, map[string]any{"boards": n})
+	})
+	return v, n, err
+}
+
+func (s *Service) leaver(ctx context.Context, by core.Actor, id uuid.UUID, etag int64, f func(context.Context, *store.OrgTx, core.User) error) (core.UserView, error) {
+	var out core.UserView
+	err := s.changing(ctx, func(ctx context.Context, tx *store.OrgTx) error {
+		if _, err := admins(ctx, tx, by); err != nil {
+			return err
+		}
+		u, err := tx.UserForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := s.unchanged(ctx, tx, by, u, &etag); err != nil {
+			return err
+		}
+		if u.Active {
+			return core.ErrUserActive
+		}
+		if n, err := tx.PersonalBoards(ctx); err != nil {
+			return err
+		} else if n[id] == 0 {
+			return core.ErrNoPersonalBoards
+		}
+		if err := f(ctx, tx, u); err != nil {
+			return err
+		}
+		// Whoever has an older list open is told that these boards have gone.
+		if err := tx.TouchUser(ctx, id); err != nil {
+			return err
+		}
+		out, err = s.view(ctx, tx, by, id)
+		return err
+	})
+	return out, err
 }

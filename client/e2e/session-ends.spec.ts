@@ -1,14 +1,17 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { BOARDS_API, createBoard } from './boardApi.ts';
+import { expect, test, type Page } from '@playwright/test';
+import { createBoard } from './boardApi.ts';
 import {
   ADA,
   BEN,
   endSession,
   fillIn,
+  head,
   NEEDS_SIGN_IN,
   NO_SIGN_IN,
+  rename,
   signIn,
   SIGN_IN_BFF,
+  veil,
   type Person,
 } from './signIn.ts';
 
@@ -16,15 +19,6 @@ test.skip(NO_SIGN_IN, NEEDS_SIGN_IN);
 test.use({ baseURL: SIGN_IN_BFF });
 
 const VIEW = 'from=2026-01-01T00%3A00%3A00.000Z&to=2026-01-01T01%3A00%3A00.000Z&refresh=off';
-const veil = (page: Page) => page.locator('[data-page-cover]');
-
-interface Head {
-  readonly version: number;
-  readonly title: string;
-  readonly updated_by: { readonly name: string };
-}
-const head = async (request: APIRequestContext, uid: string): Promise<Head> =>
-  (await (await request.get(`${BOARDS_API}/${uid}`)).json()) as Head;
 
 /** A board of one panel, open in Edit mode with a changed title of that panel. */
 async function editing(page: Page, who: Person): Promise<string> {
@@ -36,15 +30,6 @@ async function editing(page: Page, who: Person): Promise<string> {
   await page.getByRole('button', { name: 'Edit board' }).click();
   await rename(page, 'Memory', 'Free memory');
   return uid;
-}
-
-async function rename(page: Page, from: string, to: string): Promise<void> {
-  await page.getByRole('button', { name: `Panel menu: ${from}` }).click();
-  await page.getByRole('menuitem', { name: 'Edit panel' }).click();
-  const editor = page.getByRole('dialog', { name: 'Edit panel' });
-  await editor.getByRole('textbox', { name: 'Title' }).fill(to);
-  await editor.getByRole('button', { name: 'Done' }).click();
-  await expect(editor).toBeHidden();
 }
 
 test.describe('e2e:session-ends-while-editing', () => {

@@ -119,6 +119,26 @@ func (q *Queries) EnsurePersonalRoot(ctx context.Context, arg EnsurePersonalRoot
 	return err
 }
 
+const folderIsPersonal = `-- name: FolderIsPersonal :one
+SELECT (owner_id IS NOT NULL)::boolean AS personal FROM folders
+WHERE org_id = $1 AND uid = $2 AND (owner_id IS NULL OR owner_id = $3::uuid)
+`
+
+type FolderIsPersonalParams struct {
+	OrgID  pgtype.UUID
+	Uid    string
+	Viewer pgtype.UUID
+}
+
+// audience: viewer
+// ShareFolder's look before the lock: an area that is shared as a whole (#60) takes each of its folders.
+func (q *Queries) FolderIsPersonal(ctx context.Context, arg FolderIsPersonalParams) (bool, error) {
+	row := q.db.QueryRow(ctx, folderIsPersonal, arg.OrgID, arg.Uid, arg.Viewer)
+	var personal bool
+	err := row.Scan(&personal)
+	return personal, err
+}
+
 const foldersForWrite = `-- name: FoldersForWrite :many
 SELECT id, uid, title, parent_id, path, coalesce(managed_by, '')::text AS managed_by, lower(title)::text AS fold,
        (lower(title) = lower($1::text))::boolean AS same, (owner_id IS NOT NULL)::boolean AS personal
@@ -175,6 +195,24 @@ func (q *Queries) FoldersForWrite(ctx context.Context, arg FoldersForWriteParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const holdPersonalRoot = `-- name: HoldPersonalRoot :one
+SELECT id FROM folders WHERE org_id = $1 AND owner_id = $2::uuid AND parent_id IS NULL FOR SHARE
+`
+
+type HoldPersonalRootParams struct {
+	OrgID  pgtype.UUID
+	Viewer pgtype.UUID
+}
+
+// audience: viewer
+// Held FOR SHARE to COMMIT: only the sharing of the whole area (#60) waits for it, and it for that.
+func (q *Queries) HoldPersonalRoot(ctx context.Context, arg HoldPersonalRootParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, holdPersonalRoot, arg.OrgID, arg.Viewer)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertFolder = `-- name: InsertFolder :execrows

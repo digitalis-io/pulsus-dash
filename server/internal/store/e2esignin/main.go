@@ -1,5 +1,5 @@
-// Command e2esignin turns sign-in on or off in the database of an end-to-end test, by SQL: there is no command for
-// it before part E of #60. It is never shipped. Usage: e2esignin on|off, with the owner's URL in E2E_PG_SIGNIN_OWNER_URL.
+// Command e2esignin turns sign-in on or off in the database of an end-to-end test, by SQL, before
+// its server runs: the command wants a live one (#60). It is never shipped. Usage: e2esignin on|off, with the owner's URL in E2E_PG_SIGNIN_OWNER_URL.
 package main
 
 import (

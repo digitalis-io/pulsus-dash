@@ -15,6 +15,8 @@ import (
 type BootstrapSeed struct {
 	OrgSlug, OrgName string
 	Binding          BindingSeed
+	// SignIn: sign-in is required from the start (bootstrap.sign_in, #60).
+	SignIn bool
 }
 
 // BindingSeed is the seeded tenant binding. An empty string is stored as NULL. CredentialsRef is a

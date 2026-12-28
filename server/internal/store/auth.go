@@ -136,7 +136,7 @@ func (t *OrgTx) UpdateUser(ctx context.Context, u core.User) error {
 	return authErr("update user", err)
 }
 
-// TouchUser moves the etag of a user whose password was replaced.
+// TouchUser moves the etag of a user of whom something else changed: the password, or their boards.
 func (t *OrgTx) TouchUser(ctx context.Context, id uuid.UUID) error {
 	return authErr("touch user", t.q.TouchUser(ctx, dbgen.TouchUserParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}))
 }
@@ -300,4 +300,51 @@ func (t *OrgTx) SaveFailure(ctx context.Context, c FailureCounter) error {
 // ClearAccountFailures deletes every counter of one account.
 func (t *OrgTx) ClearAccountFailures(ctx context.Context, account [32]byte) error {
 	return authErr("clear counters", t.q.ClearAccountFailures(ctx, dbgen.ClearAccountFailuresParams{OrgID: pgUUID(t.org), Account: account[:]}))
+}
+
+// PersonalBoards is how many live boards each user has in Personal: numbers only, whoever the viewer is.
+func (t *OrgTx) PersonalBoards(ctx context.Context) (map[uuid.UUID]int64, error) {
+	rows, err := t.tx.Query(ctx, "SELECT owner_id, boards FROM public.personal_board_counts()")
+	if err != nil {
+		return nil, authErr("personal boards", err)
+	}
+	out := map[uuid.UUID]int64{}
+	var id uuid.UUID
+	var n int64
+	_, err = pgx.ForEachRow(rows, []any{&id, &n}, func() error { out[id] = n; return nil })
+	return out, authErr("personal boards", err)
+}
+
+// SignInOn reads the switch in the transaction, from its snapshot or its latest statement's.
+func (t *OrgTx) SignInOn(ctx context.Context) (bool, error) {
+	since, err := t.SignInSince(ctx)
+	return since != nil, err
+}
+
+// SignInSince is when sign-in was turned on, nil while it is off.
+func (t *OrgTx) SignInSince(ctx context.Context) (*time.Time, error) {
+	since, err := t.q.SignInSince(ctx)
+	return pgUserTime(since), authErr("sign-in switch", err)
+}
+
+// LockSignInSwitch reads the switch and holds it until COMMIT; for the owner only, as the two after it.
+func (t *OrgTx) LockSignInSwitch(ctx context.Context) (*time.Time, error) {
+	since, err := t.q.LockSignInSwitch(ctx)
+	return pgUserTime(since), authErr("lock sign-in switch", err)
+}
+
+// SetSignIn turns the switch.
+func (t *OrgTx) SetSignIn(ctx context.Context, on bool) error {
+	return authErr("set sign-in switch", t.q.SetSignIn(ctx, on))
+}
+
+// DeleteSessions ends every session of the organisation.
+func (t *OrgTx) DeleteSessions(ctx context.Context) (int64, error) {
+	n, err := t.q.DeleteSessions(ctx, pgUUID(t.org))
+	return n, authErr("delete sessions", err)
+}
+
+// LiveMembers is Db.LiveMembers in the transaction.
+func (t *OrgTx) LiveMembers(ctx context.Context, live, seen time.Duration) ([]core.LiveMember, error) {
+	return liveMembers(ctx, t.q, live, seen)
 }

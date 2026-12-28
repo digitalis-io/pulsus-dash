@@ -37,6 +37,19 @@ func (q *Queries) ClearAccountFailures(ctx context.Context, arg ClearAccountFail
 	return err
 }
 
+const deleteSessions = `-- name: DeleteSessions :execrows
+DELETE FROM sessions WHERE org_id = $1
+`
+
+// Every session of the organisation; for the owner only.
+func (q *Queries) DeleteSessions(ctx context.Context, orgID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSessions, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSignInFailure = `-- name: DeleteSignInFailure :exec
 DELETE FROM sign_in_failures WHERE org_id = $1 AND key = $2
 `
@@ -197,61 +210,59 @@ func (q *Queries) ListUsers(ctx context.Context, orgID pgtype.UUID) ([]ListUsers
 	return items, nil
 }
 
-const liveMembersHostMismatch = `-- name: LiveMembersHostMismatch :many
-SELECT name FROM members WHERE heartbeat > now() - $1::bigint * interval '1 millisecond'
-  AND (stats->>'hostMismatchAtMs')::bigint > extract(epoch FROM now()) * 1000 - $2::bigint ORDER BY name, instance
+const liveMembers = `-- name: LiveMembers :many
+SELECT name, version, capabilities, coalesce(stats->>'kekPrimary', '')::text AS kek_primary, coalesce(stats->>'publicURL', '')::text AS public_url,
+       ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(stats->'kekExtra') = 'array' THEN stats->'kekExtra' ELSE '[]' END))::text[] AS kek_extra,
+       (CASE WHEN jsonb_typeof(stats->'hostMismatchAtMs') = 'number' THEN (stats->>'hostMismatchAtMs')::numeric ELSE 0 END
+         > extract(epoch FROM now()) * 1000 - $1::bigint)::boolean AS host_mismatch,
+       (CASE WHEN jsonb_typeof(stats->'forwardedMissingAtMs') = 'number' THEN (stats->>'forwardedMissingAtMs')::numeric ELSE 0 END
+         > extract(epoch FROM now()) * 1000 - $1::bigint)::boolean AS forwarded_missing,
+       (CASE WHEN jsonb_typeof(stats->'forwardedUnlistedAtMs') = 'number' THEN (stats->>'forwardedUnlistedAtMs')::numeric ELSE 0 END
+         > extract(epoch FROM now()) * 1000 - $1::bigint)::boolean AS forwarded_unlisted
+FROM members WHERE heartbeat > now() - $2::bigint * interval '1 millisecond' ORDER BY name, instance
 `
 
-type LiveMembersHostMismatchParams struct {
-	LiveMs int64
+type LiveMembersParams struct {
 	SeenMs int64
-}
-
-// LiveMembersHostMismatch names the live processes that a request reached within the window whose Origin wasn't its Host.
-func (q *Queries) LiveMembersHostMismatch(ctx context.Context, arg LiveMembersHostMismatchParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, liveMembersHostMismatch, arg.LiveMs, arg.SeenMs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		items = append(items, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const liveMembersLacking = `-- name: LiveMembersLacking :many
-SELECT name FROM members WHERE heartbeat > now() - $1::bigint * interval '1 millisecond'
-  AND NOT ($2::text = ANY (capabilities)) ORDER BY name, instance
-`
-
-type LiveMembersLackingParams struct {
 	LiveMs int64
-	Cap    string
 }
 
-// LiveMembersLacking names the live processes whose heartbeat doesn't declare a capability.
-func (q *Queries) LiveMembersLacking(ctx context.Context, arg LiveMembersLackingParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, liveMembersLacking, arg.LiveMs, arg.Cap)
+type LiveMembersRow struct {
+	Name              string
+	Version           string
+	Capabilities      []string
+	KekPrimary        string
+	PublicUrl         string
+	KekExtra          []string
+	HostMismatch      bool
+	ForwardedMissing  bool
+	ForwardedUnlisted bool
+}
+
+// LiveMembers is the live processes with what sign-in asks of them. A stamp in stats that isn't a number reads as none.
+func (q *Queries) LiveMembers(ctx context.Context, arg LiveMembersParams) ([]LiveMembersRow, error) {
+	rows, err := q.db.Query(ctx, liveMembers, arg.SeenMs, arg.LiveMs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []LiveMembersRow
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var i LiveMembersRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Version,
+			&i.Capabilities,
+			&i.KekPrimary,
+			&i.PublicUrl,
+			&i.KekExtra,
+			&i.HostMismatch,
+			&i.ForwardedMissing,
+			&i.ForwardedUnlisted,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, name)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -329,6 +340,19 @@ func (q *Queries) LockSignInFailures(ctx context.Context, arg LockSignInFailures
 	return items, nil
 }
 
+const lockSignInSwitch = `-- name: LockSignInSwitch :one
+
+SELECT sign_in_since FROM install_state WHERE singleton FOR UPDATE
+`
+
+// The switch (part E). Only the owner may write install_state, so only the commands turn it.
+func (q *Queries) LockSignInSwitch(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, lockSignInSwitch)
+	var sign_in_since pgtype.Timestamptz
+	err := row.Scan(&sign_in_since)
+	return sign_in_since, err
+}
+
 const lockUserChanges = `-- name: LockUserChanges :exec
 SELECT pg_advisory_xact_lock(hashtextextended('pulsus.users:' || $1::uuid::text, 0))
 `
@@ -376,6 +400,15 @@ func (q *Queries) SaveSignInFailure(ctx context.Context, arg SaveSignInFailurePa
 		arg.FirstAt,
 		arg.NextAt,
 	)
+	return err
+}
+
+const setSignIn = `-- name: SetSignIn :exec
+UPDATE install_state SET sign_in_since = CASE WHEN $1::boolean THEN now() END WHERE singleton
+`
+
+func (q *Queries) SetSignIn(ctx context.Context, on bool) error {
+	_, err := q.db.Exec(ctx, setSignIn, on)
 	return err
 }
 

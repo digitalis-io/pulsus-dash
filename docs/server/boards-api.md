@@ -1478,8 +1478,13 @@ are in `boards/areas.go`.
   existed: status, headers and body, before an ETag is compared. It is in no list, count, search, cut or
   clash of names. A star or a recent view of it is kept but not shown, and returns if the board is shared again;
   unstarring it is 204 without effect.
-- **Until people sign in** everyone is the one local principal, so everyone sees the same Personal area. `private` in the
-  tree says so: `false` until then. A client must not call the area private while it is.
+- **While sign-in is off** everyone is the one local principal, so everyone sees the same Personal area. `private` in the
+  tree follows the [switch](authentication.md#the-switch): `false` while it is off. A client must not call the area private then.
+- **When sign-in is turned on**, that area becomes the ordinary folder "Personal, before sign-in" in Shared. It may hold a sixth level or
+  pass the limits below; what is there stays, and only a change that goes deeper or adds a folder is refused.
+- **The area of a disabled user** can be moved to Shared as one folder, or deleted ([users](authentication.md#the-users)). A board write into Personal holds the
+  area's root or its folder, so a board that is on its way is either in the area when that is shared, with its `shared_version`, or goes to a new
+  area (its folder: 400 `boards.folder.unknown`). When a whole area is shared, deleted boards count for the limit below only when a rule links to them.
 - **Limits.** Five levels, 500 folders and the tree's 2,000 boards count within one area.
 - **Size of a move.** A folder with over 10,000 boards, deleted ones too, can't change area as a whole
   (`folders.move.tooLarge`): each board takes a lock, and PostgreSQL at its defaults has room for some 12,000 in all.
@@ -1540,7 +1545,7 @@ Board, version (`source` is `import`) and record are written in one transaction,
 - **Report.** `GET /boards/{uid}/import` is the newest record. A board without one is 404 like an unknown board.
 
 **After a move to Shared** the records written before it are their author's alone: for everyone else the board has none, in the
-report, the lookup and the refusals. They were written in private (IA-029). So it is with every import of a board that somebody moves to Personal and
+report, the lookup and the refusals. They were written in private (IA-029). Records written while sign-in was off are everybody's. So it is with every import of a board that somebody moves to Personal and
 back: it becomes private to its author with the second move, and for others the board counts as edited though nobody has saved it. A replace after the move writes one that
 all can read. A release before migration 49 refuses `import` with `board.json.unknownKey` and writes nothing.
 

@@ -158,7 +158,7 @@ func New(o Options) *Evaluator {
 	}
 	e := &Evaluator{o: o, log: logger, compiled: map[verKey]*compiled{}, bad: map[verKey]string{}, skipLogged: map[verKey]bool{},
 		running: map[runKey]*runEntry{}, abandonLogged: map[uuid.UUID]bool{}, hbLogs: make(chan hbLog, heartbeatLogBuffer)}
-	e.life, e.lifeCancel = context.WithCancel(context.Background())
+	e.life, e.lifeCancel = context.WithCancel(store.WithSystem(context.Background()))
 	if o.DB != nil {
 		e.rd = dbReader{o.DB}
 	}

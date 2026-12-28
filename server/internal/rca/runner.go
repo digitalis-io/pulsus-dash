@@ -216,7 +216,7 @@ func (r *Runner) termLocked(w Writer) bool {
 	}
 	r.endTermLocked()
 	r.fence = f
-	r.termCtx, r.termCancel = context.WithCancel(context.Background())
+	r.termCtx, r.termCancel = context.WithCancel(store.WithSystem(context.Background()))
 	return true
 }
 
@@ -298,7 +298,7 @@ func (r *Runner) take() (job, context.Context, bool) {
 		}
 		ctx := r.termCtx
 		if ctx == nil {
-			ctx = context.Background()
+			ctx = store.WithSystem(context.Background())
 		}
 		return j, ctx, true
 	}

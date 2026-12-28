@@ -72,7 +72,7 @@ the file as the `third-party-notices` artifact.
 The `secrets` commands belong to the [KEK runbook](../operations/secrets-kek.md#rotating-the-kek).
 
 Errors go to stderr, prefixed `pulsus-dash: `. With no command or an unknown one, the binary
-prints `usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|sign-in status|version> [flags]` and exits 2.
+prints `usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|sign-in status|sign-in on|sign-in off|version> [flags]` and exits 2.
 
 **`version`** prints `pulsus-dash 0.1.0-dev (commit <sha>, go1.27.4, schema 2)`. With `--json` it
 prints `{"version":…,"commit":…,"go":…,"schema":2}`, where `schema` is the latest migration
@@ -179,7 +179,7 @@ its default.
 | `server.trusted_proxies` | not set | CIDRs of the reverse proxies whose `X-Forwarded-For` is believed; `[]` or an empty variable: none is in front. Error: `must be a CIDR (for example 10.96.0.0/12)` | signing in ([sign-in](../operations/sign-in.md#servertrusted_proxies)); without the key nobody can on that node |
 | `server.public_url` | `""` | optional: an absolute `http` or `https` URL with a host and no credentials, path, query or fragment (#797); a trailing `/` is removed; then at most 40 characters (the base of push links, #630). Errors: `must be an absolute http or https URL`, `must not contain credentials, a query or a fragment: links are made by adding a path to it`, `must not contain a path: the app is served only at the root of its address, so the links in messages would not open`, `too long for push links (at most 40 characters); use a shorter URL that reaches this server` | the [self-check](#public-url-self-check), notification links and [push links](alert-links.md) |
 | `postgres.app_url_ref` | — | secret reference | `serve` |
-| `postgres.owner_url_ref` | — | secret reference | `migrate`, the `users` commands, `sign-in status` |
+| `postgres.owner_url_ref` | — | secret reference | `migrate`, the `users` and `sign-in` commands |
 | `postgres.maint_url_ref` | — | secret reference to a `pulsus_maint` URL; read only by the [`secrets` commands](../operations/secrets-kek.md#rotating-the-kek), never by `serve` | `secrets rewrap`, `secrets check`, `secrets recover` |
 | `postgres.pool_max` | `32` | 1 to 512 | — |
 | `datasource.url` | — | seed only: `http`/`https`, a host, no credentials, no query or fragment | `migrate` on an empty database |
@@ -213,6 +213,7 @@ its default.
 | `kek.extra_key_refs` | `[]` | at most 4 secret references (`at most 4 references`), unwrap only; `PULSUS_DASH_KEK_EXTRA_KEY_REFS` is comma-separated | — |
 | `bootstrap.org_slug` | `default` | seed only: `^[a-z0-9-]{1,40}$` | — |
 | `bootstrap.org_name` | `Default organisation` | seed only: 1 to 200 characters | — |
+| `bootstrap.sign_in` | `true` | seed only: whether a new installation starts with [sign-in](../operations/sign-in.md) on. One that exists isn't changed by it. An older release refuses the key | — |
 | `log.level` | `info` | `debug`, `info`, `warn`, `error` | — |
 | `log.format` | `json` | `json`, `text` | — |
 | `allow_inline_secrets` | `false` | `true` or `false` | — |
@@ -339,7 +340,7 @@ Every API response carries `Content-Type: application/json`, `Cache-Control: no-
  "http2_limits": {"in_flight": 16, "low_in_flight": 10}}
 ```
 
-- **Principal.** While sign-in is off, which it is in this release, every request is the fixed local
+- **Principal.** While sign-in is off, every request is the fixed local
   principal `local`, an administrator, which cannot sign out (`can_sign_out: false`). On, it is the
   signed-in user, with `sign_in: true` ([authentication](authentication.md)).
 - **Organisation and tenants.** The bootstrap organisation (`install_state`) and its tenant

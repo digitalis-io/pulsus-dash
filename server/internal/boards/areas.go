@@ -3,6 +3,7 @@ package boards
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -147,7 +148,12 @@ func (s *Service) moveBoards(ctx context.Context, tx *store.OrgTx, boards []stor
 				ask.filed = append(ask.filed, r)
 			}
 		}
-		if s.private || len(ask.links)+len(ask.filed) > 0 {
+		// Once people sign in, a move to Personal takes the boards from everybody else.
+		private, err := tx.SignInOn(ctx)
+		if err != nil {
+			return err
+		}
+		if private || len(ask.links)+len(ask.filed) > 0 {
 			return ask
 		}
 	}
@@ -156,6 +162,99 @@ func (s *Service) moveBoards(ctx context.Context, tx *store.OrgTx, boards []stor
 			return err
 		}
 	}
+	return s.relink(ctx, tx, locks, uids)
+}
+
+// The areas of people who can't move their boards themselves (#60 part E): everybody's before sign-in, and that of somebody
+// who has left. Each is the part of a larger change, in its transaction.
+
+const (
+	localAreaTitle = "Personal, before sign-in"
+	// leaverNameMax keeps a folder's title, with a number after it, within core.FolderTitleMax.
+	leaverNameMax = 85
+)
+
+// ShareLocalArea makes the area that everybody shares before sign-in an ordinary folder in Shared, with all it holds; false when
+// there is none. Alert rules find its boards again. Their versions and import records stay everybody's, since they
+// were never private: shared_version isn't touched.
+func (s *Service) ShareLocalArea(ctx context.Context, tx *store.OrgTx) (core.AreaShared, bool, error) {
+	if err := tx.LockFolderTree(ctx); err != nil {
+		return core.AreaShared{}, false, err
+	}
+	a, ok, err := tx.ShareLocalArea(ctx, localAreaTitle)
+	if err != nil || !ok {
+		return core.AreaShared{}, false, err
+	}
+	out, err := s.areaShared(ctx, tx, a, false)
+	return out, err == nil, err
+}
+
+// ShareLeaver moves the Personal area of a disabled user to Shared, as the folder "From ‹name›". What was written before the
+// move stays private, as in any move to Shared.
+func (s *Service) ShareLeaver(ctx context.Context, tx *store.OrgTx, u core.User) (core.AreaShared, error) {
+	if err := tx.LockFolderTree(ctx); err != nil {
+		return core.AreaShared{}, err
+	}
+	name := []rune(u.Name)
+	a, ok, err := tx.ShareLeaverArea(ctx, u.ID, "From "+strings.TrimSpace(string(name[:min(len(name), leaverNameMax)])))
+	if err != nil || !ok {
+		return core.AreaShared{}, err
+	}
+	return s.areaShared(ctx, tx, a, true)
+}
+
+// DeleteLeaver deletes the boards and folders in the Personal area of a disabled user. No alert rule knows them (ALR-101).
+func (s *Service) DeleteLeaver(ctx context.Context, tx *store.OrgTx, u core.User) (int64, error) {
+	if err := tx.LockFolderTree(ctx); err != nil {
+		return 0, err
+	}
+	n, _, err := tx.DeleteLeaverArea(ctx, u.ID)
+	return n, err
+}
+
+// areaShared is what follows once an area's folders are shared, as after any move between the areas.
+func (s *Service) areaShared(ctx context.Context, tx *store.OrgTx, a store.SharedArea, private bool) (core.AreaShared, error) {
+	folders, err := tx.SubtreeFolders(ctx, a.Path)
+	if err != nil {
+		return core.AreaShared{}, err
+	}
+	boards, err := tx.BoardsForMove(ctx, folders)
+	if err != nil {
+		return core.AreaShared{}, err
+	}
+	out := core.AreaShared{Folder: strings.Trim(a.Path, "/"), Title: a.Title}
+	ids, dead, uids := make([]uuid.UUID, 0, len(boards)), []string{}, make([]string, 0, len(boards))
+	for _, b := range boards {
+		ids = append(ids, b.ID)
+		if b.Live {
+			out.Boards++
+			uids = append(uids, b.UID)
+		} else {
+			dead = append(dead, b.UID)
+		}
+	}
+	// A deleted board needs a lock only for the rules that link to it. Without this, boards that were deleted long ago, and that
+	// nobody can move or remove, could keep an area from ever being shared.
+	if dead, err = tx.LinkedBoards(ctx, dead); err != nil {
+		return core.AreaShared{}, err
+	}
+	if uids = append(uids, dead...); len(uids) > s.moveMax {
+		return core.AreaShared{}, refuse("", core.FolderMoveTooLarge)
+	}
+	locks, err := tx.LockLinkBoards(ctx, uids)
+	if err != nil {
+		return core.AreaShared{}, err
+	}
+	if private {
+		if err := tx.ShareBoards(ctx, ids); err != nil {
+			return core.AreaShared{}, err
+		}
+	}
+	return out, s.relink(ctx, tx, locks, uids)
+}
+
+// relink recomputes the states of the alert rule links to boards that have changed area; the caller holds their link locks.
+func (s *Service) relink(ctx context.Context, tx *store.OrgTx, locks store.LinkLocks, uids []string) error {
 	linked, err := tx.LinkedBoards(ctx, uids)
 	if err != nil {
 		return err

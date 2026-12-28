@@ -56,7 +56,10 @@ func seedBootstrap(ctx context.Context, ownerURL string, seed core.BootstrapSeed
 		if _, err := tx.EnsureRootFolder(ctx); err != nil {
 			return err
 		}
-		return tx.q.InsertInstallState(ctx, pgUUID(org))
+		if err := tx.q.InsertInstallState(ctx, pgUUID(org)); err != nil || !seed.SignIn {
+			return err
+		}
+		return tx.SetSignIn(ctx, true)
 	})
 	if errors.Is(err, errAlreadySeeded) {
 		return core.OrgID{}, false, nil

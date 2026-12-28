@@ -72,6 +72,17 @@ INSERT INTO folders (org_id, id, uid, title, path, managed_by, owner_id)
 VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid)::text, 'Personal', '/' || sqlc.arg(uid)::text || '/', 'system', sqlc.arg(owner)::uuid)
 ON CONFLICT DO NOTHING;
 
+-- name: FolderIsPersonal :one
+-- audience: viewer
+-- ShareFolder's look before the lock: an area that is shared as a whole (#60) takes each of its folders.
+SELECT (owner_id IS NOT NULL)::boolean AS personal FROM folders
+WHERE org_id = sqlc.arg(org_id) AND uid = sqlc.arg(uid) AND (owner_id IS NULL OR owner_id = sqlc.arg(viewer)::uuid);
+
+-- name: HoldPersonalRoot :one
+-- audience: viewer
+-- Held FOR SHARE to COMMIT: only the sharing of the whole area (#60) waits for it, and it for that.
+SELECT id FROM folders WHERE org_id = sqlc.arg(org_id) AND owner_id = sqlc.arg(viewer)::uuid AND parent_id IS NULL FOR SHARE;
+
 -- name: PersonalRootID :one
 -- audience: viewer
 SELECT id FROM folders WHERE org_id = sqlc.arg(org_id) AND owner_id = sqlc.arg(viewer)::uuid AND parent_id IS NULL;

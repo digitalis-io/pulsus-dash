@@ -81,6 +81,10 @@ func newCache(o Options, lookups *places) *cache {
 // it stays what it was, and never falls back to off.
 func (s *Service) On() bool { return s.cache.on.Load() }
 
+// SawOn is told when the database has refused the local principal: sign-in is on, before Watch has read it. So this server doesn't
+// answer that it is off to the page it has just turned away. Watch goes on reading.
+func (s *Service) SawOn() { s.cache.on.Store(true) }
+
 // Watch reads the switch every second until ctx ends, so that a change holds here within 2 s. It doesn't wait for
 // requests to ask: the first one after a quiet night would else go by yesterday's answer.
 func (s *Service) Watch(ctx context.Context) {

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/user"
 	"strings"
@@ -27,7 +26,7 @@ import (
 // whoever has that access can always get back in. A password is asked for or read from standard input; it is
 // never an argument, printed or logged.
 
-const usersUsage = "usage: pulsus-dash <users add|users set-password|users list|users set-role|sign-in status> [flags]"
+const usersUsage = "usage: pulsus-dash <users add|users set-password|users list|users set-role|sign-in status|sign-in on|sign-in off> [flags]"
 
 // usersEnv is what these commands work with.
 type usersEnv struct {
@@ -56,7 +55,7 @@ func openUsers(ctx context.Context, e runEnv, path string) (*usersEnv, error) {
 		db.Close()
 		return nil, err
 	}
-	svc, err := auth.New(auth.Options{DB: db, Org: install.BootstrapOrg, Logger: logger})
+	svc, err := auth.New(auth.Options{DB: db, Org: install.BootstrapOrg, Logger: logger, PublicURL: cfg.Server.PublicURL})
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -254,12 +253,12 @@ func (u *usersEnv) firstAdmin(ctx context.Context) error {
 	if ready, err := u.svc.Ready(ctx); err != nil || ready {
 		return err
 	}
-	nodes, err := auth.NodesWithoutProxies(ctx, u.db)
+	nodes, err := auth.LiveNodes(ctx, u.db)
 	if err != nil {
 		return err
 	}
-	if len(nodes) > 0 {
-		return fmt.Errorf("refused: server.trusted_proxies is not set on %s; set it there (an empty list means that no proxy is in front) and restart", strings.Join(nodes, ", "))
+	if names := nodes.WithoutProxies(); names != "" {
+		return fmt.Errorf("refused: server.trusted_proxies is not set on %s; set it there (an empty list means that no proxy is in front) and restart", names)
 	}
 	return nil
 }
@@ -316,77 +315,4 @@ func (u *usersEnv) list(ctx context.Context, e runEnv) error {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", x.Email, x.Name, x.Role, state, password, last)
 	}
 	return w.Flush()
-}
-
-// cmdSignInStatus prints whether sign-in is required and what stands in its way. It changes nothing.
-func cmdSignInStatus(ctx context.Context, e runEnv, args []string) int {
-	fs := newFlags(e, "sign-in status")
-	path := fs.String("config", "", "configuration file")
-	if !parseFlags(e, fs, args) {
-		return exitUsage
-	}
-	u, err := openUsers(ctx, e, *path)
-	if err != nil {
-		return failErr(e, err)
-	}
-	defer u.db.Close()
-	on, err := u.db.SignInOn(ctx)
-	if err != nil {
-		return failErr(e, err)
-	}
-	us, own, err := u.svc.Users(ctx)
-	if err != nil {
-		return failErr(e, err)
-	}
-	nodes, err := auth.NodesWithoutProxies(ctx, u.db)
-	if err != nil {
-		return failErr(e, err)
-	}
-	admins := 0
-	for _, x := range us {
-		if x.Active && x.Role == core.RoleAdmin && own[x.ID] {
-			admins++
-		}
-	}
-	out := func(format string, a ...any) { _, _ = fmt.Fprintf(e.Stdout, format+"\n", a...) }
-	if on {
-		out("sign-in is on")
-	} else {
-		out("sign-in is off: everyone who reaches the server is the local administrator")
-	}
-	out("active administrators with a password of their own: %d", admins)
-	mismatch, err := auth.NodesWithHostMismatch(ctx, u.db)
-	if err != nil {
-		return failErr(e, err)
-	}
-	if len(mismatch) > 0 {
-		out("live nodes that got requests whose Origin isn't their Host in the last 24 hours, which sign-in would refuse: %s; the reverse proxy must pass on Host", strings.Join(mismatch, ", "))
-	}
-	if len(nodes) > 0 {
-		out("live nodes without server.trusted_proxies, where nobody could sign in: %s", strings.Join(nodes, ", "))
-	}
-	return exitOK
-}
-
-// newAuth is serve's sign-in service (#60). It reads the switch once, so that serve doesn't start without
-// knowing it.
-func newAuth(ctx context.Context, cfg *config.Config, o auth.Options) (*auth.Service, error) {
-	proxies, set, err := cfg.TrustedProxies()
-	if err != nil {
-		return nil, err
-	}
-	if set {
-		o.Proxies = auth.NewProxies(proxies)
-	}
-	if o.On, err = o.DB.SignInOn(ctx); err != nil {
-		return nil, err
-	}
-	if !set {
-		level := slog.LevelInfo
-		if o.On {
-			level = slog.LevelError
-		}
-		o.Logger.Log(ctx, level, "server.trusted_proxies is not set: nobody can sign in on this node", "sign_in_required", o.On)
-	}
-	return auth.New(o)
 }

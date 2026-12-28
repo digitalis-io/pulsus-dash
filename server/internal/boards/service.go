@@ -46,8 +46,6 @@ type Service struct {
 	logger    *slog.Logger
 	// authz answers which of the rules a move is about the caller may read (#879).
 	authz core.Authorizer
-	// private is core.PersonalPrivate; the tests set it for the day people sign in.
-	private bool
 	// moveMax is areaMoveMax; the tests lower it.
 	moveMax int
 	// afterRepair runs between the repair and the list transactions of ListBoards (tests only).
@@ -71,7 +69,7 @@ func NewWith(db *store.Db, logger *slog.Logger, o Options) *Service {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	return &Service{db: db, now: time.Now, newUID: NewUID, schemaMax: spec.BoardSchemaVersion, logger: logger,
-		authz: authz.Or(o.Authz), private: core.PersonalPrivate, moveMax: areaMoveMax}
+		authz: authz.Or(o.Authz), moveMax: areaMoveMax}
 }
 
 // toBoard converts a head into the API's board: the spec upcast to the current version and in

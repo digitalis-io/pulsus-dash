@@ -35,7 +35,11 @@ const people = (ada: string) => [
     lastSignInAt: '2026-06-02T07:15:00Z',
   }),
   person('u-rae', 'Rae Lind', 'responder', { lastSignInAt: '2026-12-24T18:30:00Z' }),
-  person('u-dora', 'Dora Holt', 'editor', { active: false, lastSignInAt: '2026-09-11T10:00:00Z' }),
+  person('u-dora', 'Dora Holt', 'editor', {
+    active: false,
+    lastSignInAt: '2026-09-11T10:00:00Z',
+    personalBoards: 12,
+  }),
 ];
 
 async function open(page: Page, theme: string, size: { width: number; height: number }) {
@@ -117,6 +121,15 @@ for (const theme of ['dark', 'light'] as const) {
       await choose(page, 'Edie Stone', 'Disable…');
       await expect(page.getByRole('dialog', { name: 'Disable user' })).toBeVisible();
       await shot(page, `disable-${at}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'Actions for Dora Holt' }).click();
+      await expect(page.getByRole('menuitem', { name: 'Delete their boards…' })).toBeVisible();
+      await shot(page, `leaver-menu-${at}`);
+      await page.getByRole('menuitem', { name: 'Move their boards to Shared…' }).click();
+      await expect(page.getByRole('dialog', { name: 'Move boards to Shared' })).toBeVisible();
+      await shot(page, `leaver-${at}`);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
 

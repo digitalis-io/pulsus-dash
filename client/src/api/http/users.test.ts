@@ -31,6 +31,14 @@ it('sends the etag and only what changes', async () => {
     'http://x.test/api/dash/v1/users/u-ben/password',
     '"3"',
   ]);
+  await users.shareBoards('u-ben', '4');
+  await users.deleteBoards('u-ben', '5');
+  expect(
+    fetch.mock.calls.slice(-2).map(([y]) => [y.method, y.url, y.headers.get('If-Match')]),
+  ).toEqual([
+    ['POST', 'http://x.test/api/dash/v1/users/u-ben/boards/share', '"4"'],
+    ['DELETE', 'http://x.test/api/dash/v1/users/u-ben/boards', '"5"'],
+  ]);
 });
 
 it('a stale etag brings the user as they are now; any other conflict its reason', async () => {

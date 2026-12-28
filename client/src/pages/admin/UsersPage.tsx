@@ -9,6 +9,7 @@ import { Input, MenuTrigger, SearchField } from 'react-aria-components';
 import type { User } from '../../api/users';
 import { isApiError } from '../../api/types';
 import { useApi, useSession } from '../../app/providers';
+import { invalidateMoved } from '../../boards/queries';
 import { formatDate, formatMoment, formatTime } from '../../i18n/format';
 import { tu } from '../../i18n/messages.users';
 import { t } from '../../i18n/t';
@@ -26,14 +27,21 @@ import { relativeTime } from '../alerts/shared/relativeTime';
 import pages from '../pages.module.css';
 import { UserDialogs, type UserDialog } from './UserDialogs';
 import { RoleTag, Tile } from './UserParts';
-import { inOrder, matches, signInOff } from './usersModel';
+import { boardsOf, inOrder, matches, signInOff } from './usersModel';
 import styles from './Users.module.css';
 
 const KEY = ['users'];
 
 /** Whether the user can sign in, and what is still to be done. */
 function Status({ user, now, zone }: { user: User; now: number; zone: string }): JSX.Element {
-  if (!user.active) return <span className={cx(styles['muted'])}>{tu('users.disabled')}</span>;
+  if (!user.active) {
+    return (
+      <span className={cx(styles['status'], styles['muted'])}>
+        <span>{tu('users.disabled')}</span>
+        {user.personalBoards !== undefined && <span>{boardsOf(user.personalBoards)}</span>}
+      </span>
+    );
+  }
   if (user.password === 'own') return <span>{tu('users.active')}</span>;
   const expired = user.password === 'expired';
   const s = StateEncoding.watch;
@@ -121,6 +129,17 @@ function RowMenu(p: { user: User; onOpen: (d: UserDialog) => void }): JSX.Elemen
               </MenuItem>
             )}
           </MenuSection>
+          {/* Only somebody who can't use them any more: until then the boards are theirs. */}
+          {!user.active && user.personalBoards !== undefined && (
+            <MenuSection aria-label={boardsOf(user.personalBoards)}>
+              <MenuItem id="share" icon={<Icon name="share-2" />} onAction={open('share')}>
+                {tu('users.share')}
+              </MenuItem>
+              <MenuItem id="delete" icon={<Icon name="trash-2" />} onAction={open('delete')}>
+                {tu('users.delete')}
+              </MenuItem>
+            </MenuSection>
+          )}
         </Menu>
       </Popover>
     </MenuTrigger>
@@ -156,11 +175,12 @@ export function UsersPage(): JSX.Element {
     setNotice('');
     setOpen(d);
   };
-  const onChanged = (user: User, said: string): void => {
+  const onChanged = (user: User, said: string, shared = false): void => {
     client.setQueryData<readonly User[]>(KEY, (was) =>
       was === undefined ? was : [...was.filter((u) => u.id !== user.id), user],
     );
     setNotice(said);
+    if (shared) void invalidateMoved(client, true);
     reread(); // who else is the last administrator may have changed with it
     if (user.id === self) void client.invalidateQueries({ queryKey: ['session'] });
   };

@@ -18,6 +18,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
 // Board route rules (plan #61 §3.7).
@@ -142,7 +143,12 @@ func requestCtx(d Deps) func(http.Handler) http.Handler {
 				scope = d.Scope(principal)
 			}
 			rc := &core.RequestCtx{Org: d.Org, Actor: actor, RequestID: id, Principal: principal, Scope: scope}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestCtxKey{}, rc)))
+			ctx := context.WithValue(r.Context(), requestCtxKey{}, rc)
+			// The database shows this person's Personal boards and nobody else's, whatever a statement forgets (#60).
+			if actor.ID != uuid.Nil {
+				ctx = store.WithViewer(ctx, actor.ID)
+			}
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
@@ -335,6 +341,9 @@ func (b *boards) fail(ctx context.Context, op string, err error, submitted json.
 		return envelope(http.StatusServiceUnavailable, api.Unavailable, msgTooNew)
 	case errors.Is(err, context.Canceled):
 		return errUnavailable
+	case errors.Is(err, core.ErrSignInOn): // turned on since the middleware asked
+		sawOn(b.deps)
+		return errResponse{status: errSignedOut.status, body: api.ErrorEnvelope{Error: errSignedOut.body}}
 	}
 	b.deps.Logger.ErrorContext(ctx, "boards", "op", op, "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
 	return errUnavailable

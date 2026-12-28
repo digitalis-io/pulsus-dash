@@ -210,3 +210,12 @@ func (d *Db) SetInRecoveryForTest(v bool) { d.recovery = func() bool { return v 
 
 // SetInRecoveryFuncForTest is SetInRecoveryForTest with an answer per question.
 func (d *Db) SetInRecoveryFuncForTest(f func() bool) { d.recovery = f }
+
+// SetBindHook sets a hook that every binding of a transaction calls, on its goroutine, with who it is for; nil removes it.
+func SetBindHook(h func(viewer *string)) {
+	if h == nil {
+		bindHook.Store(nil)
+		return
+	}
+	bindHook.Store(&h)
+}

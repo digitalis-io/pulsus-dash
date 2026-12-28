@@ -86,9 +86,11 @@ func dbConfig(t *testing.T, db *storetest.TestDB, extra string) (string, []strin
 
 const seedYAML = "datasource:\n  url: http://localhost:9\n"
 
+// migrateCLI migrates, and seeds an installation without sign-in, unlike a real one: most tests ask without a session. The
+// setting isn't in dbConfig, since a previous release would refuse it.
 func migrateCLI(t *testing.T, cfg string, env []string, flags ...string) result {
 	t.Helper()
-	return runCLI(t, itestCtx(t), env, append([]string{"migrate", "--config", cfg}, flags...)...)
+	return runCLI(t, itestCtx(t), append([]string{"PULSUS_DASH_BOOTSTRAP_SIGN_IN=false"}, env...), append([]string{"migrate", "--config", cfg}, flags...)...)
 }
 
 func wantLines(t *testing.T, what, out string, lines ...string) {

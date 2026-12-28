@@ -18,26 +18,36 @@ import { TextField } from '../../kit/TextField';
 import { useUnsaved } from '../../state/unsaved';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { RoleTag, Tile } from './UserParts';
-import { editOf, refusalOf, ROLES, roleName, type Refusal } from './usersModel';
+import { boardsOf, editOf, refusalOf, ROLES, roleName, type Refusal } from './usersModel';
 import styles from './Users.module.css';
 
 export type UserDialog =
   | { readonly kind: 'add' }
-  | { readonly kind: 'edit' | 'reset' | 'disable' | 'enable'; readonly user: User };
+  | {
+      readonly kind: 'edit' | 'reset' | 'disable' | 'enable' | 'share' | 'delete';
+      readonly user: User;
+    };
 
 export interface UserDialogsProps {
   readonly open: UserDialog;
   readonly users: () => Promise<UsersApi>;
   readonly now: () => number;
   readonly timeZone: string;
-  /** A change was made: the user after it, and what to say. */
-  readonly onChanged: (user: User, said: string) => void;
+  /** A change was made: the user after it, and what to say; `shared`: boards of theirs went to Shared. */
+  readonly onChanged: (user: User, said: string, shared?: boolean) => void;
   /** Nothing was made, but the list may be old. `fatal`: the caller may not manage users any more. */
   readonly onStale: (fatal: boolean) => void;
   readonly onClose: () => void;
 }
 
-const ICON = { edit: 'pencil', reset: 'lock', disable: 'pause', enable: 'play' } as const;
+const ICON = {
+  edit: 'pencil',
+  reset: 'lock',
+  disable: 'pause',
+  enable: 'play',
+  share: 'share-2',
+  delete: 'trash-2',
+} as const;
 
 export function UserDialogs(p: UserDialogsProps): JSX.Element {
   const [made, setMade] = useState<TemporaryPassword | null>(null);
@@ -323,18 +333,39 @@ function Who({ user }: { readonly user: User }): JSX.Element {
 }
 
 function Confirm(
-  p: MadeProps & { readonly kind: 'reset' | 'disable' | 'enable'; readonly was: User },
+  p: MadeProps & {
+    readonly kind: Exclude<UserDialog['kind'], 'add' | 'edit'>;
+    readonly was: User;
+  },
 ): JSX.Element {
   const { kind } = p;
   const change = useChange(p, p.was, kind === 'reset');
   const { busy, refusal, run } = change;
   const was = change.was ?? p.was;
+  const boards = boardsOf(was.personalBoards ?? 0);
+  const nothingLeft = (kind === 'share' || kind === 'delete') && was.personalBoards === undefined;
   const send = (): void => {
     void run(async (api) => {
       if (kind === 'reset') {
         const made = await api.reset(was.id, was.etag);
         p.onChanged(made.user, tu('users.wasReset', { name: made.user.name }));
         p.onMade(made);
+        return;
+      }
+      if (kind === 'share' || kind === 'delete') {
+        const done = await (kind === 'share'
+          ? api.shareBoards(was.id, was.etag)
+          : api.deleteBoards(was.id, was.etag));
+        const { name } = done.user;
+        const n = boardsOf(done.boards);
+        p.onChanged(
+          done.user,
+          kind === 'share'
+            ? tu('users.wasShared', { boards: n, title: done.title ?? '' })
+            : tu('users.wasDeleted', { boards: n, name }),
+          kind === 'share',
+        );
+        p.onClose();
         return;
       }
       const after = await api.edit(was.id, was.etag, { active: kind === 'enable' });
@@ -349,12 +380,22 @@ function Confirm(
     <Shell title={tu(`users.${kind}Title`)} icon={ICON[kind]} busy={busy} onClose={p.onClose}>
       <div className={cx(styles['fields'])}>
         <Who user={was} />
-        <p className={cx(styles['line'])}>
-          {tu(body, { name: was.name, role: roleName(was.role) })}
-        </p>
+        {!nothingLeft && (
+          <p className={cx(styles['line'])}>
+            {tu(body, { name: was.name, role: roleName(was.role), boards })}
+          </p>
+        )}
+        {kind === 'disable' && was.personalBoards !== undefined && (
+          <p className={cx(styles['line'])}>{tu('users.disableBoards', { boards })}</p>
+        )}
       </div>
       <Alert refusal={refusal} />
-      <Actions busy={busy} confirm={tu(`users.${kind}Confirm`)} onConfirm={send} />
+      <Actions
+        busy={busy}
+        confirm={tu(`users.${kind}Confirm`)}
+        isDisabled={nothingLeft}
+        onConfirm={send}
+      />
     </Shell>
   );
 }

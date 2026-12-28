@@ -1,12 +1,105 @@
 # Sign-in for operators
 
-The server can keep its own users with passwords (#60). This page is for whoever runs the server: adding users, what the
-proxies in front must do, and getting back in. How it works inside is in
+The server keeps its own users with passwords (#60). This page is for whoever runs the server: turning sign-in on and off,
+adding users, what the proxies in front must do, and getting back in. How it works inside is in
 [the authentication page](../server/authentication.md).
 
-**In this release sign-in is off and there is no command to turn it on.** Everyone who reaches the server is the local
-administrator, so keep restricting who can reach it at the proxy or the network. You can add users already, and you
-should set `server.trusted_proxies`, so that nothing is missing on the day sign-in is turned on.
+**Whether people have to sign in is one switch in the database**, for all nodes together.
+
+| Installation | Sign-in |
+|---|---|
+| One that exists, whatever its release | **Off, and it stays off** until you run `sign-in on`. No update changes it |
+| A new one, from this release on | On from the start, unless `bootstrap.sign_in: false` is set for the first `migrate` |
+
+While it is off, everyone who reaches the server is the local administrator: restrict who can reach it at the proxy or the
+network. `serve` warns at every start (`sign_in_off`).
+
+## Turning it on
+
+1. **Update every node** to this release, and run `migrate`.
+2. **Set two things on every node**, and restart: [`server.trusted_proxies`](#servertrusted_proxies), and the same
+   [key-encryption key](secrets-kek.md) (`kek.provider: file`, `kek.key_ref`). To make one: `openssl rand -base64 32`.
+3. **Check [the proxy](#what-the-proxy-must-do):** HTTPS, `Host` and `X-Forwarded-For`.
+4. **Add an administrator** with a password of their own, and whom else you like. Everybody else can be added afterwards,
+   [on the Users page](../user/users.md).
+5. **Ask what is missing**, then turn it on:
+
+```console
+$ pulsus-dash sign-in status --config pulsus.yaml
+sign-in is off: everyone who reaches the server is the local administrator
+active administrators with a password of their own: 1
+nothing stands in the way of "pulsus-dash sign-in on"
+
+$ pulsus-dash sign-in on --config pulsus.yaml
+Turning sign-in on for the organisation "Default organisation" (default) does this, on every node within 2 seconds:
+- Everyone has to sign in. People who can: 4. Administrators among them, with a password of their own: 1.
+- People have to open the site with https://. Over plain http:// browsers don't keep them signed in, except on localhost.
+- Pages that are open now ask for it too, and keep their unsaved changes.
+- The Personal area that everybody shares now (12 boards) becomes a folder in Shared, "Personal, before sign-in".
+  Everybody still sees those boards, their earlier versions included, and can move their own to their new Personal area.
+- From then on each person has a Personal area that nobody else can open.
+  Administrators can't open it either, but they can give somebody a new password and sign in as them, or disable them and share their boards. Both are in the audit log.
+- Starred and recent boards start empty for everybody.
+- Scripts that call the API without signing in stop: there are no access tokens yet.
+- Alert rules and notifications go on as before.
+"pulsus-dash sign-in off" takes it back; no board, user or password is lost by either.
+Turn sign-in on? Type yes: yes
+sign-in is on
+the Personal area of before is the folder "Personal, before sign-in" in Shared, with 12 boards
+```
+
+One run on any host serves every node. In a script use `--yes`.
+
+**It refuses, and changes nothing,** while somebody could be kept out:
+
+| Refusal | What to do |
+|---|---|
+| "no active administrator has a password of their own" | `users add … --role admin`. A temporary password doesn't count |
+| "these nodes run an older release" | Update them. A node that was killed counts for a minute, one that was stopped not at all |
+| "`server.trusted_proxies` is not set on …" | Set it there, and restart |
+| "no key-encryption key (KEK) on …" | Set the same key as on the other nodes, and restart |
+| "not every node has the same key-encryption key (KEK)" | Give all the same `kek.key_ref`, or list the other key in `kek.extra_key_refs` |
+| "`server.public_url` is http://" | Browsers don't keep the cookies over plain `http`, except on `localhost`. Put HTTPS in front and set the `https://` URL. Without a `server.public_url` the command can't know, and says so before it asks |
+| "no server is running" | Start them: their settings are read from what they report |
+| "the database is at schema version …" | Run `migrate` of this release |
+
+**It asks, with a `WARNING`,** when a live node got requests in the last 24 hours that point at a proxy that isn't set up right: an
+`Origin` that isn't the `Host`, no `X-Forwarded-For` from a listed proxy, or that header from an address that isn't listed. Look into
+it before you answer. Anybody can cause these with a made-up request, so they are no refusal. `--yes` alone stops there; add
+`--despite-warnings` once you know that they don't matter.
+
+### What happens to what is there
+
+| Thing | After turning it on |
+|---|---|
+| Boards, folders and alert rules in Shared | As before |
+| Personal | Everybody used one Personal area until now. It becomes the ordinary folder "Personal, before sign-in" in Shared, with all its folders and boards, and a number after its name if that is taken. Everybody sees it, and links to the boards hold. **Earlier versions of these boards and the records of their imports stay open to everybody**: they were never private. Alert rules can link to them now |
+| Who takes what | People [move what is theirs](../user/boards.md#shared-and-personal) from that folder to their own Personal area |
+| Starred and recent boards | Start empty. What was starred before belongs to nobody |
+| Old versions, annotations, acknowledgements, the audit log | Go on saying "Local user" |
+| Open pages | Ask for signing in at their next request. A draft stays, and is saved under the name of who signs in |
+| Who signs in first | Nobody has a session: everybody signs in |
+
+**Personal is private then**, and the database sees to it as well as the server: no list, search, link, alert, export or import record
+shows a Personal board to anybody but its owner. An administrator sees only how many each person has.
+**An administrator can't open it, but can get in as that person:** by giving them a new temporary password and signing in with it, or can
+disable them and move their boards to Shared. Both are in the audit log, and the person notices. When somebody leaves, an administrator
+can [move their boards to Shared or delete them](../user/users.md#the-boards-of-somebody-who-left).
+
+## Turning it off again
+
+```console
+$ pulsus-dash sign-in off --config pulsus.yaml
+WARNING: Everyone who can reach this site becomes an administrator.
+…
+Type the organisation's slug, default, to turn it off: default
+sign-in is off: everyone who can reach this site is an administrator
+```
+
+In a script, give the slug with `--confirm`. Every session ends. Users, passwords, stars and everybody's Personal boards stay in the
+database, but nobody sees those boards while it is off, and everybody shares one empty Personal area again. **Turned on again**, people
+find their Personal areas as they left them, and what was made in the shared one meanwhile becomes a second folder,
+"Personal, before sign-in 2".
 
 ## The sign-in page
 
@@ -39,6 +132,8 @@ pulsus-dash users set-password --config pulsus.yaml --email ada@example.org
 pulsus-dash users set-role --config pulsus.yaml --email ada@example.org --role editor
 pulsus-dash users list --config pulsus.yaml
 pulsus-dash sign-in status --config pulsus.yaml
+pulsus-dash sign-in on --config pulsus.yaml
+pulsus-dash sign-in off --config pulsus.yaml
 ```
 
 | Command | What it does |
@@ -47,12 +142,14 @@ pulsus-dash sign-in status --config pulsus.yaml
 | `users set-password` | Sets a new password, ends the user's sessions, and forgets every failed attempt on the account. **It is the way back in** when nobody can sign in |
 | `users set-role` | Gives another role. It holds on every node within 2 seconds |
 | `users list` | E-mail, name, role, state, whether the password is the user's own, and the last sign-in |
-| `sign-in status` | Whether sign-in is on, how many administrators could sign in, the live nodes where nobody could, and those behind a proxy that doesn't pass on `Host`. It changes nothing |
+| `sign-in status` | Whether sign-in is on, how many administrators could sign in, what keeps it from being turned on, or, once it is on, what may keep people out, and the warnings about proxies. It changes nothing |
+| `sign-in on`, `sign-in off` | [Turn the switch](#turning-it-on). They say what will happen and ask first |
 
 - **The password is asked for twice, without showing it.** In a script, give it as the first line of standard input with
   `--password-stdin`. It is never an argument, since arguments show in the process list and the shell's history. Without a
   terminal and without that flag the command refuses.
-- **There is no default password** and no user after an installation.
+- **There is no default password** and no user after an installation. A new installation has sign-in on, and its page names the command for the
+  first administrator until there is one. That command refuses while a live node lacks `server.trusted_proxies`.
 - The e-mail is only the name to sign in with. Nothing is sent to it. Upper and lower case are the same.
 - The last active administrator with a password of their own can't be given another role.
 - Once sign-in is on, administrators do the same [on the Users page](../user/users.md), but for the first administrator and the way
@@ -105,8 +202,9 @@ node, in the file or as `PULSUS_DASH_SERVER_TRUSTED_PROXIES`:
 - The server believes `X-Forwarded-For` only from these addresses, and takes the last entry that isn't one of them.
 - **Tell the proxy to add the client's address to `X-Forwarded-For`**, or to replace the header with it. Common proxies
   do neither by themselves, and pass on what the client wrote. Then all clients share the proxy's address, or each
-  can write an address of its own and pass the limits. The server can't tell, and `sign-in status` doesn't show it: look
-  at the proxy's configuration. Once sign-in is on, a wrong password logs `sign_in_refused` with the `address` that
+  can write an address of its own and pass the limits. A listed proxy that sends no such header is logged (`forwarded_for_missing`,
+  once an hour) and named by `sign-in status`, and so is the header from an address that isn't listed (`forwarded_for_unlisted`). **A proxy that
+  passes on what the client wrote can't be told**: look at its configuration. Once sign-in is on, a wrong password logs `sign_in_refused` with the `address` that
   counted; it must be the client's, also when the client sends an `X-Forwarded-For` of its own.
 - List the proxies' own addresses, not the network they are in. Whoever connects from a listed address can claim to be
   anyone, and with a wide range such as `10.0.0.0/8` every client inside it counts as a proxy.
@@ -157,7 +255,8 @@ while others try that account from many addresses. The browser's cookie has a ta
 sign-ins have connections of their own, up to 2 more on a node.
 
 - **It needs the KEK** (`kek.provider`, `kek.key_ref`), the same on every node. Without one there are no tags, and some tens of
-  addresses can keep people out on their known browsers too. [Rotating the KEK](secrets-kek.md#rotating-the-kek) keeps the tags
+  addresses can keep people out on their known browsers too. So `sign-in on` refuses without it; a node that starts without one while sign-in is
+  on logs the error `sign_in_without_kek`, and `sign-in status` names it. [Rotating the KEK](secrets-kek.md#rotating-the-kek) keeps the tags
   as long as the old one is in `kek.extra_key_refs`; after that a browser gets a new tag at its next sign-in.
 - It holds for the last four people who signed in on a browser.
 - **It doesn't cover new browsers.** While an account is under attack, its owner may have to wait up to an hour on a browser that isn't
@@ -183,8 +282,17 @@ the database is back. Nobody is signed out by it.
 **Limits.** During a failover a user who was just disabled may go on for those 60 seconds instead of 2. A long answer that has
 begun, such as an export or a backtest, runs to its end after a sign-out; the page doesn't show it any more.
 
+**A node that misses the switch.** Each node reads it every second. One that can't, for example because all its connections are
+taken, gets no transaction for people who haven't signed in: the database compares the switch itself. So nothing is read or written for
+the local user once sign-in is on; for a second or two such requests may get 503.
+
 ## Rolling back
 
-While sign-in is off, the release before (schema 47) runs on this schema as it did. **Once sign-in is on, it can't:** it
-knows no users, so the database gives it no transaction (`PD401`), it answers 503, and it can't hold the alerting
-lease.
+**The oldest release to go back to while sign-in is on is the one before this one** (schema 49, with the Users page). It knows sign-in,
+but not who a transaction is for, so everybody's Personal area looks empty there and nothing can be saved in it. Nothing is lost:
+the boards are back with this release. While sign-in is off, both show the same.
+
+To go back further, turn sign-in off first. A release that knows no sign-in (schema 47 and before) gets no transaction from the database
+while it is on (`PD401`), answers 503, and can't hold the alerting lease. Those releases don't start on this schema anyway.
+
+An older release refuses a configuration with `bootstrap.sign_in`. It is only read by the first `migrate`; take it out afterwards.

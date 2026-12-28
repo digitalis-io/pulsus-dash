@@ -49,7 +49,7 @@ type AcquireResult struct {
 // Member is a live serve process (members row, T11 §4.6). Stats is the JSON of members.stats (nil
 // is NULL), built per heartbeat: "querySourceWedged": true after the evaluator abdicated (#569),
 // "pulsusdb": {"okAtMs", "failingSinceMs"}, the prober's object, while candidacy lasts (#593), and
-// "hostMismatchAtMs", when a request last came with an Origin that isn't its Host (#60).
+// what sign-in needs to know of the process (#60, auth.Service.Stats).
 type Member struct {
 	Instance             uuid.UUID
 	Name, Version        string
@@ -73,6 +73,10 @@ const CapWebhookAuthV1 = "webhook_auth_v1" // #nosec G101 -- a capability name, 
 // CapSessionsV1 is the capability of a binary that knows sign-in (#60): while sign-in is on, only a process
 // that declares it may take or renew a job lease (the job_leases_sign_in_bar trigger).
 const CapSessionsV1 = "sessions_v1"
+
+// CapSignInV1 is the capability of a binary that keeps Personal boards to their owner in the database too, and knows
+// what the day of sign-in does (#60 part E, migration 50): sign-in is only turned on while every live member has it.
+const CapSignInV1 = "sign_in_v1"
 
 // CapTrustedProxies is the capability of a process whose server.trusted_proxies is set, an empty list
 // included (#60): it can tell clients apart by address, and without that sign-in doesn't run.

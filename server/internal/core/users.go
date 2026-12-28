@@ -77,4 +77,30 @@ type UserView struct {
 	Password       PasswordState
 	TemporaryUntil *time.Time
 	Kept           string
+	// Boards is how many live boards they have in Personal: all an administrator learns of them.
+	Boards int64
+}
+
+// ErrSignInOn is a write for the local principal after sign-in was turned on; nothing was written.
+var ErrSignInOn = errors.New("sign-in is on, and nobody has signed in")
+
+// ErrUserActive is an administrator who would take over the Personal boards of somebody who isn't disabled
+// (users.active); nothing was written.
+var ErrUserActive = errors.New("only the boards of a disabled user can be moved or deleted")
+
+// ErrNoPersonalBoards is a move or deletion of the boards of a disabled user who has none (users.no_boards); nothing was written.
+var ErrNoPersonalBoards = errors.New("the user has no Personal boards")
+
+// LiveMember is a live serve process with what sign-in asks of it (#60 part E). KEK is the id of the key it wraps with, ""
+// without one or on an older release, and ExtraKEKs those it only reads with. The marks are requests of the last 24 hours:
+// HostMismatch, an Origin that wasn't the Host; ForwardedMissing, a listed proxy without X-Forwarded-For;
+// ForwardedUnlisted, that header from an address that isn't listed.
+type LiveMember struct {
+	Name, Version string
+	Capabilities  []string
+	KEK           string
+	ExtraKEKs     []string
+	// PublicURL: "secure" for https or localhost, "http" where nobody could sign in, "" when it isn't set.
+	PublicURL                                         string
+	HostMismatch, ForwardedMissing, ForwardedUnlisted bool
 }

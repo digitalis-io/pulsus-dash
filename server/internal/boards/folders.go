@@ -208,10 +208,12 @@ func (s *Service) Tree(ctx context.Context, rc *core.RequestCtx) (core.BoardTree
 	var out core.BoardTree
 	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		out, err = tx.BoardTree(ctx, rc.Actor.ID)
+		if out, err = tx.BoardTree(ctx, rc.Actor.ID); err != nil {
+			return err
+		}
+		out.Private, err = tx.SignInOn(ctx)
 		return err
 	})
-	out.Private = s.private
 	return out, err
 }
 
@@ -399,8 +401,8 @@ func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid str
 }
 
 // boardFolder is the id of the live folder uid for a board write, held FOR SHARE until COMMIT, and whether
-// it is personal. The root of an area is made when missing and never held: it can't be deleted or moved,
-// and a hold would wait for folder writes. A caller without an id has no Personal area.
+// it is personal. The root of an area is made when missing. Shared's is never held: it can't be deleted or moved,
+// and a hold would wait for folder writes. Personal's is held, since the whole area can be shared (#60). A caller without an id has no Personal area.
 func (s *Service) boardFolder(ctx context.Context, tx *store.OrgTx, viewer uuid.UUID, uid string) (uuid.UUID, bool, error) {
 	if uid == core.RootFolder {
 		id, err := tx.EnsureRootFolder(ctx)
@@ -410,7 +412,7 @@ func (s *Service) boardFolder(ctx context.Context, tx *store.OrgTx, viewer uuid.
 		return uuid.Nil, false, err
 	}
 	if uid == core.PersonalFolder && viewer != uuid.Nil {
-		id, err := tx.EnsurePersonalRoot(ctx, viewer, s.newUID)
+		id, err := tx.HoldPersonalRoot(ctx, viewer, s.newUID)
 		return id, true, err
 	}
 	id, personal, err := tx.ShareFolder(ctx, viewer, uid)

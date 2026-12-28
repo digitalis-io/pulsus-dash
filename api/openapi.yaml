@@ -151,6 +151,40 @@ paths:
         '409': { description: 'As editUser', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/UserConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'The database doesn''t answer, or hint.reason sign_in.busy', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/users/{id}/boards/share:
+    post:
+      operationId: shareUserBoards
+      x-permission: user.manage
+      tags: [users]
+      description: Moves the Personal area of a disabled user to Shared, as one folder named after them, when If-Match equals the etag.  No body. Hand-written handler; excluded from server generation.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: The user, the boards moved and the folder, content: { application/json: { schema: { $ref: '#/components/schemas/UserBoards' } } } }
+        '400': { description: A malformed If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: No such user, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'Changed since it was read (UserConflict, hint.reason users.changed), or hint.reason users.active (only a disabled user''s), users.no_boards (nothing is left), users.boards (too many at once) or sign_in.off', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/UserConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: The database doesn't answer, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/users/{id}/boards:
+    delete:
+      operationId: deleteUserBoards
+      x-permission: user.manage
+      tags: [users]
+      description: Deletes the boards and folders in the Personal area of a disabled user, when If-Match equals the etag. No body. Hand-written handler; excluded from server generation.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: The user and the number of boards deleted, content: { application/json: { schema: { $ref: '#/components/schemas/UserBoards' } } } }
+        '400': { description: A malformed If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The role user.manage needs, or the caller is no active administrator any more', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: No such user, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'Changed since it was read (UserConflict, hint.reason users.changed), or hint.reason users.active (only a disabled user''s), users.no_boards (nothing is left), users.boards (too many at once) or sign_in.off', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/UserConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: The database doesn't answer, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/csp-report:
     post:
       operationId: postCspReport
@@ -1793,7 +1827,17 @@ components:
         kept: { type: string, enum: [last_admin, self], description: 'Why the caller cannot change the role, disable the user or give a temporary password; absent when they can' }
         createdAt: { type: string, format: date-time }
         lastSignInAt: { type: string, format: date-time, description: Absent before the first sign-in }
+        personalBoards: { type: integer, format: int64, description: 'How many boards they have in Personal, all that anybody else learns of them; absent for none' }
         etag: { type: string, description: The value of If-Match without its quotes }
+    UserBoards:
+      type: object
+      additionalProperties: false
+      required: [user, boards]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        boards: { type: integer, format: int64 }
+        folder: { type: string, description: The uid of the folder in Shared }
+        title: { type: string }
     UserList: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/User' } } } }
     UserNew:
       type: object

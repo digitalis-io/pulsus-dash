@@ -101,7 +101,7 @@ func (e *authEnv) serve(p auth.Proxies) (*auth.Service, *httptest.Server) {
 	e.t.Cleanup(stop)
 	go svc.Watch(ctx)
 	bs := boardsvc.New(db, nil)
-	srv := httptest.NewServer(New(Deps{Logger: log, Assets: e.assets, Auth: svc, Org: e.org, Bootstrap: db.BootstrapView, Boards: bs, Folders: bs, Now: time.Now,
+	srv := httptest.NewServer(New(Deps{Logger: log, Assets: e.assets, Auth: svc, Leavers: bs, Org: e.org, Bootstrap: db.BootstrapView, Boards: bs, Folders: bs, Now: time.Now,
 		AlertFeed: feed.New(feed.Options{RuleRead: core.AllRuleIDsReadable})}))
 	e.t.Cleanup(srv.Close)
 	return svc, srv
@@ -154,7 +154,7 @@ func (e *authEnv) sendTo(base string, jar map[string]string, method, path, body 
 	for i := 0; i+1 < len(kv); i += 2 {
 		r.Header.Add(kv[i], kv[i+1])
 	}
-	resp, err := http.DefaultClient.Do(r)
+	resp, err := http.DefaultClient.Do(r) // #nosec G704 -- the test's own server
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -204,6 +204,44 @@ func TestSignInOff(t *testing.T) {
 }
 
 // On, nobody gets past the gateway without a session, and with one only as far as the role goes (#60).
+// Sign-in turned on, and a server that hasn't read it yet: from that moment no request is served for the local user, since the database
+// refuses it (#60 part E).
+func TestSignInNotReadYet(t *testing.T) {
+	authClusters(t, func(e *authEnv) {
+		paths := []string{"/api/dash/v1/boards", "/api/dash/v1/board-tree", "/api/dash/v1/me/starred-boards", bootstrapPath}
+		for _, p := range paths {
+			e.want("off, "+p, e.send(nil, "GET", p, ""), 200, "")
+		}
+		unread := 0
+		for round := range 8 {
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE install_state SET sign_in_since = now()")
+			for i := range paths {
+				p := paths[(i+round)%len(paths)] // each is the first once
+				off := !e.svc.On()
+				a := e.send(nil, "GET", p, "")
+				if a.status != 401 && (a.status != 503 || p != bootstrapPath) {
+					t.Errorf("GET %s, the switch not read %v: %d %s", p, off, a.status, a.raw)
+				}
+				if off {
+					unread++
+					// The page that was turned away asks this next, and would go on if it heard that sign-in is off.
+					if o := e.send(nil, "GET", authOptionsPath, ""); p != "/api/dash/v1/me/starred-boards" && !strings.Contains(o.raw, `"sign_in":true`) {
+						t.Errorf("after GET %s: %s", p, o.raw)
+					}
+				}
+			}
+			e.want("a write", e.send(nil, "POST", "/api/dash/v1/boards", `{"spec":{"title":"x","panels":[],"sections":[]},"folder":"personal"}`), 401, "signed_out")
+			e.turn(false)
+		}
+		if unread == 0 {
+			t.Error("the server had always read the switch: nothing was tested")
+		}
+		if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM boards"); n != 0 {
+			t.Errorf("%d boards were written", n)
+		}
+	})
+}
+
 func TestSignInOn(t *testing.T) {
 	authClusters(t, func(e *authEnv) {
 		e.turn(true)

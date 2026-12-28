@@ -332,6 +332,107 @@ func (e *areaEnv) personalRoot(t *testing.T) string {
 	return storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM folders WHERE owner_id = $1 AND parent_id IS NULL", e.user.Actor.ID)
 }
 
+// Part of itest:signin-local-personal and itest:leaver-boards (#60 part E): alert rules find the boards of an area that is shared as a
+// whole, a deleted one as deleted, and only a leaver's boards forget what came before.
+func TestSharedAreaLinks(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newAreaEnv(t, c)
+			leaver := e.user
+			e.user = e.rc()
+			owner, err := store.Open(linkCtx(t), e.tdb.OwnerURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(owner.Close)
+			for _, x := range []struct {
+				who   *core.RequestCtx
+				share func(ctx context.Context, tx *store.OrgTx) (core.AreaShared, error)
+				db    *store.Db
+				since string
+			}{
+				{e.rc(), func(ctx context.Context, tx *store.OrgTx) (core.AreaShared, error) {
+					a, _, err := boards.New(owner, nil).ShareLocalArea(ctx, tx)
+					return a, err
+				}, owner, "null"},
+				{leaver, func(ctx context.Context, tx *store.OrgTx) (core.AreaShared, error) {
+					return e.boards.ShareLeaver(ctx, tx, core.User{ID: leaver.Actor.ID, Name: "Cleo"})
+				}, e.app, "1"},
+			} {
+				e.user = x.who
+				sub := e.folder(t, "Sub", core.PersonalFolder)
+				board, dead := e.board(t, "Lag", sub), e.board(t, "Dead", core.PersonalFolder)
+				rule := e.rule(t, "on both", board, dead)
+				if err := e.boards.DeleteBoard(linkCtx(t), e.user, dead, 1); err != nil {
+					t.Fatal(err)
+				}
+				if s := e.state(t, rule, board); s != "unlinked·boardMissing@0" {
+					t.Fatalf("before: %s", s)
+				}
+				storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO users (org_id, id, email, display_name, role, active) VALUES ($1, $2, 'cleo@example.org', 'Cleo', 'editor', false) ON CONFLICT DO NOTHING", uuid.UUID(e.org), leaver.Actor.ID)
+				var a core.AreaShared
+				if err := x.db.Tx(linkCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+					var err error
+					a, err = x.share(ctx, tx)
+					return err
+				}); err != nil || a.Boards != 1 {
+					t.Fatalf("share: %+v, %v", a, err)
+				}
+				if s, d := e.state(t, rule, board), e.state(t, rule, dead); s != "inSync@1" || d != "unlinked·boardDeleted@1" {
+					t.Errorf("%s: the links are %s and %s", a.Title, s, d)
+				}
+				if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT coalesce(shared_version::text, 'null') FROM boards WHERE uid = $1", board); got != x.since {
+					t.Errorf("%s: shared_version is %s, want %s", a.Title, got, x.since)
+				}
+				if n, err := e.sweep(linkCtx(t)); err != nil || n != 0 {
+					t.Errorf("the sweeper had %d boards left, %v", n, err)
+				}
+			}
+		})
+	}
+}
+
+// Deleted boards that no rule links to don't count against what one move may take: nobody could get rid of them.
+func TestSharedAreaDeletedBoards(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newAreaEnv(t, c)
+			e.user = e.rc()
+			owner, err := store.Open(linkCtx(t), e.tdb.OwnerURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(owner.Close)
+			for i := range 4 {
+				uid := e.board(t, fmt.Sprint("b", i), core.PersonalFolder)
+				if i > 1 {
+					if err := e.boards.DeleteBoard(linkCtx(t), e.user, uid, 1); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			share := func(most int) (core.AreaShared, error) {
+				s := boards.New(owner, nil)
+				s.SetMoveMax(most)
+				var a core.AreaShared
+				err := owner.Tx(linkCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+					var err error
+					a, _, err = s.ShareLocalArea(ctx, tx)
+					return err
+				})
+				return a, err
+			}
+			var fe *core.FolderError
+			if _, err := share(1); !errors.As(err, &fe) || fe.Key != core.FolderMoveTooLarge {
+				t.Errorf("two live boards of one allowed: %v", err)
+			}
+			if a, err := share(2); err != nil || a.Boards != 2 {
+				t.Errorf("two live and two deleted boards of two allowed: %+v, %v", a, err)
+			}
+		})
+	}
+}
+
 // oneTeam reads the rules of one team; it may do everything else.
 type oneTeam struct {
 	authz.Roles
@@ -363,11 +464,12 @@ func TestAreaConfirm(t *testing.T) {
 				return storetest.QueryString(t, e.tdb.SuperURL, `SELECT (SELECT string_agg(f::text, ',' ORDER BY id) FROM folders f) || (SELECT string_agg(b::text, ',' ORDER BY id) FROM boards b)
 					|| (SELECT string_agg(r::text, ',' ORDER BY id) FROM alert_rules r) || (SELECT string_agg(l::text, ',' ORDER BY l::text) FROM alert_rule_links l) || (SELECT count(*) FROM audit_events)`)
 			}
+			// Personal is private once people sign in.
 			svc := func(a core.Authorizer, private bool) *boards.Service {
-				s := boards.NewWith(e.app, nil, boards.Options{Authz: a})
-				s.SetPrivate(private)
-				return s
+				storetest.Exec(t, e.tdb.SuperURL, "UPDATE install_state SET sign_in_since = CASE WHEN $1 THEN now() END", private)
+				return boards.NewWith(e.app, nil, boards.Options{Authz: a})
 			}
+			ctx := store.WithViewer(linkCtx(t), e.user.Actor.ID)
 			all, none := oneTeam{team: "payments"}, oneTeam{team: "search"}
 			personal, root := core.PersonalFolder, core.RootFolder
 			before := rows()
@@ -387,9 +489,9 @@ func TestAreaConfirm(t *testing.T) {
 				s := svc(x.a, x.private)
 				var err error
 				if x.board != "" {
-					err = s.MoveBoard(linkCtx(t), e.user, x.board, core.BoardMove{Folder: personal})
+					err = s.MoveBoard(ctx, e.user, x.board, core.BoardMove{Folder: personal})
 				} else {
-					_, err = s.UpdateFolder(linkCtx(t), e.user, f, core.FolderChange{Parent: &personal})
+					_, err = s.UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &personal})
 				}
 				var ce *core.MoveConfirmError
 				if !errors.As(err, &ce) || *ce != *x.want {
@@ -402,20 +504,21 @@ func TestAreaConfirm(t *testing.T) {
 			// Nothing to ask: no rule and no privacy, or a move that gives.
 			s := svc(all, false)
 			for _, to := range []string{personal, root, personal} {
-				if err := s.MoveBoard(linkCtx(t), e.user, alone, core.BoardMove{Folder: to}); err != nil {
+				if err := s.MoveBoard(ctx, e.user, alone, core.BoardMove{Folder: to}); err != nil {
 					t.Errorf("a board without rules to %s: %v", to, err)
 				}
 			}
-			if err := svc(all, true).MoveBoard(linkCtx(t), e.user, alone, core.BoardMove{Folder: root}); err != nil {
+			if err := svc(all, true).MoveBoard(ctx, e.user, alone, core.BoardMove{Folder: root}); err != nil {
 				t.Errorf("sharing, once people sign in: %v", err)
 			}
-			if _, err := s.UpdateFolder(linkCtx(t), e.user, f, core.FolderChange{Parent: &personal, Confirm: true}); err != nil {
+			if _, err := s.UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &personal, Confirm: true}); err != nil {
 				t.Errorf("the confirmed move: %v", err)
 			}
 			// Inside Personal and back nothing is asked, once people sign in too.
+			svc(all, false)
 			inner := e.folder(t, "Inner", personal)
 			for _, to := range []string{inner, personal, root} {
-				if _, err := svc(all, true).UpdateFolder(linkCtx(t), e.user, f, core.FolderChange{Parent: &to}); err != nil {
+				if _, err := svc(all, true).UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &to}); err != nil {
 					t.Errorf("from Personal to %s: %v", to, err)
 				}
 			}

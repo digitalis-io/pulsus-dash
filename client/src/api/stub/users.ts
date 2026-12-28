@@ -4,6 +4,7 @@ import {
   UserChangedError,
   type TemporaryPassword,
   type User,
+  type UserBoards,
   type UserEdit,
   type UserNew,
   type UsersApi,
@@ -56,7 +57,7 @@ export class StubUsers implements UsersApi {
         password: 'temporary',
         temporaryUntil: this.at(2 * DAY),
       }),
-      one('u-dora', 'Dora Lind', { active: false }),
+      one('u-dora', 'Dora Lind', { active: false, personalBoards: 2 }),
     ];
   }
 
@@ -70,9 +71,14 @@ export class StubUsers implements UsersApi {
     return { ...r, ...this.kept(r) };
   }
 
-  private take(id: string, etag: string): Row {
+  private of(id: string): Row {
     const r = this.rows.find((x) => x.id === id);
     if (r === undefined) throw new ApiError('notFound', 'user not found');
+    return r;
+  }
+
+  private take(id: string, etag: string): Row {
+    const r = this.of(id);
     if (r.etag !== etag) throw new UserChangedError(this.view(r));
     return r;
   }
@@ -130,5 +136,28 @@ export class StubUsers implements UsersApi {
     if (kept !== undefined) throw refuse(`users.${kept}`);
     r.etag = String(Number(etag) + 1);
     return this.answer(r);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await -- as above
+  async shareBoards(id: string, etag: string): Promise<UserBoards> {
+    const boards = this.empty(id, etag);
+    const user = this.view(this.of(id));
+    return { user, boards, folder: `from-${id}`, title: `From ${user.name}` };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await -- as above
+  async deleteBoards(id: string, etag: string): Promise<UserBoards> {
+    const boards = this.empty(id, etag);
+    return { user: this.view(this.of(id)), boards };
+  }
+
+  private empty(id: string, etag: string): number {
+    const r = this.take(id, etag);
+    if (r.active) throw refuse('users.active');
+    const n = r.personalBoards ?? 0;
+    if (n === 0) throw refuse('users.no_boards');
+    delete r.personalBoards;
+    r.etag = String(Number(etag) + 1);
+    return n;
   }
 }

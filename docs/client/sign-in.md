@@ -87,6 +87,8 @@ page opened by a role that may only look is locked as a managed rule is. Losing 
 `i18n/messages.users.ts`, and the calls `api/users.ts`: `Api.users()` loads both sides' code with the page, so the first load has only the route.
 
 - **It decides nothing.** `kept` in a user says what is disabled and why; `sign_in.off` turns the page into a notice.
+- **The boards of a disabled person** (`personalBoards`) are offered to Shared or for deletion, in the same dialog as the other questions. After a
+  move the menu's tree is read again.
 - **A temporary password** is in the state of the dialog that shows it, never in a query's or mutation's cache: so there is no
   `useMutation` here. The dialog can't be closed while the answer is on its way, `useUnsaved` keeps the tab from reloading
   over it, and `useStay` holds Back.
@@ -97,5 +99,5 @@ page opened by a role that may only look is locked as a managed rule is. Losing 
 ## Tests
 
 `unit:session-gate`, `unit:session-end`, `unit:sign-in-card`, `unit:storage-keys`, `unit:can`, `unit:users-page`; `e2e:sign-in`, `e2e:sign-in-dev-server`,
-`e2e:session-ends-while-editing`, `e2e:session-other-user`, `e2e:sign-out-leaves-nothing`, `e2e:users-page`, `golden:sign-in`, `golden:users`. The browser tests need
-[a second database](../development/build-and-ci.md#end-to-end-tests).
+`e2e:session-ends-while-editing`, `e2e:session-other-user`, `e2e:sign-out-leaves-nothing`, `e2e:switch-while-editing`, `e2e:users-page`, `golden:sign-in`, `golden:users`. The browser tests need
+[a second database, and a third for the switch](../development/build-and-ci.md#end-to-end-tests).

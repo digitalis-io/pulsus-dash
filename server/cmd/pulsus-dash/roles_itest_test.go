@@ -7,9 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,8 +22,73 @@ import (
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
+
+// serverLoops are the packages whose loops in serve open transactions (#60 part E).
+var serverLoops = []string{"alerting/backlog", "alerting/dispatch", "alerting/eval", "alerting/feed", "alerting/incidents", "alerting/leader",
+	"alerting/provision", "alerting/watchdog", "linkstate", "notify", "rca", "retention"}
+
+// bindings notes who each transaction is for, by the packages that opened it.
+type bindings struct {
+	mu sync.Mutex
+	by map[string]map[string]bool
+}
+
+const ourPackages = "github.com/digitalis-io/pulsus-dash/server/internal/"
+
+func (b *bindings) note(viewer *string) {
+	who := "nobody"
+	if viewer != nil {
+		who = *viewer
+	}
+	pcs := make([]uintptr, 64)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
+	var pkgs []string
+	for {
+		f, more := frames.Next()
+		if p, ok := strings.CutPrefix(f.Function, ourPackages); ok {
+			dir, name := path.Split(p)
+			p = dir + strings.SplitN(name, ".", 2)[0]
+			if p != "store" && !slices.Contains(pkgs, p) {
+				pkgs = append(pkgs, p)
+			}
+		}
+		if !more {
+			break
+		}
+	}
+	if slices.Contains(pkgs, "gateway") {
+		return // a request
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, p := range pkgs {
+		if b.by[p] == nil {
+			b.by[p] = map[string]bool{}
+		}
+		b.by[p][who] = true
+	}
+}
+
+func (b *bindings) of(pkg string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.Join(slices.Sorted(maps.Keys(b.by[pkg])), ", ")
+}
+
+func (b *bindings) others() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []string
+	for p, who := range b.by {
+		if len(who) != 1 || !who["system"] {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, ", ")
+}
 
 // itest:alerting-without-session (#60, T06-023): with sign-in on, alert rules are evaluated and notifications sent
 // whoever is there and whatever they may do. An editor makes a rule; then every user is disabled and every session
@@ -67,6 +136,21 @@ func TestAlertingWithoutSession(t *testing.T) {
 			}
 			storetest.Exec(t, db.SuperURL, "UPDATE install_state SET sign_in_since = now()")
 
+			// Work for the loops that run at the start: a retention class, and a link that nobody has looked at, of a paused rule.
+			for _, sql := range []string{
+				`INSERT INTO folders (org_id, id, uid, title, path) VALUES ($1, gen_random_uuid(), 'root', 'Root', '/') ON CONFLICT DO NOTHING`,
+				`INSERT INTO retention_policies (org_id, domain, rclass, changed_at) VALUES ($1, 'alert_history', 13, now())`,
+				`INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard, paused)
+					SELECT $1, gen_random_uuid(), 'gone', f.id, gen_random_uuid(), 'Gone', 'threshold', 1, 1, 0, true FROM folders f WHERE f.org_id = $1`,
+				`INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source)
+					SELECT $1, r.id, 1, '{}', 1, sha256('x'), 'local', 'ui' FROM alert_rules r WHERE r.org_id = $1`,
+				`INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash)
+					SELECT $1, r.id, 'b', 'p', '{A}', true, 1, sha256('x'), sha256('x') FROM alert_rules r WHERE r.org_id = $1`,
+			} {
+				storetest.Exec(t, db.SuperURL, sql, org)
+			}
+			bound := &bindings{by: map[string]map[string]bool{}}
+			store.SetBindHook(bound.note)
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
@@ -81,6 +165,7 @@ func TestAlertingWithoutSession(t *testing.T) {
 				_ = ln.Close()
 			})
 			s.waitReady(t)
+			defer store.SetBindHook(nil)
 			defer s.stop(t)
 
 			var cookies []string
@@ -142,6 +227,14 @@ func TestAlertingWithoutSession(t *testing.T) {
 			waitUntil(t, 2*time.Minute, "the resolved notification", func() bool { ps := hook.Posts(); return status(ps[len(ps)-1]) == "resolved" })
 			beat.WaitArrival(t, since, 90*time.Second)
 
+			for _, l := range serverLoops {
+				if got := bound.of(l); got != "system" {
+					t.Errorf("%s opens transactions for %q, want system alone", l, got)
+				}
+			}
+			if got := bound.others(); got != "" {
+				t.Errorf("transactions for nobody or a person outside a request: %s", got)
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			for _, r := range asked {

@@ -159,6 +159,19 @@ Every statement on `boards` or `folders` in `server/queries` has a comment that 
 statement outside `server/queries`. To add a statement, choose the audience first; add to `systemStatements` only what
 answers nothing to a person.
 
+**The database does it again (#60, migration 50).** Row security by viewer on `folders`, `boards`, `board_versions` and `board_imports` hides
+other people's Personal areas from a statement that forgets its filter (`TestBoardRowSecurity`). Who the viewer is comes from the context:
+
+| The context | Set by | Sees |
+|---|---|---|
+| `store.WithViewer(ctx, user)` | `requestCtx`, for the caller | Shared, and the user's own area |
+| `store.WithSystem(ctx)` | `serve`, for its loops: evaluating, delivering, sweeping, pruning | everything |
+| neither | nobody | Shared alone while sign-in is on; everything while it is off, as the release before, which names nobody |
+
+So a statement for everyone must do without a folder it can't see: a rule left in a Personal folder joins it with `LEFT JOIN` and reads as `root`.
+What an administrator may do about other people's areas goes through functions: `personal_board_counts` (numbers only),
+`leaver_share_area` and `leaver_delete_area`, which refuse anybody who isn't disabled.
+
 A lock may wait while the board goes to another area. So `LockBoard` and `LockSharedBoard` look before the lock,
 which keeps them from waiting on a board the caller may not see, and again after it.
 

@@ -1,5 +1,12 @@
 /** The server with sign-in on, and its people (`tools/e2e/serve.sh signin`): of a throwaway database. */
-import { expect, request, type BrowserContext, type Page } from '@playwright/test';
+import {
+  expect,
+  request,
+  type APIRequestContext,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test';
+import { BOARDS_API } from './boardApi.ts';
 
 /** It needs a database of its own (docs/development/build-and-ci.md#end-to-end-tests). */
 export const NO_SIGN_IN = process.env['E2E_PG_SIGNIN_OWNER_URL'] === undefined;
@@ -43,4 +50,24 @@ export async function endSession(context: BrowserContext, base = SIGN_IN_BFF): P
   const r = await other.post(`${base}/auth/logout`);
   expect(r.status()).toBe(204);
   await other.dispose();
+}
+
+export const veil = (page: Page) => page.locator('[data-page-cover]');
+
+interface Head {
+  readonly version: number;
+  readonly title: string;
+  readonly updated_by: { readonly name: string };
+}
+export const head = async (request: APIRequestContext, uid: string): Promise<Head> =>
+  (await (await request.get(`${BOARDS_API}/${uid}`)).json()) as Head;
+
+/** Gives a panel another title in Edit mode. */
+export async function rename(page: Page, from: string, to: string): Promise<void> {
+  await page.getByRole('button', { name: `Panel menu: ${from}` }).click();
+  await page.getByRole('menuitem', { name: 'Edit panel' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit panel' });
+  await editor.getByRole('textbox', { name: 'Title' }).fill(to);
+  await editor.getByRole('button', { name: 'Done' }).click();
+  await expect(editor).toBeHidden();
 }

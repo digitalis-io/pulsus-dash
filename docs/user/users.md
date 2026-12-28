@@ -20,10 +20,24 @@ nothing by itself: at their first sign-in they choose a password of their own. I
 |---|---|
 | Edit… | Another name or role. A role holds at once, on pages that are open too |
 | New temporary password… | For somebody who has forgotten theirs. The old one stops working and they are signed out everywhere |
-| Disable… | They are signed out everywhere and can't sign in. Their boards, rules and history stay. Users aren't deleted |
+| Disable… | They are signed out everywhere and can't sign in. Their boards, rules and history stay. Users aren't deleted. For their personal boards see [below](#the-boards-of-somebody-who-left) |
 | Enable… | They can sign in again, with the role and the password from before |
 
 On other servers of the same installation all this holds within 2 seconds.
+
+## The boards of somebody who left
+
+Personal boards are closed to everybody but their owner, to administrators too. That is a rule, not a safe: an administrator who gives somebody a
+new temporary password can sign in as them and open their boards. The person is signed out by it, and the audit log has it. When you disable somebody, their row says how many there
+are, and nobody can open them. They stay until you enable the person again, or choose in the menu of their row:
+
+| In the row's menu | What it does |
+|---|---|
+| Move their boards to Shared… | Their whole Personal area becomes one folder in Shared, **From** and their name, with the folders in it. Everybody sees those boards then |
+| Delete their boards… | Deletes them, with their folders. It can't be taken back here |
+
+Both are asked first and only offered for somebody who is disabled. When another administrator was faster, the page says that nothing is left. If they are enabled later, they start with an empty Personal area. Boards they
+had in Shared aren't concerned.
 
 ## What it won't do
 

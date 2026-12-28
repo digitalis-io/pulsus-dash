@@ -472,12 +472,13 @@ func TestFolderRLS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, sql := range []string{
-				"UPDATE folders SET parent_id = $2 WHERE org_id = $1",
-				"UPDATE boards SET folder_id = $2 WHERE org_id = $1",
+			for sql, want := range map[string]string{
+				"UPDATE folders SET parent_id = $2 WHERE org_id = $1": "23503",
+				// Row security by viewer (#60) looks for the folder first, and finds none.
+				"UPDATE boards SET folder_id = $2 WHERE org_id = $1": "42501",
 			} {
-				if code := storetest.OrgExecCode(t, db.AppURL, uuid.UUID(a), sql, uuid.UUID(a), theirs); code != "23503" {
-					t.Errorf("%s with another organisation's folder: SQLSTATE %q, want 23503", sql, code)
+				if code := storetest.OrgExecCode(t, db.AppURL, uuid.UUID(a), sql, uuid.UUID(a), theirs); code != want {
+					t.Errorf("%s with another organisation's folder: SQLSTATE %q, want %s", sql, code, want)
 				}
 			}
 			if after := state(); after != before {
