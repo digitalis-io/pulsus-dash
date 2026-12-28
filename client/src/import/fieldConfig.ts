@@ -22,9 +22,21 @@ import {
 } from '../boards/fields';
 import { at as path, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { changesValues, isStyle, ownStyle, settle, type Styled } from './lineStyle';
-import { fixedColourOf, joinColours, nearColour, ownColour, Shared } from './colours';
+import {
+  cutOverrides,
+  fixedColourOf,
+  joinColours,
+  mayMeet,
+  nearColour,
+  ownColour,
+  sharedColours,
+  uncoloured,
+  type Clear,
+  type Read,
+} from './colours';
 import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
+import { fieldThresholds } from './thresholds';
 import { importUnit } from './units';
 
 /** Where a source's query went: a ref here, or a name or pattern in a packed one; null when it is not in this panel. */
@@ -91,18 +103,13 @@ const VALUE_STYLES = new Set(['custom.stacking', 'custom.transform', 'custom.hid
  * One override's properties as ours, for a panel of `kind` with the `custom` members `panel`, and what of them has
  * no place there.
  */
-function propsOf(
-  xs: readonly unknown[],
-  kind: DataVisKind,
-  panel: Rec,
-  notes: Note[],
-  at: string,
-  shared: Shared,
-) {
+function propsOf(xs: readonly unknown[], kind: DataVisKind, panel: Rec, notes: Note[], at: string) {
   const takes = FIELD_KIND_PROPS[kind]?.set ?? [];
   const set: FieldProps = {};
   const lost = { look: [] as string[], values: [] as string[] };
   const mine: Record<string, unknown> = {};
+  let colour: unknown;
+  let source: string | undefined;
   for (const p of xs) {
     const id = text(p, 'id');
     const v = own(p, 'value');
@@ -154,13 +161,12 @@ function propsOf(
         (flag(v, 'viz') || flag(v, 'graph') ? lost.values : lost.look).push(id);
         break;
       case 'color': {
+        colour = v;
         const named = fixedColourOf(v);
         const got = named === null || !takes.includes('colour') ? null : ownColour(named, kind);
-        if (named === null || got === null) lost.look.push(id);
-        else {
-          set.colour = got;
-          shared.add(named, got);
-        }
+        if (named === null || got === null) break;
+        set.colour = got;
+        source = named;
         break;
       }
       case 'mappings': {
@@ -181,7 +187,7 @@ function propsOf(
   lost.look.push(...got.look.map((k) => `${CUSTOM}${k}`));
   lost.values.push(...got.values.map((k) => `${CUSTOM}${k}`));
   if (Object.keys(got.style).length > 0) set.style = got.style;
-  return { set, lost, mine };
+  return { set, lost, mine, colour, source };
 }
 
 function matcherOf(m: unknown, refOf: RefPlace): FieldMatcher | 'elsewhere' | null {
@@ -214,35 +220,94 @@ const count = (xs: readonly string[]): string =>
     })
     .join(', ');
 
+/** What an import knows of a panel's colours before it reads its overrides. */
+export interface Colouring {
+  /** Its thresholds colour the tiles here, or its figures have the text's colour: no colour of its own would show. */
+  readonly none: boolean;
+  /** Its series have the names here that they have in the source, so names can be joined into a pattern. */
+  readonly named: boolean;
+}
+
+/** The kinds that the source colours by thresholds where the file says nothing. */
+const JUDGED: readonly DataVisKind[] = ['stat', 'gauge', 'bargauge'];
+
+/** Whether the thresholds of `defaults` give some value a state. */
+function givesStates(defaults: Rec): boolean {
+  const got = fieldThresholds(defaults, false);
+  return got.thresholds !== undefined || got.codes.some((c) => c !== 'fixedColour');
+}
+
+/** Whether an override's properties colour its fields by thresholds that give a state, where the panel's don't. */
+function backOnStates(
+  props: readonly unknown[],
+  colour: unknown,
+  d: Rec,
+  kind: DataVisKind,
+): boolean {
+  const mode = text(d, 'color', 'mode');
+  const judged = mode === 'thresholds' || (mode === '' && JUDGED.includes(kind));
+  if (judged || text(colour, 'mode') !== 'thresholds') return false;
+  const mine = props.find((p) => text(p, 'id') === 'thresholds');
+  return givesStates(mine === undefined ? d : { ...d, thresholds: own(mine, 'value') });
+}
+/** What such an override loses here, in the report. */
+const STATES = 'color thresholds';
+
 /**
  * The overrides of a kind with fields but a table, all of them: the caller cuts them to what a panel holds.
- * `panel`: its `custom` members.
+ * `d`: its defaults; `all`: the override that gives every series the panel's one colour, or null.
+ *
+ * A colour that a later override takes away, for a scheme or a colour that has no place here, isn't written, since
+ * the field would look like something that the source doesn't show; the panel's own neither, as no override can take it back.
  */
-export function importOverrides(
+function importOverrides(
   xs: readonly unknown[],
   kind: DataVisKind,
-  panel: Rec,
+  d: Rec,
   refOf: RefPlace,
   at: string,
-  shared: Shared = new Shared(),
-): { readonly overrides: FieldOverride[]; readonly notes: Note[] } {
+  all: Read | null,
+  colouring: Colouring,
+) {
+  const panel = rec(d, 'custom');
   const notes: Note[] = [];
-  const overrides: FieldOverride[] = [];
+  const reads: Read[] = all === null ? [] : [all];
   const look: string[] = [];
   const values: string[] = [];
   const styles: Styled[] = [];
+  /** The states that overrides bring back, until a later one takes them away. */
+  let states: Clear[] = [];
+  /** Takes the colours before away that `match` may be of. */
+  const clear = (match: Clear): void => {
+    reads.forEach((r, i) => {
+      if (r.set.colour === undefined || !mayMeet(match, r.match)) return;
+      reads[i] = uncoloured(r);
+      if (r !== all) look.push('color');
+    });
+  };
   for (const o of xs) {
     const props = list(o, 'properties');
     if (props.length === 0) continue;
     const here: Note[] = [];
-    const { set, lost, mine } = propsOf(props, kind, panel, here, at, shared);
+    const { set, lost, mine, colour, source } = propsOf(props, kind, panel, here, at);
     const match = matcherOf(own(o, 'matcher'), refOf);
     if (match === 'elsewhere') continue;
+    if (colour !== undefined) {
+      const same = JSON.stringify(match);
+      if (match !== null) states = states.filter((x) => JSON.stringify(x) !== same);
+      if (set.colour === undefined) {
+        const judged = backOnStates(props, colour, d, kind);
+        // Of no known series, only states count: a look alone would cost every other series its colour.
+        if (match !== null || judged) clear(match);
+        if (judged) states.push(match);
+        else look.push('color');
+      }
+    }
     look.push(...lost.look);
     values.push(...lost.values);
     notes.push(...here);
     if (Object.keys(set).length === 0) continue;
-    const { style, colour, ...rest } = set;
+    const { style, colour: mineToo, ...rest } = set;
     // Which series it is of isn't known: a look is lost, no more.
     if (
       match === null &&
@@ -250,7 +315,7 @@ export function importOverrides(
       (style === undefined || !changesValues(style))
     ) {
       look.push(...Object.keys(mine).map((k) => `${CUSTOM}${k}`));
-      if (colour !== undefined) look.push('color');
+      if (mineToo !== undefined) look.push('color');
       continue;
     }
     if (match === null) {
@@ -262,19 +327,30 @@ export function importOverrides(
       );
       continue;
     }
-    overrides.push({ match, set });
+    reads.push({ match, set, source });
     if (style !== undefined && styles.length < MAX_FIELD_OVERRIDES)
       styles.push({ match, mine, style });
   }
+  values.push(...states.map(() => STATES));
   const done = settle(styles, panel);
-  overrides.push(...done.after.map(({ match, style }) => ({ match, set: { style } })));
+  reads.push(...done.after.map(({ match, style }): Read => ({ match, set: { style } })));
   if (done.unsure.stack) notes.push(note('stackUnsure', at));
   if (done.unsure.gradient) notes.push(note('gradientUnsure', at));
-  if (look.length > 0)
-    notes.push(note('overrideDropped', at, { count: look.length, what: count(look) }));
-  if (values.length > 0)
-    notes.push(note('overrideValues', at, { count: values.length, what: count(values) }));
-  return { overrides: joinColours(overrides), notes };
+  if (colouring.none) {
+    reads.forEach((r, i) => {
+      if (r.set.colour === undefined) return;
+      reads[i] = uncoloured(r);
+      look.push('color');
+    });
+  }
+  return {
+    reads: reads.filter((r) => Object.keys(r.set).length > 0),
+    /** Whether the panel's one colour stays. */
+    all: all !== null && reads[0]?.set.colour !== undefined,
+    look,
+    values,
+    notes,
+  };
 }
 
 /** The left or right axis of a line's `custom` members; null when nothing is set. */
@@ -332,6 +408,7 @@ export function importFieldConfig(
   refOf: RefPlace,
   at: string,
   rows = false,
+  colouring: Colouring = { none: false, named: false },
 ): FieldResult {
   const notes: Note[] = [];
   const say = (code: NoteCode, args?: Record<string, string | number>): void => {
@@ -393,18 +470,26 @@ export function importFieldConfig(
     else first.push({ match: NUMBERS, set: { displayName: t } });
   }
   const mode = text(d, 'color', 'mode');
-  const shared = new Shared();
   const fixed = fixedColourOf(own(d, 'color'));
-  const all = fixed === null ? null : ownColour(fixed, kind);
   const kindTakes = FIELD_KIND_PROPS[kind];
+  const one =
+    fixed === null || kindTakes?.set.includes('colour') !== true ? null : ownColour(fixed, kind);
+  const xs = list(source, 'overrides');
+  // Every bar that is a row of a table has the one colour as well.
+  const got = importOverrides(
+    takes ? xs : [],
+    kind,
+    d,
+    refOf,
+    at,
+    one === null || fixed === null ? null : { match: NUMBERS, set: { colour: one }, source: fixed },
+    colouring,
+  );
   const byValue = mode.startsWith('continuous-');
   if (byValue) say('colourByValue', { mode });
-  else if (fixed !== null && all !== null && kindTakes?.set.includes('colour') === true) {
-    shared.add(fixed, all);
-    if (kindTakes.defaults.includes('colour')) defaults.colour = all;
-    else first.unshift({ match: NUMBERS, set: { colour: all } });
+  else if (got.all) {
     // There every series has a shade of its own.
-    if (mode === 'shades') say('lineOption', { what: `color ${mode} ${fixed}` });
+    if (mode === 'shades') say('lineOption', { what: `color ${mode} ${fixed ?? ''}` });
   } else if (kind === 'stat' && fixed !== null && nearColour(fixed) === 'none') {
     // `panels.ts` writes its figures in the text's colour, and says what that doesn't cover.
   } else if (mode === 'fixed' || mode === 'shades')
@@ -419,29 +504,48 @@ export function importFieldConfig(
         .join(', '),
     });
 
-  const xs = list(source, 'overrides');
   let overrides: FieldOverride[] = [];
-  if (takes) {
-    const got = importOverrides(xs, kind, custom, refOf, at, shared);
-    const all = [...first, ...got.overrides];
-    overrides = all.slice(0, MAX_FIELD_OVERRIDES);
-    notes.push(...got.notes);
-    if (all.length > MAX_FIELD_OVERRIDES)
-      say('overridesCut', { count: all.length - MAX_FIELD_OVERRIDES });
-  } else if (table) {
-    overrides = first;
-  } else if (xs.length > 0) {
-    const ids = xs.flatMap((o) => list(o, 'properties').map((p) => text(p, 'id')));
-    const units = ids.filter((x) =>
-      ['unit', 'mappings', 'thresholds', 'custom.hideFrom'].includes(x),
-    );
-    const rest = ids.filter((x) => !units.includes(x));
-    if (rest.length > 0) say('overrideDropped', { count: rest.length, what: count(rest) });
-    if (units.length > 0) say('overrideValues', { count: units.length, what: count(units) });
+  const look = [...got.look];
+  let alike: ReturnType<typeof sharedColours> = null;
+  const values = [...got.values];
+  notes.push(...got.notes);
+  if (table) overrides = first;
+  else if (some) {
+    // One line of series has one kind of name; a tile's can be shorter than its labels.
+    const joined = joinColours(got.reads, isLine || colouring.named).filter((x, i) => {
+      const all = i === 0 && got.all && kindTakes?.defaults.includes('colour') === true;
+      if (all && one !== null) defaults.colour = one;
+      return !all;
+    });
+    const head = (rows ? [] : first).map((override) => ({ override, colours: 0, painted: [] }));
+    const cut = cutOverrides([...head, ...joined], MAX_FIELD_OVERRIDES);
+    overrides = cut.kept.map((x) => x.override);
+    look.push(...Array.from({ length: cut.colours }, () => 'color'));
+    if (cut.others > 0) say('overridesCut', { count: cut.others });
+    alike = sharedColours([
+      ...(defaults.colour === undefined || fixed === null
+        ? []
+        : [{ token: defaults.colour.token, source: fixed }]),
+      ...cut.kept.flatMap((x) => x.painted),
+    ]);
   }
-  // Bars that are the rows of a table have one colour as well.
-  if (rows) overrides = first.filter((o) => o.set.colour !== undefined);
-  const alike = shared.args();
+  if (!takes && !table) {
+    for (const o of xs) {
+      const props = list(o, 'properties');
+      const colour = props.find((p) => text(p, 'id') === 'color');
+      for (const p of props) {
+        const id = text(p, 'id');
+        const states = id === 'color' && backOnStates(props, own(colour, 'value'), d, kind);
+        if (states) values.push(STATES);
+        else
+          (['unit', 'mappings', 'thresholds', 'custom.hideFrom'].includes(id) ? values : look).push(
+            id,
+          );
+      }
+    }
+  }
+  if (look.length > 0) say('overrideDropped', { count: look.length, what: count(look) });
+  if (values.length > 0) say('overrideValues', { count: values.length, what: count(values) });
   if (alike !== null) say('coloursShared', alike);
   const fields: FieldConfig = {
     ...(Object.keys(defaults).length === 0 ? {} : { defaults }),

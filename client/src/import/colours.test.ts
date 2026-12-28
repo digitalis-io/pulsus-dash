@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec, FieldOverride } from '../api/types';
 import { compileRegex, fullMatch } from '../vis/regexVm';
-import { joinColours, nearColour } from './colours';
+import { cutOverrides, joinColours, mayMeet, nearColour } from './colours';
 import { convertBoard } from './convert';
 import { readSource } from './read';
 import type { Note } from './report';
@@ -16,6 +16,9 @@ const own = (name: string, n: number): FieldOverride => ({
   match: { by: 'name', name },
   set: { colour: { mode: 'fixed', token: `series-${String(n)}` as 'series-1' } },
 });
+
+const joined = (list: readonly FieldOverride[], join = true): FieldOverride[] =>
+  joinColours(list, join).map((x) => x.override);
 
 async function made(panel: object): Promise<{ vis: DataPanelSpec['vis']; notes: readonly Note[] }> {
   const board = {
@@ -69,7 +72,7 @@ describe('unit:import-colours', () => {
   });
 
   it('names of one colour are one anchored, escaped pattern; a longer list is several', () => {
-    const got = joinColours([own('a.b', 1), own('5xx (all)', 6), own('a|b', 1), own('c', 1)]);
+    const got = joined([own('a.b', 1), own('5xx (all)', 6), own('a|b', 1), own('c', 1)]);
     expect(got).toEqual([
       {
         match: { by: 'regex', pattern: '^(a\\.b|a\\|b|c)$' },
@@ -84,7 +87,7 @@ describe('unit:import-colours', () => {
     // A name that contains one, or that an unescaped pattern would take, isn't coloured.
     expect(['a', 'axb', 'b', 'cc', 'c d', 'my c', 'a.b.c'].some(hit)).toBe(false);
     const long = Array.from({ length: 20 }, (_, i) => own(`${'n'.repeat(30)}${String(i)}`, 2));
-    const several = joinColours(long);
+    const several = joined(long);
     expect(several.length).toBeLessThan(5);
     for (const o of several) expect(o.match.pattern?.length).toBeLessThanOrEqual(200);
   });
@@ -92,8 +95,8 @@ describe('unit:import-colours', () => {
   it('only neighbours are joined, so the later one still wins', () => {
     const between: FieldOverride = { match: { by: 'type', type: 'number' }, set: { decimals: 1 } };
     const list = [own('a', 1), between, own('b', 1)];
-    expect(joinColours(list)).toEqual(list);
-    expect(joinColours([own('a', 1), own('b', 2), own('a', 2)])).toEqual([
+    expect(joined(list)).toEqual(list);
+    expect(joined([own('a', 1), own('b', 2), own('a', 2)])).toEqual([
       { match: { by: 'regex', pattern: '^(a|b)$' }, set: own('a', 2).set },
     ]);
   });
@@ -204,6 +207,171 @@ describe('unit:import-colours', () => {
     expect(vis.fields?.overrides).toEqual([
       { match: { by: 'name', name: 'a' }, set: { unit: { id: 'bytes' } } },
     ]);
-    expect(args(notes, 'overrideDropped')).toEqual({ count: 2, what: 'color' });
+    expect(args(notes, 'overrideDropped')).toEqual({ count: 2, what: 'color (2)' });
+  });
+
+  const RED = {
+    mode: 'absolute',
+    steps: [
+      { color: 'green', value: null },
+      { color: 'red', value: 80 },
+    ],
+  };
+  const back = { id: 'color', value: { mode: 'thresholds' } };
+
+  it('an override back on thresholds: no colour for its field, and its states are said', async () => {
+    for (const type of ['stat', 'bargauge', 'gauge', 'barchart', 'piechart', 'timeseries']) {
+      const panel = (...overrides: object[]) =>
+        made({
+          type,
+          fieldConfig: {
+            defaults: { color: { mode: 'fixed', fixedColor: 'green' }, thresholds: RED },
+            overrides,
+          },
+        });
+      const { vis, notes } = await panel(byName('a', back));
+      expect(vis.fields, type).toBeUndefined();
+      expect(args(notes, 'overrideValues'), type).toEqual({ count: 1, what: 'color thresholds' });
+      expect(args(notes, 'lineOption'), type).toEqual({ what: 'color fixed green' });
+      // A field that gets a fixed colour after all has no states to lose.
+      const again = await panel(byName('a', back), byName('a', fixed('blue')));
+      expect(args(again.notes, 'overrideValues'), type).toBeUndefined();
+    }
+    // Every kind that has overrides in a file, one without colours here too.
+    const map = await made({
+      type: 'state-timeline',
+      fieldConfig: {
+        defaults: { color: { mode: 'palette-classic' }, thresholds: RED },
+        overrides: [byName('a', back)],
+      },
+    });
+    expect(args(map.notes, 'overrideValues')).toEqual({ count: 1, what: 'color thresholds' });
+    // Steps of the override's own, and steps that say nothing.
+    const own1 = { id: 'thresholds', value: RED };
+    const mine = await made({
+      type: 'timeseries',
+      fieldConfig: { defaults: {}, overrides: [byName('a', back, own1)] },
+    });
+    expect(args(mine.notes, 'overrideValues')).toEqual({
+      count: 2,
+      what: 'thresholds, color thresholds',
+    });
+    const calm = await made({
+      type: 'timeseries',
+      fieldConfig: {
+        defaults: { thresholds: { mode: 'absolute', steps: [{ color: 'green', value: null }] } },
+        overrides: [byName('a', back)],
+      },
+    });
+    expect(args(calm.notes, 'overrideValues')).toBeUndefined();
+    expect(args(calm.notes, 'overrideDropped')).toEqual({ count: 1, what: 'color' });
+  });
+
+  it('a colour that a later override takes away is not written; the others are', async () => {
+    const { vis } = await made({
+      type: 'timeseries',
+      fieldConfig: {
+        defaults: { thresholds: RED },
+        overrides: [
+          byName('abc', fixed('green')),
+          byName('x', fixed('green')),
+          { matcher: { id: 'byRegexp', options: '/^a/' }, properties: [back] },
+        ],
+      },
+    });
+    expect(vis.fields?.overrides).toEqual([own('x', 3)]);
+  });
+
+  it('which matchers can be of one field', () => {
+    const n = (name: string) => ({ by: 'name' as const, name });
+    const re = (pattern: string) => ({ by: 'regex' as const, pattern });
+    const q = (ref: 'A' | 'B') => ({ by: 'query' as const, ref });
+    expect(mayMeet(n('a'), n('a'))).toBe(true);
+    expect(mayMeet(n('a'), n('b'))).toBe(false);
+    expect(mayMeet(n('ab'), re('a.*'))).toBe(true);
+    expect(mayMeet(re('b.*'), n('ab'))).toBe(false);
+    expect(mayMeet(q('A'), q('B'))).toBe(false);
+    expect(mayMeet(q('A'), n('a'))).toBe(true);
+    expect(mayMeet(re('a.*'), re('b.*'))).toBe(true);
+    expect(mayMeet(null, n('a'))).toBe(true);
+  });
+
+  it('shared colours are those that are written; dropped ones are counted by name', async () => {
+    const two = [byName('a', fixed('blue')), byName('b', fixed('light-blue'))];
+    const judged = await made({
+      type: 'stat',
+      fieldConfig: { defaults: { color: { mode: 'thresholds' }, thresholds: RED }, overrides: two },
+    });
+    expect(judged.vis.fields).toBeUndefined();
+    expect(args(judged.notes, 'coloursShared')).toBeUndefined();
+    expect(args(judged.notes, 'overrideDropped')).toEqual({ count: 2, what: 'color (2)' });
+    const elsewhere = await made({
+      type: 'timeseries',
+      fieldConfig: {
+        defaults: {},
+        overrides: [
+          byName('a', fixed('blue')),
+          { matcher: { id: 'byFrameRefID', options: 'Z' }, properties: [fixed('light-blue')] },
+          { matcher: { id: 'byValue', options: {} }, properties: [fixed('dark-blue')] },
+        ],
+      },
+    });
+    expect(args(elsewhere.notes, 'coloursShared')).toBeUndefined();
+  });
+
+  it('figures in the text’s colour leave no room for a tile’s own: it is said', async () => {
+    const { vis, notes } = await made({
+      type: 'stat',
+      options: { colorMode: 'value' },
+      fieldConfig: {
+        defaults: { color: { mode: 'fixed', fixedColor: 'text' } },
+        overrides: [byName('a', fixed('blue'))],
+      },
+    });
+    expect(vis.options?.colourMode).toBe('none');
+    expect(vis.fields).toBeUndefined();
+    expect(args(notes, 'overrideDropped')).toEqual({ count: 1, what: 'color' });
+  });
+
+  it('over 32: units and axes first, and the colours that do not fit are said', async () => {
+    const long = Array.from({ length: 120 }, (_, i) => `${'n'.repeat(120)}${String(i)}`);
+    const { vis, notes } = await made({
+      type: 'graph',
+      aliasColors: Object.fromEntries(long.map((n) => [n, 'blue'])),
+      yaxes: [{ format: 'short' }, { format: 'bytes' }],
+      seriesOverrides: [{ alias: 'free', yaxis: 2 }],
+    });
+    const all = vis.fields?.overrides ?? [];
+    expect(all).toHaveLength(32);
+    expect(all.at(-1)).toEqual({
+      match: { by: 'name', name: 'free' },
+      set: { axisPlacement: 'right', unit: { id: 'bytes' } },
+    });
+    expect(args(notes, 'overridesCut')).toBeUndefined();
+    expect(args(notes, 'overrideDropped')).toEqual({ count: 89, what: 'color (89)' });
+    const others = Array.from({ length: 40 }, (_, i) => ({
+      match: { by: 'name' as const, name: String(i) },
+      set: { decimals: 1 },
+    }));
+    const cut = cutOverrides(joinColours([...others, own('a', 1)], true), 32);
+    expect([cut.kept.length, cut.colours, cut.others]).toEqual([32, 1, 8]);
+  });
+
+  it('names in label form, or that ours may not have, stay names', async () => {
+    const [x, y] = ['{instance="a", job="j"}', '{instance="b", job="j"}'];
+    expect(joined([own(x, 1), own(y, 1)])).toEqual([own(x, 1), own(y, 1)]);
+    const bar = (legendFormat: string | undefined) =>
+      made({
+        type: 'bargauge',
+        targets: [
+          { refId: 'A', expr: 'up', ...(legendFormat === undefined ? {} : { legendFormat }) },
+        ],
+        fieldConfig: {
+          defaults: {},
+          overrides: [byName('a', fixed('blue')), byName('b', fixed('blue'))],
+        },
+      });
+    expect((await bar(undefined)).vis.fields?.overrides).toEqual([own('a', 1), own('b', 1)]);
+    expect((await bar('{{instance}}')).vis.fields?.overrides).toHaveLength(1);
   });
 });
