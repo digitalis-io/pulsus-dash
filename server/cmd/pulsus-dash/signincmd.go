@@ -232,9 +232,12 @@ func (u *usersEnv) signInOff(ctx context.Context, e runEnv, confirm string) erro
 // switchErr words a failure of the switch's transaction. Its end may be unknown, when the connection broke at COMMIT.
 func switchErr(err error) error {
 	var refused *auth.RefusedError
+	var folder *core.FolderError
 	switch {
 	case errors.As(err, &refused):
 		return err
+	case errors.As(err, &folder):
+		return errors.New("the Personal area holds more than 10,000 boards, deleted ones too: move folders of it to Shared first; nothing was changed")
 	case store.SQLState(err) == "55P03":
 		return errors.New("the boards' folders are being changed right now; nothing was changed, try again")
 	}
