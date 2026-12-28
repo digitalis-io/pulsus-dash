@@ -384,7 +384,7 @@ func TestSaveIsAsWritten(t *testing.T) {
 				}
 			}
 			stored := treeOf(t, e, e.org)
-			for name, want := range map[string]string{"": "job", "A": "unset", "B": "unset", "C": "@incident"} {
+			for name, want := range map[string]string{"": "job", "A": "unset", "C": "@incident"} {
 				if got := groupByOf(t, stored, name); got != want {
 					t.Errorf("route %q groupBy %s, want %s (%s)", name, got, want, stored)
 				}

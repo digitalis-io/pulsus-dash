@@ -944,7 +944,8 @@ A server older than the Routing page (#764) has no `POST …/routing/destination
 - the page says that it could not check where the older server answered; **Retry**, or save without
   checking. The rule editor says it could not check where the alerts go;
 - a save the older server takes groups a route that is new, or whose labels changed, by incident if
-  it had no grouping of its own. Look at **One message per** of the routes changed during the upgrade.
+  it had no grouping of its own. Look at **One message per** of the routes changed during the upgrade;
+- a program that saves the policy without `newRoutes=asWritten` gets the same from a server of before migration 52. Later ones store what it sends.
 
 ### A policy switch is frozen
 

@@ -30,8 +30,6 @@ import (
 type NotificationPolicies interface {
 	Get(ctx context.Context, rc *core.RequestCtx) (policy.View, error)
 	Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (policy.SaveResult, error)
-	// SaveAsWritten is Save without the editor's @incident default (#764).
-	SaveAsWritten(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (policy.SaveResult, error)
 	Simulate(ctx context.Context, rc *core.RequestCtx, req policy.SimRequest) (policy.SimResult, error)
 	// Destinations answers where the rules' alerts go, and which a draft moves (#764).
 	Destinations(ctx context.Context, rc *core.RequestCtx, req policy.DestRequest) (policy.DestResult, error)
@@ -266,12 +264,9 @@ func (a *policyRoutes) put(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, api.Invalid, msgIfMatchBad)
 		return
 	}
-	save := a.d.Policies.Save
-	switch q := r.URL.Query(); {
-	case !q.Has("newRoutes"):
-	case q.Get("newRoutes") == "asWritten":
-		save = a.d.Policies.SaveAsWritten
-	default:
+	// asWritten says what every save does. Pages still send it: a server of an earlier release groups a new route by
+	// incident without it.
+	if q := r.URL.Query(); q.Has("newRoutes") && q.Get("newRoutes") != "asWritten" {
 		WriteError(w, http.StatusBadRequest, api.Invalid, "newRoutes must be asWritten")
 		return
 	}
@@ -279,7 +274,7 @@ func (a *policyRoutes) put(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := save(r.Context(), ruleRC(r.Context()), ifMatch, raw)
+	res, err := a.d.Policies.Save(r.Context(), ruleRC(r.Context()), ifMatch, raw)
 	if err != nil {
 		a.fail(r.Context(), w, "save", "", err)
 		return

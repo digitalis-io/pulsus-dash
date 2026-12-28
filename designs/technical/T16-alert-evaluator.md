@@ -1412,10 +1412,9 @@ any `groupBy` ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)).
   incident is the organisation's (its RLS-bound read) and every payload alert is an episode of the
   group; templates get `.Incident.ID` and `.Incident.Title` = the routed alerts' common
   `alertname`. Nothing else of the incident is read.
-- **The new-route default.** A save through the API stores a route whose id is not in the head
-  (version 0: none) and whose `groupBy` is unset with `["@incident"]`, before the unchanged-head
-  comparison; the root, the routes already in the head, version 0 and every timing are untouched
-  (T16-025). The 10 s incident default of the bullets above is the root's default.
+- **A save stores what is sent.** A new route without `groupBy` groups as the one above it, and the same
+  tree again changes nothing. The page writes `["@incident"]` into the form of a new route, where a
+  person can choose otherwise. The 10 s incident default of the bullets above is the root's default.
 - **The simulator** shows an incident node's group key as `r1|<ref>|@incident` with no labels.
 - **`owner_of_origin`** (ALR-073) is `ownerOfOrigin` (§4.8.2): its groups are placed under
   `@owner:<ref>`. The stage-1 RCA hold, victim inhibition and `incident_id` on
@@ -1530,7 +1529,7 @@ fallback) until part 2 (#723) maps teams to contact points.
 - **YAML import** (T16-025): a route block (`route` with `inhibit_rules`, or a bare block) from one
   plain YAML document; receivers by uid or unique name, the root's default stored as `@default`;
   timings as written, an omitted root `group_by` is `[]`, omitted root timings stay unset; a commit
-  is a save without the new-route default, audited `notification_policy.import`. The export writes
+  is a save, audited `notification_policy.import`. The export writes
   the head or the routed version back; re-importing it changes nothing but two roots: one without
   `groupBy` (one group per `alertname`) is written without the key and read as `[]`, and one that
   names today's default contact point by its uid is read as `@default`.
@@ -1558,7 +1557,8 @@ fallback) until part 2 (#723) maps teams to contact points.
 - **`nobody`** says why a route or a destination notifies nobody: `no_default`, `missing`,
   `no_integration`. Paused rules count, notify off does not (T16-029); only rules the caller reads
   (T16-036).
-- **`PUT …/notification-policy?newRoutes=asWritten`** stores the tree without the new-route default.
+- **`PUT …/notification-policy?newRoutes=asWritten`** says what every save does. The page sends it for a server of
+  an earlier release beside this one, which without it stores a new route without `groupBy` as `["@incident"]`.
 - **The page** (ALR-071 without the Sankey; ALR-072 without silences and mute timings, which do not
   exist yet) changes one route at a time on the version shown, says which rules it moves before it is
   saved, and never shows an answer computed for another version. On a conflict nothing is written: the

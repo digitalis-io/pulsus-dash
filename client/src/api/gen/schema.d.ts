@@ -1807,7 +1807,7 @@ export interface paths {
         get: operations["getNotificationPolicy"];
         /**
          * Save the notification policy
-         * @description Saves the tree as the next version when If-Match equals the head ("0" for the first save), under the organisation's routing lock; an unchanged tree writes nothing. Audited as notification_policy.create or notification_policy.update with the route ids added, removed and changed. Durations are <int><unit> terms (y, w, d, h, m, s, ms), at most 365 days, groupInterval at least 1s and repeatInterval at least groupInterval (ADR-0077). Every receiver names a live contact point. The save never touches dispatch state: the dispatcher applies it at its next pass (§4.1). Hand-written handler; excluded from server generation.
+         * @description Saves the tree, as it is sent, as the next version when If-Match equals the head ("0" for the first save), under the organisation's routing lock; an unchanged tree writes nothing. Audited as notification_policy.create or notification_policy.update with the route ids added, removed and changed. Durations are <int><unit> terms (y, w, d, h, m, s, ms), at most 365 days, groupInterval at least 1s and repeatInterval at least groupInterval (ADR-0077). Every receiver names a live contact point. The save never touches dispatch state: the dispatcher applies it at its next pass (§4.1). Hand-written handler; excluded from server generation.
          */
         put: operations["putNotificationPolicy"];
         post?: never;
@@ -1828,7 +1828,7 @@ export interface paths {
         put?: never;
         /**
          * Import a notification policy from YAML
-         * @description Imports a YAML route block (#635, T16-025): a top-level route (with inhibit_rules; other keys are listed in ignored) or a bare route block; one plain YAML document (no anchors, aliases, repeated keys or other tags). Receivers name a live contact point by uid, else by a unique name (the root's default is stored as no receiver); timings are kept as written, an omitted root group_by is [] and omitted root timings stay unset (10s / 5m / 4h); matchers, match and match_re are read, time intervals are unsupported. A dry run (alert.policy.read) writes nothing; a commit (alert.policy.write) saves the tree as the next version when If-Match is the head, without the @incident default for new routes, audited as notification_policy.import. Hand-written handler; excluded from server generation.
+         * @description Imports a YAML route block (#635, T16-025): a top-level route (with inhibit_rules; other keys are listed in ignored) or a bare route block; one plain YAML document (no anchors, aliases, repeated keys or other tags). Receivers name a live contact point by uid, else by a unique name (the root's default is stored as no receiver); timings are kept as written, an omitted root group_by is [] and omitted root timings stay unset (10s / 5m / 4h); matchers, match and match_re are read, time intervals are unsupported. A dry run (alert.policy.read) writes nothing; a commit (alert.policy.write) saves the tree as the next version when If-Match is the head, audited as notification_policy.import. Hand-written handler; excluded from server generation.
          */
         post: operations["importNotificationPolicy"];
         delete?: never;
@@ -4905,7 +4905,7 @@ export interface components {
         };
         /** @description <int><unit> terms in this order, kept as written; at most 365 days */
         PolicyDuration: string;
-        /** @description Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"], unless newRoutes is asWritten; the root and the routes already in the head are kept as written */
+        /** @description Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. Unset, a route groups as the one above it, also a new route */
         PolicyGroupBy: string[];
         PolicyRoute: {
             /** @description r + 16 hex of the route key (the matcher sets from the root); ignored on input */
@@ -13462,7 +13462,7 @@ export interface operations {
     putNotificationPolicy: {
         parameters: {
             query?: {
-                /** @description asWritten (#764) stores the tree as sent. Absent, a route new to the head whose groupBy is unset is stored with ["@incident"]; another value is 400 */
+                /** @description asWritten says what every save does: the tree is stored as sent. Another value is 400. Earlier releases stored a new route without groupBy with ["@incident"] unless this was given */
                 newRoutes?: "asWritten";
             };
             header?: {

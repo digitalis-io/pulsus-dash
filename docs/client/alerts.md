@@ -1505,7 +1505,8 @@ it go" is the server's ([destinations](../server/alert-routing.md#destinations),
 
 **One change.** The page holds one change, never a draft of the tree. `applyChange` clones the policy
 and writes only the form's members; inhibition, `ownerOfOrigin`, nested routes and members this
-client does not know pass through. The save sends `newRoutes=asWritten`.
+client does not know pass through. The save sends `newRoutes=asWritten`, for a server of
+an earlier release: this one always stores what is sent. A new route's form starts with one message per incident.
 
 **One version on screen.** An answer has the `version` it is about. The policy and its counts are
 read and shown as a pair. `useAnswer` (the preview, Try it) drops an answer for another version, has

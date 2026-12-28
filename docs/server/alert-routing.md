@@ -176,7 +176,7 @@ The routes are organisation-scoped and check the permission below ([Authorizatio
 | Route | Permission | |
 |---|---|---|
 | `GET /api/dash/v1/alerting/notification-policy` | `alert.policy.read` | `{policy, version, etag, routedVersion, updatedAt?, updatedBy?, builtIn}` and `ETag`. Before the first save, version 0 is the built-in interim route (`groupBy ["pulsus_rule_uid"]`, `10s`/`5m`/`4h`, the default contact point) with `builtIn: true`. `routedVersion` is the version the dispatcher routes by. Each route carries its read-only `id`. |
-| `PUT …/notification-policy` | `alert.policy.write` | `If-Match: "<version>"` (`"0"` for the first save; required: 428 without, 400 for a weak or malformed tag). `?newRoutes=asWritten` stores the tree as sent, without the [new-route default](#the-api); any other value is 400. 200 `{policy, changed}`; an unchanged tree writes nothing (`changed: false`); 409 `{error, current}` when the head moved; 400; 413; 503. |
+| `PUT …/notification-policy` | `alert.policy.write` | `If-Match: "<version>"` (`"0"` for the first save; required: 428 without, 400 for a weak or malformed tag). `?newRoutes=asWritten` is accepted and changes nothing; any other value is 400. 200 `{policy, changed}`; an unchanged tree writes nothing (`changed: false`); 409 `{error, current}` when the head moved; 400; 413; 503. |
 | `POST /api/dash/v1/alerting/routing/simulate` | `alert.policy.read` | `{labels: 1 to 64 pairs, version?: "routed" (default) | "head", policy?: <tree>, sources?: [labels]}` → `{version, draft, matches: [{routeId, at, routePath, name, receiver: {ref, uid, name, missing}, groupBy, groupLabels, groupKey, timings: {groupWaitMs, groupIntervalMs, repeatIntervalMs}}], trace: [{routeId, at, depth, evaluated, matched, continue, failed?: {matcher, value}}], inhibition: {scope, note?, inhibitedBy: {id, name, source} | null, rules: [{ruleId, name, targetMatched, targetFailed?, inhibits}]}}`, `Cache-Control: no-store`. `at` is the route's place: the child indexes from the root (`[]` is the root). A draft `policy` is validated as a save is (errors under `/policy`). At version 0 `groupKey` is the interim route's key of the rule named by `pulsus_rule_uid` (`null` without one, or for a value no rule uid can be: not `^[a-z0-9-]{1,40}$`). `sources` (at most 1 000 label sets of 1 to 64 pairs; else 400 `policy.simulate.sources`) replace the live sources; without them the live ones are used (in effect now, labelled with the rules' heads in effect now). A caller who does not read every rule gets `scope: "readable"` and the note "Sources outside your rule scope were not evaluated": the answer is computed from the sources of the rules it reads only, so nothing in it depends on a source it cannot read (T16-036). |
 | `POST /api/dash/v1/alerting/routing/destinations` | `alert.policy.read` | Where the rules' alerts go, and what a draft moves ([below](#destinations)). |
 | `POST …/notification-policy/import?dryRun=true\|false` | dry run `alert.policy.read`; commit `alert.policy.write` | `application/yaml` body of at most 1 MiB (413; another media type 415). A commit needs `If-Match` (428, 409 stale). 200 `{dryRun, policy, changed, version, diff: {routes, inhibitRules}, ignored, receivers: [{name, uid}]}`; 400 `policy.import.yaml` with `line`; 422 fields with `line`. A commit is a save without the new-route default, audited as `notification_policy.import`. |
@@ -206,13 +206,10 @@ only, never values); versions below
 `min(head − 99, routedVersion)` are pruned. The save never writes the dispatcher's state: the
 dispatcher picks the new version up at its next pass (below).
 
-**The new-route default (#694).** A save through the API stores a route whose
-id is not in the head (every route at a first save, version 0 having none) and whose `groupBy` is
-unset with `groupBy: ["@incident"]`, before the unchanged-head check: new routes page once per
-incident. The root, the routes already in the head (an existing `groupBy` unset stays inherited)
-and every timing are kept as written (T16-025). Re-saving the head as read writes nothing. The
-service option is `policy.Options.IncidentDefault` (`serve` sets it); the routing corpus
-(`itest:routing-parity`) and a future import path save trees as written.
+**What is sent is what is stored.** A route without `groupBy` groups as the one above it, a new route too, and the
+same tree again writes nothing (`TestSaveIsAsWritten`). Until migration 52 a save without
+`newRoutes=asWritten` gave a new route without `groupBy` the grouping `["@incident"]`, and took it away with the next save of
+the same tree. The page puts `["@incident"]` into a new route itself.
 
 **Deleting a contact point** that a listed route of the routed or head version places alerts under
 needs a caller who reads every rule and the confirmed used-by digest (#635, [contact
@@ -405,8 +402,8 @@ Inhibition, used-by and import (#635): `TestValidateInhibit`, `TestInhibitsTable
 
 Destinations (#764): `TestRulePlacements`, `TestPlacementsAgreeWithRoute` and
 `TestRuleMovesNeverMissed` (2 000 random trees each), `TestTraceAt`, `TestLabelSuggestions` (unit);
-`TestDestinationsGateway`, `TestSaveAsWrittenGateway` (`internal/gateway`);
-`TestDestinationsMoves`, `TestDestinationsNobody`, `TestDestinationsScope`, `TestSaveAsWritten`
+`TestDestinationsGateway`, `TestNewRoutesParameter` (`internal/gateway`);
+`TestDestinationsMoves`, `TestDestinationsNobody`, `TestDestinationsScope`, `TestSaveIsAsWritten`
 (itests); `TestDestinationsMatchDispatcher` (`internal/alerting/dispatch`: over the captured trees,
 the destinations are where the dispatcher delivers).
 
