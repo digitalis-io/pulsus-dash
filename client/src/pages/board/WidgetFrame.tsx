@@ -5,14 +5,18 @@
  * The menu has Edit panel when the registry has a def for the kind (Part 3a §4.4), "Show as table" /
  * "Show list" for a kind with a table view (`TABLE_WIDGETS`, plan #216 Part 2a), then Duplicate
  * and Remove.
+ *
+ * A panel that only a newer version of the page can draw has this frame too (#888): it says so, and runs no query.
  */
 import { forwardRef, useContext, useId, useState } from 'react';
 import { useCan } from '../../app/can';
 import { MenuTrigger, type ButtonProps } from 'react-aria-components';
 import type { WidgetPanelSpec } from '../../api/types';
+import { isNewerPanel } from '../../boards/newer';
 import { usePanelTitle } from '../../boards/useShownTitle';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
+import { EmptyState } from '../../kit/EmptyState';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
@@ -21,9 +25,11 @@ import { TABLE_WIDGETS } from '../../widgets/spec';
 import { WidgetBody } from '../../widgets/WidgetBody';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
+import { PanelAbout } from './PanelAbout';
 import { keyOp, PanelHeader, PanelLayoutTool, type PanelFrameProps } from './PanelFrame';
 
-export type WidgetFrameProps = Omit<PanelFrameProps, 'panel'> & { panel: WidgetPanelSpec };
+/** Any other panel than a widget is one that this version can't draw (`isNewerPanel`, #888). */
+export type WidgetFrameProps = PanelFrameProps;
 
 export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function WidgetFrame(
   { panel, readOnly, selected, onEdit, onKeyOp, onDuplicate, onRemove, className },
@@ -34,7 +40,8 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
   const def = useWidgetDef(panel.vis.kind);
   const editing = useContext(BoardModeContext) === 'edit';
   const [table, setTable] = useState(false);
-  const tabled = TABLE_WIDGETS.has(panel.vis.kind);
+  const newer = isNewerPanel(panel);
+  const tabled = TABLE_WIDGETS.has(panel.vis.kind as WidgetPanelSpec['vis']['kind']);
   const title = usePanelTitle(panel);
   const g = panel.grid;
   const onLayoutKey = (e: Parameters<NonNullable<ButtonProps['onKeyDown']>>[0]): void => {
@@ -57,7 +64,7 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
       data-panel-id={panel.id}
       data-grid={[g.x, g.y, g.w, g.h].join(',')}
       data-vis={panel.vis.kind}
-      data-panel-state="widget"
+      data-panel-state={newer ? 'kindUnavailable' : 'widget'}
       data-widget=""
       data-selected={selected ? '' : undefined}
     >
@@ -129,15 +136,20 @@ export const WidgetFrame = forwardRef<HTMLElement, WidgetFrameProps>(function Wi
           )}
           <PanelLayoutTool title={title} readOnly={readOnly} onKeyDown={onLayoutKey} />
         </div>
+        <PanelAbout description={panel.description} title={title} />
       </PanelHeader>
       <div className={cx(styles['body'])}>
-        <WidgetBody
-          panel={panel}
-          headingId={headingId}
-          editing={editing}
-          table={table}
-          onTable={setTable}
-        />
+        {newer ? (
+          <EmptyState title={t('panel.kindUnavailable')} />
+        ) : (
+          <WidgetBody
+            panel={panel as WidgetPanelSpec}
+            headingId={headingId}
+            editing={editing}
+            table={table}
+            onTable={setTable}
+          />
+        )}
       </div>
     </section>
   );

@@ -78,6 +78,7 @@ import {
   variablesUnsupported,
 } from '../../boards/fieldMessages';
 import type { LayoutOp } from '../../boards/layout';
+import { isNewerBoard } from '../../boards/newer';
 import { sameRunTexts, savedRunTexts, type RunTexts } from '../../boards/panelQueries';
 import { invalidateBoardLists } from '../../boards/queries';
 import { BROWSER_ZONE, checkBoardSpec } from '../../boards/spec';
@@ -232,10 +233,6 @@ export function BoardPage() {
   );
 }
 
-/** `spec` has a member this version doesn't know: a newer one wrote it (#888). */
-const hasUnknownKeys = (spec: BoardSpec): boolean =>
-  checkBoardSpec(spec).some((f) => f.messageKey === 'board.json.unknownKey');
-
 const NOT_WRITTEN: readonly Permission[] = ['board.write', 'alert.rule.write'];
 
 /** While `on`, everything inside is as for a role that writes no board and no rule (#888). */
@@ -387,10 +384,10 @@ function BoardEditor({
       dirty && currentLocation.pathname !== nextLocation.pathname,
   );
   useUnsaved(dirty);
-  // A member this version doesn't know (#888): a server newer than this page. The panels draw what they
+  // A member or a value this version doesn't know (#888): a server newer than this page. The panels draw what they
   // understand; nothing is written from it, a board, a rule or a threshold, until the page is new.
   const headSpec = s.head.spec;
-  const newer = useMemo(() => hasUnknownKeys(headSpec), [headSpec]);
+  const newer = useMemo(() => isNewerBoard(headSpec), [headSpec]);
   const mayEdit = useCan('board.write') && !newer;
   const mayAlert = useCan('alert.rule.write') && !newer;
   // Such a head can come in while editing (the other side of a conflict, Discard).
@@ -1167,7 +1164,7 @@ function BoardEditor({
       {s.conflict !== null && (
         <BoardConflict
           current={s.conflict}
-          newer={hasUnknownKeys(s.conflict.spec)}
+          newer={isNewerBoard(s.conflict.spec)}
           onKeep={() => {
             dispatch({ type: 'conflictClosed' });
           }}

@@ -26,7 +26,7 @@
  * panel's `mode` (lines or patterns) and `patternBaseline`; v37, the min-step version, by #888: a
  * query's `dataInterval` and a panel's `minStep`; v38, the all-listed version, by #888: a variable's
  * `allMode`; v39, the tile-fields version, by #565: `vis.fields` on a gauge, bullet, bar gauge, bar chart
- * and pie): the server's validator
+ * and pie; v40, the description version, by #888: a panel's `description`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -93,6 +93,8 @@ import {
 export const MAX_PANELS = 200;
 export const MAX_SECTIONS = 50;
 export const MAX_TITLE = 200;
+/** A panel's description, in code points (the Go `maxDescription`). */
+export const MAX_DESCRIPTION = 2000;
 export const MAX_QUERY_BYTES = 16384;
 /** At most this many board tags (T24-029; the Go `maxBoardTags`). */
 export const MAX_BOARD_TAGS = 16;
@@ -180,6 +182,8 @@ const VIS_KINDS: readonly string[] = [
   'gauge',
   'bullet',
 ];
+/** Whether this version of the page knows a panel of `kind`: a newer server may have accepted others. */
+export const isVisKind = (kind: string): boolean => VIS_KINDS.includes(kind);
 const TIME_PATTERN =
   /^(now|now\/d|now-[1-9][0-9]{0,4}[smhdw]|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?(Z|[+-]\d{2}:\d{2}))$/;
 const ID_PATTERN = /^[a-z0-9-]{1,40}$/;
@@ -408,6 +412,8 @@ const settingShape = [opt('rankBy', tString), opt('dataInterval', tString)];
 const panelShape = [
   req('id', tString),
   req('title', tString),
+  // Board spec v40 (VIZ-152): a data panel's and a widget's.
+  opt('description', tString),
   req('grid', obj(gridShape)),
   // Optional from board spec v5: the rules pass requires it on a data panel (plan #198 Part 1);
   // rankBy from v28 (#543).
@@ -606,6 +612,11 @@ function runes(s: string): number {
   return Array.from(s).length;
 }
 
+/** Whether `s` is a panel's description (the Go `validDescription`, board spec v40). */
+function isDescription(s: string): boolean {
+  return s !== '' && !CONTROL.test(s.replace(/[\t\n]/g, '')) && runes(s) <= MAX_DESCRIPTION;
+}
+
 /**
  * A valid target (the gauge version, #430, T22 §4.8.2; the Go `validTarget`): |t| ≤ 1e15 and, when
  * min and max are both set and valid (each within 1e15, min < max), min ≤ t ≤ max.
@@ -771,6 +782,11 @@ function checkRules(c: Collector, b: BoardSpec): void {
       const pp = `${pointer}/${String(i)}`;
       id(`${pp}/id`, p.id);
       str(`${pp}/title`, p.title, maxRunes('board.panel.title.tooLong'));
+      if (p.description !== undefined) {
+        str(`${pp}/description`, p.description, (s) =>
+          isDescription(s) ? null : 'board.panel.description.invalid',
+        );
+      }
       if (!fits(p.grid)) c.add(`${pp}/grid`, 'board.grid.outOfBounds');
       else if (placed.some((g) => overlaps(g, p.grid))) c.add(`${pp}/grid`, 'board.grid.overlap');
       else placed.push(p.grid);

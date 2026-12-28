@@ -38,6 +38,8 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   languagesSplit: 'Metric and log queries of one panel became panels of their own',
   panelTime: 'The panel has a time of its own ({time}); here it shows the time of the board',
   panelDescription: 'The description is not shown: {text}',
+  descriptionHtml: 'HTML in the description is not drawn',
+  descriptionCut: 'The description was over 2,000 characters and was cut',
   panelLinks: 'Links are not carried over: {titles}',
   panelAlert: 'The alert rule of the panel is not imported: {name}',
   titleVariable: 'The title keeps the text of the variable: {names}',

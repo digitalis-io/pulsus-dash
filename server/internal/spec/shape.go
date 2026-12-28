@@ -243,6 +243,8 @@ var (
 		"bullet":        {"reducer", "baselineOffset", "sort", "orientation", "min", "max", "layout", "queryType", "target"},
 	}
 	panelShape = []field{{"id", true, tString}, {"title", true, tString},
+		// Board spec v40 (VIZ-152): what the panel shows, a data panel's and a widget's.
+		{"description", false, tString},
 		{"grid", true, valueType{kind: kObject, shape: gridShape}},
 		// Optional from board spec v5 (#198 Part 1): the rules pass requires it on a data panel and
 		// refuses it on a widget (validate.go).

@@ -13,7 +13,7 @@ import { shown } from './json';
 import { scrub } from './links';
 
 /** Raised when the output of the converter changes; stored with each import. */
-export const CONVERTER = 6;
+export const CONVERTER = 7;
 
 export type NoteLevel = 'info' | 'look' | 'approximated' | 'missing';
 export type Verdict = 'exact' | 'approximated' | 'missing';
@@ -51,7 +51,10 @@ export const NOTES = {
   logSelector: 'missing',
   languagesSplit: 'look',
   panelTime: 'approximated',
+  // Of converters before 7, when a board had no descriptions, in reports that are stored.
   panelDescription: 'look',
+  descriptionHtml: 'look',
+  descriptionCut: 'look',
   panelLinks: 'look',
   panelAlert: 'look',
   titleVariable: 'look',

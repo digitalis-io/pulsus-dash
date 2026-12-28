@@ -142,18 +142,27 @@ export function savedPanel(s: BoardPageState, id: string): DataPanelSpec | null 
 
 /** The fields the panel editor changes (a data panel's). */
 export type PanelPatch = {
-  [K in 'title' | 'query' | 'queries' | 'minStep' | 'vis']?: DataPanelSpec[K] | undefined;
+  [K in 'title' | 'description' | 'query' | 'queries' | 'minStep' | 'vis']?:
+    DataPanelSpec[K] | undefined;
 };
 
 /** The fields the widget editor changes (plan #198 Part 3a §3.3). */
-export type WidgetPatch = { title?: string; vis?: WidgetPanelSpec['vis'] };
+export type WidgetPatch = {
+  title?: string;
+  /** Undefined, and there: it has none any more (board spec v40). */
+  description?: string | undefined;
+  vis?: WidgetPanelSpec['vis'];
+};
+
+/** `o` without the keys that a patch has set to undefined. */
+const defined = (o: object): object =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 /** `p` with `patch`: a data panel takes all of it, a widget only its title (plan #198 Part 1 §4.2). */
 function patched(p: PanelSpec, patch: PanelPatch): PanelSpec {
   if (isDataPanel(p)) {
-    // A key patched to undefined is removed: one of `query` and `queries` (#204).
-    const next = Object.entries({ ...p, ...patch }).filter(([, v]) => v !== undefined);
-    return Object.fromEntries(next) as unknown as PanelSpec;
+    // One of `query` and `queries` (#204), and an empty description.
+    return defined({ ...p, ...patch }) as unknown as PanelSpec;
   }
   return patch.title === undefined ? p : { ...p, title: patch.title };
 }
@@ -398,7 +407,7 @@ export function boardReducer(s: BoardPageState, a: BoardAction): BoardPageState 
       const p = allPanels(s.draft).find((x) => x.panel.id === a.id)?.panel;
       if (grid === null || p === undefined || !isWidgetPanel(p)) return s;
       if (a.patch.vis !== undefined && a.patch.vis.kind !== p.vis.kind) return s;
-      const next: WidgetPanelSpec = { ...p, ...a.patch };
+      const next = defined({ ...p, ...a.patch }) as WidgetPanelSpec;
       const panels = panelsOf(s.draft, grid).map((x) => (x.id === a.id ? next : x));
       return edited(s, withPanels(s.draft, grid, panels));
     }

@@ -61,6 +61,7 @@ import {
   type PanelView,
 } from '../../boards/panelRun';
 import { useLegendLayout } from '../../boards/useLegendLayout';
+import { isNewerPanel } from '../../boards/newer';
 import { logPanelPath, PANEL_PREFETCH_ROWS, streamMeta } from '../../boards/logPanel';
 import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
@@ -159,6 +160,7 @@ import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
 import { View3dTool } from '../../panels/View3DButton';
 import { PanelTitles } from './PanelTitles';
 import { PanelNotices } from './PanelNotices';
+import { PanelAbout } from './PanelAbout';
 import { WidgetFrame } from './WidgetFrame';
 import { GeoMapBody } from './GeoMapBody';
 import { TablePanelBody, type PanelTableBody } from './TablePanelBody';
@@ -1270,6 +1272,7 @@ export const PanelPreview = memo(function PanelPreview({
           <BarsNote store={barsNote} />
           {ageNote(panel, view, run)}
         </PanelTitles>
+        <PanelAbout description={panel.description} title={title} />
       </div>
       <div ref={bodyRef} className={cx(styles['body'])} data-preview-body="">
         <div ref={hostRef} className={cx(styles['previewHost'])} data-preview-host="">
@@ -1381,7 +1384,8 @@ export const PanelFrame = memo(
       runTexts !== undefined && settled.runTexts === runTexts && settled.runSeq === runSeq;
     const shown = follows ? settled : props;
     const panel = shown.panel;
-    return isWidgetPanel(panel) ? (
+    // One that only a newer version can draw has the widget's frame too: it runs no query.
+    return isWidgetPanel(panel) || isNewerPanel(panel) ? (
       <WidgetFrame {...shown} panel={panel} ref={ref} />
     ) : (
       <DataPanel {...shown} panel={panel} ref={ref} />
@@ -1849,6 +1853,7 @@ const DataPanelFrame = forwardRef<
           </RouterProvider>
           <PanelLayoutTool title={title} readOnly={readOnly} onKeyDown={onLayoutKey} />
         </div>
+        <PanelAbout description={panel.description} title={title} />
       </PanelHeader>
       <div ref={bodyRef} className={cx(styles['body'])} aria-busy={shimmer ? true : undefined}>
         {shimmer && <div className={cx(styles['shimmer'])} data-shimmer="" aria-hidden="true" />}
@@ -1904,6 +1909,7 @@ const DataPanelFrame = forwardRef<
         }
         note={
           <>
+            <PanelAbout description={panel.description} title={title} />
             <PanelWideNote all={wide} />
             {ageNote(panel, view, run)}
           </>

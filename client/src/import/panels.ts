@@ -15,7 +15,8 @@ import type {
   VisOptions,
 } from '../api/types';
 import { FIELD_KINDS, MAX_FIELD_OVERRIDES } from '../boards/fields';
-import { MAX_QUERY_BYTES } from '../boards/spec';
+import { cutText } from '../boards/shownTitle';
+import { MAX_DESCRIPTION, MAX_QUERY_BYTES } from '../boards/spec';
 import { logPanelPath } from '../boards/logPath';
 import { referencedVariables } from '../boards/variableRefs';
 import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../boards/panelQueries';
@@ -59,6 +60,7 @@ import {
   stepMacros,
   type StepExtras,
   type VarPlans,
+  proseText,
   titleText,
   type TitleVariables,
 } from './queries';
@@ -95,6 +97,8 @@ export interface ConvertedPanel {
   readonly kind: string;
   /** The title of the source, as are those of the drafts, until `titledPanel`. */
   readonly title: string;
+  /** Its description in the source, until `titledPanel` gives it to the first of the drafts. */
+  readonly about: string;
   /** The variables whose values its queries have for good. */
   readonly pinned: ReadonlySet<string>;
   readonly drafts: readonly Draft[];
@@ -469,8 +473,6 @@ function general(raw: Rec, n: Notes): void {
   const shift = text(raw, 'timeShift');
   if (from !== '' || shift !== '')
     n.say('panelTime', { time: [from, shift].filter((x) => x !== '').join(', ') });
-  const about = line(text(raw, 'description'), 300);
-  if (about !== '') n.say('panelDescription', { text: about });
   const links = [...list(raw, 'links'), ...list(raw, 'options', 'dataLinks')].filter(isRec);
   if (links.length > 0)
     n.say('panelLinks', {
@@ -575,10 +577,35 @@ function choosing(raw: Rec): Rec {
   };
 }
 
+/**
+ * What a panel shows, as its board says it (board spec v40, VIZ-152): with the variables of a title, and otherwise
+ * like the content of a text panel. The notes say what isn't shown of it.
+ */
+function describe(
+  p: ConvertedPanel,
+  at: string,
+  v: TitleVariables,
+): { readonly text: string; readonly notes: readonly Note[] } {
+  const notes: Note[] = [];
+  let s = proseText(p.about, v, p.pinned).text;
+  const as = convertImportedText(s, 'markdown', ORIGIN);
+  if (as.ok) {
+    s = as.content;
+    if (as.notes.some((x) => x.kind === 'htmlNotRendered')) notes.push(note('descriptionHtml', at));
+    if (as.notes.some((x) => x.kind !== 'htmlNotRendered')) notes.push(note('textFrames', at));
+  }
+  const safe = scrub(s);
+  if (safe.secret) notes.push(note('linkCredentials', at));
+  s = safe.text.trim();
+  if (Array.from(s).length > MAX_DESCRIPTION) notes.push(note('descriptionCut', at));
+  return { text: cutText(s, MAX_DESCRIPTION), notes };
+}
+
 /** `p` with the titles that it has on a board with the variables `v`; several panels of one are numbered. */
 export function titledPanel(p: ConvertedPanel, at: string, v: TitleVariables): ConvertedPanel {
   const { text: title, left } = titleText(p.title, v, p.pinned);
   const count = p.drafts.length;
+  const about = describe(p, at, v);
   return {
     ...p,
     title,
@@ -588,12 +615,14 @@ export function titledPanel(p: ConvertedPanel, at: string, v: TitleVariables): C
       return {
         ...d,
         title: count === 1 ? own1 : line(`${Array.from(own1).slice(0, 190).join('')}${part}`, 200),
+        ...(i === 0 && about.text !== '' ? { description: about.text } : {}),
       };
     }),
-    notes:
-      left.length === 0
-        ? p.notes
-        : ordered([...p.notes, note('titleVariable', at, { names: left.join(', ') })]),
+    notes: ordered([
+      ...p.notes,
+      ...(left.length === 0 ? [] : [note('titleVariable', at, { names: left.join(', ') })]),
+      ...about.notes,
+    ]),
   };
 }
 
@@ -617,11 +646,14 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
   const queries = new Set<string>();
   let narrow: readonly string[] = [];
   const title = clean(text(raw, 'title'));
+  // A board has line feeds alone.
+  const about = clean(text(raw, 'description')).replace(/\r\n?/g, '\n').trim();
   let pinned: ReadonlySet<string> = new Set();
   general(raw, n);
   const done = (drafts: readonly Draft[], shown: string): ConvertedPanel => ({
     kind: kind === '' ? 'unknown' : kind,
     title,
+    about,
     pinned,
     drafts,
     min: minRows(shown),

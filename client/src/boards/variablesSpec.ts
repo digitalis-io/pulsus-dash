@@ -22,6 +22,8 @@ const MAX_QUERY_BYTES = 4096;
 const MAX_ALL_BYTES = 4096;
 const ALL = '$__all';
 const KINDS = ['query', 'custom', 'constant'];
+/** Whether this version of the page knows a variable of `kind`: a newer server may have accepted others. */
+export const isVariableKind = (kind: string): boolean => KINDS.includes(kind);
 const SORTS = ['none', 'alphaAsc', 'alphaDesc', 'numAsc', 'numDesc'];
 const REFRESH = ['load', 'timeChange'];
 const LANGS = ['promql', 'logql'];

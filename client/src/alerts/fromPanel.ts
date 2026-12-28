@@ -110,7 +110,7 @@ export function addAlertBlock(
   const names = panelTexts(panel).flatMap(referencedVariables);
   // A listed All without a value or too long, also behind a variable that waits for it; else wait.
   const missing = names.filter((n) => !vars.has(n)).map((n) => listedCause(n, states)?.why);
-  if (missing.includes(undefined)) return 'variables';
+  if (missing.includes(undefined) || missing.includes('newer')) return 'variables';
   const inTitle = referencedVariables(panel.title).map((n) => states.get(n));
   if (inTitle.some((s) => s?.kind === 'loading' && s.selection === undefined)) return 'variables';
   const refs = refRuns(panel, savedRunTexts(panel));

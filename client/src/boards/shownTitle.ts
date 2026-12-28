@@ -2,13 +2,13 @@
  * The title of a panel or section as people read it (#888 A3c, SRF-080): `$name` and `${name}` are what the
  * variable has picked. Pure. Whatever has no value to show stays as written, since the panel's body says what to
  * do: a variable that is unset, failed, waits for another or holds too much, a macro (`$__interval`), `$1`, and a
- * name the board doesn't know.
+ * name the board doesn't know. A panel's description says the same of them (`shownText`, `pickedWords`; VIZ-152).
  */
 import { t } from '../i18n/t';
 import type { ShownState } from './boardRunContext';
 import type { Selection } from './resolveVariables';
 import { MAX_TITLE } from './spec';
-import { VARIABLE_REF } from './variableRefs';
+import { referencedVariables, VARIABLE_REF } from './variableRefs';
 
 /** The most characters of one variable in it. */
 const MAX_PICKED = 60;
@@ -24,37 +24,59 @@ export function cutText(s: string, max: number): string {
   return all.length <= max ? s : `${all.slice(0, Math.max(0, max - 1)).join('')}…`;
 }
 
-/** `a`, `a, b, c +4` or "All". */
-function pickedText(s: Selection): string {
+/** `a`, `a, b, c +4` or "All"; of at most `max` characters, the count apart. */
+function pickedText(s: Selection, max: number): string {
   if ('all' in s) return t('variables.all');
   const more = s.values.length > NAMED ? ` +${String(s.values.length - NAMED)}` : '';
   const names = s.values
     .slice(0, NAMED)
     .map((v) => v.replace(NOT_TEXT, ' '))
     .join(', ');
-  return cutText(names, MAX_PICKED - more.length) + more;
+  return cutText(names, max - more.length) + more;
 }
 
-function textOf(s: ShownState | undefined): string | null {
+/** Null: nothing to show. */
+function wordsOf(s: ShownState | undefined, max: number): string | null {
   // A listed All is All before its values are known, and when there are none.
-  if (s?.kind === 'loading' && s.selection === undefined) return '…';
   if (s?.selection === undefined || !['ready', 'loading', 'empty'].includes(s.kind)) return null;
-  const text = pickedText(s.selection);
+  const text = pickedText(s.selection, max);
   return text.trim() === '' ? null : text;
 }
 
-/** `title` with the values of the variables in `states`; the same string when it shows none. */
-export function shownTitle(title: string, states: ReadonlyMap<string, ShownState>): string {
-  if (!title.includes('$')) return title;
-  const text = title.replace(
+const inTitle = (s: ShownState | undefined): string | null =>
+  s?.kind === 'loading' && s.selection === undefined ? '…' : wordsOf(s, MAX_PICKED);
+/**
+ * No name is cut in a text: the value may stand in the address of a link, where a part of it is another address.
+ * A variable whose list loads stays as written.
+ */
+const inText = (s: ShownState | undefined): string | null => wordsOf(s, Infinity);
+
+type States = ReadonlyMap<string, ShownState>;
+
+/** The words for each variable that `text` names and that has a value: for `renderMarkdown`, which writes them in. */
+export function pickedWords(text: string, states: States): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const name of referencedVariables(text)) {
+    const words = inText(states.get(name));
+    if (words !== null) out.set(name, words);
+  }
+  return out;
+}
+
+const written = (text: string, of: (name: string) => string | null): string =>
+  text.replace(
     VARIABLE_REF,
-    (ref: string, braced?: string, bare?: string) =>
-      textOf(states.get(braced ?? bare ?? '')) ?? ref,
+    (ref: string, braced?: string, bare?: string) => of(braced ?? bare ?? '') ?? ref,
   );
+
+/** A plain text with the values of the variables in `states`, however long. */
+export function shownText(text: string, states: States): string {
+  return written(text, (name) => inText(states.get(name)));
+}
+
+/** `title` with the values of the variables in `states`; the same string when it shows none. */
+export function shownTitle(title: string, states: States): string {
+  if (!title.includes('$')) return title;
+  const text = written(title, (name) => inTitle(states.get(name)));
   return text === title ? title : cutText(text, MAX_TITLE);
 }
-export const shownText = (_s: string, _states: ReadonlyMap<string, ShownState>): string => '';
-export const pickedWords = (
-  _s: string,
-  _states: ReadonlyMap<string, ShownState>,
-): ReadonlyMap<string, string> => new Map();

@@ -364,12 +364,14 @@ function refusedPanel(p: ConvertedPanel, at: string, error: string): ConvertedPa
   const content = ['# This panel could not be converted.', ...queries]
     .join('\n\n')
     .slice(0, 15_000);
+  const about = p.drafts[0]?.description;
   return {
     ...p,
     title: line(p.title, 200),
     drafts: [
       {
         title: line(p.title, 200),
+        ...(about === undefined ? {} : { description: about }),
         vis: { kind: 'text', options: { mode: 'code', content, language: 'plaintext' } },
       },
     ],

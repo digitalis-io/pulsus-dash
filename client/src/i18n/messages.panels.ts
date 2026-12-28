@@ -86,6 +86,16 @@ export const panelMessages = {
     'Enter a time from 15s to 1d, such as 30s, 1m or 1h, or one variable, such as $res',
   'board.save.stepUnsupported':
     'This server does not support a minimum step or a data interval yet',
+  // A variable of a kind that this version of the page doesn't know (board spec v40 on).
+  'variables.newer': 'This variable needs a newer version of the page. Reload the page.',
+  'panel.variableNewer': 'The variable {label} needs a newer version of the page. Reload the page.',
+  // What a panel shows, in words (board spec v40): the button in its header, and the editors' field.
+  'panel.about': 'About {title}',
+  'editor.description': 'Description',
+  'editor.description.hint': 'Markdown: bold, lists, links',
+  'editor.description.count': '{n} of {max} characters',
+  'field.board.panel.description.invalid': 'Use 1 to 2,000 characters, without control characters',
+  'board.save.descriptionUnsupported': 'This server does not support panel descriptions yet',
   // All as the values a variable lists (board spec v38).
   'variables.empty': '{label} has no values in this time range',
   'variables.wide.short': 'Every value of {label}',
