@@ -5,6 +5,7 @@ import {
   UserChangedError,
   type TemporaryPassword,
   type User,
+  type UserBoards,
   type UserEdit,
   type UserNew,
   type UsersApi,
@@ -37,5 +38,13 @@ export class HttpUsers implements UsersApi {
 
   reset(id: string, etag: string): Promise<TemporaryPassword> {
     return call(() => this.client.POST(`${USERS}/{id}/password`, at(id, etag)), changed);
+  }
+
+  shareBoards(id: string, etag: string): Promise<UserBoards> {
+    return call(() => this.client.POST(`${USERS}/{id}/boards/share`, at(id, etag)), changed);
+  }
+
+  deleteBoards(id: string, etag: string): Promise<UserBoards> {
+    return call(() => this.client.DELETE(`${USERS}/{id}/boards`, at(id, etag)), changed);
   }
 }

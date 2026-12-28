@@ -414,6 +414,7 @@ func TestAreaConfirm(t *testing.T) {
 				t.Errorf("the confirmed move: %v", err)
 			}
 			// Inside Personal and back nothing is asked, once people sign in too.
+			svc(all, false)
 			inner := e.folder(t, "Inner", personal)
 			for _, to := range []string{inner, personal, root} {
 				if _, err := svc(all, true).UpdateFolder(ctx, e.user, f, core.FolderChange{Parent: &to}); err != nil {

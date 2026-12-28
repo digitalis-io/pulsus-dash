@@ -17,6 +17,7 @@ export interface UserEdit {
   readonly active?: boolean;
 }
 export type TemporaryPassword = Readonly<S['TemporaryPassword']>;
+export type UserBoards = Readonly<S['UserBoards']>;
 
 /** Errors: `invalid` with `fields`, `forbidden`, `notFound`, `conflict` with `detail.hint.reason`, `unavailable`. */
 export interface UsersApi {
@@ -26,6 +27,9 @@ export interface UsersApi {
   /** `UserChangedError` when `etag` isn't the user's any more; so does `reset`. */
   edit(id: string, etag: string, change: UserEdit): Promise<User>;
   reset(id: string, etag: string): Promise<TemporaryPassword>;
+  /** The Personal boards of a disabled user, to Shared as one folder, or deleted. Both as `edit`. */
+  shareBoards(id: string, etag: string): Promise<UserBoards>;
+  deleteBoards(id: string, etag: string): Promise<UserBoards>;
 }
 
 /** Somebody changed the user since they were read; `current` is how they are now. Nothing was written. */

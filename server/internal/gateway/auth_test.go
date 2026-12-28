@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -22,12 +23,18 @@ import (
 // authOf is a sign-in service whose database is never asked.
 func authOf(t *testing.T, on bool) *auth.Service {
 	t.Helper()
+	return authWith(t, auth.Options{On: on})
+}
+
+func authWith(t *testing.T, o auth.Options) *auth.Service {
+	t.Helper()
 	db, err := store.Open(t.Context(), "postgres://nobody@127.0.0.1:1/none", 4)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	s, err := auth.New(auth.Options{DB: db, On: on})
+	o.DB = db
+	s, err := auth.New(o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +102,42 @@ func TestCrossOrigin(t *testing.T) {
 	}
 	if w := send(http.MethodGet, "/api/dash/v1/bootstrap", "Sec-Fetch-Site", "cross-site"); refused(w) {
 		t.Error("a link from another site is refused")
+	}
+}
+
+// A proxy that doesn't fit server.trusted_proxies is noted for sign-in status and logged once an hour, and refused nothing. What
+// a load balancer asks for itself says nothing.
+func TestForwardingLogged(t *testing.T) {
+	var log bytes.Buffer
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	svc := authWith(t, auth.Options{Proxies: auth.NewProxies([]netip.Prefix{netip.MustParsePrefix("10.0.4.1/32")})})
+	h := New(Deps{Auth: svc, Logger: slog.New(slog.NewJSONHandler(&log, nil)), Now: func() time.Time { return now }})
+	send := func(path, peer, forwarded string) {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.RemoteAddr = peer
+		if forwarded != "" {
+			r.Header.Set("X-Forwarded-For", forwarded)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	send("/healthz", "10.0.4.1:7", "")
+	send("/api/dash/v1/version", "10.0.4.1:7", "192.0.2.8")
+	send("/api/dash/v1/version", "192.0.2.8:7", "")
+	if len(svc.Stats()) != 0 || strings.Contains(log.String(), "forwarded_for") {
+		t.Fatalf("noted without a cause: %v %s", svc.Stats(), log.String())
+	}
+	for range 3 {
+		send("/api/dash/v1/version", "10.0.4.1:7", "")
+		send("/auth/options", "192.0.2.9:7", "198.51.100.1")
+		now = now.Add(25 * time.Minute)
+	}
+	if s := svc.Stats(); s["forwardedMissingAtMs"] != now.Add(-25*time.Minute).UnixMilli() || s["forwardedUnlistedAtMs"] != now.Add(-25*time.Minute).UnixMilli() {
+		t.Errorf("noted: %v", s)
+	}
+	for _, m := range []string{"forwarded_for_missing", "forwarded_for_unlisted"} {
+		if n := strings.Count(log.String(), `"level":"WARN","msg":"`+m+`"`); n != 1 {
+			t.Errorf("%s is logged %d times within an hour", m, n)
+		}
 	}
 }
 

@@ -132,6 +132,8 @@ admin
 	POST /api/dash/v1/users
 	PATCH /api/dash/v1/users/{id}
 	POST /api/dash/v1/users/{id}/password
+	POST /api/dash/v1/users/{id}/boards/share
+	DELETE /api/dash/v1/users/{id}/boards
 	POST /api/dash/v1/alerting/contact-points
 	PUT /api/dash/v1/alerting/contact-points/{uid}
 	DELETE /api/dash/v1/alerting/contact-points/{uid}

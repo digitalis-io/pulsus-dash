@@ -2,6 +2,7 @@ package auth
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"testing"
 )
@@ -42,5 +43,32 @@ func TestClientAddress(t *testing.T) {
 	}
 	if (Proxies{}).Set() || !NewProxies(nil).Set() {
 		t.Error("an empty list isn't told from a missing setting")
+	}
+}
+
+// What sign-in status is told of a proxy that isn't as server.trusted_proxies says (#60 part E).
+func TestForwarding(t *testing.T) {
+	set := NewProxies([]netip.Prefix{netip.MustParsePrefix("10.0.4.0/30")})
+	for _, x := range []struct {
+		name, peer, header string
+		p                  Proxies
+		missing, unlisted  bool
+	}{
+		{"the proxy as it should be", "10.0.4.1:9", "192.0.2.4", set, false, false},
+		{"the proxy adds nothing", "10.0.4.1:9", "", set, true, false},
+		{"an empty header", "10.0.4.1:9", " ", set, true, false},
+		{"a client by itself", "192.0.2.4:9", "", set, false, false},
+		{"a proxy that isn't listed", "10.0.9.9:9", "192.0.2.4", set, false, true},
+		{"a proxy where none should be", "10.0.9.9:9", "192.0.2.4", NewProxies(nil), false, true},
+		{"the setting is missing", "10.0.9.9:9", "192.0.2.4", Proxies{}, false, false},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = x.peer
+		if x.header != "" {
+			r.Header.Set("X-Forwarded-For", x.header)
+		}
+		if m, u := x.p.Forwarding(r); m != x.missing || u != x.unlisted {
+			t.Errorf("%s: missing %v, unlisted %v", x.name, m, u)
+		}
 	}
 }

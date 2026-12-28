@@ -242,6 +242,53 @@ describe('unit:users-page', () => {
     expect(await within(d).findByText(/may or may not have been done/)).toBeInTheDocument();
   });
 
+  it('the boards of somebody who left: only a disabled person’s, to Shared or deleted, each asked first', async () => {
+    const store = new StubUsers(() => T, 'u-ada');
+    const { user, queryClient } = await open(store);
+    const tree = vi.spyOn(queryClient, 'invalidateQueries');
+    expect(row('Dora')).toHaveTextContent('2 Personal boards');
+    await user.click(screen.getByRole('button', { name: 'Actions for Ben Falk' }));
+    expect(await screen.findByRole('menuitem', { name: 'Disable…' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /boards/ })).toBeNull();
+    await user.keyboard('{Escape}');
+
+    await choose(user, 'Dora Lind', 'Move their boards to Shared…');
+    let d = await dialog();
+    expect(d).toHaveTextContent(
+      '2 Personal boards of Dora Lind become the folder “From Dora Lind”',
+    );
+    await user.click(within(d).getByRole('button', { name: 'Move to Shared' }));
+    expect(
+      await screen.findByText(
+        '2 Personal boards are in Shared now, in the folder “From Dora Lind”.',
+      ),
+    ).toBeInTheDocument();
+    expect(tree).toHaveBeenCalledWith({ queryKey: ['boardTree'] });
+    expect(row('Dora')).not.toHaveTextContent('Personal');
+    await user.click(screen.getByRole('button', { name: 'Actions for Dora Lind' }));
+    expect(await screen.findByRole('menuitem', { name: 'Enable…' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /boards/ })).toBeNull();
+    await user.keyboard('{Escape}');
+    close();
+
+    const other = new StubUsers(() => T, 'u-ada');
+    const remove = vi.spyOn(other, 'deleteBoards');
+    const again = await open(other);
+    await choose(again.user, 'Dora Lind', 'Delete their boards…');
+    d = await dialog();
+    await again.user.click(within(d).getByRole('button', { name: 'Cancel' }));
+    expect(remove).not.toHaveBeenCalled();
+    await choose(again.user, 'Dora Lind', 'Delete their boards…');
+    // Somebody enables her meanwhile: the boards are hers again.
+    await other.edit('u-dora', '1', { active: true });
+    d = await dialog();
+    await again.user.click(within(d).getByRole('button', { name: 'Delete' }));
+    expect(await within(d).findByText(/They are enabled now/)).toBeInTheDocument();
+    await again.user.click(within(d).getByRole('button', { name: 'Delete' }));
+    expect(await within(d).findByText(/the boards are theirs/)).toBeInTheDocument();
+    expect((await other.list()).find((u) => u.id === 'u-dora')?.personalBoards).toBe(2);
+  });
+
   it('only a busy server has certainly done nothing', () => {
     const e = (reason?: string) =>
       new ApiError(

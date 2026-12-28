@@ -194,7 +194,7 @@ func TestSignInLocalPersonal(t *testing.T) {
 			t.Errorf("off: the local user opens Ada's board: %v", err)
 		}
 		boardIn(t, b, lctx, lrc, "meanwhile", core.PersonalFolder)
-		folderIn(t, b, lctx, lrc, "Personal, before sign-in", core.RootFolder)
+		folderIn(t, b, lctx, lrc, "Personal, before sign-in 2", core.RootFolder)
 		if second := mustOn(); second.Title != "Personal, before sign-in 3" || second.Boards != 1 {
 			t.Errorf("the second folder: %+v", second)
 		}

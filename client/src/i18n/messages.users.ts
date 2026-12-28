@@ -32,6 +32,10 @@ export const usersMessages = {
   'users.reset': 'New temporary password…',
   'users.disable': 'Disable…',
   'users.enable': 'Enable…',
+  'users.boards': '{n} Personal boards',
+  'users.boardsOne': '1 Personal board',
+  'users.share': 'Move their boards to Shared…',
+  'users.delete': 'Delete their boards…',
   'users.kept.last_admin':
     'Nobody else could manage users: no other active administrator has a password of their own.',
   'users.kept.self': 'Another administrator has to change your role or disable you.',
@@ -70,7 +74,17 @@ export const usersMessages = {
   'users.disableTitle': 'Disable user',
   'users.disableBody':
     '{name} is signed out everywhere and can’t sign in any more. Their boards, rules and history stay, and you can enable them again.',
+  'users.disableBoards':
+    'Nobody can open their {boards} then. You can move them to Shared afterwards, or delete them.',
   'users.disableConfirm': 'Disable',
+  'users.shareTitle': 'Move boards to Shared',
+  'users.shareBody':
+    '{boards} of {name} become the folder “From {name}” in Shared. Everyone in the organisation sees them then. Nobody can open them now.',
+  'users.shareConfirm': 'Move to Shared',
+  'users.deleteTitle': 'Delete boards',
+  'users.deleteBody':
+    '{boards} of {name} are deleted, with the folders they are in. Nobody else can open them, and nobody can bring them back here.',
+  'users.deleteConfirm': 'Delete',
   'users.enableTitle': 'Enable user',
   'users.enableBody': '{name} can sign in again as {role}, with the password from before.',
   'users.enableNeeds':
@@ -94,6 +108,8 @@ export const usersMessages = {
   'users.wasReset': '{name} has a temporary password.',
   'users.wasDisabled': '{name} was disabled.',
   'users.wasEnabled': '{name} was enabled.',
+  'users.wasShared': '{boards} are in Shared now, in the folder “{title}”.',
+  'users.wasDeleted': '{boards} of {name} were deleted.',
 
   // Refusals.
   'users.error.email': 'Enter an e-mail such as name@example.org.',
@@ -103,6 +119,8 @@ export const usersMessages = {
   'users.error.last_admin':
     'Not done: no other active administrator has a password of their own, so nobody could manage users any more.',
   'users.error.self': 'Not done: another administrator has to do this to your account.',
+  'users.error.active': 'Not done: they are enabled, so the boards are theirs.',
+  'users.error.boards': 'Not done: there are too many boards to move at once.',
   'users.error.changed':
     'Not done: somebody else has just changed this user. {what} Look again, then repeat it if you still want to.',
   'users.error.gone': 'This user doesn’t exist any more.',

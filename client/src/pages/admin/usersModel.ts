@@ -50,6 +50,10 @@ export function editOf(was: User, name: string, role: Role): UserEdit {
   };
 }
 
+/** How many Personal boards somebody has: all that anybody else learns of them. */
+export const boardsOf = (n: number): string =>
+  n === 1 ? tu('users.boardsOne') : tu('users.boards', { n });
+
 export interface Refusal {
   readonly at: 'email' | 'name' | 'form';
   readonly text: string;
@@ -84,6 +88,10 @@ export function refusalOf(e: unknown, was: User | null, password: boolean): Refu
           return form('users.error.last_admin');
         case 'users.self':
           return form('users.error.self');
+        case 'users.active':
+          return form('users.error.active');
+        case 'users.boards':
+          return form('users.error.boards');
         default:
           return form('users.error.other');
       }

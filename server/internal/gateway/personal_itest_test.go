@@ -105,8 +105,14 @@ func neverUsed(t *testing.T) string {
 	return uid
 }
 
-func TestBoardVisibility(t *testing.T) {
+func TestBoardVisibility(t *testing.T) { boardVisibility(t, false) }
+
+// The same once people sign in, when the database keeps them apart too (#60 part E).
+func TestBoardVisibilitySignIn(t *testing.T) { boardVisibility(t, true) }
+
+func boardVisibility(t *testing.T, on bool) {
 	rbacClusters(t, func(t *testing.T, e *rbacEnv) {
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE install_state SET sign_in_since = CASE WHEN $1 THEN now() END", on)
 		// Both are administrators: the role opens nobody's Personal area (#60).
 		h := e.gateway(t, nil, func(r *http.Request) (core.Principal, core.Actor) {
 			p, a := authztest.Identify(r)
@@ -149,7 +155,7 @@ func TestBoardVisibility(t *testing.T) {
 			}
 			return s
 		}
-		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"personal"}`)
+		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"personal","confirm":true}`)
 		before := lists(other)
 		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"root"}`)
 		ok(other, "PUT", "/me/starred-boards/"+taken, "")
@@ -157,7 +163,7 @@ func TestBoardVisibility(t *testing.T) {
 		if r := call(t, h, other, "GET", apiV1+"/me/starred-boards", nil); !bytes.Contains(r.raw, []byte(taken)) {
 			t.Fatalf("starred: %s", r.raw)
 		}
-		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"personal"}`)
+		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"personal","confirm":true}`)
 		folder := make(owner, "POST", "/folders", folderBody("Secret folder", "personal"))
 		inner := make(owner, "POST", "/folders", folderBody("Secret inner", folder))
 		board := make(owner, "POST", "/boards", boardBody("Secret board", inner))
@@ -175,7 +181,7 @@ func TestBoardVisibility(t *testing.T) {
 			}
 		}
 		if r := call(t, h, owner, "GET", apiV1+"/board-tree", nil); bytes.Contains(r.raw, []byte(root)) || bytes.Contains(r.raw, []byte(authztest.ActorID(owner).String())) ||
-			r.body["private"] != false {
+			r.body["private"] != on {
 			t.Errorf("the owner's tree: %s", r.raw)
 		}
 
@@ -280,6 +286,16 @@ func TestBoardVisibility(t *testing.T) {
 		}
 		if after := rows(); after != untouched {
 			t.Errorf("alerting changed\n%s\nto\n%s", untouched, after)
+		}
+		// A rule that a race left in somebody's Personal folder is at the top level of Shared, for everyone.
+		stray, _ := call(t, h, owner, "POST", apiV1+"/alerting/rules", wrap(ruleSpec(t, "Stray", "payments"))).body["uid"].(string)
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET folder_id = (SELECT id FROM folders WHERE uid = $2) WHERE uid = $1", stray, inner)
+		for _, as := range []string{owner, other} {
+			for _, p := range []string{"/alerting/rules/" + stray, "/alerting/rules?folder=root", "/alerting/rules/export?folder=root", "/alerting/rule-filter-options?field=folder"} {
+				if r := call(t, h, as, "GET", apiV1+p, nil); r.status != http.StatusOK || bytes.Contains(r.raw, []byte(inner)) || !strings.Contains(p, "options") && !bytes.Contains(r.raw, []byte("Stray")) {
+					t.Errorf("a stray rule to %s, GET %s: %d %s", as, p, r.status, r.raw)
+				}
+			}
 		}
 		// Shared again, it is back in the other user's lists.
 		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"root"}`)
