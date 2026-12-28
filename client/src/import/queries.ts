@@ -4,6 +4,8 @@
  */
 import type { QueryLang } from '../api/types';
 import { mayRank } from '../boards/rank';
+import { MAX_TITLE } from '../boards/spec';
+import { line } from './json';
 import { note, type Note, type NoteCode } from './report';
 import { functionsAround, promShape } from './promShape';
 import {
@@ -438,14 +440,13 @@ export function rankOf(text: string, lang: QueryLang): { rankBy?: 'step' } {
   return lang === 'promql' && mayRank(text) ? { rankBy: 'step' } : {};
 }
 
-/** A title, legend or other plain text with the values its variables have now. */
-export function fillIn(
+/** A plain text with each reference as `write` has it, by its name in the source; null: it stays as written. */
+function written(
   s: string,
   plans: VarPlans,
-  only: (v: VarPlan) => boolean = () => true,
-): { readonly text: string; readonly filled: readonly string[]; readonly left: readonly string[] } {
+  write: (name: string, braced: boolean) => string | null,
+): { readonly text: string; readonly left: readonly string[] } {
   const src = oneForm(s, (n) => plans.has(n)).text;
-  const filled: string[] = [];
   const left: string[] = [];
   let out = '';
   for (let i = 0; i < src.length;) {
@@ -454,17 +455,55 @@ export function fillIn(
       out += src.charAt(i++);
       continue;
     }
-    const v = plans.get(r.name);
-    if (v?.value !== undefined && v.value !== null && only(v)) {
-      out += v.value;
-      if (!v.fixed) filled.push(r.name);
-    } else {
-      out += src.slice(i, r.to);
-      left.push(r.name);
-    }
+    const text = write(r.name, src[i + 1] === '{');
+    if (text === null) left.push(r.name);
+    out += text ?? src.slice(i, r.to);
     i = r.to;
   }
-  return { text: out, filled, left };
+  return { text: out, left };
+}
+
+/** A legend or other plain text with the values its variables have now. */
+export function fillIn(
+  s: string,
+  plans: VarPlans,
+): { readonly text: string; readonly filled: readonly string[]; readonly left: readonly string[] } {
+  const filled: string[] = [];
+  const got = written(s, plans, (name) => {
+    const v = plans.get(name);
+    if (v === undefined || v.value === null) return null;
+    if (!v.fixed) filled.push(name);
+    return v.value;
+  });
+  return { ...got, filled };
+}
+
+/** What a title says of the variables of a board. */
+export interface TitleVariables {
+  readonly plans: VarPlans;
+  /** The variables that the board has, by their names in the source: a title follows them (SRF-080). */
+  readonly kept: ReadonlySet<string>;
+  /** What the others have picked, where that is more than the one value of their plan. */
+  readonly picked: ReadonlyMap<string, string>;
+}
+
+/**
+ * The title of a panel or section: a variable that the board has stays one, by its name here; any other is what it has
+ * picked. `pinned`: those whose value the panel's queries have for good, so that its title has it too.
+ */
+export function titleText(
+  s: string,
+  v: TitleVariables,
+  pinned: ReadonlySet<string> = new Set(),
+): { readonly text: string; readonly left: readonly string[] } {
+  const got = written(s, v.plans, (name, braced) => {
+    const plan = v.plans.get(name);
+    if (plan === undefined) return null;
+    if (pinned.has(name) && plan.value !== null) return plan.value;
+    if (v.kept.has(name)) return braced ? `\${${plan.name}}` : `$${plan.name}`;
+    return v.picked.get(name) ?? plan.value;
+  });
+  return { text: line(got.text, MAX_TITLE), left: [...new Set(got.left)] };
 }
 
 /**

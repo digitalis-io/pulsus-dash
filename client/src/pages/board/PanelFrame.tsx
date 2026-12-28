@@ -16,6 +16,7 @@
  * data tools.
  */
 import { swatchPaint, type ColourScale } from '../../charts/colourScale';
+import { usePanelTitle } from '../../boards/useShownTitle';
 import { useCan } from '../../app/can';
 import type { SeriesRow } from '../../explore/seriesRows';
 import {
@@ -55,6 +56,7 @@ import {
   LEGEND_ROWS,
   legendRows,
   panelFrame,
+  colouredBy,
   panelView,
   type PanelView,
 } from '../../boards/panelRun';
@@ -164,10 +166,6 @@ import { isWidgetPanel } from '../../widgets/spec';
 
 /** The shimmer's delay (VL-015). */
 const SHIMMER_MS = 300;
-
-export function panelTitle(p: PanelSpec): string {
-  return p.title === '' ? t('panel.untitled') : p.title;
-}
 
 const KEY_OPS: Readonly<Record<string, readonly [LayoutOp, LayoutOp]>> = {
   ArrowLeft: ['left', 'narrower'],
@@ -1184,8 +1182,11 @@ export const PanelPreview = memo(function PanelPreview({
   bodyRef?: RefCallback<HTMLDivElement>;
 }) {
   const { dispatch } = useTimeContext();
-  const title = panelTitle(panel);
-  const view = useMemo(() => panelView(run, panel.vis, title, 'preview'), [run, panel.vis, title]);
+  const title = usePanelTitle(panel);
+  const view = useMemo(
+    () => colouredBy(panelView(run, panel.vis, title, 'preview'), panel.title),
+    [run, panel.vis, title, panel.title],
+  );
   const barsNote = useBarsNote();
   // The preview host's size, across message states (Appendix C §C.2).
   const frameSize = useRef<FrameSize | null>(null);
@@ -1429,8 +1430,11 @@ const DataPanelFrame = forwardRef<
   useEffect(() => {
     if (streamPanel) preloadLogStream();
   }, [streamPanel]);
-  const title = panelTitle(panel);
-  const view = useMemo(() => panelView(run, panel.vis, title), [run, panel.vis, title]);
+  const title = usePanelTitle(panel);
+  const view = useMemo(
+    () => colouredBy(panelView(run, panel.vis, title), panel.title),
+    [run, panel.vis, title, panel.title],
+  );
   const geo = useMemo(() => panelGeo(panel, run), [panel, run]);
   // A refresh over a shown outcome stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && run.outcome !== null;

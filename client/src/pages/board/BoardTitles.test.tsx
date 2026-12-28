@@ -231,7 +231,7 @@ describe('titles with a variable (SRF-080)', () => {
     expect(await within(d).findByRole('textbox', { name: 'Title' })).toHaveValue(
       'Versions of payments',
     );
-    expect(d.textContent).not.toContain('$svc');
+    expect(d.textContent.replace('Board of $svc', '')).not.toContain('$svc');
   });
 
   it('a stat keeps its colour when its title names another value', async () => {

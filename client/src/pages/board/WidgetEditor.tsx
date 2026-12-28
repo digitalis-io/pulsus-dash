@@ -15,7 +15,8 @@ import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
-import { TextField } from '../../kit/TextField';
+import { useShownTitle } from '../../boards/useShownTitle';
+import { TitleField } from './TitleField';
 import type { WidgetDef } from '../../widgets/registry';
 import styles from './Board.module.css';
 import { panelCard } from './panelCard';
@@ -56,6 +57,7 @@ export function WidgetEditor({
 }: WidgetEditorProps) {
   const titleError = fields.find((f) => f.pointer === `${pointer}/title`);
   const Editor = def.Editor;
+  const title = useShownTitle(panel.title);
   const [local, setLocal] = useState<string | null>(null);
   const report = useRef(onLocalInvalid);
   useLayoutEffect(() => {
@@ -84,19 +86,17 @@ export function WidgetEditor({
     >
       <div className={cx(styles['editorBody'])}>
         <div className={cx(styles['widgetEditorFields'])}>
-          <TextField
-            label={t('editor.panelTitle')}
+          <TitleField
             value={panel.title}
             onChange={(title) => {
               onChange({ title });
             }}
             error={titleError === undefined ? null : fieldMessage(titleError.messageKey)}
-            isReadOnly={readOnly}
-            autoComplete="off"
+            readOnly={readOnly}
           />
           <Editor
             panel={panel}
-            title={panel.title}
+            title={title}
             pointer={pointer}
             fields={fields}
             readOnly={readOnly}

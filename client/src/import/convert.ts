@@ -26,8 +26,8 @@ import { MAX_VARIABLES } from '../boards/variablesSpec';
 import { REFRESH_INTERVALS } from '../state/contextSearch';
 import { line, list, own, text } from './json';
 import { placeAll } from './layout';
-import { convertPanel, type ConvertedPanel, type Draft } from './panels';
-import { durationMs, fillIn } from './queries';
+import { convertPanel, titledPanel, type ConvertedPanel, type Draft } from './panels';
+import { durationMs, titleText, type TitleVariables } from './queries';
 import type { SourceBoard, SourcePanel } from './read';
 import {
   makeReport,
@@ -83,6 +83,8 @@ interface Item {
 interface Group {
   readonly title: string | null;
   readonly collapsed: boolean;
+  /** Its place in the source. */
+  readonly at: string;
   readonly items: readonly Item[];
 }
 
@@ -289,6 +291,35 @@ function usedVariables(plan: VariablePlan, items: readonly Item[]): Set<string> 
   return used;
 }
 
+/** What each variable of the plan opens on, as a title has it on a board without that variable. */
+function pickedTexts(plan: VariablePlan): ReadonlyMap<string, string> {
+  return new Map(
+    plan.variables.flatMap(({ source, def }) => {
+      const on = def?.default ?? [];
+      if (on.length === 0) return [];
+      // `$$x` is the value `$x`.
+      const text = on.map((x) => (x === '$__all' ? 'All' : x.replace(/^\$\$/, '$'))).join(', ');
+      return [[source, text] as const];
+    }),
+  );
+}
+
+/** One board's groups and panels with the titles that they have beside its variables. */
+function titled(
+  groups: readonly Group[],
+  v: TitleVariables,
+): { readonly groups: readonly Group[]; readonly notes: readonly Note[] } {
+  const notes: Note[] = [];
+  const out = groups.map((g): Group => {
+    for (const i of g.items) i.panel = titledPanel(i.panel, i.source.at, v);
+    if (g.title === null) return g;
+    const { text: title, left } = titleText(g.title, v);
+    if (left.length > 0) notes.push(note('titleVariable', g.at, { names: left.join(', ') }));
+    return { ...g, title };
+  });
+  return { groups: out, notes };
+}
+
 /** A data source by its name, one that is chosen by a variable by what the variable has saved; '' for the default. */
 function sourceName(ds: unknown, s: SourceBoard): string {
   const v = sourceVariable(ds);
@@ -416,25 +447,20 @@ function attempt(
 ): Attempt | null {
   const plan = settled(s, answers, forced);
   const notes: Note[] = [...s.notes];
-  const groups: Group[] = s.groups
-    .map((g) => {
-      if (g.title === null) return { title: null, collapsed: false, items: [] as Item[], from: g };
-      const t = fillIn(g.title, plan.plans, (v) => v.fixed);
-      if (t.left.length > 0) notes.push(note('titleVariable', g.at, { names: t.left.join(', ') }));
-      return { title: line(t.text, 200), collapsed: g.collapsed, items: [] as Item[], from: g };
-    })
-    .map(({ from, ...g }) => ({
-      ...g,
-      items: from.panels.map((source): Item => ({
-        source,
-        panel: convertPanel(source, {
-          plans: plan.plans,
-          sources: plan.sources,
-          rowRepeat: from.repeat,
-        }),
-        ids: [],
-      })),
-    }));
+  const groups = s.groups.map((g): Group => ({
+    title: g.title,
+    collapsed: g.title !== null && g.collapsed,
+    at: g.at,
+    items: g.panels.map((source): Item => ({
+      source,
+      panel: convertPanel(source, {
+        plans: plan.plans,
+        sources: plan.sources,
+        rowRepeat: g.repeat,
+      }),
+      ids: [],
+    })),
+  }));
   const items = groups.flatMap((g) => g.items);
   const narrow = items.flatMap((i) => i.panel.narrow).filter((name) => !forced.has(name));
   if (narrow.length > 0) {
@@ -457,18 +483,22 @@ function attempt(
       split.length === 1 ? title : `${Array.from(title).slice(0, 190).join('')} (${String(k + 1)})`;
     const texts = new Set<string>();
     let own1 = defs;
+    let has = used;
     if (split.length > 1) {
       // A part has the variables that it uses itself.
       const mine = usedVariables(
         plan,
         part.flatMap((g) => g.items),
       );
+      has = mine;
       own1 = kept.filter((v) => mine.has(v.source)).flatMap((v) => (v.def === null ? [] : [v.def]));
       notes.push(note('boardPart', '', { part: k + 1, parts: split.length }));
     }
+    const said = titled(part, { plans: plan.plans, kept: has, picked: pickedTexts(plan) });
+    notes.push(...said.notes);
     let got = assemble(
       { ...(top as Omit<BoardSpec, 'panels' | 'sections'>), title: named },
-      part,
+      said.groups,
       own1,
     );
     for (let round = 0; ; round++) {
@@ -484,7 +514,7 @@ function attempt(
       }
       got = assemble(
         { ...(top as Omit<BoardSpec, 'panels' | 'sections'>), title: named },
-        part,
+        said.groups,
         own1,
       );
     }

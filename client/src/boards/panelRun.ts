@@ -1167,8 +1167,17 @@ export function histogramView(
 }
 
 /**
+ * `v` with a stat's own colour of the stored title: another picked value changes the title that is shown, and
+ * a panel keeps its colour (#888 A3c).
+ */
+export function colouredBy(v: PanelView, stored: string): PanelView {
+  if (v.kind !== 'frame' || v.spec.kind !== 'stat' || !stored.includes('$')) return v;
+  return { ...v, spec: { ...v.spec, colourOf: stored } };
+}
+
+/**
  * Pure: §4.2's table, first match. `panelVis` is the panel's `vis` (its kind, thresholds and
- * legend); `title` is the panel title (`panelTitle`). A LogQL panel's rows (plan #67 §3.4) follow
+ * legend); `title` is the panel title as shown (`usePanelTitle`). A LogQL panel's rows (plan #67 §3.4) follow
  * the blocked and error rows: its stream path, then its frame path by the probe's answer kind.
  */
 export function panelView(

@@ -70,7 +70,7 @@ import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
 import { panelCard } from './panelCard';
 import { Select } from '../../kit/Select';
-import { TextField } from '../../kit/TextField';
+import { TitleField } from './TitleField';
 import { autoVis, EDITOR_VIS } from '../../vis/autovis';
 import type { FieldInfo } from '../../vis/fields';
 import { resultLabelNames } from '../../vis/legendFormat';
@@ -881,15 +881,13 @@ export function PanelEditor({
             onChange={setSplit}
           />
           <div className={cx(styles['editorFields'])} data-editor-options="">
-            <TextField
-              label={t('editor.panelTitle')}
+            <TitleField
               value={panel.title}
               onChange={(title) => {
                 onChange({ title });
               }}
               error={errorAt('/title')}
-              isReadOnly={readOnly}
-              autoComplete="off"
+              readOnly={readOnly}
             />
             <KindSelect
               kind={visKind}

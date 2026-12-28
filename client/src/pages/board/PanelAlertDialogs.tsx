@@ -9,6 +9,7 @@ import { useAlertAuthoring, type AuthoringRequest } from '../../alerts/authoring
 import { BoardAlertsContext } from '../../alerts/boardAlerts';
 import {
   defaultConditionRef,
+  shownPanel,
   suggestThreshold,
   visibleValues,
   type PanelSource,
@@ -19,6 +20,7 @@ import { BoardFiltersContext } from '../../boards/boardFilters';
 import { BoardRunContext } from '../../boards/boardRunContext';
 import { displayedSource } from '../../boards/mergeRuns';
 import { panelView } from '../../boards/panelRun';
+import { useShownTitle } from '../../boards/useShownTitle';
 import type { VisKind } from '../../engine/api';
 import { useTimeContext } from '../../state/useTimeContext';
 import { LinkDriftDialog } from './LinkDriftDialog';
@@ -41,6 +43,7 @@ interface Decided {
  */
 export function PanelAlertDialog(p: PanelAlertDialogProps): JSX.Element | null {
   const authoring = useAlertAuthoring();
+  const title = useShownTitle(p.panel.title);
   const { announce, personal } = useContext(BoardAlertsContext);
   const request = authoring?.request ?? null;
   // Decided once per request (#879): the answer to a board in Personal, and whether the board was seen
@@ -53,14 +56,16 @@ export function PanelAlertDialog(p: PanelAlertDialogProps): JSX.Element | null {
   };
   if (authoring === null || request === null || request.panelId !== p.panel.id) return null;
   if (request.kind === 'link') {
-    const title = p.panel.title === '' ? p.panel.id : p.panel.title;
     return (
       <LinkDriftDialog
         key={`link:${request.uid}:${request.view}`}
         uid={request.uid}
         board={authoring.board.uid}
         panel={p.panel.id}
-        where={ta('alerts.boards.where', { board: authoring.board.title, panel: title })}
+        where={ta('alerts.boards.where', {
+          board: authoring.board.title,
+          panel: title === '' ? p.panel.id : title,
+        })}
         view={request.view}
         resyncBlocked={null}
         onResynced={(_rule, message) => {
@@ -117,13 +122,13 @@ function Mounted(
     readonly onClose: () => void;
   },
 ): JSX.Element {
-  const { vars } = useContext(BoardRunContext);
+  const { vars, states } = useContext(BoardRunContext);
   const filters = useContext(BoardFiltersContext)?.filters;
   const { window: w } = useTimeContext();
   // What the window opened with: the panel, its run and its seed do not move under the draft.
   const [opened] = useState<PanelSource>(() => ({
     board: p.board,
-    panel: p.saved ?? p.panel,
+    panel: shownPanel(p.saved ?? p.panel, states),
     stepMs: p.run.stepMs,
     vars,
     filters: (filters ?? []).map((f) => ({ label: f.key, value: f.value })),

@@ -102,6 +102,7 @@ import { contextSearchString } from '../../state/contextSearch';
 import { FollowGate, FollowGateContext } from '../../state/followGate';
 import { useBoardParams } from '../../state/useBoardParams';
 import { useIsLeaving } from '../../state/useLeaving';
+import type { VarState } from '../../boards/resolveVariables';
 import { useVariableLists } from '../../boards/useVariableLists';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
 import { useUnsaved } from '../../state/unsaved';
@@ -124,6 +125,7 @@ import { PanelFrame, type PanelFrameProps } from './PanelFrame';
 // board route's module loads (#652), before the board's own read, and again (a no-op once loaded)
 // when the page mounts.
 const NO_VARIABLES: readonly BoardVariable[] = Object.freeze([]);
+const NO_STATES: ReadonlyMap<string, VarState> = new Map();
 // Once the chunk has loaded, the grid renders directly (#649): a first render that suspended, even
 // on a chunk that has arrived, would mount the panels (and send their queries) a beat after the
 // board's data. If it fails, the board's page and its draft stay, with a notice and Retry (#769).
@@ -649,8 +651,10 @@ function BoardEditor({
       dispatch({ type: 'select', id });
     });
   }, []);
+  // What the variables have picked, for the announcements (#888 A3c): read when one is made.
+  const statesRef = useRef<ReadonlyMap<string, VarState>>(NO_STATES);
   const onKeyOp = useCallback((id: string, op: LayoutOp) => {
-    dispatch({ type: 'keyOp', id, op });
+    dispatch({ type: 'keyOp', id, op, states: statesRef.current });
   }, []);
   // Closing the editor. In a one-panel edit a change is saved first: the dialog stays open, with
   // the status, until the save lands (`saveOk` then returns to View mode) or shows why it did not.
@@ -675,7 +679,7 @@ function BoardEditor({
   const onDuplicate = useCallback((id: string) => {
     setSolo(false);
     dispatch({ type: 'enterEdit' });
-    dispatch({ type: 'duplicatePanel', id });
+    dispatch({ type: 'duplicatePanel', id, states: statesRef.current });
   }, []);
   const onRemove = useCallback((id: string) => {
     setSolo(false);
@@ -729,7 +733,7 @@ function BoardEditor({
           dispatch({ type: 'layout', grid: ref, items });
         }}
         onBlocked={(p) => {
-          dispatch({ type: 'announce', text: blockedText(p) });
+          dispatch({ type: 'announce', text: blockedText(p, statesRef.current) });
         }}
         renderPanel={(p) => <PanelFrame {...panelProps(p)} />}
       />
@@ -788,6 +792,9 @@ function BoardEditor({
     address: boardParams.params.vars,
     legacy,
     timeReady,
+  });
+  useLayoutEffect(() => {
+    statesRef.current = variables.states;
   });
   const run = useMemo(() => {
     const vars = new Map<string, VarValue>();

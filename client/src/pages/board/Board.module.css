@@ -1054,6 +1054,17 @@
   position: absolute;
 }
 
+/* The editors' title field and what the title shows (#888 A3c). */
+.titleField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.titleShows {
+  overflow-wrap: anywhere;
+}
+
 .unitHint {
   margin: 0;
   color: var(--text-muted);

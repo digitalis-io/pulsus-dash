@@ -11,6 +11,7 @@
  */
 import { useId, type ReactNode } from 'react';
 import type { SectionSpec } from '../../api/types';
+import { useShownTitle } from '../../boards/useShownTitle';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -71,7 +72,8 @@ export function BoardSection({
   const headingId = `${id}-heading`;
   const gridId = `${id}-grid`;
   const edit = mode === 'edit';
-  const title = section.title === '' ? t('section.untitled') : section.title;
+  const shown = useShownTitle(section.title);
+  const title = shown === '' ? t('section.untitled') : shown;
   return (
     <section
       aria-labelledby={headingId}
