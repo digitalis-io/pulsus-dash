@@ -86,6 +86,7 @@ export const NOTES = {
   thresholdZero: 'approximated',
   thresholdBand: 'approximated',
   lineOption: 'look',
+  rightPlain: 'look',
   settingValues: 'approximated',
   thresholdsUnread: 'approximated',
   barsField: 'approximated',

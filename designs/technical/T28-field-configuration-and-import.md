@@ -198,7 +198,7 @@ back when the kind returns; saving drops it.
 | mappings value / range / regex / special | T28-005 kinds | icons without a glyph |
 | links | `links` (unsafe scheme dropped) | "link removed: scheme" |
 | custom.* (time series style) | T27 keys (T27 §4.5) | — |
-| custom.* of one series (line) | the override's `style` (v34) by the same mapping, a default written out; a group of its own where the source stacks apart: another draw style or shape, or below zero | what v34 has no key for; into or out of a percent stack; a threshold below zero beside a mirrored series |
+| custom.* of one series (line) | the override's `style` (v34) by the same mapping, a default written out; a group of its own where the source stacks apart: another draw style or shape, or below zero in percent | what v34 has no key for; into or out of a percent stack; a threshold below zero beside a mirrored series |
 | overrides byName, byRegexp, byType, byFrameRefID, byValue | `name`, `regex`, `type`, `query`, `value` | other matchers dropped |
 
 **Thresholds (#888).** The source has the state of a step from `v ≥ step` on; ours are crossed at `v ≥ value` (above) or `v ≤ value`

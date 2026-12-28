@@ -9,7 +9,6 @@ import type {
   FieldMatcher,
   FieldOverride,
   FieldProps,
-  LineStyleOptions,
   PanelAxes,
   PanelAxis,
   PanelVis,
@@ -22,7 +21,7 @@ import {
   MAX_NO_VALUE,
 } from '../boards/fields';
 import { at as path, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
-import { changesValues, isStyle, ownStyle } from './lineStyle';
+import { changesValues, isStyle, ownStyle, settle, type Styled } from './lineStyle';
 import { portable } from './regex';
 import { note, type Note, type NoteCode } from './report';
 import { importUnit } from './units';
@@ -164,7 +163,7 @@ function propsOf(xs: readonly unknown[], kind: DataVisKind, panel: Rec, notes: N
   lost.look.push(...got.look.map((k) => `${CUSTOM}${k}`));
   lost.values.push(...got.values.map((k) => `${CUSTOM}${k}`));
   if (Object.keys(got.style).length > 0) set.style = got.style;
-  return { set, lost, styled: Object.keys(mine).sort() };
+  return { set, lost, mine };
 }
 
 function matcherOf(m: unknown, refOf: RefPlace): FieldMatcher | 'elsewhere' | null {
@@ -197,33 +196,6 @@ const count = (xs: readonly string[]): string =>
     })
     .join(', ');
 
-/** An override's own style, and the settings of the source that it is made of. */
-interface Styled {
-  readonly style: LineStyleOptions;
-  readonly keys: readonly string[];
-}
-
-/**
- * What of the styles isn't certain for a series that two overrides choose: each is worked out with the panel's
- * settings alone. The group it is stacked in, and the fill that a gradient is of.
- */
-function unsure(all: readonly Styled[]): { readonly look: string[]; readonly values: string[] } {
-  const groups = all.filter((x) => x.style.stackGroup !== undefined);
-  const apart = groups.some(
-    (x) =>
-      x.style.stackGroup !== groups[0]?.style.stackGroup &&
-      x.keys.join() !== groups[0]?.keys.join(),
-  );
-  const fills = all.some((x) => x.keys.includes('fillOpacity'));
-  const gradient = all.some(
-    (x) => x.keys.includes('gradientMode') && !x.keys.includes('fillOpacity'),
-  );
-  return {
-    look: fills && gradient ? ['custom.gradientMode'] : [],
-    values: apart ? ['custom.stacking'] : [],
-  };
-}
-
 /**
  * The overrides of a kind with fields but a table, all of them: the caller cuts them to what a panel holds.
  * `panel`: its `custom` members.
@@ -244,7 +216,7 @@ export function importOverrides(
     const props = list(o, 'properties');
     if (props.length === 0) continue;
     const here: Note[] = [];
-    const { set, lost, styled } = propsOf(props, kind, panel, here, at);
+    const { set, lost, mine } = propsOf(props, kind, panel, here, at);
     const match = matcherOf(own(o, 'matcher'), refOf);
     if (match === 'elsewhere') continue;
     look.push(...lost.look);
@@ -255,7 +227,7 @@ export function importOverrides(
     if (match === null && style !== undefined && Object.keys(set).length === 1) {
       // Which series it is of isn't known: a look is lost, no more.
       if (!changesValues(style)) {
-        look.push(...styled.map((k) => `${CUSTOM}${k}`));
+        look.push(...Object.keys(mine).map((k) => `${CUSTOM}${k}`));
         continue;
       }
     }
@@ -269,11 +241,13 @@ export function importOverrides(
       continue;
     }
     overrides.push({ match, set });
-    if (style !== undefined) styles.push({ style, keys: styled });
+    if (style !== undefined && styles.length < MAX_FIELD_OVERRIDES)
+      styles.push({ match, mine, style });
   }
-  const open = unsure(styles);
-  look.push(...open.look);
-  values.push(...open.values);
+  const done = settle(styles, panel);
+  look.push(...done.look.map((k) => `${CUSTOM}${k}`));
+  values.push(...done.values.map((k) => `${CUSTOM}${k}`));
+  overrides.push(...done.after.map(({ match, style }) => ({ match, set: { style } })));
   if (look.length > 0)
     notes.push(note('overrideDropped', at, { count: look.length, what: count(look) }));
   if (values.length > 0)

@@ -23,13 +23,15 @@ import { MAX_PANEL_QUERIES, QUERY_REFS, type QueryRef } from '../boards/panelQue
 import { DEFAULT_INTERVAL_MS, intervalMs } from '../boards/stepInterval';
 import { ladderUp, LOG_LADDER_MS, PROM_LADDER_MS } from '../data/step';
 import { convertImportedText } from '../security/sanitise/importText';
-import { portableRegexIssue } from '../vis/fields';
+import { portableRegexIssue, unitDimension } from '../vis/fields';
+import { unitOf } from '../vis/units';
 import { isLegendFormat } from '../vis/legendFormat';
 import { panelApplies } from '../vis/tileFields';
 import { importBoardList } from './boardList';
 import { importFieldConfig, type RefPlace } from './fieldConfig';
 import { clean, flag, isRec, line, list, number, own, rec, text, type Rec } from './json';
 import { modernise, type Modern } from './legacy';
+import { sizesFor } from './lineStyle';
 import {
   barChartOptions,
   barGaugeOptions,
@@ -574,6 +576,34 @@ function unstacked(options: Options, overrides: readonly FieldOverride[] = []): 
     delete style.stackGroup;
   }
   return any;
+}
+
+/** The looks of a panel that a series on the right axis beside left ones doesn't have here (T27-010). */
+const LOOKS: readonly (keyof Options)[] = [
+  'drawStyle',
+  'fillOpacity',
+  'gradientMode',
+  'lineStyle',
+  'lineInterpolation',
+  'showPoints',
+];
+/** Whether some series go to the right axis, by their placement or a unit of another kind, and lose such a look. */
+function plainOnRight(options: Options, vis: Pick<PanelVis, 'unit' | 'fields'>): boolean {
+  const has = LOOKS.filter(
+    (k) => options[k] !== undefined && options[k] !== 0 && options[k] !== 'never',
+  );
+  const dimension = (u: PanelVis['unit']): string =>
+    unitDimension(u === undefined ? { kind: 'none' } : unitOf(u));
+  return (vis.fields?.overrides ?? []).some(({ match, set }) => {
+    // All series on the right: that axis is the panel's.
+    if (match.by === 'type') return false;
+    const right =
+      set.axisPlacement === 'right' ||
+      (set.axisPlacement === undefined &&
+        set.unit !== undefined &&
+        dimension(set.unit) !== dimension(vis.unit));
+    return right && has.some((k) => set.style?.[k as keyof typeof set.style] === undefined);
+  });
 }
 
 const minRows = (kind: string): number => (['stat', 'text', 'gauge'].includes(kind) ? 2 : 3);
@@ -1164,7 +1194,9 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     const own1 = m.thresholds ?? null;
     switch (as) {
       case 'line': {
-        options = lineOptions(raw, to);
+        const own2 = (field.vis.fields?.overrides ?? []).map((o) => o.set.style);
+        options = { ...sizesFor(rec(defaults, 'custom'), own2), ...lineOptions(raw, to) };
+        if (plainOnRight(options, field.vis)) to.say('rightPlain');
         if (split && unstacked(options, field.vis.fields?.overrides)) to.say('unstacked');
         legend = legendOf(rec(raw, 'options'), to);
         const style = text(defaults, 'custom', 'thresholdsStyle', 'mode');
@@ -1174,9 +1206,8 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
           if (style !== 'line') to.say('lineOption', { what: `thresholdsStyle ${style}` });
         }
         // A step there is where such a series is drawn; here it judges the value itself.
-        const mirrored = [options, ...(field.vis.fields?.overrides ?? []).map((o) => o.set.style)];
         if (
-          mirrored.some((x) => x?.transform === 'negativeY') &&
+          [options, ...own2].some((x) => x?.transform === 'negativeY') &&
           steps.thresholds?.steps.some((x) => x.value < 0) === true
         )
           to.say('overrideValues', {

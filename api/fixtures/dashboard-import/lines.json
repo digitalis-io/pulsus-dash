@@ -531,6 +531,11 @@
                 }
               },
               {
+                "code": "rightPlain",
+                "level": "look",
+                "at": "/dashboard/panels/0"
+              },
+              {
                 "code": "legendValues",
                 "level": "look",
                 "at": "/dashboard/panels/0",

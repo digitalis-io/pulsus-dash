@@ -97,6 +97,8 @@ A board is recognised by its id in the source, in the area (Shared or Personal) 
 - **`--replace`** writes a new version of the board. It keeps its title and its folder, and its earlier versions stay. **A board that
   anybody has edited since its import is never touched**; it is named instead, as "changed or moved": one that somebody else has moved to
   Personal and back looks the same to you. So is one that was imported several times.
+- A board that would come out the same is left as it is, **with its old report**: when a newer converter only says less or more about it, the
+  report doesn't change.
 - **`--again`** makes another board. A title that the folder has already gets " (2)".
 
 ### Taking an import back

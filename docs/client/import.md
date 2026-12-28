@@ -104,7 +104,8 @@ A panel is exact without a note of the first two ranks. The report counts those 
 once, at the variable, with the number of panels that use it; each of those panels has the note `variable`. Original
 texts of queries that were changed or dropped are in `queries`. Over 480 KiB the longest of them go first, then lesser notes, and `cut` says how many.
 
-Reports are stored for good. So a code keeps its meaning and its rank; for another output raise `CONVERTER`.
+Reports are stored for good. So a code keeps its meaning and its rank; for another output raise `CONVERTER`. A `--replace` that gives the
+same board writes nothing: that board keeps its old report and converter number, also when only the notes would differ.
 
 ## No setting without a word
 
@@ -143,16 +144,19 @@ settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-v
 **The style of single series.** On a line, each `custom` setting that the board can hold becomes `set.style` of its override (v34): the
 transform, stacking and its group, draw style, line width, dash, fill, gradient, interpolation, points, bars and nulls. `styleOf` maps a
 panel's settings and those of a series alike; `ownStyle` keeps what the override sets, with a default written out, since the panel says
-something else perhaps. The series overrides of an old graph are rewritten first as the source itself rewrites them (`legacy.ts`).
+something else perhaps; `settle` then works out what follows from several overrides together. The series overrides of an old graph are rewritten first as the source itself rewrites them (`legacy.ts`).
 
 - **A mirrored series** (`negative-Y`) is drawn below zero in both. Tooltip, legend, table and alerts have its own value, in both. A threshold
   below zero in such a panel is about the drawn value there and judges the value itself here: `overrideValues` says so.
-- **Stacks.** The source stacks bars, points, each shape of line, and what is below zero apart. Here one group is one stack, so such a series
-  gets a group of its own ("A bars", "A mirrored"). With the others it would share their 100 %, and its zeros would lie on the pile above zero.
+- **Stacks.** The source stacks bars, points and each shape of line apart, and takes the shares of what is below zero of their own sum. Here one
+  group is one stack, so such a series gets a group of its own ("A bars", "A mirrored"). A series can have its stack, its mirror and its shape
+  from different overrides: `settle` works the group out for each set of overrides that can meet, where the matchers can be judged (`within`:
+  a name against a pattern, one text inside another). If a later override would undo it, one more follows them all. Two that nobody can judge,
+  and whose meeting would be drawn otherwise than in the source, are said (`overrideValues`, "custom.stacking").
+- **The right axis.** A series there beside left ones is a plain line here (T27-010), so the look of the panel is lost on it: `rightPlain`.
 - **Still said:** a series that leaves a stack in percent or enters one (one axis there, two here), `constant` as the transform, a band between two
-  series, colours, a series hidden from the chart, legend or tooltip. Each override is worked out from the panel's settings alone, so a
-  group or a gradient that two overrides decide together is said too. A style of series that can't be found is a lost look, unless it moves them.
-- **An old graph's axis decimals** are `axes.left.decimals` and `axes.right.decimals`, and those of the values when the panel has none.
+  series, colours, a series hidden from the chart, legend or tooltip. A style of series that can't be found is a lost look, unless it moves them.
+- **An old graph's axis decimals** are `axes.left.decimals` and `axes.right.decimals`, and those of the values of each side when the panel has none.
 
 **A kind that draws the answer.** The board decides by the language and the answer what a kind can draw, and shows a message for the rest. The
 converter asks the same rule (`logPanelPath` in `boards/logPath.ts`): a query that answers with log lines becomes a logs panel, whatever the

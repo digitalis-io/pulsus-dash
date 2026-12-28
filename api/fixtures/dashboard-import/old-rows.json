@@ -391,8 +391,7 @@
                         },
                         "set": {
                           "style": {
-                            "transform": "negativeY",
-                            "stackGroup": "A stepAfter mirrored"
+                            "transform": "negativeY"
                           }
                         }
                       }
@@ -554,6 +553,11 @@
                 "args": {
                   "what": "aliasColors"
                 }
+              },
+              {
+                "code": "rightPlain",
+                "level": "look",
+                "at": "/rows/1/panels/0"
               }
             ]
           },

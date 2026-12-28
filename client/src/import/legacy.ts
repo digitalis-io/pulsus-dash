@@ -56,7 +56,7 @@ const dashOf = (o: Rec, graph: Rec): Rec => ({
 });
 
 /** A member of a series override as properties of the current form; one that has none keeps its name. */
-function property(k: string, v: unknown, raw: Rec): Property[] {
+function property(k: string, v: unknown, o: Rec, raw: Rec): Property[] {
   const custom = (id: string, value: unknown): Property => ({ id: `custom.${id}`, value });
   const n = number({ v }, 'v');
   switch (k) {
@@ -82,7 +82,8 @@ function property(k: string, v: unknown, raw: Rec): Property[] {
     case 'lines': {
       if (v !== true) return [custom('lineWidth', 0)];
       // The lines of a graph that has none have no width yet.
-      const none = own(raw, 'lines') === false && !flag(raw, 'bars');
+      const none =
+        own(raw, 'lines') === false && !flag(raw, 'bars') && number(o, 'linewidth') === null;
       const width = none ? [custom('lineWidth', number(raw, 'linewidth') ?? 1)] : [];
       return [custom('drawStyle', 'line'), ...width];
     }
@@ -101,12 +102,14 @@ function graphOverride(o: unknown, right: Rec, raw: Rec): Rec {
   const properties: Property[] = [];
   for (const [k, v] of Object.entries(members)) {
     if (k === 'alias' || k === '$$hashKey' || DASHES.includes(k)) continue;
-    if (k !== 'yaxis') properties.push(...property(k, v, raw));
+    if (k !== 'yaxis') properties.push(...property(k, v, members, raw));
     else if (v === 2) {
       properties.push({ id: 'custom.axisPlacement', value: 'right' });
       if (text(right, 'format') !== '')
         properties.push({ id: 'unit', value: text(right, 'format') });
-      for (const m of ['min', 'max', 'decimals'] as const) {
+      // The values have the panel's decimals here as well (`graph`).
+      const own1 = number(raw, 'decimals') === null ? ['decimals'] : [];
+      for (const m of ['min', 'max', ...own1]) {
         if (number(right, m) !== null) properties.push({ id: m, value: number(right, m) });
       }
     }

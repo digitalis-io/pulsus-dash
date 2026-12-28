@@ -74,6 +74,8 @@ export const importMessages: Readonly<Record<NoteCode, string>> = {
   thresholdsRange: 'The thresholds were left out: a value is out of range',
   thresholdZero: 'A threshold at 0 is just below 0 here: tiny negative values may be missed',
   thresholdBand: 'The band of a threshold may be drawn up to its edge',
+  rightPlain:
+    'A series on the right axis is a plain line here, without the fill, points or dashes of the others',
   lineOption: 'This setting is not kept: {what}',
   settingValues: 'These settings are not kept, so what is shown may differ: {what}',
   thresholdsUnread: 'This kind is not coloured by thresholds here',
