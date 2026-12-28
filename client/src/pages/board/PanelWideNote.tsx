@@ -1,6 +1,7 @@
 /**
  * The header note of a panel that takes every value of a label (#888 A3f, SRF-017): All of the variable is
- * its listed values, and they are too many to send. Nothing without one.
+ * its listed values, and they are too many to send. Short, so that the panel's title keeps its place; why
+ * is in its tooltip and its name. Nothing without one.
  */
 import type { JSX } from 'react';
 import { tp } from '../../boards/t';
@@ -26,7 +27,7 @@ export function PanelWideNote({ all }: { readonly all: readonly WideAll[] }): JS
       className={cx(styles['panelBadge'], styles['rankNote'])}
       data-wide-note=""
     >
-      {text}
+      {all.map(({ label }) => tp('variables.wide.short', { label })).join(', ')}
     </span>
   );
 }

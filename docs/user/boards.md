@@ -1626,7 +1626,7 @@ On the right is the selected variable's form. Only the fields its kind takes are
 | The list | What the panels do |
 |---|---|
 | has up to 200 values | They show those values. A query that uses a list of long values several times can become too long: the panel then says so and names the variable |
-| has more, or is very long | A panel that uses the variable only as `label=~"$pod"` takes every value of the label, and its header says so: "All of Pod is over 200 values: this panel takes every value of the label, listed or not." Any other panel says "Too many values selected for Pod" and asks for nothing |
+| has more, or is very long | A panel that uses the variable only as `label=~"$pod"` takes every value of the label, and its header says so: "Every value of Pod". Point at it to see why. Any other panel says "Too many values selected for Pod" and asks for nothing |
 | is empty | "No data", with "Pod has no values in this time range" |
 | could not be loaded | They ask for a value. Use **Retry** in the picker |
 

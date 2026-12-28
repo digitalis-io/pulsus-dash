@@ -60,6 +60,7 @@ export const panelMessages = {
     'This server does not support a minimum step or a data interval yet',
   // All as the values a variable lists (board spec v38).
   'variables.empty': '{label} has no values in this time range',
+  'variables.wide.short': 'Every value of {label}',
   'variables.wide.panel':
     'All of {label} is over 200 values: this panel takes every value of the label, listed or not.',
   'variables.wide.panelLong':

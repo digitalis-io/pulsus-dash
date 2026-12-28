@@ -854,6 +854,8 @@ describe('unit:all-listed: the alert window', () => {
     const { api, user, dialog } = await renderEditor(CREATE, { src: src(true, ['a', 'b']) });
     expect(within(dialog).getByText(EVERY)).toBeInTheDocument();
     const only = within(dialog).getByRole('checkbox', { name: 'Only today’s 2 values' });
+    // The line of the other variables would say the opposite.
+    expect(within(dialog).queryByText('bound to these values')).toBeNull();
     expect(only).not.toBeChecked();
     await user.click(only);
     expect(within(dialog).getByText(NOW)).toBeInTheDocument();
