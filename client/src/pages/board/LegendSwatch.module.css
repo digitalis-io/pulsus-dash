@@ -25,7 +25,7 @@
   width: calc(var(--swatch-width) + var(--ring));
   height: calc(var(--swatch-height) + var(--ring));
   border: var(--border-hairline) solid var(--border-field);
-  border-radius: calc(var(--radius) + var(--ring) / 2);
+  border-radius: var(--radius);
   content: '';
   transform: translate(-50%, -50%);
 }
