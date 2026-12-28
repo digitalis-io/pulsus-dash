@@ -209,8 +209,7 @@ imports. `src/workerImports.test.ts` walks each worker's import graph and fails 
 `module <- importer` chain. Constants a worker needs from DOM-side modules move to a leaf module,
 as `MAX_SERIES` did to `src/engine/canvas2d/limits.ts`.
 
-A series' colour depends only on its own labels and key, never on the chart, the order or the other
-series:
+A series' usual colour depends only on its own labels and key:
 
 1. If it has a `level` label (else a `detected_level` label) whose lower-cased value is in
    [08](../../designs/product/08-visual-language.md#vl-002--neutral-series-palette-with-stable-identity-colours)
@@ -218,6 +217,22 @@ series:
    `emergency` → `series-6`; `warn`, `warning` → `series-2`; `info`, `informational`, `notice` →
    `series-1`; `debug` → `series-5`; `trace` → `series-4`.
 2. Otherwise `series-{1 + (key_hash mod 8)}`, the low three bits of the key's last hex digit.
+
+**In one chart** the series are told apart ([ADR-0095](../../designs/adr/0095-the-series-of-one-chart-are-told-apart.md)). `settleColours`
+(`engine/canvas2d/seriesColour.ts`) gives each series of a chart its colour: chosen ones and levels stay; of the others, in key order, as many as the colours left can tell
+apart keep their usual one where it is free and else take the next free one; any beyond them have their usual one. It reads keys and labels alone, so a value, a state,
+the order of the answer, the legend and the view change nothing.
+
+| Where | How it gets there |
+|---|---|
+| A line, bars over time | `withSeriesColours(spec, shown, held)` (`vis/distinctColours.ts`) writes `seriesStyle[key].colour` or the bars' `colours`, for those alone that are not in their usual one; `spec` itself when there is none. `framePlan` calls it (Explore, a rule's preview, an alert's chart); a board panel after its fields (`frameView`, which plans with `ownColours`) |
+| Tiles of a gauge or bullet, bars, slices | `withDistinct(marks)` sets `Mark.colourIndex`, over every mark before the cap |
+| A stat | `settledTiles(tiles, title)` (`statGround.ts`) as it is drawn, within `CALM_SERIES` |
+| A histogram's groups, a map's marks | among those drawn |
+| Legends and tables | `legendRows(result, format, spec)`, `seriesRows(result, format, marks)` |
+| The Inspector | `drawnColours(spec, data)` |
+
+A store-backed line also draws series that ended before the time shown, or start after it: `beyond` ones, which go round the colours of those shown.
 
 Heatmap cells use `ramp[rampIndex(count, max)]` (`palette.ts`): a log scale over the three decades below
 the largest count, so three steps a decade; smaller counts take step 0 and zero counts are not filled

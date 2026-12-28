@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-28 |
+| **Version** | 1.16-rc · 2026-12-28 |
 | **Requirement area** | `VL` |
 | **Source draft** | plans/08-visual-language.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [T02](../technical/T02-vis-engine.md), [T08](../technical/T08-dom-component-kit.md) |
@@ -84,12 +84,13 @@ colour-vision-deficiency (CVD) distinguishability and equal perceived lightness.
 MUST be chosen by a stable hash of its identity, except that a series carrying a log-level label
 (`level`, then `detected_level`) whose value is in Table 8-1a takes that row's colour, so the levels
 of a log volume chart are always distinct and the same level has the same colour in every chart.
-Otherwise the same pod has the same colour on every chart. A person MAY give a series another of the eight in one panel; that goes
+Otherwise the same pod has the same colour on every chart, but where another series of that chart has it: no two series of one chart MUST look alike by accident while
+there are at most eight, and the one that clashes takes the next free colour. A person MAY give a series another of the eight in one panel; that goes
 before its level and its hash there, and every other panel keeps the series' own.
 
 *Acceptance:* The palette validator reports all eight hues within ±3 L* of each other and pairwise
 distinguishable under deuteranopia, protanopia and tritanopia simulation; the same pod series has
-the same colour in two different charts and after reload, unless a person chose one of them in its panel; an `error` series has `series-6` in a
+the same colour in two different charts and after reload, unless a person chose one of them in its panel or another series there has it; up to eight series of a chart have as many colours; an `error` series has `series-6` in a
 stacked volume chart, in the same chart with the levels reordered or reduced, and in a line chart.
 
 **Table 8-1a — Series colours of log levels** (label value, case-insensitive).
@@ -648,3 +649,4 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | 1.13-rc | 2026-12-22 | Owner decision 2026-12-22, resolution 14: VL-004 (retitled) allows lit marks with depth in 2D panels, a problem's glow always the strongest; VL-006 places heatmap counts on a log scale over three decades; §1 follows |
 | 1.14-rc | 2026-12-27 | Owner decision 2026-12-27: VL-004 names the pie's chosen style `3d` as the one tilted mark in a 2D panel (T22-001) |
 | 1.15-rc | 2026-12-28 | #888: VL-002 a person may give a series another series colour, in one panel only |
+| 1.16-rc | 2026-12-28 | #888, owner decision 2026-12-28: VL-002 no two series of one chart look alike by accident while there are at most eight |

@@ -615,15 +615,9 @@ shown as `≥ ‹value›` in the legend, the listbox, the labels and the toolti
 stays valid. The coverage counts
 every part as drawn (the merged ones inside the aggregate), so nothing is missing.
 
-**Colours** (`vis/pieColours.ts`, T22-004). `piePlan` gives every part its `colourIndex`, so no two
-parts of one pie share a colour while the palette's eight last: a part keeps its own (`key_hash mod 8`)
-where it is free, and the others take the next free one after theirs. Parts are asked in key order, over
-all of them before any merge, so neither the values, the sort nor the panel's size changes a colour; a
-part that appears or goes can move another that clashes with it. Levels keep their colours, so two
-parts of one level (`error` and `fatal`) share theirs, and a part in a state colour takes none of the
-eight. A pie draws six parts at most, so the palette always lasts; `withPartColours` gives a ninth its own
-colour again. `seriesColourIndex` reads the index, so the canvas, the legend's swatch, the lit rim,
-the Inspector's accent (`barAction` passes it on) and Explore's series table under the pie (`seriesRows`) agree. Another panel shows the same series in its own colour.
+**Colours** (`withDistinct`, T22-004). No two parts of one pie share a colour, by the rule of every chart ([Charts](charts.md#colours-vl-002-vl-006-t01-010-t02-004-t02-005)),
+settled over all parts before any merge. A pie draws six parts at most, so the palette always lasts. `seriesColourIndex` reads the index, so the canvas, the legend's swatch, the lit rim,
+the Inspector's accent (`barAction` passes it on) and Explore's series table under the pie (`seriesRows`) agree.
 
 **Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`, `pieStyles.ts`, `pieFace.ts`). Parts clockwise from
 12 o'clock in draw order: the state colour with thresholds, else the part's colour, the aggregate

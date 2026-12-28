@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.33-rc · 2026-12-28 |
+| **Version** | 1.34-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (L0 runtime, M1/M3/M4/M8, decimation) → M-UI1 (axis system, overlays, band, gallery) → M-UI3 (Time Ribbon in Space scenes, §0) → M-UI5 (panel parity breadth) |
 | **Related ADRs** | [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0001](../adr/0001-rust-wasm-everywhere.md), [ADR-0002](../adr/0002-no-js-ui-framework.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0048](../adr/0048-board-refresh-follow-glides-together.md), [ADR-0054](../adr/0054-refresh-glide-frames-hold-the-summary.md), [ADR-0055](../adr/0055-refresh-window-goes-with-its-answer.md) |
 | **Source draft** | plans/tech/T02-vis-engine.md (not tracked) |
@@ -259,12 +259,18 @@ LUT) and `DivergingRamp` (blue ↔ red, constructible only from a `DeltaEncoding
 able to bind a state colour to an ordinary series or a diverging ramp to a non-delta field.
 
 #### T02-005 — Stable series colour
-**MUST** — A series' colour MUST be `series-{1 + (key_hash mod 8)}`, where `key_hash` is the
+**MUST** — A series' usual colour MUST be `series-{1 + (key_hash mod 8)}`, where `key_hash` is the
 `xxh3_64` of the canonical label set ([T04 §4.2](T04-wire-format-and-data-plane.md#42-conventions-for-every-schema)),
 unless the series matches a [08](../product/08-visual-language.md#vl-002--neutral-series-palette-with-stable-identity-colours)
-Table 8-1a level label, which takes that row's token; so the same series has the same colour on
+Table 8-1a level label, which takes that row's token; so the same series mostly has the same colour on
 every chart, in every session and after reload. A colour that a person
 gives a series ([T28](T28-field-configuration-and-import.md) T28-004) goes before both, in its own panel only.
+
+**In one chart** ([ADR-0095](../adr/0095-the-series-of-one-chart-are-told-apart.md)) no two series MUST share a colour by accident while there are at
+most eight. The chosen colours and the levels' never move, and two series may share those. Every other series keeps its usual colour where that is free, and else takes
+the next free one after it, asked in key order. The colours MUST depend only on which series the chart has: not on their values, states, rank or order in the
+answer, nor on the legend, an isolated or hovered series, the panel's size, or 2D and 3D. A comparison layer has its series' colour. Past eight, the first
+by key that the colours left can tell apart are, and the others have their usual colour.
 
 #### T02-006 — Canvas text uses the DOM's fonts
 **MUST** — M8 MUST render from MSDF atlases built from the same self-hosted Inter (UI, tabular
@@ -992,3 +998,4 @@ basemap (bundled GeoJSON outlines via M7) before full vector tiles.
 | 1.31-rc | 2026-12-25 | #857: §4.4 a heatmap's column stands over the step that ends at its sample, the newest is seen, and a cell of several steps is the highest of them (it was their sum, missing when one was) |
 | 1.32-rc | 2026-12-26 | #855: §4.4 a brush over bars selects whole bars; #854: a merged sum's span is of the steps it has, and names both zones when the clock changes in it |
 | 1.33-rc | 2026-12-28 | #888 part D4: T02-005 a colour given by a person goes first, in its own panel only |
+| 1.34-rc | 2026-12-28 | #888: T02-005 the series of one chart are told apart while there are at most eight (ADR-0095) |

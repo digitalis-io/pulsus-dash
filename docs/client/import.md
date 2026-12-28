@@ -146,7 +146,7 @@ its bars: only the decimals and the no-value text of all of them are carried. A 
 settings of fields ([why](fields.md#what-each-kind-takes)): their decimals, no-value text and overrides are each said (`decimals`,
 `noValue`, `overrideDropped`, `overrideValues`).
 
-**Colours** (`colours.ts`, converter 10). A name, a hex or an `rgb()` text becomes the series colour that is nearest **in hue** (OKLab), in either theme;
+**Colours** (`colours.ts`, converter 11). A name, a hex or an `rgb()` text becomes the series colour that is nearest **in hue** (OKLab), in either theme;
 white, grey and black are none. A series' colour is an override; neighbours that only colour a name are joined (`joinColours`) into one anchored,
 escaped pattern for each of our colours, or several where 200 characters don't hold them. An old graph's colours by series name go before its overrides,
 which win in the source too. One colour for a whole panel is a stat's `defaults.colour`, and on a line, bar gauge, bar chart and pie an override of all numbers; a stat whose
@@ -158,7 +158,8 @@ that has no place here. Whatever may be such a field counts (`mayMeet`), the pan
 (`surelyCovers`). Names are joined only where ours are the source's: on a line, or with a legend name, and never a
 name in label form. Over 32 overrides the colours go first, the earliest of them first, with any earlier colour that would come out in their place
 (`cutOverrides`), so a series has its colour or none; that is `overridesCut` too. Several colours of the source that are
-one of ours are said once for each panel (`coloursShared`).
+one of ours are told apart (`apartColours`): the first keeps it, and each other takes the nearest one that no colour of the panel has. A red, orange or yellow takes only one that reads as
+at least as bad, and any other colour none of those. Where none is left, or more overrides than 32 would come of it, they share one, said once for each panel (`coloursShared`).
 
 **The legend** (`options.ts`). A time chart's (`chartLegendOf`): the place, the values as `columns`, and `sort`; what a board has by default isn't
 written. A table without any of our four values is a list of names at the same place. The source sorts only its table, by a column that the table

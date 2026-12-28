@@ -314,7 +314,7 @@ word is read. `inspectorModel` sets `accent` (`inspector/accent.ts`, `accentOf`)
 |---|---|---|
 | Log line | its level's `level-*` colour; debug grey (`text-muted`); an unknown level none | solid, its glyph and name (`ERR Error`) |
 | Crossed threshold, state run, a bar with a state | the state's colour (`theme/stateEncoding`'s class; its `-text` for the chip and icons) | solid, its glyph and name |
-| Series point, a stat's series, a bar | the series colour the chart drew (`seriesColourIndex`) | a swatch before the title |
+| Series point, a stat's series, a bar | the series colour the chart drew (`InspectOrigin.colours`, else `seriesColourIndex`) | a swatch before the title |
 | Anything else (heatmap bucket, histogram bin, geo, table row) | the accent | — |
 
 The layer's class sets `--ins-accent` (bands, tints, glows) and `--ins-ink` (chips, icons, marks).
