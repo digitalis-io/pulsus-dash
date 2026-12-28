@@ -311,17 +311,20 @@ function summaryBase(
   tz: string,
 ): string {
   const unit = valueUnit(spec);
-  // Tiles have formats of their own (#565): one they all share is the label's too. With several there is
-  // no common min and max to say, and the tiles' buttons have the values.
+  // Tiles can have formats of their own (#565): one that they all share is the label's too, and several in
+  // one unit read in that unit. Tiles of several units have no common min and max; their buttons have the values.
   const own =
     spec.kind === 'stat' || spec.kind === 'gauge' || spec.kind === 'bullet'
       ? Object.values(spec.fieldFormat ?? {})
       : [];
-  const first = own[0];
-  const v = (x: number | null): string =>
-    x === null ? '—' : first === undefined ? formatValue(x, unit) : formatField(x, first);
-  const one = new Set(own.map((f) => JSON.stringify(f))).size === 1 && own.length === s.seriesTotal;
-  if (first !== undefined && !one) {
+  const plain: FieldFormat = { unit, decimals: null, noValue: null };
+  const all = own.length < s.seriesTotal || own.length === 0 ? [...own, plain] : own;
+  const several = (xs: readonly unknown[]): boolean =>
+    new Set(xs.map((x) => JSON.stringify(x))).size > 1;
+  const first = all[0] ?? plain;
+  const format = several(all) ? { ...plain, unit: first.unit } : first;
+  const v = (x: number | null): string => (x === null ? '—' : formatField(x, format));
+  if (several(all.map((f) => f.unit))) {
     return t('chart.summaryOwn', {
       title: spec.title,
       kind: t(KIND[spec.kind]),

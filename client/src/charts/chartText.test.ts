@@ -321,9 +321,16 @@ describe('summaryLabel of tiles with formats of their own', () => {
   it.each(['gauge', 'stat'] as const)('%s', (kind) => {
     expect(label({ a: f(3) }, 1, kind)).toContain('Min 1.235 s, max 1.235 s, last 1.235 s.');
     expect(label({ a: f(3), b: f(3) }, 2, kind)).toContain('Min 1.235 s');
-    // Two formats, or one tile in the panel's: no one text is right for both.
-    expect(label({ a: f(3), b: f(1) }, 2, kind)).not.toContain('Min');
-    expect(label({ a: f(3) }, 2, kind)).not.toContain('Min');
+    // One unit in several decimals, or a no-value text alone: three digits, as without settings.
+    const plain = 'Min 1.23 s, max 1.23 s, last 1.23 s.';
+    expect(label({ a: f(3), b: f(1) }, 2, kind)).toContain(plain);
+    expect(label({ a: f(3) }, 2, kind)).toContain(plain);
+    expect(label({ a: { unit: S, decimals: null, noValue: '-' } }, 2, kind)).toContain(plain);
+    // Every tile in one unit that is not the panel's, and tiles of two units.
+    const b = { kind: 'bytes' } as const;
+    expect(label({ a: f(3, b), b: f(1, b) }, 2, kind)).toContain('Min 1.23 B');
+    expect(label({ a: f(3, b) }, 2, kind)).not.toContain('Min');
+    expect(label({ a: f(3, b), b: f(3) }, 2, kind)).not.toContain('Min');
     expect(label({ a: f(3, { kind: 'bytes' }) }, 1, kind)).toContain('Min 1.235 B');
     expect(label(undefined, 2, kind)).toContain('Min 1.23 s, max 1.23 s, last 1.23 s.');
   });

@@ -1224,7 +1224,7 @@ export function convertPanel(source: SourcePanel, c: PanelContext): ConvertedPan
     // Steps in percent are a share of each series' own limits there; here they are values, of the panel's.
     const shares = steps.codes.some((x) => x === 'thresholdsPercent' || x === 'thresholdsAssumed');
     const bounded = (field.vis.fields?.overrides ?? []).filter(
-      (o) => coloured && (o.set.min !== undefined || o.set.max !== undefined),
+      (o) => (coloured || as === 'line') && (o.set.min !== undefined || o.set.max !== undefined),
     );
     if (shares && bounded.length > 0 && steps.thresholds !== undefined)
       to.say('overrideValues', {

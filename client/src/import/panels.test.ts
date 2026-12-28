@@ -596,6 +596,31 @@ describe('settings of single tiles and bars', () => {
     },
   );
 
+  it('and on a line, where its thresholds are drawn (code review C2, 2)', async () => {
+    const of = async (style: string, mode: string) =>
+      (
+        await convert(
+          panel('timeseries', [target('A', 'x', { legendFormat: '{{a}}' })], {
+            fieldConfig: {
+              defaults: {
+                unit: 'percent',
+                min: 0,
+                max: 100,
+                thresholds: { ...steps, mode },
+                custom: { thresholdsStyle: { mode: style } },
+              },
+              overrides: [own('b', { id: 'max', value: 1000 })],
+            },
+          }),
+        )
+      ).report;
+    const lost = ['overrideValues', 'thresholds in percent of its own limits'];
+    expect(said(await of('line', 'percentage'))).toEqual([lost]);
+    expect((await of('line', 'percentage')).panels[0]?.verdict).toBe('approximated');
+    expect(said(await of('line', 'absolute'))).toEqual([]);
+    expect(said(await of('off', 'percentage'))).toEqual([]);
+  });
+
   it('the bars of a table’s rows keep the decimals of all, and drop what is of a column', async () => {
     const { spec, report } = await convert(
       panel('barchart', [target('A', 'sum by (a) (x)', { format: 'table', instant: true })], {
