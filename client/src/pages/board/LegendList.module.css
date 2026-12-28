@@ -22,6 +22,10 @@
   list-style: none;
 }
 
+.list[data-placement='right'] {
+  width: calc(var(--beside, 0) * var(--border-hairline));
+}
+
 .list[data-placement='right'] > .items {
   flex-direction: column;
   flex-wrap: nowrap;

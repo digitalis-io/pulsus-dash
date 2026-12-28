@@ -270,14 +270,14 @@ describe('board list legend (#295)', () => {
     expect(stackOf('Memory')).toHaveAttribute('data-legend-placement', 'right');
     expect(list).toHaveAttribute('data-placement', 'right');
     // A fixed third of the panel, whatever its entries say.
-    expect(list.style.width).toBe('118px');
+    expect(list.style.getPropertyValue('--beside')).toBe('118');
     expect(list.querySelectorAll('[data-legend-item]')).toHaveLength(3);
     expect(list.querySelector('[data-legend-value]')).toBeNull();
     act(() => {
       resizeOf(stackOf('Memory'), 359, 300);
     });
     expect(await listOf()).toHaveAttribute('data-placement', 'bottom');
-    expect((await listOf()).style.width).toBe('');
+    expect((await listOf()).style.getPropertyValue('--beside')).toBe('');
   });
 
   it('a list item isolates locally', async () => {
@@ -321,7 +321,7 @@ describe('board legend table beside the chart (#888, T22-019)', () => {
     await waitFor(async () => {
       expect(await table()).toHaveAttribute('data-placement', 'right');
     });
-    expect((await table()).style.width).toBe('264px');
+    expect((await table()).style.getPropertyValue('--beside')).toBe('264');
     expect(stackOf('Memory')).toHaveAttribute('data-legend-placement', 'right');
     expect(headers(within(await table()).getByRole('table'))).toEqual(['Series', 'Last']);
     // The chart stays first in the document, and the same.

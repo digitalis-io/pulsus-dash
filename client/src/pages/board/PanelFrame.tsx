@@ -552,6 +552,13 @@ const PanelChart = memo(function PanelChart({
   // goes into the memo in the commit, before the chart's mount effect pre-sizes from it, so a
   // re-created chart is sized once and draws in its first frame (#90, ADR-0019).
   const structure = `${view.vis}|${String(legend)}|${view.legend.mode}|${placement ?? ''}|${String(layout.place === 'below' && layout.compact)}|${String(measured)}|${String(view.thresholds !== null)}`;
+  // The legend's own width beside the chart, before the chart's cell is measured below. Its element may be another
+  // one after any render.
+  useLayoutEffect(() => {
+    const el = legendRef.current;
+    if (beside === null) el?.style.removeProperty('--beside');
+    else el?.style.setProperty('--beside', String(beside));
+  });
   const ownMemo = useRef<FrameSize | null>(null);
   const memo = sizeMemo ?? ownMemo;
   // eslint-disable-next-line react-hooks/immutability -- the memo is the caller's ref, kept for the chart's pre-size (#90)
@@ -752,12 +759,16 @@ const PanelChart = memo(function PanelChart({
       </div>
       {legend &&
         (view.legend.mode === 'list' ? (
-          <LegendList ref={legendRef} table={table} width={beside} value={view.legend.value} />
+          <LegendList
+            ref={legendRef}
+            table={table}
+            right={beside !== null}
+            value={view.legend.value}
+          />
         ) : beside !== null ? (
           <div
             ref={legendRef}
             className={cx(styles['legend'])}
-            style={{ width: beside }}
             data-panel-legend="table"
             data-placement="right"
           >

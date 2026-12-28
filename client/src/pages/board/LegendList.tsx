@@ -16,13 +16,13 @@ import styles from './LegendList.module.css';
 
 export function LegendList({
   table,
-  width,
+  right,
   value,
   ref,
 }: {
   readonly table: SeriesTableProps;
-  /** Its width in px at the right of the plot; null: at the bottom. */
-  readonly width: number | null;
+  /** At the right of the plot, whose width the panel sets; else at the bottom. */
+  readonly right: boolean;
   readonly value: LegendValue;
   readonly ref?: Ref<HTMLDivElement>;
 }): JSX.Element {
@@ -33,8 +33,7 @@ export function LegendList({
       ref={ref}
       className={cx(styles['list'])}
       data-panel-legend="list"
-      data-placement={width === null ? 'bottom' : 'right'}
-      style={width === null ? undefined : { width }}
+      data-placement={right ? 'right' : 'bottom'}
     >
       <ul className={cx(styles['items'])} aria-label={table.caption}>
         {rows.map((r) => {

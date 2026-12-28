@@ -1414,6 +1414,7 @@
 
 .legend[data-placement='right'] {
   flex: none;
+  width: calc(var(--beside, 0) * var(--border-hairline));
   max-height: none;
 }
 

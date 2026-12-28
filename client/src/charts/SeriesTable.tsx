@@ -156,9 +156,9 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
   return (
     <>
       {/* A scrolling region must be reachable by keyboard (WCAG 2.1.1). */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <div
         className={cx(styles['tableWrap'], beside && styles['beside'])}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
         role="region"
         aria-label={caption}
