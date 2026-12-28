@@ -1913,8 +1913,8 @@ function ChartFrameBody({
           title={spec.title}
           note={note}
           hover={hover}
-          selected={selected}
           plot={plot}
+          selected={selected}
           unit={valueUnit(spec)}
           formats={spec.kind === 'line' ? (spec.fieldFormat ?? null) : null}
           timeZone={tz}

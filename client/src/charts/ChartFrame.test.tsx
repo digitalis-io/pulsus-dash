@@ -608,29 +608,30 @@ describe('component hover', () => {
     document.removeEventListener('keydown', listen);
   });
 
-  it.each([LINE7, BARS30])('the pointer row window reaches all 30 rows (%o)', async (spec) => {
-    const f = await ready(spec);
-    const all = rows(30);
-    act(() => {
-      f.emit('hover', hover(all, 8));
-    });
-    expect(tooltip()).not.toHaveAttribute('hidden');
-    expect(shownNames()).toEqual(all.slice(0, 20).map((r) => r.name));
-    expect(tooltip().querySelector('[data-range]')).toHaveTextContent('Rows 1–20 of 30');
-    act(() => {
-      f.emit('hover', hover(all, 208));
-    });
-    expect(shownNames()).toEqual(all.slice(10).map((r) => r.name));
-    expect(tooltip().querySelector('[data-range]')).toHaveTextContent('Rows 11–30 of 30');
-    const seen = new Set<string>();
-    for (let y = 8; y <= 208; y++) {
-      act(() => {
-        f.emit('hover', hover(all, y));
-      });
-      for (const n of shownNames()) seen.add(n);
-    }
-    expect(seen.size).toBe(30);
-  });
+  it.each([LINE7, BARS30])(
+    'the list stays where it is as the pointer goes up and down (%o)',
+    async (spec) => {
+      const f = await ready(spec);
+      const all = rows(30);
+      for (const y of [8, 100, 208]) {
+        act(() => {
+          f.emit('hover', hover(all, y));
+        });
+        expect(shownNames()).toEqual(all.map((r) => r.name));
+      }
+      expect(tooltip().querySelector('[data-columns]')).toHaveAttribute('data-columns', '2');
+      expect(tooltip().querySelector('[data-range]')).toBeNull();
+      // More than three columns hold: the first ones, always the same, and how many are left.
+      const many = rows(80);
+      for (const y of [8, 208]) {
+        act(() => {
+          f.emit('hover', hover(many, y));
+        });
+        expect(shownNames()).toEqual(many.slice(0, 60).map((r) => r.name));
+        expect(tooltip().querySelector('[data-range]')).toHaveTextContent('+20 more');
+      }
+    },
+  );
 
   it('the keyboard selects every row and reads it out', async () => {
     const user = userEvent.setup();
@@ -1338,16 +1339,12 @@ describe('component hover emphasis (#535)', () => {
     expect(f.last('setEmphasis')).toEqual(['k2']);
   });
 
-  it("the pointer's 20-row window of 30 rows still follows the pointer's height", async () => {
+  it('all 30 rows are listed, with the hovered one marked', async () => {
     const f = await ready({});
     act(() => {
       f.emit('hover', withLane(rows(30), 'k2'));
     });
-    expect(shownNames()).toEqual(
-      rows(30)
-        .slice(0, 20)
-        .map((r) => r.name),
-    );
+    expect(shownNames()).toEqual(rows(30).map((r) => r.name));
     expect(tooltip().querySelector('[data-hovered] [data-name]')).toHaveTextContent('s03');
   });
 });

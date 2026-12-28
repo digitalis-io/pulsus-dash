@@ -11,7 +11,6 @@ import { ChartTooltip, stackedTotal, type ChartTooltipProps } from './ChartToolt
 
 const T0 = Date.UTC(2026, 10, 19, 12);
 const TZ = 'Europe/London';
-const PLOT = { x: 0, y: 0, width: 400, height: 200 };
 
 const row = (key: string, value: number): HoverRow => ({ key, name: key, colourIndex: 0, value });
 /** Draw order a = 10, b = 30, c = 20, d = NaN. */
@@ -30,7 +29,7 @@ const pointer = (o: Partial<TimeHoverEvent> = {}): TimeHoverEvent => ({
 
 function card(p: Partial<ChartTooltipProps> & { hover: TimeHoverEvent }): HTMLElement {
   const { container } = render(
-    <ChartTooltip selected={0} plot={PLOT} unit={{ kind: 'none' }} timeZone={TZ} {...p} />,
+    <ChartTooltip selected={0} plot={null} unit={{ kind: 'none' }} timeZone={TZ} {...p} />,
   );
   const el = container.querySelector<HTMLElement>('[data-chart-tooltip]');
   if (el === null) throw new Error('no tooltip');
@@ -166,6 +165,36 @@ describe('unit:tooltip-options ChartTooltip', () => {
       'line',
     ]);
     expect(shapes(card({ hover: pointer() }))).toEqual([null, null, null, null]);
+  });
+
+  it('names that are one label only: the label once, and its values', () => {
+    const named = (names_: readonly string[]) =>
+      card({ hover: pointer({ rows: names_.map((x, i) => ({ ...row(x, 9 - i), name: x })) }) });
+    const pods = named(['{pod="a-0"}', '{pod="b\\"1"}']);
+    expect(names(pods)).toEqual(['a-0', 'b\\"1']);
+    expect(pods.querySelector('[data-label]')).toHaveTextContent('pod');
+    for (const whole of [
+      ['{pod="a"}', '{job="b"}'],
+      ['{pod="a"}', '{pod="b", job="c"}'],
+      ['{pod="a"}', 'total'],
+      ['{pod="a"}', '{pod=""}'],
+      ['{pod="a"}'],
+    ]) {
+      expect(names(named(whole))).toEqual(whole);
+      expect(named(whole).querySelector('[data-label]')).toBeNull();
+    }
+  });
+
+  it('the hovered row is marked in the list, and stands over it when there is no room in it', () => {
+    const many = Array.from({ length: 90 }, (_, i) => row(`s${String(i)}`, 100 - i));
+    // Three columns of 20 on the test's page.
+    const at = (emphasis: string) => card({ hover: pointer({ rows: many }), emphasis });
+    const near = at('s3');
+    expect(near.querySelector('[data-apart]')).toBeNull();
+    expect(near.querySelector('[data-hovered] [data-name]')).toHaveTextContent('s3');
+    const far = at('s65');
+    expect(far.querySelector('[data-apart] [data-hovered] [data-name]')).toHaveTextContent('s65');
+    expect(far.querySelectorAll('[data-columns] [data-row]')).toHaveLength(60);
   });
 
   it("single shows the hovered line's row only", () => {

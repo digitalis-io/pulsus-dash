@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.43-rc · 2026-12-27 |
+| **Version** | 1.44-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -279,7 +279,7 @@ pointer or holding focus emphasises its line the same way, and the keyboard cros
 row does too. The pointer's own line wins over a legend row; an active selection that dims
 (T25-006) wins over every hover emphasis; the hover clears when the pointer leaves the plot or the
 line. The crosshair tooltip in `all` mode (T27-016) lists every series at that time, the hovered row
-marked; its 20-row window follows the pointer's height. The draw styles that replace the stroke (dashes, dots, bars) and a solid
+marked; the list doesn't move with the pointer. The draw styles that replace the stroke (dashes, dots, bars) and a solid
 line's points are not emphasised. Where series differ in style, the plain ones on the hovered one's
 axis dim; fills, areas, bars and the styled strokes stay. On the engine no data is uploaded or decimated again: the
 emphasis is the Line item's passes and their uniforms, from the cached layer. Brush, zoom and the
@@ -308,7 +308,7 @@ absent = `desc`); every other kind keeps `all`, `desc`. The card by mode:
 
 | Mode | 2D pointer | 2D keyboard | 3D |
 |---|---|---|---|
-| `all` | every row in `sort` order, the 20-row window mirrored for `asc` | the window around the selected row, in `sort` order | the lane row, the time, up to 5 near lanes in `sort` order, "+N more" |
+| `all` | the first rows in `sort` order, in up to four columns of 20, no taller than the room over or under the plot, always the same while the pointer moves up or down; "+N more"; the hovered line's row beside it when it isn't among them | the same columns around the selected row | the lane row, the time, up to 5 near lanes in `sort` order, "+N more" |
 | `single` | the time and one row, no stacked total or row range: the hovered line's (`lane`, T27-014), else `nearest`; neither: no card | the time and the selected row | the lane row and the time only |
 | `hidden` | no card | no card | no card |
 
@@ -636,3 +636,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.41-rc | 2026-12-26 | #565: T27-006 a stored right axis keeps the automatic sides; T27-004 the tooltip's stacked total is each axis's own |
 | 1.42-rc | 2026-12-27 | #883: §4.1 a rule's chip on a bar chart takes the room between two bars too |
 | 1.43-rc | 2026-12-27 | #565 part B: T27-005, T27-006, T27-010, T27-014 series with styles of their own: the passes, a plain right-axis series on every renderer, a series apart from a percent stack moves and the others stay, swatch shapes, the hover's dim per axis; T27-004 a total for each stack of two or more series; §5 `SeriesStyle { axis, own }`; S8 `line-mixed`; ADR-0090 |
+| 1.44-rc | 2026-12-28 | T27-014, T27-016: the tooltip's list stays while the pointer moves up and down, in up to four columns; the hovered line's row stands under it when it isn't in it; one label that names every row is said once |

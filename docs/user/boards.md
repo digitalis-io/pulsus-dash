@@ -1379,7 +1379,10 @@ Keys: the shapes and each choice row are one tab stop: the arrow keys move and S
 number field, the Up and Down arrows step it (from its placeholder when blank). On the opacity
 slider, the arrows move by 1, Page Up and Page Down by 10, Home and End to the ends.
 
-**Tooltip.** The sort also orders the rows the keyboard steps through: on the crosshair, **↑** and
+**Tooltip.** With many series the card lists them in up to four columns, as far as there is room beside the chart, and says how many
+more there are; **C** opens them all as a list. The list doesn't move while you move the mouse up and down. The line you
+point at is marked in it, or stands under it when it isn't among those listed. When
+one label tells the series apart, such as `pod`, the card says it once and lists only its values. The sort also orders the rows the keyboard steps through: on the crosshair, **↑** and
 **↓** move through the series in the order the card shows (and **Enter** inspects the selected
 one). **Hidden** hides only the card: the crosshair, the time under it, the highlighted series and
 its legend row stay, and a screen reader still reads each value as you move. The **Mode** and
