@@ -88,7 +88,7 @@ function useStay(hold: boolean): boolean {
 function useChange(p: UserDialogsProps, first: User | null, password: boolean) {
   const [was, setWas] = useState(first);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [refusal, setRefusal] = useState<Refusal<User> | null>(null);
   const run = async (f: (api: UsersApi, was: User | null) => Promise<void>): Promise<void> => {
     if (busy) return;
     setBusy(true);

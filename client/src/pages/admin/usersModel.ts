@@ -74,24 +74,33 @@ export function asksOwn(
 export const boardsOf = (n: number): string =>
   n === 1 ? tu('users.boardsOne') : tu('users.boards', { n });
 
-export interface Refusal {
+/** `T`: what the change was for. */
+export interface Refusal<T = never> {
   readonly at: 'email' | 'name' | 'password' | 'form';
   readonly text: string;
-  /** The user as they are now, when somebody changed them. */
-  readonly current?: User;
+  /** How it is now, when somebody changed it. */
+  readonly current?: T;
   /** The caller may not manage users any more. */
   readonly fatal?: true;
 }
 
 /** `password`: the answer would have held one. */
-export function refusalOf(e: unknown, was: User | null, password: boolean): Refusal {
-  const form = (id: UsersMessageId): Refusal => ({ at: 'form', text: tu(id) });
+export function refusalOf(e: unknown, was: User | null, password: boolean): Refusal<User> {
   if (e instanceof UserChangedError) {
     const what = was === null ? '' : changesSince(was, e.current);
     const text = tu('users.error.changed', { what }).replace('  ', ' ');
     return { at: 'form', text, current: e.current };
   }
+  return plainRefusal(e, password);
+}
+
+/** A refusal that brings nobody. */
+export function plainRefusal(e: unknown, password: boolean): Refusal {
+  const form = (id: UsersMessageId): Refusal => ({ at: 'form', text: tu(id) });
   if (!isApiError(e)) return form('users.error.other');
+  // Before the kind: too many wrong passwords are a 429, which has none of its own.
+  if (e.detail.hint?.['reason'] === 'sign_in.busy') return form('users.error.busy');
+  if (e.detail.hint?.['reason'] === 'sign_in.throttled') return form('users.error.throttled');
   switch (e.kind) {
     case 'invalid': {
       const key = e.fields[0]?.messageKey;
@@ -123,11 +132,8 @@ export function refusalOf(e: unknown, was: User | null, password: boolean): Refu
       return form('users.error.gone');
     case 'forbidden':
       return { ...form('users.error.forbidden'), fatal: true };
+    // Any other 503 may come from the end of the transaction: then nobody knows.
     case 'unavailable':
-      // Any other 503 may come from the end of the transaction: then nobody knows.
-      if (e.detail.hint?.['reason'] === 'sign_in.busy') return form('users.error.busy');
-      if (e.detail.hint?.['reason'] === 'sign_in.throttled') return form('users.error.throttled');
-      return form(password ? 'users.error.networkPassword' : 'users.error.network');
     case 'network':
       return form(password ? 'users.error.networkPassword' : 'users.error.network');
     default:

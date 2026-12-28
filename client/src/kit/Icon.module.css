@@ -177,6 +177,10 @@
   mask-image: url('../icons/lock.svg');
 }
 
+.key {
+  mask-image: url('../icons/key.svg');
+}
+
 .list {
   mask-image: url('../icons/list.svg');
 }

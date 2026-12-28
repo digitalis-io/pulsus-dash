@@ -10,6 +10,7 @@ import createClient, { type Client } from 'openapi-fetch';
 import { RECENT_LIMIT } from '../boards/queries';
 import { isWidgetKind } from '../widgets/spec';
 import type { Api } from './Api';
+import type { TokensApi } from './tokens';
 import type { UsersApi } from './users';
 import type { components, paths } from './gen/schema';
 import {
@@ -900,6 +901,10 @@ export class HttpApi implements Api {
 
   users(): Promise<UsersApi> {
     return import('./http/users').then((m) => new m.HttpUsers(this.client));
+  }
+
+  tokens(): Promise<TokensApi> {
+    return import('./http/tokens').then((m) => new m.HttpTokens(this.client));
   }
 
   /** Not through the gate: a page whose session is over, or somebody else's by now, is signed out. */
