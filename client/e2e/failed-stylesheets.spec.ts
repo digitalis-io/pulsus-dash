@@ -163,7 +163,7 @@ test.describe('e2e:failed-stylesheets', () => {
     await editor.end();
     await dialog.getByRole('button', { name: 'Retry' }).click();
     await expect(dialog.getByRole('textbox', { name: 'Title' })).toBeVisible();
-    await expectStyled(dialog, ['PanelEditor'], ['PanelEditor']);
+    await expectStyled(dialog, ['PanelEditor']);
     await expectStayed(page);
   });
 });
