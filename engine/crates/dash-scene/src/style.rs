@@ -174,15 +174,16 @@ fn on_times(own: &[f64], values: &[f64], times: &[f64]) -> Vec<f64> {
 }
 
 /// A series' times and values with its stack: the axis group it is on (0 left) and its mode and
-/// group. None: unstacked.
-pub type StackInput = (Vec<f64>, Vec<f64>, Option<(u8, StackStyle)>);
+/// group (None: unstacked); and whether it is negated (T27-005), its values those drawn.
+pub type StackInput = (Vec<f64>, Vec<f64>, Option<(u8, StackStyle)>, bool);
 
 /// TS `stackSeries`: each series' (times, values) with its stack (None: unstacked), in legend
-/// order; groups are (axis, mode, group), so each axis piles on its own (T27-004).
+/// order; groups are (axis, mode, group), so each axis piles on its own (T27-004). A 0 of a negated
+/// series belongs to the pile below, as TS has it.
 pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
     let mut out: Vec<StackedSeries> = series
         .iter()
-        .map(|(t, v, _)| StackedSeries {
+        .map(|(t, v, _, _)| StackedSeries {
             times: t.clone(),
             top: v.clone(),
             base: None,
@@ -190,7 +191,7 @@ pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
         })
         .collect();
     let mut groups: Vec<(&(u8, StackStyle), Vec<usize>)> = Vec::new();
-    for (i, (_, _, st)) in series.iter().enumerate() {
+    for (i, (_, _, st, _)) in series.iter().enumerate() {
         let Some(st) = st else { continue };
         match groups.iter_mut().find(|(g, _)| *g == st) {
             Some((_, idx)) => idx.push(i),
@@ -220,6 +221,7 @@ pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
         let mut neg = vec![0.0f64; n];
         for (m, &i) in idx.iter().enumerate() {
             let v = &values[m];
+            let below = series[i].3;
             let mut top = vec![f64::NAN; n];
             let mut base = vec![f64::NAN; n];
             for k in 0..n {
@@ -238,7 +240,7 @@ pub fn stack_series(series: &[StackInput]) -> Vec<StackedSeries> {
                     x0
                 };
                 // A percent pile never passes ±100 (TS `stackSeries`).
-                if x >= 0.0 {
+                if x > 0.0 || (x == 0.0 && !below) {
                     base[k] = pos[k];
                     pos[k] += x;
                     if pct && pos[k] > 100.0 {
@@ -425,7 +427,7 @@ fn stack_styles<'a>(
             };
             let axis = axes.get(s).copied().unwrap_or(0);
             let own = style.stack.clone().filter(|_| s < shown).map(|g| (axis, g));
-            (times_of(c, s), v, own)
+            (times_of(c, s), v, own, style.negate_y)
         })
         .collect();
     let stacked = stack_series(&input);

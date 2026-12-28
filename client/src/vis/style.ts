@@ -354,7 +354,8 @@ function onTimes(s: SeriesFrame, times: Float64Array): Float64Array {
  * of the right axis, as the engine's `axis_groups`) in legend order (the order of `series`), on its
  * union times, in f64. A value that is not finite adds 0 and leaves its own top NaN; `percent`
  * divides by the group's sum of |v| at that time (×100; sum 0 → 0), each pile held within ±100; a
- * value ≥ 0 piles up from 0, one < 0 down from 0 in its own pile.
+ * value ≥ 0 piles up from 0, one < 0 down from 0 in its own pile. A 0 of a negated series (T27-005) belongs
+ * to the pile below: its line runs on along that pile, not up to zero.
  */
 export function stackSeries(
   series: readonly SeriesFrame[],
@@ -379,6 +380,7 @@ export function stackSeries(
     const times = unionTimes(members);
     const n = times.length;
     const values = members.map((s) => onTimes(s, times));
+    const below = members.map((s) => styles(s.key).negateY === true);
     const pct = g.startsWith('percent\u0000');
     percent ||= pct;
     const sum = new Float64Array(n);
@@ -402,7 +404,7 @@ export function stackSeries(
         const total = sum[k] ?? 0;
         const x = pct ? (total === 0 ? 0 : (x0 / total) * 100) : x0;
         // A percent pile never passes ±100 (the shares' rounding would widen the axis to 120 %).
-        if (x >= 0) {
+        if (x > 0 || (x === 0 && below[m] !== true)) {
           base[k] = pos[k] ?? 0;
           pos[k] = (pos[k] ?? 0) + x;
           if (pct && (pos[k] ?? 0) > 100) pos[k] = 100;

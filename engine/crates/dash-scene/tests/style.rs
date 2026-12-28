@@ -52,7 +52,14 @@ fn stacks_equal_the_fixture() {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|s| (fixture::nums(&s["t"]), fixture::nums(&s["v"]), stack_of(s)))
+            .map(|s| {
+                (
+                    fixture::nums(&s["t"]),
+                    fixture::nums(&s["v"]),
+                    stack_of(s),
+                    s["negate"] == true,
+                )
+            })
             .collect();
         let out = stack_series(&input);
         let want = r["out"].as_array().cloned().unwrap_or_default();
@@ -95,33 +102,33 @@ fn stacks_s2() {
     let b = Some((0, StackStyle { mode, group }));
     let t = vec![0.0, 1.0];
     let out = stack_series(&[
-        (t.clone(), vec![1.0, 2.0], a()),
-        (t.clone(), vec![10.0, 20.0], b),
-        (t.clone(), vec![5.0, 5.0], a()),
+        (t.clone(), vec![1.0, 2.0], a(), false),
+        (t.clone(), vec![10.0, 20.0], b, false),
+        (t.clone(), vec![5.0, 5.0], a(), false),
     ]);
     assert_eq!(out[1].top, vec![10.0, 20.0], "group B apart");
     assert_eq!(out[2].top, vec![6.0, 7.0]);
     assert_eq!(out[2].base, Some(vec![1.0, 2.0]));
     // A missing sample adds 0; its own top is NaN.
     let out = stack_series(&[
-        (vec![0.0, 2.0], vec![4.0, 6.0], a()),
-        (vec![0.0, 1.0, 2.0], vec![2.0, 2.0, 2.0], a()),
+        (vec![0.0, 2.0], vec![4.0, 6.0], a(), false),
+        (vec![0.0, 1.0, 2.0], vec![2.0, 2.0, 2.0], a(), false),
     ]);
     assert_eq!(out[0].times, vec![0.0, 1.0, 2.0]);
     assert!(out[0].top[1].is_nan());
     assert_eq!(out[1].top, vec![6.0, 2.0, 8.0]);
     // Percent of 1 and 3 is 25 % and 75 %; a sum of 0 gives 0.
     let out = stack_series(&[
-        (t.clone(), vec![1.0, 0.0], p()),
-        (t.clone(), vec![3.0, 0.0], p()),
+        (t.clone(), vec![1.0, 0.0], p(), false),
+        (t.clone(), vec![3.0, 0.0], p(), false),
     ]);
     assert_eq!(out[0].top, vec![25.0, 0.0]);
     assert_eq!(out[1].top, vec![100.0, 0.0]);
     assert_eq!(out[1].raw, vec![3.0, 0.0]);
     // Negatives pile down from 0.
     let out = stack_series(&[
-        (t.clone(), vec![5.0, -2.0], a()),
-        (t.clone(), vec![-3.0, -4.0], a()),
+        (t.clone(), vec![5.0, -2.0], a(), false),
+        (t.clone(), vec![-3.0, -4.0], a(), false),
     ]);
     assert_eq!(out[1].top, vec![-3.0, -6.0]);
     assert_eq!(out[1].base, Some(vec![0.0, -2.0]));
