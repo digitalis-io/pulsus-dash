@@ -11,10 +11,9 @@ import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select, type SelectOption } from '../../kit/Select';
 import { Stepper } from '../../kit/Stepper';
-import { unitEntry } from '../../vis/units';
 import styles from './FieldsSection.module.css';
 import { ControlError, parseNumberText, Segmented, TextControl, type Parsed } from './StyleFields';
-import { columnUnitChoices, unitChoices } from './UnitField';
+import { columnUnitChoices, unitChoices, unitName } from './UnitField';
 
 const SIDES = ['left', 'right', 'hidden'] as const;
 
@@ -53,7 +52,7 @@ function UnitControl(p: {
     !custom || p.value === undefined
       ? null
       : p.value.id !== 'custom'
-        ? t(unitEntry(p.value.id)?.label ?? 'unit.id.custom')
+        ? unitName(p.value)
         : p.error === null
           ? null
           : (p.value.suffix ?? null);

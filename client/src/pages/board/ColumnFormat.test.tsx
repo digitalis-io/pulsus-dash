@@ -135,6 +135,10 @@ describe('unit:column-format-editor', () => {
         ],
       },
     });
+    // Custom waits for its suffix, and says what stays meanwhile.
+    await t.user.click(within(dialog).getByRole('button', { name: /Unit$/ }));
+    await t.user.click(await screen.findByRole('option', { name: 'Custom' }));
+    expect(dialog).toHaveTextContent('Still Date from seconds until a suffix is set');
     await t.user.click(within(dialog).getByRole('button', { name: 'Reset' }));
     expect(await saved(2)).toEqual({ kind: 'table' });
   });

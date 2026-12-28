@@ -25,6 +25,7 @@ import {
   UNIT_CATALOGUE,
   unitEntry,
   unitOf,
+  type PanelUnit,
   type UnitId,
 } from '../../vis/units';
 import styles from './Board.module.css';
@@ -62,6 +63,12 @@ export function unitChoices(): SelectOption<UnitId>[] {
         : t('editor.unit.option', { name: t(e.label), example: formatValue(e.example, e.unit) }),
     group: t(`unit.group.${e.group}`),
   }));
+}
+
+/** A stored unit's name, a date's too. */
+export function unitName(u: PanelUnit): string {
+  const date = DATE_UNIT_IDS.find((id) => id === u.id);
+  return date === undefined ? t(unitEntry(u.id)?.label ?? 'unit.id.custom') : tp(`unit.id.${date}`);
 }
 
 /** An example of a date, in every unit's: 27 December 2025, 12:00. */
