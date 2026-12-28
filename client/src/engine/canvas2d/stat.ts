@@ -440,12 +440,11 @@ function drawTile(
   else if (mode !== 'name' && glyph !== null) {
     // Beside its glyph a value can be too wide where the others fit: then a shorter one, else the glyph alone.
     const f = formatOf(spec.fieldFormat, x.key, spec.unit);
+    const short = smallValueText(spec, x.key, x.value);
     main =
-      [
-        main,
-        smallValueText(spec, x.key, x.value),
-        formatField(x.value, { ...f, decimals: 1 }),
-      ].find((v) => ctx.measureText(`${glyph}${gap}${v}`).width <= room) ?? '';
+      [main, short, formatField(x.value, { ...f, decimals: 1 }), short.replace(' %', '%')].find(
+        (v) => ctx.measureText(`${glyph}${gap}${v}`).width <= room,
+      ) ?? '';
   }
   let px = Math.min(statValuePx(r.height), Math.floor((free - sparkH) / font.lineHeight.tight));
   ctx.font = valueFont(font.size.display);
