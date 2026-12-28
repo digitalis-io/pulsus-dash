@@ -70,7 +70,7 @@ test.describe('e2e:board-edit-save', () => {
       // 1. Create.
       await page.goto('/t/demo/boards');
       await page.locator('html[data-shell-ready="true"]').waitFor();
-      await page.getByRole('button', { name: 'New board', exact: true }).click();
+      await page.getByRole('main').getByRole('button', { name: 'New board', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'New board' });
       await dialog.getByRole('textbox', { name: 'Name' }).fill(title);
       await dialog.getByRole('button', { name: 'Create' }).click();
