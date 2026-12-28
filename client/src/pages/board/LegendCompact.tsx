@@ -18,6 +18,7 @@ import { cx } from '../../kit/cx';
 import { Dialog } from '../../kit/Dialog';
 import { Popover } from '../../kit/Popover';
 import { StateEncoding } from '../../theme/stateEncoding';
+import type { HoldOrder } from './useHeldOrder';
 import styles from './Board.module.css';
 
 /**
@@ -59,15 +60,18 @@ export function LastValue({
 
 export function LegendCompact({
   table,
+  hold,
   ref,
 }: {
   readonly table: SeriesTableProps;
+  /** Keeps the rows in their places while the legend is used. */
+  readonly hold: HoldOrder;
   readonly ref?: Ref<HTMLDivElement>;
 }): JSX.Element {
   const rows = table.rows.slice(0, table.maxRows);
   const hovered = table.hovered ?? null;
   return (
-    <div ref={ref} className={cx(styles['legendCompact'])} data-panel-legend="compact">
+    <div ref={ref} className={cx(styles['legendCompact'])} data-panel-legend="compact" {...hold}>
       {hovered !== null && (
         <span className={cx(styles['legendAt'])} data-hovered-label="">
           {hovered.label}
@@ -115,7 +119,12 @@ export function LegendCompact({
           );
         })}
       </ul>
-      <DialogTrigger>
+      <DialogTrigger
+        onOpenChange={(open) => {
+          // Closed by a key, the popover sends no leave of the pointer that was over it.
+          if (!open) hold.onPointerLeave();
+        }}
+      >
         <Button variant="ghost" data-legend-table="">
           {t('panel.legend.table')}
         </Button>

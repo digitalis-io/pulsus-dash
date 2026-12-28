@@ -827,3 +827,120 @@ describe('an old graph: the styles of its series', () => {
     expect([await right({ decimals: 2 }), await right({})]).toEqual([undefined, 3]);
   });
 });
+
+describe('the legend of a time chart (board spec v41)', () => {
+  const PLAIN = [target('A', 'sum by (a) (x)', { legendFormat: '{{a}}' })];
+  const now = async (legend: object, type = 'timeseries') => {
+    const { spec, report } = await convert(panel(type, PLAIN, { options: { legend } }));
+    return { legend: spec.panels[0]?.vis.legend, notes: codes(report), report };
+  };
+  const old = async (legend: object, more: object = {}) => {
+    const { spec, report } = await convert(panel('graph', PLAIN, { legend, ...more }));
+    return { legend: spec.panels[0]?.vis.legend, notes: codes(report), report };
+  };
+  const what = (r: ImportReport): unknown[] =>
+    (r.panels[0]?.notes ?? []).map((n) => n.args?.['what']);
+
+  it('a table beside the chart with its values and its sort, new and old', async () => {
+    const right = {
+      mode: 'table',
+      placement: 'right',
+      columns: ['min', 'mean', 'max'],
+      sort: { by: 'max', order: 'desc' },
+    };
+    const calcs = ['mean', 'max', 'min'];
+    const sorted = { sortBy: 'Max', sortDesc: true };
+    expect(await now({ displayMode: 'table', placement: 'right', calcs, ...sorted })).toMatchObject(
+      { legend: right, notes: [] },
+    );
+    expect(
+      await old({
+        show: true,
+        alignAsTable: true,
+        rightSide: true,
+        values: true,
+        min: true,
+        max: true,
+        avg: true,
+        sort: 'max',
+        sortDesc: true,
+      }),
+    ).toMatchObject({ legend: right, notes: [] });
+  });
+
+  it('sorted by the last value, whichever last it is; ours alone are not stored as columns', async () => {
+    const calcs = ['lastNotNull', 'mean', 'max'];
+    expect(await now({ displayMode: 'table', calcs, sortBy: 'Last *' })).toMatchObject({
+      legend: { mode: 'table', sort: { by: 'last', order: 'asc' } },
+      notes: [],
+    });
+    expect((await now({ displayMode: 'table', calcs })).legend).toEqual({ mode: 'table' });
+    const table = { show: true, alignAsTable: true, values: true, current: true };
+    expect((await old({ ...table, sort: 'current', sortDesc: true })).legend).toEqual({
+      mode: 'table',
+      columns: ['last'],
+      sort: { by: 'last', order: 'desc' },
+    });
+    // By the name.
+    const named = await now({ displayMode: 'table', calcs: ['max'], sortBy: 'Name' });
+    expect(named.legend).toMatchObject({ sort: { by: 'series', order: 'asc' } });
+  });
+
+  it('a table without values is the list of its names at the same place', async () => {
+    const list = { mode: 'list', placement: 'right', value: 'none' };
+    expect(await now({ displayMode: 'table', placement: 'right', calcs: [] })).toMatchObject({
+      legend: list,
+      notes: [],
+    });
+    expect(
+      await old({ show: true, alignAsTable: true, rightSide: true, values: false, max: true }),
+    ).toMatchObject({ legend: list, notes: [] });
+    expect((await now({ displayMode: 'table' })).legend).toMatchObject({ placement: 'bottom' });
+  });
+
+  it('says what has no place: a total, a sort by one, a sort of a list', async () => {
+    const total = await now({ displayMode: 'table', calcs: ['max', 'sum'], sortBy: 'Total' });
+    expect(total.legend).toEqual({ mode: 'table', columns: ['max'] });
+    expect(total.notes.sort()).toEqual(['legendValues', 'lineOption']);
+    expect(what(total.report)).toContain('legend.sortBy Total');
+    const only = await now({ displayMode: 'table', calcs: ['sum'] });
+    expect(only).toMatchObject({
+      legend: { mode: 'list', value: 'none' },
+      notes: ['legendValues'],
+    });
+    const list = await now({ displayMode: 'list', calcs: ['last'], sortBy: 'Last' });
+    expect(list.legend).toEqual({ mode: 'list', placement: 'bottom', value: 'last' });
+    expect(what(list.report)).toEqual(['legend.sortBy Last']);
+    // By a column that the table doesn't show.
+    const table = { show: true, alignAsTable: true, values: true, max: true };
+    const hidden = await old({ ...table, sort: 'current', sortDesc: true });
+    expect(hidden.legend).toEqual({ mode: 'table', columns: ['max'] });
+    expect(what(hidden.report)).toEqual(['legend.sort current, legend.sortDesc']);
+  });
+
+  it('a sort that says nothing gets no note: no legend, or a direction alone', async () => {
+    const table = { alignAsTable: true, values: true, max: true };
+    const gone = await old({ ...table, show: false, sort: 'max', sortDesc: true });
+    expect(gone).toMatchObject({ legend: { mode: 'hidden' }, notes: [] });
+    const alone = await old({ ...table, show: true, sortDesc: true });
+    expect(alone).toMatchObject({ legend: { mode: 'table', columns: ['max'] }, notes: [] });
+  });
+
+  it('a pie and bars keep a legend of their own', async () => {
+    const right = { displayMode: 'table', placement: 'right', calcs: ['max', 'min'] };
+    expect(await now(right, 'piechart')).toMatchObject({
+      legend: { mode: 'table' },
+      notes: ['legendValues'],
+    });
+    const bars = await now(right, 'histogram');
+    expect(bars.legend).toEqual({ mode: 'table' });
+    expect(bars.notes).toEqual(expect.arrayContaining(['legendValues', 'legendPlace']));
+    // An old graph that draws its series as bars is one of them, and its sort is said.
+    const old1 = await old(
+      { show: true, alignAsTable: true, values: true, max: true, sort: 'max' },
+      { xaxis: { mode: 'series', values: ['total'] } },
+    );
+    expect(old1.legend).toEqual({ mode: 'table' });
+    expect(what(old1.report)).toContain('legend.sort max');
+  });
+});

@@ -216,6 +216,47 @@
   white-space: nowrap;
 }
 
+/* Beside a chart (#888, T22-019): the whole height, each value 96 px (`VALUE_WIDTH` of `boards/legend.ts`) and the
+   name the rest, so nothing that a refresh or the crosshair writes moves a column; the room of the thin scrollbar
+   is kept free, so neither does one series more. */
+.beside {
+  flex: 1 1 0;
+  max-height: none;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.beside > .table {
+  table-layout: fixed;
+}
+
+.beside th.numeric {
+  width: calc(var(--space-12) * 2);
+}
+
+/* The label ends over the values' ends; the arrow is before it. */
+.beside .numeric .sortButton {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+}
+
+.beside .seriesCell {
+  max-width: none;
+  width: auto;
+}
+
+.beside .num {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The hidden name of a state is placed by its row, which doesn't clip it: at the row's end, or, after a value that is
+   cut, it would stand past the table and make it scroll sideways. */
+.beside .num .srOnly {
+  right: 0;
+}
+
 /* T25-016: the leading Select toggle, 24 px; pressed = the row's series is the page selection. */
 .selectCell {
   width: var(--size-target-min);

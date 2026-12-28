@@ -1391,7 +1391,8 @@
   flex: none;
 }
 
-/* A list legend at the right (#295): the plot and the list side by side, the plot taking the rest. */
+/* A legend at the right (a list, #295; a table, #888): side by side, the plot taking what the legend's own width
+   leaves. */
 .frameStack[data-legend-placement='right'] {
   flex-direction: row;
 }
@@ -1409,6 +1410,12 @@
 
 .legend > * {
   min-height: 0;
+}
+
+.legend[data-placement='right'] {
+  flex: none;
+  width: calc(var(--beside, 0) * var(--border-hairline));
+  max-height: none;
 }
 
 /* Below 240 px: swatch, name and last per series, at most two target rows, and the full table in
@@ -1732,7 +1739,7 @@ li[data-hovered] > .legendItem {
   font-size: var(--font-size-sm);
 }
 
-/* The panel editor's Legend (#295): the mode, then a list's placement and Last value in one row. */
+/* The panel editor's Legend (#295, #888): the mode, then the placement and the values, then the sort. */
 .legendField {
   display: flex;
   flex-direction: column;
@@ -1744,6 +1751,14 @@ li[data-hovered] > .legendItem {
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
   align-items: end;
+}
+
+.legendField > [role='radiogroup'] {
+  align-self: start;
+}
+
+.legendValues {
+  min-width: 0;
 }
 
 /* The panel editor's log display (#298): a legend over the order, the two checkboxes in a row and

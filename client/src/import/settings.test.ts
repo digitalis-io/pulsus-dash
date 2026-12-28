@@ -49,6 +49,7 @@ const MAPPING = [{ type: 'value', options: { 1: { text: 'Up' } } }];
 
 /** Two values of a setting, and what else must be set for it to say something. */
 type Sample = readonly [unknown, unknown, Json?];
+const SORTED: Json = { 'o.legend.displayMode': 'table', 'o.legend.calcs': ['max', 'min'] };
 const SAMPLES: Record<string, Sample> = {
   'd.unit': ['s', 'bytes'],
   'd.decimals': [1, 3],
@@ -84,10 +85,15 @@ const SAMPLES: Record<string, Sample> = {
   'o.legend.showLegend': [true, false],
   'o.legend.isVisible': [true, false],
   'o.legend.displayMode': ['list', 'table'],
+  // Without values it is the list of the names in both.
+  'line:o.legend.displayMode': ['list', 'table', { 'o.legend.calcs': ['max'] }],
   'o.legend.placement': ['right', 'bottom'],
   'o.legend.calcs': [[], ['last'], { 'o.legend.displayMode': 'list' }],
   'o.legend.asTable': [false, true],
+  'line:o.legend.asTable': [false, true, { 'o.legend.calcs': ['max'] }],
   'o.legend.sortBy': ['a', 'b'],
+  'line:o.legend.sortBy': ['Max', 'Name', SORTED],
+  'line:o.legend.sortDesc': [false, true, { ...SORTED, 'o.legend.sortBy': 'Max' }],
   'o.legend.sortDesc': [false, true],
   'o.legend.width': [1, 2, { 'o.legend.placement': 'right' }],
   'o.legend.hideZeros': [false, true],
@@ -357,12 +363,21 @@ const OLD_SAMPLES: Record<string, Sample> = {
   't.legend.min': [false, true, { 't.legend.values': true }],
   't.legend.max': [false, true, { 't.legend.values': true }],
   't.legend.total': [false, true, { 't.legend.values': true }],
-  't.legend.alignAsTable': [false, true],
+  't.legend.alignAsTable': [false, true, { 't.legend.values': true, 't.legend.current': true }],
   't.legend.rightSide': [false, true],
   't.legend.hideEmpty': [false, true],
   't.legend.hideZero': [false, true],
   't.legend.sort': ['a', 'b'],
-  't.legend.sortDesc': [false, true],
+  't.legend.sortDesc': [
+    false,
+    true,
+    {
+      't.legend.alignAsTable': true,
+      't.legend.values': true,
+      't.legend.avg': true,
+      't.legend.sort': 'avg',
+    },
+  ],
   't.legend.sideWidth': [1, 2, { 't.legend.rightSide': true }],
   'pie:t.legend.sideWidth': [1, 2],
   't.legend.percentage': [false, true],

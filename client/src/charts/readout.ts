@@ -242,17 +242,20 @@ export function useReadout(
   }, deps);
 }
 
-/** The crosshair's values for a legend: series key to value, and the column's label. */
+/** The crosshair's values for a legend: series key to value, the column's label and the time in it. */
 export interface HoveredValues {
   readonly label: string;
+  readonly time: string;
   readonly values: ReadonlyMap<string, number>;
 }
 
 /** The legend's hovered values for a time hover; null for none (the legend shows Last). */
 export function hoveredValues(h: HoverEvent | null, tz: string): HoveredValues | null {
   if (h === null || h.tMs === null) return null;
+  const time = formatHourMinute(h.tMs, tz);
   return {
-    label: t('explore.table.lastAt', { time: formatHourMinute(h.tMs, tz) }),
+    label: t('explore.table.lastAt', { time }),
+    time,
     values: new Map(h.rows.map((r) => [r.key, r.value])),
   };
 }

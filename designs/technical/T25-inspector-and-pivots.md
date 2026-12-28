@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-27 |
+| **Version** | 1.19-rc · 2026-12-28 |
 | **Milestone** | M-UI2 (host, selection, Esc ladder, pivots on boards and Explore) → M-UI4 (Pin, Create alert, Ask AI) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0017](../adr/0017-react-router.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md) |
 | **Source draft** | plans/164, plans/184 (not tracked) |
@@ -209,7 +209,8 @@ false until [IA-007](../product/02-information-architecture.md#ia-007--investiga
 "Available with investigations (M-UI4)", "… alerting (M-UI4)", "… the AI assistant (M-UI4)".
 
 #### T25-016 — Table-row source
-**MUST** — Series-table rows (Explore, board legend table) gain a leading 24 px toggle "Select <name>"
+**MUST** — Series-table rows (Explore, and a board legend table below its chart; one beside its chart has none, since the
+names need the room ([T22-019](T22-value-categorical-and-table-panels.md#t22-019--list-legend-and-table-legend)), and a series is selected from the chart (§4.2)) gain a leading 24 px toggle "Select <name>"
 (`aria-pressed` = key selected). It calls `select({keys:[key], fromMs:null, toMs:null},
 {kind:'tableRow', panelId})`, or `select(null)` when already selected. The name button still isolates.
 
@@ -553,3 +554,4 @@ None blocking. The translucent material is new; switching to opaque `surface-1` 
 | 1.16-rc | 2026-12-25 | #847: §4.4 the sheet takes no pointer for 500 ms after a click opens or expands it, or until the pointer moves away, so the second click of a double-click reaches the chart |
 | 1.17-rc | 2026-12-25 | #849: §4.3 a bar over time pivots to the step it covers, ± 1 min |
 | 1.18-rc | 2026-12-27 | #871: T25-005 a finger's tap is a click |
+| 1.19-rc | 2026-12-28 | #888 part D3: T25-016 no Select toggle in a legend table beside its chart |

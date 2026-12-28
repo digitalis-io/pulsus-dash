@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v40
+## Board spec v41
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 40. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 41. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -78,7 +78,8 @@ and a data panel's `minStep` ([minimum step and data interval](#minimum-step-and
 version 38, the all-listed version (#888), adds a variable's `allMode` ([board
 variables](#board-variables-v9)); version 39, the tile-fields version (#565), adds `vis.fields` to the kinds
 `gauge`, `bullet`, `bargauge`, `barchart` and `pie` ([tiles, bars and slices](#tiles-bars-and-slices-v39)); version 40, the
-description version (#888), adds a panel's optional `description` ([below](#descriptions-v40)).
+description version (#888), adds a panel's optional `description` ([below](#descriptions-v40)); version 41, the legend-table version (#888), adds a
+legend table's `placement` and `columns` and the `sort` of a table or a list ([legend tables](#legend-tables-v41)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -368,10 +369,35 @@ The rules, in the legend's place (after the thresholds, before the unit), in thi
 |---|---|---|
 | `mode` not `table`, `list` or `hidden` | `…/vis/legend/mode` | `board.legend.mode.invalid` |
 | `placement` or `value` not a string | `…/vis/legend/placement`, `…/vis/legend/value` | `board.json.type` |
-| a `placement` with a mode other than `list` | `…/vis/legend/placement` | `board.json.unknownKey` |
+| a `placement` with `hidden` (before v41: with a mode other than `list`) | `…/vis/legend/placement` | `board.json.unknownKey` |
 | a `placement` not `bottom` or `right` | `…/vis/legend/placement` | `board.legend.placement.invalid` |
 | a `value` with a mode other than `list` | `…/vis/legend/value` | `board.json.unknownKey` |
 | a `value` not `last` or `none` | `…/vis/legend/value` | `board.legend.value.invalid` |
+
+#### Legend tables (v41)
+
+A legend `table` may have a place beside the chart and columns of its own, and a `table` or a `list` a first sort (#888,
+T22-019; [the client](../client/boards.md#the-legend-table-888)):
+
+| Member | With | Values | Absent means |
+|---|---|---|---|
+| `placement` | `table`, `list` | `bottom` or `right` | `bottom` |
+| `columns` | `table` | 1 to 4 of `min`, `mean`, `max` and `last`, none twice, in any order | `mean`, `max` and `last` |
+| `sort` | `table`, `list` | `by`: `series` (the name), `min`, `mean`, `max` or `last`, shown or not; `order`: `asc` or `desc`; both needed | the order of the answer |
+
+```json
+{ "kind": "line", "legend": { "mode": "table", "placement": "right", "columns": ["last"], "sort": { "by": "last", "order": "desc" } } }
+```
+
+`right` is a wish: a client shows the legend below where the panel is too narrow. A pie, a bar chart and a histogram accept the members
+and ignore them. After the rules above:
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `columns` with a mode other than `table` | `…/vis/legend/columns` | `board.json.unknownKey` |
+| `columns` empty, with another name or with one twice | `…/vis/legend/columns` | `board.legend.columns.invalid` |
+| a `sort` with `hidden` | `…/vis/legend/sort` | `board.json.unknownKey` |
+| another `by` or `order` | `…/vis/legend/sort` | `board.legend.sort.invalid` |
 
 #### Stat query type (v14)
 
@@ -1185,8 +1211,9 @@ with a line in `single` mode, one sorted `asc` and one `hidden` in draw order, a
 table whose columns have names, units, a date and no-value texts, and one with a date in seconds, `v37-min-step.json` with durations and variables on a query, on refs
 and on a log query, `v38-all-listed.json` with a custom and a query variable whose All is the values they
 list, beside one whose All is a pattern, `v39-tile-fields.json` with field settings on a gauge, a bullet, a
-bar gauge, a bar chart and a pie, and `v40-description.json` with a description on a chart, on a text and, 2 000
-characters long, on a panel of a section), the option table `option-keys.json`, the unit ids
+bar gauge, a bar chart and a pie, `v40-description.json` with a description on a chart, on a text and, 2 000
+characters long, on a panel of a section, and `v41-legend.json` with legend tables beside and below, a sorted list and a pie
+that has it all), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1210,24 +1237,25 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 40 is the current
-version; a version 1 to 39 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 40 decode unchanged; a one-query panel keeps its `query`). Every write stores version 40. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 41 is the current
+version; a version 1 to 40 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 41 decode unchanged; a one-query panel keeps its `query`). Every write stores version 41. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v39 row | Reads a v40 row | Writes |
+| Server | Reads a v1 to v40 row | Reads a v41 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 40 |
-| the previous release (v39), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 39 |
+| this release | unchanged | parsed | `schema_version` 41 |
+| the previous release (v40), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 40 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v40 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a panel's `description` sent to the previous release (`POST`, or `PUT` over a
-board it can read) is 400, the first field `board.json.unknownKey` at `/panels/<i>/description`, so nothing is written. The
-web client shows that refusal as "This server does not support panel descriptions yet" (`descriptionUnsupported`), and the editor
-keeps the last good spec. The v39 → v38 upgrade behaved the same way for `vis.fields` on a gauge, bullet, bar gauge, bar chart or
+v41 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a legend's `columns` or `sort`, or a legend table's `placement`, sent to the previous release (`POST`, or `PUT` over a
+board it can read) is 400, `board.json.unknownKey` at `/panels/<i>/vis/legend/columns` (`…/sort`, `…/placement`), so nothing is written. The
+web client shows that refusal as "This server does not support this legend setting yet" (`legendTableUnsupported`), and the editor
+keeps the last good spec. The v40 → v39 upgrade behaved the same way for a panel's `description`, at
+`/panels/<i>/description` ("This server does not support panel descriptions yet", `descriptionUnsupported`). The v39 → v38 upgrade behaved the same way for `vis.fields` on a gauge, bullet, bar gauge, bar chart or
 pie, at `/panels/<i>/vis/fields` ("This server does not support field overrides yet", `fieldsUnsupported`). The v38 → v37 upgrade behaved the same way for a variable's `allMode`, at
 `/variables/<i>/allMode` ("This server does not support All as the values in the list yet", `allModeUnsupported`). The v37 → v36 upgrade behaved the same way
 for a `minStep` or a `dataInterval`, at `/panels/<i>/minStep` or `/panels/<i>/query/dataInterval` ("This server does
@@ -1724,7 +1752,9 @@ gates `unit:board-spec-min-step`, `itest:board-spec-old-binary`) in
 version, SRF-017, #888; gates `unit:board-spec-all-listed`, `itest:board-spec-old-binary`) in
 [04](../../designs/product/04-surfaces.md); board spec v40 (the description version, VIZ-152, #888; gates
 `unit:board-spec-description`, `itest:board-spec-old-binary`) in
-[05](../../designs/product/05-visualisation-catalogue.md); board spec v32 (the tooltip
+[05](../../designs/product/05-visualisation-catalogue.md); board spec v41 (the legend-table version, T22-019, §6.4.1, #888; gates
+`unit:board-spec-legend`, `itest:board-spec-old-binary`) in
+[T22](../../designs/technical/T22-value-categorical-and-table-panels.md); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md); board spec v33 (the
 log-patterns version, T26-051, §5.3; gates `unit:board-spec-log-patterns`,

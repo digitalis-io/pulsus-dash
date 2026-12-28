@@ -127,10 +127,10 @@ describe('fixtures', () => {
       'minStepWindow',
     ];
     const rest = Object.keys(NOTES).filter((c) => !seen.has(c) && !old.includes(c));
-    expect(rest.length).toBeLessThan(71);
+    expect(rest.length).toBeLessThan(73);
   });
 });
 
 it('keeps the version of its output', () => {
-  expect(CONVERTER).toBe(8);
+  expect(CONVERTER).toBe(9);
 });

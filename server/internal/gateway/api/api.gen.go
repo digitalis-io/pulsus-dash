@@ -2063,6 +2063,30 @@ func (e JiraIntegrationWriteKind) Valid() bool {
 	}
 }
 
+// Defines values for LegendColumns.
+const (
+	LegendColumnsLast LegendColumns = "last"
+	LegendColumnsMax  LegendColumns = "max"
+	LegendColumnsMean LegendColumns = "mean"
+	LegendColumnsMin  LegendColumns = "min"
+)
+
+// Valid indicates whether the value is a known member of the LegendColumns enum.
+func (e LegendColumns) Valid() bool {
+	switch e {
+	case LegendColumnsLast:
+		return true
+	case LegendColumnsMax:
+		return true
+	case LegendColumnsMean:
+		return true
+	case LegendColumnsMin:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LegendMode.
 const (
 	LegendModeHidden LegendMode = "hidden"
@@ -2096,6 +2120,51 @@ func (e LegendPlacement) Valid() bool {
 	case LegendPlacementBottom:
 		return true
 	case LegendPlacementRight:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LegendSortBy.
+const (
+	LegendSortByLast   LegendSortBy = "last"
+	LegendSortByMax    LegendSortBy = "max"
+	LegendSortByMean   LegendSortBy = "mean"
+	LegendSortByMin    LegendSortBy = "min"
+	LegendSortBySeries LegendSortBy = "series"
+)
+
+// Valid indicates whether the value is a known member of the LegendSortBy enum.
+func (e LegendSortBy) Valid() bool {
+	switch e {
+	case LegendSortByLast:
+		return true
+	case LegendSortByMax:
+		return true
+	case LegendSortByMean:
+		return true
+	case LegendSortByMin:
+		return true
+	case LegendSortBySeries:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LegendSortOrder.
+const (
+	LegendSortOrderAsc  LegendSortOrder = "asc"
+	LegendSortOrderDesc LegendSortOrder = "desc"
+)
+
+// Valid indicates whether the value is a known member of the LegendSortOrder enum.
+func (e LegendSortOrder) Valid() bool {
+	switch e {
+	case LegendSortOrderAsc:
+		return true
+	case LegendSortOrderDesc:
 		return true
 	default:
 		return false
@@ -8147,16 +8216,30 @@ type LabelFilters = []LabelFilter
 
 // Legend defines model for Legend.
 type Legend struct {
+	Columns   *[]LegendColumns `json:"columns,omitempty"`
 	Mode      LegendMode       `json:"mode"`
 	Placement *LegendPlacement `json:"placement,omitempty"`
-	Value     *LegendValue     `json:"value,omitempty"`
+	Sort      *struct {
+		By    LegendSortBy    `json:"by"`
+		Order LegendSortOrder `json:"order"`
+	} `json:"sort,omitempty"`
+	Value *LegendValue `json:"value,omitempty"`
 }
+
+// LegendColumns defines model for Legend.Columns.
+type LegendColumns string
 
 // LegendMode defines model for Legend.Mode.
 type LegendMode string
 
 // LegendPlacement defines model for Legend.Placement.
 type LegendPlacement string
+
+// LegendSortBy defines model for Legend.Sort.By.
+type LegendSortBy string
+
+// LegendSortOrder defines model for Legend.Sort.Order.
+type LegendSortOrder string
 
 // LegendValue defines model for Legend.Value.
 type LegendValue string

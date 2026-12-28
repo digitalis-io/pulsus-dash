@@ -11,6 +11,7 @@ import type { RangeResult } from '../../data/decode';
 import { resetQueryLanguages } from '../../boards/useQueryLanguage';
 import { formatValue } from '../../i18n/format';
 import {
+  editorInEdit,
   frameOf,
   lastData,
   openBoard,
@@ -259,10 +260,24 @@ describe('board list legend (#295)', () => {
     await openWith(
       withVis({ kind: 'line', legend: { mode: 'list', placement: 'right', value: 'none' } }),
     );
+    await listOf();
+    // Not measured yet, or under 360 px: at the bottom.
+    expect(stackOf('Memory')).toHaveAttribute('data-legend-placement', 'bottom');
+    act(() => {
+      resizeOf(stackOf('Memory'), 360, 300);
+    });
     const list = await listOf();
     expect(stackOf('Memory')).toHaveAttribute('data-legend-placement', 'right');
+    expect(list).toHaveAttribute('data-placement', 'right');
+    // A fixed third of the panel, whatever its entries say.
+    expect(list.style.getPropertyValue('--beside')).toBe('118');
     expect(list.querySelectorAll('[data-legend-item]')).toHaveLength(3);
     expect(list.querySelector('[data-legend-value]')).toBeNull();
+    act(() => {
+      resizeOf(stackOf('Memory'), 359, 300);
+    });
+    expect(await listOf()).toHaveAttribute('data-placement', 'bottom');
+    expect((await listOf()).style.getPropertyValue('--beside')).toBe('');
   });
 
   it('a list item isolates locally', async () => {
@@ -279,6 +294,112 @@ describe('board list legend (#295)', () => {
     await waitFor(() => {
       expect(seriesCount(t, 'Memory')).toBe(3);
     });
+  });
+});
+
+describe('board legend table beside the chart (#888, T22-019)', () => {
+  const table = async (): Promise<HTMLElement> =>
+    waitFor(() => {
+      const el = panelOf('Memory').querySelector<HTMLElement>('[data-panel-legend="table"]');
+      if (el === null) throw new Error('no legend table');
+      return el;
+    });
+  const names = (el: HTMLElement): string[] =>
+    [...el.querySelectorAll('tbody tr')].map((r) => /"(.)"/.exec(r.textContent)?.[1] ?? '');
+  const RIGHT: Vis = {
+    kind: 'line',
+    legend: { mode: 'table', placement: 'right', columns: ['last'] },
+  };
+
+  it('beside from the width that one column needs, else below; the chart is not made again', async () => {
+    const t = await openWith(withVis(RIGHT));
+    expect(await table()).not.toHaveAttribute('data-placement');
+    const chart = panelOf('Memory').querySelector('[data-legend] > div');
+    act(() => {
+      resizeOf(stackOf('Memory'), 552, 200);
+    });
+    await waitFor(async () => {
+      expect(await table()).toHaveAttribute('data-placement', 'right');
+    });
+    expect((await table()).style.getPropertyValue('--beside')).toBe('264');
+    expect(stackOf('Memory')).toHaveAttribute('data-legend-placement', 'right');
+    expect(headers(within(await table()).getByRole('table'))).toEqual(['Series', 'Last']);
+    // The chart stays first in the document, and the same.
+    expect(stackOf('Memory').firstElementChild).toBe(chart);
+    act(() => {
+      resizeOf(stackOf('Memory'), 551, 300);
+    });
+    await waitFor(async () => {
+      expect(await table()).not.toHaveAttribute('data-placement');
+    });
+    // Below it has its toggles, and the same columns.
+    expect(headers(within(await table()).getByRole('table'))).toEqual(['Select', 'Series', 'Last']);
+    expect(stackOf('Memory')).not.toHaveAttribute('data-legend-placement');
+    expect(t.range.mock.calls.length).toBe(1);
+  });
+
+  it('the chosen columns, in one order, in the popover of a low panel too', async () => {
+    await openWith(withVis({ kind: 'line', legend: { mode: 'table', columns: ['last', 'min'] } }));
+    expect(headers(within(await table()).getByRole('table'))).toEqual([
+      'Select',
+      'Series',
+      'Min',
+      'Last',
+    ]);
+    act(() => {
+      resizeOf(stackOf('Memory'), 1000, 156);
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Legend table' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(headers(within(dialog).getByRole('table'))).toEqual(['Select', 'Series', 'Min', 'Last']);
+  });
+
+  it('the stored sort, a press on a header over it, and another stored sort over that', async () => {
+    const sorted = (by: 'max' | 'series', order: 'asc' | 'desc'): Vis => ({
+      kind: 'line',
+      legend: { mode: 'table', sort: { by, order } },
+    });
+    const t = await openWith(withVis(sorted('series', 'desc')));
+    expect(names(await table())).toEqual(['c', 'b', 'a']);
+    const user = userEvent.setup();
+    const header = async (name: string): Promise<HTMLElement> =>
+      within(await table()).getByRole('button', { name });
+    expect((await header('Series')).closest('th')).toHaveAttribute('aria-sort', 'descending');
+    await user.click(await header('Max'));
+    expect(names(await table())).toEqual(['a', 'b', 'c']);
+    // The same header flips it, and the board's own sort is not written.
+    await user.click(await header('Max'));
+    expect(names(await table())).toEqual(['c', 'b', 'a']);
+    expect(t.range.mock.calls.length).toBe(1);
+    // In the editor another sort is stored: the preview has that one.
+    const d = await editorInEdit(t, 'Memory');
+    const preview = (): HTMLElement => {
+      const el = d.querySelector<HTMLElement>('[data-panel-preview] [data-panel-legend]');
+      if (el === null) throw new Error('no legend in the preview');
+      return el;
+    };
+    await waitFor(() => {
+      expect(names(preview())).toEqual(['c', 'b', 'a']);
+    });
+    await user.click(within(preview()).getByRole('button', { name: 'Mean' }));
+    expect(names(preview())).toEqual(['b', 'a', 'c']);
+    await user.click(await within(d).findByRole('radio', { name: 'A to Z' }));
+    await waitFor(() => {
+      expect(names(preview())).toEqual(['a', 'b', 'c']);
+    });
+  });
+
+  it('a list has the stored sort', async () => {
+    await openWith(
+      withVis({ kind: 'line', legend: { mode: 'list', sort: { by: 'min', order: 'desc' } } }),
+    );
+    const items = await waitFor(() => {
+      const all = panelOf('Memory').querySelectorAll('[data-legend-item]');
+      expect(all).toHaveLength(3);
+      return [...all];
+    });
+    expect(items.map((i) => /"(.)"/.exec(i.textContent)?.[1])).toEqual(['b', 'a', 'c']);
   });
 });
 

@@ -1152,7 +1152,7 @@ adds the legend mode `list` (VIZ-057) with an optional `placement` (`bottom`, th
 `v11-legend-list.json`).
 
 `panelLegend(vis)` (`boards/legend.ts`) is the stored legend with its defaults: `{ mode: 'table' }`
-with no legend, `{ mode: 'hidden' }`, or `{ mode: 'list', placement, value }`. A frame view's
+with its defaults for no legend, `{ mode: 'hidden' }`, or `{ mode: 'list', placement, value, sort }`. A frame view's
 `legend` is that value.
 
 `LegendList` (`pages/board/LegendList.tsx`, `[data-panel-legend="list"]` with `data-placement`)
@@ -1167,7 +1167,7 @@ hovers, the values are the hovered ones.
 | Placement | Layout |
 |---|---|
 | `bottom` | under the plot (`.frameStack` a column): the items wrap, `gap` 0 × 12 px, at most two lines (48 px), then the list scrolls; the plot takes the rest of the body |
-| `right` | beside the plot (`.frameStack[data-legend-placement="right"]` a row): one column of at most 33 % of the body's width, scrolling past its height |
+| `right` | beside the plot (`.frameStack[data-legend-placement="right"]` a row): one column, 33 % of the body's width whatever its entries say, scrolling past its height; under 360 px of body it is at the bottom ([below](#the-legend-table-888)) |
 
 Hover gives an item `surface-hover` (no transition); the isolated item has a 1 px `accent` inset
 ring, and the focus ring is drawn inside the item. Under forced colours the isolated item has a
@@ -1176,7 +1176,7 @@ ring, and the focus ring is drawn inside the item. Under forced colours the isol
 **The editor.** `LegendField` (`pages/board/LegendField.tsx`) is the Legend select: Table, List or
 Hidden. With List it shows "Legend placement" (a SegmentedControl, Bottom or Right) and the
 checkbox "Last value". Only non-defaults are stored: Table removes `vis.legend`, a list at the
-bottom with the last value is `{ "mode": "list" }`, and a change of mode drops `placement` and
+bottom with the last value is `{ "mode": "list" }`, and a change of mode drops
 `value`.
 
 **An older server.** A server before the legend-list version refuses a list legend with
@@ -1184,6 +1184,43 @@ bottom with the last value is `{ "mode": "list" }`, and a change of mode drops `
 `placement` or `value`); the board page and the editor show it as "This server does not support
 list legends yet" (`legendListUnsupported`, `legendListRefused`, `saveFieldMessage`). A v10 binary
 cannot read a v11 head at all (`ErrSchemaTooNew`, 503).
+
+### The legend table (#888)
+
+Board spec v41, the legend-table version ([the boards API](../server/boards-api.md#legend-tables-v41)), gives a legend
+table a `placement` and `columns`, and a table or a list a `sort`. `panelLegend(vis)` fills in the defaults
+(`DEFAULT_COLUMNS`) and puts the columns in the order of `LEGEND_COLUMNS`; `sort` is a `SortState` or null.
+
+**Where it stands** is `legendLayout(box, legend)` (`boards/legend.ts`, pure): `{ place: 'beside', width }` or
+`{ place: 'below', compact }`. It reads the stack's width and height and the number of columns, never a name or a value. For n
+columns in W × H px:
+
+```text
+content = 156 + 96·n           a name's cell: padding 8, swatch 12, gap 8, text 120, padding 8
+need    = content + 12         a thin scrollbar's room, always kept (scrollbar-gutter: stable)
+beside  if content ≤ 0.56·W  and  W − 8 − need ≥ 280  and  H ≥ 128
+width   = max(need, min(0.36·W, need + 160))
+```
+
+So it is beside from 552, 648, 793 and 965 px for one to four columns. A list at the right is `0.33·W` wide from W = 360. Otherwise the
+legend is below, as without a placement. On a phone (a window of at most 480 px) it is always below. A box that isn't measured is
+below. `useLegendLayout` keeps the width only for a legend at the right, so other panels don't draw again as they get wider, and reads the layout's own size in a
+dialog that zooms open. The place is part of `structure`, the memo of the chart's size.
+
+**`SeriesTable` with `beside`** has a fixed table layout: 96 px a value, the name the rest, both with an ellipsis and whole in the
+row's `title`. Over the Last column the hovered time stands alone, without the sort arrow; its accessible name is the
+whole "Value at hh:mm". It has no Select toggles (T25-016); the row of a selected series is highlighted. `useHeightLock` isn't used beside.
+
+**The sort.** `PanelChart` keeps what was pressed on a header with the stored sort it was pressed over; once the stored one is another,
+the press is dropped. Nothing is written. `useHeldOrder` keeps the rows in their places while the pointer, or focus that is
+`:focus-visible`, is in the legend (table, list, chips and their popover): a refresh changes only the values. New series
+come last until then.
+
+**The editor.** `LegendField` offers Placement, Values and Sort by for `auto`, `line` and `bars`; `storedLegend` leaves defaults out. A change
+between Table and List keeps the place and the sort. "Shown below…" is `belowBy`: the panel's width on the board (`usePanelWidth`, else the preview's) and its rows. A pie, a bar chart and a histogram ignore the three.
+
+**An older server** answers `board.json.unknownKey` at `columns`, `sort`, or the `placement` of a table: "This server does not
+support this legend setting yet" (`legendTableUnsupported`, `legendTableRefused`).
 
 ### Instant stat (#292)
 
@@ -1524,11 +1561,11 @@ the stat chip and the threshold labels all use it.
 
 | Vis | DOM |
 |---|---|
-| line, bars | `.frameStack[data-legend]`: the chart cell, then the legend when `legend` is `table` and there are rows: `[data-panel-legend="table"]` (`SeriesTable` with Mean, Max, Last, at most `LEGEND_ROWS` = 50) or `LegendCompact` (`[data-panel-legend="compact"]`) |
+| line, bars | `.frameStack[data-legend]`: the chart cell, then the legend when `legend` is `table` and there are rows: `[data-panel-legend="table"]` (`SeriesTable` with its columns, Mean, Max and Last by default, at most `LEGEND_ROWS` = 50; `data-placement="right"` [beside the chart](#the-legend-table-888)) or `LegendCompact` (`[data-panel-legend="compact"]`) |
 | stat | `.statStack[data-stat-stack]`: the chart cell filling the body, and `[data-stat-threshold]` over it as the subline (with `data-crossed` when the value crossed a step). The chip is the header's tag, `[data-stat-chip][data-state]` (`StateGlyph` variant `tag`), when the panel has thresholds ([Panels › Stat tiles](panels.md#stat-tiles-282-part-2a)) |
 | heatmap | the chart alone: no legend; thresholds are ignored |
 
-- **Layout.** `useLegendLayout()` observes the stack's content height (one `ResizeObserver`): the
+- **Layout.** `useLegendLayout(legend)` observes the stack's content box (one `ResizeObserver`): the
   table from `size.board-legend-table-min` (240 px) and while not yet measured, compact below. The
   stack fills the body, so the legend's own height never changes the layout. A 4-row panel is
   compact; 6 rows and up have a table.

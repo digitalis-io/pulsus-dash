@@ -1110,11 +1110,6 @@
                   "count": 1,
                   "what": "combine"
                 }
-              },
-              {
-                "code": "legendPlace",
-                "level": "look",
-                "at": "/panels/10"
               }
             ]
           },

@@ -177,7 +177,7 @@ use the per-panel resolver stack.
 A click is a left press with no modifier that travelled less than `chart-brush-min` (4 px,
 Euclidean) and committed no camera move; anything more is the camera's. A finger's tap is a click too;
 a finger that scrolls the page is not. Series-table rows (Explore
-and the board legend) have a leading **Select** toggle (T25-016): it writes the selection, and
+and the board legend below its chart; beside it there is none, for the names' room) have a leading **Select** toggle (T25-016): it writes the selection, and
 pressing it again clears it. The series name still isolates.
 
 ## Selection drawing
