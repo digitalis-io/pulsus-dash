@@ -176,6 +176,23 @@ describe('unit:tree-drop-targets', () => {
     expect(within(row('Kafka')).getByRole('treeitem', { name: 'Overview' })).toBeInTheDocument();
   });
 
+  it('from the tree onto Personal’s copy at the edge, which hears of it before the tree does', async () => {
+    const a = api();
+    await show('/t/demo/admin', [], a);
+    const pin = document.querySelector('[data-tree-pin]');
+    if (pin === null) throw new Error('no copy');
+    const d = start('Overview');
+    over(d, line('Shop'));
+    expect(fireEvent.dragEnter(pin, d)).toBe(false);
+    fireEvent.dragLeave(line('Shop'), { ...d, relatedTarget: pin });
+    expect(target()).toEqual(['Personal']);
+    fireEvent.drop(pin, d);
+    fireEvent.dragEnd(line('Overview'), d);
+    await waitFor(async () => {
+      expect(await places(a, 'over')).toBe('personal');
+    });
+  });
+
   it('a drag whose row went away ends with the next move of the mouse', async () => {
     await show('/t/demo/admin');
     const d = start('Overview');
@@ -231,7 +248,7 @@ describe('unit:tree-undo', () => {
       }),
     );
     expect(row('Shop')).toHaveAttribute('aria-level', '2');
-    expect(status()).toBe('“Shop” was not moved. A folder with this name is already here');
+    expect(status()).toBe('“Shop” was not moved. “Infra” already has a folder with this name');
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(names()).not.toContain('Overview');
     expect(await places(a, 'over')).toBe('infra');

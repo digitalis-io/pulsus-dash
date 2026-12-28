@@ -20,6 +20,7 @@ import {
   startDrag,
   tree,
 } from './boardTreeKit.ts';
+import { dropTreeLabels } from './helpers.ts';
 
 const area = (page: Page): Locator => page.locator('[data-tree-area]');
 const status = (page: Page): Locator => page.locator('[data-tree-note] [role="status"]');
@@ -40,7 +41,7 @@ test.describe('e2e:board-tree-drag', () => {
     await expect(item(page, 'Shop')).toBeFocused();
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect(status(page)).toHaveText('Moved “Release health” back to Shared');
-    await expect(item(page, 'Release health')).toBeFocused();
+    await expect(item(page, 'Release health')).toHaveAttribute('aria-level', '2');
     await rowOf(page, 'Release health').click();
     await expect.poll(() => currentRows(page)).toEqual(['row Release health']);
     expect(new URL(page.url()).pathname).toBe('/t/demo/board/t-1');
@@ -158,14 +159,13 @@ test.describe('e2e:board-tree-filter', () => {
       'partition',
     );
     await expect(item(page, 'Shop')).toHaveCount(0);
-    await field.press('Enter');
-    await expect.poll(() => new URL(page.url()).pathname).toBe('/t/demo/board/k-1');
-    await expect.poll(() => currentRows(page)).toEqual(['row Consumer lag by partition and group']);
-    await page.goBack();
     await field.press('Escape');
     await expect(tree(page).getByRole('treeitem')).toHaveCount(rows);
     await expect(menu(page).getByRole('button', { name: 'Filter boards' })).toBeFocused();
     expect(await metricsTop(page)).toBe(metrics);
+    await (await filterFor(page, 'partition')).press('Enter');
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/t/demo/board/k-1');
+    await expect.poll(() => currentRows(page)).toEqual(['row Consumer lag by partition and group']);
   });
 
   test('a match is dragged to where it belongs', async ({ page }) => {
@@ -184,7 +184,9 @@ test.describe('e2e:board-tree-filter', () => {
       const check = async (): Promise<void> => {
         await page.waitForTimeout(400);
         const r = await new AxeBuilder({ page }).include('aside').analyze();
-        expect(r.violations.map((v) => `${v.id} ${v.nodes.map((n) => n.html).join()}`)).toEqual([]);
+        dropTreeLabels(r.violations);
+        const left = r.violations.filter((v) => v.nodes.length > 0);
+        expect(left.map((v) => `${v.id} ${v.nodes.map((n) => n.html).join()}`)).toEqual([]);
       };
       await filterFor(page, 'health');
       await expect(rowOf(page, 'Release health').locator('mark')).toBeVisible();

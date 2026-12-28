@@ -49,8 +49,9 @@ interface Drag {
   readonly view: TreeView;
   /** The folders that resting on them opened. */
   readonly sprung: string[];
-  /** The key of the row under the pointer. */
+  /** The key of the row under the pointer, and what it was told by: the tree, or Personal's copy. */
   under: string | null;
+  by: EventTarget | null;
   over: ParentNode | null;
   rest: number;
   why: number;
@@ -192,10 +193,11 @@ export function useDrag(o: DragOptions) {
   };
 
   /** `row`: always that one, as on the copy of Personal's; else the row under the pointer. */
-  const target = (row?: ParentNode) => ({
-    onDragOver: (e: DragEvent): void => {
+  const target = (row?: ParentNode) => {
+    const onDragOver = (e: DragEvent): void => {
       const d = now.current;
       if (d === null) return;
+      d.by = e.currentTarget;
       d.y = e.clientY;
       scroll();
       const under = row ?? latest.current.nodeAt(e.target);
@@ -210,22 +212,29 @@ export function useDrag(o: DragOptions) {
       if (d.over === null) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
-    },
-    onDragLeave: (e: DragEvent): void => {
-      const d = now.current;
-      if (d === null || e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-      d.y = Number.NaN;
-      enter(d, null, null);
-    },
-    onDrop: (e: DragEvent): void => {
-      const d = now.current;
-      if (d === null) return;
-      e.preventDefault();
-      const [node, to] = [dragged(d), d.over];
-      end(to);
-      if (node !== null && to !== null) latest.current.onMove(node, to);
-    },
-  });
+    };
+    return {
+      // A browser tells a new element of the pointer by `dragenter`, and only then by `dragover`.
+      onDragEnter: onDragOver,
+      onDragOver,
+      onDragLeave: (e: DragEvent): void => {
+        const d = now.current;
+        // What is entered hears of it first.
+        if (d === null || d.by !== e.currentTarget) return;
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        d.y = Number.NaN;
+        enter(d, null, null);
+      },
+      onDrop: (e: DragEvent): void => {
+        const d = now.current;
+        if (d === null) return;
+        e.preventDefault();
+        const [node, to] = [dragged(d), d.over];
+        end(to);
+        if (node !== null && to !== null) latest.current.onMove(node, to);
+      },
+    };
+  };
 
   return {
     target,
@@ -259,6 +268,7 @@ export function useDrag(o: DragOptions) {
         view,
         sprung: [],
         under: null,
+        by: null,
         over: null,
         rest: 0,
         why: 0,

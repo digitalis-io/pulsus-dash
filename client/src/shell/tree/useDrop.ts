@@ -63,7 +63,7 @@ export function useDrop(
       const { title } = node;
       if (loss !== null)
         onAsk({ kind: 'move', node, asked: { to, loss } }, tt('did.askLater', { title }));
-      else onNote({ text: tt('did.refused', { title, why: refusal(e, to.title).text }) });
+      else onNote({ text: tt('did.refused', { title, why: refusal(e, to.title, true).text }) });
     } finally {
       void invalidateMoved(queryClient, areas);
     }

@@ -122,7 +122,7 @@ test.describe('e2e:board-tree-http', () => {
     await make(from, target);
     await dragTo(page, from, rowOf(page, to));
     await expect(status).toHaveText(
-      `“${from}” was not moved. A folder with this name is already here`,
+      `“${from}” was not moved. “${to}” already has a folder with this name`,
     );
     await expect(item(page, from).first()).toHaveAttribute('aria-level', '2');
     await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);

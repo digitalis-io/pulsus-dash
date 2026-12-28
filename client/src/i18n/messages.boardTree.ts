@@ -125,6 +125,7 @@ export const boardTreeMessages = {
   'folders.title.tooLong': 'Use at most 100 characters',
   'folders.title.invalid': 'The name has a character that can’t be used',
   'folders.title.taken': 'A folder with this name is already here',
+  'folders.title.takenIn': '“{to}” already has a folder with this name',
   'folders.parent.unknown': 'That folder was deleted meanwhile',
   'folders.parent.ownSubtree': 'A folder can’t move into itself',
   'folders.parent.tooDeep': 'Folders go five levels deep',
