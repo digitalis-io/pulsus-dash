@@ -177,8 +177,10 @@ test.describe('e2e:logs (fake)', () => {
     const end = page.getByText('End of results');
     let lastSetSize = '';
     for (let i = 0; i < 1_000; i++) {
-      const mounted = await rows(page).evaluateAll((els) =>
-        els.map((e) => [
+      // Found and read in one step: `evaluateAll` finds them first, and the list may give a row another
+      // line until it reads.
+      const mounted = await region.evaluate((el) =>
+        [...el.querySelectorAll('[data-log-row]')].map((e) => [
           Number(e.getAttribute('data-ord')),
           e.querySelector('[data-log-line]')?.textContent ?? '',
           e.getAttribute('aria-setsize') ?? '',

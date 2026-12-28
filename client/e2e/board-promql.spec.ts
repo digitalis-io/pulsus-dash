@@ -508,6 +508,8 @@ test.describe('e2e:lazy-load retry', () => {
       what: 'the panel editor',
       abort: /\/assets\/PanelEditor-[^/]+\.(?:js|css)$/,
       sheets: ['PanelEditor'],
+      // It has the rules of a slider and of the pie's styles only: a line's editor shows neither.
+      applied: [],
       open: 'Edit panel',
       dialog: 'Edit panel',
       failed: "The editor couldn't be loaded",
@@ -516,6 +518,7 @@ test.describe('e2e:lazy-load retry', () => {
       what: 'the alert window',
       abort: /\/assets\/(?:PanelAlertDialogs|SeriesMatcher|condition)-[^/]+\.(?:js|css)$/,
       sheets: ['PanelAlertDialogs', 'SeriesMatcher', 'condition'],
+      applied: ['PanelAlertDialogs'],
       open: /^Add alert…/,
       dialog: 'New alert · Rate',
       failed: "Alert editing couldn't be loaded",
@@ -554,7 +557,7 @@ test.describe('e2e:lazy-load retry', () => {
         const dialog = page.getByRole('dialog', { name: c.dialog });
         await expect(dialog).toBeVisible();
         await expect(dialog).not.toHaveAttribute('aria-busy', 'true');
-        await expectStyled(dialog, c.sheets, [c.sheets[0]]);
+        await expectStyled(dialog, c.sheets, c.applied);
       } finally {
         await deleteBoard(request, uid);
       }
