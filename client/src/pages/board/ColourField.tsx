@@ -7,7 +7,6 @@ import type { JSX } from 'react';
 import { RadioButton, RadioField, RadioGroup } from 'react-aria-components';
 import type { FieldColour } from '../../api/types';
 import type { ColourToken } from '../../boards/fields';
-import { tp } from '../../boards/t';
 import { colourName } from '../../i18n/colourNames';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';

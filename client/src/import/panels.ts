@@ -619,9 +619,11 @@ function uncoloured(vis: { fields?: PanelVis['fields'] }, n: Notes): void {
   const { defaults: { colour: all, ...defaults } = {}, overrides = [] } = fields;
   const own = overrides.filter((o) => o.set.colour !== undefined).length;
   if (own === 0 && all === undefined) return;
-  const left = overrides.flatMap(({ match, set: { colour: _, ...set } }) =>
-    Object.keys(set).length === 0 ? [] : [{ match, set }],
-  );
+  const left = overrides.flatMap((o) => {
+    const set = { ...o.set };
+    delete set.colour;
+    return Object.keys(set).length === 0 ? [] : [{ ...o, set }];
+  });
   const kept: PanelVis['fields'] = {
     ...(Object.keys(defaults).length === 0 ? {} : { defaults }),
     ...(left.length === 0 ? {} : { overrides: left }),

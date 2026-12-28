@@ -7,7 +7,6 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FieldMatcher } from '../../api/types';
 import { fieldMessage } from '../../boards/fieldMessages';
-import { t } from '../../i18n/t';
 import { info, mountFields, type Vis } from '../../test/fieldsSectionKit';
 import { propName } from './FieldControls';
 

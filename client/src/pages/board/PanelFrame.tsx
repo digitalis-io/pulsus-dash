@@ -1762,6 +1762,13 @@ const DataPanelFrame = forwardRef<
     [panel, title, refs, run, onVis, onColumn, onColour, readOnly, onInspect],
   );
 
+  // Beside a rule's form the chart is only read, in Edit mode too.
+  const alertTable = useMemo<PanelTableBody>(() => {
+    const read = { ...tableBody, inspectorSource: false };
+    delete read.onColour;
+    return read;
+  }, [tableBody]);
+
   // Stable (#596): a new callback each render is detached and attached again on every commit, and
   // its state update then queued a render after every commit.
   const rootRef = useCallback(
@@ -2069,7 +2076,7 @@ const DataPanelFrame = forwardRef<
               onNarrow={onNarrow}
               category={fullCategory}
               geo={geo}
-              table={{ ...tableBody, inspectorSource: false }}
+              table={alertTable}
             />
           </div>
         )}
