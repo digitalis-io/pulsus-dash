@@ -157,7 +157,7 @@ func boardVisibility(t *testing.T, on bool) {
 		}
 		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"personal","confirm":true}`)
 		before := lists(other)
-		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"root"}`)
+		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"root","shares":1}`)
 		ok(other, "PUT", "/me/starred-boards/"+taken, "")
 		ok(other, "PUT", "/me/recent-boards/"+taken, "")
 		if r := call(t, h, other, "GET", apiV1+"/me/starred-boards", nil); !bytes.Contains(r.raw, []byte(taken)) {

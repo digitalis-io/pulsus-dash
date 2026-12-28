@@ -531,7 +531,8 @@ func TestAreaConfirm(t *testing.T) {
 
 // itest:area-move-race: a folder goes to Personal beside a board made in it, a rule pinned to a board of
 // it (also with a new panel), a save, a board's own move and a rule import. In no round a deadlock, a link
-// in sync with a personal board, or a rule that answers from a personal folder.
+// in sync with a personal board, or a rule that answers from a personal folder. A board write that waited for the folder while that
+// went to Personal is refused as if the folder were gone (store.ShareFolder), and leaves nothing.
 func TestAreaMoveRace(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -559,18 +560,22 @@ func TestAreaMoveRace(t *testing.T) {
 					}
 					return err
 				}
+				var late, stays bool // each written by one of the writes, read once all are done
 				writes := map[string]func() error{
 					"move": func() error { return e.move(t, f, core.PersonalFolder, true) },
 					"create": func() error {
-						_, err := e.boards.CreateBoardIn(ctx, e.user, boardSpec(t, "late", "up"), sub)
-						return err
+						_, err := e.boards.CreateBoardIn(ctx, e.user, boardSpec(t, "late"+n, "up"), sub)
+						late = err == nil
+						return allowed(err, core.BoardFolderUnknown)
 					},
 					"save": func() error {
 						_, err := e.boards.SaveBoard(ctx, e.user, b1, 1, boardSpec(t, "saved", "rate(x[5m])"), "")
 						return allowed(err, "any")
 					},
 					"board move": func() error {
-						return e.boards.MoveBoard(ctx, e.user, b2, core.BoardMove{Folder: f, Confirm: true})
+						err := e.boards.MoveBoard(ctx, e.user, b2, core.BoardMove{Folder: f, Confirm: true})
+						stays = err != nil
+						return allowed(err, core.BoardFolderUnknown)
 					},
 					"pin": func() error {
 						_, err := e.rules.PinLink(ctx, e.user, r1, 1, core.RulePin{Board: b1, Panel: "p-1", Refs: []string{"A"}})
@@ -599,6 +604,12 @@ func TestAreaMoveRace(t *testing.T) {
 				}
 				close(start)
 				wg.Wait()
+				if made := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM boards WHERE title = $1", "late"+n) == 1; made != late {
+					t.Errorf("round %d: the board is there: %v, its create succeeded: %v", round, made, late)
+				}
+				if in := storetest.QueryString(t, e.tdb.SuperURL, "SELECT f.uid FROM boards b JOIN folders f ON f.id = b.folder_id WHERE b.uid = $1", b2); (in == sub) != stays {
+					t.Errorf("round %d: the board is in %s, its move was refused: %v", round, in, stays)
+				}
 				for _, r := range storetest.QueryRows(t, e.tdb.SuperURL, `SELECT b.title, l.link_state, coalesce(l.unlinked_reason, '') FROM alert_rule_links l JOIN boards b ON b.uid = l.board_uid
 					JOIN folders f ON f.id = b.folder_id WHERE f.owner_id IS NOT NULL AND l.unlinked_reason IS DISTINCT FROM 'boardMissing'`) {
 					t.Errorf("round %d: a link to the personal board %s is %s %s", round, r[0], r[1], r[2])
