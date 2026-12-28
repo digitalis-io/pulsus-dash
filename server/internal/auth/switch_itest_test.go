@@ -103,7 +103,7 @@ func TestSignInLocalPersonal(t *testing.T) {
 			parent = deepest
 		}
 		gone := folderIn(t, b, lctx, lrc, "gone", core.PersonalFolder)
-		if _, err := b.DeleteFolder(lctx, lrc, gone); err != nil {
+		if _, err := b.DeleteFolder(lctx, lrc, gone, core.FolderDelete{}); err != nil {
 			t.Fatal(err)
 		}
 		deep, top := boardIn(t, b, lctx, lrc, "deep", deepest), boardIn(t, b, lctx, lrc, "top", core.PersonalFolder)
@@ -168,7 +168,7 @@ func TestSignInLocalPersonal(t *testing.T) {
 		if _, err := b.GetBoard(bctx, brc, deep); !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("Ben opens Ada's board: %v", err)
 		}
-		if _, err := b.DeleteFolder(bctx, brc, first.Folder); err != nil {
+		if _, err := b.DeleteFolder(bctx, brc, first.Folder, core.FolderDelete{}); err != nil {
 			t.Errorf("delete: %v", err)
 		}
 		// The local principal gets nothing any more, whatever a node still believes.

@@ -6118,6 +6118,14 @@ type AlertRuleConflict struct {
 	Submitted *AlertRuleSpec `json:"submitted,omitempty"`
 }
 
+// AlertRuleCreate defines model for AlertRuleCreate.
+type AlertRuleCreate struct {
+	Spec AlertRuleSpec `json:"spec"`
+
+	// Uid The uid of the rule to make, not export; absent, the server chooses one. The uid of a deleted rule brings that rule back as its next version, as an import does
+	Uid *string `json:"uid,omitempty"`
+}
+
 // AlertRuleImportItem One document of an import (#682): its 0-based index among the non-empty documents and first line, the uid and title it carries, and what the import does with it; empty members are omitted
 type AlertRuleImportItem struct {
 	Action AlertRuleImportItemAction `json:"action"`
@@ -6944,6 +6952,9 @@ type BoardCreate struct {
 	// Import A BoardImport of a new board
 	Import *BoardImportCreate `json:"import,omitempty"`
 	Spec   json.RawMessage    `json:"spec"`
+
+	// Uid The uid of the board to make; absent, the server chooses one. The uid of a deleted board is free: the new board has nothing of that one, but its etag goes on from there
+	Uid *string `json:"uid,omitempty"`
 }
 
 // BoardImport Where an imported board came from
@@ -7779,6 +7790,12 @@ type Folder struct {
 	Uid    string `json:"uid"`
 }
 
+// FolderConflict A folder that is not deleted; current is there with hint.reason stale
+type FolderConflict struct {
+	Current *Folder   `json:"current,omitempty"`
+	Error   ErrorBody `json:"error"`
+}
+
 // FolderCreate defines model for FolderCreate.
 type FolderCreate struct {
 	// Parent A folder uid, root or personal
@@ -7786,6 +7803,9 @@ type FolderCreate struct {
 
 	// Title Trimmed; 1–100 characters, no Cc
 	Title string `json:"title"`
+
+	// Uid The uid of the folder to make, not root or personal; absent, the server chooses one. The uid of a deleted folder is free
+	Uid *string `json:"uid,omitempty"`
 }
 
 // FolderDeleted defines model for FolderDeleted.
@@ -8626,11 +8646,12 @@ type MetricMetadata struct {
 	Unit string `json:"unit"`
 }
 
-// MoveConflict What a move between Shared and Personal does to others: takes from them (hint.reason confirm, with all counts) or shows to them (hint.reason share, with boards)
+// MoveConflict What a move between Shared and Personal does to others: takes from them (hint.reason confirm, with all counts) or shows to them (hint.reason share, with boards); or another refusal of a change of a folder: current is there with hint.reason stale
 type MoveConflict struct {
 	// Boards The live boards that would move; with hint.reason share, those everyone would see
-	Boards *int64    `json:"boards,omitempty"`
-	Error  ErrorBody `json:"error"`
+	Boards  *int64    `json:"boards,omitempty"`
+	Current *Folder   `json:"current,omitempty"`
+	Error   ErrorBody `json:"error"`
 
 	// Filed Alert rules that lose their link (links) or their folder (filed)
 	Filed *MoveRuleCount `json:"filed,omitempty"`
@@ -11079,6 +11100,21 @@ type GetDatasourceCheckParams struct {
 	Tenant Tenant `form:"tenant" json:"tenant"`
 }
 
+// DeleteFolderParams defines parameters for DeleteFolder.
+type DeleteFolderParams struct {
+	// IfEmpty true: only when no board, folder or alert rule is in it
+	IfEmpty *bool `form:"ifEmpty,omitempty" json:"ifEmpty,omitempty"`
+
+	// IfMatch The ETag of the folder as it was read; without it the change is made whatever the folder is now
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
+// UpdateFolderParams defines parameters for UpdateFolder.
+type UpdateFolderParams struct {
+	// IfMatch The ETag of the folder as it was read; without it the change is made whatever the folder is now
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
 // GetLogsLabelValuesParams defines parameters for GetLogsLabelValues.
 type GetLogsLabelValuesParams struct {
 	Tenant Tenant `form:"tenant" json:"tenant"`
@@ -13258,10 +13294,13 @@ type ServerInterface interface {
 	CreateFolder(w http.ResponseWriter, r *http.Request)
 	// DeleteFolder Delete a folder; what is in it moves up
 	// (DELETE /api/dash/v1/folders/{uid})
-	DeleteFolder(w http.ResponseWriter, r *http.Request, uid string)
+	DeleteFolder(w http.ResponseWriter, r *http.Request, uid string, params DeleteFolderParams)
+	// GetFolder Read a folder
+	// (GET /api/dash/v1/folders/{uid})
+	GetFolder(w http.ResponseWriter, r *http.Request, uid string)
 	// UpdateFolder Rename or move a folder
 	// (PATCH /api/dash/v1/folders/{uid})
-	UpdateFolder(w http.ResponseWriter, r *http.Request, uid string)
+	UpdateFolder(w http.ResponseWriter, r *http.Request, uid string, params UpdateFolderParams)
 	// GetLogsLabelValues List the values of a log label
 	// (GET /api/dash/v1/logs/label/{name}/values)
 	GetLogsLabelValues(w http.ResponseWriter, r *http.Request, name string, params GetLogsLabelValuesParams)
@@ -13390,13 +13429,19 @@ func (_ Unimplemented) CreateFolder(w http.ResponseWriter, r *http.Request) {
 
 // DeleteFolder Delete a folder; what is in it moves up
 // (DELETE /api/dash/v1/folders/{uid})
-func (_ Unimplemented) DeleteFolder(w http.ResponseWriter, r *http.Request, uid string) {
+func (_ Unimplemented) DeleteFolder(w http.ResponseWriter, r *http.Request, uid string, params DeleteFolderParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetFolder Read a folder
+// (GET /api/dash/v1/folders/{uid})
+func (_ Unimplemented) GetFolder(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // UpdateFolder Rename or move a folder
 // (PATCH /api/dash/v1/folders/{uid})
-func (_ Unimplemented) UpdateFolder(w http.ResponseWriter, r *http.Request, uid string) {
+func (_ Unimplemented) UpdateFolder(w http.ResponseWriter, r *http.Request, uid string, params UpdateFolderParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -13847,8 +13892,71 @@ func (siw *ServerInterfaceWrapper) DeleteFolder(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteFolderParams
+
+	// ------------- Optional query parameter "ifEmpty" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ifEmpty", r.URL.Query(), &params.IfEmpty, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ifEmpty"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ifEmpty", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteFolder(w, r, uid)
+		siw.Handler.DeleteFolder(w, r, uid, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetFolder operation middleware
+func (siw *ServerInterfaceWrapper) GetFolder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFolder(w, r, uid)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13873,8 +13981,32 @@ func (siw *ServerInterfaceWrapper) UpdateFolder(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateFolderParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateFolder(w, r, uid)
+		siw.Handler.UpdateFolder(w, r, uid, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14830,6 +14962,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Delete(options.BaseURL+"/api/dash/v1/folders/{uid}", wrapper.DeleteFolder)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/folders/{uid}", wrapper.GetFolder)
+	})
+	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/api/dash/v1/folders/{uid}", wrapper.UpdateFolder)
 	})
 	r.Group(func(r chi.Router) {
@@ -15662,15 +15797,29 @@ type CreateFolderResponseObject interface {
 	VisitCreateFolderResponse(w http.ResponseWriter) error
 }
 
-type CreateFolder201JSONResponse Folder
+type CreateFolder201ResponseHeaders struct {
+	ETag     *string
+	Location *string
+}
+
+type CreateFolder201JSONResponse struct {
+	Body    Folder
+	Headers CreateFolder201ResponseHeaders
+}
 
 func (response CreateFolder201JSONResponse) VisitCreateFolderResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	if response.Headers.Location != nil {
+		w.Header().Set("Location", fmt.Sprint(*response.Headers.Location))
+	}
 	w.WriteHeader(201)
 	_, err := buf.WriteTo(w)
 	return err
@@ -15686,6 +15835,20 @@ func (response CreateFolder400JSONResponse) VisitCreateFolderResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFolder409JSONResponse ErrorEnvelope
+
+func (response CreateFolder409JSONResponse) VisitCreateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -15719,7 +15882,8 @@ func (response CreateFolder503JSONResponse) VisitCreateFolderResponse(w http.Res
 }
 
 type DeleteFolderRequestObject struct {
-	Uid string `json:"uid"`
+	Uid    string `json:"uid"`
+	Params DeleteFolderParams
 }
 
 type DeleteFolderResponseObject interface {
@@ -15768,7 +15932,7 @@ func (response DeleteFolder404JSONResponse) VisitDeleteFolderResponse(w http.Res
 	return err
 }
 
-type DeleteFolder409JSONResponse ErrorEnvelope
+type DeleteFolder409JSONResponse FolderConflict
 
 func (response DeleteFolder409JSONResponse) VisitDeleteFolderResponse(w http.ResponseWriter) error {
 
@@ -15796,24 +15960,95 @@ func (response DeleteFolder503JSONResponse) VisitDeleteFolderResponse(w http.Res
 	return err
 }
 
-type UpdateFolderRequestObject struct {
-	Uid  string `json:"uid"`
-	Body *UpdateFolderJSONRequestBody
+type GetFolderRequestObject struct {
+	Uid string `json:"uid"`
 }
 
-type UpdateFolderResponseObject interface {
-	VisitUpdateFolderResponse(w http.ResponseWriter) error
+type GetFolderResponseObject interface {
+	VisitGetFolderResponse(w http.ResponseWriter) error
 }
 
-type UpdateFolder200JSONResponse Folder
+type GetFolder200ResponseHeaders struct {
+	ETag *string
+}
 
-func (response UpdateFolder200JSONResponse) VisitUpdateFolderResponse(w http.ResponseWriter) error {
+type GetFolder200JSONResponse struct {
+	Body    Folder
+	Headers GetFolder200ResponseHeaders
+}
+
+func (response GetFolder200JSONResponse) VisitGetFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFolder404JSONResponse ErrorEnvelope
+
+func (response GetFolder404JSONResponse) VisitGetFolderResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFolder503JSONResponse ErrorEnvelope
+
+func (response GetFolder503JSONResponse) VisitGetFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateFolderRequestObject struct {
+	Uid    string `json:"uid"`
+	Params UpdateFolderParams
+	Body   *UpdateFolderJSONRequestBody
+}
+
+type UpdateFolderResponseObject interface {
+	VisitUpdateFolderResponse(w http.ResponseWriter) error
+}
+
+type UpdateFolder200ResponseHeaders struct {
+	ETag *string
+}
+
+type UpdateFolder200JSONResponse struct {
+	Body    Folder
+	Headers UpdateFolder200ResponseHeaders
+}
+
+func (response UpdateFolder200JSONResponse) VisitUpdateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
@@ -16629,6 +16864,9 @@ type StrictServerInterface interface {
 	// DeleteFolder Delete a folder; what is in it moves up
 	// (DELETE /api/dash/v1/folders/{uid})
 	DeleteFolder(ctx context.Context, request DeleteFolderRequestObject) (DeleteFolderResponseObject, error)
+	// GetFolder Read a folder
+	// (GET /api/dash/v1/folders/{uid})
+	GetFolder(ctx context.Context, request GetFolderRequestObject) (GetFolderResponseObject, error)
 	// UpdateFolder Rename or move a folder
 	// (PATCH /api/dash/v1/folders/{uid})
 	UpdateFolder(ctx context.Context, request UpdateFolderRequestObject) (UpdateFolderResponseObject, error)
@@ -17061,10 +17299,11 @@ func (sh *strictHandler) CreateFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteFolder operation middleware
-func (sh *strictHandler) DeleteFolder(w http.ResponseWriter, r *http.Request, uid string) {
+func (sh *strictHandler) DeleteFolder(w http.ResponseWriter, r *http.Request, uid string, params DeleteFolderParams) {
 	var request DeleteFolderRequestObject
 
 	request.Uid = uid
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.DeleteFolder(ctx, request.(DeleteFolderRequestObject))
@@ -17086,11 +17325,38 @@ func (sh *strictHandler) DeleteFolder(w http.ResponseWriter, r *http.Request, ui
 	}
 }
 
+// GetFolder operation middleware
+func (sh *strictHandler) GetFolder(w http.ResponseWriter, r *http.Request, uid string) {
+	var request GetFolderRequestObject
+
+	request.Uid = uid
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetFolder(ctx, request.(GetFolderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFolder")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetFolderResponseObject); ok {
+		if err := validResponse.VisitGetFolderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // UpdateFolder operation middleware
-func (sh *strictHandler) UpdateFolder(w http.ResponseWriter, r *http.Request, uid string) {
+func (sh *strictHandler) UpdateFolder(w http.ResponseWriter, r *http.Request, uid string, params UpdateFolderParams) {
 	var request UpdateFolderRequestObject
 
 	request.Uid = uid
+	request.Params = params
 
 	var body UpdateFolderJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {

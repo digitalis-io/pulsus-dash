@@ -84,6 +84,12 @@ type Boards interface {
 	RecordView(ctx context.Context, rc *RequestCtx, uid string, at *time.Time) error
 }
 
+// UIDTakenError refuses a create under a uid that is in use. UID is set when the thing that has it is live and the caller may see it;
+// otherwise the caller learns only that the uid is taken.
+type UIDTakenError struct{ UID string }
+
+func (e *UIDTakenError) Error() string { return "the uid is taken" }
+
 // AuditEvent is one row of audit_events (T11-017). Diff is canonical JSON (an RFC 6902 patch) or
 // nil.
 type AuditEvent struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -82,6 +83,40 @@ func (t *OrgTx) InsertFolder(ctx context.Context, f NewFolder) (bool, error) {
 	n, err := t.q.InsertFolder(ctx, dbgen.InsertFolderParams{OrgID: pgUUID(t.org), ID: pgUUID(f.ID), Uid: f.UID, Title: f.Title,
 		ParentID: pgUUID(f.Parent), Path: f.Path})
 	return n == 1, folderErr("insert folder", err)
+}
+
+// DeletedFolder is a deleted folder that still has its uid.
+type DeletedFolder struct {
+	ID       uuid.UUID
+	Path     string
+	Personal bool
+}
+
+// DeletedFolder is the deleted folder with the uid, or core.ErrNotFound when there is none that the viewer may see. The caller holds
+// the tree lock.
+func (t *OrgTx) DeletedFolder(ctx context.Context, viewer uuid.UUID, uid string) (DeletedFolder, error) {
+	r, err := t.q.DeletedFolder(ctx, dbgen.DeletedFolderParams{OrgID: pgUUID(t.org), Uid: uid, Viewer: pgUUID(viewer)})
+	if err != nil {
+		return DeletedFolder{}, notFound("deleted folder", err)
+	}
+	return DeletedFolder{ID: uuid.UUID(r.ID.Bytes), Path: r.Path, Personal: r.Personal}, nil
+}
+
+// FreeFolderUID gives a deleted folder another uid, in the paths at and below it too: the uid is then free, and so is its path.
+func (t *OrgTx) FreeFolderUID(ctx context.Context, f DeletedFolder, uid, newUID string) error {
+	if err := t.q.SetFolderUID(ctx, dbgen.SetFolderUIDParams{OrgID: pgUUID(t.org), ID: pgUUID(f.ID), Uid: newUID}); err != nil {
+		return folderErr("free folder uid", err)
+	}
+	return t.MoveFolderPaths(ctx, f.Path, strings.TrimSuffix(f.Path, uid+"/")+newUID+"/")
+}
+
+// FolderInUse holds the folder's row until COMMIT, so that nothing comes into it, and says whether a live board or alert rule is in it.
+func (t *OrgTx) FolderInUse(ctx context.Context, id uuid.UUID) (bool, error) {
+	if err := t.q.HoldFolder(ctx, dbgen.HoldFolderParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return false, folderErr("hold folder", err)
+	}
+	used, err := t.q.FolderInUse(ctx, dbgen.FolderInUseParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
+	return used, folderErr("folder in use", err)
 }
 
 // SetFolder sets a folder's title and parent.

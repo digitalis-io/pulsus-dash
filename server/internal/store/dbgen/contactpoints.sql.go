@@ -203,7 +203,8 @@ func (q *Queries) ContactPointRoleHolder(ctx context.Context, arg ContactPointRo
 }
 
 const contactPointUIDTaken = `-- name: ContactPointUIDTaken :one
-SELECT EXISTS (SELECT 1 FROM contact_points WHERE org_id = $1 AND uid = $2)::boolean AS taken
+SELECT EXISTS (SELECT 1 FROM contact_points WHERE org_id = $1 AND uid = $2
+  AND (deleted_at IS NULL OR managed_by IS NOT NULL))::boolean AS taken
 `
 
 type ContactPointUIDTakenParams struct {
@@ -211,7 +212,7 @@ type ContactPointUIDTakenParams struct {
 	Uid   string
 }
 
-// ContactPointUIDTaken reports whether the uid has a row, live or deleted (#801).
+// ContactPointUIDTaken reports whether a create can't have the uid (#801).
 func (q *Queries) ContactPointUIDTaken(ctx context.Context, arg ContactPointUIDTakenParams) (bool, error) {
 	row := q.db.QueryRow(ctx, contactPointUIDTaken, arg.OrgID, arg.Uid)
 	var taken bool
@@ -260,26 +261,30 @@ func (q *Queries) ContactPointWeek(ctx context.Context, arg ContactPointWeekPara
 
 const createContactPoint = `-- name: CreateContactPoint :execrows
 INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, is_heartbeat, version, managed_by,
-  created_at, updated_at, templates)
+  created_at, updated_at, templates, fallback_generation, receiver_revision)
 VALUES ($1, $2, $3, $4, '[]'::jsonb, $5::jsonb,
-  $6, $7, $8, 1, $9, now(), now(), $10::jsonb)
+  $6, $7, $8, $9::bigint, $10, now(), now(), $11::jsonb,
+  $12::bigint, $13::bigint)
 ON CONFLICT (org_id, uid) DO NOTHING
 `
 
 type CreateContactPointParams struct {
-	OrgID       pgtype.UUID
-	ID          pgtype.UUID
-	Uid         string
-	Name        string
-	Delivery    []byte
-	IsDefault   bool
-	IsFallback  bool
-	IsHeartbeat bool
-	ManagedBy   pgtype.Text
-	Templates   []byte
+	OrgID              pgtype.UUID
+	ID                 pgtype.UUID
+	Uid                string
+	Name               string
+	Delivery           []byte
+	IsDefault          bool
+	IsFallback         bool
+	IsHeartbeat        bool
+	Version            int64
+	ManagedBy          pgtype.Text
+	Templates          []byte
+	FallbackGeneration int64
+	ReceiverRevision   int64
 }
 
-// CreateContactPoint inserts at version 1 with no integrations (they are set once the secrets
+// CreateContactPoint inserts at the given version (1, or the next of a deleted one with the uid) with no integrations (they are set once the secrets
 // are sealed, so no plaintext is ever written). A taken uid inserts nothing; a second default
 // raises 23505 on contact_points_default, a second fallback on contact_points_fallback (#577), a
 // second heartbeat point on contact_points_heartbeat (#645); both flags 23514.
@@ -293,8 +298,11 @@ func (q *Queries) CreateContactPoint(ctx context.Context, arg CreateContactPoint
 		arg.IsDefault,
 		arg.IsFallback,
 		arg.IsHeartbeat,
+		arg.Version,
 		arg.ManagedBy,
 		arg.Templates,
+		arg.FallbackGeneration,
+		arg.ReceiverRevision,
 	)
 	if err != nil {
 		return 0, err
@@ -368,6 +376,32 @@ func (q *Queries) DeliveryTestJob(ctx context.Context, arg DeliveryTestJobParams
 		&i.TokenClass,
 		&i.TokenReason,
 	)
+	return i, err
+}
+
+const freeContactPointUID = `-- name: FreeContactPointUID :one
+UPDATE contact_points SET uid = $1 WHERE org_id = $2 AND uid = $3 AND deleted_at IS NOT NULL AND managed_by IS NULL
+RETURNING version, fallback_generation, receiver_revision
+`
+
+type FreeContactPointUIDParams struct {
+	NewUid string
+	OrgID  pgtype.UUID
+	Uid    string
+}
+
+type FreeContactPointUIDRow struct {
+	Version            int64
+	FallbackGeneration int64
+	ReceiverRevision   int64
+}
+
+// FreeContactPointUID takes the uid from a deleted contact point, which gets another: its secrets are gone, and
+// its jobs, digests and record of failures stay with its id. A provisioned one keeps its uid (#645). No row: the uid is in use.
+func (q *Queries) FreeContactPointUID(ctx context.Context, arg FreeContactPointUIDParams) (FreeContactPointUIDRow, error) {
+	row := q.db.QueryRow(ctx, freeContactPointUID, arg.NewUid, arg.OrgID, arg.Uid)
+	var i FreeContactPointUIDRow
+	err := row.Scan(&i.Version, &i.FallbackGeneration, &i.ReceiverRevision)
 	return i, err
 }
 
@@ -452,7 +486,7 @@ type ListContactPointsRow struct {
 
 // The contact-point API (#600, T11 §4.6). Every statement runs in an organisation-bound
 // transaction (RLS) and names org_id explicitly (T11-002). Deleted contact points are kept with
-// deleted_at set, so their uids stay reserved.
+// deleted_at set; one gives its uid up when a new one asks for it (FreeContactPointUID).
 // ListContactPoints projects each integration to (uid, kind, disabled) in its order: the settings
 // never leave Postgres on a list (#600 review r2).
 func (q *Queries) ListContactPoints(ctx context.Context, orgID pgtype.UUID) ([]ListContactPointsRow, error) {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -13,6 +15,7 @@ import (
 // fakeFolders is a scripted core.Folders. err, when set, is returned by every method.
 type fakeFolders struct {
 	calls  []string
+	del    core.FolderDelete
 	err    error
 	board  core.Board
 	tree   core.BoardTree
@@ -30,13 +33,32 @@ func (f *fakeFolders) CreateFolder(_ context.Context, _ *core.RequestCtx, title,
 	return core.Folder{UID: "f1", Title: title, Parent: parent}, f.err
 }
 
+func (f *fakeFolders) CreateFolderAs(ctx context.Context, rc *core.RequestCtx, title, parent, uid string) (core.Folder, error) {
+	got, err := f.CreateFolder(ctx, rc, title, parent)
+	if uid != "" {
+		f.calls = append(f.calls, "as "+uid)
+		got.UID = uid
+	}
+	return got, err
+}
+
+func (f *fakeFolders) GetFolder(_ context.Context, _ *core.RequestCtx, uid string) (core.Folder, error) {
+	f.calls = append(f.calls, "get "+uid)
+	return core.Folder{UID: uid, Title: "Kafka", Parent: "root", ETag: "00000000000000ab"}, f.err
+}
+
+func (f *fakeFolders) CreateBoardAs(ctx context.Context, rc *core.RequestCtx, spec []byte, folder, uid string) (core.Board, error) {
+	f.calls = append(f.calls, "as "+uid)
+	return f.CreateBoardIn(ctx, rc, spec, folder)
+}
+
 func (f *fakeFolders) UpdateFolder(_ context.Context, _ *core.RequestCtx, uid string, c core.FolderChange) (core.Folder, error) {
 	f.calls, f.change = append(f.calls, "update "+uid), c
 	return core.Folder{UID: uid, Title: "Kafka", Parent: "root"}, f.err
 }
 
-func (f *fakeFolders) DeleteFolder(_ context.Context, _ *core.RequestCtx, uid string) (core.FolderDeleted, error) {
-	f.calls = append(f.calls, "delete "+uid)
+func (f *fakeFolders) DeleteFolder(_ context.Context, _ *core.RequestCtx, uid string, d core.FolderDelete) (core.FolderDeleted, error) {
+	f.calls, f.del = append(f.calls, "delete "+uid), d
 	return core.FolderDeleted{Parent: "root", Boards: 2, Folders: 1}, f.err
 }
 
@@ -73,8 +95,27 @@ func TestFolderRoutes(t *testing.T) {
 		calls                    []string
 	}{
 		{"create", "POST", foldersPath, `{"title":"Kafka","parent":"root"}`, nil, 201, `{"uid":"f1","title":"Kafka","parent":"root"}`, []string{"create Kafka in root"}},
-		{"create refused", "POST", foldersPath, `{"title":"kafka","parent":"root"}`, refuse("/title", core.FolderTitleTaken), 400,
-			`{"error":{"code":"invalid","message":"invalid request","fields":[{"pointer":"/title","message_key":"folders.title.taken"}]}}`, []string{"create kafka in root"}},
+		{"create refused", "POST", foldersPath, `{"title":"kafka","parent":"root"}`, &core.FolderError{Pointer: "/title", Key: core.FolderTitleTaken, UID: "f9"}, 409,
+			`{"error":{"code":"conflict","message":"a folder with this title is here already","hint":{"reason":"title_taken","uid":"f9"},"fields":[{"pointer":"/title","message_key":"folders.title.taken"}]}}`, []string{"create kafka in root"}},
+		{"create too deep", "POST", foldersPath, `{"title":"K","parent":"f1"}`, refuse("/parent", core.FolderParentTooDeep), 400,
+			`{"error":{"code":"invalid","message":"invalid request","fields":[{"pointer":"/parent","message_key":"folders.parent.tooDeep"}]}}`, []string{"create K in f1"}},
+		{"create under a uid", "POST", foldersPath, `{"uid":"shop","title":"Shop","parent":"root"}`, nil, 201, `{"uid":"shop","title":"Shop","parent":"root"}`, []string{"create Shop in root", "as shop"}},
+		{"create under a uid of no shape", "POST", foldersPath, `{"uid":"Shop_1","title":"Shop","parent":"root"}`, nil, 400,
+			`{"error":{"code":"invalid","message":"invalid request","fields":[{"pointer":"/uid","message_key":"folders.uid.invalid"}]}}`, nil},
+		{"create under an empty uid", "POST", foldersPath, `{"uid":"","title":"Shop","parent":"root"}`, nil, 400,
+			`{"error":{"code":"invalid","message":"invalid request","fields":[{"pointer":"/uid","message_key":"folders.uid.invalid"}]}}`, nil},
+		{"create under a taken uid", "POST", foldersPath, `{"uid":"shop","title":"Shop","parent":"root"}`, &core.UIDTakenError{UID: "shop"}, 409,
+			`{"error":{"code":"conflict","message":"the uid is taken","hint":{"reason":"uid_taken","uid":"shop"}}}`, []string{"create Shop in root", "as shop"}},
+		{"create under a uid taken out of sight", "POST", foldersPath, `{"uid":"shop","title":"Shop","parent":"root"}`, &core.UIDTakenError{}, 409,
+			`{"error":{"code":"conflict","message":"the uid is taken","hint":{"reason":"uid_taken"}}}`, []string{"create Shop in root", "as shop"}},
+		{"get", "GET", foldersPath + "/f1", "", nil, 200, `{"uid":"f1","title":"Kafka","parent":"root"}`, []string{"get f1"}},
+		{"get of an unknown folder", "GET", foldersPath + "/f1", "", core.ErrFolderNotFound, 404, `{"error":{"code":"not_found","message":"folder not found"}}`, []string{"get f1"}},
+		{"get of no uid", "GET", foldersPath + "/F_1", "", nil, 404, `{"error":{"code":"not_found","message":"folder not found"}}`, nil},
+		{"update of a changed folder", "PATCH", foldersPath + "/f1", `{"title":"K"}`, &core.FolderConflictError{Current: core.Folder{UID: "f1", Title: "Now", Parent: "f2"}}, 409,
+			`{"error":{"code":"conflict","message":"folder changed since it was read","hint":{"reason":"stale"}},"current":{"uid":"f1","title":"Now","parent":"f2"}}`, []string{"update f1"}},
+		{"delete of a folder with contents", "DELETE", foldersPath + "/f1?ifEmpty=true", "", core.ErrFolderNotEmpty, 409,
+			`{"error":{"code":"conflict","message":"folder is not empty","hint":{"reason":"not_empty"}}}`, []string{"delete f1"}},
+		{"delete with a strange ifEmpty", "DELETE", foldersPath + "/f1?ifEmpty=perhaps", "", nil, 400, "?", nil},
 		{"create without a title", "POST", foldersPath, `{"parent":"root"}`, nil, 400,
 			`{"error":{"code":"invalid","message":"invalid request","fields":[{"pointer":"/title","message_key":"board.json.required"}]}}`, nil},
 		{"create with an unknown key", "POST", foldersPath, `{"title":"K","parent":"root","colour":"red"}`, nil, 400,
@@ -108,6 +149,9 @@ func TestFolderRoutes(t *testing.T) {
 				body = []byte(tc.body)
 			}
 			r := call(t, folderServer(f), tc.method, tc.path, body)
+			if tc.want == "?" && r.code == tc.code {
+				return
+			}
 			if r.code != tc.code || (tc.want == "") != (len(r.raw) == 0) || (tc.want != "" && !jsonEqual(t, r.raw, []byte(tc.want))) {
 				t.Errorf("%d %s, want %d %s", r.code, r.raw, tc.code, tc.want)
 			}
@@ -122,6 +166,42 @@ func TestFolderRoutes(t *testing.T) {
 		r := call(t, folderServer(f), http.MethodGet, treePath, nil)
 		if r.code != 200 || !jsonEqual(t, r.raw, []byte(`{"folders":[{"uid":"f1","title":"Kafka","parent":"root"}],"boards":[{"uid":"b1","title":"Lag","folder":"f1"}],"truncated":true,"private":false}`)) {
 			t.Errorf("tree = %d %s", r.code, r.raw)
+		}
+	})
+	t.Run("If-Match and ifEmpty", func(t *testing.T) {
+		f := &fakeFolders{}
+		send := func(method, path, body, ifMatch string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(method, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			if ifMatch != "" {
+				req.Header.Set("If-Match", ifMatch)
+			}
+			w := httptest.NewRecorder()
+			folderServer(f).ServeHTTP(w, req)
+			return w
+		}
+		if tag := send("GET", foldersPath+"/f1", "", "").Header().Get("ETag"); tag != `"00000000000000ab"` {
+			t.Errorf("ETag %s", tag)
+		}
+		if w := send("PATCH", foldersPath+"/f1", `{"title":"K"}`, `"00000000000000ab"`); w.Code != 200 || f.change.IfMatch != "00000000000000ab" {
+			t.Errorf("patch: %d, asked with %q", w.Code, f.change.IfMatch)
+		}
+		if w := send("DELETE", foldersPath+"/f1?ifEmpty=true", "", `"00000000000000ab"`); w.Code != 200 || f.del != (core.FolderDelete{IfMatch: "00000000000000ab", IfEmpty: true}) {
+			t.Errorf("delete: %d, asked with %+v", w.Code, f.del)
+		}
+		if w := send("DELETE", foldersPath+"/f1", "", ""); w.Code != 200 || f.del != (core.FolderDelete{}) {
+			t.Errorf("a plain delete: %d, asked with %+v", w.Code, f.del)
+		}
+		n := len(f.calls)
+		for _, bad := range []string{`*`, `"1"`, `W/"00000000000000ab"`, `00000000000000ab`, `"00000000000000ab", "00000000000000ac"`} {
+			for _, method := range []string{"PATCH", "DELETE"} {
+				if w := send(method, foldersPath+"/f1", `{"title":"K"}`, bad); w.Code != 400 {
+					t.Errorf("%s with If-Match %s = %d, want 400", method, bad, w.Code)
+				}
+			}
+		}
+		if len(f.calls) != n {
+			t.Errorf("a bad If-Match reached the service: %v", f.calls[n:])
 		}
 	})
 	t.Run("update passes only what is sent", func(t *testing.T) {

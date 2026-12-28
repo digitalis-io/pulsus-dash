@@ -23,6 +23,8 @@ type BoardImport struct {
 	Converter int64
 	Report    []byte
 	Again     bool
+	// UID is the uid that the caller asks for, "" for one the service makes.
+	UID string
 }
 
 // ImportedBoard is a live board of a lookup. Edited: its head is not the version its newest record is about.
@@ -65,6 +67,7 @@ func (e *ImportKeyError) Error() string { return "this board was imported from a
 // move is there for its author alone (IA-029).
 type BoardImports interface {
 	// ImportBoard is CreateBoardIn with a record, both or neither; or a *ImportedError.
+	// Its uid is i.UID when that is set.
 	ImportBoard(ctx context.Context, rc *RequestCtx, spec []byte, folder string, i BoardImport) (Board, error)
 	// ReplaceImport is SaveBoard with a record of the same key, for a board nobody edited since its import; or
 	// a *ImportKeyError or a *ImportEditedError. An unchanged spec writes neither version nor record.

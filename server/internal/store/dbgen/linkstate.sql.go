@@ -12,7 +12,7 @@ import (
 )
 
 const boardLinkRows = `-- name: BoardLinkRows :many
-SELECT rule_id, panel_id, refs, source_query_hash, rule_query_hash FROM alert_rule_links
+SELECT rule_id, panel_id, refs, source_query_hash, rule_query_hash, board_gone FROM alert_rule_links
 WHERE org_id = $1 AND board_uid = $2 ORDER BY rule_id, panel_id
 `
 
@@ -27,6 +27,7 @@ type BoardLinkRowsRow struct {
 	Refs            []string
 	SourceQueryHash []byte
 	RuleQueryHash   []byte
+	BoardGone       bool
 }
 
 // The link rows of a board, by rule and panel.
@@ -45,6 +46,49 @@ func (q *Queries) BoardLinkRows(ctx context.Context, arg BoardLinkRowsParams) ([
 			&i.Refs,
 			&i.SourceQueryHash,
 			&i.RuleQueryHash,
+			&i.BoardGone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const goneLinks = `-- name: GoneLinks :many
+SELECT board_uid, panel_id, source_board_version, source_query_hash FROM alert_rule_links WHERE org_id = $1 AND rule_id = $2 AND board_gone
+`
+
+type GoneLinksParams struct {
+	OrgID  pgtype.UUID
+	RuleID pgtype.UUID
+}
+
+type GoneLinksRow struct {
+	BoardUid           string
+	PanelID            string
+	SourceBoardVersion int64
+	SourceQueryHash    []byte
+}
+
+// The links of a rule that are marked, with the source each was made with.
+func (q *Queries) GoneLinks(ctx context.Context, arg GoneLinksParams) ([]GoneLinksRow, error) {
+	rows, err := q.db.Query(ctx, goneLinks, arg.OrgID, arg.RuleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GoneLinksRow
+	for rows.Next() {
+		var i GoneLinksRow
+		if err := rows.Scan(
+			&i.BoardUid,
+			&i.PanelID,
+			&i.SourceBoardVersion,
+			&i.SourceQueryHash,
 		); err != nil {
 			return nil, err
 		}
@@ -124,6 +168,27 @@ type LockLinkBoardParams struct {
 // against a link to its uid: no board row is there to lock yet.
 func (q *Queries) LockLinkBoard(ctx context.Context, arg LockLinkBoardParams) error {
 	_, err := q.db.Exec(ctx, lockLinkBoard, arg.OrgID, arg.Uid)
+	return err
+}
+
+const markGoneLinks = `-- name: MarkGoneLinks :exec
+UPDATE alert_rule_links l SET board_gone = true
+WHERE l.org_id = $1 AND l.board_uid = $2::text AND NOT l.board_gone AND EXISTS (
+  SELECT 1 FROM alert_rule_versions v WHERE v.org_id = l.org_id AND v.rule_id = l.rule_id AND v.created_at <= $3::timestamptz
+    AND v.created_at >= coalesce((SELECT max(d.restored_at) FROM alert_rule_deletions d WHERE d.org_id = l.org_id AND d.rule_id = l.rule_id), '-infinity')
+    AND jsonb_path_exists(v.spec, '$.links[*] ? (@.board == $b && @.panel == $p)', jsonb_build_object('b', l.board_uid, 'p', l.panel_id)))
+`
+
+type MarkGoneLinksParams struct {
+	OrgID     pgtype.UUID
+	Uid       string
+	DeletedAt pgtype.Timestamptz
+}
+
+// The uid of a board deleted at deleted_at goes to a new one: marks the links that a rule had to the deleted one, that is in
+// a version from before the deletion (of a rule that was itself restored, since then). A link made after it is meant for the board to come.
+func (q *Queries) MarkGoneLinks(ctx context.Context, arg MarkGoneLinksParams) error {
+	_, err := q.db.Exec(ctx, markGoneLinks, arg.OrgID, arg.Uid, arg.DeletedAt)
 	return err
 }
 

@@ -74,14 +74,22 @@ func (s *Service) lockLinks(ctx context.Context, tx *store.OrgTx, links ...[]rul
 	return locks, nil
 }
 
+// restoreAs is whether writeVersion brings a deleted rule back, and how.
+type restoreAs int8
+
+const (
+	restoreNone restoreAs = iota
+	restorePaused
+	restoreLive
+)
+
 // writeVersion writes next as version n+1 of the rule after old (n): the version by rc.Actor with
 // source ("" is 'ui'), the head, the link rows (their states against the boards of locks, #579),
 // one audit event of action with the diff, and a notification at commit. A restore (#682) brings
-// the deleted rule back with the version instead of moving its head (RestoreRule: paused, its
-// evaluation epoch moved; a rule no longer deleted is core.ErrImportChanged) and opens its pause
-// span.
+// the deleted rule back with the version instead of moving its head (RestoreRule: its evaluation epoch
+// moved; a rule no longer deleted is core.ErrImportChanged), paused with an open pause span unless live.
 func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, uid string, n int64,
-	old, next rulespec.Rule, action string, locks store.LinkLocks, source string, restore bool) error {
+	old, next rulespec.Rule, action string, locks store.LinkLocks, source string, restore restoreAs) error {
 	canon, err := rulespec.Canonical(next)
 	if err != nil {
 		return err
@@ -94,7 +102,7 @@ func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *sto
 	if err != nil {
 		return err
 	}
-	rows, err := linkstate.RuleRows(ctx, tx, locks, next)
+	rows, err := linkstate.RuleRows(ctx, tx, locks, id, next)
 	if err != nil {
 		return err
 	}
@@ -103,16 +111,18 @@ func (s *Service) writeVersion(ctx context.Context, rc *core.RequestCtx, tx *sto
 		Spec: canon, ContentHash: hash[:], Author: rc.Actor, Source: source}); err != nil {
 		return err
 	}
-	if restore {
-		ok, err := tx.RestoreRule(ctx, id, n+1, next.Title, next.Kind)
+	if restore != restoreNone {
+		ok, err := tx.RestoreRule(ctx, id, n+1, next.Title, next.Kind, restore == restorePaused)
 		if err != nil {
 			return err
 		}
 		if !ok {
 			return core.ErrImportChanged
 		}
-		if err := tx.OpenPauseSpan(ctx, id); err != nil {
-			return err
+		if restore == restorePaused {
+			if err := tx.OpenPauseSpan(ctx, id); err != nil {
+				return err
+			}
 		}
 	} else if err := tx.MoveRuleHead(ctx, id, n+1, next.Title, next.Kind); err != nil {
 		return err
@@ -302,7 +312,7 @@ func (s *Service) PinLink(ctx context.Context, rc *core.RequestCtx, uid string, 
 		}
 		next := old
 		next.Links = append(slices.Clone(old.Links), link)
-		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.pin", locks, "", false); err != nil {
+		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.pin", locks, "", restoreNone); err != nil {
 			return err
 		}
 		if p.NewPanel {
@@ -544,11 +554,18 @@ type evaluated struct {
 	ruleHash string
 }
 
-// evaluateLink evaluates the rule's link l against the board head (#579 §3.2).
-func evaluateLink(ctx context.Context, tx *store.OrgTx, r rulespec.Rule, l rulespec.Link) (evaluated, error) {
+// evaluateLink evaluates the link l of the rule id against the board head (#579 §3.2).
+func evaluateLink(ctx context.Context, tx *store.OrgTx, id uuid.UUID, r rulespec.Rule, l rulespec.Link) (evaluated, error) {
 	lb, err := tx.LinkBoard(ctx, l.Board)
 	if err != nil {
 		return evaluated{}, err
+	}
+	gone, err := tx.GoneLinks(ctx, id)
+	if err != nil {
+		return evaluated{}, err
+	}
+	if lb.Status == store.BoardLive && linkstate.Gone(gone, l) {
+		lb = store.LinkBoard{Status: store.BoardDeleted, Version: lb.Version}
 	}
 	b, err := linkstate.View(lb)
 	if err != nil {
@@ -604,7 +621,7 @@ func (s *Service) LinkDrift(ctx context.Context, rc *core.RequestCtx, uid, board
 			return err
 		}
 		l := r.Links[at]
-		ev, err := evaluateLink(ctx, tx, r, l)
+		ev, err := evaluateLink(ctx, tx, ref.ID, r, l)
 		if err != nil {
 			return err
 		}
@@ -720,7 +737,7 @@ func (s *Service) ResyncLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 		if err != nil {
 			return err
 		}
-		ev, err := evaluateLink(ctx, tx, old, old.Links[at])
+		ev, err := evaluateLink(ctx, tx, locked.ID, old, old.Links[at])
 		if err != nil {
 			return err
 		}
@@ -740,7 +757,7 @@ func (s *Service) ResyncLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 		if err != nil {
 			return err
 		}
-		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.resync", locks, "", false); err != nil {
+		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.resync", locks, "", restoreNone); err != nil {
 			return err
 		}
 		res.Rule, err = readBack(ctx, tx, uid)

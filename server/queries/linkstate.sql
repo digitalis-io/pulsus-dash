@@ -20,8 +20,21 @@ WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid)::text AND f.owner_id
 
 -- name: BoardLinkRows :many
 -- The link rows of a board, by rule and panel.
-SELECT rule_id, panel_id, refs, source_query_hash, rule_query_hash FROM alert_rule_links
+SELECT rule_id, panel_id, refs, source_query_hash, rule_query_hash, board_gone FROM alert_rule_links
 WHERE org_id = $1 AND board_uid = $2 ORDER BY rule_id, panel_id;
+
+-- name: MarkGoneLinks :exec
+-- The uid of a board deleted at deleted_at goes to a new one: marks the links that a rule had to the deleted one, that is in
+-- a version from before the deletion (of a rule that was itself restored, since then). A link made after it is meant for the board to come.
+UPDATE alert_rule_links l SET board_gone = true
+WHERE l.org_id = sqlc.arg(org_id) AND l.board_uid = sqlc.arg(uid)::text AND NOT l.board_gone AND EXISTS (
+  SELECT 1 FROM alert_rule_versions v WHERE v.org_id = l.org_id AND v.rule_id = l.rule_id AND v.created_at <= sqlc.arg(deleted_at)::timestamptz
+    AND v.created_at >= coalesce((SELECT max(d.restored_at) FROM alert_rule_deletions d WHERE d.org_id = l.org_id AND d.rule_id = l.rule_id), '-infinity')
+    AND jsonb_path_exists(v.spec, '$.links[*] ? (@.board == $b && @.panel == $p)', jsonb_build_object('b', l.board_uid, 'p', l.panel_id)));
+
+-- name: GoneLinks :many
+-- The links of a rule that are marked, with the source each was made with.
+SELECT board_uid, panel_id, source_board_version, source_query_hash FROM alert_rule_links WHERE org_id = $1 AND rule_id = $2 AND board_gone;
 
 -- name: SetLinkStates :exec
 -- The computed states of a board's rows, one statement; checked_at is now() (display only), and an

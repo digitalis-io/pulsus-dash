@@ -330,7 +330,7 @@ func seedBoard(t *testing.T, d *Db, org core.OrgID) {
 			return err
 		}
 		id, _ := core.NewID()
-		if ok, err := tx.InsertBoard(ctx, id, "b1", folder, "B", nil); err != nil || !ok {
+		if ok, err := tx.InsertBoard(ctx, id, "b1", folder, "B", nil, 1); err != nil || !ok {
 			return errors.Join(err, errors.New("insert board"))
 		}
 		spec := []byte(`{"panels":[],"sections":[],"title":"B"}`)

@@ -489,10 +489,10 @@ func (q *Queries) InsertRule(ctx context.Context, arg InsertRuleParams) (pgtype.
 
 const insertRuleLink = `-- name: InsertRuleLink :exec
 INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash,
-  link_state, drift, unlinked_reason, panel_query_hash, checked_at, checked_board_version, checked_board_deleted)
+  link_state, drift, unlinked_reason, panel_query_hash, checked_at, checked_board_version, checked_board_deleted, board_gone)
 VALUES ($1, $2, $3, $4, $9::text[], $5, $6, $7, $8, $10::text, nullif($11::text, ''),
   nullif($12::text, ''), $13::bytea,
-  CASE WHEN $10::text = 'unverified' THEN NULL ELSE now() END, $14::bigint, $15::boolean)
+  CASE WHEN $10::text = 'unverified' THEN NULL ELSE now() END, $14::bigint, $15::boolean, $16::boolean)
 `
 
 type InsertRuleLinkParams struct {
@@ -511,6 +511,7 @@ type InsertRuleLinkParams struct {
 	PanelHash          []byte
 	Cv                 pgtype.Int8
 	Cd                 pgtype.Bool
+	Gone               bool
 }
 
 // A link row with the state the save computed (#579): checked_at now() unless unverified, and the
@@ -532,6 +533,7 @@ func (q *Queries) InsertRuleLink(ctx context.Context, arg InsertRuleLinkParams) 
 		arg.PanelHash,
 		arg.Cv,
 		arg.Cd,
+		arg.Gone,
 	)
 	return err
 }
@@ -575,7 +577,7 @@ func (q *Queries) InsertRuleVersion(ctx context.Context, arg InsertRuleVersionPa
 
 const listRuleLinks = `-- name: ListRuleLinks :many
 SELECT l.board_uid, l.panel_id, l.link_state, l.drift, l.unlinked_reason, b.title AS board_title
-FROM alert_rule_links l LEFT JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL
+FROM alert_rule_links l LEFT JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL AND NOT l.board_gone
   AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL)
 WHERE l.org_id = $1 AND l.rule_id = $2 ORDER BY l.board_uid, l.panel_id
 `
@@ -595,7 +597,7 @@ type ListRuleLinksRow struct {
 }
 
 // audience: shared
-// The rule's stored link rows, with the title of a live board of the organisation that has the uid.
+// The rule's stored link rows, with the title of a live board of the organisation that has the uid (not of the successor of a deleted one).
 func (q *Queries) ListRuleLinks(ctx context.Context, arg ListRuleLinksParams) ([]ListRuleLinksRow, error) {
 	rows, err := q.db.Query(ctx, listRuleLinks, arg.OrgID, arg.RuleID)
 	if err != nil {
@@ -713,7 +715,7 @@ WHERE r.org_id = $1 AND r.deleted_at IS NULL
                   WHERE strpos(lower(lb.key COLLATE "C"), lower($6::text COLLATE "C")) > 0
                      OR strpos(lower(lb.value COLLATE "C"), lower($6::text COLLATE "C")) > 0))
   AND ($7::text = '' OR (EXISTS (SELECT 1 FROM alert_rule_links l
-                                              WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $7::text)
+                                              WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $7::text AND NOT l.board_gone)
                                       AND EXISTS (SELECT 1 FROM boards b
                                                   WHERE b.org_id = r.org_id AND b.uid = $7::text AND b.deleted_at IS NULL
                                                     AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL))))
@@ -1042,7 +1044,7 @@ WHERE r.org_id = $1 AND r.deleted_at IS NULL AND r.id > $2::uuid
         WHEN 'team' THEN coalesce(v.spec->>'ownerTeam', '') = $7::text
         WHEN 'folder' THEN coalesce((SELECT f.uid FROM folders f WHERE f.org_id = r.org_id AND f.id = r.folder_id
                AND f.owner_id IS NULL), 'root') = $7::text
-        WHEN 'board' THEN EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $7::text)
+        WHEN 'board' THEN EXISTS (SELECT 1 FROM alert_rule_links l WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $7::text AND NOT l.board_gone)
                      AND EXISTS (SELECT 1 FROM boards b WHERE b.org_id = r.org_id AND b.uid = $7::text AND b.deleted_at IS NULL
                                   AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL))
         ELSE false END
@@ -1152,7 +1154,7 @@ func (q *Queries) RecordRuleDeletion(ctx context.Context, arg RecordRuleDeletion
 }
 
 const restoreRule = `-- name: RestoreRule :execrows
-UPDATE alert_rules SET deleted_at = NULL, paused = true, head_version = $3, title = $4, kind = $5, etag = etag + 1,
+UPDATE alert_rules SET deleted_at = NULL, paused = $6::boolean, head_version = $3, title = $4, kind = $5, etag = etag + 1,
   eval_epoch = eval_epoch + 1
 WHERE org_id = $1 AND id = $2 AND deleted_at IS NOT NULL
 `
@@ -1163,9 +1165,10 @@ type RestoreRuleParams struct {
 	HeadVersion int64
 	Title       string
 	Kind        string
+	Paused      bool
 }
 
-// #682: a deleted rule back under its id at version head_version, paused, its ETag and its
+// #682: a deleted rule back under its id at version head_version, paused or not, its ETag and its
 // evaluation epoch moved (a tick that read the old epoch commits nothing).
 func (q *Queries) RestoreRule(ctx context.Context, arg RestoreRuleParams) (int64, error) {
 	result, err := q.db.Exec(ctx, restoreRule,
@@ -1174,6 +1177,7 @@ func (q *Queries) RestoreRule(ctx context.Context, arg RestoreRuleParams) (int64
 		arg.HeadVersion,
 		arg.Title,
 		arg.Kind,
+		arg.Paused,
 	)
 	if err != nil {
 		return 0, err
@@ -1221,7 +1225,7 @@ SELECT l.board_uid::text AS value, b.title::text AS title, coalesce(fb.title, ''
        (array_agg(coalesce(v.spec->>'ownerTeam', '') ORDER BY r.id))[1:3]::text[] AS ref_teams
 FROM alert_rule_links l JOIN alert_rules r ON r.org_id = l.org_id AND r.id = l.rule_id
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
-JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL
+JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL AND NOT l.board_gone
 JOIN folders fb ON fb.org_id = b.org_id AND fb.id = b.folder_id AND fb.owner_id IS NULL
 WHERE l.org_id = $1 AND r.deleted_at IS NULL
   AND ($2::boolean OR EXISTS (
@@ -1317,7 +1321,7 @@ WHERE r.org_id = $1 AND r.deleted_at IS NULL
                   WHERE strpos(lower(lb.key COLLATE "C"), lower($5::text COLLATE "C")) > 0
                      OR strpos(lower(lb.value COLLATE "C"), lower($5::text COLLATE "C")) > 0))
   AND ($6::text = '' OR (EXISTS (SELECT 1 FROM alert_rule_links l
-                                              WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $6::text)
+                                              WHERE l.org_id = r.org_id AND l.rule_id = r.id AND l.board_uid = $6::text AND NOT l.board_gone)
                                       AND EXISTS (SELECT 1 FROM boards b
                                                   WHERE b.org_id = r.org_id AND b.uid = $6::text AND b.deleted_at IS NULL
                                                     AND EXISTS (SELECT 1 FROM folders f WHERE f.org_id = b.org_id AND f.id = b.folder_id AND f.owner_id IS NULL))))

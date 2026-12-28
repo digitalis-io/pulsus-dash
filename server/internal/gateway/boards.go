@@ -316,7 +316,16 @@ func (b *boards) fail(ctx context.Context, op string, err error, submitted json.
 	var ie *core.ImportedError
 	var ee *core.ImportEditedError
 	var ke *core.ImportKeyError
+	var ue *core.UIDTakenError
+	var fc *core.FolderConflictError
 	switch {
+	case errors.As(err, &ue):
+		return errResponse{status: http.StatusConflict, body: api.ErrorEnvelope{Error: uidTaken(ue)}}
+	case errors.As(err, &fc):
+		cur := toAPIFolder(fc.Current)
+		return errResponse{status: http.StatusConflict, body: api.FolderConflict{Error: api.ErrorBody{Code: api.Conflict, Message: fc.Error(), Hint: hint("reason", core.ConflictStale)}, Current: &cur}}
+	case errors.Is(err, core.ErrFolderNotEmpty):
+		return errResponse{status: http.StatusConflict, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Conflict, Message: err.Error(), Hint: hint("reason", "not_empty")}}}
 	case errors.As(err, &ie):
 		return errResponse{status: http.StatusConflict, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Conflict, Message: ie.Error(), Hint: hint("reason", "imported", "uid", ie.UID)}}}
 	case errors.As(err, &ee):
@@ -385,7 +394,11 @@ func (b *boards) CreateBoard(ctx context.Context, req api.CreateBoardRequestObje
 	if bad := createImportFaults(req.Body.Import); bad != nil {
 		return *bad, nil
 	}
-	board, err := b.createIn(ctx, req.Body)
+	uid, bad := askedUID(req.Body.Uid, "board.uid.invalid")
+	if bad != nil {
+		return *bad, nil
+	}
+	board, err := b.createIn(ctx, req.Body, uid)
 	if err != nil {
 		return b.fail(ctx, "create", err, nil), nil
 	}

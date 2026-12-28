@@ -214,10 +214,9 @@ func (s *Service) applyItem(ctx context.Context, rc *core.RequestCtx, tx *store.
 		return 1, err
 	case core.ImportUpdate, core.ImportRestore:
 		t := pl.target
-		restore := action == core.ImportRestore
-		verb := "alert_rule.import.update"
-		if restore {
-			verb = "alert_rule.import.restore"
+		restore, verb := restoreNone, "alert_rule.import.update"
+		if action == core.ImportRestore {
+			restore, verb = restorePaused, "alert_rule.import.restore"
 		}
 		err := s.writeVersion(ctx, rc, tx, t.row.ID, t.row.UID, t.row.Version, t.head, d.p.rule, verb, locks, importSource, restore)
 		return t.row.Version + 1, err

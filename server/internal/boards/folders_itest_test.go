@@ -178,7 +178,7 @@ func TestFolderCases(t *testing.T) {
 						}
 					case "deleteFolder":
 						var d core.FolderDeleted
-						d, err = e.svc.DeleteFolder(ctx, rc, ref(s.Folder))
+						d, err = e.svc.DeleteFolder(ctx, rc, ref(s.Folder), core.FolderDelete{})
 						if s.Result != nil && (d.Parent != uid(s.Result.Parent) || d.Boards != s.Result.Boards || d.Folders != s.Result.Folders) {
 							t.Errorf("step %d answers %+v, want %+v", n, d, *s.Result)
 						}
@@ -313,7 +313,7 @@ func TestFolderLimit(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
 			gone := e.folder(t, "Gone", core.RootFolder)
-			if _, err := e.svc.DeleteFolder(itestCtx(t), e.rc(e.org), gone); err != nil {
+			if _, err := e.svc.DeleteFolder(itestCtx(t), e.rc(e.org), gone, core.FolderDelete{}); err != nil {
 				t.Fatal(err)
 			}
 			storetest.Exec(t, e.db.SuperURL, `INSERT INTO folders (org_id, id, uid, title, parent_id, path)
@@ -381,7 +381,7 @@ func TestFolderDelete(t *testing.T) {
 				return storetest.QueryString(t, e.db.SuperURL, "SELECT string_agg(uid || head_version || etag, ',' ORDER BY uid) FROM boards WHERE deleted_at IS NULL")
 			}
 			before := live()
-			got, err := e.svc.DeleteFolder(itestCtx(t), e.rc(e.org), kafka)
+			got, err := e.svc.DeleteFolder(itestCtx(t), e.rc(e.org), kafka, core.FolderDelete{})
 			if want := (core.FolderDeleted{Parent: infra, Boards: 2, Folders: 1}); err != nil || got != want {
 				t.Fatalf("delete = %+v, %v; want %+v", got, err, want)
 			}
@@ -415,7 +415,7 @@ func TestFolderDeleteRace(t *testing.T) {
 				return ch
 			}
 			del := func(f string) func() error {
-				return func() error { _, err := e.svc.DeleteFolder(ctx, rc, f); return err }
+				return func() error { _, err := e.svc.DeleteFolder(ctx, rc, f, core.FolderDelete{}); return err }
 			}
 			t.Run("move first", func(t *testing.T) {
 				f, b := e.folder(t, "F1", core.RootFolder), e.boardIn(t, "b1", core.RootFolder)
@@ -620,7 +620,7 @@ func TestFolderAudit(t *testing.T) {
 			if err := e.svc.MoveBoard(ctx, rc, board.UID, core.BoardMove{Folder: b}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := e.svc.DeleteFolder(ctx, rc, b); err != nil {
+			if _, err := e.svc.DeleteFolder(ctx, rc, b, core.FolderDelete{}); err != nil {
 				t.Fatal(err)
 			}
 			evs, prevs, hashes := auditRows(t, e, e.org)
@@ -671,8 +671,8 @@ func TestManagedFolder(t *testing.T) {
 			before, title, root := e.rows(t), "N", core.RootFolder
 			_, err1 := e.svc.UpdateFolder(ctx, rc, m, core.FolderChange{Title: &title})
 			_, err2 := e.svc.UpdateFolder(ctx, rc, m, core.FolderChange{Parent: &root})
-			_, err3 := e.svc.DeleteFolder(ctx, rc, m)
-			_, err4 := e.svc.DeleteFolder(ctx, rc, p)
+			_, err3 := e.svc.DeleteFolder(ctx, rc, m, core.FolderDelete{})
+			_, err4 := e.svc.DeleteFolder(ctx, rc, p, core.FolderDelete{})
 			for i, err := range []error{err1, err2, err3, err4} {
 				if refusal(err) != "managed" {
 					t.Errorf("change %d: %v, want managed", i+1, err)
@@ -699,7 +699,7 @@ func TestFolderCrossOrg(t *testing.T) {
 			}
 			before, title := e.rows(t), "X"
 			_, err1 := e.svc.UpdateFolder(ctx, rcB, a, core.FolderChange{Title: &title})
-			_, err2 := e.svc.DeleteFolder(ctx, rcB, a)
+			_, err2 := e.svc.DeleteFolder(ctx, rcB, a, core.FolderDelete{})
 			_, err3 := e.svc.CreateFolder(ctx, rcB, "C", a)
 			_, err4 := e.svc.UpdateFolder(ctx, rcB, own.UID, core.FolderChange{Parent: &a})
 			_, err5 := e.svc.CreateBoardIn(ctx, rcB, titled(t, "b"), a)
