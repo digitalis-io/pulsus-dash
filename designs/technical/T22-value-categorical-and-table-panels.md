@@ -337,7 +337,8 @@ result shape, with no user transformation; `tableView` MUST filter, sort and gro
   canonical tuple, with `members` = its series keys. A time row's key is `t:<ms>`.
 - **Names and formats** (v36, [T28](T28-field-configuration-and-import.md) T28-001). A column's header is its built-in
   name, or an override's display name; its `id` is stable and never translated or renamed, and the stored `columns`,
-  `sort`, `filters` and link templates name it. Its `format` is its own unit, decimals and no-value text over the
+  `sort`, `filters` and link templates name it. It goes by the kind of the answer (instant or range), so it MUST NOT
+  change while a query has no series. Its `format` is its own unit, decimals and no-value text over the
   panel's. The unit MUST be per second only when the column's own query was rated (T22-017); the one value column of
   several queries' rows is when any of them was.
 - **Cell values.** Value columns take their format's unit (else the panel's, T22-015) and the threshold state (`stateOf`,

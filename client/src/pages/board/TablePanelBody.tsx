@@ -45,9 +45,17 @@ export interface PanelTableBody {
   readonly onVis?: (id: string, vis: DataPanelSpec['vis']) => void;
   /**
    * Sets a column's name, unit, decimals and no-value text from its header's menu, in Edit mode and in
-   * the editor's preview (#888); absent where the panel can't be edited.
+   * the editor's preview (#888); absent where the panel can't be edited. False, and nothing is set, when
+   * the overrides have no room for it; `check` only asks.
    */
-  readonly onColumn?: (id: string, column: FieldInfo, patch: ColumnPatch, typing: boolean) => void;
+  readonly onColumn?: (
+    id: string,
+    column: FieldInfo,
+    patch: ColumnPatch,
+    how: 'set' | 'typing' | 'check',
+  ) => boolean;
+  /** The editor's preview: its columns are edited whatever the mode of the board behind. */
+  readonly preview?: boolean;
   /** False in the editor preview: rows select and inspect nothing. */
   readonly inspectorSource: boolean;
   /** The Inspector's inspect (`useChartInspect`); absent without a host. */
@@ -95,6 +103,7 @@ export function TablePanelBody({
   run,
   onVis,
   onColumn,
+  preview = false,
   inspectorSource,
   onInspect,
 }: PanelTableBody): JSX.Element {
@@ -183,9 +192,7 @@ export function TablePanelBody({
           column={column}
           part={part}
           triggerRef={triggerRef}
-          onPatch={(patch, typing) => {
-            onColumn(panel.id, column, patch, typing);
-          }}
+          onPatch={(patch, how) => onColumn(panel.id, column, patch, how)}
           onClose={onClose}
         />
       );
@@ -229,7 +236,7 @@ export function TablePanelBody({
         window={tableWindow}
         onPick={onPick}
         onSelectRows={onSelectRows}
-        {...(mode === 'edit' && onColumn !== undefined ? { formatEditor } : {})}
+        {...((preview || mode === 'edit') && onColumn !== undefined ? { formatEditor } : {})}
       />
     </div>
   );

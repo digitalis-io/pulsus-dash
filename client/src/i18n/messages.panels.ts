@@ -24,6 +24,7 @@ export const panelMessages = {
   'column.name': 'Name',
   'column.asTable': 'As the table',
   'column.whenEmpty': 'When empty',
+  'table.exprNames': 'An expression names renamed columns as they were: {names}',
   'column.reset': 'Reset',
   'column.done': 'Done',
   'column.query': 'Query {ref}',

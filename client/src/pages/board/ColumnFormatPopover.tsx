@@ -6,9 +6,8 @@
  * no-value text only.
  */
 import { useEffect, useId, useRef, useState, type JSX, type RefObject } from 'react';
-import type { DataPanelSpec } from '../../api/types';
-import { formatColumn, ownFormat, type ColumnPatch } from '../../boards/columnFormat';
-import { MAX_FIELD_NAME, MAX_FIELD_OVERRIDES } from '../../boards/fields';
+import type { DataPanelSpec, FieldProps } from '../../api/types';
+import { ownFormat, type ColumnPatch } from '../../boards/columnFormat';
 import { propError } from '../../boards/fieldsEditor';
 import { tp } from '../../boards/t';
 import { Button } from '../../kit/Button';
@@ -19,6 +18,7 @@ import { StateEncoding } from '../../theme/stateEncoding';
 import type { FieldInfo } from '../../vis/fields';
 import { PropControl, usePropEdits } from './FieldControls';
 import styles from './ColumnFormatPopover.module.css';
+import { noRoom } from './useColumnFormat';
 
 /** What of a column can be asked for. */
 export type ColumnPart = 'displayName' | 'unit' | 'decimals';
@@ -32,8 +32,8 @@ export function ColumnFormatPopover(p: {
   readonly column: FieldInfo;
   readonly part: ColumnPart;
   readonly triggerRef: RefObject<HTMLElement | null>;
-  /** `typing` when it came from a keystroke in a text field. */
-  readonly onPatch: (patch: ColumnPatch, typing: boolean) => void;
+  /** False when there is no room for it; `check` only asks, `typing` is a keystroke in a text field. */
+  readonly onPatch: (patch: ColumnPatch, how: 'set' | 'typing' | 'check') => boolean;
   readonly onClose: () => void;
 }): JSX.Element {
   const { vis, column, onPatch } = p;
@@ -41,18 +41,23 @@ export function ColumnFormatPopover(p: {
   const form = useRef<HTMLFormElement>(null);
   // The form's own state: the preview's `vis` is behind while a text is typed.
   const [own, setOwn] = useState(() => ownFormat(vis.fields, column));
-  // A new override may find no room, or a name no matcher takes.
-  const room = formatColumn(vis, null, column, { displayName: 'x' }) !== null;
+  // Nothing of its own yet, and no room for an override: said at once, not at the first edit.
+  const [room] = useState(
+    () => Object.keys(own).length > 0 || onPatch({ displayName: 'x' }, 'check'),
+  );
+  const patchOf = (next: FieldProps): ColumnPatch =>
+    Object.fromEntries(
+      NUMBER.filter((id) => next[id] !== own[id]).map((id) => [id, next[id] ?? null]),
+    );
   const edits = usePropEdits({
     set: own,
-    check: (next) => propError(vis, 'override', next),
+    check: (next) =>
+      propError(vis, 'override', next) ?? (onPatch(patchOf(next), 'check') ? null : noRoom(column)),
     onSet: (next, typing) => {
-      const patch = Object.fromEntries(
-        NUMBER.filter((id) => next[id] !== own[id]).map((id) => [id, next[id] ?? null]),
-      );
+      const patch = patchOf(next);
       if (Object.keys(patch).length === 0) return;
       setOwn(next);
-      onPatch(patch, typing);
+      onPatch(patch, typing ? 'typing' : 'set');
     },
   });
   const part = p.part;
@@ -104,9 +109,7 @@ export function ColumnFormatPopover(p: {
           </p>
           {!room && (
             <p role="alert" className={cx(styles['note'])}>
-              {Array.from(column.key).length > MAX_FIELD_NAME
-                ? tp('column.long')
-                : tp('column.full', { n: MAX_FIELD_OVERRIDES })}
+              {noRoom(column)}
             </p>
           )}
           <div className={cx(styles['props'])}>
@@ -145,7 +148,7 @@ export function ColumnFormatPopover(p: {
               isDisabled={!set || !room}
               onPress={() => {
                 setOwn({});
-                onPatch({ displayName: null, unit: null, decimals: null, noValue: null }, false);
+                onPatch({ displayName: null, unit: null, decimals: null, noValue: null }, 'set');
               }}
             >
               {tp('column.reset')}

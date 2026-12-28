@@ -739,7 +739,8 @@ The caption above the grid reads `<shown> of <n> rows`.
 - **Column menu.** Open it with the menu button next to the name, or press Enter on a focused
   header. It sorts, filters (`Filter…`: contains, regex, comparison, between or an expression such
   as `Value > 5 and not job = "api"`), hides, freezes the columns up to that one, and moves the
-  column left or right. A filtered column shows a funnel.
+  column left or right. A filtered column shows a funnel. An expression names a renamed column as it was
+  before (`` `Last #B` ``, in back quotes); the filter window says which.
 - **Name, unit and decimals.** In Edit mode, and in the panel editor's preview, the column menu starts with
   **Rename…** and, on a column of numbers, **Unit…** and **Decimals…**. They open a small window at the
   column: give it a **Name** (`Memory` instead of `Last #B`), a **Unit** of its own (or **As the table**),

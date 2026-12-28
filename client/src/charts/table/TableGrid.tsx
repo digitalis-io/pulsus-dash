@@ -923,6 +923,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
         <FilterPopover
           triggerRef={{ current: filterHeader }}
           field={filterField.field}
+          renamed={model.fields.filter((f) => f.header !== f.name)}
           current={state.filters.find((f) => f.field === filterField.col.field) ?? null}
           error={
             view.errors.find((e) => state.filters[e.index]?.field === filterField.col.field)

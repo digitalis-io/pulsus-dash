@@ -1268,6 +1268,7 @@ export const PanelPreview = memo(function PanelPreview({
                 refs: refs ?? [{ ref: 'A', run }],
                 run,
                 inspectorSource: false,
+                preview: true,
                 ...(onColumn === undefined ? {} : { onColumn }),
               }}
             />

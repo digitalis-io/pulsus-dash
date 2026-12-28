@@ -367,6 +367,8 @@ export function resolveFields(
   const own = line ? d : kind === 'stat' ? vis.options : undefined;
   const baseMin = own?.min ?? null;
   const baseMax = own?.max ?? null;
+  // A name that is a column's id is that column's alone, whatever others have as a label text.
+  const ids = new Set(kind === 'table' ? fields.map((f) => normaliseName(f.key)) : []);
   return fields.map((f): ResolvedField => {
     const rate = f.source.rateApplied;
     let unit = unitBy[rate ? 1 : 0];
@@ -386,6 +388,7 @@ export function resolveFields(
       const label = normaliseName(f.labelText);
       overrides.forEach((o, i) => {
         const name = c?.names[i] ?? null;
+        if (name !== null && ids.has(name) && normaliseName(f.key) !== name) return;
         if (!selects(o.match, name, c?.programs[i] ?? null, f, shown, shownLong, label)) return;
         matchedBy.push(i);
         const s = o.set;

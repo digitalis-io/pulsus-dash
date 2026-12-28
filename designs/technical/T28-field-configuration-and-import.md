@@ -70,7 +70,7 @@ time (Go RE2, Rust `regex`, and in the browser a Pike VM over code points, never
 over 256 code points never matches, and a stored pattern that does not compile matches nothing;
 `type` is the field's type (`number`, `string`, `time`, `boolean`); `query` is the ref (`A`–`D`,
 SRF-030) that produced it (a merged panel: per series, its part's ref); `value` compares the field's reduction (`last`, `mean`, `min`, `max`, `sum`, `count`, over the drawn
-window) with `gt`, `gte`, `lt`, `lte`, `eq` or `ne` and a number. On a table, `name` and `regex` read the column's id too, and over time its series' label
+window) with `gt`, `gte`, `lt`, `lte`, `eq` or `ne` and a number. On a table, a `name` that is a column's id selects that column alone; else `name` and `regex` read the column's id too, and over time its series' label
 text; `query` is a number column's own ref. A value matcher re-evaluates on every
 run; a field that leaves it returns to its other properties in the same frame. An override that matches
 nothing is kept and the editor shows "matches 0 series".

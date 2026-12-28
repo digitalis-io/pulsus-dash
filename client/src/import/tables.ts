@@ -273,7 +273,15 @@ const TELLING = new Set([
   'custom.hideFrom',
 ]);
 /** The other properties of a column that `settings` reads. */
-const READ_LOOKS = new Set(['custom.width', 'custom.align', 'displayName', 'decimals', 'noValue']);
+const READ_LOOKS = new Set([
+  'custom.width',
+  'custom.align',
+  'displayName',
+  'decimals',
+  'noValue',
+  // An old style's date: `unit` without its weight, since most are of the time column.
+  'date',
+]);
 const nothing = (): Own => ({
   unit: null,
   cell: null,
@@ -326,16 +334,17 @@ function oldStyles(raw: Rec): Override[] {
         if (typeof own(s, 'colorMode') === 'string') add('thresholds', {});
         if (number(s, 'decimals') !== null) add('decimals', own(s, 'decimals'));
       }
-      if (type === 'date' && !['', 'YYYY-MM-DD HH:mm:ss'].includes(text(s, 'dateFormat')))
-        add('dateFormat', own(s, 'dateFormat'));
+      if (type === 'date') {
+        const form = text(s, 'dateFormat');
+        const plain = form === '' || form === 'YYYY-MM-DD HH:mm:ss';
+        add('date', plain ? 'dateTimeAsIso' : `time:${form}`);
+      }
       if (text(s, 'alias') !== '' && text(s, 'alias') !== pattern)
         add('displayName', own(s, 'alias'));
       if (type === 'string') {
         const maps = [...list(s, 'valueMaps'), ...list(s, 'rangeMaps')];
-        add(
-          'mappings',
-          maps.filter((m) => text(m, 'text') !== ''),
-        );
+        const named = maps.filter((m) => text(m, 'text') !== '');
+        if (named.length > 0) add('mappings', named);
         if (typeof own(s, 'colorMode') === 'string') add('thresholds', {});
       }
       if (own(s, 'link') === true) add('links', []);
@@ -456,6 +465,7 @@ export function tablePlan(
       for (const { id, value: v } of o.properties) {
         switch (id) {
           case 'unit':
+          case 'date':
             out.unit = typeof v === 'string' ? v : null;
             break;
           case 'custom.width':
@@ -480,7 +490,11 @@ export function tablePlan(
             break;
           case 'displayName':
             if (typeof v === 'string' && v !== '')
-              out.name = { text: v, template: displayTemplate(v) };
+              // An old style's name can be made of its pattern's groups, which nothing here fills in.
+              out.name = {
+                text: v,
+                template: o.first && /\$\d/.test(v) ? null : displayTemplate(v),
+              };
             break;
           case 'decimals':
             out.decimals = decimalsOf({ decimals: v });
@@ -490,7 +504,7 @@ export function tablePlan(
             break;
           case 'mappings': {
             const m = mappingsOf(Array.isArray(v) ? (v as unknown[]) : []);
-            if (m.noValue !== null) out.noValue ??= cps(m.noValue, MAX_NO_VALUE);
+            if (m.noValue !== null) out.noValue = cps(m.noValue, MAX_NO_VALUE);
             if (m.others > 0) s.say('mappings', { count: m.others });
             break;
           }
@@ -688,11 +702,20 @@ export function tablePlan(
     if (name !== null && (time || shared)) lose(v.name, name);
     return setOf(time || shared ? null : name, v.own, ownUnit(v.own));
   });
-  const same = new Set(valueSets.map((x) => JSON.stringify(x))).size === 1;
-  if (shared && !same) {
-    const what = ['decimals', 'noValue'].filter((k) => valueSets.some((x) => Object.hasOwn(x, k)));
+  /** What the queries that share one column all say of it; the rest is named. */
+  const agreed: FieldProps = Object.fromEntries(
+    Object.entries(valueSets[0] ?? {}).filter(([k, v]) =>
+      valueSets.every((x) => JSON.stringify(x[k as keyof FieldProps]) === JSON.stringify(v)),
+    ),
+  );
+  if (shared) {
+    const what = (['decimals', 'noValue'] as const).filter(
+      (k) => agreed[k] === undefined && valueSets.some((x) => x[k] !== undefined),
+    );
     if (what.length > 0) s.say('columnOption', { what: what.join(', ') });
   }
+  if (time && (timeOwn.unit ?? '').startsWith('time:'))
+    s.say('columnOption', { what: `date as ${timeOwn.unit ?? ''}` });
   // A name for something that isn't a column here.
   for (const [to, from] of s.renamed)
     if (
@@ -786,9 +809,15 @@ export function tablePlan(
       match: { by: 'name', name: id },
       set,
     }));
+    const add = (id: string, { displayName, ...rest }: FieldProps): void => {
+      // The built-in header says it already.
+      const named =
+        displayName === undefined || displayName === id ? rest : { displayName, ...rest };
+      out.push({ match: { by: 'name', name: id }, set: named });
+    };
     values.forEach((v, i) => {
-      const set = valueSets[i] ?? {};
-      if (!v.of(refs) || (shared && !same)) return;
+      if (!v.of(refs)) return;
+      const set = shared ? agreed : (valueSets[i] ?? {});
       const ref = refs.get(v.source ?? '');
       const id = idOf(v.name);
       if (time)
@@ -799,12 +828,11 @@ export function tablePlan(
               : { by: 'type', type: 'number' },
           set,
         });
-      else if (id !== null) {
-        const { displayName, ...rest } = set;
-        // The built-in header says it already.
-        const named = displayName === undefined || displayName === id ? rest : set;
-        out.push({ match: { by: 'name', name: id }, set: named });
-      }
+      else if (id === null) return;
+      // Joined, each query has a column of its own for each calculation.
+      else if (calculated && refs.size > 1 && joinBy.length > 0)
+        for (const r of refs.values()) add(`${id} #${r}`, set);
+      else add(id, set);
     });
     const seen = new Set<string>();
     return out.filter((o) => {

@@ -24,6 +24,7 @@ import { TextField } from '../../kit/TextField';
 import { motion } from '../../styles/tokens';
 import { cellNote, type CellOption, type CellType } from '../../vis/table/cells';
 import type { TableField } from '../../vis/table/model';
+import { storable } from '../../vis/table/tableState';
 import styles from './Board.module.css';
 import { reducedMotion } from '../../theme/motion';
 
@@ -37,8 +38,8 @@ export interface TableOptionsFieldProps {
   readonly refs: readonly string[];
   /** The columns as the preview shows them; null before a result: what the options give (`editorFields`). */
   readonly columns: readonly TableField[] | null;
-  /** Shows a column's name and format in the Overrides section (#888). */
-  readonly onFormat: (field: string) => void;
+  /** Shows a column's name and format in the Overrides section (#888); why it can't, else null. */
+  readonly onFormat: (field: string) => string | null;
   /** The panel has thresholds (a cell type that needs them says so otherwise). */
   readonly thresholds: boolean;
   readonly errorAt: (key: OptionKey) => string | null;
@@ -108,7 +109,7 @@ function ColumnRow(p: {
   readonly entry: ColumnOption;
   /** What its header shows. */
   readonly header: string;
-  readonly onFormat: () => void;
+  readonly onFormat: () => string | null;
   readonly thresholds: boolean;
   readonly readOnly: boolean;
   readonly first: boolean;
@@ -119,6 +120,7 @@ function ColumnRow(p: {
   const e = p.entry;
   const type = e.cell?.type ?? 'auto';
   const [width, setWidth] = useState(e.width === undefined ? '' : String(e.width));
+  const [refused, setRefused] = useState<string | null>(null);
   const w = Number(width.trim());
   const badWidth =
     width.trim() !== '' &&
@@ -198,10 +200,17 @@ function ColumnRow(p: {
         className={cx(styles['tableFormat'])}
         aria-label={tp('column.format', { column: p.header })}
         isDisabled={p.readOnly}
-        onPress={p.onFormat}
+        onPress={() => {
+          setRefused(p.onFormat());
+        }}
       >
         {tp('column.formatOf')}
       </Button>
+      {refused !== null && (
+        <p role="alert" className={cx(styles['optionsHint'], styles['tableRefused'])}>
+          {refused}
+        </p>
+      )}
       {type === 'colorBackground' && (
         <details className={cx(styles['tableCellMore'])} open>
           <summary>{t('editor.table.cell.backgroundSettings')}</summary>
@@ -315,7 +324,7 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
   ];
   const writeColumns = (next: readonly ColumnOption[]): void => {
     const plain = next.every((c) => Object.keys(c).length === 1);
-    set('columns', plain && o?.columns === undefined ? undefined : [...next]);
+    set('columns', plain && o?.columns === undefined ? undefined : storable(next));
   };
   const listRef = useReorderMotion(entries.map((e) => e.field).join('\n'));
   const reducers = o?.reducers ?? ['last'];
@@ -445,7 +454,7 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
               entry={e}
               header={headers.get(e.field) ?? e.field}
               onFormat={() => {
-                p.onFormat(e.field);
+                return p.onFormat(e.field);
               }}
               thresholds={p.thresholds}
               readOnly={p.readOnly}
@@ -460,7 +469,7 @@ export function TableOptionsField(p: TableOptionsFieldProps): JSX.Element {
                 if (other === undefined) return;
                 next[i + by] = e;
                 next[i] = other;
-                p.onChange(withKey(o, 'columns', next));
+                p.onChange(withKey(o, 'columns', storable(next)));
                 requestAnimationFrame(() => {
                   listRef.current
                     ?.querySelector<HTMLElement>(

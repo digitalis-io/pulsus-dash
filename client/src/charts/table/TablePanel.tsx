@@ -88,7 +88,10 @@ function useView(panelId: string | null, m: TableModel, state: TableState): View
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `qKey` holds the query's inputs
   const q = useMemo(() => queryOf(state), [qKey]);
   const small = m.n <= MAIN_THREAD_ROWS;
-  const sync = useMemo(() => (small ? tableView(m, q) : null), [small, m, q]);
+  // By the rows: a column's new name or format sorts and filters nothing again.
+  const rows = m.num;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `rows` stands for the model
+  const sync = useMemo(() => (small ? tableView(m, q) : null), [small, rows, q]);
   const [async, setAsync] = useState<{ m: TableModel; v: View } | null>(null);
   useEffect(() => {
     if (small) return;
@@ -102,7 +105,8 @@ function useView(panelId: string | null, m: TableModel, state: TableState): View
     return () => {
       ac.abort();
     };
-  }, [small, panelId, m, q]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `rows` stands for the model
+  }, [small, panelId, rows, q]);
   if (sync !== null) return sync;
   // New names or formats over the same rows keep the order they have.
   return async !== null && async.m.num === m.num ? async.v : identity(m);

@@ -16,7 +16,7 @@ function mount(options: VisOptions | undefined) {
       labels={['instance']}
       refs={['A']}
       columns={null}
-      onFormat={() => undefined}
+      onFormat={() => null}
       thresholds={false}
       errorAt={() => null}
       readOnly={false}

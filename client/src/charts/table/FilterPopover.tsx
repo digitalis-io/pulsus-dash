@@ -5,6 +5,7 @@
  * stays applied and filters nothing until it is fixed.
  */
 import { useState, type JSX, type RefObject } from 'react';
+import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -17,6 +18,8 @@ import type { Cmp, ColumnFilter } from '../../vis/table/view';
 import styles from './TablePanel.module.css';
 
 type Op = ColumnFilter['op'];
+/** The most renamed columns the expression's hint names. */
+const MAX_NAMES = 6;
 
 const OPS: readonly { id: Op; label: string }[] = [
   { id: 'contains', label: t('table.op.contains') },
@@ -40,6 +43,8 @@ export interface FilterPopoverProps {
   readonly field: TableField;
   readonly current: ColumnFilter | null;
   readonly error: string | null;
+  /** The renamed columns: an expression names a column by its id, not by its header. */
+  readonly renamed: readonly TableField[];
   /** The new filter, or null to clear the column's. */
   readonly onApply: (f: ColumnFilter | null) => void;
   readonly onClose: () => void;
@@ -55,6 +60,7 @@ export function FilterPopover({
   field,
   current,
   error,
+  renamed,
   onApply,
   onClose,
 }: FilterPopoverProps): JSX.Element {
@@ -160,6 +166,16 @@ export function FilterPopover({
               placeholder={t('table.exprHint')}
               autoFocus
             />
+          )}
+          {op === 'expr' && renamed.length > 0 && (
+            <p className={cx(styles['filterHint'])}>
+              {tp('table.exprNames', {
+                names: renamed
+                  .slice(0, MAX_NAMES)
+                  .map((f) => `\`${f.id}\` (${f.header})`)
+                  .join(', '),
+              })}
+            </p>
           )}
           {error !== null && (
             <p className={cx(styles['filterError'])} role="alert">

@@ -693,13 +693,19 @@ function BoardEditor({
   useLayoutEffect(() => {
     latestState.current = s;
   });
-  const onColumn = useCallback<NonNullable<PanelFrameProps['onColumn']>>((id, column, patch) => {
-    const { draft: now, held } = latestState.current;
-    const p = allPanels(now).find((x) => x.panel.id === id)?.panel;
-    if (p === undefined || !isDataPanel(p)) return;
-    const to = formatColumn(p.vis, held[id] ?? null, column, patch);
-    if (to !== null) dispatch({ type: 'updatePanel', id, patch: { vis: to.vis }, held: to.held });
-  }, []);
+  const onColumn = useCallback<NonNullable<PanelFrameProps['onColumn']>>(
+    (id, column, patch, how) => {
+      const { draft: now, held } = latestState.current;
+      const p = allPanels(now).find((x) => x.panel.id === id)?.panel;
+      if (p === undefined || !isDataPanel(p)) return false;
+      const to = formatColumn(p.vis, held[id] ?? null, column, patch);
+      if (to === null) return false;
+      if (how !== 'check')
+        dispatch({ type: 'updatePanel', id, patch: { vis: to.vis }, held: to.held });
+      return true;
+    },
+    [],
+  );
   // The Inspector (T25-001, T25-012): it closes when its panel goes or its query or vis changes.
   const draft = s.draft;
   const originKey = useCallback(

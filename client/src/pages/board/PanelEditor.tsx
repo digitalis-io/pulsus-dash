@@ -220,9 +220,10 @@ interface VisExtrasProps {
   /** The table's columns as the preview shows them (#888); null before a result, or for another kind. */
   columns: readonly TableField[] | null;
   /** Shows the settings of a column in the Overrides section. */
-  onColumnCard: (field: string) => void;
+  onColumnCard: (field: string) => string | null;
   /** The card it goes to, a new object each time. */
   goTo: { readonly card: number } | null;
+  onWent: () => void;
   /** The panel's primary language: the Query type's Instant is PromQL's (#551). */
   lang: QueryLang;
   /** A gauge's or bullet's scale as the preview resolved it: Min's and Max's placeholders. */
@@ -381,6 +382,7 @@ const VisExtras = memo(function VisExtras({
   columns,
   onColumnCard,
   goTo,
+  onWent,
   pointer,
   readOnly,
   lang,
@@ -431,6 +433,7 @@ const VisExtras = memo(function VisExtras({
           readOnly={readOnly}
           asked={asked}
           goTo={goTo}
+          onWent={onWent}
           onVis={onVis}
         />
       </div>
@@ -795,7 +798,7 @@ export function PanelEditor({
     [setCards],
   );
   // A table column's settings, from its header in the preview or its row in the Columns list (#888).
-  const { onColumn, onColumnCard, goTo } = useColumnFormat({
+  const { onColumn, onColumnCard, goTo, onWent } = useColumnFormat({
     cards,
     setCards,
     infos,
@@ -977,6 +980,7 @@ export function PanelEditor({
                 columns={columns}
                 onColumnCard={onColumnCard}
                 goTo={goTo}
+                onWent={onWent}
                 labels={labels}
                 refs={refList}
                 fields={visErrors}

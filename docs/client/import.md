@@ -196,7 +196,8 @@ alignment and cells are carried. A column's name, unit, decimals and no-value te
 here (`Value #A`, `Last #A`, a label); a name set on the column goes before one of a transformation. A unit that all value columns
 share is the panel's. A date is one of `dateTime`, since the source counts milliseconds; one written in another form there is
 named, and an age ("3 hours ago") stays a number, approximated. Rows of several queries one after another share one column: names
-and differing units are named and not carried there. One thing a table has only once: its thresholds (kept only when every value
+and differing units are named and not carried there, and only what all queries say of a column is kept. An old style's date is a
+date here too; a name made of its pattern's groups (`$1`) is named and left out. One thing a table has only once: its thresholds (kept only when every value
 column is coloured by them). A column is found by the name that the source shows: that of
 its calculation in an old table ("Current"). Of old styles the first that matches counts, of overrides each. One that matches no column is
 named. A range query without a calculation is a table with a row for each moment and a column for each series; hidden columns and joins

@@ -1754,6 +1754,11 @@ li[data-hovered] > .legendItem {
   font-size: var(--font-size-xs);
 }
 
+/* Why a column can't have settings of its own. */
+.tableRefused {
+  grid-column: 2 / -1;
+}
+
 /* Name and format…, under the column's name. */
 .tableFormat {
   grid-column: 2 / -1;

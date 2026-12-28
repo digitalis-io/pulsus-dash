@@ -324,10 +324,18 @@ function collect(results: readonly RefResult[]): {
   return { rows, duplicates, conflicts };
 }
 
-/** The value columns: `Value` when every row is an instant sample, else one per reducer. */
-function valueSpecs(rows: readonly Row[], o: TableOptions, unit: Unit, ref: QueryRef | null) {
+/**
+ * The value columns: `Value` when every answer is an instant one, else one per reducer. By the kind of
+ * the answers, not of their series: a query without any now keeps its columns' ids.
+ */
+function valueSpecs(
+  results: readonly RefResult[],
+  o: TableOptions,
+  unit: Unit,
+  ref: QueryRef | null,
+) {
   const suffix = ref === null ? '' : ` #${ref}`;
-  if (rows.every((r) => r.source === 'instant')) {
+  if (results.every(({ result: r }) => r.kind !== 'series' || r.source === 'instant')) {
     const f = field(VALUE_ID + suffix, t('table.field.value') + suffix, 'number', {
       unit,
       ref,
@@ -364,6 +372,7 @@ const valueIds = (specs: readonly Spec[]): string[] =>
 
 /** One row per series: one ref, or several after a `Query` column. */
 function seriesRows(
+  results: readonly RefResult[],
   rows: readonly Row[],
   o: TableOptions,
   ctx: TableContext,
@@ -385,7 +394,7 @@ function seriesRows(
     for (const k of labelKeys(rows.map((r) => r.s.labels)))
       head.push({ field: field(k, k, 'string'), fill: { kind: 'label', key: k } });
   }
-  const specs = unique<Spec>([...head, ...valueSpecs(rows, o, ctx.unit, null)]);
+  const specs = unique<Spec>([...head, ...valueSpecs(results, o, ctx.unit, null)]);
   for (const sp of specs) {
     const id = sp.field.id;
     const fill = sp.fill;
@@ -469,7 +478,7 @@ function joinRows(
   }));
   const perRef: { ref: QueryRef; spec: Spec }[] = refs.flatMap((ref) =>
     valueSpecs(
-      rows.filter((r) => r.ref === ref),
+      results.filter((r) => r.ref === ref),
       o,
       ctx.unit,
       ref,
@@ -603,7 +612,7 @@ export function tableModel(
     b = { fields: [], keys: [], members: [], cols: new Columns(0), spark: null, conflicts: 0 };
   else if (o.rows === 'time' && timed) b = timeRows(rows, ctx, multi);
   else if (multi && o.joinBy.length > 0) b = joinRows(results, rows, o, ctx);
-  else b = seriesRows(rows, o, ctx, multi);
+  else b = seriesRows(results, rows, o, ctx, multi);
   const n = b.keys.length;
   const coverage: Coverage = {
     total: n,

@@ -94,6 +94,8 @@ export interface FieldsSectionProps {
   readonly asked: boolean;
   /** A card to go to, on its name: the Columns list asked for it (a new object each time). */
   readonly goTo?: { readonly card: number } | null;
+  /** The focus is on its way there: `goTo` is used up. */
+  readonly onWent?: () => void;
   /** The query's missing-data default from the preview's answer; null before one. */
   readonly implicitNulls: 'gap' | 'zero' | null;
   /** What the panel's kind refuses of its overrides (#565): goes and comes back with its card. */
@@ -521,10 +523,12 @@ export const FieldsSection = memo(function FieldsSection(p: FieldsSectionProps):
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per question
   }, [p.asked]);
   // The Columns list's card: on its name.
-  const goTo = p.goTo ?? null;
+  const { goTo = null, onWent } = p;
   useEffect(() => {
-    if (goTo !== null) focusOn(goTo.card, 'displayName');
-  }, [goTo, focusOn]);
+    if (goTo === null) return;
+    focusOn(goTo.card, 'displayName');
+    onWent?.();
+  }, [goTo, focusOn, onWent]);
   useEffect(() => {
     const to = target.current;
     if (to === null) return;

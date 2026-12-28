@@ -113,6 +113,19 @@ export function visibleColumns(s: TableState): ColumnState[] {
   return s.columns.filter((c) => c.present && !c.hidden);
 }
 
+/**
+ * The entries of `columns` that a board can store (`TABLE_LIMITS`): none with an id over its length, and
+ * at most 256. Over it the plain ones go first, from the end, where they hold no place.
+ */
+export function storable(entries: readonly ColumnOption[]): ColumnOption[] {
+  const out = entries.filter((c) => Array.from(c.field).length <= TABLE_LIMITS.fieldRunes);
+  for (let i = out.length - 1; i >= 0 && out.length > TABLE_LIMITS.columns; i--) {
+    const c = out[i];
+    if (c !== undefined && Object.keys(c).length === 1) out.splice(i, 1);
+  }
+  return out.slice(0, TABLE_LIMITS.columns);
+}
+
 /** A column entry with only its non-default members. */
 function optionOf(c: ColumnState): ColumnOption {
   return {
@@ -140,7 +153,7 @@ export function writeOptions(o: VisOptions | undefined, s: TableState): VisOptio
     ...base,
     ...(s.sort.length === 0 ? {} : { sort: [...s.sort] }),
     ...(s.filters.length === 0 ? {} : { filters: [...s.filters] }),
-    ...(plain && !s.ordered ? {} : { columns: entries }),
+    ...(plain && !s.ordered ? {} : { columns: storable(entries) }),
     ...(s.frozen === 0 ? {} : { frozen: s.frozen }),
   };
   return Object.keys(next).length === 0 ? undefined : next;
