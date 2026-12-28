@@ -698,6 +698,11 @@
 }
 
 @media (forced-colors: active) {
+  .glass {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+
   .item[aria-current='page'] > .row,
   :global(aside):has(:focus-visible) .item[aria-current='page'] > .row {
     forced-color-adjust: none;

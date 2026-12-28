@@ -7,9 +7,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../../app/providers';
 import { invalidateMoved } from '../../boards/queries';
 import type { TreeAsk } from './asks';
-import { areaOf, buildModel, pathText, type TreeNode } from './model';
-import { lossOf, publishes, sendMove, undoneText, type Moved } from './moves';
+import { areaOf, nodeIn, parentAt, pathText, type TreeNode } from './model';
+import { lossOf, publishes, sendMove, shareOf, undoneText, type Moved } from './moves';
 import { isGone, refusal, tt } from './text';
+import { useFreshModel } from './useFreshModel';
 
 export function useUndo(
   tenant: string,
@@ -18,27 +19,14 @@ export function useUndo(
 ): (moved: Moved) => Promise<void> {
   const api = useApi();
   const queryClient = useQueryClient();
-  /** The row as the server has it now; null: it is gone. Where a cut tree doesn't say, as it was moved. */
-  const now = async ({
-    node,
-    to,
-  }: Moved): Promise<{ readonly at: TreeNode | null; readonly isPrivate: boolean }> => {
-    const tree = await queryClient.query({
-      queryKey: ['boardTree', tenant],
-      queryFn: ({ signal }) => api.getBoardTree(tenant, signal),
-      staleTime: 0,
-    });
-    const model = buildModel(tree);
-    const at = (node.kind === 'board' ? model.boards : model.folders).get(node.uid);
-    return {
-      at: at ?? (tree.truncated ? { ...node, parent: to } : null),
-      isPrivate: model.private,
-    };
-  };
+  const fresh = useFreshModel(tenant);
   const back = async (moved: Moved): Promise<void> => {
     const { node, to } = moved;
-    const { at, isPrivate } = await now(moved);
-    if (at === null) {
+    const { model, truncated } = await fresh();
+    // A cut tree may not have the row: then it is where it was moved to.
+    const at: TreeNode | undefined =
+      nodeIn(model, node) ?? (truncated ? { ...node, parent: to } : undefined);
+    if (at === undefined) {
       onNote(tt('gone'));
       return;
     }
@@ -46,20 +34,28 @@ export function useUndo(
       onNote(tt('did.movedOn', { title: at.title, to: pathText(at.parent) }));
       return;
     }
-    const from = node.parent;
-    if (publishes(at, from, isPrivate)) {
-      onAsk({ kind: 'move', node: at, to: from, undoes: moved }, moved);
+    // The old folder may be in the other area by now, or gone.
+    const from = parentAt(model, node.parent.uid);
+    if (from === undefined) {
+      onNote(tt('did.undoGone', { title: node.title }));
+      return;
+    }
+    const undoes: Moved = { ...moved, node: { ...node, parent: from } };
+    const ask = { kind: 'move', node: at, to: from, undoes } as const;
+    if (publishes(at, from, model.private)) {
+      onAsk(ask, moved);
       return;
     }
     try {
-      await sendMove(api, tenant, at, from, false);
+      await sendMove(api, tenant, at, from);
     } catch (e) {
-      const loss = lossOf(e);
-      if (loss === null) throw e;
-      onAsk({ kind: 'move', node: at, asked: { to: from, loss }, undoes: moved }, moved);
+      const [loss, shares] = [lossOf(e), shareOf(e)];
+      if (loss !== null) onAsk({ ...ask, asked: { to: from, loss } }, moved);
+      else if (shares !== null) onAsk({ ...ask, shares }, moved);
+      else throw e;
       return;
     }
-    onNote(undoneText(moved));
+    onNote(undoneText(undoes));
   };
   return async (moved) => {
     const { node, to } = moved;

@@ -779,11 +779,21 @@ export class HttpApi implements Api {
     return required(await call(() => this.client.DELETE('/api/dash/v1/folders/{uid}', init), 200));
   }
 
-  async moveBoard(tenant: string, uid: string, folder: string, confirm = false): Promise<void> {
+  async moveBoard(
+    tenant: string,
+    uid: string,
+    folder: string,
+    confirm = false,
+    shares?: number,
+  ): Promise<void> {
     this.checkTenant(tenant);
     const init = {
       params: { path: { uid } },
-      body: confirm ? { folder, confirm } : { folder },
+      body: {
+        folder,
+        ...(confirm ? { confirm } : {}),
+        ...(shares === undefined ? {} : { shares }),
+      },
     };
     await call(() => this.client.PUT('/api/dash/v1/boards/{uid}/folder', init), 204);
   }

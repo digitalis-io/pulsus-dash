@@ -94,9 +94,17 @@ export class TreeView {
   static found(model: TreeModel, open: readonly string[]): TreeView {
     const view = new TreeView(null, null);
     view.matches = true;
-    for (const uid of open) view.opened.add(uid);
+    view.find(model, open);
     view.settle(model, null, true);
     return view;
+  }
+
+  private readonly around = new Set<string>();
+  /** Takes the folders around the matches: each opens once, so what the user closed stays closed. */
+  find(model: TreeModel, open: readonly string[]): void {
+    this.model = model;
+    for (const uid of open) if (!this.around.has(uid)) this.opened.add(uid);
+    for (const uid of open) this.around.add(uid);
   }
 
   /** Every change. A row uses `subscribeRow`. */

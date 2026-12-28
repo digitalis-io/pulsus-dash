@@ -230,6 +230,10 @@ export function moveBlock(node: TreeNode, target: ParentNode): MoveBlock | null 
 export const parentAt = (model: TreeModel, uid: string): ParentNode | undefined =>
   model.areas.find((a) => a.uid === uid) ?? model.folders.get(uid);
 
+/** A row as `model` has it; undefined: it doesn't. */
+export const nodeIn = (model: TreeModel, node: TreeNode): TreeNode | undefined =>
+  (node.kind === 'board' ? model.boards : model.folders).get(node.uid);
+
 /** What was chosen to hold something new, as it was then. */
 export interface Chosen {
   readonly uid: string;

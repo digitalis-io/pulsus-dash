@@ -421,8 +421,8 @@ mover may not see. The version history of a board moved to Shared MUST start at 
 
 The sidebar's tree MUST show both areas as its first level, told apart by glyph and colour, and one of their rows or its
 stand-in MUST stay in sight for each while the tree scrolls. In a list that holds boards of both, a personal board MUST have a mark that is read as "Personal".
-A move between the areas MUST offer Undo. A drag or an Undo MUST NOT show a private board to others before a press that says who will see
-how many boards.
+A move between the areas MUST offer Undo. A move MUST NOT show a private board to others before a press that says who will see how many
+boards, and the server MUST refuse one that names another number than it counts.
 
 While people don't sign in ([11](11-enterprise.md)) all share one Personal area, and the product MUST say that it is not private. When
 sign-in is turned on, that area MUST become a folder in Shared that everyone sees, with nothing lost and no link broken.

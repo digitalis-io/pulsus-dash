@@ -16,7 +16,7 @@ import {
   show,
 } from '../../test/boardTree';
 import { seedWith } from '../../test/seeds';
-import { TREE_KEY } from '../boardsNavState';
+import { readTreeMemory, TREE_KEY } from '../boardsNavState';
 import { boardTreeLoader } from '../BoardsNav';
 
 afterEach(() => {
@@ -117,17 +117,54 @@ describe('unit:tree-filter (the menu)', () => {
     expect(within(nav()).queryByRole('searchbox')).toBeNull();
   });
 
-  it('opens Boards when it is closed, and is gone with the menu', async () => {
+  it('shows the tree while Boards is closed, which stays so; it is gone with the menu', async () => {
     const { user } = await show('/t/demo/admin');
     await user.click(within(nav()).getByRole('button', { name: 'List of boards' }));
     await user.click(button());
     expect(screen.getByRole('tree', { name: 'Boards' })).toBeInTheDocument();
+    await user.type(field(), 'lag');
+    expect(names()).toContain('Lag');
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('tree', { name: 'Boards' })).toBeNull();
+    });
+    expect(readTreeMemory(localStorage).open).toBe(false);
+    await user.click(within(nav()).getByRole('button', { name: 'List of boards' }));
+    await user.click(button());
     await user.type(field(), 'lag');
     await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
     await settle(400);
     await user.click(screen.getByRole('button', { name: 'Expand sidebar' }));
     expect(within(nav()).queryByRole('searchbox')).toBeNull();
     expect(names()).toContain('Overview');
+  });
+
+  it('a tree that is read again keeps what was opened and closed among the matches', async () => {
+    const { user, api: a } = await show('/t/demo/admin');
+    await filter(user, 'a');
+    const infra = () => row('Infra').querySelector('[data-tree-row]') ?? row('Infra');
+    await user.click(infra());
+    await a.createFolder('demo', 'Alpha', 'root');
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => {
+      expect(names()).toContain('Alpha');
+    });
+    expect(row('Infra')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('each new query starts at the top; without the filter the list is where it was', async () => {
+    const { user } = await show('/t/demo/admin');
+    const list = () => document.querySelector('[data-tree-area]') ?? document.body;
+    list().scrollTop = 70;
+    await filter(user, 'a');
+    expect(list().scrollTop).toBe(0);
+    list().scrollTop = 30;
+    await user.type(field(), 'g');
+    expect(list().scrollTop).toBe(0);
+    await user.keyboard('{Escape}');
+    expect(list().scrollTop).toBe(70);
   });
 
   it('a move from the matches asks about all of a folder, not what is found of it', async () => {
@@ -178,6 +215,19 @@ describe('unit:tree-filter (Move to…)', () => {
     await user.keyboard('{Enter}');
     await noDialog();
     expect(sent.mock.calls[0]?.slice(1, 3)).toEqual(['over', 'kafka']);
+  });
+
+  it('↓ on the row that has the tab stop already goes there, and leaves nothing behind', async () => {
+    const { user } = await show('/t/demo/admin', [], many());
+    const d = await pick(user, 'Overview', 'Move to…');
+    const input = within(d).getByRole('searchbox', { name: 'Filter folders' });
+    await user.click(input);
+    await user.keyboard('{ArrowDown}');
+    expect(within(d).getByRole('treeitem', { name: /^Shared/ })).toHaveFocus();
+    await user.click(input);
+    await user.keyboard('kafka');
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('kafka');
   });
 
   it('what was chosen before is not moved to unseen; Escape clears the text first', async () => {

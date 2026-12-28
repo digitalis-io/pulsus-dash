@@ -19,6 +19,8 @@ export type TreeAsk =
       readonly to?: ParentNode;
       /** The server's question about a move to `to`, asked at once (#879): a drop or an Undo that takes something. */
       readonly asked?: { readonly to: ParentNode; readonly loss: Loss };
+      /** The boards everyone would see in `to`, as the server said. */
+      readonly shares?: number;
       /** It takes this move back. */
       readonly undoes?: Moved;
     };

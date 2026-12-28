@@ -205,6 +205,7 @@ async function shellLoops(s: Script): Promise<void> {
       'link "Pulsus Dash home"',
       'button "Switch tenant, current: Demo"',
       'link "Boards"',
+      'button "Filter boards"',
       'button "New board or folder"',
       'button "List of boards"',
       'tree "Boards"',
@@ -981,6 +982,10 @@ async function chrome(s: Script, url: string): Promise<void> {
   await press('ArrowDown');
   await s.on('button "List of boards"');
   await press('Enter');
+  await s.on('button "Filter boards"');
+  await s.focus('searchbox "Filter boards"');
+  await press('Escape');
+  await s.focus('button "Filter boards"');
   for (const [i, name] of ['New board', 'New folder'].entries()) {
     await s.menuItem('button "New board or folder"', i);
     await expect(page.getByRole('dialog', { name })).toBeVisible();

@@ -1124,6 +1124,8 @@ the merge train), nightly (release blocker).
 | `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu; the header's time range is not over the refresh control | PR | yes |
 | `e2e:board-tree-drag` | #877: By the mouse: a drop and Undo, a folder that opens under the drag, Escape, a folder into itself, scrolling at the edges with nothing else moving, Personal's stand-in; a private board is shared by a press only | PR | yes |
 | `e2e:board-tree-filter` | #877: Finds in closed folders, opens a match, Escape brings the tree back, nothing below moves; a match is dragged; axe in both themes | PR | yes |
+| `itest:area-share` | #877: With sign-in on, a move from Personal to Shared without the number of boards everyone would see, or with another, is refused with that number and writes nothing, also beside a board made in the folder; nothing is asked inside an area, nor before sign-in | PR | yes |
+| `unit:area-share` | #877: Undo, a chosen folder and a drop whose folder was shared meanwhile; the server's number in an open dialog, and no answer by a double click | PR | yes |
 | `unit:tree-areas` | #879: Shared and Personal as the first level: defaults, what is remembered, empty ones, keys, menu, the Folder field, the picker, the notice by `private`, the mark | PR | yes |
 | `unit:area-moves` | #879: The server's question and its sentences, no answer by a second Enter; Undo in both directions with slow reads, which asks what the move asks, with alert rules, moved on by someone else, its old folder gone; how long it stays | PR | yes |
 | `unit:privacy-words` | #879: No text claims privacy while the server doesn't, but for the notice that denies it | PR | yes |

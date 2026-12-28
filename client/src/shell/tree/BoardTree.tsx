@@ -217,14 +217,16 @@ export function BoardTree(p: BoardTreeProps) {
   const text = useSyncExternalStore(treeFilter.subscribe, treeFilter.get);
   // Typing doesn't wait for the rows.
   const sought = useDeferredValue(fold(text?.trim() ?? ''));
-  const found = useMemo(() => {
-    if (sought === '') return null;
-    const all = findIn(model, sought);
-    return { ...all, view: TreeView.found(all.model, all.open) };
-  }, [model, sought]);
-  const view = found?.view ?? own;
+  const found = useMemo(() => (sought === '' ? null : findIn(model, sought)), [model, sought]);
+  /** One for each query: a tree that is read again changes nothing the user opened or closed in it. */
+  const [matches, setMatches] = useState<{ query: string; view: TreeView } | null>(null);
+  if (found === null ? matches !== null : matches?.query !== sought)
+    setMatches(found && { query: sought, view: TreeView.found(found.model, found.open) });
+  const view = matches?.view ?? own;
   const current = routeId === 'board' ? (uid ?? null) : null;
-  const { inPage, phase } = useUnfold(shown, p.animate);
+  /** With a filter the tree is there also while Boards is closed, which it then is again. */
+  const seen = shown || sought !== '';
+  const { inPage, phase } = useUnfold(seen, p.animate);
 
   // The full address (with the app's base) without a router subscription in each row.
   const base = useHref({ pathname: `/t/${tenant}/board/`, search: '' });
@@ -338,11 +340,25 @@ export function BoardTree(p: BoardTreeProps) {
     }
   }, [view, focusFirst]);
 
+  /** Where the list was before the filter. */
+  const place = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const list = document.querySelector('[data-tree-area]');
+    if (list === null) return;
+    if (sought !== '') {
+      place.current ??= list.scrollTop;
+      list.scrollTop = 0;
+    } else if (place.current !== null) {
+      list.scrollTop = place.current;
+      place.current = null;
+    }
+  }, [sought]);
   useLayoutEffect(() => {
     own.settle(model, current, shown);
     if (found !== null) {
       const board = current === null ? undefined : model.boards.get(current);
-      view.settle(found.model, board !== undefined && found.holds(board) ? current : null, shown);
+      view.find(found.model, found.open);
+      view.settle(found.model, board !== undefined && found.holds(board) ? current : null, true);
     }
     focusMade();
     if (held.current.length === 0) return;
@@ -378,6 +394,14 @@ export function BoardTree(p: BoardTreeProps) {
   }, [marked, onMarked]);
 
   const undo = useUndo(tenant, say, askUndo);
+  /** The query whose first match is to have the focus, once its rows are drawn. */
+  const seek = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (seek.current !== sought) return;
+    seek.current = null;
+    const first = own.node(found?.first ?? null);
+    if (first !== null) focusFirst(keysFrom(first));
+  }, [sought, found, own, focusFirst]);
   /** The note stands over the end of the list, but not over the row with the focus: then over its start. */
   const placeNote = useCallback((): void => {
     const el = document.querySelector('[data-tree-note]');
@@ -478,6 +502,8 @@ export function BoardTree(p: BoardTreeProps) {
       endPress();
   };
 
+  /** The note lies over rows that could take what is dragged. */
+  const [dragging, setDragging] = useState(false);
   const drag = useDrag({
     view,
     model,
@@ -487,9 +513,14 @@ export function BoardTree(p: BoardTreeProps) {
       endHint();
       endPress();
       preloadTreeDialogs();
+      setDragging(true);
+    },
+    onEnd: () => {
+      setDragging(false);
     },
     onWhy: setHint,
     onMove: (node, to) => {
+      if (note.undo?.node.key === node.key) endNote();
       drop(node, to, model.private);
     },
   });
@@ -712,9 +743,6 @@ export function BoardTree(p: BoardTreeProps) {
     [],
   );
   const filtering = text !== null;
-  useEffect(() => {
-    if (filtering && !shown) onShow();
-  }, [filtering, shown, onShow]);
   /** Out of the field: its button takes the focus once it shows again. */
   const leaving = useRef(false);
   useLayoutEffect(() => {
@@ -722,10 +750,13 @@ export function BoardTree(p: BoardTreeProps) {
     leaving.current = false;
     document.querySelector<HTMLElement>('[data-tree-find]')?.focus();
   }, [filtering]);
-  /** The first match of what is typed, also when its rows are still to be drawn. */
-  const firstOf = (): RowNode | null => {
-    const typedNow = fold(text?.trim() ?? '');
-    return typedNow === '' ? null : own.node(findIn(model, typedNow).first);
+  /** To the first match of what is typed: now, or as its rows come. */
+  const goFirst = (): void => {
+    const query = fold(text?.trim() ?? '');
+    if (query === '') return;
+    const first = query === sought ? own.node(found?.first ?? null) : null;
+    if (first !== null) focusFirst(keysFrom(first));
+    else if (query !== sought) seek.current = query;
   };
 
   return (
@@ -736,19 +767,20 @@ export function BoardTree(p: BoardTreeProps) {
           text={text}
           count={found?.count ?? null}
           over
-          onText={treeFilter.set}
+          onText={(next) => {
+            seek.current = null;
+            treeFilter.set(next);
+          }}
           onClear={() => {
             leaving.current = true;
             treeFilter.set(null);
           }}
-          onDown={() => {
-            const first = firstOf();
-            if (first !== null) focusFirst(keysFrom(first));
-          }}
+          onDown={goFirst}
           onEnter={() => {
-            const first = firstOf();
+            const query = fold(text.trim());
+            const first = query === '' ? null : own.node(findIn(model, query).first);
             if (first?.kind === 'board') openBoard(first.uid);
-            else if (first !== null) focusFirst(keysFrom(first));
+            else goFirst();
           }}
           onLeft={() => {
             if (text === '' && !leaving.current) treeFilter.set(null);
@@ -794,7 +826,7 @@ export function BoardTree(p: BoardTreeProps) {
           </div>
         </div>
       )}
-      <TreeNote note={note} shown={inPage} onUndo={onUndo} onEnd={endNote} />
+      <TreeNote note={note} shown={inPage && !dragging} onUndo={onUndo} onEnd={endNote} />
       {hint !== null && <AnchoredTooltip label={hint.text} anchor={hint.el} />}
       {menu !== null && (
         <TreeMenu
@@ -823,6 +855,7 @@ export function BoardTree(p: BoardTreeProps) {
             tenant,
             model,
             whole: !tree.truncated,
+            waiting: waiting.length > 0,
             onClose: closeAsk,
             onDone: (text, folder, undo) => {
               setNote(undo === undefined ? { text } : { text, undo });

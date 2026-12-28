@@ -46,12 +46,6 @@ export function FolderPicker({
     0,
     rows.findIndex((r) => r.uid === stop),
   );
-  /** Chosen from the field: its row takes the focus. */
-  const go = useRef(false);
-  useLayoutEffect(() => {
-    if (go.current) (list.current?.children[at] as HTMLElement | undefined)?.focus();
-    go.current = false;
-  });
   useLayoutEffect(() => {
     const el = list.current?.children[at];
     el?.scrollIntoView({ block: 'nearest' });
@@ -65,7 +59,8 @@ export function FolderPicker({
   const first = (): void => {
     const to = query === '' ? rows[at] : hits[0];
     if (to === undefined) return;
-    go.current = true;
+    // It is drawn: these are the rows of what is typed.
+    (list.current?.children[rows.indexOf(to)] as HTMLElement | undefined)?.focus();
     choose(to);
   };
   const onKeyDown = (e: KeyboardEvent): void => {

@@ -114,7 +114,8 @@ Stars and recent boards start empty.
   link; it returns when you move the board back. Alert rules kept in a folder you move go to the top level of Shared, and stay
   there. You are asked first, with the number of rules; rules you can't see are mentioned without a number.
 - A board or folder that only you see is not shown to others by a slip of the mouse: when you drag it to Shared, **Move to…** opens with the place already
-  chosen and says how many boards everyone will see. **Move** does it. When nobody signs in, it moves at once.
+  chosen and says how many boards everyone will see. **Move** does it. If a board came into the folder
+  meanwhile, from another device say, nothing moves yet: you see the new number first. When nobody signs in, it moves at once.
 - **Undo** takes a move back in both directions, and asks what a move in that direction asks. Alert rules that went to the top level of Shared stay there. If someone has moved the
   board on in the meantime, it stays where they put it, and the menu says so.
 - If the folder you chose for a new board or folder is deleted while the dialog is open, the area stays: something meant for Personal

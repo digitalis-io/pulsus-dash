@@ -79,12 +79,16 @@ widget never reaches anything on this page.
   browser's own scrolling at the edges, and `useDrag` scrolls between the rows that stay there. If the dragged row leaves the page no `dragend` comes: the next `pointermove` ends the drag.
 - **A drop** (`useDrop`) shows at once: `withMoves` lays the moves that wait over the tree as read, so a read in between changes nothing, and a refusal takes only its own away. A drop into
   Personal is not shown before the server has agreed, as it may ask. One that `publishes` (Personal is private, and it goes to Shared) sends nothing: it opens the Move dialog with the target chosen.
-- **Undo** reads the tree first: a row that someone has moved on, or deleted, is left alone, and the note says so. Else it is the opposite move, with the rules of
-  that move: to Shared from a private Personal it waits for a press in the Move dialog, to Personal without `confirm`, and the server's question shows. If the
-  menu is collapsed meanwhile, the note with Undo is there again when the menu opens.
-- **The filter** (`findIn`) gives a model with the matches in their folders and a `TreeView` of its own, `TreeView.found`, which keeps nothing: the tree's own view and
+- **What everyone would see** is decided by the server: a move from a private Personal to Shared carries `shares`, the number of boards in the text beside the button. If this tree is
+  too old the answer is 409 with `hint.reason: "share"` (`shareOf`): a drop or an Undo then opens the dialog with the server's number, and an open dialog corrects its text and waits for another press. The
+  dialog looks its row and target up in the tree of now; a chosen folder that changed area or is gone is not chosen any more. While another move waits for the server the press waits too, since the tree counts it already.
+- **Undo** reads the tree first: a row that someone has moved on, or deleted, is left alone, and the note says so; so is one whose old folder is gone. The old folder is
+  the one of now, which may be in the other area. Then it is the opposite move with the rules of that move: what everyone would see waits for a press, and the server's question about what others lose shows. If the
+  menu is collapsed meanwhile, the note with Undo is there again when the menu opens. A drag hides the note, which lies over rows; the next move of the same row ends its Undo.
+- **The filter** (`findIn`) gives a model with the matches in their folders and a `TreeView` of its own for each query, `TreeView.found`, which keeps nothing and outlives a new read of the tree: the tree's own view and
   its stored state are not touched. Handlers look rows up in the whole model, so a move or a delete is about all of a folder, not about what was found of it. The query is deferred
-  (`useDeferredValue`) and at most `FOUND_MAX` matches of an area are drawn. The field lies over the Boards row, so nothing below moves.
+  (`useDeferredValue`) and at most `FOUND_MAX` matches of an area are drawn. The field lies over the Boards row, so nothing below moves. A new
+  query starts at the top of the list; closing the field brings back the place it was at, and Boards closed if it was closed.
 - **The note** stands over the end of the list, or over its start while the row with the focus is at the end (`data-at-start`). It moves nothing.
 - **A chosen folder** (`Chosen` in `model.ts`) is kept with its area. If it is deleted or goes to the other area while New board or New folder is
   open, the choice falls back to the top level of **that** area and the field says why: nothing meant for Personal goes to Shared by itself.

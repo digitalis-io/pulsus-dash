@@ -131,7 +131,11 @@ test.describe('e2e:board-tree-drag', () => {
     await dragTo(page, 'Release health', rowOf(page, 'Personal'));
     const ask = page.getByRole('dialog', { name: 'Move “Release health” to Personal?' });
     await expect(ask).toContainText('Other people can no longer open it.');
-    await ask.getByRole('button', { name: 'Move to Personal' }).click();
+    // A press too soon answers nothing, and the next one does.
+    const go = ask.getByRole('button', { name: 'Move to Personal' });
+    await go.click({ force: true });
+    await expect(go).toBeEnabled();
+    await go.click();
     await expect(status(page)).toHaveText('Moved “Release health” to Personal');
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect(page.getByRole('dialog', { name: 'Move “Release health”' })).toContainText(

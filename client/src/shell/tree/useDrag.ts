@@ -11,6 +11,7 @@ import {
   allFolders,
   around,
   moveBlock,
+  parentAt,
   type ParentNode,
   type RowNode,
   type TreeModel,
@@ -39,6 +40,7 @@ export interface DragOptions {
   /** The row may be dragged now. */
   readonly may: (node: TreeNode) => boolean;
   readonly onStart: () => void;
+  readonly onEnd: () => void;
   /** Why the row `el` can't take it; null: no more. */
   readonly onWhy: (why: { readonly text: string; readonly el: Element } | null) => void;
   readonly onMove: (node: TreeNode, to: ParentNode) => void;
@@ -53,6 +55,8 @@ interface Drag {
   under: string | null;
   by: EventTarget | null;
   over: ParentNode | null;
+  /** The tree that this was decided by. */
+  model: TreeModel;
   rest: number;
   why: number;
   y: number;
@@ -118,6 +122,7 @@ export function useDrag(o: DragOptions) {
     listOf()?.removeAttribute('data-dragging');
     window.removeEventListener('pointermove', onLost);
     latest.current.onWhy(null);
+    latest.current.onEnd();
     d.view.flag({ drag: [], bar: [], drop: [] });
     const stay = new Set(to === null ? [] : [to, ...around(to)].map((n) => n.uid));
     const close = d.sprung.filter((uid) => !stay.has(uid));
@@ -175,6 +180,7 @@ export function useDrag(o: DragOptions) {
     window.clearTimeout(d.why);
     latest.current.onWhy(null);
     d.under = under?.key ?? null;
+    d.model = latest.current.model;
     const node = dragged(d);
     const to = under === null ? null : under.kind === 'board' ? under.parent : under;
     const block = node === null || to === null ? null : moveBlock(node, to);
@@ -201,7 +207,7 @@ export function useDrag(o: DragOptions) {
       d.y = e.clientY;
       scroll();
       const under = row ?? latest.current.nodeAt(e.target);
-      if ((under?.key ?? null) !== d.under)
+      if ((under?.key ?? null) !== d.under || d.model !== latest.current.model)
         enter(
           d,
           under,
@@ -229,9 +235,12 @@ export function useDrag(o: DragOptions) {
         const d = now.current;
         if (d === null) return;
         e.preventDefault();
-        const [node, to] = [dragged(d), d.over];
+        // As they are now: a folder that was read again may be in the other area.
+        const node = dragged(d);
+        const to = (d.over === null ? null : parentAt(latest.current.model, d.over.uid)) ?? null;
         end(to);
-        if (node !== null && to !== null) latest.current.onMove(node, to);
+        if (node !== null && to !== null && moveBlock(node, to) === null)
+          latest.current.onMove(node, to);
       },
     };
   };
@@ -270,6 +279,7 @@ export function useDrag(o: DragOptions) {
         under: null,
         by: null,
         over: null,
+        model,
         rest: 0,
         why: 0,
         y: Number.NaN,

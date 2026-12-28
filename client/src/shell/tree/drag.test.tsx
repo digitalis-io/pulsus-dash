@@ -255,6 +255,32 @@ describe('unit:tree-undo', () => {
   });
 });
 
+describe('unit:tree-undo (what the note says)', () => {
+  it('a drag hides the note, which lies over rows; the row’s own next move ends its Undo', async () => {
+    const a = api();
+    await show('/t/demo/admin', ['shop'], a);
+    drag('Overview', line('Shop'));
+    await screen.findByRole('button', { name: 'Undo' });
+    const other = start('Payments');
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    fireEvent.dragEnd(line('Payments'), other);
+    expect(undo()).toBeInTheDocument();
+    held(a, 'moveBoard');
+    drag('Overview', line('Infra'));
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('a lost connection: it is not known whether it was moved', async () => {
+    const a = api();
+    vi.spyOn(a, 'moveBoard').mockRejectedValue(new ApiError('network', 'x'));
+    await show('/t/demo/admin', ['shop'], a);
+    drag('Overview', line('Shop'));
+    await waitFor(() => {
+      expect(status()).toBe('No answer: “Overview” may have been moved or not');
+    });
+  });
+});
+
 describe('unit:area-moves (by drag)', () => {
   it('to Personal: the row waits where it is until the server agrees', async () => {
     const a = api();
@@ -282,7 +308,9 @@ describe('unit:area-moves (by drag)', () => {
     await noDialog();
     expect(names().indexOf('Overview')).toBeLessThan(names().indexOf('Personal'));
     expect(row('Overview')).not.toHaveAttribute('data-dragged');
-    expect(focused()).toBe('Overview');
+    await waitFor(() => {
+      expect(focused()).toBe('Overview');
+    });
   });
 
   it('to Shared, private: nothing is sent before a press; the dialog says who will see how much', async () => {
@@ -302,6 +330,54 @@ describe('unit:area-moves (by drag)', () => {
     await noDialog();
     expect(sent).toHaveBeenCalledTimes(1);
     expect(status()).toBe('Shared “Drafts”: everyone in the organisation sees it now');
+  });
+
+  it('to a folder that was shared elsewhere: the server asks, and nothing is public before the press', async () => {
+    const a = personalApi({ private: true });
+    const { user } = await show('/t/demo/admin', [], a);
+    await a.updateFolder('demo', 'drafts', { parent: 'root', shares: 0 });
+    drag('Mine', line('Drafts'));
+    const d = await dialog('Move “Mine”');
+    expect(d).toHaveTextContent('Everyone in the organisation will see it.');
+    expect(await places(a, 'mine')).toBe('personal');
+    const go = within(d).getByRole('button', { name: 'Move' });
+    await waitFor(() => {
+      expect(go).toBeEnabled();
+    });
+    await user.click(go);
+    await noDialog();
+    expect(await places(a, 'mine')).toBe('drafts');
+  });
+
+  it('a target that is shared while the pointer rests on it opens the dialog at the drop', async () => {
+    const a = personalApi({ private: true });
+    await show('/t/demo/admin', [], a);
+    const sent = vi.spyOn(a, 'moveBoard');
+    const d = start('Mine');
+    over(d, line('Drafts'));
+    await a.updateFolder('demo', 'drafts', { parent: 'root', shares: 0 });
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    await settle(200);
+    fireEvent.drop(line('Drafts'), d);
+    await dialog('Move “Mine”');
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('beside a move that waits the press waits too, and then counts', async () => {
+    const a = personalApi({ private: true });
+    await a.moveBoard('demo', 'mine', 'drafts');
+    await show('/t/demo/admin', ['drafts'], a);
+    const answer = held(a, 'moveBoard');
+    drag('Mine', line('Personal'));
+    drag('Drafts', line('Shared'));
+    const d = await dialog('Move “Drafts”');
+    const go = within(d).getByRole('button', { name: 'Move' });
+    expect(go).toBeDisabled();
+    await answer(new ApiError('network', 'x'));
+    expect(go).toBeEnabled();
+    expect(d).toHaveTextContent('will see its board.');
   });
 
   it('to Shared while Personal is not private: moves at once', async () => {
