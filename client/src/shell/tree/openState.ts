@@ -8,6 +8,8 @@
  *
  * The areas (#879) open and close as folders do, by their uids `root` and `personal`. Shared is open by
  * default, Personal once it holds something; only what differs from that is kept.
+ *
+ * The matches of the filter (`filter.ts`) have a view of their own, `TreeView.found`: it keeps nothing.
  */
 import { readTreeMemory, writeTreeMemory } from '../boardsNavState';
 import {
@@ -38,8 +40,11 @@ function readView(storage: Storage | null): { at: string | null; revealed: strin
   }
 }
 
-/** Shared is open, Personal once it holds something. */
-const byDefault = (area: AreaNode): boolean => !area.personal || area.items.length > 0;
+/**
+ * What a drag shows on a row: it is dragged, its move waits for the server, it can't take what is
+ * dragged, or it would take it now.
+ */
+export type RowFlag = 'drag' | 'wait' | 'bar' | 'drop';
 
 export class TreeView {
   private model = EMPTY_MODEL;
@@ -68,6 +73,9 @@ export class TreeView {
   awaited: string | null = null;
   /** The last change was the user's: folders unfold with motion. */
   animate = false;
+  private readonly flags = new Map<RowFlag, ReadonlySet<string>>();
+  /** The filter's matches: both areas are open, and no board is revealed. */
+  private matches = false;
 
   constructor(
     private readonly local: Storage | null,
@@ -80,6 +88,23 @@ export class TreeView {
     this.at = v.at;
     this.revealed = new Set(v.revealed);
     this.told = this.states();
+  }
+
+  /** The view of the filter's matches, with the folders around them open. */
+  static found(model: TreeModel, open: readonly string[]): TreeView {
+    const view = new TreeView(null, null);
+    view.matches = true;
+    view.find(model, open);
+    view.settle(model, null, true);
+    return view;
+  }
+
+  private readonly around = new Set<string>();
+  /** Takes the folders around the matches: each opens once, so what the user closed stays closed. */
+  find(model: TreeModel, open: readonly string[]): void {
+    this.model = model;
+    for (const uid of open) if (!this.around.has(uid)) this.opened.add(uid);
+    for (const uid of open) this.around.add(uid);
   }
 
   /** Every change. A row uses `subscribeRow`. */
@@ -109,8 +134,23 @@ export class TreeView {
   readonly isOpen = (uid: string): boolean => {
     if (this.opened.has(uid) || this.revealed.has(uid)) return true;
     const area = this.area(uid);
-    return area !== undefined && (this.areas.get(area.key) ?? byDefault(area));
+    return area !== undefined && (this.areas.get(area.key) ?? this.byDefault(area));
   };
+
+  /** Shared is open, Personal once it holds something. */
+  private byDefault(area: AreaNode): boolean {
+    return this.matches || !area.personal || area.items.length > 0;
+  }
+
+  has(flag: RowFlag, key: string): boolean {
+    return this.flags.get(flag)?.has(key) === true;
+  }
+
+  /** The rows that have each flag from now on; a flag that is not named keeps its rows. */
+  flag(next: Partial<Record<RowFlag, readonly string[]>>): void {
+    for (const [flag, keys] of Object.entries(next)) this.flags.set(flag as RowFlag, new Set(keys));
+    this.emit();
+  }
 
   private area(uid: string): AreaNode | undefined {
     return this.model.areas.find((a) => a.uid === uid);
@@ -157,7 +197,7 @@ export class TreeView {
       for (const uid of set)
         if (!model.folders.has(uid) && this.area(uid) === undefined) set.delete(uid);
     const board = current === null ? undefined : model.boards.get(current);
-    if (shown && board !== undefined && this.at !== current) {
+    if (!this.matches && shown && board !== undefined && this.at !== current) {
       this.at = current;
       for (const f of around(board)) if (!this.isOpen(f.uid)) this.revealed.add(f.uid);
       this.stop = board.key;
@@ -185,7 +225,7 @@ export class TreeView {
       const area = this.area(uid);
       if (area !== undefined) {
         // As by default is not kept: Personal, closed while it is empty, opens with its first board.
-        if (open === byDefault(area)) this.areas.delete(area.key);
+        if (open === this.byDefault(area)) this.areas.delete(area.key);
         else this.areas.set(area.key, open);
       } else if (open) this.opened.add(uid);
       else this.opened.delete(uid);
@@ -257,6 +297,7 @@ export class TreeView {
     add(this.stop, 'stop');
     add(this.marked, 'marked');
     add(this.soft, 'soft');
+    for (const [flag, keys] of this.flags) for (const key of keys) add(key, flag);
     return states;
   }
 

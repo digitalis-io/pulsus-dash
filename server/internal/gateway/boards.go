@@ -312,6 +312,7 @@ func (b *boards) fail(ctx context.Context, op string, err error, submitted json.
 	var ce *core.ConflictError
 	var fe *core.FolderError
 	var me *core.MoveConfirmError
+	var se *core.MoveShareError
 	var ie *core.ImportedError
 	var ee *core.ImportEditedError
 	var ke *core.ImportKeyError
@@ -324,6 +325,8 @@ func (b *boards) fail(ctx context.Context, op string, err error, submitted json.
 		return *invalidFields([]spec.FieldError{{Pointer: "/import/key", MessageKey: importKeyOther}})
 	case errors.As(err, &me):
 		return moveConflict(me)
+	case errors.As(err, &se):
+		return shareConflict(se)
 	case errors.As(err, &fe):
 		return folderRefusal(fe)
 	case errors.Is(err, core.ErrFolderManaged):

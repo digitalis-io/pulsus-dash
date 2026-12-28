@@ -52,6 +52,40 @@ func TestPersonalMembers(t *testing.T) {
 	}
 }
 
+// The members of a move that shows private boards to everybody (IA-029): shares, and the answer that asks for it.
+func TestShareMembers(t *testing.T) {
+	ask := &core.MoveShareError{Boards: 0}
+	const asked = `{"error":{"code":"conflict","message":"the move shows boards to everyone and needs their number","hint":{"reason":"share"}},"boards":0}`
+	zero, twelve := int64(0), int64(12)
+	for _, x := range []struct {
+		method, path, body string
+		err                error
+		code               int
+		want               string
+		shares             *int64
+	}{
+		{"PATCH", foldersPath + "/f1", `{"parent":"root"}`, ask, 409, asked, nil},
+		{"PUT", boardsPath + "/b1/folder", `{"folder":"root","shares":12}`, ask, 409, asked, &twelve},
+		{"PATCH", foldersPath + "/f1", `{"parent":"root","shares":0}`, nil, 200, `{"uid":"f1","title":"Kafka","parent":"root"}`, &zero},
+		{"PUT", boardsPath + "/b1/folder", `{"folder":"root","shares":12}`, nil, 204, "", &twelve},
+		{"PUT", boardsPath + "/b1/folder", `{"folder":"root","shares":true}`, nil, 400,
+			`{"error":{"code":"invalid","message":"invalid request","fields":[{"pointer":"/shares","message_key":"board.json.type"}]}}`, nil},
+	} {
+		f := &fakeFolders{err: x.err}
+		r := call(t, folderServer(f), x.method, x.path, []byte(x.body))
+		if r.code != x.code || (x.want == "") != (len(r.raw) == 0) || (x.want != "" && !jsonEqual(t, r.raw, []byte(x.want))) {
+			t.Errorf("%s %s = %d %s, want %d %s", x.method, x.body, r.code, r.raw, x.code, x.want)
+		}
+		got := f.change.Shares
+		if got == nil {
+			got = f.move.Shares
+		}
+		if (got == nil) != (x.shares == nil) || (got != nil && *got != *x.shares) {
+			t.Errorf("%s %s: shares %v, want %v", x.method, x.body, got, x.shares)
+		}
+	}
+}
+
 func asMap(t *testing.T, v any) map[string]any {
 	t.Helper()
 	b, err := json.Marshal(v)

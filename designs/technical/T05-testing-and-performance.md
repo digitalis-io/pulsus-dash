@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.219-rc · 2026-12-28 |
+| **Version** | 1.220-rc · 2026-12-28 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1114,20 +1114,28 @@ the merge train), nightly (release blocker).
 | `unit:board-tree-after-board` | #877: On a board's page the tree waits for the first panel query, within limits | PR | yes |
 | `unit:stub-folder-parity` | #877: The stub answers `api/fixtures/folders/cases.json` as the server does | PR | yes |
 | `unit:rule-filter-folder` | #877: A move and a rename, of a folder or a board, refetch the rule list’s Board filter | PR | yes |
+| `unit:tree-filter` | #877: Any part of a name whatever its case and accents; matches in open folders, a folder that matches, the cut and the count; the keys, the current board, the open state afterwards; the field in Move to… | PR | yes |
+| `unit:tree-drop-targets` | #877: What takes a dragged row and why not; no drag by touch; folders that open for a drag close again; a drag whose row went away | PR | yes |
+| `unit:tree-undo` | #877: A drop shows at once, stays over a read in between, and goes back with the reason; Undo | PR | yes |
 | `e2e:board-tree` | #877: Open, reload, open a board by pointer and by keyboard, Back, a middle click; folders made, renamed, deleted; a row's menu and dialog by keyboard | PR | yes |
-| `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; link and star stay; a second browser sees it; a slow board's first query goes before the tree | PR | yes |
+| `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; a drop kept and one refused; link and star stay; a second browser sees it; a slow board's first query goes before the tree | PR | yes |
 | `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out in every frame of an unfold; a board in closed folders comes into view from a link, by Back and as Boards opens; a click on a row in view moves nothing | PR | yes |
 | `e2e:board-tree-layout` | #877: 30 and 300 boards at 1440×900 and 1280×640: Explore and Alerts in view; nothing below moves as the tree arrives (< 1 px) | PR | yes |
 | `e2e:board-tree-narrow` | #877: 390×844: five levels, nothing sideways, targets ≥ 24 px, a long press opens the menu; the header's time range is not over the refresh control | PR | yes |
+| `e2e:board-tree-drag` | #877: By the mouse: a drop and Undo, a folder that opens under the drag, Escape, a folder into itself, scrolling at the edges with nothing else moving, Personal's stand-in; a private board is shared by a press only | PR | yes |
+| `e2e:board-tree-filter` | #877: Finds in closed folders, opens a match, Escape brings the tree back, nothing below moves; a match is dragged; axe in both themes | PR | yes |
+| `itest:area-share` | #877: With sign-in on, a move from Personal to Shared without the number of boards everyone would see, or with another, is refused with that number and writes nothing, also beside a board made in the folder; nothing is asked inside an area, nor before sign-in | PR | yes |
+| `unit:area-share` | #877: Undo, a chosen folder and a drop whose folder was shared meanwhile; the server's number in an open dialog, and no answer by a double click | PR | yes |
 | `unit:tree-areas` | #879: Shared and Personal as the first level: defaults, what is remembered, empty ones, keys, menu, the Folder field, the picker, the notice by `private`, the mark | PR | yes |
-| `unit:area-moves` | #879: The server's question and its sentences, no answer by a second Enter; Undo in both directions with slow reads, with alert rules, moved on by someone else, its old folder gone; how long it stays | PR | yes |
+| `unit:area-moves` | #879: The server's question and its sentences, no answer by a second Enter; Undo in both directions with slow reads, which asks what the move asks, with alert rules, moved on by someone else, its old folder gone; how long it stays | PR | yes |
 | `unit:privacy-words` | #879: No text claims privacy while the server doesn't, but for the notice that denies it | PR | yes |
 | `unit:personal-alerts` | #879: A personal board's missing overlays are no failure; an alert without a link, and after moving the board to Shared | PR | yes |
 | `e2e:area-rows` | #879: While the tree scrolls both areas are in sight; a focused or revealed row is never under one that stays; an area closed while its row stays | PR | yes |
-| `e2e:personal-boards-http` | #879: Against the BFF and PostgreSQL: a board with an alert goes to Personal after the question and back by Undo; an alert on a personal board | PR | yes |
+| `e2e:personal-boards-http` | #879: Against the BFF and PostgreSQL: a board with an alert goes to Personal, by a drop too, after the question and back by Undo; an alert on a personal board | PR | yes |
 | `golden:board-areas` | #879: Both themes: both areas, the stand-in, Personal at the top, empty with the notice, Undo; the Move dialog and its question | PR | yes |
-| `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none; the Move and Delete dialogs | PR | yes |
+| `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none, a drag over a folder that takes it and one that can't, the filter; the Move and Delete dialogs | PR | yes |
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
+| `perf:board-tree-filter` | #877: Typing in the filter over 600 boards, first a letter that all have, and clearing it pass the same check | PR | yes |
 | `itest:board-visibility` | #879: A second user against a personal board, deleted and once shared too, a personal folder and the area's root: every board, folder, star and recent route answers byte for byte as for an unused uid, and no list, count or filter changes; every alerting route the same, for the owner too (IA-029, ALR-101) | PR | yes |
 | `unit:board-query-audience` | #879: `TestBoardQueryAudience`, `TestNoBoardSQLInCode`: every statement on boards or folders names its audience and has its filter; planted ones without fail; none outside `server/queries` | PR | yes |
 | `itest:personal-tree` | #879: `TestPersonalTree`, `TestPersonalRootRace`: three first writes at once, 50 rounds, make one root and all succeed; depth, names, 500 folders and 2 000 boards count per area; no request can use the root's uid | PR | yes |
@@ -2073,7 +2081,8 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
-| 1.219-rc | 2026-12-28 | #60 access tokens part A: §7.1 adds the gates `unit:token-format` to `itest:tokens-command`; `itest:api-guide` runs with a token; `itest:sign-in-places` one rule for sessions and tokens |
+| 1.220-rc | 2026-12-28 | #60 access tokens part A: §7.1 adds the gates `unit:token-format` to `itest:tokens-command`; `itest:api-guide` runs with a token; `itest:sign-in-places` one rule for sessions and tokens |
+| 1.219-rc | 2026-12-28 | #877 part 2: §7.1 the tests of dragging and filtering in the board tree |
 | 1.218-rc | 2026-12-28 | #565 part C: §7.1 adds `unit:board-spec-tile-fields`, `unit:tile-fields`, `unit:field-surfaces` and `e2e:tile-fields`; `itest:board-spec-old-binary` v39 |
 | 1.217-rc | 2026-12-28 | #60 part E: §7.1 adds the gates of the day sign-in is turned on, `itest:signin-local-personal` to `e2e:switch-while-editing` |
 | 1.215-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): §7.1 adds `unit:board-spec-min-step`, `unit:min-step` and `unit:import-min-step`; `e2e:board-one-level` a panel with a data interval; `itest:board-spec-old-binary` v37; `itest:rule-link-lifecycle` the data interval in a re-sync's added query and in a pin's new panel |

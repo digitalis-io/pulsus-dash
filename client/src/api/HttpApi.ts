@@ -481,9 +481,10 @@ async function call<T>(request: () => Promise<Result<T>>, ok: number): Promise<T
     const current = (r.error as Partial<WireConflict> | undefined)?.current;
     if (current !== undefined)
       throw new BoardConflictError(toBoard(current), messageOf(r.error, status));
-    // A move that asks first (#879): the counts go with its hint.
+    // A move that asks first (#879, IA-029): the counts go with its hint.
     const { error, ...counts } = (r.error ?? {}) as Partial<ErrorEnvelope>;
-    if (error?.hint?.['reason'] === 'confirm')
+    const reason = error?.hint?.['reason'];
+    if (error !== undefined && (reason === 'confirm' || reason === 'share'))
       throw new ApiError('conflict', error.message, {
         detail: { hint: { ...error.hint, ...counts } },
       });
@@ -779,11 +780,21 @@ export class HttpApi implements Api {
     return required(await call(() => this.client.DELETE('/api/dash/v1/folders/{uid}', init), 200));
   }
 
-  async moveBoard(tenant: string, uid: string, folder: string, confirm = false): Promise<void> {
+  async moveBoard(
+    tenant: string,
+    uid: string,
+    folder: string,
+    confirm = false,
+    shares?: number,
+  ): Promise<void> {
     this.checkTenant(tenant);
     const init = {
       params: { path: { uid } },
-      body: confirm ? { folder, confirm } : { folder },
+      body: {
+        folder,
+        ...(confirm ? { confirm } : {}),
+        ...(shares === undefined ? {} : { shares }),
+      },
     };
     await call(() => this.client.PUT('/api/dash/v1/boards/{uid}/folder', init), 204);
   }

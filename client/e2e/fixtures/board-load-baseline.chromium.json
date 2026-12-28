@@ -27,6 +27,7 @@
   "GET image /assets/plus-{hash}.svg": 1,
   "GET image /assets/refresh-cw-{hash}.svg": 1,
   "GET image /assets/scroll-text-{hash}.svg": 1,
+  "GET image /assets/search-{hash}.svg": 1,
   "GET image /assets/send-{hash}.svg": 1,
   "GET image /assets/settings-{hash}.svg": 1,
   "GET image /assets/share-2-{hash}.svg": 1,

@@ -4,8 +4,8 @@
  * a board unless Personal is private.
  */
 import type { Api } from '../../api/Api';
-import { isApiError } from '../../api/types';
-import { areaOf, pathText, type ParentNode, type TreeNode } from './model';
+import { isApiError, type BoardTree } from '../../api/types';
+import { areaOf, boardsIn, pathText, type ParentNode, type TreeNode } from './model';
 import { tt } from './text';
 
 /** Alert rules a move is about: how many the user can read, and whether there are others. */
@@ -31,19 +31,62 @@ export interface Moved {
   readonly refiled: boolean;
 }
 
+/** What the user has answered already. */
+export interface Answer {
+  /** Others may lose what the server said. */
+  readonly confirm?: boolean;
+  /** So many boards everyone may see. */
+  readonly shares?: number;
+}
+
 export async function sendMove(
   api: Api,
   tenant: string,
   node: TreeNode,
   to: ParentNode,
-  confirm: boolean,
+  { confirm = false, shares }: Answer = {},
 ): Promise<void> {
-  if (node.kind === 'board') await api.moveBoard(tenant, node.uid, to.uid, confirm);
+  if (node.kind === 'board') await api.moveBoard(tenant, node.uid, to.uid, confirm, shares);
   else
     await api.updateFolder(tenant, node.uid, {
       parent: to.uid,
       ...(confirm ? { confirm } : {}),
+      ...(shares === undefined ? {} : { shares }),
     });
+}
+
+/** `tree` with rows moved: by the row's key, the folder or area it goes to. */
+export function withMoves(tree: BoardTree, moves: ReadonlyMap<string, string>): BoardTree {
+  if (moves.size === 0) return tree;
+  return {
+    ...tree,
+    folders: tree.folders.map((f) => ({ ...f, parent: moves.get(`f:${f.uid}`) ?? f.parent })),
+    boards: tree.boards.map((b) => ({ ...b, folder: moves.get(`b:${b.uid}`) ?? b.folder })),
+  };
+}
+
+/**
+ * As far as this tree knows, the move shows to other people what only its owner saw: it waits for a press that
+ * says so. The server has the last word (`shareOf`).
+ */
+export const publishes = (node: TreeNode, to: ParentNode, isPrivate: boolean): boolean =>
+  isPrivate && areaOf(node).personal && !areaOf(to).personal;
+
+/** The boards everyone would see; undefined: a cut tree doesn't say. */
+export const publishCount = (node: TreeNode, whole: boolean): number | undefined =>
+  node.kind === 'board' ? 1 : whole ? boardsIn(node) : undefined;
+
+export function publishText(node: TreeNode, n: number | undefined): string {
+  if (node.kind === 'board' || n === 0) return tt('share.it');
+  if (n === undefined) return tt('share.some');
+  return tt(`share.${n === 1 ? 'one' : 'many'}`, { n });
+}
+
+/** The boards the server says everyone would see, when `e` asks about that: nothing was written. */
+export function shareOf(e: unknown): number | null {
+  const hint = isApiError(e, 'conflict') ? e.detail.hint : undefined;
+  const boards = hint?.['boards'];
+  return hint?.['reason'] === 'share' && typeof boards === 'number' ? boards : null;
 }
 
 function ruleCount(v: unknown): RuleCount {
@@ -89,8 +132,7 @@ export function lossTexts(loss: Loss, node: TreeNode, isPrivate: boolean): strin
 
 /** The status line after a move. */
 export function movedText(node: TreeNode, to: ParentNode, isPrivate: boolean): string {
-  const shared = areaOf(node).personal && !areaOf(to).personal;
-  return shared && isPrivate
+  return publishes(node, to, isPrivate)
     ? tt('did.share', { title: node.title })
     : tt('did.move', { title: node.title, to: to.title });
 }

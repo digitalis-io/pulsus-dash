@@ -123,7 +123,7 @@ export function BoardsNav({
       {children}
       <span className={cx(styles['tools'])}>
         {part !== null && (
-          <part.AddButton tenant={tenant} className={cx(styles['tool'])} onAsk={setAsk} />
+          <part.TreeTools tenant={tenant} className={cx(styles['tool'])} onAsk={setAsk} />
         )}
         <Button
           variant="ghost"
