@@ -17,7 +17,7 @@ import { MAX_SUBJECT, normaliseName, portableRegexIssue } from '../vis/fields';
 import { compileRegex, fullMatch } from '../vis/regexVm';
 import { text } from './json';
 import { quoteRegex } from './regex';
-import { channels } from './thresholds';
+import { channels, colourState } from './thresholds';
 
 /** A colour of a file: one of ours, `none` for one without a hue, null for text that isn't one. */
 export type NearColour = ColourToken | 'none' | null;
@@ -53,6 +53,11 @@ const HUES = COLOUR_TOKENS.map((_, i) =>
 );
 
 const byte = (v: number): string => Math.min(255, v).toString(16).padStart(2, '0');
+const hexOf = (rgb: readonly number[]): string => `#${rgb.map(byte).join('')}`;
+function hueOf(rgb: readonly number[]): number {
+  const [, a, b] = oklabOf(hexOf(rgb));
+  return degrees(a, b);
+}
 
 export function nearColour(colour: string): NearColour {
   const c = colour.trim().toLowerCase();
@@ -60,9 +65,9 @@ export function nearColour(colour: string): NearColour {
   if (Object.hasOwn(NAMED, name)) return NAMED[name] ?? null;
   const rgb = channels(c);
   if (rgb === null) return null;
-  const [, a, b] = oklabOf(`#${rgb.map(byte).join('')}`);
+  const [, a, b] = oklabOf(hexOf(rgb));
   if (Math.hypot(a, b) < GREY) return 'none';
-  const hue = degrees(a, b);
+  const hue = hueOf(rgb);
   const far = HUES.map((of) => Math.min(...of.map((h) => apart(hue, h))));
   return COLOUR_TOKENS[far.indexOf(Math.min(...far))] ?? null;
 }
@@ -122,6 +127,77 @@ export function surelyCovers(a: FieldMatcher, b: FieldMatcher): boolean {
   const name = normaliseName(b.name ?? '');
   if (a.by === 'name') return normaliseName(a.name ?? '') === name;
   return a.by === 'regex' && isPlainName(name) && patternTakes(a.pattern, name) === true;
+}
+
+/** What a colour of ours reads as beside others: a trouble by how bad it is, healthy below 0, else 0. */
+const READS_AS: Readonly<Partial<Record<ColourToken, number>>> = {
+  'series-6': 3,
+  'series-2': 2,
+  'series-8': 1,
+  'series-3': -1,
+};
+const TROUBLE = { ok: 0, watch: 1, degraded: 2, failing: 3 } as const;
+
+/** The nearest of ours to `source`, which would be `token`, that is not `taken`; `token` where there is none. */
+function nextNearest(
+  source: string,
+  token: ColourToken,
+  kind: DataVisKind,
+  taken: ReadonlySet<ColourToken>,
+): ColourToken {
+  const as = (t: ColourToken): number => READS_AS[t] ?? 0;
+  // One that reads as trouble in the source never comes to read as less, and another never as trouble.
+  const bad = TROUBLE[colourState(source).state] || as(token);
+  const free = tokensOf(kind).filter((t) => !taken.has(t) && (bad > 0 ? as(t) >= bad : as(t) <= 0));
+  const rgb = channels(source.trim().toLowerCase());
+  // A name is of our own colour for it.
+  const from = rgb === null ? (HUES[COLOUR_TOKENS.indexOf(token)] ?? []) : [hueOf(rgb)];
+  const far = (t: ColourToken): number =>
+    Math.min(
+      ...(HUES[COLOUR_TOKENS.indexOf(t)] ?? []).flatMap((h) => from.map((x) => apart(x, h))),
+    );
+  return (
+    free.reduce<ColourToken | null>(
+      (best, t) => (best === null || far(t) < far(best) ? t : best),
+      null,
+    ) ?? token
+  );
+}
+
+/**
+ * `reads` of one panel with the colours of the source told apart where they can be (T28-009): of several that are one of
+ * ours, the first keeps it and each other takes the nearest that is free (`nextNearest`), else they share it. One colour of
+ * the source stays one here. A colour that a later override replaces takes no place.
+ */
+export function apartColours(reads: readonly Read[], kind: DataVisKind): Read[] {
+  const shown = reads.filter(
+    (r, i) =>
+      r.set.colour !== undefined &&
+      !reads.slice(i + 1).some((x) => x.set.colour !== undefined && surelyCovers(x.match, r.match)),
+  );
+  const named = (r: Read): string => (r.source ?? '').trim().toLowerCase();
+  const to = new Map<string, ColourToken>();
+  const taken = new Set<ColourToken>();
+  const later: (readonly [string, ColourToken])[] = [];
+  for (const r of shown) {
+    const token = r.set.colour?.token as ColourToken | undefined;
+    const source = named(r);
+    if (token === undefined || source === '' || to.has(source)) continue;
+    to.set(source, token);
+    if (taken.has(token)) later.push([source, token]);
+    else taken.add(token);
+  }
+  for (const [source, token] of later) {
+    const next = nextNearest(source, token, kind, taken);
+    to.set(source, next);
+    taken.add(next);
+  }
+  return reads.map((r) => {
+    const token = r.set.colour === undefined ? undefined : to.get(named(r));
+    return token === undefined || token === r.set.colour?.token
+      ? r
+      : { ...r, set: { ...r.set, colour: { mode: 'fixed', token } } };
+  });
 }
 
 /** `r` without its colour. */

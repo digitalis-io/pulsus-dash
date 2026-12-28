@@ -3,9 +3,9 @@
  * override for the names of one colour, and the notes say what isn't carried over.
  */
 import { describe, expect, it } from 'vitest';
-import type { DataPanelSpec, FieldOverride } from '../api/types';
+import type { DataPanelSpec, DataVisKind, FieldOverride } from '../api/types';
 import { compileRegex, fullMatch } from '../vis/regexVm';
-import { cutOverrides, joinColours, mayMeet, nearColour } from './colours';
+import { apartColours, cutOverrides, joinColours, mayMeet, nearColour, ownColour } from './colours';
 import { convertBoard } from './convert';
 import { readSource } from './read';
 import type { Note } from './report';
@@ -69,6 +69,95 @@ describe('unit:import-colours', () => {
       expect(nearColour(x), x).toBe('none');
     for (const x of ['', 'url(x)', 'rgba(1, 2, 3, 0)', hex(1, 2, 3, 0)])
       expect(nearColour(x), x).toBeNull();
+  });
+
+  describe('two colours of the file that are one of ours', () => {
+    const tokens = (kind: DataVisKind, ...colours: string[]): (string | undefined)[] =>
+      apartColours(
+        colours.map((source, i) => ({
+          match: { by: 'name', name: String(i) },
+          set: { colour: ownColour(source, kind) ?? { mode: 'fixed', token: 'series-1' } },
+          source,
+        })),
+        kind,
+      ).map((r) => r.set.colour?.token?.slice(-1));
+
+    it('the first keeps the nearest, the next takes the nearest one that is free', () => {
+      expect(tokens('line', 'green', 'light-green')).toEqual(['3', '5']);
+      // One that comes later keeps its own: only a clash moves.
+      expect(tokens('line', 'green', 'light-green', hex(110, 208, 224))).toEqual(['3', '1', '5']);
+      // The same colour stays the same.
+      expect(tokens('line', 'green', 'dark-green', 'Green ', 'dark-green')).toEqual([
+        '3',
+        '5',
+        '3',
+        '5',
+      ]);
+      expect(tokens('line', 'blue', 'light-blue', 'dark-blue')).toHaveLength(3);
+      expect(new Set(tokens('line', 'blue', 'light-blue', 'dark-blue')).size).toBe(3);
+    });
+
+    it('a trouble never comes to read as less, and no other as trouble: they share then', () => {
+      expect(tokens('line', 'red', 'dark-red')).toEqual(['6', '6']);
+      expect(tokens('line', 'orange', 'dark-orange')).toEqual(['2', '6']);
+      expect(tokens('line', 'orange', 'dark-orange', 'red')).toEqual(['2', '2', '6']);
+      // A yellow that is nearest to our ochre is still a yellow: olive is free for it, not for the orange.
+      const yellow = hex(234, 184, 57);
+      expect(tokens('line', 'orange', yellow, 'red')).toEqual(['2', '8', '6']);
+      expect(tokens('line', yellow, 'orange', 'red')).toEqual(['2', '2', '6']);
+      const greens = ['green', 'light-green', 'dark-green', 'super-light-green', 'semi-dark-green'];
+      const got = tokens('line', ...greens, hex(80, 200, 90));
+      // Teal, blue, violet and magenta; the sixth shares.
+      expect(new Set(got.slice(0, 5)).size).toBe(5);
+      expect(got.some((n) => ['2', '6', '8'].includes(n ?? ''))).toBe(false);
+      expect(got[5]).toBe('3');
+    });
+
+    it('a stat’s tiles stay within its calm colours', () => {
+      const got = tokens(
+        'stat',
+        'green',
+        'light-green',
+        'dark-green',
+        'blue',
+        'light-blue',
+        'dark-blue',
+      );
+      expect(got.every((n) => ['1', '3', '4', '5', '7'].includes(n ?? ''))).toBe(true);
+      expect(new Set(got).size).toBe(5);
+    });
+
+    it('in a panel: told apart, without a note; past the room for overrides they share', async () => {
+      const over = (n: number) => [
+        ...Array.from({ length: n }, (_, i) =>
+          byName(`u${String(i)}`, { id: 'unit', value: 'bytes' }),
+        ),
+        byName('a', fixed('green')),
+        byName('b', fixed('light-green')),
+      ];
+      const of = (n: number) =>
+        made({ type: 'timeseries', fieldConfig: { defaults: {}, overrides: over(n) } });
+      const few = await of(0);
+      expect(few.vis.fields?.overrides).toEqual([own('a', 3), own('b', 5)]);
+      expect(args(few.notes, 'coloursShared')).toBeUndefined();
+      const full = await of(31);
+      expect(full.vis.fields?.overrides).toHaveLength(32);
+      expect(args(full.notes, 'overridesCut')).toBeUndefined();
+      expect(args(full.notes, 'coloursShared')).toEqual({ count: 2, tokens: 'green' });
+      // A colour that a later override replaces takes no place.
+      const again = await made({
+        type: 'timeseries',
+        fieldConfig: {
+          defaults: {},
+          overrides: [
+            byName('a', fixed('green')),
+            byName('a', fixed('red')),
+            byName('b', fixed('light-green')),
+          ],
+        },
+      });
+      expect(again.vis.fields?.overrides).toEqual([own('a', 6), own('b', 3)]);
+    });
   });
 
   it('names of one colour are one anchored, escaped pattern; a longer list is several', () => {
