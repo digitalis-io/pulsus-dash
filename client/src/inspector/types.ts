@@ -38,6 +38,8 @@ export interface InspectOrigin {
   readonly unit: Unit | null;
   /** A line's field formats by series key (#421, ADR-0071); absent = `unit` for every series. */
   readonly formats?: FieldFormats | null;
+  /** The colours given to a panel's series or tiles, 0..7 by key (T28-004); absent: each has its key's. */
+  readonly colours?: Readonly<Record<string, number>>;
 }
 
 /**

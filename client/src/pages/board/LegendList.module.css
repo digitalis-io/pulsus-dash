@@ -33,6 +33,10 @@
 }
 
 .entry {
+  position: relative;
+  /* The swatch's centre, for its button in Edit mode: no nearer than half of that to the list's edge. */
+  --swatch-x: calc(var(--size-target-min) / 2);
+
   display: flex;
   min-width: 0;
   max-width: 100%;

@@ -14,7 +14,13 @@
  * matched (no cycles). Precedence, lowest first: the built-in and panel properties, `defaults`,
  * then every matching override in list order, each property replaced whole.
  */
-import type { FieldConfig, FieldMatcher, LineStyleOptions, PanelVis } from '../api/types';
+import type {
+  FieldColour,
+  FieldConfig,
+  FieldMatcher,
+  LineStyleOptions,
+  PanelVis,
+} from '../api/types';
 import { seriesName, type Labels, type StatTile } from '../data/frames';
 import type { FieldFormat } from '../engine/api';
 import type { Unit } from '../i18n/format';
@@ -73,6 +79,8 @@ export interface ResolvedField {
   readonly matchedBy: readonly number[];
   /** A line series' own style keys (#565): each matching override's over the ones before it. */
   readonly style: LineStyleOptions | null;
+  /** 0..7: a colour of its own (board spec v42, T28-004); absent: none. */
+  readonly colour?: number;
 }
 
 /** A regex subject over this many code points never matches. */
@@ -360,12 +368,19 @@ export function fieldsKindOf(kind: PanelVis['kind']): FieldsKind {
   }
 }
 
+/** The index, 0..7, of a stored colour; undefined for none, or one that only a newer version knows. */
+function colourIndexOf(c: FieldColour | undefined): number | undefined {
+  const i = /^series-([1-8])$/.exec(c?.token ?? '')?.[1];
+  return i === undefined ? undefined : Number(i) - 1;
+}
+
 /**
  * Every field's resolved properties (T28-001): the panel unit (`panelUnits`, rated per the field's
  * own ref, T22-017), a stat's `options.min`/`max`, then `defaults` (min and max on a line only),
  * then each matching override in order; an override's unit is rated when its field's ref was; a
  * display name renders its `{{label}}`s on the field's labels; the axis placement is a line's, as is
- * the style, whose keys merge one by one (T28 §6, #565).
+ * the style, whose keys merge one by one (T28 §6, #565); the colour is a stat's default one, then the last override's
+ * (T28-004), and none on a table, a gauge or a bullet.
  */
 export function resolveFields(
   vis: PanelVis,
@@ -381,6 +396,7 @@ export function resolveFields(
   // A table's numbers have the units of any value, never a heatmap's bounds.
   const drawn = kind === 'stat' ? kind : 'line';
   const unitBy = [panelUnits(vis, drawn, false).value, panelUnits(vis, drawn, true).value] as const;
+  const coloured = !table && kind !== 'tiles';
   const own = line ? d : kind === 'stat' ? vis.options : undefined;
   const baseMin = own?.min ?? null;
   const baseMax = own?.max ?? null;
@@ -398,6 +414,7 @@ export function resolveFields(
     let axisPlacement: ResolvedField['axisPlacement'] = 'left';
     let placementSet = false;
     let style: LineStyleOptions | null = null;
+    let colour = kind === 'stat' ? colourIndexOf(d?.colour) : undefined;
     const matchedBy: number[] = [];
     if (overrides.length > 0) {
       const shown = normaliseName(f.shownName);
@@ -425,6 +442,7 @@ export function resolveFields(
           placementSet = true;
         }
         if (line && s.style !== undefined) style = overStyle(style, s.style);
+        if (coloured) colour = colourIndexOf(s.colour) ?? colour;
       });
     }
     return {
@@ -440,6 +458,7 @@ export function resolveFields(
       placementSet,
       matchedBy,
       style,
+      ...(colour === undefined ? {} : { colour }),
     };
   });
 }

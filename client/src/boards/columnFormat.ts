@@ -5,7 +5,13 @@
  * mechanism: `vis.fields.overrides`. What is set here is what shows: a value that a later override (a
  * pattern, a type) would replace goes after that one. Pure.
  */
-import type { DataPanelSpec, FieldConfig, FieldMatcher, FieldProps } from '../api/types';
+import type {
+  DataPanelSpec,
+  FieldColour,
+  FieldConfig,
+  FieldMatcher,
+  FieldProps,
+} from '../api/types';
 import { normaliseName, type FieldInfo } from '../vis/fields';
 import type { PanelUnit } from '../vis/units';
 import {
@@ -30,44 +36,59 @@ export interface ColumnPatch {
   readonly unit?: PanelUnit | null;
   readonly decimals?: number | null;
   readonly noValue?: string | null;
+  /** A series' own colour, set from its swatch in the legend (T28-004); a table's column has none. */
+  readonly colour?: FieldColour | null;
 }
 
-/** Whether `m` names column `c` and nothing else: its id, or its built-in header. */
-function names(m: FieldMatcher | null, c: FieldInfo): boolean {
+/** How one field alone is matched: the names that are its own, and the one a new override of it has. */
+export interface FieldTarget {
+  readonly own: readonly string[];
+  readonly name: string;
+}
+
+/** A column goes by its id; its built-in header names it as well. */
+const columnTarget = (c: FieldInfo): FieldTarget => ({ own: [c.key, c.shownName], name: c.key });
+
+/** Whether `m` names the field of `to` and nothing else: a column's id, or its built-in header. */
+function names(m: FieldMatcher | null, to: FieldTarget): boolean {
   if (m?.by !== 'name' || m.name === undefined) return false;
   const name = normaliseName(m.name);
-  return name === normaliseName(c.key) || name === normaliseName(c.shownName);
+  return to.own.some((x) => normaliseName(x) === name);
 }
 
 /** What the overrides of column `c` alone set, the last of each property. */
 export const ownFormat = (fields: FieldConfig | undefined, c: FieldInfo): FieldProps =>
   Object.assign(
     {},
-    ...(fields?.overrides ?? []).filter((o) => names(o.match, c)).map((o) => o.set),
+    ...(fields?.overrides ?? []).filter((o) => names(o.match, columnTarget(c))).map((o) => o.set),
   ) as FieldProps;
 
 /** The last card of `c` alone, the one its settings go to. */
 export const cardOf = (cards: readonly FieldCard[], c: FieldInfo): FieldCard | undefined =>
-  cards.findLast((x) => names(x.valid, c));
+  cards.findLast((x) => names(x.valid, columnTarget(c)));
 
 /** A new card of column `c`; null when its id can't be a matcher (over 256 characters). */
-export function columnCard(vis: Vis, c: FieldInfo): FieldCard | null {
-  const match: FieldMatcher = { by: 'name', name: c.key };
+export const columnCard = (vis: Vis, c: FieldInfo): FieldCard | null =>
+  cardFor(vis, columnTarget(c));
+
+function cardFor(vis: Vis, to: FieldTarget): FieldCard | null {
+  const match: FieldMatcher = { by: 'name', name: to.name };
   return matchError(vis, match) === null ? newCard(match, match) : null;
 }
 
-/** `cards` with `patch` applied to column `c`; null when there is no room for its override. */
+/** `cards` with `patch` applied to column `c`, or to the field that `to` names; null when there is no room for its override. */
 export function formatCards(
   vis: Vis,
   cards: readonly FieldCard[],
   c: FieldInfo,
   patch: ColumnPatch,
+  to: FieldTarget = columnTarget(c),
 ): readonly FieldCard[] | null {
   let next = cards;
   for (const id of Object.keys(patch) as (keyof ColumnPatch)[]) {
     const value = patch[id];
     if (value === undefined) continue;
-    const own = next.filter((x) => names(x.valid, c));
+    const own = next.filter((x) => names(x.valid, to));
     const without = (x: FieldCard): FieldCard =>
       own.includes(x) && x.set[id] !== undefined ? { ...x, set: withoutProp(x.set, id) } : x;
     if (value === null) {
@@ -81,7 +102,7 @@ export function formatCards(
     );
     const at = next.findLastIndex((x, i) => i > over && own.includes(x));
     if (at < 0) {
-      const card = columnCard(vis, c);
+      const card = cardFor(vis, to);
       if (card === null) return null;
       next = [...next.map(without), { ...card, set: { [id]: value } }];
     } else {
@@ -95,6 +116,13 @@ export function formatCards(
     return was === undefined || was === x || !isDraft(x) || isDraft(was);
   });
   return next.length > MAX_FIELD_OVERRIDES ? null : next;
+}
+
+/** `vis` with the field configuration `fields` in place of its own; undefined: none. */
+export function withFields(vis: Vis, fields: FieldConfig | undefined): Vis {
+  const rest = { ...vis };
+  delete rest.fields;
+  return fields === undefined ? rest : { ...rest, fields };
 }
 
 const storedIds = (cards: readonly FieldCard[]): number[] =>
@@ -119,8 +147,9 @@ export function formatColumn(
   held: HeldFields | null,
   c: FieldInfo,
   patch: ColumnPatch,
+  to: FieldTarget = columnTarget(c),
 ): { readonly vis: Vis; readonly held: HeldFields | null } | null {
   const cards = reconcile([], vis.fields?.overrides);
-  const next = formatCards(vis, cards, c, patch);
+  const next = formatCards(vis, cards, c, patch, to);
   return next === null ? null : storeCards(vis, held, cards, next);
 }

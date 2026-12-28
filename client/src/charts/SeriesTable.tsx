@@ -6,7 +6,7 @@
  * a threshold shows its state colour, glyph and hidden state name (VIZ-067, T02-003). `beside`: the form for the
  * right of a chart (#888, T22-019), with columns of a fixed width.
  */
-import type { JSX } from 'react';
+import type { ButtonHTMLAttributes, JSX, ReactNode } from 'react';
 import type { FieldFormats, ThresholdState, Unit } from '../engine/api';
 import type { SwatchShape } from '../vis/style';
 import type { SeriesRow, SortColumn, SortState } from '../explore/seriesRows';
@@ -75,6 +75,15 @@ export interface SeriesTableProps {
    * whole in the row's title, and there are no Select toggles (T25-016).
    */
   readonly beside?: boolean;
+  /** In Edit mode: the button over a row's swatch that sets its colour (T28-004); absent: the swatch is the row's. */
+  readonly swatchEdit?: SwatchEdit | undefined;
+}
+
+/** What makes a legend's swatches buttons of their own. */
+export interface SwatchEdit {
+  readonly button: (r: SeriesRow) => ReactNode;
+  /** For the row's own button: the key that goes to its swatch's, and the text that says so. */
+  readonly rowKeys: Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-describedby' | 'onKeyDown'>;
 }
 
 /**
@@ -255,6 +264,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
                     />
                   )}
                   <td className={cx(styles['seriesCell'])}>
+                    {p.onIsolate !== null && p.swatchEdit?.button(r)}
                     {p.onIsolate === null ? (
                       <span className={cx(styles['rowText'])}>
                         {swatch}
@@ -264,6 +274,8 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
                       <button
                         type="button"
                         className={cx(styles['rowButton'])}
+                        {...p.swatchEdit?.rowKeys}
+                        data-row-button=""
                         aria-pressed={r.key === p.isolatedKey}
                         onClick={() => {
                           p.onIsolate?.(r.key);

@@ -11,7 +11,7 @@ import { valueRampLut } from '../../vis/colourBy';
 
 // The series colour index lives in a module without the token CSS, so the e2e specs import it too
 // (#173 Part 3b).
-export { LEVEL_COLOUR, LEVEL_LABELS, seriesColourIndex } from './seriesColour';
+export { LEVEL_COLOUR, LEVEL_LABELS, seriesColourIndex, seriesColourOf } from './seriesColour';
 
 export interface ThemeColours {
   background: string;

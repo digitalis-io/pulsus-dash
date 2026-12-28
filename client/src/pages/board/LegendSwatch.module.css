@@ -1,0 +1,84 @@
+/* The button over a legend's swatch in Edit mode (#888 D4): 24 px to press, without a face of its own; a fine ring
+   around the swatch says that it can be pressed. It takes no room, so nothing moves between View and Edit mode.
+   `--swatch-x` is the swatch's centre from the row's start, given by the legend. */
+.button {
+  position: absolute;
+  /* Above the row button's whole-row hit area. */
+  z-index: 1;
+  width: var(--size-target-min);
+  height: var(--size-target-min);
+  margin-inline-start: calc(var(--swatch-x) - var(--size-target-min) / 2);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.button::before {
+  position: absolute;
+  inset: var(--space-0-5);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius-xs);
+  content: '';
+}
+
+.button:hover::before,
+.button[aria-expanded='true']::before {
+  border-color: var(--text);
+}
+
+.button:focus-visible {
+  outline: none;
+}
+
+.button:focus-visible::before {
+  border-color: transparent;
+  outline: var(--size-focus-ring) solid var(--focus);
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.picker {
+  /* Eight swatches of 24 px with 8 px between, the ring's room and the padding. */
+  width: calc(
+    var(--size-target-min) * 8 + var(--space-2) * 7 + var(--space-1) + var(--space-3) * 2
+  );
+  padding: var(--space-3);
+}
+
+.title {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.series {
+  overflow: hidden;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chosen {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.problem {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.actions {
+  display: flex;
+  justify-content: space-between;
+  /* The texts stand under the swatches' edges. */
+  margin-inline: calc(-1 * var(--space-3));
+}

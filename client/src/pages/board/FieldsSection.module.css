@@ -250,6 +250,11 @@
   background: var(--state-colour);
 }
 
+/* The eight colours in one row. */
+.wide {
+  grid-column: 1 / -1;
+}
+
 /* A choice row is as wide as its choices, with its Remove beside it. */
 .fit {
   justify-self: start;

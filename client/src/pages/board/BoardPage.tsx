@@ -58,7 +58,9 @@ import { boardKeyAction } from '../../boards/boardKeys';
 import { BoardHealthContext, useBoardHealthStore } from '../../boards/boardHealth';
 import { BoardRunProvider } from '../../boards/boardRun';
 import { boardTimeInit, isTimeReady, type TimeTarget } from '../../boards/boardTime';
-import { formatColumn } from '../../boards/columnFormat';
+import { formatColumn, withFields } from '../../boards/columnFormat';
+import { seriesTarget } from '../../boards/seriesTarget';
+import type { OnSeriesColour } from './LegendSwatch';
 import {
   allPanels,
   blockedText,
@@ -720,6 +722,25 @@ function BoardEditor({
     },
     [],
   );
+  // A series' colour from its swatch in the legend (#888, T28-004).
+  const onColour = useCallback<OnSeriesColour>((id, series, all, colour, how) => {
+    const { draft: now, held } = latestState.current;
+    const p = allPanels(now).find((x) => x.panel.id === id)?.panel;
+    if (p === undefined || !isDataPanel(p)) return 'full';
+    const to = seriesTarget(series, all);
+    if (typeof to === 'string') return to;
+    const was = { fields: p.vis.fields, held: held[id] ?? null };
+    const next = formatColumn(p.vis, was.held, series, { colour }, to);
+    if (next === null) return 'full';
+    if (how === 'set')
+      dispatch({ type: 'updatePanel', id, patch: { vis: next.vis }, held: next.held });
+    return () => {
+      const at = allPanels(latestState.current.draft).find((x) => x.panel.id === id)?.panel;
+      if (at === undefined || !isDataPanel(at)) return;
+      const vis = withFields(at.vis, was.fields);
+      dispatch({ type: 'updatePanel', id, patch: { vis }, held: was.held });
+    };
+  }, []);
   // The Inspector (T25-001, T25-012): it closes when its panel goes or its query or vis changes.
   const draft = s.draft;
   const originKey = useCallback(
@@ -746,6 +767,7 @@ function BoardEditor({
     onRemove,
     onVis,
     onColumn,
+    onColour,
     ...(editRun?.id === p.id
       ? { runTexts: editRun.texts, runSeq: editRun.seq, runDegraded: editRun.degraded }
       : {}),

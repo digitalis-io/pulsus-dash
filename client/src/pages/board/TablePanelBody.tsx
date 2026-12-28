@@ -30,6 +30,7 @@ import type { FieldInfo } from '../../vis/fields';
 import { columnInfos, withFormats } from '../../vis/table/columns';
 import { tableRowTarget } from '../../vis/table/rowTarget';
 import { tableState, writeOptions, type TableState } from '../../vis/table/tableState';
+import type { OnSeriesColour } from './LegendSwatch';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { ColumnFormatPopover } from './ColumnFormatPopover';
@@ -54,6 +55,8 @@ export interface PanelTableBody {
     patch: ColumnPatch,
     how: 'set' | 'typing' | 'check',
   ) => boolean;
+  /** Sets a series' colour from its swatch in a time chart's legend (T28-004); not a table's. */
+  readonly onColour?: OnSeriesColour;
   /** The editor's preview: its columns are edited whatever the mode of the board behind. */
   readonly preview?: boolean;
   /** False in the editor preview: rows select and inspect nothing. */

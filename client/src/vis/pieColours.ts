@@ -3,7 +3,7 @@
  * palette's eight last. A part keeps its own colour (`seriesColourIndex`, from its key) where it is
  * free, and the others take the next free one after theirs. Parts are asked in the order of their
  * keys, so neither a value nor the order on screen changes a colour. A level keeps its level's colour, so
- * two parts of one level share it; a part in a state colour takes none. Past eight parts (a pie
+ * two parts of one level share it; so does a part whose colour a person chose (T28-004), before a level's; a part in a state colour takes none. Past eight parts (a pie
  * draws six at most, T22-009) a part has its own colour again.
  */
 import type { CategoryRow } from '../data/frames';
@@ -24,7 +24,7 @@ export function withPartColours(rows: readonly CategoryRow[]): CategoryRow[] {
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const free: CategoryRow[] = [];
   for (const r of plain) {
-    const level = levelColourIndex(r.labels);
+    const level = r.colourIndex ?? levelColourIndex(r.labels);
     if (level === null) free.push(r);
     else give(r, level);
   }

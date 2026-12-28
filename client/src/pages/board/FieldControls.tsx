@@ -5,19 +5,23 @@
  */
 import { useMemo, useState, type JSX } from 'react';
 import type { FieldProps } from '../../api/types';
+import { COLOUR_TOKENS, type ColourToken } from '../../boards/fields';
 import { withoutProp, type FieldPropId } from '../../boards/fieldsEditor';
+import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select, type SelectOption } from '../../kit/Select';
 import { Stepper } from '../../kit/Stepper';
+import { ColourField } from './ColourField';
 import styles from './FieldsSection.module.css';
 import { ControlError, parseNumberText, Segmented, TextControl, type Parsed } from './StyleFields';
 import { columnUnitChoices, unitChoices, unitName } from './UnitField';
 
 const SIDES = ['left', 'right', 'hidden'] as const;
 
-export const propName = (id: FieldPropId): string => t(`editor.fields.${id}`);
+export const propName = (id: FieldPropId): string =>
+  id === 'colour' ? tp('editor.fields.colour') : t(`editor.fields.${id}`);
 
 /** The choice of no unit of its own. */
 const NONE = 'none-of-its-own';
@@ -174,6 +178,9 @@ export function PropControl(p: {
   readonly placeholder?: string;
   /** `UnitControl`'s `none`. */
   readonly none?: string;
+  /** The colours to choose from, and where the chosen one doesn't show. */
+  readonly tokens?: readonly ColourToken[];
+  readonly note?: string | null;
   readonly onCommit: (id: FieldPropId, v: unknown, typing: boolean) => void;
 }): JSX.Element {
   const { id, set, readOnly, error: shown } = p;
@@ -183,6 +190,22 @@ export function PropControl(p: {
   const label = p.label ?? propName(id);
   const text = { label, error: shown, readOnly } as const;
   switch (id) {
+    case 'colour':
+      return (
+        <>
+          <ColourField
+            label={label}
+            tokens={p.tokens ?? COLOUR_TOKENS}
+            value={set.colour?.token ?? null}
+            readOnly={readOnly}
+            note={p.note ?? null}
+            onChange={(c) => {
+              commit(c, false);
+            }}
+          />
+          <ControlError error={shown} />
+        </>
+      );
     case 'unit':
       return (
         <UnitControl

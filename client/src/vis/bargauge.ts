@@ -171,7 +171,7 @@ export function bargaugeModel(
   );
   const rows = scales === undefined ? c.rows : judgedOnly(c.rows, scales);
   const sorted = b.sort === 'worst' ? sortWorst(rows) : rows;
-  const all = f === null ? sorted : sorted.map(f.named);
+  const all = f === null ? sorted : sorted.map(f.shown);
   const shared = all.filter((r) => scales?.[r.key] === undefined);
   const spec: BargaugeSpec = {
     kind: 'bargauge',

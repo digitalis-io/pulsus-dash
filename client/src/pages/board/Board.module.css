@@ -1458,6 +1458,16 @@
 
 /* A compact legend item is a chip (#282 Part 2a §4.5) tinted with its series colour at
    `opacity.chip` (a pseudo-element: no colour is mixed in CSS); its text stays `text`. */
+.legendEntry {
+  position: relative;
+  /* The swatch's centre, for its button in Edit mode. */
+  --swatch-x: calc(var(--space-2) + var(--space-3) / 2);
+}
+
+.legendEntry:has([data-shape]) {
+  --swatch-x: var(--space-4);
+}
+
 .legendItem {
   position: relative;
   isolation: isolate;

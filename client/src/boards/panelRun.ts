@@ -625,11 +625,38 @@ function withFit(
 
 const rowsOf = new WeakMap<ExploreResult, Map<string | null, readonly SeriesRow[]>>();
 
-/** seriesRows(result, legendFormat), cached per result (WeakMap) and template (#204). */
+/**
+ * seriesRows(result, legendFormat), cached per result (WeakMap) and template (#204), each in the colour that `spec`
+ * draws it in (T28-004).
+ */
 export function legendRows(
   r: ExploreResult,
   legendFormat: string | null = null,
+  spec?: VisSpec,
 ): readonly SeriesRow[] {
+  const rows = plainRows(r, legendFormat);
+  const given = spec?.kind === 'line' ? spec.seriesStyle : undefined;
+  if (given === undefined) return rows;
+  let bySpec = colouredRows.get(rows);
+  if (bySpec === undefined) {
+    bySpec = new WeakMap();
+    colouredRows.set(rows, bySpec);
+  }
+  let out = bySpec.get(given);
+  if (out === undefined) {
+    out = rows.map((x) => {
+      const colourIndex = given[x.key]?.colour;
+      return colourIndex === undefined ? x : { ...x, colourIndex };
+    });
+    bySpec.set(given, out);
+  }
+  return out;
+}
+
+/** By the plain rows, then by the styles of the spec. */
+const colouredRows = new WeakMap<readonly SeriesRow[], WeakMap<object, readonly SeriesRow[]>>();
+
+function plainRows(r: ExploreResult, legendFormat: string | null): readonly SeriesRow[] {
   let byFormat = rowsOf.get(r);
   if (byFormat === undefined) {
     byFormat = new Map();

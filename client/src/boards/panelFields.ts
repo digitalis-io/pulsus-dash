@@ -21,6 +21,8 @@
  * (`sidesOf`). Each axis's unit is written with it, percent included, so the renderers take the units
  * as they are.
  *
+ * A colour of its own (T28-004) goes on the series' entry, never into the data: a change of it uploads no samples.
+ *
  * Without a configuration (`vis.fields` absent, `{}` or no overrides) nothing changes: the inputs
  * are returned as they are.
  */
@@ -300,6 +302,7 @@ function applyLine(
       const base = split && side === 'right' ? plainOptions(options) : options;
       styles[f.key] = { ...styles[f.key], own: resolveOwn(base, f.style, nulls) };
     }
+    if (f.colour !== undefined) styles[f.key] = { ...styles[f.key], colour: f.colour };
   });
   let axes: AxisSpec[] = [...(spec.axes ?? [])];
   const touch = (side: 'left' | 'right', change: (a: AxisSpec) => AxisSpec): void => {
@@ -367,6 +370,12 @@ export function withFields(
     spec: applyLine(v.spec, lf, panelVis, v.result),
     ...(lf.unitsNote ? { unitsNote: true as const } : {}),
   };
+}
+
+/** The fields of the line `v` as the matchers read them, before any display name of its configuration. */
+export function seriesInfosOf(v: FrameView, sources?: FieldSources): readonly FieldInfo[] {
+  const shown = v.held ?? v.result;
+  return lineFieldInfos(originOf.get(shown) ?? shown, v.legendFormat, sources ?? UNRATED);
 }
 
 /**

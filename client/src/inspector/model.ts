@@ -512,6 +512,6 @@ export function inspectorModel(req: InspectRequest, env: InspectorEnv, depth = 0
     pivots: pivots(req, env, bin === null ? b.labels : pivotLabels(bin)),
     query,
     actions: actions(env),
-    accent: accentOf(target, b.primaryState),
+    accent: accentOf(target, b.primaryState, req.origin.colours),
   };
 }
