@@ -381,6 +381,67 @@ describe('the columns’ own settings', () => {
     expect(r.codes).toEqual(['joinKey']);
   });
 
+  it('a join of calculations: a column for each query', () => {
+    const raw = {
+      fieldConfig: { defaults: {}, overrides: [by('Max', { displayName: 'Peak', unit: 's' })] },
+      transformations: [join('pod'), t('reduce', { reducers: ['max'], labelsToFields: true })],
+    };
+    const range = three.slice(0, 2).map((x) => ({ ...x, instant: false }));
+    const r = run(raw, range);
+    expect(r.unit).toEqual({ id: 'seconds' });
+    expect(r.overrides).toEqual([
+      { match: name('Max #A'), set: { displayName: 'Peak' } },
+      { match: name('Max #B'), set: { displayName: 'Peak' } },
+    ]);
+  });
+
+  it('rows one after another keep what all queries agree on', () => {
+    const date = { unit: 'dateTimeAsIso' };
+    const raw = {
+      fieldConfig: {
+        defaults: {},
+        overrides: [by('Value #A', { ...date, decimals: 1 }), by('Value #B', date)],
+      },
+    };
+    const r = run(raw, [q('A', ['a']), q('B', ['b'])]);
+    expect(r.overrides).toEqual([{ match: name('Value'), set: { unit: { id: 'dateTime' } } }]);
+    expect(r.codes).toEqual(['rowsAfter', 'columnOption']);
+  });
+
+  it('old styles: a date, a text without maps, and a name made of a pattern’s groups', () => {
+    const old = (...styles: object[]) => run({ transform: 'table', styles }, [q('A', ['pod'])]);
+    const date = old({ pattern: 'Value', type: 'date', alias: 'Seen' });
+    expect(date.overrides).toEqual([
+      { match: name('Value'), set: { displayName: 'Seen', unit: { id: 'dateTime' } } },
+    ]);
+    expect(date.codes).toEqual([]);
+    const other = old({ pattern: 'Value', type: 'date', dateFormat: 'MM/DD/YY' });
+    expect(other.overrides).toEqual([{ match: name('Value'), set: { unit: { id: 'dateTime' } } }]);
+    expect(other.codes).toEqual(['columnOption']);
+    // A style of nothing says nothing, and one that finds no column isn't a lost value.
+    expect(old({ pattern: 'gone', type: 'string' }).codes).toEqual([]);
+    expect(old({ pattern: 'gone', type: 'date' }).codes).toEqual(['columnOption']);
+    const groups = old({ pattern: '/(Val)ue/', type: 'number', alias: '$1' });
+    expect(groups.overrides).toBeUndefined();
+    expect(groups.codes).toEqual(['columnNames']);
+  });
+
+  it('the later of two texts for null wins', () => {
+    const none = (text: string) => ({
+      mappings: [{ type: 'special', options: { match: 'null', result: { text } } }],
+    });
+    const raw = {
+      fieldConfig: {
+        defaults: {},
+        overrides: [by('/.*/', none('-'), 'byRegexp'), by('Value', none('never'))],
+      },
+    };
+    expect(run(raw, [q('A', ['pod'])]).overrides).toContainEqual({
+      match: name('Value'),
+      set: { noValue: 'never' },
+    });
+  });
+
   it('a name with a variable is written as it is, and said', () => {
     const raw = {
       transformations: [t('organize', { renameByName: { Value: 'Load of $host' } })],

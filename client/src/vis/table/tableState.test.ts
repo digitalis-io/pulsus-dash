@@ -103,3 +103,21 @@ describe('unit:table-keys (state)', () => {
     expect(writeOptions(undefined, tableState(undefined, FIELDS))).toBeUndefined();
   });
 });
+
+it('what no board can store is left out: ids over 256 characters, and plain columns past the 256th', () => {
+  const f = (id: string) => ({
+    id,
+    name: id,
+    header: id,
+    type: 'number' as const,
+    unit: null,
+    ref: null,
+    reducer: null,
+  });
+  const many = [f('x'.repeat(257)), ...Array.from({ length: 300 }, (_, i) => f(`c${String(i)}`))];
+  const s = setHidden(tableState(undefined, many), 'c2', true);
+  const columns = writeOptions(undefined, s)?.columns ?? [];
+  expect(columns).toHaveLength(256);
+  expect(columns.some((c) => c.field.length > 256)).toBe(false);
+  expect(columns[2]).toEqual({ field: 'c2', hidden: true });
+});

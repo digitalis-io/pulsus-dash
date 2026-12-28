@@ -140,6 +140,20 @@ describe('column formats', () => {
     expect(shown(f, 'i-1')).toBe('1 %');
   });
 
+  it('a name that is a column’s id selects that column alone, not a series labelled alike', () => {
+    const rs: RefResult[] = [
+      { ref: 'A', legendFormat: null, result: pair() },
+      { ref: 'B', legendFormat: 'b {{instance}}', result: pair() },
+    ];
+    const m = tableModel(rs, null, { ...DEFAULT_TABLE_OPTIONS, rows: 'time' }, CTX);
+    const f = formatted(
+      m,
+      { overrides: [{ match: by('up{instance="i-1"}'), set: { displayName: 'CPU' } }] },
+      refs,
+    );
+    expect(headers(f).filter(([, h]) => h === 'CPU')).toEqual([['up{instance="i-1"}', 'CPU']]);
+  });
+
   it('the fields the editor counts are the built-in ones', () => {
     const m = formatted(joined(), {
       overrides: [{ match: by('Value #A'), set: { displayName: 'CPU' } }],

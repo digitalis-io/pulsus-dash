@@ -189,4 +189,82 @@ describe('unit:column-format-editor', () => {
     const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
     expect(items).toEqual(['Unit', 'Decimals', 'No value', 'Display name']);
   });
+
+  it('the preview’s menu has them when the editor was opened from the board as it is viewed', async () => {
+    const { t } = await open();
+    await t.user.click(screen.getByRole('button', { name: 'Panel menu: Hosts' }));
+    await t.user.click(await screen.findByRole('menuitem', { name: 'Edit panel' }));
+    const d = await screen.findByRole('dialog', { name: 'Edit panel' });
+    const preview = await waitFor(() => {
+      const el = d.querySelector<HTMLElement>('[data-panel-preview]');
+      if (el?.querySelector('[role="grid"]') == null) throw new Error('no grid yet');
+      return el;
+    });
+    await fromMenu(t, preview, 'Last', 'Rename…');
+  });
+
+  it('a change of visualisation leaves the focus where it is', async () => {
+    const { t } = await open();
+    const d = await editorInEdit(t, 'Hosts');
+    await t.user.click(await within(d).findByRole('button', { name: 'Name and format of Last' }));
+    const card = await within(d).findByRole('group', { name: 'Override 1: Last' });
+    await t.user.type(within(card).getByRole('textbox', { name: 'Display name' }), 'Load');
+    const kind = within(d).getByRole('button', { name: /Visualisation$/ });
+    await t.user.click(kind);
+    await t.user.click(await screen.findByRole('option', { name: 'Stat' }));
+    await within(d).findByText('All tiles');
+    expect(within(d).getByRole('textbox', { name: 'Display name' })).not.toHaveFocus();
+  });
+
+  it('says why when there is no room for another override', async () => {
+    const { t } = await open({
+      kind: 'table',
+      fields: {
+        overrides: [
+          { match: { by: 'type', type: 'number' }, set: { unit: { id: 'bytes' } } },
+          ...Array.from({ length: 31 }, (_, i) => ({
+            match: by(`c${String(i)}`) as never,
+            set: { decimals: 1 },
+          })),
+        ],
+      },
+    });
+    const d = await editorInEdit(t, 'Hosts');
+    const button = await within(d).findByRole('button', { name: 'Name and format of Last' });
+    await t.user.click(button);
+    const row = button.closest('li');
+    expect(row).toHaveTextContent('This table has 32 overrides');
+    expect(within(d).queryByRole('group', { name: /^Override 33/ })).toBeNull();
+    const preview = d.querySelector<HTMLElement>('[data-panel-preview]');
+    if (preview === null) throw new Error('no preview');
+    const dialog = await fromMenu(t, preview, 'Last', 'Rename…');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This table has 32 overrides');
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toBeDisabled();
+  });
+
+  it('a unit that needs room after a later pattern is refused with its reason', async () => {
+    const { t, saved } = await open({
+      kind: 'table',
+      fields: {
+        overrides: [
+          { match: by('Last') as never, set: { displayName: 'Load' } },
+          ...Array.from({ length: 30 }, (_, i) => ({
+            match: by(`c${String(i)}`) as never,
+            set: { decimals: 1 },
+          })),
+          { match: { by: 'type', type: 'number' }, set: { unit: { id: 'bytes' } } },
+        ],
+      },
+    });
+    await t.user.click(screen.getByRole('button', { name: 'Edit board' }));
+    const body = screen.getByRole('grid', { name: 'Hosts' });
+    const dialog = await fromMenu(t, body, 'Load', 'Unit…');
+    await t.user.click(within(dialog).getByRole('button', { name: /Unit$/ }));
+    await t.user.click(await screen.findByRole('option', { name: /^Percent \(0–100\)/ }));
+    expect(dialog).toHaveTextContent('This table has 32 overrides');
+    // The name has its place, and is taken.
+    await t.user.type(within(dialog).getByRole('textbox', { name: 'Name' }), '!');
+    const vis = (await saved(1)) as Vis;
+    expect(vis.fields?.overrides?.[0]?.set).toEqual({ displayName: 'Load!' });
+  });
 });
