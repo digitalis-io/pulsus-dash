@@ -41,6 +41,7 @@ type Board struct {
 	TooNew  bool
 	panels  map[string]spec.Panel
 	vars    []string
+	listed  []string
 }
 
 // View decodes a link board: a live board's spec at its schema version (spec.ErrSchemaTooNew sets
@@ -69,6 +70,9 @@ func View(lb store.LinkBoard) (Board, error) {
 	}
 	for _, v := range sp.Variables {
 		b.vars = append(b.vars, v.Name)
+		if v.AllMode != nil {
+			b.listed = append(b.listed, v.Name)
+		}
 	}
 	return b, nil
 }
@@ -81,6 +85,10 @@ func (b Board) Panel(id string) (spec.Panel, bool) {
 
 // Variables are the names of a live board's variables.
 func (b Board) Variables() []string { return b.vars }
+
+// ListedVariables are the names of a live board's variables whose All is the values they list (allMode,
+// board spec v38), not a pattern.
+func (b Board) ListedVariables() []string { return b.listed }
 
 // Result is a link's state (Table 4.17a): Drift for drifted, Reason for unlinked, and PanelHash,
 // the raw SHA-256 of the panel side, for inSync and drifted.

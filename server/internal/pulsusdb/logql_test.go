@@ -223,10 +223,12 @@ func TestLogQLCalls(t *testing.T) {
 	_, errQ := c.LogQueryRange(ctx(), rc, ql)
 	_, errS := c.LogSeries(ctx(), rc, LogSeriesQuery{Match: []string{long}, StartNs: 1, EndNs: 2, Limit: 2})
 	_, errL := c.LogLabels(ctx(), rc, LogMatchQuery{Query: `{app="x"}`, StartNs: 1, EndNs: 2, Limit: 2})
-	if rs := u.requests()[before:]; errQ != nil || errS != nil || errL != nil || len(rs) != 3 ||
+	// The values too (#888): a variable's query may hold the 200 values of another.
+	_, errV := c.LogLabelValues(ctx(), rc, "app", LogMatchQuery{Query: long, StartNs: 1, EndNs: 2, Limit: 2})
+	if rs := u.requests()[before:]; errQ != nil || errS != nil || errL != nil || errV != nil || len(rs) != 4 ||
 		rs[0].Method != "POST" || rs[0].Form.Get("query") != long || rs[1].Method != "POST" || rs[1].Form.Get("match[]") != long ||
-		rs[2].Method != "GET" {
-		t.Errorf("URL-length fallback: %v %v %v, requests %d", errQ, errS, errL, len(rs))
+		rs[2].Method != "GET" || rs[3].Method != "POST" || rs[3].Form.Get("query") != long {
+		t.Errorf("URL-length fallback: %v %v %v %v, requests %d", errQ, errS, errL, errV, len(rs))
 	}
 
 	// A three-request page (B, B3, B2): every request decorated, each timeout ≤ the previous one.

@@ -822,3 +822,60 @@ describe('the backtest in the drawer (#673 §4.1–§4.3; ALR-095, ALR-011, T16 
     expect(overlays).not.toHaveBeenCalled();
   });
 });
+
+// #888 A3f (ALR-098): a variable whose All is its listed values.
+describe('unit:all-listed: the alert window', () => {
+  const POD_PANEL: DataPanelSpec = {
+    id: 'p-1',
+    title: 'Errors of All',
+    grid: { x: 0, y: 0, w: 6, h: 8 },
+    query: { lang: 'promql', text: 'sum(errors{pod=~"$pod"})' },
+    vis: { kind: 'line' },
+  };
+  const src = (every: boolean, values: readonly string[] | null): PanelSource => ({
+    ...SRC,
+    panel: POD_PANEL,
+    vars: new Map([['pod', values === null ? { all: '.+' } : { values }]]),
+    listed: [{ name: 'pod', label: 'Pod', values, every }],
+  });
+  const saved = async (api: StubApi, user: ReturnType<typeof userEvent.setup>, d: HTMLElement) => {
+    const create = vi.spyOn(api, 'createAlertRule');
+    await user.click(within(d).getByRole('button', { name: 'Save rule' }));
+    await waitFor(() => {
+      expect(create).toHaveBeenCalled();
+    });
+    const s = create.mock.calls[0]?.[0];
+    return [s?.vars, s?.varAll];
+  };
+  const EVERY = 'Watches every value of Pod, new ones too. Its number can differ from the panel’s.';
+  const NOW = 'Watches the 2 values of Pod there are now. New ones aren’t watched.';
+
+  it('every value, unless only today’s are chosen', async () => {
+    const { api, user, dialog } = await renderEditor(CREATE, { src: src(true, ['a', 'b']) });
+    expect(within(dialog).getByText(EVERY)).toBeInTheDocument();
+    const only = within(dialog).getByRole('checkbox', { name: 'Only today’s 2 values' });
+    // The line of the other variables would say the opposite.
+    expect(within(dialog).queryByText('bound to these values')).toBeNull();
+    expect(only).not.toBeChecked();
+    await user.click(only);
+    expect(within(dialog).getByText(NOW)).toBeInTheDocument();
+    expect(within(dialog).queryByText(EVERY)).toBeNull();
+    expect(await saved(api, user, dialog)).toEqual([{ pod: ['a', 'b'] }, undefined]);
+    cleanup();
+    const again = await renderEditor(CREATE, { src: src(true, ['a', 'b']) });
+    expect(await saved(again.api, again.user, again.dialog)).toEqual([{ pod: [] }, { pod: '.+' }]);
+  });
+
+  it('too many for a rule: every value and no choice', async () => {
+    const { dialog } = await renderEditor(CREATE, { src: src(true, null) });
+    expect(within(dialog).getByText(EVERY)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('checkbox', { name: /Only today/ })).toBeNull();
+  });
+
+  it('a use that isn’t whole: the values of now, and that new ones aren’t watched', async () => {
+    const { api, user, dialog } = await renderEditor(CREATE, { src: src(false, ['a', 'b']) });
+    expect(within(dialog).getByText(NOW)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('checkbox', { name: /Only today/ })).toBeNull();
+    expect(await saved(api, user, dialog)).toEqual([{ pod: ['a', 'b'] }, undefined]);
+  });
+});

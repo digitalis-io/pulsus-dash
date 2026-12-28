@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.57-rc · 2026-12-27 |
+| **Version** | 1.58-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -1385,6 +1385,7 @@ gate whatever its number).
 | pie-style version | a pie's `vis.options.pieStyle` (`clean`, `dial`, `raised`, `3d`; [T22](T22-value-categorical-and-table-panels.md) §6.5.3; rule `board.options.pieStyle.invalid`) | owner decision 2026-12-27 | v35 |
 | table-fields version | a table's `vis.fields` and its columns' units `dateTime` and `dateTimeSeconds` ([T28](T28-field-configuration-and-import.md) §6) | #888 | v36 |
 | min-step version | a data panel's `minStep` and a query's `dataInterval`, each a duration from 15 s to 1 d or one variable ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md); rules `board.panel.minStep.invalid`, `board.query.dataInterval.invalid`) | #888 | v37 |
+| all-listed version | a query or custom variable's `allMode` (`listed`: All is the values it lists; [04](../product/04-surfaces.md) SRF-017; rules `board.variable.allMode.forbidden`, `.invalid`, `.conflict`) | #888 | v38 |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
 | stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
 | state-timeline version | the kind `stateTimeline` and its `vis.options` `mappings`, `showValues`, `rowHeight`, `perPage` ([T21](T21-time-and-distribution-panels.md) §5) | #170, landed | v18 |
@@ -3331,3 +3332,4 @@ None.
 | 1.55-rc | 2026-12-27 | #888: the empty state says "No data" (VIZ-151) |
 | 1.56-rc | 2026-12-27 | #888: §5.0 gains the table-fields version, v36 ([T28](T28-field-configuration-and-import.md) §6); the pending versions are the next free from v37 |
 | 1.57-rc | 2026-12-28 | #888: §5.0 gains the min-step version, v37 ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)); the pending versions are the next free from v38 |
+| 1.58-rc | 2026-12-28 | #888: §5.0 gains the all-listed version, v38 ([04](../product/04-surfaces.md) SRF-017); the pending versions are the next free from v39 |

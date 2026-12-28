@@ -12,6 +12,7 @@ import {
   resyncedSpec,
   resyncLink,
   specPreviewDraft,
+  everyValueUnfit,
   unboundInterval,
   type LinkApi,
   type LinkPair,
@@ -129,6 +130,38 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
     expect(unboundInterval({ ...SPEC, vars: { res: ['auto'] } }, open)).toBe(false);
     // Only of what is added.
     expect(unboundInterval(SPEC, { ...open, refs: open.refs.slice(0, 1) })).toBe(false);
+  });
+
+  // #888 A3f: `.+` watches other series there than the panel's values.
+  it('every value of a variable, used otherwise than whole after it, is refused', () => {
+    const d = drift();
+    const all = (over: string): AlertRuleSpec => ({
+      ...SPEC,
+      vars: { pod: [] },
+      varAll: { pod: over },
+    });
+    const to = (text: string, lang = 'promql', listedVars = ['pod']): LinkDrift => ({
+      ...d,
+      listedVars,
+      refs: d.refs.map((r) => (r.ref === 'A' ? { ...r, panel: { lang, text } } : r)),
+    });
+    const refs = (spec: AlertRuleSpec, x: LinkDrift) => everyValueUnfit(resyncedSpec(spec, x), x);
+    expect(refs(all('.+'), to('x{pod=~"$pod"}'))).toEqual([]);
+    for (const text of ['x{pod!~"$pod"}', 'x{pod="$pod"}', 'x{pod=~"$pod:1"}'])
+      expect(refs(all('.+'), to(text))).toEqual([0]);
+    expect(refs(all('.+'), to('{a="1"} |~ "$pod"', 'logql'))).toEqual([0]);
+    // In an expression, and in a query that the re-sync leaves.
+    expect(refs(all('.+'), to('A / x{pod!~"$pod"}', 'expression'))).toEqual([0]);
+    const left = all('.+');
+    const queries = left.queries.map((q) => (q.ref === 'D' ? { ...q, text: 'x{pod!~"$pod"}' } : q));
+    expect(refs({ ...left, queries }, { ...d, listedVars: ['pod'] })).toEqual([1]);
+    // Where the board's All is the pattern `.+` itself, the panel sends it too.
+    for (const vars of [[], ['job']])
+      expect(refs(all('.+'), to('x{pod=~"$pod:.*"}', 'promql', vars))).toEqual([]);
+    expect(refs(all('.+'), { ...to('{a="1"} |~ "$pod"', 'logql', []) })).toEqual([]);
+    // A pattern of its own, and values, mean the same on the panel.
+    expect(refs(all('a.*'), to('x{pod!~"$pod"}'))).toEqual([]);
+    expect(refs({ ...SPEC, vars: { pod: ['a'] } }, to('x{pod!~"$pod"}'))).toEqual([]);
   });
 
   it('raises the interval of an expression as the drift names it, and no data query’s', () => {

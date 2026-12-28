@@ -14,6 +14,7 @@ import {
   visibleValues,
   type PanelSource,
 } from '../../alerts/fromPanel';
+import { listedAll } from '../../alerts/listedAll';
 import { seedFromInspect, type AlertSeed } from '../../alerts/seed';
 import { ta } from '../../alerts/t';
 import { BoardFiltersContext } from '../../boards/boardFilters';
@@ -122,7 +123,7 @@ function Mounted(
     readonly onClose: () => void;
   },
 ): JSX.Element {
-  const { vars, states } = useContext(BoardRunContext);
+  const { vars, states, labels } = useContext(BoardRunContext);
   const filters = useContext(BoardFiltersContext)?.filters;
   const { window: w } = useTimeContext();
   // What the window opened with: the panel, its run and its seed do not move under the draft.
@@ -131,6 +132,7 @@ function Mounted(
     panel: shownPanel(p.saved ?? p.panel, states),
     stepMs: p.run.stepMs,
     vars,
+    listed: listedAll(p.saved ?? p.panel, vars, states, labels),
     filters: (filters ?? []).map((f) => ({ label: f.key, value: f.value })),
     unlinked: p.unlinked,
   }));

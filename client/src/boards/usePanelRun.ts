@@ -59,7 +59,7 @@ import { useLogPanelRun } from './useLogPanelRun';
 import { useQueryLanguage } from './useQueryLanguage';
 import type { RunAt } from '../vis/useComparisonLayers';
 import { layerSeries } from './comparisonRun';
-import { variableBlock } from './variableBlock';
+import { variableBlock, type WideAllowed } from './variableBlock';
 import { panelVars } from './variableRefs';
 import { primaryQuery, type QueryRef } from './panelQueries';
 import { rankFinite, rankKey, rankToSend, type RankStat } from './rank';
@@ -120,6 +120,8 @@ export interface PanelRunInput {
    * and aren't sent.
    */
   readonly settings?: string;
+  /** The variables whose too long All the panel may take as every value of the label (`usePanelRuns`); absent: none. */
+  readonly wide?: WideAllowed;
   /**
    * The panel's time (`usePanelTime`: the board's, held across a tick while its request is in
    * flight); absent: the board's time.
@@ -137,6 +139,10 @@ export interface PanelRun {
   readonly missing: readonly string[];
   /** `variableTooMany`: the label of the variable whose selection is too large (plan #289). */
   readonly tooMany: string | null;
+  /** `variableEmpty`: the label of the variable whose All lists nothing (#888 A3f). */
+  readonly emptyVariable?: string | null;
+  /** `refused` as too long: the label of the listed All that takes the most of the query (#888 A3f). */
+  readonly longVariable?: string | null;
   /** `queryTooLarge` (the pre-check) or `tooLong` (the server's 413). */
   readonly refusal: Refusal | null;
   /** The language and width are known and nothing blocks the run. */
@@ -252,8 +258,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const degraded = a.degraded ?? false;
 
   const block = useMemo(
-    () => variableBlock(`${text}\n${settings}`, vars, states, labels),
-    [text, settings, vars, states, labels],
+    () => variableBlock(`${text}\n${settings}`, vars, states, labels, a.wide),
+    [text, settings, vars, states, labels, a.wide],
   );
   const hint = block.missing;
   const refusedEarly = useMemo(() => refusalOf(text), [text]);
@@ -273,7 +279,9 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
                 ? 'variable'
                 : failed && !degraded
                   ? 'langFailed'
-                  : null;
+                  : block.empty !== null && !block.loading
+                    ? 'variableEmpty'
+                    : null;
 
   const covers = a.perStep ?? perStep(text, 'promql');
   const bars = panel.vis.kind === 'bars' && covers;
@@ -803,6 +811,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       blocked,
       missing,
       tooMany: block.tooMany,
+      emptyVariable: block.empty,
+      longVariable: block.longest,
       refusal,
       ready: runKey !== null && blocked === null,
       outcome,
@@ -827,6 +837,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       blocked,
       missing,
       block.tooMany,
+      block.empty,
+      block.longest,
       refusal,
       runKey,
       outcome,

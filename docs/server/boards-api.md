@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v37
+## Board spec v38
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 37. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 38. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -74,7 +74,9 @@ series](#a-style-per-series-v34)); version 35, the pie-style version, adds a pie
 `pieStyle` ([pie style](#pie-style-v35)); version 36, the table-fields version (#888), adds `vis.fields`
 to a table, whose fields are its columns, and the date units of a column ([a table's
 columns](#a-tables-columns-v36)); version 37, the min-step version (#888), adds a query's `dataInterval`
-and a data panel's `minStep` ([minimum step and data interval](#minimum-step-and-data-interval-v37)).
+and a data panel's `minStep` ([minimum step and data interval](#minimum-step-and-data-interval-v37));
+version 38, the all-listed version (#888), adds a variable's `allMode` ([board
+variables](#board-variables-v9)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -983,6 +985,7 @@ URL (`var-<name>`, repeated for several values) and are resolved by the client
 | `multi` | boolean | more than one value may be picked |
 | `includeAll` | boolean | All may be picked |
 | `allValue` | string, 1 to 4 096 bytes | All's regex; absent: `.*`. Only with `includeAll: true` |
+| `allMode` | `listed` | All is the values that the variable lists, not a pattern (v38, #888). Absent: the pattern. Only with `includeAll: true`, and not with `allValue`. [What a panel then sends](../client/boards.md#all-as-the-listed-values-888) is the client's |
 | `default` | array of 1 to 200 strings of 1 to 200 code points | the values used without a `var-` in the URL, written as the URL writes them: `["$__all"]` is All, and a literal that starts with `$` has one more `$` |
 | `sort` | `none`, `alphaAsc`, `alphaDesc`, `numAsc` or `numDesc` | the list order |
 | `refresh` | `load` or `timeChange` | `query` only: fetch the list once per board open, or again for every new time range |
@@ -1011,6 +1014,7 @@ the panels, pointer `/variables/<i>/<key>`:
 | `custom`: `values`, `multi`, `includeAll` or `sort` missing; `query` or `refresh` present | `/variables/<i>`; `…/<key>` | `board.variable.<key>.required`; `board.variable.<key>.forbidden` |
 | `constant`: `values` missing; any other optional key present | `/variables/<i>`; `…/<key>` | `board.variable.values.required`; `board.variable.<key>.forbidden` |
 | `allValue` without `includeAll: true`; or out of its bounds | `…/allValue` | `board.variable.allValue.forbidden`; `board.variable.allValue.invalid` |
+| `allMode` without `includeAll: true`; not `listed`; or beside an `allValue` | `…/allMode` | `board.variable.allMode.forbidden`; `board.variable.allMode.invalid`; `board.variable.allMode.conflict` |
 | `values` out of their bounds, with a duplicate, or (constant) not exactly one | `…/values` | `board.variable.values.invalid` |
 | `query.lang` not `promql` or `logql`, `query.text` over 4 096 bytes or not `label_values(…)` | `…/query` | `board.variable.query.invalid` |
 | `query.text` references its own name or a later variable (an earlier one, or a name the board does not define, whose value comes from the URL, is allowed) | `…/query` | `board.variable.query.order` |
@@ -1144,8 +1148,9 @@ with a line in `single` mode, one sorted `asc` and one `hidden` in draw order, a
 `v33-log-patterns.json` with a Logs panel in `patterns` with the `1d` baseline and one with the
 `prev` baseline, `v34-field-style.json` with lines whose overrides set styles,
 `v35-pie-style.json` with a raised donut and a full 3D pie, `v36-table-fields.json` with a joined
-table whose columns have names, units, a date and no-value texts, and one with a date in seconds, and `v37-min-step.json` with durations and variables on a query, on refs
-and on a log query), the option table `option-keys.json`, the unit ids
+table whose columns have names, units, a date and no-value texts, and one with a date in seconds, `v37-min-step.json` with durations and variables on a query, on refs
+and on a log query, and `v38-all-listed.json` with a custom and a query variable whose All is the values they
+list, beside one whose All is a pattern), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1169,24 +1174,26 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 37 is the current
-version; a version 1 to 36 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 37 decode unchanged; a one-query panel keeps its `query`). Every write stores version 37. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 38 is the current
+version; a version 1 to 37 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 38 decode unchanged; a one-query panel keeps its `query`). Every write stores version 38. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v36 row | Reads a v37 row | Writes |
+| Server | Reads a v1 to v37 row | Reads a v38 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 37 |
-| the previous release (v36), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 36 |
+| this release | unchanged | parsed | `schema_version` 38 |
+| the previous release (v37), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 37 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v37 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a `minStep` or a `dataInterval` sent to the previous release (`POST`, or `PUT` over a board it can read)
-is 400, the first field `board.json.unknownKey` at `/panels/<i>/minStep` or `/panels/<i>/query/dataInterval`,
-so nothing is written. The web client shows that refusal as "This server does not support a minimum
-step or a data interval yet" (`stepUnsupported`), and the editor keeps the last good spec. The v36 → v35
+v38 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with an `allMode` sent to the previous release (`POST`, or `PUT` over a board it can read)
+is 400, the first field `board.json.unknownKey` at `/variables/<i>/allMode`, so nothing is written. The web
+client shows that refusal as "This server does not support All as the values in the list yet"
+(`allModeUnsupported`), and the editor keeps the last good spec. The v37 → v36 upgrade behaved the same way
+for a `minStep` or a `dataInterval`, at `/panels/<i>/minStep` or `/panels/<i>/query/dataInterval` ("This server does
+not support a minimum step or a data interval yet", `stepUnsupported`). The v36 → v35
 upgrade behaved the same way for a table's `vis.fields`, at `/panels/<i>/vis/fields`; the v35 → v34
 upgrade behaved the same way for a pie's `pieStyle`, at `/panels/<i>/vis/options/pieStyle` ("This
 server does not support these style options yet", `styleUnsupported`). The v34 → v33
@@ -1659,7 +1666,9 @@ in [T28](../../designs/technical/T28-field-configuration-and-import.md), as are 
 series-style version, #565; the same gates) and v36 (the table-fields version, #888; gates
 `unit:board-spec-table-fields`, `itest:board-spec-old-binary`); board spec v37 (the min-step version, #888;
 gates `unit:board-spec-min-step`, `itest:board-spec-old-binary`) in
-[ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md); board spec v32 (the tooltip
+[ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md); board spec v38 (the all-listed
+version, SRF-017, #888; gates `unit:board-spec-all-listed`, `itest:board-spec-old-binary`) in
+[04](../../designs/product/04-surfaces.md); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md); board spec v33 (the
 log-patterns version, T26-051, §5.3; gates `unit:board-spec-log-patterns`,

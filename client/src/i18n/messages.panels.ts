@@ -58,5 +58,31 @@ export const panelMessages = {
     'Enter a time from 15s to 1d, such as 30s, 1m or 1h, or one variable, such as $res',
   'board.save.stepUnsupported':
     'This server does not support a minimum step or a data interval yet',
+  // All as the values a variable lists (board spec v38).
+  'variables.empty': '{label} has no values in this time range',
+  'variables.wide.short': 'Every value of {label}',
+  'variables.wide.panel':
+    'All of {label} is over 200 values: this panel takes every value of the label, listed or not.',
+  'variables.wide.panelLong':
+    'All of {label} is too long a list to send: this panel takes every value of the label, listed or not.',
+  'variables.wide.picker':
+    'All is over 200 values: panels take every value of the label, listed or not, or say that it is too many.',
+  'variables.wide.pickerLong':
+    'All is too long a list to send: panels take every value of the label, listed or not, or say that it is too many.',
+  // In the picker of a variable whose own query uses such an All.
+  'variables.wide.list':
+    'All of {label} is too long for the query of this list: it was read for every value of the label.',
+  'variables.wide.blocked':
+    'All of {label} is too long for the query of this list. Pick some values of {label}.',
+  // A query that is over 64 KiB with all listed values in it.
+  'panel.listTooLong':
+    'With all values of {label} this query is over 64 KiB, the most the server accepts. Pick fewer values of {label}.',
+  'varEditor.allMode': 'All means',
+  'varEditor.allMode.pattern': 'Any value',
+  'varEditor.allMode.listed': 'The values in the list',
+  'field.board.variable.allMode.invalid': 'Choose Any value or The values in the list',
+  'field.board.variable.allMode.forbidden': 'Needs Include All',
+  'field.board.variable.allMode.conflict': 'The values in the list can’t have an All value too',
+  'board.save.allModeUnsupported': 'This server does not support All as the values in the list yet',
   'editor.fields.closingMatch.table': 'This override has no columns yet. Close again to drop it.',
 } as const;

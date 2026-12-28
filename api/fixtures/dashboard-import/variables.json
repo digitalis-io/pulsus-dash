@@ -443,7 +443,7 @@
             },
             "multi": true,
             "includeAll": true,
-            "allValue": ".+",
+            "allMode": "listed",
             "default": [
               "$__all"
             ],
@@ -460,7 +460,7 @@
             },
             "multi": true,
             "includeAll": true,
-            "allValue": ".+",
+            "allMode": "listed",
             "default": [
               "n1"
             ],
@@ -490,7 +490,7 @@
             ],
             "multi": true,
             "includeAll": true,
-            "allValue": "(?:sda|sdb)",
+            "allMode": "listed",
             "default": [
               "$__all"
             ],
@@ -537,7 +537,7 @@
             ],
             "multi": true,
             "includeAll": true,
-            "allValue": "(?:dev|live)",
+            "allMode": "listed",
             "default": [
               "$__all"
             ],
@@ -859,14 +859,8 @@
           },
           {
             "name": "pod",
-            "verdict": "approximated",
-            "notes": [
-              {
-                "code": "varAllWide",
-                "level": "approximated",
-                "at": "/templating/list/1"
-              }
-            ],
+            "verdict": "exact",
+            "notes": [],
             "panels": 1
           },
           {
@@ -1043,14 +1037,6 @@
             ],
             "verdict": "approximated",
             "notes": [
-              {
-                "code": "variable",
-                "level": "approximated",
-                "at": "/panels/0",
-                "args": {
-                  "name": "pod"
-                }
-              },
               {
                 "code": "variable",
                 "level": "approximated",

@@ -1328,6 +1328,21 @@ func (e BoardSpecRefresh) Valid() bool {
 	}
 }
 
+// Defines values for BoardVariableAllMode.
+const (
+	Listed BoardVariableAllMode = "listed"
+)
+
+// Valid indicates whether the value is a known member of the BoardVariableAllMode enum.
+func (e BoardVariableAllMode) Valid() bool {
+	switch e {
+	case Listed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BoardVariableKind.
 const (
 	BoardVariableKindConstant BoardVariableKind = "constant"
@@ -5982,8 +5997,11 @@ type AlertRuleImportReport struct {
 type AlertRuleLinkDrift struct {
 	BoardVersion *int64         `json:"boardVersion,omitempty"`
 	Link         RuleLinkStatus `json:"link"`
-	PanelHash    *string        `json:"panelHash,omitempty"`
-	Refs         []struct {
+
+	// ListedVars The live board's variables whose All is their listed values (allMode, board spec v38; #888); absent: none. A re-sync is refused where a query would use one that the rule binds to every value of the label otherwise than as the whole value of a =~ matcher
+	ListedVars *[]string `json:"listedVars,omitempty"`
+	PanelHash  *string   `json:"panelHash,omitempty"`
+	Refs       []struct {
 		// Panel One side of a ref. Its data interval (ADR-0092) is no drift: scrapeMs is the rule query's own; on the panel's side it is what a re-sync gives a ref that the rule lacks, and what it raises the rule's own to on an expression with a slower input, absent at 15 s and when it is a variable that sets none, and dataInterval is the setting as the panel has it.
 		Panel *AlertRuleLinkQuery       `json:"panel,omitempty"`
 		Ref   AlertRuleLinkDriftRefsRef `json:"ref"`
@@ -6889,6 +6907,7 @@ type BoardUpdate struct {
 
 // BoardVariable defines model for BoardVariable.
 type BoardVariable struct {
+	AllMode    *BoardVariableAllMode `json:"allMode,omitempty"`
 	AllValue   *string               `json:"allValue,omitempty"`
 	Default    *[]string             `json:"default,omitempty"`
 	IncludeAll *bool                 `json:"includeAll,omitempty"`
@@ -6901,6 +6920,9 @@ type BoardVariable struct {
 	Sort       *BoardVariableSort    `json:"sort,omitempty"`
 	Values     *[]string             `json:"values,omitempty"`
 }
+
+// BoardVariableAllMode defines model for BoardVariable.AllMode.
+type BoardVariableAllMode string
 
 // BoardVariableKind defines model for BoardVariable.Kind.
 type BoardVariableKind string

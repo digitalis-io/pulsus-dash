@@ -409,7 +409,7 @@
             },
             "multi": true,
             "includeAll": true,
-            "allValue": ".+",
+            "allMode": "listed",
             "default": [
               "$__all"
             ],
@@ -426,7 +426,7 @@
             },
             "multi": true,
             "includeAll": true,
-            "allValue": ".+",
+            "allMode": "listed",
             "default": [
               "n1",
               "gone"
@@ -488,7 +488,7 @@
             ],
             "multi": true,
             "includeAll": true,
-            "allValue": "(?:dev|live)",
+            "allMode": "listed",
             "default": [
               "$__all"
             ],
@@ -811,11 +811,6 @@
             "notes": [
               {
                 "code": "varUnchecked",
-                "level": "approximated",
-                "at": "/templating/list/1"
-              },
-              {
-                "code": "varAllWide",
                 "level": "approximated",
                 "at": "/templating/list/1"
               },

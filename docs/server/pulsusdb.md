@@ -1294,7 +1294,9 @@ record (T06-006, T06-009).
 
 - **Request shape.** `query_range`, `query` and `series` are sent as GET with a query string, and
   `step` in whole milliseconds with the unit (`5000ms`): the shape of the clients PulsusDB has been
-  tested with. A URL longer than 8 KiB is sent as a POST form instead (`maxGetQuery`).
+  tested with. A URL longer than 8 KiB is sent as a POST form instead (`maxGetQuery`), the labels and label
+  values too: a variable's query can hold the values of another ([listed All](../client/boards.md#all-as-the-listed-values-888)).
+  The metric `label/<name>/values` route answers a POST with 405, so the client keeps such a query under the limit.
 - **Timestamps are ns, written `%019d`.** PulsusDB reads a timestamp of ten characters or fewer as
   seconds, so every ns value is zero-padded to 19 digits (`0` is `0000000000000000000`, `-1` is
   `-000000000000000001`). Times up to 2262-04-11 fit.

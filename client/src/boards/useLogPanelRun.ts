@@ -98,8 +98,8 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const { lang } = useQueryLanguage(active ? 'logql' : null);
 
   const block = useMemo(
-    () => variableBlock(`${text}\n${settings}`, vars, states, labels),
-    [text, settings, vars, states, labels],
+    () => variableBlock(`${text}\n${settings}`, vars, states, labels, a.wide),
+    [text, settings, vars, states, labels, a.wide],
   );
   const hint = block.missing;
   const refusedEarly = useMemo(() => refusalOf(text), [text]);
@@ -115,7 +115,9 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             ? 'variableTooMany'
             : hint.length > 0
               ? 'variable'
-              : null;
+              : block.empty !== null && !block.loading
+                ? 'variableEmpty'
+                : null;
   // Nothing is sent while inactive, blocked, a variable loads (plan #289 §4.4) or before the
   // board's time is set (§4.6).
   const runnable = active && pre === null && !block.loading && timeReady;
@@ -384,6 +386,8 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       blocked,
       missing,
       tooMany: block.tooMany,
+      emptyVariable: block.empty,
+      longVariable: block.longest,
       refusal,
       ready,
       outcome,
@@ -406,6 +410,8 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
       blocked,
       missing,
       block.tooMany,
+      block.empty,
+      block.longest,
       refusal,
       ready,
       outcome,

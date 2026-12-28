@@ -4,7 +4,7 @@ import type { BoardVariable } from '../api/types';
 import { checkBoardSpec } from '../boards/spec';
 import { resolveVariables } from '../boards/resolveVariables';
 import { convertText, NO_EXTRAS } from './queries';
-import { anyOf, customEntries, planVariables, type Answers } from './variables';
+import { customEntries, planVariables, type Answers } from './variables';
 
 type Lists = Record<string, readonly string[] | null>;
 const answers = (a: Lists): Answers => new Map(Object.entries(a));
@@ -79,7 +79,7 @@ describe('label values', () => {
     expect(one('label_values(up, pod)', ['10', '9'], { sort: 3 }).def?.default).toEqual(['9']);
   });
 
-  it('All: the custom value, the filter, every value of the label, or a wider set that is said', () => {
+  it('All: the custom value, the filter, or the values that it lists', () => {
     const all = (q: string, more: object = {}) => {
       const r = one(q, ['a', 'b'], {
         includeAll: true,
@@ -87,7 +87,7 @@ describe('label values', () => {
         current: { value: ['$__all'] },
         ...more,
       });
-      return [r.def?.allValue, r.codes, r.eq, r.def?.default];
+      return [r.def?.allMode ?? r.def?.allValue, r.codes, r.eq, r.def?.default];
     };
     expect(all('label_values(up, pod)', { allValue: 'a.*' })).toEqual([
       'a.*',
@@ -101,8 +101,27 @@ describe('label values', () => {
       'l=~"$v"',
       ['$__all'],
     ]);
-    expect(all('label_values(pod)')).toEqual(['.+', [], 'l=~"$v"', ['$__all']]);
-    expect(all('label_values(up, pod)')).toEqual(['.+', ['varAllWide'], 'l=~"$v"', ['$__all']]);
+    const listed = ['listed', [], 'l=~"$v"', ['$__all']];
+    expect(all('label_values(pod)')).toEqual(listed);
+    expect(all('label_values(m{job="x"}, pod)')).toEqual(listed);
+    // A value of its own that is too long to carry.
+    expect(all('label_values(up, pod)', { allValue: 'x'.repeat(5000) })).toEqual([
+      '.+',
+      ['varAllWide'],
+      'l=~"$v"',
+      ['$__all'],
+    ]);
+  });
+
+  it('a listed All that is too long, or unknown', () => {
+    const of = (list: readonly string[] | null) =>
+      one('label_values(up, pod)', list, { includeAll: true, current: { value: '$__all' } });
+    const pods = (n: number, tail = '') =>
+      Array.from({ length: n }, (_, i) => `p${String(i)}${tail}`);
+    expect([of(pods(200)).def?.allMode, of(pods(200)).codes]).toEqual(['listed', []]);
+    expect([of(pods(201)).def?.allMode, of(pods(201)).codes]).toEqual(['listed', ['varAllWide']]);
+    expect(of(pods(150, 'x'.repeat(500))).codes).toEqual(['varAllWide']);
+    expect([of(null).def?.allMode, of(null).codes]).toEqual(['listed', ['varUnchecked']]);
   });
 
   it('a filter becomes a matcher, or is said when it can’t', () => {
@@ -147,7 +166,7 @@ describe('label values', () => {
     expect(r.def).toMatchObject({
       kind: 'custom',
       values: ['web', 'db'],
-      allValue: '(?:web|db)',
+      allMode: 'listed',
       default: ['$__all'],
     });
     expect(r.codes).toEqual(['varFixedList']);
@@ -208,7 +227,8 @@ describe('label values', () => {
   it('the sum under All is the source’s, for a fixed list and for a filter', () => {
     const series = ['a', 'a.b', 'aXb', 'b', 'c'];
     const sum = (def: BoardVariable | null, all: readonly string[]): string[] => {
-      const v = opens(def, all) as { all: string };
+      const v = opens(def, all) as { all: string } | { values: string[] };
+      if ('values' in v) return series.filter((s) => v.values.includes(s));
       const re = new RegExp(`^(?:${v.all})$`);
       return series.filter((s) => re.test(s));
     };
@@ -220,7 +240,6 @@ describe('label values', () => {
       current: { value: '$__all' },
     });
     expect(sum(filter.def, ['a', 'a.b', 'aXb'])).toEqual(['a', 'a.b', 'aXb']);
-    expect(anyOf(['x'.repeat(5000)])).toBeNull();
   });
 });
 
@@ -357,6 +376,22 @@ describe('questions', () => {
         (v) => v.source,
       ),
     ).toEqual(['cluster', 'ns', 'pod']);
+  });
+
+  it('an All of listed values asks with them, or as widely as it can when they aren’t known', () => {
+    const chain = [
+      variable('ns', 'query', 'label_values(up, ns)', {
+        includeAll: true,
+        current: { value: '$__all' },
+      }),
+      variable('pod', 'query', 'label_values(up{ns="$ns"}, pod)'),
+    ];
+    const asked = (ns: readonly string[] | null) =>
+      planVariables(chain, answers({ ns }), none).questions.map((q) => q.vars);
+    expect(asked(['b', 'a'])).toEqual([{ ns: { values: ['a', 'b'] } }]);
+    const many = Array.from({ length: 201 }, (_, i) => String(i));
+    expect(asked(many)).toEqual([{ ns: { all: '.+' } }]);
+    expect(asked(null)).toEqual([{ ns: { all: '.+' } }]);
   });
 
   it('a cycle ends', () => {

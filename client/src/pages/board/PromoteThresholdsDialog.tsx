@@ -62,6 +62,7 @@ import styles from './AlertAuthoring.module.css';
 import { BacktestChart, type BacktestEdit, type BacktestSpan } from './BacktestChart';
 import { failedText } from '../../alerts/useRuleBacktest';
 import { useLiveSim } from './backtestLive';
+import { ListedAllChoice } from './ListedAllChoice';
 import { openRulesList, SubmissionNotice } from './SubmissionNotice';
 
 export interface PromoteThresholdsDialogProps {
@@ -127,8 +128,22 @@ function rowErrors(fields: readonly FieldError[]): Map<number, string> {
   return out;
 }
 
-export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.Element {
-  const { src } = p;
+export function PromoteThresholdsDialog(props: PromoteThresholdsDialogProps): JSX.Element {
+  // The variables that watch only today's values (#888 A3f), by name.
+  const [only, setOnly] = useState<readonly string[]>([]);
+  const src = useMemo<PanelSource>(
+    () =>
+      only.length === 0
+        ? props.src
+        : {
+            ...props.src,
+            listed: (props.src.listed ?? []).map((l) =>
+              only.includes(l.name) ? { ...l, every: false } : l,
+            ),
+          },
+    [props.src, only],
+  );
+  const p = { ...props, src };
   const api = useApi();
   const session = useSession();
   const queryClient = useQueryClient();
@@ -306,6 +321,13 @@ export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.El
             );
           })}
         </ul>
+        <ListedAllChoice
+          listed={props.src.listed ?? []}
+          isEvery={(l) => l.every && !only.includes(l.name)}
+          onEvery={(l, every) => {
+            setOnly((o) => (every ? o.filter((n) => n !== l.name) : [...o, l.name]));
+          }}
+        />
         <div className={cx(styles['controls'])}>
           {refs.length > 1 && (
             <Select

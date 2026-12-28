@@ -36,8 +36,9 @@ function pickedText(s: Selection): string {
 }
 
 function textOf(s: ShownState | undefined): string | null {
-  if (s?.kind === 'loading') return '…';
-  if (s?.kind !== 'ready' || s.selection === undefined) return null;
+  // A listed All is All before its values are known, and when there are none.
+  if (s?.kind === 'loading' && s.selection === undefined) return '…';
+  if (s?.selection === undefined || !['ready', 'loading', 'empty'].includes(s.kind)) return null;
   const text = pickedText(s.selection);
   return text.trim() === '' ? null : text;
 }

@@ -20,6 +20,8 @@ const (
 	maxVariableQueryBytes = 4096
 	// allToken is All in a default (and in the address): ["$__all"].
 	allToken = "$__all"
+	// allModeListed is the one allMode (board spec v38): All is the values the variable lists.
+	allModeListed = "listed"
 )
 
 var (
@@ -72,7 +74,7 @@ func listValid(es []string) bool {
 
 // variables checks board spec v9's variables (#289 §3.2), pointer /variables/<i>/<key>, in
 // this order: the count; then per variable its name, label and kind, the kind's keys, allValue,
-// values, query, sort, refresh and default.
+// allMode, values, query, sort, refresh and default.
 func (v *validator) variables(vs []Variable) {
 	if len(vs) > maxVariables {
 		v.add("/variables", "board.variables.tooMany")
@@ -102,7 +104,7 @@ func (v *validator) variable(p string, x Variable, earlier, later []Variable) {
 		return
 	}
 	present := map[string]bool{"query": x.Query != nil, "values": x.Values != nil, "multi": x.Multi != nil,
-		"includeAll": x.IncludeAll != nil, "allValue": x.AllValue != nil, "default": x.Default != nil,
+		"includeAll": x.IncludeAll != nil, "allValue": x.AllValue != nil, "allMode": x.AllMode != nil, "default": x.Default != nil,
 		"sort": x.Sort != nil, "refresh": x.Refresh != nil}
 	var required, forbidden []string
 	switch x.Kind {
@@ -111,7 +113,7 @@ func (v *validator) variable(p string, x Variable, earlier, later []Variable) {
 	case "custom":
 		required, forbidden = []string{"values", "multi", "includeAll", "sort"}, []string{"query", "refresh"}
 	default: // constant
-		required, forbidden = []string{"values"}, []string{"query", "multi", "includeAll", "allValue", "default", "sort", "refresh"}
+		required, forbidden = []string{"values"}, []string{"query", "multi", "includeAll", "allValue", "allMode", "default", "sort", "refresh"}
 	}
 	for _, k := range required {
 		if !present[k] {
@@ -130,6 +132,16 @@ func (v *validator) variable(p string, x Variable, earlier, later []Variable) {
 			v.add(p+"/allValue", key("allValue", "forbidden"))
 		case len(*x.AllValue) < 1 || len(*x.AllValue) > vars.MaxValueBytes || strings.ContainsRune(*x.AllValue, 0):
 			v.add(p+"/allValue", key("allValue", "invalid"))
+		}
+	}
+	if x.AllMode != nil && !constant {
+		switch {
+		case x.IncludeAll == nil || !*x.IncludeAll:
+			v.add(p+"/allMode", key("allMode", "forbidden"))
+		case *x.AllMode != allModeListed:
+			v.add(p+"/allMode", key("allMode", "invalid"))
+		case x.AllValue != nil:
+			v.add(p+"/allMode", key("allMode", "conflict"))
 		}
 	}
 	if x.Values != nil && x.Kind != "query" {

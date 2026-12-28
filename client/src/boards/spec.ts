@@ -24,7 +24,8 @@
  * v31, the field-config version, by #421: a line's and stat's `vis.fields`; v32, the tooltip
  * version, by #583: a line's `options.tooltip`; v33, the log-patterns version, by #376: a Logs
  * panel's `mode` (lines or patterns) and `patternBaseline`; v37, the min-step version, by #888: a
- * query's `dataInterval` and a panel's `minStep`): the server's validator
+ * query's `dataInterval` and a panel's `minStep`; v38, the all-listed version, by #888: a variable's
+ * `allMode`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -454,6 +455,8 @@ const tBoard = obj([
       opt('multi', tBool),
       opt('includeAll', tBool),
       opt('allValue', tString),
+      // Board spec v38 (#888): All as the values the variable lists.
+      opt('allMode', tString),
       opt('default', { kind: 'array', elem: tString }),
       opt('sort', tString),
       opt('refresh', tString),

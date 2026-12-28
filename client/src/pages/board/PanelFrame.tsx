@@ -64,10 +64,11 @@ import { useLegendLayout } from '../../boards/useLegendLayout';
 import { logPanelPath, PANEL_PREFETCH_ROWS, streamMeta } from '../../boards/logPanel';
 import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
-import { usePanelRuns } from '../../boards/usePanelRuns';
+import { usePanelRuns, type PanelRuns } from '../../boards/usePanelRuns';
 import type { RankEntry } from '../../boards/rank';
 import { PanelAgeNote } from './PanelAgeNote';
 import { PanelInstantNote, PanelUnitsNote, PanelStepNote } from './PanelInstantNote';
+import { PanelWideNote } from './PanelWideNote';
 import { BarsNote, BarsNoteContext, useBarsNote } from '../../charts/barsNote';
 import { PanelRankNote } from './PanelRankNote';
 import { primaryQuery, type RunTexts } from '../../boards/panelQueries';
@@ -756,6 +757,7 @@ type CategoryView = Extract<PanelView, { kind: 'category' }>;
 const NO_FILTERS: readonly BoardFilter[] = Object.freeze([]);
 const NO_RANKS: readonly RankEntry[] = Object.freeze([]);
 const NO_NAMES: readonly string[] = [];
+const NO_WIDE: PanelRuns['wide'] = [];
 
 /**
  * A saved bar chart's body (plan #173 Part 3b §4.3): `CategoryChart` with the panel's session state,
@@ -1173,6 +1175,7 @@ export const PanelPreview = memo(function PanelPreview({
   refs,
   ranks = NO_RANKS,
   badSteps = NO_NAMES,
+  wide = NO_WIDE,
   bodyRef,
   onColumn,
 }: {
@@ -1184,6 +1187,8 @@ export const PanelPreview = memo(function PanelPreview({
   ranks?: readonly RankEntry[];
   /** The variables of the step's settings that hold no duration (ADR-0092); absent: none. */
   badSteps?: readonly string[];
+  /** The variables taken as every value of the label (#888 A3f); absent: none. */
+  wide?: PanelRuns['wide'];
   bodyRef?: RefCallback<HTMLDivElement>;
   /** Sets a table column's name and format from its header (#888); absent: read only. */
   onColumn?: PanelTableBody['onColumn'];
@@ -1252,6 +1257,7 @@ export const PanelPreview = memo(function PanelPreview({
         >
           <PanelRankNote entries={ranks} />
           <PanelStepNote names={badSteps} />
+          <PanelWideNote all={wide} />
           <PanelInstantNote shown={instantIgnored(panel.vis, primaryQuery(panel).lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
           <BarsNote store={barsNote} />
@@ -1425,7 +1431,7 @@ const DataPanelFrame = forwardRef<
   useEffect(() => {
     if (widthPx !== null) widths.set(panel.id, widthPx);
   }, [widths, panel.id, widthPx]);
-  const { run, primary, refs, ranks, badSteps } = usePanelRuns({
+  const { run, primary, refs, ranks, badSteps, wide } = usePanelRuns({
     tenant,
     panel,
     ...(runTexts === undefined ? {} : { texts: runTexts }),
@@ -1673,6 +1679,7 @@ const DataPanelFrame = forwardRef<
           )}
           <PanelRankNote entries={ranks} />
           <PanelStepNote names={badSteps} />
+          <PanelWideNote all={wide} />
           <PanelInstantNote shown={instantIgnored(panel.vis, lang)} />
           <PanelUnitsNote shown={view.kind === 'frame' && view.unitsNote === true} />
           <BarsNote store={barsNote} />
@@ -1888,7 +1895,12 @@ const DataPanelFrame = forwardRef<
             />
           )
         }
-        note={ageNote(panel, view, run)}
+        note={
+          <>
+            <PanelWideNote all={wide} />
+            {ageNote(panel, view, run)}
+          </>
+        }
         origin={() => panelCard(document, panel.id)}
         onClose={() => {
           setFull(false);

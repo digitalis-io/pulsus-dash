@@ -19,6 +19,7 @@ export type VariableField =
   | 'multi'
   | 'includeAll'
   | 'allValue'
+  | 'allMode'
   | 'default'
   | 'sort'
   | 'refresh';
@@ -32,6 +33,7 @@ const FIELDS: ReadonlySet<string> = new Set<VariableField>([
   'multi',
   'includeAll',
   'allValue',
+  'allMode',
   'default',
   'sort',
   'refresh',
@@ -144,6 +146,7 @@ export function withKind(v: BoardVariable, kind: VariableKind): BoardVariable {
     multi: v.multi ?? false,
     includeAll: v.includeAll ?? false,
     ...(v.allValue === undefined ? {} : { allValue: v.allValue }),
+    ...(v.allMode === undefined ? {} : { allMode: v.allMode }),
     ...(v.default === undefined ? {} : { default: v.default }),
     sort: v.sort ?? 'none',
   };
@@ -180,11 +183,22 @@ export function withMulti(v: BoardVariable, on: boolean): BoardVariable {
   return on || v.default === undefined ? next : { ...next, default: v.default.slice(0, 1) };
 }
 
-/** All on or off; off drops the All value and All from the default. */
+/** All as the values in the list (which has no pattern of its own), or as a pattern. */
+export function withAllListed(v: BoardVariable, on: boolean): BoardVariable {
+  return on
+    ? { ...withKey(v, 'allValue', undefined), allMode: 'listed' }
+    : withKey(v, 'allMode', undefined);
+}
+
+/** All on or off; off drops the All value, what All means and All from the default. */
 export function withIncludeAll(v: BoardVariable, on: boolean): BoardVariable {
   if (on) return { ...v, includeAll: true };
   const d = v.default?.filter((e) => e !== ALL);
-  const next = withKey({ ...v, includeAll: false }, 'allValue', undefined);
+  const next = withKey(
+    withKey({ ...v, includeAll: false }, 'allValue', undefined),
+    'allMode',
+    undefined,
+  );
   return withKey(next, 'default', d === undefined || d.length === 0 ? undefined : d);
 }
 

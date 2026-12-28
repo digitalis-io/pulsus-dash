@@ -267,6 +267,10 @@ function named(p: RunPart): PanelRun {
   return so === null ? p.run : { ...p.run, stream: null, outcome: shaped(so) };
 }
 
+/** Whether the ref's query is answered: its log stream's too, which is no answer when it failed. */
+const hasAnswer = (p: RunPart): boolean =>
+  p.run.outcome !== null || ['streams', 'series'].includes(p.run.stream?.state?.phase ?? '');
+
 /** Cached merges: the same outcomes give the same object (stable props for the frame). */
 const cache = new WeakMap<
   PanelOutcome,
@@ -314,8 +318,14 @@ export function mergeRuns(parts: readonly RunPart[], panelLegend: string | null)
   // ref's own legend name.
   if (live.length === 1) return parts.length === 1 ? first.run : named(first);
   // (c) Two or more live refs: the merge.
-  const stopped = live.find((p) => p.run.blocked !== null || p.run.error !== null);
-  if (stopped !== undefined) return stopped.run;
+  const stopped = live.filter((p) => p.run.blocked !== null || p.run.error !== null);
+  // A variable without a value (#888 A3f) empties the panel only once no other query has a fault to show.
+  const fault = stopped.find((p) => p.run.blocked !== 'variableEmpty');
+  if (fault !== undefined) return fault.run;
+  if (stopped[0] !== undefined) {
+    const open = live.find((p) => p.run.blocked === null && !hasAnswer(p));
+    return (open ?? stopped[0]).run;
+  }
   const fetching = live.some((p) => p.run.fetching);
   // LogQL Auto refs (the stream path): each probe's metric answer is the ref's outcome.
   if (live.some((p) => p.run.stream !== null)) {

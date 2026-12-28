@@ -464,8 +464,8 @@ type LinkDriftRef struct {
 
 // LinkDrift is a link's drift answer (ALR-096, #579): the link evaluated against the board head
 // (Status), the live head version (nil when the board is not live), the link's source, the rule's
-// and the panel's query hashes ("sha256:…"; PanelHash only when inSync or drifted), the refs and
-// the rule's ETag.
+// and the panel's query hashes ("sha256:…"; PanelHash only when inSync or drifted), the board's
+// variables whose All is their listed values, the refs and the rule's ETag.
 type LinkDrift struct {
 	Status        RuleLinkStatus
 	BoardVersion  *int64
@@ -473,6 +473,7 @@ type LinkDrift struct {
 	SourceHash    string
 	RuleHash      string
 	PanelHash     *string
+	ListedVars    []string
 	Refs          []LinkDriftRef
 	ETag          int64
 }

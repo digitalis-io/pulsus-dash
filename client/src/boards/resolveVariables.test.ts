@@ -5,13 +5,17 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BoardSpec, BoardVariable } from '../api/types';
 import {
+  listInputs,
+  listQueryBytes,
   resolveVariables,
   selectionBytes,
   selectionNeedsList,
   sortValues,
   type VariableList,
   type VarState,
+  type WideUses,
 } from './resolveVariables';
+import { wideUse } from './wideUses';
 
 const CLICKHOUSE = JSON.parse(
   readFileSync(
@@ -240,5 +244,190 @@ describe('unit:resolve-variables', () => {
       selection: { values: ['$a'] },
     });
     expect(s.get('y')).toEqual({ kind: 'unset' });
+  });
+});
+
+// unit:all-listed (#888 A3f): All as the values the list holds.
+describe('unit:all-listed: all as listed', () => {
+  const POD: BoardVariable = {
+    name: 'pod',
+    label: 'Pod',
+    kind: 'query',
+    query: { lang: 'promql', text: 'label_values(up, pod)' },
+    multi: true,
+    includeAll: true,
+    allMode: 'listed',
+    default: ['$__all'],
+    sort: 'none',
+    refresh: 'load',
+  };
+  const all = { display: 'All', selection: { all: true } };
+  const pods = (n: number, tail = '') =>
+    Array.from({ length: n }, (_, i) => `p${String(i).padStart(3, '0')}${tail}`);
+
+  it('1 to 200 values are sent, in one order whatever the list has', () => {
+    const three = { kind: 'ready', value: { values: ['B', 'a', 'b'] }, ...all };
+    expect(one(POD, undefined, ready(['b', 'a', 'B']))).toEqual(three);
+    expect(one(POD, ['$__all'], ready(['a', 'B', 'b']))).toEqual(three);
+    expect(one({ ...POD, sort: 'alphaDesc' }, undefined, ready(['a', 'b', 'B']))).toEqual(three);
+    expect(one(POD, undefined, ready(['a']))).toEqual({
+      kind: 'ready',
+      value: { values: ['a'] },
+      ...all,
+    });
+    expect(valueOf(one(POD, undefined, ready(pods(200))))).toEqual({ values: pods(200) });
+    // A picked value is that value.
+    expect(valueOf(one(POD, ['x'], ready(['a'])))).toEqual({ values: ['x'] });
+  });
+
+  it('a list that can’t be sent is wide: over 200, over 65 536 bytes, or cut', () => {
+    const wide = (n: number) => ({ kind: 'ready', value: { all: '.+' }, ...all, wide: n });
+    expect(one(POD, undefined, ready(pods(201)))).toEqual(wide(201));
+    expect(one(POD, undefined, ready(pods(100, 'x'.repeat(660))))).toEqual(wide(100));
+    expect(one(POD, undefined, ready(pods(1000), true))).toEqual(wide(1000));
+    expect(one(POD, undefined, ready(['a'], true))).toEqual(wide(0));
+    expect(one(POD, undefined, ready([], true))).toEqual(wide(0));
+  });
+
+  it('no value, loading and failed are never the pattern', () => {
+    expect(one(POD, undefined, ready([]))).toEqual({ kind: 'empty', selection: { all: true } });
+    const loading = { kind: 'loading', selection: { all: true } };
+    expect(one(POD, undefined, LOADING)).toEqual(loading);
+    expect(one(POD, undefined, undefined)).toEqual(loading);
+    expect(one(POD, undefined, FAILED)?.kind).toBe('failed');
+  });
+
+  it('a custom variable: its own values', () => {
+    const def: BoardVariable = {
+      name: 'env',
+      label: '',
+      kind: 'custom',
+      values: ['b', 'a'],
+      multi: false,
+      includeAll: true,
+      allMode: 'listed',
+      sort: 'none',
+    };
+    expect(valueOf(one(def, ['$__all'], undefined))).toEqual({ values: ['a', 'b'] });
+    expect(valueOf(one(def, undefined, undefined))).toEqual({ values: ['b'] });
+  });
+
+  it('selectionNeedsList: All needs its list', () => {
+    expect(selectionNeedsList(POD, undefined)).toBe(true);
+    expect(selectionNeedsList(POD, ['$__all'])).toBe(true);
+    expect(selectionNeedsList(POD, ['a'])).toBe(false);
+  });
+
+  const using = (text: string): BoardVariable => ({
+    ...POD,
+    name: 'c',
+    query: { lang: 'promql', text },
+  });
+  const states = (
+    text: string,
+    list: VariableList | undefined,
+    wide?: WideUses,
+    more: readonly BoardVariable[] = [],
+    lists: readonly (readonly [string, VariableList])[] = [],
+  ) =>
+    resolveVariables(
+      [POD, ...more, using(text)],
+      new Map(),
+      new Map([...(list === undefined ? [] : [['pod', list] as const]), ...lists]),
+      [],
+      wide,
+    );
+
+  it('a variable whose query uses it waits for an empty one, and for one that is still open', () => {
+    const c = using('label_values(x{pod=~"$pod"}, c)').query?.text ?? '';
+    const own = [['c', ready(['1'])]] as const;
+    expect(states(c, ready(['a']), 'failed', [], own).get('c')).toMatchObject({ kind: 'ready' });
+    expect(states(c, ready([]), 'failed', [], own).get('c')).toEqual({
+      kind: 'waiting',
+      on: 'pod',
+    });
+    expect(states(c, LOADING, 'failed', [], own).get('c')?.kind).toBe('loading');
+    // A fault goes before the empty one.
+    const job: BoardVariable = { ...POD, name: 'job' };
+    const two = 'label_values(x{pod=~"$pod", job=~"$job"}, c)';
+    const with2 = (l: VariableList) =>
+      states(two, ready([]), 'failed', [job], [['job', l], ...own]).get('c');
+    expect(with2(FAILED)).toEqual({ kind: 'waiting', on: 'job' });
+    expect(with2(LOADING)?.kind).toBe('loading');
+    expect(with2(ready(['1']))).toEqual({ kind: 'waiting', on: 'pod' });
+  });
+
+  it('a wide one in another variable’s query: only where that is checked', () => {
+    const whole = 'label_values(x{pod=~"$pod"}, c)';
+    const part = 'label_values(x{pod!~"$pod"}, c)';
+    const own = [['c', ready(['1'])]] as const;
+    const c = (text: string, w: WideUses) => states(text, ready(pods(201)), w, [], own).get('c');
+    expect(c(whole, wideUse)?.kind).toBe('ready');
+    expect(c(part, wideUse)).toEqual({ kind: 'waiting', on: 'pod', tooLong: true });
+    expect(c(whole, 'failed')).toEqual({ kind: 'waiting', on: 'pod', tooLong: true });
+    expect(c(whole, 'loading')?.kind).toBe('loading');
+  });
+
+  it('the size of a metric list’s query is that of its URL', () => {
+    const of = (text: string, values: string[]) =>
+      listQueryBytes(text, new Map([['pod', { values }]]));
+    expect(listQueryBytes('a{b="c"}', new Map())).toBe(encodeURIComponent('a{b="c"}').length);
+    // `(?-i:(?:` and `))`, then `a\\.b|é`.
+    expect(of('$pod', ['a.b', 'é'])).toBe('%28%3F-i%3A%28%3F%3Aa%5C%5C.b%7C%C3%A9%29%29'.length);
+    // Each use holds the list again.
+    expect(of('$pod$pod', ['a'])).toBe(2 * of('$pod', ['a']));
+  });
+
+  it('200 long values: too long for a metric list’s URL, not for a log one', () => {
+    const list = ready(pods(200, 'x'.repeat(41)));
+    const inputs = (lang: 'promql' | 'logql', text: string, l = list) => {
+      const def = { ...using(text), query: { lang, text } };
+      return listInputs(def, new Map([['pod', one(POD, undefined, l) as VarState]]), wideUse);
+    };
+    const whole = 'label_values(x{pod=~"$pod"}, c)';
+    expect(inputs('promql', whole)).toMatchObject({ block: null, every: ['pod'] });
+    expect(inputs('promql', whole).vars.get('pod')).toEqual({ all: '.+' });
+    const part = inputs('promql', 'label_values(x{pod!~"$pod"}, c)');
+    expect(part.block).toEqual({ kind: 'waiting', on: 'pod', tooLong: true });
+    const logs = inputs('logql', 'label_values({pod!~"$pod"}, c)');
+    expect(logs).toMatchObject({ block: null, every: [] });
+    expect(logs.vars.get('pod')).toHaveProperty('values');
+    // Short ones go as they are.
+    const short = inputs('promql', whole, ready(pods(200)));
+    expect(short).toMatchObject({ block: null, every: [] });
+    // Values that somebody picked stay what they were, whatever their size.
+    const picked = one(POD, pods(200, 'x'.repeat(41)), ready([])) as VarState;
+    expect(listInputs(using(whole), new Map([['pod', picked]]), wideUse).every).toEqual([]);
+  });
+
+  it('of two lists the longest is too long first; a short one stays a list', () => {
+    const job: BoardVariable = { ...POD, name: 'job' };
+    const earlier = (jobs: string[]) =>
+      new Map([
+        ['job', one(job, undefined, ready(jobs)) as VarState],
+        ['pod', one(POD, undefined, ready(pods(200, 'x'.repeat(41)))) as VarState],
+      ]);
+    const of = (text: string, jobs = ['j1', 'j2']) =>
+      listInputs(using(text), earlier(jobs), wideUse);
+    for (const op of ['!~', '=~']) {
+      const r = of(`label_values(x{job${op}"$job", pod=~"$pod"}, c)`);
+      expect(r).toMatchObject({ block: null, every: ['pod'] });
+      expect(r.vars.get('job')).toEqual({ values: ['j1', 'j2'] });
+    }
+    // The long one can't be every value: it is the one to name.
+    expect(of('label_values(x{job!~"$job", pod!~"$pod"}, c)').block).toEqual({
+      kind: 'waiting',
+      on: 'pod',
+      tooLong: true,
+    });
+    // Both too long.
+    const both = of('label_values(x{job=~"$job", pod=~"$pod"}, c)', pods(200, 'y'.repeat(60)));
+    expect([...both.every].sort()).toEqual(['job', 'pod']);
+    // Uses count: the shorter list, used twice, takes more.
+    const twice = of(
+      'label_values(x{job=~"$job", a=~"$job", b=~"$job", pod=~"$pod"}, c)',
+      pods(100, 'y'.repeat(41)),
+    );
+    expect(twice.every).toContain('job');
   });
 });

@@ -394,3 +394,29 @@ describe('unit:variable-picker', () => {
     expect(r.violations.map((v) => v.id)).toEqual([]);
   });
 });
+
+// #888 A3f: All as the listed values.
+describe('unit:variable-picker: a listed All', () => {
+  const DEF: BoardVariable = { ...NODE, allMode: 'listed', default: ['$__all'] };
+  const many = Array.from({ length: 201 }, (_, i) => `n${String(i)}`);
+  it.each([
+    ['too many', ready(many), /^All is over 200 values: panels take every value of the label/],
+    ['cut', { ...ready(['a']), truncated: true }, /^All is too long a list to send: panels take/],
+    ['none', ready([]), /^Node has no values in this time range$/],
+  ])('%s: the picker says what All does; the chip says All', async (_name, list, text) => {
+    renderRouted(<Host def={DEF} initial={list} onRetry={vi.fn()} />, { url: BASE });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Variable Node: All' }));
+    const d = await screen.findByRole('dialog', { name: 'Variable Node' });
+    expect(within(d).getByText(text)).toBeInTheDocument();
+    expect(within(d).getByRole('option', { name: 'All' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('a list that can be sent: nothing more to say', async () => {
+    renderRouted(<Host def={DEF} initial={ready(['b', 'a'])} onRetry={vi.fn()} />, { url: BASE });
+    expect(screen.getByTestId('value')).toHaveTextContent('{"values":["a","b"]}');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Variable Node: All' }));
+    const d = await screen.findByRole('dialog', { name: 'Variable Node' });
+    expect(d.querySelector('[data-all-note]')).toBeNull();
+  });
+});

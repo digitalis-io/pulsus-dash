@@ -727,7 +727,7 @@ export function PanelEditor({
   // The panel's own body width, so the preview sends what the panel sends; its own as a fallback.
   const [previewBody, ownWidth] = useElementWidth<HTMLDivElement>();
   const shared = usePanelWidth(panel.id);
-  const { run, refs, ranks, badSteps } = usePanelRuns({
+  const { run, refs, ranks, badSteps, wide } = usePanelRuns({
     tenant,
     panel,
     texts: runTexts,
@@ -930,6 +930,7 @@ export function PanelEditor({
                 refs={refs}
                 ranks={ranks}
                 badSteps={badSteps}
+                wide={wide}
                 bodyRef={previewBody}
                 {...(readOnly ? {} : { onColumn })}
               />

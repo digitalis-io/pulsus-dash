@@ -2382,3 +2382,48 @@ describe('unit:board-spec-min-step (TS)', () => {
       );
   });
 });
+
+// unit:board-spec-all-listed (T11-016, SRF-017): board spec v38, the all-listed version.
+describe('unit:board-spec-all-listed (TS)', () => {
+  it("the v38 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v38-all-listed.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (alllisted_test.go v38CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '44d6b289226a657be6090a2c5ccc5f7654bc7767d23e4611fe484b7c904d7f90',
+    );
+    expect(checkBoardSpec(fixture('v37-min-step.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('all-listed rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('alllisted-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'alllisted-conflict',
+      'alllisted-without-all',
+      'alllisted-value',
+      'alllisted-constant',
+      'alllisted-type',
+      'alllisted-order',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+    }
+    for (const rule of ['conflict', 'forbidden', 'invalid'])
+      expect(fieldMessage(`board.variable.allMode.${rule}`)).not.toBe(
+        fieldMessage('board.nothing'),
+      );
+  });
+
+  it('the save text: an old server refuses All as the listed values', () => {
+    expect(
+      saveFieldMessage(fixture('v38-all-listed.json') as BoardSpec, {
+        pointer: '/variables/0/allMode',
+        messageKey: 'board.json.unknownKey',
+      }),
+    ).toBe('This server does not support All as the values in the list yet');
+  });
+});

@@ -1,0 +1,66 @@
+{
+  "name": "variables-listed-two",
+  "provenance": {
+    "synthetic": "All as the listed values (#888): the two nodes that it lists"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "sum by (instance) (vars_listed{instance=~\"(?-i:(?:n1|n2))\"})"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-variables-listed-two-1"
+    },
+    "body": {
+      "status": "success",
+      "data": {
+        "resultType": "matrix",
+        "result": [
+          {
+            "metric": {
+              "instance": "n1"
+            },
+            "values": [
+              [
+                1767225600,
+                "1"
+              ],
+              [
+                1767227400,
+                "2"
+              ],
+              [
+                1767229200,
+                "3"
+              ]
+            ]
+          },
+          {
+            "metric": {
+              "instance": "n2"
+            },
+            "values": [
+              [
+                1767225600,
+                "2"
+              ],
+              [
+                1767227400,
+                "3"
+              ],
+              [
+                1767229200,
+                "4"
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

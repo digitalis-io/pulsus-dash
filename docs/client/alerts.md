@@ -993,8 +993,8 @@ or `{promote, panelId}`) and provides `AlertAuthoringContext`; the panel frame r
 `savedPanel` reads the board when asked. The panel menu's **Add alert…** and, on a panel with
 display thresholds, **Promote thresholds to alerts…** are refused while `addAlertBlock` says so,
 with the reason as a muted second line: `unsaved` (the panel differs from the saved board; an alert
-links to a saved panel, ALR-089), `logs` (a LogQL log list) or `variables` (a variable it uses is
-not ready). The Inspector's **Create alert** on a board asks the same, shows a refusal under the
+links to a saved panel, ALR-089), `logs` (a LogQL log list), `variables` (a variable it uses is
+not ready), `tooMany` or `noValues` ([a listed All](#a-listed-all-888)). The Inspector's **Create alert** on a board asks the same, shows a refusal under the
 chip for 4 s, else opens the window with the inspect; in Explore it builds the widened prefill and
 navigates. A row's **Edit** (the badge's list, the menu's list, the Inspector's Alerts) opens the
 window on the rule; outside a board it links to the rule page.
@@ -1010,6 +1010,22 @@ its regex in `varAll`, T16-034) and the board's filters; the title is the panel'
 `linkedSpec`: the queries pruned to the closure of the condition's ref, and one link `{board,
 panel, refs: that closure, origin: true, source: {boardVersion: the version seen, queryHash: the
 panel's hash over the ref}}`.
+
+<a id="a-listed-all-888"></a>
+
+**A listed All** (#888, ALR-098, T16-034). For a variable whose All is [the values it lists](boards.md#all-as-the-listed-values-888)
+`listedAll` (`alerts/listedAll.ts`) says what the rule watches, once, as the window opens (`PanelSource.listed`):
+
+| Uses in the panel's queries | The rule | The window says |
+|---|---|---|
+| each the whole value of a `=~` matcher | `[]` with `varAll` `.+`: every value of the label | "Watches every value of ‹label›, new ones too. Its number can differ from the panel's.", with **Only today's n values** (`bindListed`) |
+| the same, over 200 values | the same | the same, without the choice: a rule holds at most 200 values |
+| any other use | the listed values | "Watches the n values of ‹label› there are now. New ones aren't watched." |
+| any other use, over 200 values | refused: `tooMany` | the reason, in the menu |
+
+All of the panel's queries count, whatever the condition names, so the choice doesn't change with the condition. A list without a value
+is refused (`noValues`). Promoted thresholds take the same choice. A re-sync that would bring such a use to a rule on `.+` is
+[refused](#drift-compare-and-re-sync-674). `ListedAllChoice` draws it in both windows.
 
 **The window.** `ModalDialog size="workspace" icon="bell"`: the panel's own `PanelBody` on the left
 (the run kept going while it is open), a 400 px drawer on the right on `surface-2` (8 px radius,
@@ -1200,7 +1216,9 @@ again."; `unlinked` shows its state. Refusals: managed "Managed from its source"
 rule"; `scope_denied` the editor's scope text; a 400 its first field's message
 (`rule.resync.var.unbound`: "The panel’s query uses a variable this rule doesn’t bind"). A new query whose data interval is a
 variable without a value in the rule (`unboundInterval`, ADR-0092) is said before, and Confirm is off; the diff shows the data interval of a rule's query
-and of a panel's query that the rule gets, and says when an expression's own is raised ("Data interval becomes 5m"). 503
+and of a panel's query that the rule gets, and says when an expression's own is raised ("Data interval becomes 5m"). So is a
+variable bound to every value of a label that the queries would then use otherwise (`everyValueUnfit`,
+`rule.resync.var.every`), if its All on the board is its listed values (the drift's `listedVars`). Compare and Re-sync both say it. 503
 "Saved by a newer version. Try later."; anything else "Couldn’t re-sync." with **Try again**, which
 reads the pair again (the user confirms again). Esc or Cancel closes and sends nothing.
 

@@ -109,7 +109,11 @@ export function textVars(
 export function textLoading(states: BoardRun['states'], o: TextOptions): string {
   if (o.mode !== 'markdown') return '';
   return referencedVariables(o.content)
-    .filter((n) => states.get(n)?.kind === 'loading')
+    .filter((n) => {
+      const s = states.get(n);
+      // A listed All is "All" before its values are known.
+      return s?.kind === 'loading' && s.selection === undefined;
+    })
     .join(' ');
 }
 

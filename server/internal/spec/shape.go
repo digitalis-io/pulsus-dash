@@ -272,6 +272,8 @@ var (
 		{"query", false, valueType{kind: kObject, shape: queryShape}},
 		{"values", false, valueType{kind: kArray, elem: &tString}},
 		{"multi", false, tBool}, {"includeAll", false, tBool}, {"allValue", false, tString},
+		// Board spec v38 (#888): All as the values the variable lists.
+		{"allMode", false, tString},
 		{"default", false, valueType{kind: kArray, elem: &tString}},
 		{"sort", false, tString}, {"refresh", false, tString}}
 

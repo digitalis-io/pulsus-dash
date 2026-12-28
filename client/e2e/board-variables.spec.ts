@@ -5,7 +5,8 @@
  * redraws only the three `$node` panels with the picked value; Back returns to All. The window is
  * the one of the `variables-*` transcripts. `e2e:board-variables-editor` (#300) defines the same
  * `node` variable on a board without variables in Edit mode, saves it, and reloads to "Node: All". A title with
- * `$node` shows what is picked (#888, SRF-080).
+ * `$node` shows what is picked (#888, SRF-080). All as the listed values (#888): a list of two nodes while the
+ * metric has three shows two series; a list too long to send shows all three, and says so.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -227,6 +228,81 @@ test.describe('e2e:board-variables (fake)', () => {
     await expect(field).toHaveValue('Uptime of $node');
     await expect(field).toHaveAccessibleDescription('Shows: Uptime of n1, n2');
     await expect(editor.locator('[data-preview-title]')).toHaveText('Uptime of n1, n2');
+  });
+
+  test('e2e:board-variables All as the values in the list (#888)', async ({
+    page,
+    request,
+  }, info) => {
+    test.setTimeout(120_000);
+    const listed = (match: string): string => `sum by (instance) (vars_listed{instance${match}})`;
+    const line = (id: string, title: string, text: string, y: number) =>
+      panelSpec({ id, title, text, grid: [0, y, 6, 8], vis: { kind: 'line' } });
+    const created = await request.post(BOARDS_API, {
+      data: {
+        spec: {
+          title: `V5 ${info.project.name} ${crypto.randomUUID()}`,
+          variables: [
+            {
+              name: 'node',
+              label: 'Node',
+              kind: 'query',
+              query: { lang: 'promql', text: 'label_values(vars_uptime, instance)' },
+              multi: true,
+              includeAll: true,
+              allMode: 'listed',
+              default: ['$__all'],
+              sort: 'alphaAsc',
+              refresh: 'timeChange',
+            },
+          ],
+          panels: [
+            line('p-1', 'Nodes', listed('=~"$node"'), 0),
+            line('p-2', 'Other nodes', listed('!~"$node"'), 8),
+          ],
+          sections: [],
+        },
+      },
+    });
+    expect(created.status()).toBe(201);
+    uid = ((await created.json()) as { uid: string }).uid;
+    const names = async (): Promise<string[]> =>
+      (await panel(page, 'Nodes').locator('[data-panel-legend="table"] tr').allTextContents())
+        .map((r) => /n\d/.exec(r)?.[0] ?? '')
+        .filter((n) => n !== '')
+        .sort();
+    const every = async () =>
+      (await fakeRequests(request, { query: listed('=~".+"') })).length +
+      (await fakeRequests(request, { query: listed('!~".+"') })).length;
+
+    const before = await every();
+    await page.goto(boardUrl(uid));
+    await expect(page.getByRole('button', { name: 'Variable Node: All' })).toBeVisible();
+    await expect(panel(page, 'Nodes').locator('[data-frame-ready="true"]')).toHaveCount(1);
+    await expect.poll(names).toEqual(['n1', 'n2']);
+    await expect(page.locator('[data-wide-note]')).toHaveCount(0);
+    expect(await every()).toBe(before);
+
+    // 201 nodes: every value of the label where the query allows it, said on the panel; else nothing is sent.
+    await page.route('**/api/dash/v1/variables/values*', async (r) => {
+      const answer = await r.fetch();
+      const body = (await answer.json()) as { values: string[] };
+      body.values = Array.from({ length: 201 }, (_, i) => `n${String(i)}`);
+      await r.fulfill({ response: answer, json: body });
+    });
+    await page.reload();
+    await expect(panel(page, 'Nodes').locator('[data-wide-note]')).toHaveText(
+      'Every value of Node',
+    );
+    await expect(panel(page, 'Nodes').locator('[data-wide-note]')).toHaveAttribute(
+      'title',
+      'All of Node is over 200 values: this panel takes every value of the label, listed or not.',
+    );
+    await expect.poll(names).toEqual(['n1', 'n2', 'n3']);
+    await expect(
+      panel(page, 'Other nodes').getByText('Too many values selected for Node'),
+    ).toBeVisible();
+    expect(await fakeRequests(request, { query: listed('!~".+"') })).toHaveLength(0);
   });
 
   test('e2e:board-variables a refused list is asked for again (#826)', async ({

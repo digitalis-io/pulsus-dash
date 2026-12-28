@@ -771,7 +771,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate, planStepMs and scrapeMs kept; a ref the rule lacks is appended with the panel query's data interval as its scrapeMs, and the scrapeMs that an expression has is raised to the largest of its inputs'), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), a data interval of an added query that is a variable the rule does not bind (400 rule.resync.interval.unbound at /queries/<i>/scrapeMs), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation. */
+        /** @description Re-syncs the link from the board head (ALR-096, #579) when If-Match equals the rule's ETag: each query of the panel's closure of the link's refs replaces the language and text of the rule's query with its ref (rate, planStepMs and scrapeMs kept; a ref the rule lacks is appended with the panel query's data interval as its scrapeMs, and the scrapeMs that an expression has is raised to the largest of its inputs'), and the link's source becomes the head version and panel hash; vars, varAll, fanOut and filters are kept. Saved as version n+1 authored by the caller, with an alert_rule.resync audit event and a dash_alerting_rules notification at commit (the evaluator re-plans). A link in sync is unchanged (changed false, nothing written). The optional body's expect (#674) makes it conditional: a drifted link whose board head version or panel hash is not expect's is refused under the link lock (409 conflict, hint reason panelChanged, nothing written); no body, or one without expect, re-syncs from whatever the head is. Refused: a board variable the rule does not bind used in a changed query (400 rule.resync.var.unbound at /queries/<i>/text), a variable bound to every value of a label (varAll .+), whose All on the board is its listed values, that a query would then use otherwise than as the whole value of a =~ matcher (400 rule.resync.var.every at /queries/<i>/text), a data interval of an added query that is a variable the rule does not bind (400 rule.resync.interval.unbound at /queries/<i>/scrapeMs), any refusal of the spec's validation (400), and a data scope that does not cover the new queries (403 scope_denied, T16-036). Needs alert.rule.write on the rule's team and board.read on the board; an unknown or unreadable rule and a link not on its head are one 404. Hand-written handler; excluded from server generation. */
         post: operations["resyncAlertRuleLink"];
         delete?: never;
         options?: never;
@@ -2288,6 +2288,8 @@ export interface components {
             multi?: boolean;
             includeAll?: boolean;
             allValue?: string;
+            /** @enum {string} */
+            allMode?: "listed";
             default?: string[];
             /** @enum {string} */
             sort?: "none" | "alphaAsc" | "alphaDesc" | "numAsc" | "numDesc";
@@ -3139,6 +3141,8 @@ export interface components {
             };
             ruleHash: string;
             panelHash?: string;
+            /** @description The live board's variables whose All is their listed values (allMode, board spec v38; #888); absent: none. A re-sync is refused where a query would use one that the rule binds to every value of the label otherwise than as the whole value of a =~ matcher */
+            listedVars?: string[];
             refs: {
                 /** @enum {string} */
                 ref: "A" | "B" | "C" | "D";
