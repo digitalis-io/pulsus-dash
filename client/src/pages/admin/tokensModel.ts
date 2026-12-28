@@ -29,6 +29,10 @@ export function dayOf(ms: number, now: number, zone: string): string {
 export const recognise = (t: Pick<Token, 'owner' | 'last4'>): string =>
   `${t.owner.kind === 'user' ? 'pulsus_pat_' : 'pulsus_sa_'}…${t.last4}`;
 
+/** People's names aren't unique, and an account may have one of them too. */
+export const ownerKind = (t: Pick<Token, 'owner'>): string =>
+  tk(t.owner.kind === 'user' ? 'tokens.person' : 'tokens.account');
+
 /** By this page's clock too: the list may be older than the end. */
 export const isLive = (t: Token, now: number): boolean =>
   t.state === 'live' && Date.parse(t.expiresAt) > now;
@@ -185,10 +189,10 @@ export function tokenRefusal(e: unknown): Refusal {
       return plainRefusal(e, false);
     default:
       if (isApiError(e, 'notFound')) return at('form', 'error.accountGone');
-      if (isApiError(e, 'network') || isApiError(e, 'unavailable')) {
-        return at('form', 'error.lost');
-      }
-      return plainRefusal(e, false);
+      // Certain is only what the server itself says. A 500, or a 502 or 504 of a proxy, may come after the token was made.
+      return isApiError(e) && ['invalid', 'forbidden', 'conflict'].includes(e.kind)
+        ? plainRefusal(e, false)
+        : at('form', 'error.lost');
   }
 }
 

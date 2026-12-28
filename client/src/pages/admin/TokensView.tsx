@@ -10,7 +10,7 @@ import { useClock, useTimeContext } from '../../state/useTimeContext';
 import pages from '../pages.module.css';
 import { RevokeDialog } from './TokenDialogs';
 import { OwnerTile, TokenCells, TokenName, TokenNarrow } from './TokenParts';
-import { isLive, tokenMatches, tokensInOrder } from './tokensModel';
+import { isLive, ownerKind, tokenMatches, tokensInOrder } from './tokensModel';
 import { useTokenChanges, useTokenList } from './useTokenLists';
 import { Bar, Failed, Loading, NoList, TOKEN_COMMANDS } from './viewParts';
 import own from './Tokens.module.css';
@@ -91,7 +91,7 @@ export function TokensView(): JSX.Element {
           </thead>
           <tbody>
             {found.map((t) => {
-              const kind = tk(t.owner.kind === 'user' ? 'tokens.person' : 'tokens.account');
+              const kind = ownerKind(t);
               return (
                 <tr key={t.id} data-token={t.name} data-disabled={isLive(t, now) ? undefined : ''}>
                   <td>

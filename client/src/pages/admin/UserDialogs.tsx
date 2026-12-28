@@ -24,6 +24,7 @@ import {
   Shell,
   useChange,
   useCopy,
+  useFocusBack,
   useOwn,
   useStay,
 } from './dialogParts';
@@ -44,6 +45,8 @@ export interface UserDialogsProps {
   readonly open: UserDialog;
   readonly users: () => Promise<UsersApi>;
   readonly tokens: () => Promise<TokensApi>;
+  /** The menu button of somebody's row: the focus goes back there. */
+  readonly rowOf: (user: User) => HTMLElement | null;
   readonly now: () => number;
   readonly timeZone: string;
   /** A change was made: the user after it, and what to say; `shared`: boards of theirs went to Shared. */
@@ -71,6 +74,7 @@ export function UserDialogs(p: UserDialogsProps): JSX.Element {
         now={p.now()}
         zone={p.timeZone}
         tokens={p.tokens}
+        rowOf={p.rowOf}
         onStale={p.onStale}
         onClose={p.onClose}
       />
@@ -377,6 +381,7 @@ function PasswordDialog(p: {
   readonly now: number;
   readonly zone: string;
   readonly tokens: () => Promise<TokensApi>;
+  readonly rowOf: UserDialogsProps['rowOf'];
   readonly onStale: (fatal: boolean) => void;
   readonly onClose: () => void;
 }): JSX.Element {
@@ -387,6 +392,8 @@ function PasswordDialog(p: {
   const text = useRef<HTMLElement>(null);
   // A reload would lose it: the browser asks first.
   useUnsaved(true);
+  // The dialog that asked for it is gone, and with it the way back.
+  useFocusBack(() => p.rowOf(user));
   const [tried, setTried] = useState(false);
   useStay(true, () => {
     setTried(true);

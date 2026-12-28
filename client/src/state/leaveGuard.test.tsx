@@ -13,7 +13,7 @@ function Holder({ name, on, refuse }: { name: string; on: boolean; refuse?: () =
     </div>
   ) : null;
 }
-async function start(holders: React.ReactNode) {
+function start(holders: React.ReactNode) {
   const router = createMemoryRouter(
     [
       { path: '/first', element: <p>first</p> },
@@ -40,7 +40,7 @@ it.each([
   ['before', [true, false]],
   ['after', [false, true]],
 ])('one that doesn’t hold hides none that came %s it', async (_, on) => {
-  const t = await start(on.map((x, i) => <Holder key={i} name={x ? 'page' : 'idle'} on={x} />));
+  const t = start(on.map((x, i) => <Holder key={i} name={x ? 'page' : 'idle'} on={x} />));
   for (const to of [-1, '/first']) {
     await t.go(to);
     expect(t.at()).toBe('/page');
@@ -56,7 +56,7 @@ it.each([
 });
 
 it('all have to agree, the last one first, and Back asked twice asks them all again', async () => {
-  const t = await start([
+  const t = start([
     <Holder key="a" name="a" on />,
     <Holder key="b" name="b" on />,
     <Holder key="c" name="c" on={false} />,
@@ -78,10 +78,7 @@ it('all have to agree, the last one first, and Back asked twice asks them all ag
 
 it('one that refuses is told and nobody is asked, on the same page too', async () => {
   const refuse = vi.fn();
-  const t = await start([
-    <Holder key="r" name="r" on refuse={refuse} />,
-    <Holder key="a" name="a" on />,
-  ]);
+  const t = start([<Holder key="r" name="r" on refuse={refuse} />, <Holder key="a" name="a" on />]);
   for (const to of [-1, '/first', '/page?x=1']) await t.go(to);
   expect(refuse).toHaveBeenCalledTimes(3);
   expect(asked()).toEqual([]);
@@ -89,10 +86,7 @@ it('one that refuses is told and nobody is asked, on the same page too', async (
 });
 
 it('nobody holds: the page leaves', async () => {
-  const t = await start([
-    <Holder key="a" name="a" on={false} />,
-    <Holder key="b" name="b" on={false} />,
-  ]);
+  const t = start([<Holder key="a" name="a" on={false} />, <Holder key="b" name="b" on={false} />]);
   await t.go(-1);
   expect(t.at()).toBe('/first');
 });

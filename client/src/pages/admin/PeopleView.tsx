@@ -4,7 +4,7 @@
  * account) is disabled here and says why. While sign-in is off the page only says so.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState, type JSX } from 'react';
+import { useMemo, useRef, useState, type JSX } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import type { User } from '../../api/users';
 import { useApi, useSession } from '../../app/providers';
@@ -167,6 +167,7 @@ export function PeopleView(): JSX.Element {
   const [text, setText] = useState('');
   const [open, setOpen] = useState<UserDialog | null>(null);
   const [notice, setNotice] = useState('');
+  const table = useRef<HTMLTableElement>(null);
   const list = useQuery({
     queryKey: KEY,
     queryFn: async ({ signal }) => (await api.users()).list(signal),
@@ -239,7 +240,7 @@ export function PeopleView(): JSX.Element {
       {found.length === 0 ? (
         <p className={cx(pages['muted'])}>{tu('users.none', { q: text.trim() })}</p>
       ) : (
-        <table className={cx(styles['table'])} aria-label={tu('users.title')}>
+        <table ref={table} className={cx(styles['table'])} aria-label={tu('users.title')}>
           <thead>
             <tr>
               <th scope="col">{tu('users.col.name')}</th>
@@ -308,6 +309,11 @@ export function PeopleView(): JSX.Element {
           open={open}
           users={() => api.users()}
           tokens={() => api.tokens()}
+          rowOf={(u) =>
+            table.current?.querySelector<HTMLElement>(
+              `[data-user="${CSS.escape(u.email)}"] > td:last-child button`,
+            ) ?? null
+          }
           now={() => clock.now()}
           timeZone={timeZone}
           onChanged={onChanged}

@@ -131,9 +131,12 @@ export const tokensMessages = {
   'once.idLabel': 'The id for X-Pulsus-User',
   'once.copyId': 'Copy the id',
   'once.idCopied': 'The id was copied.',
+  'once.idInstead': 'The id is in the clipboard now, not the token.',
   'once.copy': 'Copy token',
   'once.copied': 'Copied. Keep it where secrets are kept.',
   'once.ask': 'You haven’t copied the token. Once this closes, nobody can show it again.',
+  'once.askAgain':
+    'The clipboard has something else now. If the token isn’t where it belongs yet, copy it again: once this closes, nobody can show it.',
   'once.back': 'Go back',
   'once.leave': 'Close without it',
 

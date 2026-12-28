@@ -13,13 +13,13 @@ import {
   type SyntheticEvent,
 } from 'react';
 import { Label, RadioButton, RadioField, RadioGroup, Text } from 'react-aria-components';
-import { useBlocker } from 'react-router';
 import type { Role } from '../../api/types';
 import { tu } from '../../i18n/messages.users';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog, type ModalDialogProps } from '../../kit/Dialog';
 import { TextField } from '../../kit/TextField';
+import { useLeaveGuard } from '../../state/leaveGuard';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { roleName, ROLES, type Refusal } from './usersModel';
 import styles from './Users.module.css';
@@ -28,14 +28,27 @@ import styles from './Users.module.css';
  * While a password shows, or is on its way, nothing in the app leaves the page: the browser's Back would take it
  * along, and after a reset the old one is gone already. `onTry`: somebody has tried.
  */
-export function useStay(hold: boolean, onTry?: () => void): void {
-  const blocker = useBlocker(() => {
-    if (hold) onTry?.();
-    return hold;
-  });
+export function useStay(hold: boolean, onTry: () => void = () => undefined): void {
+  useLeaveGuard(hold, { refuse: onTry });
+}
+
+/** When the dialog goes and the focus is lost with what led to it, `find` says where it goes. */
+export function useFocusBack(find: () => HTMLElement | null | undefined): void {
+  const latest = useRef(find);
   useEffect(() => {
-    if (blocker.state === 'blocked') blocker.reset();
-  }, [blocker]);
+    latest.current = find;
+  });
+  useEffect(
+    () => () => {
+      // After the dialog's own return, which is in an animation frame.
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          if (document.activeElement === document.body) latest.current()?.focus();
+        }, 0);
+      });
+    },
+    [],
+  );
 }
 
 export interface ChangeOptions<T, R extends Refusal<T>> {
@@ -263,23 +276,26 @@ export type Copied = 'yes' | 'byHand' | null;
 export function useCopy(
   text: string,
   shown: RefObject<HTMLElement | null>,
-): { readonly copied: Copied; readonly copy: () => void; readonly setCopied: (c: Copied) => void } {
+  /** Instead of `copied`, where the dialog has more than one text. */
+  onCopied?: (c: Copied) => void,
+): { readonly copied: Copied; readonly copy: () => void } {
   const [copied, setCopied] = useState<Copied>(null);
+  const say = onCopied ?? setCopied;
   const copy = (): void => {
     // Without https there is no `navigator.clipboard`: the call throws inside the promise.
     Promise.resolve()
       .then(() => navigator.clipboard.writeText(text))
       .then(
         () => {
-          setCopied('yes');
+          say('yes');
         },
         () => {
           select(shown.current);
-          setCopied('byHand');
+          say('byHand');
         },
       );
   };
-  return { copied, copy, setCopied };
+  return { copied, copy };
 }
 
 export function select(el: HTMLElement | null): void {

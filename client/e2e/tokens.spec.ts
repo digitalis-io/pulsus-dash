@@ -245,6 +245,87 @@ test.describe('e2e:tokens, on the stub', () => {
   });
 });
 
+test.describe('e2e:tokens, nothing gets lost beneath a dialog', () => {
+  const password = 'correct horse battery';
+  const guard = (page: Page) => dialog(page, 'Discard unsaved changes?');
+
+  for (const over of ['New token', 'the token, copied', 'Revoke']) {
+    test(`Back on a changed board asks, under ${over}`, async ({ page, context }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.goto('/t/demo/boards');
+      await page.getByRole('main').getByRole('link', { name: 'Service overview' }).first().click();
+      await page.getByRole('button', { name: 'Edit board' }).click();
+      await page.getByRole('button', { name: 'Add section' }).click();
+      const url = page.url();
+      await page.getByRole('button', { name: /user menu/ }).click();
+      await page.getByRole('menuitem', { name: 'Access tokens…' }).click();
+      await dialog(page, 'Access tokens').getByRole('button', { name: 'New token…' }).click();
+      if (over !== 'New token') {
+        await make(page, 'helper', password);
+        await page.getByRole('button', { name: 'Copy token' }).click();
+        await expect(page.getByText('Copied.')).toBeVisible();
+      }
+      if (over === 'Revoke') {
+        await page.getByRole('button', { name: 'Done' }).last().click();
+        await page.getByRole('button', { name: 'Revoke helper…' }).click();
+        await expect(dialog(page, 'Revoke token')).toContainText('Person');
+      }
+      await page.goBack();
+      await guard(page).getByRole('button', { name: 'Keep editing' }).click();
+      await expect(guard(page)).toHaveCount(0);
+      expect(page.url()).toBe(url);
+      await page.goBack();
+      await guard(page).getByRole('button', { name: 'Discard changes' }).click();
+      await expect(page).toHaveURL((u) => u.pathname === '/t/demo/boards');
+    });
+  }
+
+  test('a temporary password under Revoke stays, and the focus goes back to the row', async ({
+    page,
+  }) => {
+    await page.goto(USERS);
+    await page.getByRole('radio', { name: 'All tokens' }).click();
+    await page.getByRole('radio', { name: 'People' }).click();
+    await choose(page, 'Ben Falk', 'New temporary password…');
+    await page.getByLabel('Your own password').fill(password);
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Revoke pipeline…' }).click();
+    const revoke = dialog(page, 'Revoke token');
+    await expect(revoke).toBeVisible();
+    await page.goBack();
+    await expect(revoke).toBeVisible();
+    await revoke.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByLabel('Temporary password of Ben Falk')).toBeVisible();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('button', { name: 'Actions for Ben Falk' })).toBeFocused();
+  });
+
+  test('the id copied after the token: the clipboard has the id, and the dialog says so', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto(`${USERS}?view=accounts`);
+    await choose(page, 'terraform', 'New token…');
+    const secret = await make(page, 'staging', password);
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    await page.getByRole('button', { name: 'Copy token' }).click();
+    await expect(page.getByText('Copied.')).toBeVisible();
+    await page.getByRole('button', { name: 'Copy the id' }).click();
+    await expect(page.getByText('The id is in the clipboard now, not the token.')).toBeVisible();
+    expect(await clipboard()).toBe('s-terraform');
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('The clipboard has something else now.')).toBeVisible();
+    await axe(page);
+    await page.getByRole('button', { name: 'Go back' }).click();
+    await page.getByRole('button', { name: 'Copy token' }).click();
+    await expect(page.getByText('Copied.')).toBeVisible();
+    expect((await clipboard()) === secret).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page, 'Copy the token now')).toHaveCount(0);
+  });
+});
+
 test.describe('e2e:tokens, sign-in off', () => {
   test.use({ baseURL: 'http://localhost:4174' });
 

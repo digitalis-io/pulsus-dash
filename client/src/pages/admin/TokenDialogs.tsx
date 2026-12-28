@@ -36,6 +36,7 @@ import {
   Shell,
   useChange,
   useCopy,
+  useFocusBack,
   useOwn,
   useStay,
 } from './dialogParts';
@@ -43,6 +44,7 @@ import { KeyTile, OwnerTile, TokenName, type At } from './TokenParts';
 import {
   lifetimeName,
   lifetimes,
+  ownerKind,
   revokeRefusal,
   rolesUpTo,
   tokenRefusal,
@@ -260,11 +262,30 @@ function Once(
   const { token, secret } = p.made;
   const text = useRef<HTMLElement>(null);
   const id = useRef<HTMLElement>(null);
-  const { copied, copy, setCopied } = useCopy(secret, text);
   const ownerId = token.owner.id ?? '';
-  const other = useCopy(ownerId, id);
   const [asks, setAsks] = useState(false);
-  const hold = copied !== 'yes';
+  /** What the clipboard got last from here, as far as the page knows. */
+  const [clip, setClip] = useState<'token' | 'id' | 'other' | null>(null);
+  /** The token was in it once, so it may be where it belongs. */
+  const [once, setOnce] = useState(false);
+  const [byHand, setByHand] = useState(false);
+  const got = (what: 'token' | 'id' | 'other'): void => {
+    setClip(what);
+    setByHand(false);
+    if (what === 'token') {
+      setOnce(true);
+      setAsks(false);
+    }
+  };
+  const { copy } = useCopy(secret, text, (c) => {
+    if (c === 'yes') got('token');
+    else setByHand(true);
+  });
+  const { copy: copyId } = useCopy(ownerId, id, (c) => {
+    if (c === 'yes') got('id');
+    else setByHand(true);
+  });
+  const hold = clip !== 'token';
   // A reload would lose it: the browser asks first.
   useUnsaved(hold);
   const ask = (): void => {
@@ -283,14 +304,24 @@ function Once(
   }, []);
   const known = secret.length - token.last4.length;
   const prefix = secret.lastIndexOf('_') + 1;
-  const status =
-    copied === 'yes'
+  // Copied by hand, from the selection: it counts when that is the whole token. Anything else takes its place in the clipboard.
+  useEffect(() => {
+    const onCopy = (): void => {
+      const what = getSelection()?.toString().trim() ?? '';
+      if (what !== '') got(what === secret ? 'token' : what === ownerId ? 'id' : 'other');
+    };
+    document.addEventListener('copy', onCopy);
+    return () => {
+      document.removeEventListener('copy', onCopy);
+    };
+  }, [secret, ownerId]);
+  const status = byHand
+    ? tu('users.copyByHand')
+    : clip === 'token'
       ? tk('once.copied')
-      : copied === 'byHand' || other.copied === 'byHand'
-        ? tu('users.copyByHand')
-        : other.copied === 'yes'
-          ? tk('once.idCopied')
-          : '';
+      : clip === 'id'
+        ? tk(once ? 'once.idInstead' : 'once.idCopied')
+        : '';
   return (
     <>
       <div className={cx(styles['fields'])}>
@@ -305,12 +336,6 @@ function Once(
             translate="no"
             aria-label={tk('once.label', { name: token.name })}
             className={cx(own['secretText'])}
-            onCopy={() => {
-              if (getSelection()?.toString().trim() === secret) {
-                setCopied('yes');
-                setAsks(false);
-              }
-            }}
           >
             {/* The parts stand together: a copy has no gaps. */}
             <span className={cx(styles['muted'])}>{secret.slice(0, prefix)}</span>
@@ -327,7 +352,7 @@ function Once(
             <code ref={id} translate="no" aria-label={tk('once.idLabel')}>
               {ownerId}
             </code>
-            <IconButton icon="copy" aria-label={tk('once.copyId')} onPress={other.copy} />
+            <IconButton icon="copy" aria-label={tk('once.copyId')} onPress={copyId} />
           </span>
         </div>
       </div>
@@ -335,7 +360,7 @@ function Once(
         <>
           <p role="alert" className={cx(styles['error'], StateEncoding.watch.className)}>
             <span aria-hidden="true">{StateEncoding.watch.glyph}</span>
-            <span>{tk('once.ask')}</span>
+            <span>{tk(once ? 'once.askAgain' : 'once.ask')}</span>
           </p>
           <div className={cx(styles['dialogActions'])}>
             <First
@@ -355,7 +380,7 @@ function Once(
             {status}
           </p>
           <First onPress={copy}>
-            <Icon name={copied === 'yes' ? 'check' : 'copy'} />
+            <Icon name={clip === 'token' ? 'check' : 'copy'} />
             {tk('once.copy')}
           </First>
           <Button slot="close">{tu('users.done')}</Button>
@@ -379,17 +404,7 @@ export function RevokeDialog(
   },
 ): JSX.Element {
   const { token, backTo } = p;
-  useEffect(
-    () => () => {
-      // After the dialog's own return, which is in an animation frame.
-      requestAnimationFrame(() => {
-        setTimeout(() => {
-          if (document.activeElement === document.body) backTo.current?.focus();
-        }, 0);
-      });
-    },
-    [backTo],
-  );
+  useFocusBack(() => backTo.current);
   const { busy, refusal, run } = useChange<never>({
     first: null,
     secret: false,
@@ -418,7 +433,10 @@ export function RevokeDialog(
         <div className={cx(styles['who'])}>
           <OwnerTile token={token} />
           <TokenName token={token} />
-          <span className={cx(own['owner'])}>{token.owner.name}</span>
+          <span className={cx(own['owner'])}>
+            <span>{token.owner.name}</span>
+            <span className={cx(styles['muted'])}>{ownerKind(token)}</span>
+          </span>
         </div>
         <p className={cx(styles['line'])}>
           {lastUsedAt === undefined
