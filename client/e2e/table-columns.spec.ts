@@ -113,7 +113,10 @@ test.describe('e2e:table-columns (fake)', () => {
     await unit.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('listbox')).toBeVisible();
-    await page.keyboard.type('Percent (0–1)');
+    // The first percent, then the one of 0 to 1.
+    await page.keyboard.type('Percent');
+    await expect(page.getByRole('option', { name: /^Percent \(0–100\)/ })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('option', { name: /^Percent \(0–1\)/ })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect
