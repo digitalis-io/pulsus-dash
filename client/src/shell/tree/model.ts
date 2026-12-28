@@ -200,6 +200,10 @@ export function allFolders(items: readonly TreeNode[]): FolderNode[] {
   return items.flatMap((n) => (n.kind === 'folder' ? [n, ...allFolders(n.items)] : []));
 }
 
+/** The boards in a folder and in the folders in it. */
+export const boardsIn = (f: FolderNode): number =>
+  f.items.reduce((n, x) => n + (x.kind === 'folder' ? boardsIn(x) : 1), 0);
+
 /** Levels of `f` and the folders in it: 1 without any. */
 function height(f: FolderNode): number {
   return 1 + Math.max(0, ...f.items.map((n) => (n.kind === 'folder' ? height(n) : 0)));
@@ -225,6 +229,10 @@ export function moveBlock(node: TreeNode, target: ParentNode): MoveBlock | null 
 /** The folder or area `uid`. */
 export const parentAt = (model: TreeModel, uid: string): ParentNode | undefined =>
   model.areas.find((a) => a.uid === uid) ?? model.folders.get(uid);
+
+/** A row as `model` has it; undefined: it doesn't. */
+export const nodeIn = (model: TreeModel, node: TreeNode): TreeNode | undefined =>
+  (node.kind === 'board' ? model.boards : model.folders).get(node.uid);
 
 /** What was chosen to hold something new, as it was then. */
 export interface Chosen {

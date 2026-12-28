@@ -337,7 +337,7 @@ export interface paths {
         get?: never;
         /**
          * Move a board to another folder
-         * @description Moves a board into a folder. Its version, ETag and link stay (#877). A move from Shared to Personal by which others lose something needs confirm (#879).
+         * @description Moves a board into a folder. Its version, ETag and link stay (#877). A move from Shared to Personal by which others lose something needs confirm (#879); one from a private Personal area to Shared needs shares (IA-029).
          */
         put: operations["moveBoard"];
         post?: never;
@@ -443,7 +443,7 @@ export interface paths {
         head?: never;
         /**
          * Rename or move a folder
-         * @description Renames a folder, moves it with all it holds, or both. A move from Shared to Personal by which others lose something needs confirm; alert rules filed in the folder then go to the top level of Shared (#879).
+         * @description Renames a folder, moves it with all it holds, or both. A move from Shared to Personal by which others lose something needs confirm; alert rules filed in the folder then go to the top level of Shared (#879). A move from a private Personal area to Shared needs shares (IA-029).
          */
         patch: operations["updateFolder"];
         trace?: never;
@@ -3140,13 +3140,18 @@ export interface components {
             folder: string;
             /** @description Move to Personal without asking */
             confirm?: boolean;
+            /**
+             * Format: int64
+             * @description Move from a private Personal area to Shared: the number of boards everyone will see. Another number than the server counts is asked again
+             */
+            shares?: number;
         };
-        /** @description What a move to Personal takes from others; the counts only with hint.reason confirm */
+        /** @description What a move between Shared and Personal does to others: takes from them (hint.reason confirm, with all counts) or shows to them (hint.reason share, with boards) */
         MoveConflict: {
             error: components["schemas"]["ErrorBody"];
             /**
              * Format: int64
-             * @description The boards that would move
+             * @description The live boards that would move; with hint.reason share, those everyone would see
              */
             boards?: number;
             links?: components["schemas"]["MoveRuleCount"];
@@ -3181,6 +3186,11 @@ export interface components {
             parent?: string;
             /** @description Move to Personal without asking */
             confirm?: boolean;
+            /**
+             * Format: int64
+             * @description Move from a private Personal area to Shared: the number of boards everyone will see. Another number than the server counts is asked again
+             */
+            shares?: number;
         };
         FolderDeleted: {
             /** @description Where the contents went */
@@ -7685,7 +7695,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The move to Personal needs confirm (hint.reason confirm); nothing was written */
+            /** @description The move to Personal needs confirm (hint.reason confirm), or the move to Shared needs shares (hint.reason share, with boards); nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7985,7 +7995,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The folder is managed from its source (hint.reason managed), or the move to Personal needs confirm (hint.reason confirm, with the counts); nothing was written */
+            /** @description The folder is managed from its source (hint.reason managed), or the move to Personal needs confirm (hint.reason confirm, with the counts), or the move to Shared needs shares (hint.reason share, with boards); nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;

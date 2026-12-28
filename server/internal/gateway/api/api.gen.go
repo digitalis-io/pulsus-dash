@@ -6828,6 +6828,9 @@ type BoardMove struct {
 
 	// Folder A folder uid, root or personal
 	Folder string `json:"folder"`
+
+	// Shares Move from a private Personal area to Shared: the number of boards everyone will see. Another number than the server counts is asked again
+	Shares *int64 `json:"shares,omitempty"`
 }
 
 // BoardRef defines model for BoardRef.
@@ -7590,6 +7593,9 @@ type FolderUpdate struct {
 
 	// Parent A folder uid, root or personal
 	Parent *string `json:"parent,omitempty"`
+
+	// Shares Move from a private Personal area to Shared: the number of boards everyone will see. Another number than the server counts is asked again
+	Shares *int64 `json:"shares,omitempty"`
 
 	// Title Trimmed; 1–100 characters, no Cc
 	Title *string `json:"title,omitempty"`
@@ -8395,9 +8401,9 @@ type MetricMetadata struct {
 	Unit string `json:"unit"`
 }
 
-// MoveConflict What a move to Personal takes from others; the counts only with hint.reason confirm
+// MoveConflict What a move between Shared and Personal does to others: takes from them (hint.reason confirm, with all counts) or shows to them (hint.reason share, with boards)
 type MoveConflict struct {
-	// Boards The boards that would move
+	// Boards The live boards that would move; with hint.reason share, those everyone would see
 	Boards *int64    `json:"boards,omitempty"`
 	Error  ErrorBody `json:"error"`
 

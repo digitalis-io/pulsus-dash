@@ -9,6 +9,12 @@
   scrollbar-width: none;
 }
 
+/* While a row is dragged the tree scrolls by itself (`useDrag.ts`), clear of the rows that stay; the
+   browser's own scrolling at the edges would move them from under the pointer. */
+.area[data-dragging] {
+  overflow: hidden;
+}
+
 .area::-webkit-scrollbar {
   display: none;
 }

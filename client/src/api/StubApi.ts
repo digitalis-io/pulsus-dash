@@ -663,11 +663,18 @@ export class StubApi implements Api {
     });
   }
 
-  /** The server's question before a move to Personal (#879): the stub reads every rule. */
+  /** The server's questions before a move between the areas (#879, IA-029): the stub reads every rule. */
   private async askMove(): Promise<AskMove> {
     const any = this.rulesStore !== null || read(STUB_RULES_KEY) !== null;
     const rules = any ? await this.rules() : null;
-    return (boards) => {
+    return (moved, share, said) => {
+      const boards = moved.filter((uid) => this.boards.some((b) => b.uid === uid));
+      if (share) {
+        if (!this.folders.private || said === boards.length) return;
+        throw new ApiError('conflict', 'stub: the move shows boards to everyone', {
+          detail: { hint: { reason: 'share', boards: boards.length } },
+        });
+      }
       const linked = new Set(
         boards.flatMap((b) =>
           (rules?.linked(b) ?? []).filter((r) => r.links.length > 0).map((r) => r.uid),
@@ -702,11 +709,17 @@ export class StubApi implements Api {
     });
   }
 
-  async moveBoard(tenant: string, uid: string, folder: string, confirm = false): Promise<void> {
+  async moveBoard(
+    tenant: string,
+    uid: string,
+    folder: string,
+    confirm = false,
+    shares?: number,
+  ): Promise<void> {
     const ask = await this.askMove();
     return settle(() => {
       this.find(tenant, uid);
-      this.folders.move(uid, folder, confirm, ask);
+      this.folders.move(uid, folder, { confirm, ...(shares === undefined ? {} : { shares }) }, ask);
     });
   }
 

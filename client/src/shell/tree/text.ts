@@ -18,12 +18,21 @@ export function countText(boards: number, folders: number): string {
   return a !== '' && b !== '' ? tt('both', { a, b }) : a + b;
 }
 
-/** A refused change in words; `at` is the pointer of the refused field ('' for none). */
-export function refusal(e: unknown, to = ''): { readonly at: string; readonly text: string } {
+/**
+ * A refused change in words; `at` is the pointer of the refused field ('' for none). `dropped`: there is no
+ * dialog around the words, so they name the folder.
+ */
+export function refusal(
+  e: unknown,
+  to = '',
+  dropped = false,
+): { readonly at: string; readonly text: string } {
   if (isApiError(e, 'notFound')) return { at: '', text: tt('gone') };
   const f = isApiError(e, 'invalid') ? e.fields[0] : undefined;
   if (f === undefined || !Object.hasOwn(boardTreeMessages, f.messageKey))
     return { at: '', text: tt('failed') };
+  if (dropped && f.messageKey === 'folders.title.taken')
+    return { at: f.pointer, text: tt('folders.title.takenIn', { to }) };
   const title = isApiError(e) ? e.detail.hint?.['title'] : undefined;
   return {
     at: f.pointer,

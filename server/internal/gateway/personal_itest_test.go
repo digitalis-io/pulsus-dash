@@ -157,7 +157,7 @@ func boardVisibility(t *testing.T, on bool) {
 		}
 		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"personal","confirm":true}`)
 		before := lists(other)
-		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"root"}`)
+		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"root","shares":1}`)
 		ok(other, "PUT", "/me/starred-boards/"+taken, "")
 		ok(other, "PUT", "/me/recent-boards/"+taken, "")
 		if r := call(t, h, other, "GET", apiV1+"/me/starred-boards", nil); !bytes.Contains(r.raw, []byte(taken)) {
@@ -298,7 +298,7 @@ func boardVisibility(t *testing.T, on bool) {
 			}
 		}
 		// Shared again, it is back in the other user's lists.
-		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"root"}`)
+		ok(owner, "PUT", "/boards/"+taken+"/folder", `{"folder":"root","shares":1}`)
 		for _, p := range []string{"/me/starred-boards", "/me/recent-boards?limit=50", "/boards?q=secret", "/board-tree"} {
 			if r := call(t, h, other, "GET", apiV1+p, nil); !bytes.Contains(r.raw, []byte(taken)) || bytes.Contains(r.raw, []byte(board)) {
 				t.Errorf("GET %s once it is shared: %s", p, r.raw)

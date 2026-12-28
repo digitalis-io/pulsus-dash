@@ -32,14 +32,29 @@ import {
   FOLDER_DEPTH_MAX,
   folderOptions,
   moveBlock,
+  nodeIn,
   parentAt,
   pathText,
   stands,
+  type Chosen,
   type FolderNode,
   type ParentNode,
   type TreeModel,
 } from './model';
-import { lossOf, lossTexts, movedText, sendMove, type Loss, type Moved } from './moves';
+import {
+  lossOf,
+  lossTexts,
+  movedText,
+  publishCount,
+  publishes,
+  publishText,
+  sendMove,
+  shareOf,
+  undoneText,
+  type Answer,
+  type Loss,
+  type Moved,
+} from './moves';
 import { countText, isGone, refusal, tt } from './text';
 import styles from './TreeDialogs.module.css';
 
@@ -49,6 +64,8 @@ export interface TreeDialogsProps {
   readonly model: TreeModel;
   /** False: the tree was cut, so its counts may be short. */
   readonly whole: boolean;
+  /** A move waits for the server, so the tree may count what stays: nothing is shown to others meanwhile. */
+  readonly waiting?: boolean;
   readonly onClose: () => void;
   /** What was done, for the status line, the folder it made, and the move that Undo takes back. */
   readonly onDone: (text: string, made?: Folder, undo?: Moved) => void;
@@ -271,7 +288,7 @@ function DeleteFolderDialog({ node, p }: { node: FolderNode; p: TreeDialogsProps
   );
 }
 
-/** The question can't be answered at once: the second press of a double click is not for it. */
+/** The server's question can't be answered at once: the second press of a double click is not for it. */
 const ANSWER_MS = 400;
 
 /** What others lose by the move, once the server has asked. It takes the focus: a second Enter sends nothing. */
@@ -290,44 +307,103 @@ function Question({ texts }: { texts: readonly string[] }) {
   );
 }
 
+/** The server's question: what others lose, or how many boards everyone would see. `by`: the tree of then. */
+type Asked = { readonly by: TreeModel } & ({ readonly loss: Loss } | { readonly shares: number });
+
 function MoveDialog({
   ask,
   p,
 }: {
   ask: Extract<TreeAsk, { kind: 'move' }>;
-  p: Pick<TreeDialogsProps, 'tenant' | 'model' | 'onClose' | 'onDone'>;
+  p: Pick<TreeDialogsProps, 'tenant' | 'model' | 'whole' | 'waiting' | 'onClose' | 'onDone'>;
 }) {
-  const { node } = ask;
+  const { model } = p;
   const api = useApi();
   const queryClient = useQueryClient();
-  const [to, setTo] = useState<ParentNode | null>(ask.asked?.to ?? ask.to ?? null);
-  const [loss, setLoss] = useState<Loss | null>(ask.asked?.loss ?? null);
+  // What it is about, and where to, as the tree has them now: it may be read again while the dialog is open.
+  const node = nodeIn(model, ask.node) ?? ask.node;
+  const [at, setAt] = useState<Chosen | null>(() => {
+    const first = ask.asked?.to ?? ask.to;
+    return first === undefined ? null : chosen(first);
+  });
+  const [asked, setAsked] = useState<Asked | null>(() =>
+    ask.asked !== undefined
+      ? { loss: ask.asked.loss, by: model }
+      : ask.shares !== undefined
+        ? { shares: ask.shares, by: model }
+        : null,
+  );
+  /** It said so to a press in this dialog. */
+  const [again, setAgain] = useState(false);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (loss === null) return undefined;
+    if (asked === null) return undefined;
     const id = window.setTimeout(() => {
       setReady(true);
     }, ANSWER_MS);
     return () => {
       window.clearTimeout(id);
     };
-  }, [loss]);
+  }, [asked]);
+  const choose = (to: ParentNode | null): void => {
+    setAt(to === null ? null : chosen(to));
+    setAsked(null);
+    setAgain(false);
+    setError('');
+  };
+  const to = at === null ? null : (parentAt(model, at.uid) ?? null);
+  // A tree that was read since may say that the move is another one: then its question is not the server's.
+  if (
+    asked !== null &&
+    to !== null &&
+    asked.by !== model &&
+    !('loss' in asked
+      ? areaOf(to).personal && !areaOf(node).personal
+      : publishes(node, to, model.private))
+  ) {
+    setAsked(null);
+    setAgain(false);
+  }
+  // Who chose a folder in one area didn't choose the other. What the server asks is about where it is now.
+  if (at !== null && (to === null || (asked === null && !stands(model, at)))) {
+    choose(null);
+    setError(tt('folder.left', { title: at.title, area: parentAt(model, at.area)?.title ?? '' }));
+  }
+  // One question at a time, and the press answers the one that is written there, nothing else.
+  const loss = asked !== null && 'loss' in asked ? asked.loss : null;
+  const shares = asked !== null && 'shares' in asked ? asked.shares : null;
+  const shows =
+    to !== null && loss === null && (shares !== null || publishes(node, to, model.private));
+  const count = shares ?? publishCount(node, p.whole);
+  const answer: Answer =
+    loss !== null ? { confirm: true } : shows && count !== undefined ? { shares: count } : {};
+  const disabled =
+    to === null ||
+    (asked === null && moveBlock(node, to) !== null) ||
+    (asked !== null && !ready) ||
+    (shows && p.waiting === true);
   const send = async (): Promise<void> => {
     if (to === null) return;
     const areas = areaOf(to) !== areaOf(node);
     setError('');
     try {
-      await sendMove(api, p.tenant, node, to, loss !== null);
-      p.onDone(movedText(node, to, p.model.private), undefined, {
-        node,
-        to,
-        refiled: loss !== null && (loss.filed.count > 0 || loss.filed.hidden),
-      });
+      await sendMove(api, p.tenant, node, to, answer);
+      const { undoes } = ask;
+      if (undoes !== undefined && to.uid === undoes.node.parent.uid) p.onDone(undoneText(undoes));
+      else
+        p.onDone(movedText(node, to, model.private), undefined, {
+          node,
+          to,
+          refiled: loss !== null && (loss.filed.count > 0 || loss.filed.hidden),
+        });
     } catch (e) {
-      const asked = lossOf(e);
-      if (asked === null) setError(refusal(e).text);
-      else setLoss(asked);
+      const [lost, shown] = [lossOf(e), shareOf(e)];
+      if (lost !== null || shown !== null) {
+        setReady(false);
+        setAsked(lost !== null ? { loss: lost, by: model } : { shares: shown ?? 0, by: model });
+        setAgain(true);
+      } else setError(refusal(e).text);
       throw e;
     } finally {
       void invalidateMoved(queryClient, areas);
@@ -339,12 +415,12 @@ function MoveDialog({
         title={tt('move.ask', { title: node.title, to: pathText(to) })}
         icon="move"
         primary={tt('move.confirm')}
-        disabled={!ready}
+        disabled={disabled}
         send={send}
         onSent={p.onClose}
         onClose={p.onClose}
       >
-        <Question texts={lossTexts(loss, node, p.model.private)} />
+        <Question texts={lossTexts(loss, node, model.private)} />
         {warns(p, to) && <NotPrivate />}
         <Failure text={error} />
       </ChangeDialog>
@@ -354,7 +430,7 @@ function MoveDialog({
       title={tt('move.title', { title: node.title })}
       icon="move"
       primary={tt('move.go')}
-      disabled={to === null}
+      disabled={disabled}
       send={send}
       onSent={p.onClose}
       onClose={p.onClose}
@@ -363,14 +439,20 @@ function MoveDialog({
         label={tt('move.to')}
         areas={p.model.areas}
         value={to?.uid ?? null}
-        start={ask.to?.uid ?? node.parent.uid}
+        start={ask.to?.uid ?? ask.node.parent.uid}
         blocked={(f) => {
           const why = moveBlock(node, f);
           return why === null ? null : tt(`block.${why}`);
         }}
-        onChange={setTo}
+        onChange={choose}
       />
       {warns(p, to) && <NotPrivate />}
+      {shows && (
+        <p role="status" className={cx(styles['body'])}>
+          {again ? `${tt('share.notYet')} ` : ''}
+          {publishText(node, count)}
+        </p>
+      )}
       <Failure text={error} />
     </ChangeDialog>
   );

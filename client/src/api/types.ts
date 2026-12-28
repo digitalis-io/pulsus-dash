@@ -509,6 +509,8 @@ export interface FolderChange {
   readonly parent?: string;
   /** Move to Personal although others lose something (#879). */
   readonly confirm?: true;
+  /** Move from a private Personal to Shared (IA-029): the boards everyone will see, as the user agreed. */
+  readonly shares?: number;
 }
 /** Where a deleted folder's contents went and how many. */
 export type FolderDeleted = Readonly<S['FolderDeleted']>;

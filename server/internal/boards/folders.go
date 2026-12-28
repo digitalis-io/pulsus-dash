@@ -269,7 +269,8 @@ func (s *Service) CreateFolder(ctx context.Context, rc *core.RequestCtx, title, 
 
 // UpdateFolder renames a folder, moves it with all it holds, or both: one audit event for each of
 // the two that changes something, folder.rename before folder.move. A move to the other area is
-// moveArea; one to Personal that takes something from others needs c.Confirm (*core.MoveConfirmError).
+// moveArea; one to Personal that takes something from others needs c.Confirm (*core.MoveConfirmError), one
+// from a private Personal c.Shares (*core.MoveShareError).
 func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid string, c core.FolderChange) (core.Folder, error) {
 	switch {
 	case isArea(uid):
@@ -335,7 +336,7 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 		}
 		var crossed []map[string]any
 		if from.Personal != to.Personal {
-			if crossed, err = s.moveArea(ctx, tx, t.root.ID, to.Path+uid+"/", to.Personal, c.Confirm); err != nil {
+			if crossed, err = s.moveArea(ctx, tx, t.root.ID, to.Path+uid+"/", to.Personal, answer{c.Confirm, c.Shares}); err != nil {
 				return err
 			}
 		}
@@ -425,7 +426,7 @@ func (s *Service) boardFolder(ctx context.Context, tx *store.OrgTx, viewer uuid.
 // MoveBoard puts a live board into a folder, with a board.move audit event. Its version, ETag,
 // stars, recent views and rule links stay, so an open editor gets no conflict. A move to the other area
 // recomputes the states of its links; one to Personal that takes something from others needs m.Confirm
-// (*core.MoveConfirmError).
+// (*core.MoveConfirmError), one from a private Personal m.Shares (*core.MoveShareError).
 func (s *Service) MoveBoard(ctx context.Context, rc *core.RequestCtx, uid string, m core.BoardMove) error {
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		// boardFolder sets it for a folder only; the board's row is waited for in both cases.
@@ -446,7 +447,7 @@ func (s *Service) MoveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 		if at.Personal == personal {
 			return s.change(ctx, tx, rc, "board", "board.move", uid, unless(personal, replaced("/folder", at.Folder, m.Folder))...)
 		}
-		if err := s.moveBoards(ctx, tx, []store.MovedBoard{{ID: at.ID, UID: uid, Live: true}}, nil, personal, m.Confirm); err != nil {
+		if err := s.moveBoards(ctx, tx, []store.MovedBoard{{ID: at.ID, UID: uid, Live: true}}, nil, personal, answer{m.Confirm, m.Shares}); err != nil {
 			return err
 		}
 		return s.change(ctx, tx, rc, "board", "board.move", uid, replaced("/area", areaName(at.Personal), areaName(personal))...)

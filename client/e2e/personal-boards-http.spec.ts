@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { deleteRules, presetOwnerTeam, RULES_API } from './alertAuthoring.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
-import { item, menu, openTree, rowOf } from './boardTreeKit.ts';
+import { dragTo, item, menu, openTree, rowOf } from './boardTreeKit.ts';
 
 const API = '/api/dash/v1';
 const WINDOW = 'from=2026-01-01T00:00:00.000Z&to=2026-01-01T01:00:00.000Z&refresh=off';
@@ -66,7 +66,13 @@ test.describe('e2e:personal-boards-http', () => {
     await addAlert(page);
     expect(await saveRule(page)).toHaveLength(1);
 
+    // The same question by Move to… and by a drop.
     await moveTo(page, title, 'Personal');
+    await expect(page.getByRole('dialog', { name: `Move “${title}” to Personal?` })).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const pin = page.locator('[data-tree-pin]');
+    await dragTo(page, title, (await pin.isVisible()) ? pin : rowOf(page, 'Personal'));
     const ask = page.getByRole('dialog', { name: `Move “${title}” to Personal?` });
     await expect(ask).toContainText('1 alert rule loses its link and goes on firing.');
     await expect(ask).toContainText('It leaves Shared.');

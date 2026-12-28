@@ -127,3 +127,30 @@ export const currentRows = (page: Page): Promise<string[]> =>
         : e.textContent,
     ),
   );
+
+/** A drag of a row by the mouse: `over` holds it there, `drop` lets go. */
+export async function startDrag(page: Page, name: string): Promise<void> {
+  await rowOf(page, name).hover();
+  await page.mouse.down();
+  const box = await rowOf(page, name).boundingBox();
+  if (box === null) throw new Error(`no row ${name}`);
+  // Past the distance that makes a press a drag.
+  await page.mouse.move(box.x + box.width / 2 + 8, box.y + box.height / 2 + 4, { steps: 3 });
+}
+export async function dragOver(page: Page, to: Locator): Promise<void> {
+  const box = await to.boundingBox();
+  if (box === null) throw new Error('no target');
+  await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 4 });
+}
+export async function dragTo(page: Page, name: string, to: Locator): Promise<void> {
+  await startDrag(page, name);
+  await dragOver(page, to);
+  await page.mouse.up();
+}
+/** The menu's filter with `text` in it. */
+export async function filterFor(page: Page, text: string): Promise<Locator> {
+  await menu(page).getByRole('button', { name: 'Filter boards' }).click();
+  const field = menu(page).getByRole('searchbox', { name: 'Filter boards' });
+  await field.fill(text);
+  return field;
+}

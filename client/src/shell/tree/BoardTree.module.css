@@ -428,6 +428,95 @@
   border-radius: var(--radius);
 }
 
+/* What the filter found of a name. */
+.hit {
+  border-radius: var(--radius-tag);
+  background: var(--accent-wash);
+  box-shadow: 0 0 0 var(--border-hairline) var(--accent-wash);
+  color: var(--accent);
+  font-weight: var(--font-weight-semibold);
+}
+
+.item[aria-current='page'] > .row .hit {
+  background: var(--accent-sheen);
+  color: inherit;
+}
+
+/* The filter's button. */
+.glass {
+  width: var(--space-4);
+  height: var(--space-4);
+  background: currentcolor;
+  mask: url('./search.svg') center / contain no-repeat;
+}
+
+/* A drag (#877): the row that is dragged, or waits for the server, and all in it, is faint; so are the
+   folders that can't take it, with their boards. The one that would has a ring, and its rows a wash. */
+.item[data-dragged],
+.item[data-bar] > .row,
+.item[data-bar] > .unfold > .group > .item:not([aria-expanded]) > .row {
+  opacity: var(--opacity-dimmed);
+}
+
+.item[data-drop] > .row,
+.item[data-drop] > .row:hover {
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 var(--space-0-5) var(--accent);
+}
+
+.item[data-drop] > .unfold {
+  border-radius: var(--radius);
+  background: var(--accent-wash);
+}
+
+.item[data-area][data-drop] > .areaRow {
+  background: linear-gradient(180deg, var(--sidebar-top), var(--sidebar-bottom)) fixed;
+  box-shadow: none;
+  color: var(--text);
+}
+
+.item[data-area][data-drop] > .areaRow::before,
+.standIn[data-drop] {
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 var(--space-0-5) var(--accent);
+}
+
+.standIn[data-drop] {
+  border-radius: var(--radius);
+  color: var(--text);
+}
+
+.item[data-area][data-drop] > .unfold {
+  background: none;
+}
+
+/* The label under the pointer. Its margins hold its shadow, and keep it clear of the row under it. */
+.lifted {
+  position: fixed;
+  top: 0;
+  right: 100%;
+  padding: calc(var(--size-control) / 2) var(--space-8) var(--space-8) var(--space-5);
+}
+
+.lifted > div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  max-width: calc(var(--size-control) * 9);
+  height: var(--size-control);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border-radius: var(--radius);
+  background: var(--surface-float);
+  box-shadow: var(--elevation-2);
+  color: var(--text);
+  font-size: var(--font-size-md);
+}
+
+.lifted .board {
+  margin-left: 0;
+}
+
 /* A folder opens in place: its rows unfold and fade in; closing is the reverse. */
 .unfold {
   display: grid;
@@ -609,6 +698,11 @@
 }
 
 @media (forced-colors: active) {
+  .glass {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+
   .item[aria-current='page'] > .row,
   :global(aside):has(:focus-visible) .item[aria-current='page'] > .row {
     forced-color-adjust: none;
@@ -629,5 +723,17 @@
   .standIn,
   .note {
     border: var(--border-hairline) solid CanvasText;
+  }
+
+  .item[data-drop] > .row,
+  .standIn[data-drop] {
+    outline: var(--space-0-5) solid Highlight;
+    outline-offset: calc(var(--space-0-5) * -1);
+  }
+
+  .hit {
+    background: none;
+    color: inherit;
+    text-decoration: underline;
   }
 }

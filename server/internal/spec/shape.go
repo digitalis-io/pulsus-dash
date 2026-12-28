@@ -317,7 +317,7 @@ const (
 	// UpdateEnvelope is {"spec": …, "message": "…", "import": {…}} with message and import optional.
 	UpdateEnvelope
 	// FolderCreateEnvelope is {"title": "…", "parent": "…"}, FolderUpdateEnvelope the same with both
-	// optional, and BoardMoveEnvelope {"folder": "…"} (#877); the last two take an optional "confirm" (#879).
+	// optional, and BoardMoveEnvelope {"folder": "…"} (#877); the last two take an optional "confirm" (#879) and "shares".
 	FolderCreateEnvelope
 	FolderUpdateEnvelope
 	BoardMoveEnvelope
@@ -328,8 +328,8 @@ const (
 // envelopes are the shapes of the request bodies.
 var envelopes = map[Envelope]valueType{CreateEnvelope: tCreate, UpdateEnvelope: tUpdate,
 	FolderCreateEnvelope: {kind: kObject, shape: []field{{"title", true, tString}, {"parent", true, tString}}},
-	FolderUpdateEnvelope: {kind: kObject, shape: []field{{"title", false, tString}, {"parent", false, tString}, {"confirm", false, tBool}}},
-	BoardMoveEnvelope:    {kind: kObject, shape: []field{{"folder", true, tString}, {"confirm", false, tBool}}},
+	FolderUpdateEnvelope: {kind: kObject, shape: []field{{"title", false, tString}, {"parent", false, tString}, {"confirm", false, tBool}, {"shares", false, tInt}}},
+	BoardMoveEnvelope:    {kind: kObject, shape: []field{{"folder", true, tString}, {"confirm", false, tBool}, {"shares", false, tInt}}},
 	ImportLookupEnvelope: {kind: kObject, shape: []field{{"keys", true, valueType{kind: kArray, elem: &tString}}}}}
 
 // CheckEnvelope checks a whole request body with the shape rules of the spec: exactly one JSON

@@ -107,7 +107,7 @@ export async function pick(user: ReturnType<typeof renderApp>['user'], name: str
 }
 
 /** The open dialog, once its chunk is in. */
-export async function dialog(name?: string): Promise<HTMLElement> {
+export async function dialog(name?: string | RegExp): Promise<HTMLElement> {
   return waitFor(() => {
     const d = screen.getByRole('dialog', name === undefined ? {} : { name });
     expect(d.querySelector('[data-lazy-dialog]')).toBeNull();
