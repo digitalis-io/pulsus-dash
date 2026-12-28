@@ -200,10 +200,11 @@ export function fieldThresholds(defaults: Rec, banded: boolean): ThresholdResult
     const max = number(defaults, 'max');
     const span = percentSpan(text(defaults, 'unit'));
     if (min !== null && max !== null && min < max) {
-      scale = (v) => min + (v / 100) * (max - min);
+      // Divided last: 55 % of 0 to 100 is 55, not a little over it.
+      scale = (v) => min + (v * (max - min)) / 100;
       codes.push('thresholdsPercent');
     } else if (span !== null) {
-      scale = (v) => (min ?? 0) + (v / 100) * ((max ?? span) - (min ?? 0));
+      scale = (v) => (min ?? 0) + (v * ((max ?? span) - (min ?? 0))) / 100;
       codes.push('thresholdsAssumed');
     } else if (steps.length > 1) return { codes: ['thresholdsDropped'] };
   }
@@ -218,6 +219,13 @@ export function fieldThresholds(defaults: Rec, banded: boolean): ThresholdResult
   if (!trouble) return { codes: sure ? [] : ['fixedColour'] };
   if (!sure) codes.push('thresholdColours');
   return { ...got, codes: [...(got.thresholds === undefined ? [] : codes), ...got.codes] };
+}
+
+/** The colour of `defaults`' only step, when it stands for no state; null for a state, or more steps. */
+export function oneColour(defaults: Rec): string | null {
+  const [step, ...more] = list(rec(defaults, 'thresholds'), 'steps');
+  const colour = text(step, 'color');
+  return step === undefined || more.length > 0 || colourState(colour).sure ? null : colour;
 }
 
 /** The oldest form: `a,b` and three colours. */

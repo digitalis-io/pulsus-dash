@@ -14,7 +14,7 @@ import { shown } from './json';
 import { scrub } from './links';
 
 /** Raised when the output of the converter changes; stored with each import. */
-export const CONVERTER = 10;
+export const CONVERTER = 11;
 
 export type NoteLevel = 'info' | 'look' | 'approximated' | 'missing';
 export type Verdict = 'exact' | 'approximated' | 'missing';

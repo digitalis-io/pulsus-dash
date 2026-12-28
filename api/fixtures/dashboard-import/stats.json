@@ -419,6 +419,45 @@
         "options": {
           "colorMode": "value"
         }
+      },
+      {
+        "id": 10,
+        "title": "Orders of the day",
+        "type": "gauge",
+        "gridPos": {
+          "x": 0,
+          "y": 10,
+          "w": 6,
+          "h": 4
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "metrics"
+        },
+        "targets": [
+          {
+            "refId": "A",
+            "expr": "sum(orders)"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "color": {
+              "mode": "thresholds"
+            },
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {
+                  "color": "blue",
+                  "value": null
+                }
+              ]
+            }
+          },
+          "overrides": []
+        },
+        "options": {}
       }
     ]
   },
@@ -582,6 +621,14 @@
             },
             "vis": {
               "kind": "stat",
+              "fields": {
+                "defaults": {
+                  "colour": {
+                    "mode": "fixed",
+                    "token": "series-1"
+                  }
+                }
+              },
               "options": {
                 "reducer": "last",
                 "sort": "none",
@@ -721,13 +768,35 @@
               "w": 4,
               "h": 5
             }
+          },
+          {
+            "title": "Orders of the day",
+            "query": {
+              "lang": "promql",
+              "text": "sum(orders)"
+            },
+            "vis": {
+              "kind": "gauge",
+              "options": {
+                "reducer": "last",
+                "sort": "none",
+                "layout": "grid"
+              }
+            },
+            "id": "p10",
+            "grid": {
+              "x": 0,
+              "y": 8,
+              "w": 3,
+              "h": 3
+            }
           }
         ],
         "sections": []
       },
       "report": {
         "verdicts": {
-          "exact": 4,
+          "exact": 5,
           "approximated": 5,
           "missing": 0
         },
@@ -795,13 +864,7 @@
               "p5"
             ],
             "verdict": "exact",
-            "notes": [
-              {
-                "code": "fixedColour",
-                "level": "look",
-                "at": "/panels/4"
-              }
-            ]
+            "notes": []
           },
           {
             "source": "6",
@@ -889,6 +952,27 @@
                 "code": "thresholdDefault",
                 "level": "approximated",
                 "at": "/panels/8"
+              }
+            ]
+          },
+          {
+            "source": "10",
+            "title": "Orders of the day",
+            "kind": "gauge",
+            "target": [
+              "p10"
+            ],
+            "verdict": "exact",
+            "notes": [
+              {
+                "code": "gaugeScale",
+                "level": "look",
+                "at": "/panels/9"
+              },
+              {
+                "code": "fixedColour",
+                "level": "look",
+                "at": "/panels/9"
               }
             ]
           }

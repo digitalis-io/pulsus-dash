@@ -42,7 +42,9 @@ const MAX_CUTS = 200;
 const STATE = /^\/vis\/thresholds\/steps\/\d+\/state$/;
 
 /** A mapping that the rules refuse, and the member they point at. */
-const MAPPING = /^\/vis\/options\/mappings\/(\d+)(?:\/(match|text|colour))?$/;
+const MAPPING = /^\/vis\/options\/mappings\/(\d+)(?:$|\/(match|text|colour)(?:\/|$))/;
+/** What a value's state or colour comes from. */
+const JUDGES = /^\/vis\/(?:fields|thresholds)(?:\/|$)/;
 const UNKNOWN_COLOUR = { role: 'state', state: 'unknown' };
 
 const undrawable = (p: PanelSpec): PanelSpec =>
@@ -65,28 +67,47 @@ function takeOut(root: Rec, path: readonly string[]): readonly string[] {
   return path.slice(0, depth);
 }
 
+// A line's values stay what they are, whatever its options and overrides say.
+const isLine = (kind: unknown): boolean => kind === 'line' || kind === 'bars';
+
+/**
+ * Takes out of a cut panel's `vis` all that gives a value a state or a colour: what was taken out before may have
+ * changed what a value means, or say itself that one is bad. The figures stay.
+ */
+function judgeNothing(vis: PanelSpec['vis']): void {
+  const { kind, fields } = vis;
+  delete vis.thresholds;
+  delete fields?.defaults?.colour;
+  for (const o of fields?.overrides ?? []) delete o.set.colour;
+  if (kind === 'stateTimeline') delete vis.options?.mappings;
+  if (kind === 'stat') vis.options = { ...vis.options, colourMode: 'none' };
+}
+
 /** What the states of `p`'s values come from, beside the values of its steps. */
 function judgedBy(p: PanelSpec): string {
   const { kind, options, thresholds, fields } = p.vis;
-  // A line's values stay what they are, whatever its options and overrides say.
-  const line = kind === 'line' || kind === 'bars';
   const units = fields?.overrides?.map((o) => (o.set as FieldSet | undefined)?.unit?.id ?? null);
   return JSON.stringify([
     thresholds?.steps.length,
-    ...(line ? [] : [options?.reducer, options?.queryType, units?.filter((u) => u !== null)]),
+    ...(isLine(kind)
+      ? []
+      : [options?.reducer, options?.queryType, units?.filter((u) => u !== null)]),
   ]);
 }
 
 /**
  * `p` as this version can draw it: itself when its rules allow it, else without what they refuse. A threshold's
  * state becomes `unknown`, since a step that is left out would call its values healthy. What else is left out never makes a bad value a
- * good one: its state is then Unknown, or there is none. A panel that loses a query, or what it can't be without,
+ * good one: its state is then Unknown, or there is none (`judgeNothing`). A panel that loses a query, or what it can't be without,
  * isn't drawn.
  */
 function drawnPanel(p: PanelSpec): PanelSpec {
   if (isNewerPanel(p)) return p;
   const work = structuredClone(p) as unknown as Rec;
   const states: Rec[] = [];
+  /** Whether what was taken out may have been part of a judgement, and whether that is settled. */
+  let unsure = false;
+  let settled = isLine(p.vis.kind);
   const probe = {
     title: 'x',
     panels: [work],
@@ -96,8 +117,14 @@ function drawnPanel(p: PanelSpec): PanelSpec {
     const f = checkBoardSpec(probe).at(0);
     if (f === undefined) {
       if (n === 0) return p;
-      for (const s of states) s['state'] = 'unknown';
       const out = work as unknown as PanelSpec;
+      if (unsure && !settled) {
+        settled = true;
+        judgeNothing(out.vis);
+        states.length = 0;
+        continue;
+      }
+      for (const s of states) s['state'] = 'unknown';
       // Another number, or a step fewer, under the same thresholds would be a judgement that nobody made.
       if (out.vis.thresholds !== undefined && judgedBy(p) !== judgedBy(out)) {
         delete out.vis.thresholds;
@@ -128,6 +155,10 @@ function drawnPanel(p: PanelSpec): PanelSpec {
       states.push(step);
       continue;
     }
+    // A mapping of a state timeline says itself what it lost: a key beside its members is no part of a judgement.
+    unsure ||=
+      JUDGES.test(at) ||
+      (f.messageKey === 'board.json.unknownKey' && !/^\/vis\/options\/mappings\/\d/.test(at));
     const gone = takeOut(work, path);
     const query = gone[0] === 'query' ? 2 : gone[0] === 'queries' ? 3 : 1;
     if (gone.length < query) return undrawable(p);

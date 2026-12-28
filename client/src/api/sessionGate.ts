@@ -72,7 +72,7 @@ export interface GateEvents {
 }
 
 export function createSessionGate(
-  { onShut, onUser }: GateEvents,
+  { onShut, onUser, onVersion }: GateEvents,
   send: (request: Request) => Promise<Response> = (r) => fetch(r),
 ): SessionGate {
   let user: string | null = null;
@@ -101,6 +101,7 @@ export function createSessionGate(
     });
     if (user !== null) copy.headers.set(USER_HEADER, user);
     const r = await send(copy);
+    onVersion?.(r.headers.get('X-Pulsus-Version'));
     return ended ? never : r;
   };
 

@@ -1936,6 +1936,8 @@ export const messages = {
     'Reduced performance: the fast chart engine did not start, so the single-thread one runs.',
   'engine.failed': 'Charts are drawn without the GPU: the chart engine failed in this session.',
   'engine.retryGpu': 'Retry GPU',
+  'updated.text': 'PulsusIX was updated.',
+  'updated.reload': 'Reload',
 } as const;
 
 export type MessageId = keyof typeof messages;
