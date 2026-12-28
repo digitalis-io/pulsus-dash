@@ -38,6 +38,11 @@ In `api/openapi.yaml` an operation has exactly one of:
 | `x-permission: a` or `a, b` | who holds it, or all of them |
 | `x-permission-any: [a, b]`, beside `x-permission` | who holds any one of them |
 
+**`x-token` says whether an [access token](authentication.md#access-tokens) may call it:** `any`, `user` (a person's token, not a service account's) or `none`. Every `x-access: session` has to say it. An
+operation with a permission is `any` unless it says less, and one with `user.manage` always `none`: the generator refuses anything else. `security` names the session, the token or both for clients, and
+the generator compares it with this. Closed to tokens are the stars and recent boards (reading them is for a person's token), the own password, and everything about users. The refusal is 403
+`token.not_allowed`, before the role is asked. The zero value of `access` lets no token in.
+
 `make api-gen` writes them to `internal/gateway/access.gen.go` (`internal/gateway/accessgen`). It fails on an operation
 without a declaration, with two, or with a permission that no role holds, and `make api-gen-check` does too. Two patterns
 aren't operations and stand in `handAccess`: `/assets/*` (public) and `/a/*` (`alert.rule.read`).
@@ -71,10 +76,13 @@ somebody without a permission must not be able to hold it, as with failed sign-i
 **Nobody.** A request without a principal is 401. `rcFrom` returns a context that holds no permission when there is none; it never
 falls back to the local user.
 
+**A token's role** is the lower of its own and its owner's now (`core.LowerRole`); an unknown one on either side holds nothing. `authz.Roles.Holds` never gives `user.manage` to an actor with a `Token`, and
+`auth.admins` and `UserViews` accept a command or an able administrator without one, so both hold when another authoriser takes the place of `Roles`.
+
 **The live alert feed** is checked when it is opened, and every 5 s with its session: it closes with 1008 when its user may no
 longer read alert rules. A change of role holds at once on the node where it was made and within 2 s on the others.
 
-**The bootstrap** has `permissions`, the list for the caller's role, while sign-in is on. The client hides what the list doesn't allow (`useCan`, [sign-in in the client](../client/sign-in.md#what-a-role-is-offered)).
+**The bootstrap** has `permissions`, the list for the caller's role, while sign-in is on, and always for an access token (without `user.manage`), with `token`: which one it is. The client hides what the list doesn't allow (`useCan`, [sign-in in the client](../client/sign-in.md#what-a-role-is-offered)).
 
 ## The server's own work asks nobody
 

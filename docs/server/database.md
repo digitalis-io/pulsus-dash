@@ -1487,6 +1487,29 @@ Measured on PostgreSQL 16 with 6,000 boards, of which 2,020 are visible to the v
 | The list of boards | 5.9 ms | 9.6 ms |
 
 
+## Schema (migration 51)
+
+Service accounts and access tokens (#60, [authentication](authentication.md#access-tokens)). Additive: a nullable column, two empty tables, functions and triggers; no row is read or
+rewritten. The release at schema 50 serves this schema (`TestTokensOldBinary`).
+
+| Object | What it holds or does |
+|---|---|
+| `audit_events.token_id` | The token that an event was caused with. It is in the event's hash only when it is set, so the chains from before verify (`TestAuditHashToken`) |
+| `service_accounts` | `name` (unique whatever its case), `role`, `active`, `etag`. Disabled, never deleted. `pulsus_app` may read, add and change them |
+| `api_tokens` | The SHA-256 of a token (`secret_hash`), its owner (exactly one of `user_id` and `service_account_id`), `role`, `last4`, who made it, `expires_at`, last use, `revoked_at`. **No grant** |
+| `auth_lookup_token(hash)` | Before an organisation is bound: the token, its owner, both roles and its state. Only for `kind` `access`: a later release that narrows tokens gives them another kind, and this one refuses them |
+| `auth_touch_token(hash, ip)` | Last use, at most every 5 minutes. It skips a row that is locked, so no request waits for a revocation |
+| `auth_add_token(…)` | Makes a token in the bound organisation under the locks of its owner and its maker, or says why not: `owner`, `role`, `many`, `password` |
+| `auth_tokens()` | The organisation's tokens without the hash; ended ones for 90 days |
+| `auth_revoke_token(id)`, `auth_revoke_user_tokens(user)` | Set `revoked_at` |
+| Triggers `api_tokens_end` | On `users` and `service_accounts`: `active` turning false revokes the owner's tokens. On `user_passwords`: a temporary password revokes the person's. `SECURITY DEFINER`, since `pulsus_app` updates users and may not touch tokens |
+
+- **The order of locks** in `auth_add_token` is users by id, `user_passwords`, `service_accounts`, `api_tokens`. A disabling at the same moment comes wholly before it or wholly after it, and no live token is left either way
+  (`TestTokenRace`).
+- **The migration's own locks** come first and all at once, in the order in which a change of a user takes them, with 1.2 s for each wait. When it can't have them it lets go of all, waits a second and tries again, 15 times. So a
+  transaction that stays open holds others up for a moment only (`TestMigration51BesideWriter`).
+- There is no Down section; the reverse drops the triggers, the functions, the tables and the column.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

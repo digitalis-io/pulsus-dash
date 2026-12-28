@@ -1891,7 +1891,7 @@ The policy has two parts. The **built-in floor** always applies and cannot be tu
 | What | Becomes |
 |---|---|
 | the whole value of a label or annotation named `password`, `passwd`, `secret`, `token`, `api_key`, `apikey`, `authorization`, `cookie`, `session`, `private_key`, `ssn`, `credit_card` or `card_number` (any case) | `[redacted]` |
-| access keys and tokens (for example `AKIA…`, `ghp_…`, `xoxb-…`, JWTs, PEM private keys), and random-looking values assigned to `password=`, `token:` and similar | `[redacted-secret]` |
+| access keys and tokens (for example `AKIA…`, `ghp_…`, `xoxb-…`, `pulsus_sa_…`, JWTs, PEM private keys), and random-looking values assigned to `password=`, `token:` and similar | `[redacted-secret]` |
 | card numbers (with a valid check digit) | `[redacted-card]` |
 | IBANs (with a valid check) | `[redacted-iban]` |
 | any e-mail address inside a value (or a label name) | `[redacted-email]` |

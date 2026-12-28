@@ -9,11 +9,15 @@ all examples use it:
 
 ```sh
 PULSUSIX=https://pulsusix.example.com
-api() { curl -sS --fail-with-body -b "${JAR:-}" "$@"; }
+HEADERS=~/.pulsusix-headers       # your token and whose it is
+[ -e "$HEADERS" ] || (umask 077; touch "$HEADERS")
+api() { curl -sS --fail-with-body -H "@$HEADERS" "$@"; }
 ```
 
-`JAR` is the file with your session, if people sign in on your server: see [Access](access.md#sign-in-from-a-script).
-Without sign-in, leave it unset. `--fail-with-body` makes `curl` fail on a refusal and still print the reason.
+`curl` reads two headers from that file: your access token and the id it belongs to. [Access](access.md#use-an-access-token) says how to get
+them and writes the file. In a file nobody sees them; on a command line everybody on the machine could.
+Where people don't sign in, it works with an empty file too, but [use a token](access.md#which-case-is-yours) all the same.
+`--fail-with-body` makes `curl` fail on a refusal and still print the reason.
 
 Now ask for the version:
 
@@ -25,8 +29,8 @@ api "$PULSUSIX/api/dash/v1/version"
 {"version": "0.1.0", "commit": "4f2c1de"}
 ```
 
-If the answer is a 401, people have to sign in: go to [Access](access.md) first. `GET /healthz` answers
-without signing in, so use that one to see whether the server is there.
+If the answer is a 401, you need a token: go to [Access](access.md) first. `GET /healthz` answers
+without one, so use that one to see whether the server is there.
 
 ## JSON
 
@@ -51,8 +55,7 @@ api "$PULSUSIX/api/dash/v1/bootstrap" | jq '{default_tenant, tenants: [.tenants[
 {"default_tenant": "default", "tenants": ["default"]}
 ```
 
-This request belongs to the web pages and [may change](reference.md#for-the-web-pages), so don't
-build on it. The examples use the name `default`.
+It also says [who you are and what you may do](access.md#use-an-access-token). The examples use the name `default`.
 
 Does the source of data answer?
 
@@ -88,7 +91,7 @@ Relative times such as `now-1h` work inside a board, not in requests.
 A refusal has a status of 400 or more and always the same form:
 
 ```sh
-curl -sS -b "${JAR:-}" "$PULSUSIX/api/dash/v1/prom/labels?from=$HOUR_AGO&to=$NOW"
+curl -sS -H "@$HEADERS" "$PULSUSIX/api/dash/v1/prom/labels?from=$HOUR_AGO&to=$NOW"
 ```
 
 ```json
@@ -107,8 +110,8 @@ curl -sS -b "${JAR:-}" "$PULSUSIX/api/dash/v1/prom/labels?from=$HOUR_AGO&to=$NOW
 | Status | Meaning | What to do |
 |---|---|---|
 | 400, 422 | The request is wrong | Correct it. Trying again doesn't help |
-| 401 | Not signed in, or the session has ended | [Sign in](access.md#sign-in-from-a-script) |
-| 403 | Your role doesn't allow it; `hint.request_access` names the role that does | Ask an administrator |
+| 401 | No token, or one that doesn't work any more; `hint.reason` says which | [Look there](access.md#refusals). Trying again doesn't help |
+| 403 | Your role doesn't allow it; `hint.request_access` names the role that does. Or no token may do it (`token.not_allowed`) | Ask an administrator |
 | 404 | It doesn't exist, or you may not see it | |
 | 409 | It conflicts with what is there, for example somebody saved in between | Read it again, then decide |
 | 413 | The body is too large | |
@@ -116,13 +119,13 @@ curl -sS -b "${JAR:-}" "$PULSUSIX/api/dash/v1/prom/labels?from=$HOUR_AGO&to=$NOW
 | 429 | Too much at once | Wait for `Retry-After` seconds, then try again |
 | 500 | An error of the server | Tell whoever runs it, with the request's id |
 | 502, 504 | The source of data doesn't answer, or not in time | Try again later, or ask for less |
-| 503 | The server can't answer now | Try again after a few seconds |
+| 503 | The server can't answer now | Wait for `Retry-After` seconds, or a few, then try again |
 
 **The request's id** is in the header `X-Request-Id` of every answer, not in the body. It is in the server's log too. You can
 choose it yourself, with up to 64 letters, digits and `-`:
 
 ```sh
-curl -sS -o /dev/null -D - -b "${JAR:-}" -H 'X-Request-Id: nightly-report-42' "$PULSUSIX/api/dash/v1/boards"
+curl -sS -o /dev/null -D - -H "@$HEADERS" -H 'X-Request-Id: nightly-report-42' "$PULSUSIX/api/dash/v1/boards"
 ```
 
 ```text
@@ -177,9 +180,10 @@ question that it came from: keep the other parameters as they were. With `limit`
 | Queries at the same time | 16 for each tenant and server unless the operator changed it, **shared with everybody's boards**. Above that: 429 |
 | Points in a series | 11,000 |
 | Log lines in a page | 5,000 |
+| Requests with one token at the same time | 20 for each server. Above that: 429 with the reason `token.busy` |
+| Queries of all tokens together | Half of the 16 places above, so that boards keep theirs |
 
-There is no limit for each user, so a script that sends many queries at once takes the places of the
-people who look at boards. Send them one after another.
+Send queries one after another all the same: all programs share those places.
 
 ## The schema
 

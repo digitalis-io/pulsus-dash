@@ -66,7 +66,7 @@ api -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD" -H "If-Match: $(jq .etag board.
 Saving with the old mark once more shows the refusal:
 
 ```sh
-curl -sS -b "${JAR:-}" -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD" -H "If-Match: $(jq .etag board.json)" \
+curl -sS -H "@$HEADERS" -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD" -H "If-Match: $(jq .etag board.json)" \
   -H 'Content-Type: application/json' --data-binary '{"spec": {"title": "Mine", "panels": [], "sections": []}}' |
   jq '{code: .error.code, version_now: .current.version}'
 ```
@@ -130,8 +130,8 @@ npm run import-boards -- ~/dashboards --server "$PULSUSIX" --out ~/import       
 npm run import-boards -- ~/dashboards --server "$PULSUSIX" --out ~/import --import   # import
 ```
 
-It converts the files, makes the folders, and doesn't import the same file twice. If people sign in on your server,
-[sign in](access.md#sign-in-from-a-script) and give the command your session in its environment:
+It converts the files, makes the folders, and doesn't import the same file twice. This command doesn't take an access token
+yet. If people sign in on your server, [sign in](access.md#sign-in-from-a-script) and give it your session in its environment:
 
 ```sh hand
 export PULSUS_DASH_COOKIE=$(awk '$6 == "__Host-dash_session" {print $6 "=" $7}' "$JAR")

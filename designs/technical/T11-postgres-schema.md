@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.66-rc · 2026-12-28 |
+| **Version** | 1.67-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -241,9 +241,9 @@ RLS enabled and forced with policy `org_isolation`, and grants nothing to `PUBLI
 #### T11-027 — Pre-authentication lookups through definer functions
 **MUST** — Lookups that happen before the org is known (session cookie, API token, SCIM bearer,
 kiosk pairing code) MUST go through `SECURITY DEFINER` functions (`auth_lookup_session(sid_hash)`,
-`auth_lookup_token(token_id)`, `auth_lookup_pairing(code_hash)`) that return only the row's
+`auth_lookup_token(secret_hash)`, `auth_lookup_pairing(code_hash)`) that return only the row's
 `org_id` and principal. A user's password hash is reached in the same way (#60, `auth_password`,
-`auth_set_password`), for the bound org only. `pulsus_app` MUST have no direct access to `sessions` or `user_passwords`, and no `SELECT` on `api_tokens` or
+`auth_set_password`), for the bound org only. `pulsus_app` MUST have no direct access to `sessions`, `user_passwords` or `api_tokens`, and no `SELECT` on
 `kiosk_pairings`, so these tables stay under the same RLS as the rest.
 
 - Cross-org jobs (retention, the migration runner, the audit exporter's cursor scan) use
@@ -279,6 +279,16 @@ definer functions run:
   arguments fails with `PD401` while sign-in is on, and is otherwise unchanged.
 - The trigger `job_leases_sign_in_bar` skips an acquire or a renewal by a process without the capability `sessions_v1`
   while sign-in is on.
+
+As built in migration 51 ([ADR-0093](../adr/0093-access-tokens-for-programs.md)), in the same way:
+
+- `service_accounts`: `name` (unique whatever its case), `role`, `active`, `kind`; no credential column. Disabled, never deleted.
+- `api_tokens`: `secret_hash` (SHA-256), exactly one of `user_id` and `service_account_id`, `role` (the most it may do), `last4`, `kind` (`access`), who made it, `expires_at`, last use, `revoked_at`.
+  No grant for `pulsus_app`: `auth_lookup_token(hash)`, `auth_touch_token`, `auth_add_token`, `auth_tokens`, `auth_revoke_token`, `auth_revoke_user_tokens`.
+- Triggers revoke an owner's tokens when `active` turns false, and a person's when `temporary_until` is set.
+- `audit_events.token_id`, part of the hash input only when it is set (T11-017).
+
+`permissions`, `scope_id` and `cidrs` below come with #391 to #393.
 
 ```sql
 CREATE TABLE orgs (id uuid PRIMARY KEY, slug text UNIQUE NOT NULL, name text NOT NULL,
@@ -2562,6 +2572,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
 | 1.65-rc | 2026-12-27 | #888 part A3d ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T11-001 note and §4.6: an alert rule with a data interval (`scrapeMs`) is stored at `schema_version` 2, any other at 1 |
 | 1.66-rc | 2026-12-28 | #60 part E (migration 50): §4.3 row security by viewer, the shared Personal area on the day sign-in is turned on, leavers |
+| 1.67-rc | 2026-12-28 | #60 access tokens part A (migration 51, [ADR-0093](../adr/0093-access-tokens-for-programs.md)): §4.2 `service_accounts`, `api_tokens` and `audit_events.token_id` as built; T11-027 no access to `api_tokens` at all |
 | 1.64-rc | 2026-12-27 | #888 part A1 (migration 49, [ADR-0091](../adr/0091-one-dashboard-converter-in-the-client.md)): §4.3 `board_imports`, recognition and replace; §4.10 the dashboard converter is the client's; §3 SRF-025 |
 | 1.63-rc | 2026-12-26 | #60 part A (migration 48, [ADR-0089](../adr/0089-local-users-beside-oidc.md)): §4.2 `users`, `user_passwords`, `sessions`, `known_devices`, `sign_in_failures` and the switch as built, the two forms of `pulsus_bind_org`, `job_leases_sign_in_bar`; T11-027 the password hashes |
 | 1.62-rc | 2026-12-26 | #879 part A, code review: §4.3 one lock order for rules in any locale, at most 10 000 boards in a move between areas |

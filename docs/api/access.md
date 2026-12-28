@@ -2,9 +2,12 @@
 
 Who may use the API, and how a script gets in. This is how it is today.
 
+**In short:** a script sends an access token with every request. Whoever runs the server makes one with a
+[command](../operations/access-tokens.md).
+
 ## Which case is yours
 
-Ask the server. This needs no session:
+Ask the server. This needs no token:
 
 ```sh
 curl -sS "$PULSUSIX/auth/options"
@@ -16,28 +19,117 @@ curl -sS "$PULSUSIX/auth/options"
 
 | `sign_in` | What it means for a script |
 |---|---|
-| `false` | **Everybody who reaches the server is an administrator**, your script too. Nothing to send. What it does stands under "Local user". Whoever runs the server has to limit who can reach it |
-| `true` | Every request needs a session. Without one the answer is 401 with the reason `signed_out`. Only `/healthz`, `/startupz`, `/readyz` and the requests for signing in and out work without |
+| `false` | Without a token **everybody who reaches the server is an administrator**, your script too. What it does stands under "Local user". With a token it does what the token may, under its own name |
+| `true` | Every request needs a token or a session. Without one the answer is 401 with the reason `signed_out`. Only `/healthz`, `/startupz`, `/readyz` and the requests for signing in and out work without |
 
-The person who runs the server can turn sign-in on at any time. Scripts that don't sign in stop then.
+The person who runs the server can turn sign-in on at any time. **Scripts without a token stop then; those with one go on unchanged.** So use a token now, also where nothing asks for it.
 
-## There are no access tokens yet
+## Use an access token
 
-There are no tokens, no API keys and no service accounts. A program can only sign in as a user does, with an e-mail and a password. So:
+Ask whoever runs the server for a **service account** for your script, with the [lowest role](#roles) that is enough, and a token of it.
+They give you two things: the token, which begins with `pulsus_sa_`, and the id of the service account.
 
-- **Give each script a user of its own**, with the [lowest role](#roles) that is enough. Never use a person's
-  account: its password would be in more places, changing it would stop the script, and the script's changes
-  would stand under that person's name.
-- The script has to keep a password. Keep it [where other secrets are](#keep-the-password-safe).
-- You can't limit a user to one board, one team or reading one kind of data. Only the role counts.
-- Each run signs in and signs out.
+Put both into a file that only you can read, as the two headers that every request sends. `api` from [Start here](start-here.md) reads it:
 
-An administrator adds the user [on the Users page](../user/users.md) and gets a temporary password.
-Sign in with it once in the browser and choose the final one: a script can't go on with a temporary
-password. Whoever runs the server can also use the
-[command `users add`](../operations/sign-in.md#the-commands), which sets the final password at once.
+```sh
+umask 077                       # only you can read the files made from here on
+read -rsp 'Token: ' TOKEN; echo
+read -rp  'Id of the service account: ' ACCOUNT
+printf 'Authorization: Bearer %s\nX-Pulsus-User: %s\n' "$TOKEN" "$ACCOUNT" > "$HEADERS"
+unset TOKEN
+```
+
+Now ask who you are:
+
+```sh
+api "$PULSUSIX/api/dash/v1/bootstrap" | jq '{principal, permissions, token, default_tenant}'
+```
+
+```json
+{"principal": {"id": "0197c1f0-5d1e-7a53-8f0b-2f6d3f1f9a01", "name": "terraform", "email": "", "role": "editor"},
+ "permissions": ["query.read", "board.read", "annotation.read", "alert.rule.read", "alert.ack", "board.write"],
+ "token": {"id": "0197c1f0-7c2a-7f10-9e55-0d9b6b1b2c02", "name": "production", "kind": "service_account", "expiresAt": "2027-03-28T09:00:00Z"},
+ "default_tenant": "default"}
+```
+
+`role` and `permissions` are what the script may do now: the lower of the token's role and that of its service account.
+
+- **`Authorization: Bearer …` is the only way in.** A token without the word `Bearer`, in `Basic`, in the query or in another header is refused with 401, never ignored.
+- **Send `X-Pulsus-User` every time.** The server compares it with the token's owner. If something on the way takes `Authorization` out, the request is refused instead of
+  running as somebody else ([why](../operations/access-tokens.md#what-a-proxy-and-an-older-release-can-do)).
+- Cookies beside a token are ignored. So are `Origin` and `Sec-Fetch-Site`.
+- A token runs out: `expiresAt` says when. Ask for a second one before, put it into the file, then have the first one revoked.
+
+## What a token can't do
+
+- Manage users, service accounts and tokens, or change a password.
+- Star boards. A service account has no stars, no recent boards and **no Personal area**: Personal boards don't exist for it (404). Save into Shared.
+- More than its role. You can't limit a token to one board or one team.
+
+The [list of all operations](reference.md) says for each whether a token may call it.
+
+## Refusals
+
+| Status | `hint.reason` | Meaning | What to do |
+|---|---|---|---|
+| 401 | `token.invalid` | The server doesn't know the token, or it isn't sent as `Authorization: Bearer …`. An empty variable in a script gives this too | Look at the file, then ask for a new token |
+| 401 | `token.expired`, `token.revoked` | It ran out, or somebody ended it | Ask for a new one |
+| 401 | `user_changed` | `X-Pulsus-User` isn't the id of the token's owner | Correct the id |
+| 401 | `signed_out` | No token arrived | See whether a proxy takes `Authorization` out |
+| 403 | `token.not_allowed` | No token may do this | |
+| 403 | a permission such as `board.write` | The role doesn't allow it; `hint.request_access.role` names the one that does | Ask for a higher role |
+| 429 | `token.busy` | More than 20 requests with this token at once | Wait for `Retry-After` seconds, and send fewer at once |
+| 429 | `token.throttled` | Too many unknown tokens came from your address | Wait for `Retry-After` seconds |
+| 503 | none | The server can't check the token now | Wait for `Retry-After` seconds, or a few |
+
+**Try again after 429 and 503, never after 401:** the same token gets the same answer. Each 401 has the header `WWW-Authenticate: Bearer error="invalid_token"`.
+
+## Keep the token safe
+
+- **Never on a command line**, such as `curl -H "Authorization: …"`: everybody on the machine can see the arguments of running programs, and your
+  shell keeps them in its history. The examples have `curl` read the header from a file.
+- **Never in a script**, a repository or a build's log. Don't use `set -x` near it.
+- When nobody is there to type, make the file from the secret store of your build system:
+
+  ```sh hand
+  umask 077
+  HEADERS=$(mktemp)
+  trap 'rm -f "$HEADERS"' EXIT
+  { printf 'Authorization: Bearer '; cat /run/secrets/pulsusix-token; printf '\nX-Pulsus-User: %s\n' "$PULSUSIX_ACCOUNT"; } > "$HEADERS"
+  ```
+
+- If it may have leaked, say so at once: [it can be ended within 2 seconds](../operations/access-tokens.md#when-one-leaks).
+
+## Roles
+
+Each role may do what the one before it may, and more:
+
+| Role | May |
+|---|---|
+| `viewer` | Read boards, annotations, alert rules, alerts and incidents; run queries |
+| `responder` | Also acknowledge alerts, and acknowledge and resolve incidents |
+| `editor` | Also create, change, move and delete boards, folders, annotations and alert rules; read contact points, message templates and the notification policy |
+| `admin` | Also change contact points, templates and the notification policy, what is masked in messages, how long history is kept; test sends. A person also manages users |
+
+| Your script | Role |
+|---|---|
+| Reports from metrics or logs, a list of what fires | `viewer` |
+| Acknowledges alerts from another tool | `responder` |
+| Marks deployments, keeps boards or rules, pauses rules for maintenance | `editor` |
+| Sets up contact points | `admin` |
+
+The role of each operation is in [the list of all operations](reference.md). A call that your role doesn't allow changes nothing:
+
+```json
+{"error": {"code": "forbidden", "message": "this needs the role Editor",
+           "hint": {"reason": "board.write", "request_access": {"role": "editor"}}}}
+```
 
 ## Sign in from a script
+
+**Only if you can't get a token.** A program can also sign in as a user does, with an e-mail and a password. Then it has to keep a password, and
+sign in and out at each run. An administrator adds a user for it [on the Users page](../user/users.md); sign in once in the browser and choose the final
+password, since a script can't go on with a temporary one. Never use a person's account.
 
 Signing in gives a cookie, which `curl` keeps in a file:
 
@@ -56,10 +148,10 @@ unset PASSWORD
 {"user_id": "01a2b6d4-3d35-7c43-9b0e-0f3b0a6b2f11"}
 ```
 
-From now on `-b "$JAR"` sends the session, as `api` from [Start here](start-here.md) does:
+From now on `-b "$JAR"` sends the session. Send it instead of the file with the headers, not beside it:
 
 ```sh
-api "$PULSUSIX/api/dash/v1/version"
+curl -sS --fail-with-body -b "$JAR" "$PULSUSIX/api/dash/v1/version"
 ```
 
 **Sign out at the end.** Otherwise the session stays open for days, and the file opens it:
@@ -80,10 +172,9 @@ What to know about a session:
 - A script needn't send `Origin` or `Sec-Fetch-Site`. These come from browsers: a change with one that names
   another site is refused with 403 and the reason `cross_origin`. If you get that from a script, take the header out.
 
-## Keep the password safe
+### The password
 
-- **Never on a command line**, such as `curl -d '{"password": …}'` or `--password=…`: everybody on the machine can see the
-  arguments of running programs, and your shell keeps them in its history. The example above passes it through a pipe.
+- **Never on a command line**, as with a token. The example above passes it through a pipe.
 - **Never in a script**, a repository or a build's log. Don't use `set -x` near it.
 - When nobody is there to type, read it from a file that only the job's user can read, or from the secret store of your build system:
 
@@ -94,7 +185,7 @@ What to know about a session:
 
 - The cookie file is worth as much as the password while the session is open. Don't copy it.
 
-## When signing in fails
+### When signing in fails
 
 | Status | `hint.reason` | Meaning |
 |---|---|---|
@@ -109,7 +200,7 @@ What to know about a session:
 wait, longer each time, up to 5 minutes. After 30 failures in 15 minutes, for any accounts, the address is
 shut out until the 15 minutes are over, and that can hit other people behind the same address.
 
-## What ends a session early
+### What ends a session early
 
 | What happens | What it does to the script |
 |---|---|
@@ -120,31 +211,3 @@ shut out until the 15 minutes are over, and that can hit other people behind the
 
 To change the password of a script's user: change it in the browser, put the new one into the
 secret store, then run the script again.
-
-## Roles
-
-Each role may do what the one before it may, and more:
-
-| Role | May |
-|---|---|
-| `viewer` | Read boards, annotations, alert rules, alerts and incidents; run queries |
-| `responder` | Also acknowledge alerts, and acknowledge and resolve incidents |
-| `editor` | Also create, change, move and delete boards, folders, annotations and alert rules; read contact points, message templates and the notification policy |
-| `admin` | Also change contact points, templates and the notification policy, what is masked in messages, how long history is kept; test sends; manage users |
-
-| Your script | Role |
-|---|---|
-| Reports from metrics or logs, a list of what fires | `viewer` |
-| Acknowledges alerts from another tool | `responder` |
-| Marks deployments, keeps boards or rules, pauses rules for maintenance | `editor` |
-| Sets up contact points or users | `admin` |
-
-The role of each operation is in [the list of all operations](reference.md). A call that your role doesn't allow changes nothing:
-
-```json
-{"error": {"code": "forbidden", "message": "this needs the role Editor",
-           "hint": {"reason": "board.write", "request_access": {"role": "editor"}}}}
-```
-
-Boards in somebody's Personal area are visible to nobody else, administrators included. For a script they don't exist (404).
-Put what a script needs into Shared.
