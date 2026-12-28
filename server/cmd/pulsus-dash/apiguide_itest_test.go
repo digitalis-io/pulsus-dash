@@ -328,7 +328,7 @@ func TestAPIGuide(t *testing.T) {
 	}
 	waitUntil(t, 5*time.Second, "sign-in", func() bool { code, _, _ := do(t, s, "GET", "/api/dash/v1/version", nil); return code == 401 })
 	alert(signInAt(t, s.addr, adaMail))
-	run("on", "", adaMail+"\n"+benPass+"\n")
+	run("on", "", adaMail+"\n"+benPass+"\n"+benPass+"\n"+benPass+"\n") // to sign in, and for two tokens
 	if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM board_versions WHERE author_kind <> 'service_account' OR source = 'ui'"); n != 0 {
 		t.Errorf("%d versions of boards weren't written with the token", n)
 	}
