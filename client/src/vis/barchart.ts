@@ -13,14 +13,7 @@ import type { VisOptions } from '../api/types';
 import { barchartOptions } from '../boards/options';
 import type { Completeness } from '../data/decode';
 import type { CapCounts, CategoryRow, Coverage, FrameData, Reducer, State } from '../data/frames';
-import type {
-  BarchartSpec,
-  FieldFormats,
-  SummaryFacts,
-  ThresholdState,
-  Unit,
-  ValueRange,
-} from '../engine/api';
+import type { BarchartSpec, SummaryFacts, ThresholdState, Unit, ValueRange } from '../engine/api';
 import { barLayout, minPlotPx } from '../engine/canvas2d/barLayout';
 import { categoryExtent } from '../engine/canvas2d/layout';
 import { t } from '../i18n/t';
@@ -181,7 +174,7 @@ export function barchartModel(
 ): BarchartModel {
   const b = barchartOptions(o.options);
   const { unit } = o;
-  const spec: BarchartSpec & { fieldFormat?: FieldFormats } = {
+  const spec: BarchartSpec = {
     kind: 'barchart',
     title: o.title,
     unit,
@@ -203,11 +196,10 @@ export function barchartModel(
   // A new name comes after the sort: it moves no bar and changes no colour (T28-006).
   const f = markFields(c.rows, o.fields, unit);
   const rows = f === null ? c.rows : c.rows.map(f.named);
-  if (f?.formats !== undefined) spec.fieldFormat = f.formats;
   return {
     // An instant answer and a scalar aren't reduced.
     single: SINGLE.includes(b.reducer) || r.kind !== 'series' || r.source === 'instant',
-    spec,
+    spec: f?.formats === undefined ? spec : { ...spec, fieldFormat: f.formats },
     all: rows,
     label: c.label,
     duplicates: c.duplicates,

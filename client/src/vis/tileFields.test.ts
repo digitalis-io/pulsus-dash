@@ -7,7 +7,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldConfig, PanelVis, VisOptions } from '../api/types';
 import { tileSpec, unjudgedText } from '../engine/canvas2d/gaugeTiles';
-import type { Unit } from '../i18n/format';
 import { fkey, instant } from '../test/categoryFixtures';
 import type { ExploreResult } from './autovis';
 import { barchartModel, fitBarchart } from './barchart';
@@ -51,7 +50,7 @@ function input(kind: Kind, s: Setup) {
   const sources = s.sources ?? { all: A };
   return {
     title: 'T',
-    unit: panelUnits(vis, kind, sources.all.rateApplied).value as Unit,
+    unit: panelUnits(vis, kind, sources.all.rateApplied).value,
     options: s.options,
     thresholds: s.thresholds ?? null,
     legendFormat: '{{n}}',

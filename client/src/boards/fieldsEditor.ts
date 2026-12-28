@@ -241,10 +241,14 @@ export function apartFrom(vis: Vis, set: FieldProps): readonly PanelSetting[] {
   const tiles = vis.kind === 'gauge' || vis.kind === 'bullet' || vis.kind === 'bargauge';
   if (!tiles || set.unit === undefined || panelApplies(vis.unit, set.unit)) return [];
   const o = vis.options;
+  // A limit that the card sets itself is not missed.
+  const limits = (['min', 'max'] as const).some(
+    (k) => o?.[k] !== undefined && set[k] === undefined,
+  );
   return [
     ...((vis.thresholds?.steps.length ?? 0) > 0 ? (['thresholds'] as const) : []),
     ...(vis.kind === 'bullet' && typeof o?.target === 'number' ? (['target'] as const) : []),
-    ...(o?.min !== undefined || o?.max !== undefined ? (['limits'] as const) : []),
+    ...(limits ? (['limits'] as const) : []),
   ];
 }
 

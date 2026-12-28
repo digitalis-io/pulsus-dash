@@ -581,6 +581,15 @@ describe('Overrides section on the tile and category kinds', () => {
     expect(
       text({ kind: 'bullet', unit, thresholds, options: { target: 90, max: 95 }, fields: bytes }),
     ).toBe('The panel’s thresholds, target and limits are in %, so they don’t apply here.');
+    // A limit of the tile's own is not missed.
+    expect(
+      text({
+        kind: 'gauge',
+        unit,
+        options: { max: 95 },
+        fields: mem({ unit: { id: 'bytes' }, max: 9 }),
+      }),
+    ).toBe('');
     // Of one dimension, on a panel without a unit, and with nothing to miss: nothing to say.
     expect(text({ kind: 'gauge', unit: { id: 'bytesSI' }, thresholds, fields: bytes })).toBe('');
     expect(text({ kind: 'gauge', thresholds, fields: bytes })).toBe('');
