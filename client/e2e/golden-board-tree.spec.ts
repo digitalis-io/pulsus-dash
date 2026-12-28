@@ -1,17 +1,21 @@
 /**
  * `golden:board-tree` (#877): the menu's tree in both themes, and its dialogs, on the stub: three
  * levels with the current board, five levels with long names, the softer mark, edge fades, a row
- * hovered and focused, a failure, no boards; Move and Delete. Chromium only (T05-005).
+ * hovered and focused, a failure, no boards, a drag over a folder that takes it and one that can't, the
+ * filter; Move and Delete. Chromium only (T05-005).
  */
 import { expect, test, type Page } from '@playwright/test';
 import {
   currentRows,
   DEEP,
+  dragOver,
+  filterFor,
   flat,
   item,
   menu,
   rowOf,
   seedTree,
+  startDrag,
   tree,
   type TreeSeed,
 } from './boardTreeKit.ts';
@@ -96,6 +100,37 @@ const SCENES: Readonly<Record<string, Scene>> = {
         await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
       }
       await menu(page).getByRole('button', { name: 'New board', exact: true }).waitFor();
+    },
+  },
+  // The browser draws the label under the pointer itself: it is in no picture.
+  drop: {
+    seed: DEEP,
+    url: 'admin',
+    opened: ['shop'],
+    act: async (page) => {
+      await startDrag(page, 'Release health');
+      await dragOver(page, rowOf(page, 'Basket size'));
+      await expect(item(page, 'Shop')).toHaveAttribute('data-drop', '');
+    },
+  },
+  bar: {
+    seed: { ...DEEP, folders: [...DEEP.folders, ['twin', 'Kafka', 'shop']] },
+    url: 'admin',
+    opened: ['infra', 'shop'],
+    act: async (page) => {
+      await startDrag(page, 'Kafka');
+      await dragOver(page, rowOf(page, 'Conversion'));
+      await page.getByRole('tooltip').waitFor();
+    },
+  },
+  filter: {
+    seed: DEEP,
+    url: 'board/k-3',
+    act: async (page) => {
+      await filterFor(page, 'to');
+      await expect(rowOf(page, 'Topics').locator('mark')).toBeVisible();
+      await marked('row Topics')(page);
+      await page.mouse.move(700, 500);
     },
   },
   move: {

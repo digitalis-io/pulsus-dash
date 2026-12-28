@@ -6,7 +6,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { item, menu, rowOf, tree } from './boardTreeKit.ts';
+import { dragTo, item, menu, openTree, rowOf, tree } from './boardTreeKit.ts';
 
 const API = '/api/dash/v1';
 
@@ -94,6 +94,38 @@ test.describe('e2e:board-tree-http', () => {
       .getByRole('heading', { name: 'Starred' })
       .locator('xpath=following-sibling::ul[1]');
     await expect(starred.getByRole('link', { name: title })).toBeVisible();
+  });
+
+  test('a drop is kept; one that the server refuses puts the row back, with the reason', async ({
+    page,
+    request,
+  }) => {
+    const id = crypto.randomUUID().slice(0, 8);
+    const [from, to] = [`From ${id}`, `To ${id}`];
+    const make = async (title: string, parent: string): Promise<string> => {
+      const answer = await request.post(`${API}/folders`, { data: { title, parent } });
+      const folder = ((await answer.json()) as { uid: string }).uid;
+      made.push(folder);
+      return folder;
+    };
+    await make(from, 'root');
+    const target = await make(to, 'root');
+    uid = await createBoard(request, `Lag ${id}`, []);
+    await openTree(page, '/t/demo/admin');
+    await dragTo(page, `Lag ${id}`, rowOf(page, from));
+    const status = page.locator('[data-tree-note] [role="status"]');
+    await expect(status).toHaveText(`Moved “Lag ${id}” to ${from}`);
+    await page.reload();
+    await rowOf(page, from).click();
+    await expect(item(page, `Lag ${id}`)).toHaveAttribute('aria-level', '3');
+    // Someone else makes a folder of the same name there: this page doesn't know it yet.
+    await make(from, target);
+    await dragTo(page, from, rowOf(page, to));
+    await expect(status).toHaveText(
+      `“${from}” was not moved. A folder with this name is already here`,
+    );
+    await expect(item(page, from).first()).toHaveAttribute('aria-level', '2');
+    await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
   });
 
   test('a board’s first query goes before the tree, however slow the board is', async ({
