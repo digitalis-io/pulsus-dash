@@ -102,7 +102,27 @@ api -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD/folder" -H 'Content-Type: applic
 - The titles of the folders in one place are different. A title that is taken is refused with 400 and the key
   `folders.title.taken`: look the folder up in `board-tree` then.
 - `PATCH /api/dash/v1/folders/{uid}` with `title`, `parent` or both renames or moves a folder with all that is in it.
-- Moving a board from Shared to Personal takes it away from others, so it may ask for `"confirm": true` (409, reason `confirm`).
+
+**Between Shared and Personal** a move changes who sees the board, so it may be refused with 409 until you say that you mean it. Nothing is
+moved then. `hint.reason` in the answer says which of the two it is:
+
+- `confirm`, to Personal: others lose the board. Send the move again with `"confirm": true`.
+- `share`, to Shared: everyone will see what only you saw. Send the move again with `"shares"` and the number of boards that everyone
+  will see: 1 for a board, for a folder all boards in it and in its subfolders. The answer has that number as `boards`:
+
+```json
+{"error": {"code": "conflict", "message": "the move shows boards to everyone and needs their number", "hint": {"reason": "share"}}, "boards": 12}
+```
+
+If you send another number than there is, because a board came into the folder in between, you get the 409 again with the new one. You can send
+`confirm` and `shares` with the first request too; where nothing is asked, they change nothing:
+
+```sh
+api -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD/folder" -H 'Content-Type: application/json' \
+  --data-binary '{"folder": "personal", "confirm": true}'
+api -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD/folder" -H 'Content-Type: application/json' \
+  --data-binary "{\"folder\": \"$FOLDER\", \"shares\": 1}"
+```
 
 ## Delete
 

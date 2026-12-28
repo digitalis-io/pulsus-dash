@@ -40,6 +40,16 @@ a row: point at the row and press **…**, right-click it, or hold it on a touch
 - Folder names have at most 100 characters and are unique within their folder, whatever the case. There can be
   500 folders in each area. An alert rule has a folder name of its own, which these folders don't change.
 
+**Dragging.** Drag a board or a folder with the mouse onto a folder, or onto **Shared** or **Personal** for the top level. On a
+board, it goes to that board's folder. The folder that would take it has a blue ring; those that can't are faint, and tell why when you
+rest on them. Rest on a closed folder and it opens; near the top or bottom the list scrolls. Escape cancels. **Undo** and the rules are those of **Move to…**,
+which does the same from the keyboard and on a touch screen. If a move is refused, the row goes back and the line under the list says why.
+
+**Finding a board.** The magnifier on the **Boards** row opens a field. Type any part of a name; capitals and accents don't matter. You see the
+matching boards and folders of both areas inside the folders they are in, with the matching part marked and their number in the field. **↓** goes to the first match, **Enter** opens it,
+**Escape** or **×** closes the field, and your folders are open or closed as before. A folder that matches can be opened to see what is in it. With very many matches
+only the first 100 of each area are listed; type more letters. **Move to…** has the same field when there are many folders.
+
 **With the keyboard** the tree is one Tab stop:
 
 | Key | What it does |
@@ -52,6 +62,7 @@ a row: point at the row and press **…**, right-click it, or hold it on a touch
 | A letter, or several | The next row whose name starts so; a space typed right after a letter is part of the name |
 | **\*** | Opens all folders beside this one |
 | **F2**, **Delete** | Rename, delete |
+| **↑** on the first row, **Escape** | While you filter: back to the field; closes the filter |
 | **Shift+F10** or the menu key | The row's menu |
 
 In **Move to…**, the arrows choose a folder and **Enter** moves.
@@ -97,12 +108,15 @@ click it to go there. Personal opens by itself once something is in it.
 Nothing is lost and every link holds. Move what is yours from there to your own Personal area; everybody else then loses sight of it.
 Stars and recent boards start empty.
 
-- Move a board or a folder between the areas at any time with **Move to…**. Its link and its versions stay.
+- Move a board or a folder between the areas at any time with **Move to…** or by dragging. Its link and its versions stay.
 - A small person after a board's name marks a personal board in Starred, Recent, the board list and board list panels.
 - Alerts link to shared boards only. When you move a board to Personal, alert rules on it go on firing but lose their
   link; it returns when you move the board back. Alert rules kept in a folder you move go to the top level of Shared, and stay
   there. You are asked first, with the number of rules; rules you can't see are mentioned without a number.
-- **Undo** takes a move back in both directions. Alert rules that went to the top level of Shared stay there. If someone has moved the
+- A board or folder that only you see is not shown to others by a slip of the mouse: when you drag it to Shared, **Move to…** opens with the place already
+  chosen and says how many boards everyone will see. **Move** does it. If a board came into the folder
+  meanwhile, from another device say, nothing moves yet: you see the new number first. When nobody signs in, it moves at once.
+- **Undo** takes a move back in both directions, and asks what a move in that direction asks. Alert rules that went to the top level of Shared stay there. If someone has moved the
   board on in the meantime, it stays where they put it, and the menu says so.
 - If the folder you chose for a new board or folder is deleted while the dialog is open, the area stays: something meant for Personal
   doesn't go to Shared unless you choose that.

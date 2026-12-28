@@ -41,16 +41,19 @@ type BoardTree struct {
 }
 
 // FolderChange is a rename, a move, or both; nil leaves the member as it is. Confirm lets a move to
-// Personal go ahead that would otherwise be a *MoveConfirmError.
+// Personal go ahead that would otherwise be a *MoveConfirmError. Shares lets one to Shared go ahead that would otherwise
+// be a *MoveShareError: the number of boards the caller agreed to show to everybody.
 type FolderChange struct {
 	Title, Parent *string
 	Confirm       bool
+	Shares        *int64
 }
 
-// BoardMove is where a board goes. Confirm is as in FolderChange.
+// BoardMove is where a board goes. Confirm and Shares are as in FolderChange.
 type BoardMove struct {
 	Folder  string
 	Confirm bool
+	Shares  *int64
 }
 
 // RuleCount is alert rules a move is about: how many the caller may read, and whether there are others.
@@ -68,6 +71,14 @@ type MoveConfirmError struct {
 }
 
 func (e *MoveConfirmError) Error() string { return "the move needs to be confirmed" }
+
+// MoveShareError is a move from a private Personal area to Shared whose Shares was missing or another number (IA-029);
+// nothing was written. Boards is the live boards that everybody would see.
+type MoveShareError struct{ Boards int64 }
+
+func (e *MoveShareError) Error() string {
+	return "the move shows boards to everyone and needs their number"
+}
 
 // FolderDeleted says where a deleted folder's live contents went, and how many.
 type FolderDeleted struct {
@@ -119,7 +130,7 @@ func (e *FolderError) Error() string { return "folder refused: " + e.Key }
 
 // Folders is the folder half of the boards service (internal/boards). Every write runs in one
 // organisation-bound transaction and appends its audit events in it (T11-006, T11-017). A refusal
-// is a *FolderError, a *MoveConfirmError, ErrFolderManaged or ErrNotFound, and writes nothing. A folder
+// is a *FolderError, a *MoveConfirmError, a *MoveShareError, ErrFolderManaged or ErrNotFound, and writes nothing. A folder
 // or board in another person's Personal area is one that doesn't exist (IA-029).
 type Folders interface {
 	Tree(ctx context.Context, rc *RequestCtx) (BoardTree, error)

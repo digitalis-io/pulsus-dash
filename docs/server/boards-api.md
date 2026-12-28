@@ -1346,12 +1346,12 @@ match `^[a-z0-9-]{1,40}$`, an unknown or deleted board, or a board of another or
 | `GET /api/dash/v1/boards/{uid}` | — | 200 `Board`, header `ETag` | 404, 503 |
 | `PUT /api/dash/v1/boards/{uid}` | `If-Match`; `{"spec":{…},"message":"…","import":{…}}` (`message` optional, at most 500 characters; `import` for the replace of an [imported board](#imported-boards)) | 200 `{"board":Board,"changed":true}`, header `ETag` | 400, 404, 409, 413, 428, 503 |
 | `DELETE /api/dash/v1/boards/{uid}` | `If-Match` | 204 | 400, 404, 409, 428, 503 |
-| `PUT /api/dash/v1/boards/{uid}/folder` | `{"folder":"…","confirm":true}` (`confirm` optional) | 204; the board's version and ETag stay | 400, 404, 409, 503 |
+| `PUT /api/dash/v1/boards/{uid}/folder` | `{"folder":"…","confirm":true,"shares":1}` (the last two optional) | 204; the board's version and ETag stay | 400, 404, 409, 503 |
 | `GET /api/dash/v1/boards/{uid}/import` | — | 200 `{"version","name","converter","created_at","report"}` ([imported boards](#imported-boards)) | 404, 503 |
 | `POST /api/dash/v1/board-imports/lookup` | `{"keys":["…"]}`, 1 to 200 | 200 `{"items":[…]}` | 400, 413, 503 |
 | `GET /api/dash/v1/board-tree` | — | 200 `{"folders":[{"uid","title","parent"}…],"boards":[{"uid","title","folder"}…],"truncated":false,"private":false}` ([folders](#folders)) | 503 |
 | `POST /api/dash/v1/folders` | `{"title":"…","parent":"…"}` | 201 `Folder` `{"uid","title","parent"}` | 400, 503 |
-| `PATCH /api/dash/v1/folders/{uid}` | `{"title":"…","parent":"…","confirm":true}`, at least one of the first two | 200 `Folder` | 400, 404, 409, 503 |
+| `PATCH /api/dash/v1/folders/{uid}` | `{"title":"…","parent":"…","confirm":true,"shares":12}`, at least one of the first two | 200 `Folder` | 400, 404, 409, 503 |
 | `DELETE /api/dash/v1/folders/{uid}` | — | 200 `{"parent","boards","folders"}`: where the contents went and how many | 400, 404, 409, 503 |
 | `GET /api/dash/v1/me/starred-boards` | — | 200 `{"items":[{"uid","title"}…],"applied":{},"truncated":false}`, by title, at most 200 (`truncated` is true when more are starred) | 503 |
 | `PUT /api/dash/v1/me/starred-boards/{uid}` | — | 204; starring twice is a no-op | 404, 503 |
@@ -1532,7 +1532,22 @@ true, every move from Shared to Personal needs it:
 
 `boards` is the live boards that would move, `links` the rules that would lose a link that holds now, `filed` the live rules in the
 folder. `count` is those the caller may read, `hidden` whether there are others. They are counted under the locks of
-the move. A move to Shared never asks.
+the move.
+
+**A move to Shared shows what only its owner saw.** Once `private` is true, a move of a board or folder from Personal to Shared names the number of
+live boards that everybody will see: `"shares": 12`, 1 for a board, 0 for a folder without any. Without it, or with another number than
+the server counts under the locks of the move, the answer is 409 and nothing is written:
+
+```json
+{"error":{"code":"conflict","message":"the move shows boards to everyone and needs their number","hint":{"reason":"share"}},"boards":13}
+```
+
+So a client that read the tree before a folder was shared, or before a board came into it, publishes nothing unseen; `confirm` is no answer to this.
+`shares` is ignored where nothing is asked: inside an area, to Personal, and while `private` is false. Only these two routes move a board or folder between the
+areas. A new board in a shared folder, by a create or an import, is made there; a save or an import over a board and the delete of a folder stay in their area; an
+administrator's move of the area of a disabled user has its own confirmation, in a dialog that names their number, and the user's ETag. A client of an earlier release takes the 409 for a failed change: it says
+"The change could not be saved. Try again." and leaves the board where it is, until its page is loaded again. An earlier release of the server refuses `shares` as an
+unknown member (400), so during a rolling deploy such a move may have to be made again.
 
 To alerting a personal board is a missing board, for its owner too ([alert rules](alert-rules-api.md#personal-boards)).
 
@@ -1648,7 +1663,7 @@ role cannot update or delete audit events (T11-017).
 | 400 | `invalid` | `If-Match must be an ETag from this API` | see [concurrency](#concurrency-etag-and-if-match) |
 | 404 | `not_found` | `board not found`, `folder not found` | see [routes](#routes) |
 | 409 | `conflict` | `folder is managed from its source` | see [folders](#folders) |
-| 409 | `conflict` | `the move needs to be confirmed` | see [Shared and Personal](#shared-and-personal) (body `MoveConflict`) |
+| 409 | `conflict` | `the move needs to be confirmed`, `the move shows boards to everyone and needs their number` | see [Shared and Personal](#shared-and-personal) (body `MoveConflict`) |
 | 409 | `conflict` | `board changed since it was read` | stale `If-Match` (body `BoardConflict`) |
 | 413 | `invalid` | `request body too large` | a body over 2 MiB |
 | 428 | `invalid` | `If-Match is required` | `PUT` or `DELETE` without `If-Match` |

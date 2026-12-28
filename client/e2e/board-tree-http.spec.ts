@@ -6,7 +6,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { item, menu, rowOf, tree } from './boardTreeKit.ts';
+import { dragTo, item, menu, openTree, rowOf, tree } from './boardTreeKit.ts';
 
 const API = '/api/dash/v1';
 
@@ -94,6 +94,77 @@ test.describe('e2e:board-tree-http', () => {
       .getByRole('heading', { name: 'Starred' })
       .locator('xpath=following-sibling::ul[1]');
     await expect(starred.getByRole('link', { name: title })).toBeVisible();
+  });
+
+  test('a drop is kept; one that the server refuses puts the row back, with the reason', async ({
+    page,
+    request,
+  }) => {
+    const id = crypto.randomUUID().slice(0, 8);
+    const [from, to] = [`From ${id}`, `To ${id}`];
+    const make = async (title: string, parent: string): Promise<string> => {
+      const answer = await request.post(`${API}/folders`, { data: { title, parent } });
+      const folder = ((await answer.json()) as { uid: string }).uid;
+      made.push(folder);
+      return folder;
+    };
+    await make(from, 'root');
+    const target = await make(to, 'root');
+    uid = await createBoard(request, `Lag ${id}`, []);
+    await openTree(page, '/t/demo/admin');
+    await dragTo(page, `Lag ${id}`, rowOf(page, from));
+    const status = page.locator('[data-tree-note] [role="status"]');
+    await expect(status).toHaveText(`Moved “Lag ${id}” to ${from}`);
+    await page.reload();
+    await rowOf(page, from).click();
+    await expect(item(page, `Lag ${id}`)).toHaveAttribute('aria-level', '3');
+    // Someone else makes a folder of the same name there: this page doesn't know it yet.
+    await make(from, target);
+    await dragTo(page, from, rowOf(page, to));
+    await expect(status).toHaveText(
+      `“${from}” was not moved. “${to}” already has a folder with this name`,
+    );
+    await expect(item(page, from).first()).toHaveAttribute('aria-level', '2');
+    await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  });
+
+  test('what everyone would see: the server’s number wants a press of its own, also after a double click', async ({
+    page,
+    request,
+  }) => {
+    const title = `Drafts ${crypto.randomUUID().slice(0, 8)}`;
+    const answer = await request.post(`${API}/folders`, { data: { title, parent: 'personal' } });
+    const folder = ((await answer.json()) as { uid: string }).uid;
+    made.push(folder);
+    // As with sign-in on, where this page's tree is older than what the server counts.
+    await page.route(`**${API}/board-tree`, async (route) => {
+      const tree = await route.fetch();
+      const body = (await tree.json()) as object;
+      await route.fulfill({ response: tree, json: { ...body, private: true } });
+    });
+    const sent: unknown[] = [];
+    await page.route(`**${API}/folders/${folder}`, async (route) => {
+      sent.push(route.request().postDataJSON());
+      if (sent.length > 1) return route.continue();
+      const hint = { reason: 'share' };
+      const error = { code: 'conflict', message: 'the move shows boards to everyone', hint };
+      return route.fulfill({ status: 409, json: { error, boards: 2 } });
+    });
+    await openTree(page, '/t/demo/admin');
+    await dragTo(page, title, rowOf(page, 'Shared'));
+    const dialog = page.getByRole('dialog', { name: `Move “${title}”` });
+    await expect(dialog).toContainText('Everyone in the organisation will see it.');
+    const go = dialog.getByRole('button', { name: 'Move', exact: true });
+    await go.dblclick();
+    await expect(dialog).toContainText(
+      'Not moved yet. Everyone in the organisation will see its 2',
+    );
+    await expect(go).toBeEnabled();
+    expect(sent).toEqual([{ parent: 'root', shares: 0 }]);
+    await go.click();
+    await expect(dialog).toHaveCount(0);
+    expect(sent.at(-1)).toEqual({ parent: 'root', shares: 2 });
+    await expect(item(page, 'Shared').getByRole('treeitem', { name: title })).toHaveCount(1);
   });
 
   test('a board’s first query goes before the tree, however slow the board is', async ({

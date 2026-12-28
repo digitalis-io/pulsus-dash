@@ -73,8 +73,11 @@ function byTitle(
 /** The top level of an area (#879). */
 const isArea = (uid: string): boolean => uid === ROOT_FOLDER || uid === PERSONAL_FOLDER;
 
-/** Asks before boards go from Shared to Personal: throws the server's 409. */
-export type AskMove = (boards: readonly string[]) => void;
+/**
+ * Asks before boards go to the other area: throws the server's 409. `share`: to Shared, where `said` is the number
+ * of them the caller agreed to.
+ */
+export type AskMove = (boards: readonly string[], share: boolean, said?: number) => void;
 
 export class StubFolders {
   private readonly byUid = new Map<string, Folder>();
@@ -188,8 +191,12 @@ export class StubFolders {
     const [from, to] = [this.inPersonal(uid), this.inPersonal(parent)];
     if (from !== to)
       this.checkRoom(to, [...this.byUid.keys()].filter((x) => this.holds(uid, x)).length);
-    if (to && !from && c.confirm !== true)
-      ask([...this.boards].filter(([, at]) => this.holds(uid, at)).map(([b]) => b));
+    if (from !== to && (from || c.confirm !== true))
+      ask(
+        [...this.boards].filter(([, at]) => this.holds(uid, at)).map(([b]) => b),
+        from,
+        c.shares,
+      );
     const next = { uid, title, parent };
     this.byUid.set(uid, next);
     return next;
@@ -219,9 +226,15 @@ export class StubFolders {
     if (!this.exists(folder)) refuse('/folder', 'boards.folder.unknown');
   }
 
-  move(board: string, folder: string, confirm: boolean, ask: AskMove): void {
+  move(
+    board: string,
+    folder: string,
+    c: { readonly confirm: boolean; readonly shares?: number },
+    ask: AskMove,
+  ): void {
     this.checkBoardFolder(folder);
-    if (!confirm && this.inPersonal(folder) && !this.isPersonal(board)) ask([board]);
+    const from = this.isPersonal(board);
+    if (from !== this.inPersonal(folder) && (from || !c.confirm)) ask([board], from, c.shares);
     this.place(board, folder);
   }
 

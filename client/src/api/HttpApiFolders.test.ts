@@ -52,6 +52,28 @@ describe('HttpApi folders', () => {
     ]);
   });
 
+  it('a move that shows private boards: their number goes, and comes with the question', async () => {
+    const folder = { uid: 'f', title: 'F', parent: 'root' };
+    const [one, two] = [client(json(204, null)), client(json(200, folder))];
+    await one.api.moveBoard('demo', 'b', 'f', false, 1);
+    await two.api.updateFolder('demo', 'f', { parent: 'root', shares: 12 });
+    expect([one, two].map((c) => c.sent[0]?.body)).toEqual([
+      { folder: 'f', shares: 1 },
+      { parent: 'root', shares: 12 },
+    ]);
+    const { api } = client(
+      json(409, {
+        error: { code: 'conflict', message: 'x', hint: { reason: 'share' } },
+        boards: 13,
+      }),
+    );
+    const e = await api.moveBoard('demo', 'b', 'f').catch((x: unknown) => x as ApiError);
+    expect(e).toMatchObject({
+      kind: 'conflict',
+      detail: { hint: { reason: 'share', boards: 13 } },
+    });
+  });
+
   it('a refusal has its field and the clashing title', async () => {
     const { api } = client(
       json(400, {

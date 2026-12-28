@@ -106,7 +106,9 @@ export interface Api {
    * A refused change is `ApiError('invalid')` with the field error, and the title that clashes as
    * `detail.hint.title`; an unknown folder or board is `notFound`. A move from Shared to Personal by
    * which others lose something is `conflict` until it is sent with `confirm` (#879), with
-   * `detail.hint.reason` `confirm` and the counts `boards`, `links` and `filed` beside it.
+   * `detail.hint.reason` `confirm` and the counts `boards`, `links` and `filed` beside it. One from a private
+   * Personal to Shared is `conflict` until `shares` is the number of boards everyone will see, with
+   * `detail.hint.reason` `share` and that number as `boards` (IA-029).
    */
   getBoardTree(tenant: string, signal?: AbortSignal): Promise<BoardTree>;
   createFolder(tenant: string, title: string, parent: string): Promise<Folder>;
@@ -114,7 +116,13 @@ export interface Api {
   /** Its boards and folders move to its parent; no board is deleted. */
   deleteFolder(tenant: string, uid: string): Promise<FolderDeleted>;
   /** The board's version, etag and link stay. */
-  moveBoard(tenant: string, uid: string, folder: string, confirm?: boolean): Promise<void>;
+  moveBoard(
+    tenant: string,
+    uid: string,
+    folder: string,
+    confirm?: boolean,
+    shares?: number,
+  ): Promise<void>;
   /**
    * One request to the server as it is, held and named as every other (#60). For the importer (#888), whose
    * rules also run on the command line, without this client (`import/run.ts`). `ms`: the most it may take once sent.

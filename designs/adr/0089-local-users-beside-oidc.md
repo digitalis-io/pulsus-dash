@@ -80,6 +80,9 @@ whether sign-in is required, and every transaction and the alerting lease hold t
 15. **An administrator opens nobody's Personal area.** They see the number of boards, and may move the area of a disabled user to Shared as one folder
    or delete it, through functions that refuse any other user. This is no protection against an
    administrator who means harm: they can give the person another password and sign in as them. The person is signed out by it, and it is audited.
+16. **Nothing private is shown to everyone by a client's mistake.** A move from Personal to Shared names the number of boards that everyone will see. The
+   server counts them under the locks of the move and refuses another number, or none, with its own (`hint.reason` `share`). A client's tree may be old: a folder it shows as personal may
+   be shared by now. The earlier release's page shows its general failure and moves nothing.
 
 A second factor stays the provider's (ENT-011).
 

@@ -15,7 +15,7 @@ import (
 
 // The areas Shared and Personal (#879, IA-029, ALR-101). A move between them changes who sees the boards,
 // so it recomputes their alert rule links, takes the rules out of a folder that becomes personal, and asks
-// before it takes something from others: all in the move's transaction, under its locks.
+// before it takes something from others or shows them what was private: all in the move's transaction, under its locks.
 
 // areaMoveMax is the boards one move between the areas may take, deleted ones too. Each takes a link lock,
 // and PostgreSQL has room for a limited number of locks, shared by all transactions.
@@ -50,6 +50,13 @@ type confirmError struct {
 
 func (e *confirmError) Error() string { return "boards: the move needs to be confirmed" }
 
+// answer is what the caller already said to the question of a move between the areas: confirm to one to Personal, shares,
+// the number of boards that everybody will see, to one to Shared.
+type answer struct {
+	confirm bool
+	shares  *int64
+}
+
 // asked turns a *confirmError into the caller's *core.MoveConfirmError; any other error, or none, stays.
 func (s *Service) asked(ctx context.Context, rc *core.RequestCtx, err error) error {
 	var ce *confirmError
@@ -74,7 +81,7 @@ func (s *Service) asked(ctx context.Context, rc *core.RequestCtx, err error) err
 // moveArea is the rest of a folder's move to the other area, once the rows of its folders have their new
 // paths, and so their new owner: path is the folder's own. It returns the patch of the audit event: the
 // areas and the uids of the boards and rules, no title and no personal folder.
-func (s *Service) moveArea(ctx context.Context, tx *store.OrgTx, root uuid.UUID, path string, personal, confirm bool) ([]map[string]any, error) {
+func (s *Service) moveArea(ctx context.Context, tx *store.OrgTx, root uuid.UUID, path string, personal bool, a answer) ([]map[string]any, error) {
 	folders, err := tx.SubtreeFolders(ctx, path)
 	if err != nil {
 		return nil, err
@@ -101,7 +108,7 @@ func (s *Service) moveArea(ctx context.Context, tx *store.OrgTx, root uuid.UUID,
 			return nil, err
 		}
 	}
-	if err := s.moveBoards(ctx, tx, boards, rules, personal, confirm); err != nil {
+	if err := s.moveBoards(ctx, tx, boards, rules, personal, a); err != nil {
 		return nil, err
 	}
 	ops := replaced("/area", areaName(!personal), areaName(personal))
@@ -126,7 +133,7 @@ func (s *Service) moveArea(ctx context.Context, tx *store.OrgTx, root uuid.UUID,
 // moveBoards is what follows for boards whose rows the transaction holds and whose folder is now in the
 // other area: under their link locks it asks, records the first shared versions and recomputes the links. filed is the rules
 // that were filed in the folder, deleted ones too, which nobody needs to be asked about.
-func (s *Service) moveBoards(ctx context.Context, tx *store.OrgTx, boards []store.MovedBoard, filed []core.RuleAuthzRef, personal, confirm bool) error {
+func (s *Service) moveBoards(ctx context.Context, tx *store.OrgTx, boards []store.MovedBoard, filed []core.RuleAuthzRef, personal bool, a answer) error {
 	ids, uids := make([]uuid.UUID, 0, len(boards)), make([]string, 0, len(boards))
 	ask := &confirmError{}
 	for _, b := range boards {
@@ -139,7 +146,7 @@ func (s *Service) moveBoards(ctx context.Context, tx *store.OrgTx, boards []stor
 	if err != nil {
 		return err
 	}
-	if personal && !confirm {
+	if personal && !a.confirm {
 		if ask.links, err = tx.LinkedRules(ctx, uids); err != nil {
 			return err
 		}
@@ -158,6 +165,17 @@ func (s *Service) moveBoards(ctx context.Context, tx *store.OrgTx, boards []stor
 		}
 	}
 	if !personal {
+		// Once people sign in, a move to Shared shows what only its owner saw. The caller names what they agreed to show: a
+		// client may have read the tree before a folder was shared, or before a board came into it.
+		if a.shares == nil || *a.shares != ask.boards {
+			private, err := tx.SignInOn(ctx)
+			if err != nil {
+				return err
+			}
+			if private {
+				return &core.MoveShareError{Boards: ask.boards}
+			}
+		}
 		if err := tx.ShareBoards(ctx, ids); err != nil {
 			return err
 		}
