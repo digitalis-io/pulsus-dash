@@ -6,7 +6,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 CHECK="$HERE/api-gen-check.sh"
-GENERATED=(api/openapi.yaml server/internal/gateway/api/api.gen.go server/internal/gateway/access.gen.go client/src/api/gen/schema.d.ts server/internal/store/dbgen)
+GENERATED=(api/openapi.yaml docs/api/reference.md server/internal/gateway/api/api.gen.go server/internal/gateway/access.gen.go client/src/api/gen/schema.d.ts server/internal/store/dbgen)
 
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -18,10 +18,11 @@ fingerprint() { # sha256 of the spec and the generated paths of a tree
 before_status=$(git -C "$ROOT" status --porcelain)
 before_sums=$(fingerprint "$ROOT")
 
-# The copy: the spec, the server module (without build output), the generated client types and
+# The copy: the spec, the API guide, the server module (without build output), the generated client types and
 # the generator package, whose node_modules is shared through a symlink.
-mkdir -p "$W/client/src/api" "$W/tools"
+mkdir -p "$W/client/src/api" "$W/docs" "$W/tools"
 cp -R "$ROOT/api" "$W/api"
+cp -R "$ROOT/docs/api" "$W/docs/api"
 tar -C "$ROOT" --exclude=server/build -cf - server | tar -C "$W" -xf -
 cp -R "$ROOT/client/src/api/gen" "$W/client/src/api/gen"
 tar -C "$ROOT/tools" --exclude=api-gen/node_modules -cf - api-gen | tar -C "$W/tools" -xf -
@@ -52,6 +53,17 @@ if [[ $code -eq 1 && $out == *"GET /drift-probe: declares no access"* ]]; then
   pass "F5b an operation without an access is refused"
 else
   fail "F5b an operation without an access is refused" "exit $code, output: $out"
+fi
+
+# F5c: another summary makes the list of operations stale.
+sed "s/summary: 'Create a board'/summary: 'Make a board'/" "$W/api/openapi.yaml" > "$W/summary.yaml"
+set +e
+out=$("$CHECK" --root "$W" --spec "$W/summary.yaml" 2>&1); code=$?
+set -e
+if [[ $code -eq 1 && $out == *"docs/api/reference.md is stale"* ]]; then
+  pass "F5c a new summary is reported"
+else
+  fail "F5c a new summary is reported" "exit $code, output: $out"
 fi
 
 # F6: an edit to the spec that does not change the output passes and is kept.

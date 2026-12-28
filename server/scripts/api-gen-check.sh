@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ci:api-gen (ADR-0015): regenerates the Go server, who may call each route (#60; it fails on an operation
-# that declares no access), the TypeScript client types and the sqlc code
+# that declares no access), the list of operations in docs/api, the TypeScript client types and the sqlc code
 # into a temporary directory and compares them with the committed files. It never writes inside
 # the checked tree.
 #
@@ -36,6 +36,13 @@ if go -C "$ROOT/server" run ./internal/gateway/accessgen -spec "$SPEC" -out "$T/
   cmp -s "$T/access.gen.go" "$ROOT/server/internal/gateway/access.gen.go" || report server/internal/gateway/access.gen.go
 else
   echo "error[api-gen] an operation's access can't be generated"; stale=1
+fi
+
+# The list of all operations in the API guide.
+if go -C "$ROOT/server" run ./internal/gateway/apiindex -spec "$SPEC" -out "$T/reference.md"; then
+  cmp -s "$T/reference.md" "$ROOT/docs/api/reference.md" || report docs/api/reference.md
+else
+  echo "error[api-gen] the list of operations can't be generated"; stale=1
 fi
 
 # TypeScript client types.

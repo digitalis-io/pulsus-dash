@@ -19,7 +19,7 @@ SQUAWK_SHA256 := a61661808119a82515565503111099b070c869f73698f61cb1785de5d0c8b11
 	engine-goldens engine-goldens-update engine-web-image engine-wasm engine-wasm-check engine-e2e \
 	engine-wasm-st engine-wasm-probe e2e-build-probe e2e-build-release client-dev \
 	engine-gpu-smoke engine-bench \
-	go-licenses no-pulsusdb-host geo-test geo-data geo-check dev-env dev-db dev-migrate dev-up dev-down dev-reset itest-local itest-old-binary dev-smoke \
+	go-licenses no-pulsusdb-host api-wiki-test geo-test geo-data geo-check dev-env dev-db dev-migrate dev-up dev-down dev-reset itest-local itest-old-binary dev-smoke \
 	itest-local-selftest bench-bff bench-alert-feed chaos-alerting bench-leader bench-incident-topology load-rca-stage1-lag cpu-instr cpu-instr-update release schema-sql schema-sql-check image alert-core-ref
 
 # Dev stack (dev/compose.yaml, docs/development/dev-stack.md). COMPOSE may be any Docker Compose v2
@@ -114,6 +114,7 @@ server-build:
 api-gen:
 	go -C server tool oapi-codegen -config oapi-codegen.yaml ../api/openapi.yaml
 	go -C server run ./internal/gateway/accessgen
+	go -C server run ./internal/gateway/apiindex
 	go -C server tool sqlc generate
 	npm --prefix tools/api-gen run gen
 
@@ -254,6 +255,10 @@ no-pulsusdb-host:
 	  python3 -I -m unittest discover -s tools/no-pulsusdb-host -p 'test_*.py' && \
 	  python3 -I tools/no-pulsusdb-host/check.py $(ARGS)
 
+# unit:api-wiki: the script that makes the wiki's pages from the API guide (docs/api), and the guide's links.
+api-wiki-test:
+	python3 -I -m unittest discover -s tools/api-wiki -p 'test_*.py'
+
 # unit:geo-build and unit:geo-gazetteer-build (T24 §10.3): the geo build tool's tests.
 geo-test:
 	python3 -I -m unittest discover -s tools/geo -p 'test_*.py'
@@ -387,7 +392,7 @@ cpu-instr-update:
 	server/scripts/cpu-instr.sh --update
 
 ci: go-mod api-gen-check schema-sql-check go-lint go-test govulncheck migrations-lint build go-licenses no-pulsusdb-host \
-	itest-local-selftest geo-test geo-data
+	itest-local-selftest geo-test geo-data api-wiki-test
 
 # Engine (plan #68 Part A): every target runs in the pinned lavapipe image (engine/ci, T05-004), as
 # engine.yml does. DOCKER may be podman; rootless Podman keeps file ownership with
