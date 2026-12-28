@@ -37,6 +37,7 @@ import { FIELD_KINDS } from '../../boards/fields';
 import { tableData } from '../../boards/tableData';
 import {
   fieldMessage,
+  descriptionUnsupported,
   fieldStyleUnsupported,
   fieldsUnsupported,
   INSTANT_V29_KINDS,
@@ -74,6 +75,7 @@ import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
 import { panelCard } from './panelCard';
 import { Select } from '../../kit/Select';
+import { DescriptionField } from './DescriptionField';
 import { TitleField } from './TitleField';
 import { autoVis, EDITOR_VIS } from '../../vis/autovis';
 import type { FieldInfo } from '../../vis/fields';
@@ -723,6 +725,7 @@ export function PanelEditor({
   const errorAt = (suffix: string): string | null => {
     const f = fields.find((x) => x.pointer === `${pointer}${suffix}`);
     if (f === undefined) return null;
+    if (descriptionUnsupported(f)) return tp('board.save.descriptionUnsupported');
     // An older server's refusal of a map panel (plan #234 Part 1 §4.5), as the board shows it.
     return suffix === '/vis/kind'
       ? kindFieldMessage(panel.vis.kind, f.messageKey)
@@ -980,6 +983,14 @@ export function PanelEditor({
                 onChange({ title });
               }}
               error={errorAt('/title')}
+              readOnly={readOnly}
+            />
+            <DescriptionField
+              value={panel.description}
+              onChange={(description) => {
+                onChange({ description });
+              }}
+              error={errorAt('/description')}
               readOnly={readOnly}
             />
             <KindSelect

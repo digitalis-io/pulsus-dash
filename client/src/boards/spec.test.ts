@@ -2470,3 +2470,39 @@ describe('unit:board-spec-tile-fields (TS)', () => {
     ).toBe('This server does not support field overrides yet');
   });
 });
+
+// unit:board-spec-description (VIZ-152, T11-016): board spec v40, the description version.
+describe('unit:board-spec-description (TS)', () => {
+  it("the v40 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v40-description.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (description_test.go v40CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '9e39c78fdcdb9a2c8f6858f8aab40980f9742fd8e3c77cbbb2c44c9f50d70c4b',
+    );
+    expect(checkBoardSpec(fixture('v39-tile-fields.json') as BoardSpec)).toEqual([]);
+  });
+
+  it('every refusal is the server’s', () => {
+    const rows = cases.filter((c) => c.name.startsWith('description-'));
+    expect(rows).toHaveLength(8);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+    }
+  });
+
+  it('the save text: an old server refuses a description', () => {
+    const x = fixture('v40-description.json') as BoardSpec;
+    for (const pointer of ['/panels/0/description', '/sections/1/panels/2/description'])
+      expect(saveFieldMessage(x, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support panel descriptions yet',
+      );
+    expect(fieldMessage('board.panel.description.invalid')).toBe(
+      'Use 1 to 2,000 characters, without control characters',
+    );
+  });
+});

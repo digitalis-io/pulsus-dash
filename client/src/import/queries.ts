@@ -463,10 +463,11 @@ export function saidOf(all: boolean, values: readonly string[]): string {
 }
 
 /**
- * The title of a panel or section: a variable that the board has stays one, by its name here; any other is what it has
- * picked. `pinned`: those whose value the panel's queries have for good, so that its title has it too.
+ * A text that people read beside a panel, such as its description: a variable that the board has stays one, by its
+ * name here; any other is what it has picked. `pinned`: those whose value the panel's queries have for good, so that
+ * its texts have it too.
  */
-export function titleText(
+export function proseText(
   s: string,
   v: TitleVariables,
   pinned: ReadonlySet<string> = new Set(),
@@ -487,7 +488,17 @@ export function titleText(
     if (text !== null && !plan.fixed) filled.add(name);
     return text;
   });
-  return { text: line(got.text, MAX_TITLE), left: [...new Set(got.left)], filled: [...filled] };
+  return { text: got.text, left: [...new Set(got.left)], filled: [...filled] };
+}
+
+/** The title of a panel or section, in one line (`proseText`). */
+export function titleText(
+  s: string,
+  v: TitleVariables,
+  pinned?: ReadonlySet<string>,
+): ReturnType<typeof proseText> {
+  const got = proseText(s, v, pinned);
+  return { ...got, text: line(got.text, MAX_TITLE) };
 }
 
 /**

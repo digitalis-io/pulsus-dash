@@ -18,9 +18,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v39
+## Board spec v40
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 39. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 40. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -77,7 +77,8 @@ columns](#a-tables-columns-v36)); version 37, the min-step version (#888), adds 
 and a data panel's `minStep` ([minimum step and data interval](#minimum-step-and-data-interval-v37));
 version 38, the all-listed version (#888), adds a variable's `allMode` ([board
 variables](#board-variables-v9)); version 39, the tile-fields version (#565), adds `vis.fields` to the kinds
-`gauge`, `bullet`, `bargauge`, `barchart` and `pie` ([tiles, bars and slices](#tiles-bars-and-slices-v39)).
+`gauge`, `bullet`, `bargauge`, `barchart` and `pie` ([tiles, bars and slices](#tiles-bars-and-slices-v39)); version 40, the
+description version (#888), adds a panel's optional `description` ([below](#descriptions-v40)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -115,6 +116,7 @@ Each version is otherwise the same as the one before (see
 | `sections[].panels` | array | the section's panels, in their own grid |
 | `panels[].id` | string | `^[a-z0-9-]{1,40}$`, unique in the board (panels and sections share one namespace) |
 | `panels[].title` | string | at most 200 characters |
+| `panels[].description` | string, optional (v40) | 1 to 2 000 characters of Markdown ([below](#descriptions-v40)) |
 | `panels[].grid` | object | `x` 0–11, `w` 1–12, `x + w` ≤ 12, `y` 0–9999, `h` 1–100, all integers. The grid has 12 columns; two panels of the same grid (the top level, or one section) must not overlap |
 | `panels[].query` | object; required on a data panel unless it has `queries`, refused on a widget (v5) | `lang` `promql` or `logql`; `text` at most 16 384 bytes |
 | `panels[].queries` | array, optional (v15) | 2 to 4 queries `{ref, lang, text, legendFormat?}` in place of `query` ([below](#multiple-queries-v15)); refused on a widget and on a `logs` panel |
@@ -577,6 +579,17 @@ name it is drawn with.
 
 Any other property is `board.json.unknownKey` at the member. How the client draws them is in [Field
 configuration](../client/fields.md#tiles-bars-and-slices).
+
+#### Descriptions (v40)
+
+`description` is an optional member of a panel, a data panel or a widget (#888, VIZ-152): what the panel shows, in Markdown. It
+has 1 to 2 000 characters (code points) and no control character but the tab and the line feed, so a client normalises `\r\n`
+first. Anything else is `board.panel.description.invalid` at `/panels/<i>/description`; `null` is refused, and a section, the
+board and a variable have none (`board.json.unknownKey`).
+
+The server stores the text as it is and reads nothing in it, neither HTML nor `$name`. A client must treat it as text written by
+others: the web client drops HTML, loads no image, and writes a variable's value in as text
+([Widgets](../client/widgets.md#render-policies)).
 
 #### Minimum step and data interval (v37)
 
@@ -1171,8 +1184,9 @@ with a line in `single` mode, one sorted `asc` and one `hidden` in draw order, a
 `v35-pie-style.json` with a raised donut and a full 3D pie, `v36-table-fields.json` with a joined
 table whose columns have names, units, a date and no-value texts, and one with a date in seconds, `v37-min-step.json` with durations and variables on a query, on refs
 and on a log query, `v38-all-listed.json` with a custom and a query variable whose All is the values they
-list, beside one whose All is a pattern, and `v39-tile-fields.json` with field settings on a gauge, a bullet, a
-bar gauge, a bar chart and a pie), the option table `option-keys.json`, the unit ids
+list, beside one whose All is a pattern, `v39-tile-fields.json` with field settings on a gauge, a bullet, a
+bar gauge, a bar chart and a pie, and `v40-description.json` with a description on a chart, on a text and, 2 000
+characters long, on a panel of a section), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1196,24 +1210,25 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 39 is the current
-version; a version 1 to 38 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 39 decode unchanged; a one-query panel keeps its `query`). Every write stores version 39. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 40 is the current
+version; a version 1 to 39 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 40 decode unchanged; a one-query panel keeps its `query`). Every write stores version 40. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v38 row | Reads a v39 row | Writes |
+| Server | Reads a v1 to v39 row | Reads a v40 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 39 |
-| the previous release (v38), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 38 |
+| this release | unchanged | parsed | `schema_version` 40 |
+| the previous release (v39), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 39 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v39 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with `vis.fields` on a gauge, bullet, bar gauge, bar chart or pie sent to the previous release (`POST`, or `PUT` over a
-board it can read) is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/fields`, so nothing is written. The
-web client shows that refusal as "This server does not support field overrides yet" (`fieldsUnsupported`), and the editor
-keeps the last good spec. The v38 → v37 upgrade behaved the same way for a variable's `allMode`, at
+v40 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a panel's `description` sent to the previous release (`POST`, or `PUT` over a
+board it can read) is 400, the first field `board.json.unknownKey` at `/panels/<i>/description`, so nothing is written. The
+web client shows that refusal as "This server does not support panel descriptions yet" (`descriptionUnsupported`), and the editor
+keeps the last good spec. The v39 → v38 upgrade behaved the same way for `vis.fields` on a gauge, bullet, bar gauge, bar chart or
+pie, at `/panels/<i>/vis/fields` ("This server does not support field overrides yet", `fieldsUnsupported`). The v38 → v37 upgrade behaved the same way for a variable's `allMode`, at
 `/variables/<i>/allMode` ("This server does not support All as the values in the list yet", `allModeUnsupported`). The v37 → v36 upgrade behaved the same way
 for a `minStep` or a `dataInterval`, at `/panels/<i>/minStep` or `/panels/<i>/query/dataInterval` ("This server does
 not support a minimum step or a data interval yet", `stepUnsupported`). The v36 → v35
@@ -1707,7 +1722,9 @@ series-style version, #565; the same gates) and v36 (the table-fields version, #
 gates `unit:board-spec-min-step`, `itest:board-spec-old-binary`) in
 [ADR-0092](../../designs/adr/0092-a-minimum-step-and-a-data-interval.md); board spec v38 (the all-listed
 version, SRF-017, #888; gates `unit:board-spec-all-listed`, `itest:board-spec-old-binary`) in
-[04](../../designs/product/04-surfaces.md); board spec v32 (the tooltip
+[04](../../designs/product/04-surfaces.md); board spec v40 (the description version, VIZ-152, #888; gates
+`unit:board-spec-description`, `itest:board-spec-old-binary`) in
+[05](../../designs/product/05-visualisation-catalogue.md); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md); board spec v33 (the
 log-patterns version, T26-051, §5.3; gates `unit:board-spec-log-patterns`,

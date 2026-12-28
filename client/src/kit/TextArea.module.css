@@ -24,6 +24,15 @@
   resize: vertical;
 }
 
+/* From two lines to eight; a height the user has dragged stays (`resize`). */
+.grows {
+  field-sizing: content;
+  /* Whole pixels, so that what stands under it does too. */
+  line-height: var(--space-5);
+  min-height: calc(2lh + 2 * var(--space-2) + 2 * var(--border-hairline));
+  max-height: calc(8lh + 2 * var(--space-2) + 2 * var(--border-hairline));
+}
+
 .input[data-focus-visible],
 .input[data-focused] {
   outline: var(--size-focus-ring) solid var(--focus);

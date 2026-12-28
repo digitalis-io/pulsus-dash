@@ -8644,13 +8644,14 @@ type PagerDutySettingsWrite struct {
 
 // Panel defines model for Panel.
 type Panel struct {
-	Grid    Grid             `json:"grid"`
-	Id      string           `json:"id"`
-	MinStep *StepInterval    `json:"minStep,omitempty"`
-	Queries *[]PanelQueryRef `json:"queries,omitempty"`
-	Query   *Query           `json:"query,omitempty"`
-	Title   string           `json:"title"`
-	Vis     Vis              `json:"vis"`
+	Description *string          `json:"description,omitempty"`
+	Grid        Grid             `json:"grid"`
+	Id          string           `json:"id"`
+	MinStep     *StepInterval    `json:"minStep,omitempty"`
+	Queries     *[]PanelQueryRef `json:"queries,omitempty"`
+	Query       *Query           `json:"query,omitempty"`
+	Title       string           `json:"title"`
+	Vis         Vis              `json:"vis"`
 }
 
 // PanelQueryRef defines model for PanelQueryRef.

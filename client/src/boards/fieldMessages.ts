@@ -52,7 +52,19 @@ export function saveFieldMessage(spec: BoardSpec, f: FieldError): string {
   if (styleUnsupported(f)) return t('board.save.styleUnsupported');
   if (stepUnsupported(f)) return tp('board.save.stepUnsupported');
   if (allModeUnsupported(f)) return tp('board.save.allModeUnsupported');
+  if (descriptionUnsupported(f)) return tp('board.save.descriptionUnsupported');
   return fieldMessage(f.messageKey);
+}
+
+/**
+ * Whether `f` is an older server's refusal of a panel's description (VIZ-152): a server before the
+ * description version answers `board.json.unknownKey` at the panel's `…/description`.
+ */
+export function descriptionUnsupported(f: FieldError): boolean {
+  return (
+    f.messageKey === 'board.json.unknownKey' &&
+    /^(?:\/sections\/\d+)?\/panels\/\d+\/description$/.test(f.pointer)
+  );
 }
 
 /**

@@ -165,7 +165,7 @@
               "sort": "desc"
             }
           },
-          "description": "How many requests the shop answers."
+          "description": "How many **requests** the shop answers <i>now</i>."
         },
         {
           "id": 2,
@@ -376,6 +376,7 @@
                 }
               }
             },
+            "description": "How many **requests** the shop answers <i>now</i>.",
             "id": "p1",
             "grid": {
               "x": 0,
@@ -514,14 +515,6 @@
                 }
               },
               {
-                "code": "panelDescription",
-                "level": "look",
-                "at": "/dashboard/panels/0",
-                "args": {
-                  "text": "How many requests the shop answers."
-                }
-              },
-              {
                 "code": "overrideDropped",
                 "level": "look",
                 "at": "/dashboard/panels/0",
@@ -555,6 +548,11 @@
                 "args": {
                   "what": "thresholdsStyle line+area"
                 }
+              },
+              {
+                "code": "descriptionHtml",
+                "level": "look",
+                "at": "/dashboard/panels/0"
               },
               {
                 "code": "bareSelector",

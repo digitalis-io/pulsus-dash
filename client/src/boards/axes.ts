@@ -5,11 +5,14 @@
  */
 import type { PanelAxes, PanelAxis, PanelVisKind } from '../api/types';
 import type { AxisScale, AxisSpec } from '../engine/api';
+import { listed } from './listed';
 
 /** The largest |limit| (T27 §6: numbers finite, |v| ≤ 1e15). */
 export const AXIS_LIMIT = 1e15;
 /** The longest axis label, code points. */
 export const AXIS_LABEL_MAX = 64;
+const SCALE_KINDS = ['linear', 'log', 'symlog'];
+const LOG_BASES = [2, 10];
 export const AXIS_PLACEMENTS = ['auto', 'hidden'] as const;
 /** An axis's members, in the server's order. */
 export const AXIS_MEMBERS = [
@@ -28,11 +31,12 @@ export const AXIS_MEMBERS = [
  * or none and a threshold that is finite, > 0 and ≤ 1e15, or none (1).
  */
 export function axisScaleValid(s: NonNullable<PanelAxis['scale']>): boolean {
+  if (!listed(SCALE_KINDS, s.kind)) return false;
   switch (s.kind) {
     case 'linear':
       return s.base === undefined && s.linearThreshold === undefined;
     case 'log':
-      return (s.base === 2 || s.base === 10) && s.linearThreshold === undefined;
+      return s.base !== undefined && listed(LOG_BASES, s.base) && s.linearThreshold === undefined;
     case 'symlog': {
       const c = s.linearThreshold;
       return (

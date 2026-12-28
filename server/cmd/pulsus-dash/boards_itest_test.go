@@ -91,9 +91,13 @@ func sameJSON(t *testing.T, a, b []byte) bool {
 	return bytes.Equal(xa, ya)
 }
 
+// raw is a member as canonical JSON has it: `<`, `>` and `&` as they are.
 func raw(m map[string]any, key string) []byte {
-	b, _ := json.Marshal(m[key])
-	return b
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	_ = e.Encode(m[key])
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 }
 
 func boardCounts(t *testing.T, db *storetest.TestDB) string {

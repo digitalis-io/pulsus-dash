@@ -4,6 +4,7 @@
  * (`server/internal/spec/fields.go` `fieldConfig`, same order, pointers and keys), and the
  * configuration a kind keeps on a kind change.
  */
+import { listed } from './listed';
 import type {
   FieldConfig,
   FieldDefaults,
@@ -123,7 +124,7 @@ function defaults(r: FieldRules, dp: string, d: FieldDefaults, takes: readonly s
 
 function matcher(r: FieldRules, mp: string, m: FieldMatcher): void {
   const bad = 'board.fields.match.invalid';
-  if (!MATCHERS.includes(m.by)) {
+  if (!listed(MATCHERS, m.by)) {
     r.str(`${mp}/by`, m.by, () => bad);
     return;
   }
@@ -154,10 +155,10 @@ function matcher(r: FieldRules, mp: string, m: FieldMatcher): void {
       r.str(p, own, (s) => (portableRegexIssue(s) ? 'board.fields.regex.invalid' : null));
       return;
     case 'type':
-      r.str(p, own, (s) => (TYPES.includes(s) ? null : bad));
+      r.str(p, own, (s) => (listed(TYPES, s) ? null : bad));
       return;
     case 'query':
-      r.str(p, own, (s) => (REFS.includes(s) ? null : bad));
+      r.str(p, own, (s) => (listed(REFS, s) ? null : bad));
   }
 }
 
@@ -195,7 +196,7 @@ function props(
     if (!takes.includes('axisPlacement')) r.add(`${sp}/axisPlacement`, 'board.json.unknownKey');
     else {
       r.str(`${sp}/axisPlacement`, s.axisPlacement, (x) =>
-        PLACEMENTS.includes(x) ? null : 'board.fields.axisPlacement.invalid',
+        listed(PLACEMENTS, x) ? null : 'board.fields.axisPlacement.invalid',
       );
     }
   }

@@ -15,6 +15,8 @@ export interface TextAreaProps extends Omit<AriaTextFieldProps, 'className' | 'c
   error?: string | null;
   mono?: boolean;
   rows?: number;
+  /** It grows with its text, up to eight lines, where the browser can. */
+  grows?: boolean;
   /** Shown in the empty field; never instead of the label. */
   placeholder?: string;
 }
@@ -24,6 +26,7 @@ export function TextArea({
   error,
   mono = false,
   rows = 3,
+  grows = false,
   placeholder,
   ...props
 }: TextAreaProps) {
@@ -39,7 +42,11 @@ export function TextArea({
       <AriaTextArea
         rows={rows}
         {...(placeholder === undefined ? {} : { placeholder })}
-        className={cx(styles['input'], mono ? styles['mono'] : undefined)}
+        className={cx(
+          styles['input'],
+          mono ? styles['mono'] : undefined,
+          grows ? styles['grows'] : undefined,
+        )}
       />
       <FieldError className={cx(styles['error'])}>{error}</FieldError>
     </AriaTextField>

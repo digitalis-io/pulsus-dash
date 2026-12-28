@@ -21,6 +21,14 @@
   font-size: var(--font-size-sm);
 }
 
+/* A text of a sentence or more. */
+.wide {
+  max-width: calc(var(--space-16) * 5);
+  line-height: var(--space-4);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 /* Beside a list: a sentence or a long path in short lines. */
 .beside {
   max-width: calc(var(--size-control) * 10);

@@ -12,6 +12,7 @@ import type { BoardVariable, QueryLang, VariableSort, VarValue } from '../api/ty
 import { t } from '../i18n/t';
 import { decodeValue } from '../state/boardParams';
 import { referencedVariables, VARIABLE_REF } from './variableRefs';
+import { isVariableKind, isVariableLang } from './variablesSpec';
 
 /** The values a variable has selected: All, or literals in order. */
 export type Selection = { readonly all: true } | { readonly values: readonly string[] };
@@ -34,7 +35,8 @@ export type VarState =
   | { readonly kind: 'empty'; readonly selection: Selection }
   /** `tooLong`: All of `on` is too long a list for this variable's query, which can't take every value. */
   | { readonly kind: 'waiting'; readonly on: string; readonly tooLong?: true }
-  | { readonly kind: 'failed'; readonly error: unknown }
+  /** `newer`: only a newer version of the page knows its kind, or what it asks for: no value and no Retry. */
+  | { readonly kind: 'failed'; readonly error: unknown; readonly newer?: true }
   | { readonly kind: 'tooMany'; readonly selection: Selection }
   | { readonly kind: 'unset' };
 
@@ -302,6 +304,8 @@ function listedAll(l: Extract<VariableList, { status: 'ready' }>): VarState {
   return s;
 }
 
+const NEWER: VarState = Object.freeze({ kind: 'failed', error: null, newer: true });
+
 function resolveOne(
   def: BoardVariable,
   earlier: ReadonlyMap<string, VarState>,
@@ -309,6 +313,8 @@ function resolveOne(
   list: VariableList | undefined,
   wide: WideUses,
 ): VarState {
+  // Before the address and the default: nobody here knows what they mean for it.
+  if (!isVariableKind(def.kind)) return NEWER;
   if (def.kind === 'constant') {
     const v = def.values?.[0] ?? '';
     return ready({ values: [v] }, def);
@@ -324,7 +330,10 @@ function resolveOne(
     ? { kind: 'loading', selection: { all: true } }
     : { kind: 'loading' };
   if (blocked !== null && blocked.kind !== 'loading') return blocked;
+  // What All means, or the language of its list: a kind that is known, but not what it asks for.
+  if (chosen !== null && 'all' in chosen && def.allMode !== undefined && !listed) return NEWER;
   if (chosen !== null && !listed) return ready(chosen, def);
+  if (def.query !== undefined && !isVariableLang(def.query.lang)) return NEWER;
   if (blocked !== null) return loading;
   const l = def.kind === 'custom' ? customList(def) : list;
   if (l === undefined || l.status === 'loading') return loading;

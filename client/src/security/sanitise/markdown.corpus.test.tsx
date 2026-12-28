@@ -1,7 +1,7 @@
 /// <reference types="node" />
 /**
  * unit:markdown-xss-corpus (plan #198 Part 2b §5, §5.1, §5.2; VIZ-054, VIZ-056, T18-013): every case
- * of the generated corpus `__fixtures__/xss-corpus.json`, under both policies, rendered with
+ * of the generated corpus `__fixtures__/xss-corpus.json`, under `board` and `ai`, rendered with
  * `createRoot` in jsdom. The DOM's shape and the removals equal the generated expectation, every
  * DOM passes `checkInvariants`, and nothing makes a request. The checker itself is checked on
  * fixtures that must fail.
@@ -25,7 +25,8 @@ interface Entry {
   src: string;
   vars: [string, string][];
   entity: string | null;
-  expect: Record<RenderPolicy, Expectation>;
+  /** `note` is `board` but for its images: it has a test of its own. */
+  expect: Record<Exclude<RenderPolicy, 'note'>, Expectation>;
 }
 
 const FILE = join(process.cwd(), 'src', 'security', 'sanitise', '__fixtures__', 'xss-corpus.json');
@@ -86,6 +87,54 @@ describe('unit:markdown-xss-corpus', () => {
   }, 120_000);
 });
 
+// unit:panel-description-sanitise (VIZ-152, T24-018): a panel's description.
+describe('unit:markdown-xss-corpus under note', () => {
+  it('every case: no image, no request, and no other links than under board', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const failures: string[] = [];
+    let links = 0;
+    let pictures = 0;
+    try {
+      for (const c of corpus.cases) {
+        const env = { vars: new Map(c.vars), entity: c.entity };
+        const show = (policy: RenderPolicy): string[] => {
+          const r = renderMarkdown(c.src, env, { policy, appOrigin: corpus.origin });
+          const root = createRoot(host);
+          act(() => {
+            root.render(<>{r.node}</>);
+          });
+          if (policy === 'note') {
+            for (const v of checkInvariants(fromDom(host), 'note')) failures.push(`${c.id} ${v}`);
+            if (host.querySelector('img, picture, iframe, object, svg, style, script') !== null)
+              failures.push(`${c.id} loads something`);
+          } else pictures += host.querySelectorAll('img').length;
+          const hrefs = [...host.querySelectorAll('a')].map((a) => a.getAttribute('href') ?? '');
+          act(() => {
+            root.unmount();
+          });
+          return hrefs;
+        };
+        const board = show('board');
+        const note = show('note');
+        links += note.length;
+        const extra = note.filter((h) => !board.includes(h));
+        if (extra.length > 0) failures.push(`${c.id} links ${extra.join(' ')}`);
+      }
+    } finally {
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+    expect(failures).toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    // The corpus has both, so neither rule holds for want of cases.
+    expect(links).toBeGreaterThan(20);
+    expect(pictures).toBeGreaterThan(5);
+  }, 120_000);
+});
+
 describe('checkInvariants', () => {
   const el = (tag: string, attrs: Record<string, string>, ...children: TNode[]): TElement => ({
     kind: 'element',
@@ -117,6 +166,7 @@ describe('checkInvariants', () => {
       [root(el('a', { href: '//e.test/x', ...A })), 'board'],
       [root(el('a', { href: '/b', target: '_blank' })), 'board'],
       [root(el('img', { src: '/l.svg', alt: '' })), 'ai'],
+      [root(el('img', { src: '/l.svg', alt: '' })), 'note'],
       [root(el('img', { src: '/%61pi/x', alt: '' })), 'board'],
       [root(el('span', {}, text('x'))), 'board'],
       [root(el('span', { class: styles['flat'] ?? 'flat' }, text('x'), text('y'))), 'board'],

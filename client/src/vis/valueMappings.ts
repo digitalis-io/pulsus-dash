@@ -7,6 +7,7 @@
  * A `nan` mapping may only relabel no data: its colour is always Unknown, so missing data never
  * looks healthy (the hatch and the Unknown glyph keep the second channel, T02-003).
  */
+import { listed } from '../boards/listed';
 import type { HealthState, MappedColour, ValueMapping, ValueMatch } from '../engine/api';
 
 /** At most 32 mappings (T21 §5). */
@@ -76,6 +77,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const finite = (n: unknown): boolean => typeof n === 'number' && Number.isFinite(n);
 
+const MATCH_KINDS = ['value', 'range', 'nan'];
+const COLOUR_ROLES = ['state', 'series'];
 /**
  * What is wrong with a stored mapping (the board spec's rules pass, the Go `mappingIssue`): the
  * member to point at, or null when it is valid. Its members' types are already checked.
@@ -85,6 +88,7 @@ export function mappingIssue(m: unknown): 'match' | 'text' | 'colour' | null {
   const x = m['match'];
   const has = (k: string): boolean => k in x;
   const kind = x['kind'];
+  if (!listed(MATCH_KINDS, kind)) return 'match';
   if (kind === 'value') {
     if (!finite(x['value']) || has('from') || has('to')) return 'match';
   } else if (kind === 'range') {
@@ -104,8 +108,9 @@ export function mappingIssue(m: unknown): 'match' | 'text' | 'colour' | null {
   const n = Array.from(text).length;
   if (n < 1 || n > MAX_MAPPING_TEXT || BLANK.test(text)) return 'text';
   const c = m['colour'];
+  if (!listed(COLOUR_ROLES, c['role'])) return 'colour';
   if (c['role'] === 'state') {
-    if (!(HEALTH_STATES as readonly unknown[]).includes(c['state']) || 'index' in c) {
+    if (!listed(HEALTH_STATES, c['state']) || 'index' in c) {
       return 'colour';
     }
     // T21-011: a nan mapping may only relabel no data.

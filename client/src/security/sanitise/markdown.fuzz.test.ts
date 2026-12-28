@@ -1,7 +1,7 @@
 /**
  * fuzz:markdown-nodes (plan #198 Part 2b §5; T24 §10; VIZ-054, VIZ-056): 10 000 seeded inputs
  * (mulberry32, seed 20261125), each 1–40 tokens from the corpus payload lists, Markdown syntax,
- * `$env`, `{{entity}}` and U+0000/U+202E/U+D800. Each input renders under both policies (through
+ * `$env`, `{{entity}}` and U+0000/U+202E/U+D800. Each input renders under every policy (through
  * `renderToStaticMarkup` and `parse5.parseFragment`) and must pass `checkInvariants`. Then the
  * import: an `ok` conversion is undone exactly by its `inserted` list, and its result passes the
  * invariants too; `sizeLimit` is allowed only above 65 536 bytes. A failure names the input index.
@@ -159,7 +159,7 @@ describe('fuzz:markdown-nodes', () => {
       let src = '';
       for (let k = 0; k < n; k++) src += TOKENS[Math.floor(rand() * TOKENS.length)] ?? '';
       const entity = i % 2 === 0 ? null : 'svc';
-      for (const policy of ['board', 'ai'] as const) {
+      for (const policy of ['board', 'note', 'ai'] as const) {
         for (const v of check(src, entity, policy)) failures.push(`#${String(i)} ${policy}: ${v}`);
       }
       const imp = convertImportedText(src, 'markdown', APP);

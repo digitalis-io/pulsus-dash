@@ -10,12 +10,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FieldError, WidgetPanelSpec } from '../../api/types';
 import type { WidgetPatch } from '../../boards/editorState';
-import { fieldMessage } from '../../boards/fieldMessages';
+import { descriptionUnsupported, fieldMessage } from '../../boards/fieldMessages';
+import { tp } from '../../boards/t';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog } from '../../kit/Dialog';
 import { useShownTitle } from '../../boards/useShownTitle';
+import { DescriptionField } from './DescriptionField';
 import { TitleField } from './TitleField';
 import type { WidgetDef } from '../../widgets/registry';
 import styles from './Board.module.css';
@@ -56,6 +58,13 @@ export function WidgetEditor({
   onLocalInvalid,
 }: WidgetEditorProps) {
   const titleError = fields.find((f) => f.pointer === `${pointer}/title`);
+  const about = fields.find((f) => f.pointer === `${pointer}/description`);
+  const aboutError =
+    about === undefined
+      ? null
+      : descriptionUnsupported(about)
+        ? tp('board.save.descriptionUnsupported')
+        : fieldMessage(about.messageKey);
   const Editor = def.Editor;
   const title = useShownTitle(panel.title);
   const [local, setLocal] = useState<string | null>(null);
@@ -92,6 +101,14 @@ export function WidgetEditor({
               onChange({ title });
             }}
             error={titleError === undefined ? null : fieldMessage(titleError.messageKey)}
+            readOnly={readOnly}
+          />
+          <DescriptionField
+            value={panel.description}
+            onChange={(description) => {
+              onChange({ description });
+            }}
+            error={aboutError}
             readOnly={readOnly}
           />
           <Editor

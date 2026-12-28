@@ -50,8 +50,9 @@ import (
 // date units of its columns (#888, T28 §6); 37, the min-step version, adds a query's dataInterval and a
 // data panel's minStep (#888, ADR-0092); 38, the all-listed version, adds a variable's allMode (#888,
 // SRF-017); 39, the tile-fields version, adds vis.fields to the kinds gauge, bullet, bargauge, barchart
-// and pie (#565, T28 §6). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 39 // adds vis.fields to five more kinds, the tile-fields version (T28 §6)
+// and pie (#565, T28 §6); 40, the description version, adds a panel's description (#888, VIZ-152). Each
+// version is a subset of the next.
+const BoardSchemaVersion int64 = 40 // adds a panel's description, the description version (VIZ-152)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -108,8 +109,11 @@ type Section struct {
 type Panel struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	Grid  Grid   `json:"grid"`
-	Query *Query `json:"query,omitempty"`
+	// Description says what the panel shows (board spec v40, the description version, VIZ-152): Markdown
+	// written by people, 1 to 2,000 code points without control characters but tab and line feed.
+	Description *string `json:"description,omitempty"`
+	Grid        Grid    `json:"grid"`
+	Query       *Query  `json:"query,omitempty"`
 	// Queries are a data panel's refs A to D (board spec v15, the multi-query version, #204).
 	Queries []PanelQueryRef `json:"queries,omitempty"`
 	// MinStep is a data panel's minimum step (board spec v37, the min-step version, ADR-0092): a

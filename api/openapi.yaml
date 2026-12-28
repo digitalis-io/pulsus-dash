@@ -2460,6 +2460,10 @@ components:
       properties:
         id: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
         title: { type: string, maxLength: 200 }
+        # Board spec v40, the description version (#888, VIZ-152): what the panel shows, Markdown as in a
+        # text panel, without images. 1 to 2,000 code points, no control character but tab and line feed
+        # (board.panel.description.invalid). A data panel's and a widget's.
+        description: { type: string, minLength: 1, maxLength: 2000 }
         grid: { $ref: '#/components/schemas/Grid' }
         query: { $ref: '#/components/schemas/Query' }
         # Board spec v15, the multi-query version (#204, SRF-030): the refs A to D of a data panel,
