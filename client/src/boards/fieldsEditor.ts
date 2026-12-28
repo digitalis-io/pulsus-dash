@@ -49,7 +49,9 @@ const DEFAULT_PROPS = ['decimals', 'noValue', 'min', 'max'] as const;
 export function propsOf(kind: PanelVisKind, at: 'defaults' | 'override'): readonly FieldPropId[] {
   const takes = FIELD_KIND_PROPS[kind];
   if (takes === undefined) return [];
-  return at === 'defaults' ? DEFAULT_PROPS.filter((id) => takes.defaults.includes(id)) : takes.set;
+  return at === 'defaults'
+    ? DEFAULT_PROPS.filter((id) => takes.defaults.includes(id))
+    : FIELD_PROPS.filter((id) => takes.set.includes(id));
 }
 
 export interface FieldCard {

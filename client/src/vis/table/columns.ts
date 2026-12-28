@@ -31,15 +31,13 @@ export function columnInfos(
   refs: readonly ColumnSource[],
 ): readonly FieldInfo[] {
   return m.fields.map((f): FieldInfo => {
-    const labelText = f.labels === undefined ? f.id : seriesName(f.labels);
     return {
       key: f.id,
       shownName: f.name,
-      labelText,
+      labelText: f.labels === undefined ? f.id : seriesName(f.labels),
       labels: f.labels ?? {},
       type: f.type === 'json' ? 'string' : f.type,
       source: sourceOf(f, refs),
-      aliases: labelText === f.id ? [f.id] : [f.id, labelText],
     };
   });
 }

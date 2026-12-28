@@ -51,8 +51,6 @@ export interface FieldInfo {
   readonly type: 'number' | 'string' | 'time' | 'boolean';
   /** A table column of no one query has no ref: no `query` matcher selects it. */
   readonly source: { readonly ref: FieldRef | null; readonly rateApplied: boolean };
-  /** A table column's other names (its id; over time its label text): `name` and `regex` read them. */
-  readonly aliases?: readonly string[];
 }
 
 /** A field's resolved properties (F-1's; later parts add theirs). */
@@ -312,23 +310,17 @@ function selects(
   shown: string,
   shownLong: boolean,
   label: string,
+  table: boolean,
 ): boolean {
   switch (m.by) {
     case 'name':
-      return (
-        name !== null &&
-        (name === shown ||
-          name === label ||
-          (f.aliases?.some((a) => normaliseName(a) === name) ?? false))
-      );
+      return name !== null && (name === shown || name === label);
     case 'regex':
+      // A table's column goes by its label text too: over time that is its series'.
       return (
         prog !== null &&
         ((!shownLong && fullMatch(prog, shown)) ||
-          (f.aliases?.some(
-            (a) => codePoints(a) <= MAX_SUBJECT && fullMatch(prog, normaliseName(a)),
-          ) ??
-            false))
+          (table && codePoints(label) <= MAX_SUBJECT && fullMatch(prog, label)))
       );
     case 'type':
       return m.type === f.type;
@@ -361,14 +353,15 @@ export function resolveFields(
   const c = cfg === undefined ? null : compiledOf(cfg);
   const d = cfg?.defaults;
   const line = kind === 'line';
+  const table = kind === 'table';
   // A table's numbers have the units of any value, never a heatmap's bounds.
-  const drawn = kind === 'table' ? 'line' : kind;
+  const drawn = table ? 'line' : kind;
   const unitBy = [panelUnits(vis, drawn, false).value, panelUnits(vis, drawn, true).value] as const;
   const own = line ? d : kind === 'stat' ? vis.options : undefined;
   const baseMin = own?.min ?? null;
   const baseMax = own?.max ?? null;
   // A name that is a column's id is that column's alone, whatever others have as a label text.
-  const ids = new Set(kind === 'table' ? fields.map((f) => normaliseName(f.key)) : []);
+  const ids = new Set(table ? fields.map((f) => normaliseName(f.key)) : []);
   return fields.map((f): ResolvedField => {
     const rate = f.source.rateApplied;
     let unit = unitBy[rate ? 1 : 0];
@@ -389,11 +382,12 @@ export function resolveFields(
       overrides.forEach((o, i) => {
         const name = c?.names[i] ?? null;
         if (name !== null && ids.has(name) && normaliseName(f.key) !== name) return;
-        if (!selects(o.match, name, c?.programs[i] ?? null, f, shown, shownLong, label)) return;
+        if (!selects(o.match, name, c?.programs[i] ?? null, f, shown, shownLong, label, table))
+          return;
         matchedBy.push(i);
         const s = o.set;
         if (s.unit !== undefined) {
-          date = kind === 'table' ? dateOf(s.unit) : null;
+          date = table ? dateOf(s.unit) : null;
           // A date is no amount: never per second.
           unit = rate && date === null ? rated(unitOf(s.unit)) : unitOf(s.unit);
         }

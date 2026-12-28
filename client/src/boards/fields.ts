@@ -37,9 +37,14 @@ export interface KindProps {
   readonly defaults: readonly (keyof FieldDefaults)[];
   readonly set: readonly (keyof FieldProps)[];
 }
+const EVERY: KindProps = {
+  defaults: ['decimals', 'noValue'],
+  set: ['unit', 'decimals', 'noValue', 'displayName'],
+};
+const STAT_PROPS: KindProps = { ...EVERY, set: [...EVERY.set, 'min', 'max'] };
 const LINE_PROPS: KindProps = {
-  defaults: ['decimals', 'min', 'max', 'noValue'],
-  set: ['unit', 'decimals', 'min', 'max', 'noValue', 'displayName', 'axisPlacement', 'style'],
+  defaults: [...EVERY.defaults, 'min', 'max'],
+  set: [...STAT_PROPS.set, 'axisPlacement', 'style'],
 };
 /**
  * The kinds that take `vis.fields`, and what each takes of it (Go `fieldKindProps`). A stat's min and
@@ -48,14 +53,8 @@ const LINE_PROPS: KindProps = {
  */
 export const FIELD_KIND_PROPS: Readonly<Partial<Record<PanelVisKind, KindProps>>> = {
   line: LINE_PROPS,
-  stat: {
-    defaults: ['decimals', 'noValue'],
-    set: ['unit', 'decimals', 'min', 'max', 'noValue', 'displayName'],
-  },
-  table: {
-    defaults: ['decimals', 'noValue'],
-    set: ['unit', 'decimals', 'noValue', 'displayName'],
-  },
+  stat: STAT_PROPS,
+  table: EVERY,
 };
 export const FIELD_KINDS = Object.keys(FIELD_KIND_PROPS) as readonly PanelVisKind[];
 
@@ -95,12 +94,11 @@ function limits(
   takes: readonly string[],
   o: { readonly min?: number; readonly max?: number },
 ): void {
-  if (takes.includes('min')) {
-    bounds(r, pointer, o.min, o.max);
-    return;
+  if (takes.includes('min')) bounds(r, pointer, o.min, o.max);
+  else {
+    for (const k of ['min', 'max'] as const)
+      if (o[k] !== undefined) r.add(`${pointer}/${k}`, 'board.json.unknownKey');
   }
-  if (o.min !== undefined) r.add(`${pointer}/min`, 'board.json.unknownKey');
-  if (o.max !== undefined) r.add(`${pointer}/max`, 'board.json.unknownKey');
 }
 
 function defaults(r: FieldRules, dp: string, d: FieldDefaults, takes: readonly string[]): void {
