@@ -34,8 +34,8 @@ type FieldDefaults struct {
 // field-colour version, #888, T28-004): Mode fixed and one of the eight series tokens, never a
 // state's colour and never a hex value (VL-002, VL-003).
 type FieldColour struct {
-	Mode  string `json:"mode"`
-	Token string `json:"token"`
+	Mode  string  `json:"mode"`
+	Token *string `json:"token,omitempty"`
 }
 
 // FieldOverride sets Set on the fields Match selects (T28-001).
@@ -345,7 +345,8 @@ func (v *validator) fieldConfig(pointer, kind string, f FieldConfig) {
 }
 
 // fieldColour checks a colour of its own where the kind takes one, else it is an unknown key: mode
-// fixed and a series token, of a stat one of calmTokens.
+// fixed and a series token, of a stat one of calmTokens. Only fixed needs a token, so that a later mode
+// without one is refused for its mode alone, by which a client knows a newer board (T11-016).
 func (v *validator) fieldColour(pointer, kind string, takes []string, c *FieldColour) {
 	if c == nil {
 		return
@@ -360,7 +361,12 @@ func (v *validator) fieldColour(pointer, kind string, takes []string, c *FieldCo
 	}
 	const bad = "board.fields.colour.invalid"
 	v.str(pointer+"/mode", c.Mode, oneOf(fieldColourMode, bad))
-	v.str(pointer+"/token", c.Token, oneOf(tokens, bad))
+	switch {
+	case c.Token != nil:
+		v.str(pointer+"/token", *c.Token, oneOf(tokens, bad))
+	case c.Mode == "fixed":
+		v.add(pointer+"/token", keyRequired)
+	}
 }
 
 // fieldLimits checks min and max where the kind takes them (fieldBounds); else each is an unknown key.

@@ -180,6 +180,31 @@ describe('unit:board-newer-values: on a board', () => {
   });
 });
 
+describe('unit:board-newer-values: a colour mode of a later version', () => {
+  it('without a token: the bar, and the panel is drawn without it', async () => {
+    const colour = { mode: 'thresholds' };
+    const t = open(
+      [
+        {
+          ...panel('p-1', 'Judged', 'sum(rate(a[5m]))', 'line'),
+          vis: {
+            kind: 'line',
+            fields: { overrides: [{ match: { by: 'name', name: 'a' }, set: { colour } }] },
+          },
+        } as unknown as PanelSpec,
+        panel('p-2', 'Another', 'sum(rate(b[5m]))', 'line'),
+      ],
+      [],
+    );
+    await ready('Judged', 'Another');
+    show('Judged', 'Another');
+    await settled(t, 'Judged');
+    await settled(t, 'Another');
+    expect(panelOf('Judged')).toHaveTextContent('Some settings need a newer version of the page');
+    await onlyRead(t, 'Another');
+  });
+});
+
 // The rule of T11-016 for every value that counts as newer, drawn: what one panel doesn't know never costs a board.
 describe('unit:board-newer-values: every value, on every kind that takes it', () => {
   const cases = newerCases().filter((c) => c.panel !== null);

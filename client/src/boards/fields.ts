@@ -33,7 +33,7 @@ const TYPES: readonly string[] = ['number', 'string', 'time', 'boolean'];
 const REFS: readonly string[] = ['A', 'B', 'C', 'D'];
 const PLACEMENTS: readonly string[] = ['left', 'right', 'hidden'];
 const COLOUR_MODES: readonly string[] = ['fixed'];
-export type ColourToken = FieldColour['token'];
+export type ColourToken = NonNullable<FieldColour['token']>;
 /** The colours a series, a bar or a slice can have of its own (board spec v42, T28-004), in the palette's order. */
 export const COLOUR_TOKENS = Array.from(
   { length: 8 },
@@ -143,7 +143,8 @@ function colour(
   const one = (values: readonly string[]) => (x: string) =>
     listed(values, x) ? null : 'board.fields.colour.invalid';
   r.str(`${pointer}/mode`, c.mode, one(COLOUR_MODES));
-  r.str(`${pointer}/token`, c.token, one(tokensOf(kind)));
+  if (c.token !== undefined) r.str(`${pointer}/token`, c.token, one(tokensOf(kind)));
+  else if (COLOUR_MODES.includes(c.mode)) r.add(`${pointer}/token`, 'board.json.required');
 }
 
 function defaults(

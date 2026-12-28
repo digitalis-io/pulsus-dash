@@ -332,7 +332,8 @@ const visShape = [
 
 /** A colour of its own (board spec v42, `shape.go` `fieldColourShape`). */
 function fieldColour() {
-  return obj([req('mode', tString), req('token', tString)]);
+  // Whether a mode needs a token is the rule's, so a later mode without one is a newer version's (T11-016).
+  return obj([req('mode', tString), opt('token', tString)]);
 }
 
 /** One value axis's members (board spec v24, `shape.go` `axisShape`). */

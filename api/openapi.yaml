@@ -2612,11 +2612,11 @@ components:
     # Board spec v42, the field-colour version (#888, T28-004): a colour of its own for a line's series, a
     # stat's tiles (its defaults too), and a bargauge's, barchart's or pie's parts: a series token, one of 1,
     # 3, 4, 5 and 7 on a stat. Server rules (board.fields.colour.invalid; board.json.unknownKey elsewhere).
-    # A state's colour always wins over it.
+    # A state's colour always wins over it. The mode fixed needs a token (board.json.required).
     FieldColour:
       type: object
       additionalProperties: false
-      required: [mode, token]
+      required: [mode]
       properties:
         mode: { type: string, enum: [fixed] }
         token: { type: string, enum: [series-1, series-2, series-3, series-4, series-5, series-6, series-7, series-8] }

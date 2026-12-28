@@ -59,7 +59,7 @@ export const refusedValues = (kind: PanelVisKind, s: FieldProps): ('unit' | 'col
   ...refusedColour(kind, s),
 ];
 const refusedColour = (kind: PanelVisKind, { colour }: Pick<FieldProps, 'colour'>): 'colour'[] =>
-  colour === undefined || tokensOf(kind).includes(colour.token) ? [] : ['colour'];
+  colour?.token === undefined || tokensOf(kind).includes(colour.token) ? [] : ['colour'];
 
 /**
  * A field configuration for `kind` (#421, #565): `kept`, what the kind takes (`FIELD_KIND_PROPS`), and

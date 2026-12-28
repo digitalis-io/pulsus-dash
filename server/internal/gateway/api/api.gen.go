@@ -7655,8 +7655,8 @@ type ExploreAlertOverlays struct {
 
 // FieldColour defines model for FieldColour.
 type FieldColour struct {
-	Mode  FieldColourMode  `json:"mode"`
-	Token FieldColourToken `json:"token"`
+	Mode  FieldColourMode   `json:"mode"`
+	Token *FieldColourToken `json:"token,omitempty"`
 }
 
 // FieldColourMode defines model for FieldColour.Mode.

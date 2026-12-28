@@ -2573,7 +2573,7 @@ describe('unit:board-spec-colour (TS)', () => {
 
   it('every refusal is the server’s, and has its text', () => {
     const rows = cases.filter((c) => c.name.startsWith('colour-v42-'));
-    expect(rows).toHaveLength(18);
+    expect(rows).toHaveLength(20);
     for (const c of rows) {
       expect(checkBoardSpec(c.spec), c.name).toEqual(
         c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),

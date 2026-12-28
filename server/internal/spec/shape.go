@@ -98,7 +98,7 @@ var (
 		{"max", false, tNumber}, {"noValue", false, tString},
 		{"colour", false, valueType{kind: kObject, shape: fieldColourShape}}}
 	// Board spec v42 (T28-004): a colour of its own.
-	fieldColourShape = []field{{"mode", true, tString}, {"token", true, tString}}
+	fieldColourShape = []field{{"mode", true, tString}, {"token", false, tString}}
 	fieldMatchShape  = []field{{"by", true, tString}, {"name", false, tString},
 		{"pattern", false, tString}, {"type", false, tString}, {"ref", false, tString}}
 	fieldSetShape = []field{{"unit", false, valueType{kind: kObject, shape: unitShape}},
