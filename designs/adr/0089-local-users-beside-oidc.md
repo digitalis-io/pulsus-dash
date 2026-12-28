@@ -78,7 +78,8 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    show. The binding refuses the local principal while the switch is on, so a node that hasn't read it yet does nothing for people who
    haven't signed in.
 15. **An administrator opens nobody's Personal area.** They see the number of boards, and may move the area of a disabled user to Shared as one folder
-   or delete it, through functions that refuse any other user.
+   or delete it, through functions that refuse any other user. This is no protection against an
+   administrator who means harm: they can give the person another password and sign in as them. The person is signed out by it, and it is audited.
 
 A second factor stays the provider's (ENT-011).
 
