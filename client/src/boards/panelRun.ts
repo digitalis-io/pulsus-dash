@@ -312,6 +312,7 @@ export type PanelState =
 
 /** The head: indices 0–8 (through `scrapeMs`). */
 export const PANEL_KEY_HEAD = 9;
+/** `useTimeContext`'s tick reads the length and the window by index: change both. */
 const RUN_KEY_LENGTH = 13;
 
 /**

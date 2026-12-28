@@ -128,7 +128,7 @@ export function useTimeContext(): TimeContext {
       clock.refreshed();
       // No query of a busy panel (any of its queries, `['data', 'panel', tenant, id, …]`, still
       // fetching: a multi-query panel's slots refresh together, never mixing cycles), and not a
-      // panel run of another window (`[…, fromMs, toMs, baselineMs]`): a panel that kept its time
+      // panel run of another window (`panelRunKey`, `[…, fromMs, toMs, baselineMs]`): a panel that kept its time
       // over an earlier tick takes this one's on its next render. A value whose refused comparison
       // only waits to be asked for again is not in flight (`inFlight`): both are asked for anew.
       const panelOf = (k: readonly unknown[]): string | null =>
@@ -146,8 +146,8 @@ export function useTimeContext(): TimeContext {
           if (p === null) return true;
           if (busy.has(p)) return false;
           return (
-            q.queryKey.length !== 12 ||
-            (q.queryKey[9] === window.fromMs && q.queryKey[10] === window.toMs)
+            q.queryKey.length !== 13 ||
+            (q.queryKey[10] === window.fromMs && q.queryKey[11] === window.toMs)
           );
         },
       });

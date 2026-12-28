@@ -1,5 +1,5 @@
 .interval {
-  width: 9rem;
+  width: var(--size-chart-compact);
 }
 
 /* On the line of the fields' boxes, beside them. */
