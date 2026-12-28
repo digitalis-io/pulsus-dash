@@ -251,7 +251,7 @@ carries it too:
 | Member | Meaning | The client |
 |---|---|---|
 | `query`, `bytes` | the text sent and its length | Explore's "Sent query" when it differs from the text run |
-| `expanded` | the substituted text before the rewrite | Open in Explore (#64) |
+| `expanded` | the substituted text before the rewrite | Open in Query (#64) |
 | `value_type` | the shape's type | — |
 | `rate_candidate`, `rate_applied` | the rewrite could apply, and did | the Rate applied chip; the `/s` unit |
 | `histogram` | the result is histogram buckets | auto-vis rule 5 (heatmap) and rule 6 |
@@ -475,7 +475,7 @@ before Classify, so `{source="$s"}` with `s=pulsus-dash` is `virtual`
 
 `wire/fixtures/plan/promql.json` holds the planner's cases, run by the Go planner
 (`go test ./internal/pulsusdb/prom`) and by the client's StubApi mirror
-([Explore](../client/explore.md#the-stubapi-planner-mirror)), so the two cannot drift:
+([Query](../client/explore.md#the-stubapi-planner-mirror)), so the two cannot drift:
 
 | Section | Holds |
 |---|---|
@@ -606,7 +606,7 @@ only the standard library. LogQL needs no metric types, so the whole plan runs b
 tenant resolution included, and never logs or returns the query text or a value in an error.
 The fixture `wire/fixtures/plan/logql.json` holds its cases, run by `go test
 ./internal/pulsusdb/logs` and by the client's mirror `client/src/api/stub/logsPlan.ts`
-([Explore](../client/explore.md#the-stubapi-planner-mirror)).
+([Query](../client/explore.md#the-stubapi-planner-mirror)).
 
 ### LogQL inputs and limits
 

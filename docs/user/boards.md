@@ -140,9 +140,9 @@ the keyboard focus into it (they are always reachable with Tab):
 
 | Tool | What it does |
 |---|---|
-| **Open in Explore: `<panel>`** | Opens Metrics (PromQL) or Logs (LogQL) with the same time range and the panel's query (see [Open in Explore](#open-in-explore)) |
+| **Open in Query: `<panel>`** | Opens PromQL or LogQL, under **Query**, with the same time range and the panel's query (see [Open in Query](#open-in-query)) |
 | **Full screen: `<panel>`** | Shows the panel over most of the window; **Close** or Escape returns to the board |
-| **Panel menu: `<panel>`** | **Edit panel** (opens the panel editor on that panel; from View mode the board stays in View mode, see [The panel editor](#the-panel-editor)), **Duplicate**, **Remove**, **Open in Explore** and **Copy query** (copies the query to the clipboard) |
+| **Panel menu: `<panel>`** | **Edit panel** (opens the panel editor on that panel; from View mode the board stays in View mode, see [The panel editor](#the-panel-editor)), **Duplicate**, **Remove**, **Open in Query** and **Copy query** (copies the query to the clipboard) |
 
 **What a panel shows.** A panel whose maker described it has an **ⓘ** at the end of its header (**About: `<panel>`**).
 Point at it, or move the keyboard focus to it, for the text; press it for the text with its formatting and links. Escape or a
@@ -160,7 +160,7 @@ to read values ([Charts](../client/charts.md#accessibility-t01-007)).
 its values as plain text, already selected: Ctrl+C (⌘C) or **Copy** takes them. Each series has its
 value in full and as the chart shows it, and every series is there, also those the tooltip has no
 room for. **CSV** gives the same with the time in UTC. The values are those of the moment you
-pressed the key. It works on every chart with a tooltip, in Explore too, and from the keyboard
+pressed the key. It works on every chart with a tooltip, under Query too, and from the keyboard
 crosshair.
 
 ### Panels without data
@@ -233,18 +233,18 @@ press **Enter** to inspect the line. **Escape** steps back one thing at a time: 
 **Pivots** take what you clicked elsewhere, with the board's time and filters, and say what they
 carry under each chip:
 
-- **Explore** opens the panel's query in Explore › Metrics (or Logs for LogQL) with the board's
-  time range and filters. Explore applies the filters to every selector of the query (see
+- **Query** opens the panel's query in Query › PromQL (or Query › LogQL) with the board's
+  time range and filters. The page applies the filters to every selector of the query (see
   [Label filters](explore-metrics.md#label-filters)), so it can show fewer series than the panel:
   board panels do not apply the filters yet.
-- **Logs ±1 min** opens Explore › Logs one minute either side of the point (of a bar over time: of the step it covers), for the series'
+- **Logs ±1 min** opens Query › LogQL one minute either side of the point (of a bar over time: of the step it covers), for the series'
   service: its `service_name` label, or its `job` label's part after the last `/`; a log line uses
   its stream labels. Board filters are added to the selector (`instance` is not carried, and is
   named). When a filter contradicts the series (`job=shop/web` on a `checkout` series), both stay and
   the line warns that no logs can match. Without any label to go on, the chip is disabled and says
   why.
 - **Label filter** has one chip per label of what you clicked (`job=shop/checkout`): it opens the
-  panel's query in Explore with that label added to the board's filters (replacing a filter on
+  panel's query in Query › PromQL (or LogQL) with that label added to the board's filters (replacing a filter on
   the same label). Without any label to add, the chip is disabled.
 - **Traces**, **Profiles** and **Entity** are listed but not available yet; their reasons are
   written under the chips.
@@ -424,7 +424,7 @@ settings change nothing.
 With a variable the panel waits for its value. If that is not such a time, the panel says "$res isn't a duration from 15 s to 1 d: the step
 follows the width" in its header. An alert rule made on the panel keeps the panel's step and data interval of that moment.
 
-Explore doesn't take the two settings: a panel opened there has the step of Explore's own chart.
+The PromQL page doesn't take the two settings: a panel opened there has the step of that page's own chart.
 
 ### Bars over time
 
@@ -435,7 +435,7 @@ time, as **12:00:00 – 14:00:00**; the newest bar's step can end a little after
 | Query | Bars |
 |---|---|
 | All its windows are `$__interval` or `$__rate_interval`, in a function that reads all of them, as `rate(x_total[$__rate_interval])` or `max_over_time(temperature[$__interval])` | one bar per time step. The steps are long enough for bars that can be told apart (15 minutes over 24 hours on a half-width panel), and the window covers the whole step, so nothing is skipped |
-| Any other: a gauge such as `temperature`, a window of your own as `[5m]`, a bare counter, several queries of both kinds, and functions that read only a sample or two of their window or compare its ends (`irate`, `idelta`, `delta`, `last_over_time`, `first_over_time`) | the time steps of a line, and each bar is the **highest** of the steps it covers. The panel's header says so after the title, for example **Each bar is the highest of 14 steps** (in Explore, the row above the chart). So a short peak is seen, as on a line. In a narrow panel the header says **highest of 14**, with the sentence in its tooltip |
+| Any other: a gauge such as `temperature`, a window of your own as `[5m]`, a bare counter, several queries of both kinds, and functions that read only a sample or two of their window or compare its ends (`irate`, `idelta`, `delta`, `last_over_time`, `first_over_time`) | the time steps of a line, and each bar is the **highest** of the steps it covers. The panel's header says so after the title, for example **Each bar is the highest of 14 steps** (on the PromQL page, the row above the chart). So a short peak is seen, as on a line. In a narrow panel the header says **highest of 14**, with the sentence in its tooltip |
 | The log volume | one bar per time step, with the lines counted in it |
 
 A bar that is the highest of several steps is the value as it was at that moment, with all its series, never a mixture; low values
@@ -509,32 +509,32 @@ draws depends on its **visualisation** and on the answer, a log query (such as
 | **Bars** | the log volume: lines per time step, stacked by level | a bar chart of the series |
 | **Line**, **Heatmap**, **Stat** | "Line, Heatmap and Stat draw metric queries. Choose Auto, Logs or Bars for log lines." | that chart of the series |
 
-**The log lines** are the list of Explore › Logs ([Explore: logs](explore-logs.md#the-log-lines)),
+**The log lines** are the list of Query › LogQL ([Query: LogQL](explore-logs.md#the-log-lines)),
 named "Log lines: `<panel>`", **newest first**:
 
 - **Newest first** and **Oldest first** set the order. A new order loads the lines again.
 - **Wrap lines** wraps long lines onto several rows; nothing is loaded again.
 - **Filter lines** narrows the panel's list to the loaded lines that contain the text, ignoring
-  case, without changing the panel's query ([Explore: logs](explore-logs.md#the-log-lines)).
+  case, without changing the panel's query ([Query: LogQL](explore-logs.md#the-log-lines)).
   **Load more lines** under the matches loads the next page; **×** or **Escape** clears it.
 - **The minimap** at the right of the list marks where the loaded lines' errors are, with
-  **Previous error** and **Next error** above it ([Explore: logs](explore-logs.md#the-log-lines)).
+  **Previous error** and **Next error** above it ([Query: LogQL](explore-logs.md#the-log-lines)).
   **Display** › **Minimap** hides or shows it, and **Display** › **Prettify JSON** lays each JSON
   line out over several rows, and **Display** › **Dedupe** folds runs of the same line into one row
-  with a count ([Explore: logs](explore-logs.md#the-log-lines)), for you on this page.
+  with a count ([Query: LogQL](explore-logs.md#the-log-lines)), for you on this page.
   Both start from the panel's saved display each time the board opens. With a filter typed,
   **Display** › **Context lines** shows 2, 5 or 10 lines around each match; it is never saved and
   goes back to **None** when the filter is cleared.
 - **Show** › **Patterns** lists the panel's lines grouped by pattern, with **NEW** for a pattern
   absent from the baseline window, its count and a small chart of when it happened, and **Baseline**
-  and **Sort** in place of the line controls ([Explore: logs](explore-logs.md#patterns)). It works
+  and **Sort** in place of the line controls ([Query: LogQL](explore-logs.md#patterns)). It works
   for a query that is only a stream selector; **Lines** shows the lines where you left them. While
   Patterns is shown the header's **Partial data** or **Warnings** badge is the patterns' own (none
   while they load), and the lines' again in Lines. Full screen shows the same patterns without
   loading them again.
 - **Expanding a line.** A JSON or logfmt line has a **›** after its level: press it (or **→** on
   the focused line) to show its fields under it, with values exactly as written; it never opens the
-  Inspector ([Explore: logs](explore-logs.md#the-log-lines)). Open lines are not saved.
+  Inspector ([Query: LogQL](explore-logs.md#the-log-lines)). Open lines are not saved.
 - **Paging.** The lines arrive in pages of 1 000. The next page loads when you scroll within 50
   lines of the end, so a board of log panels loads one page each until you read on. **End of
   results** marks the last line. When lines loaded again differ from the first time, the list says
@@ -556,7 +556,7 @@ named "Log lines: `<panel>`", **newest first**:
 - **Full screen** shows the same list, larger; the panel says "Shown at full screen" until you
   close it. Nothing is loaded again.
 
-**The log volume** (Bars on a log query) is the bar chart of Explore › Logs' Volume card: critical,
+**The log volume** (Bars on a log query) is the bar chart of Query › LogQL' Volume card: critical,
 error, warning, info, debug, trace and lines without a level, from the bottom up, in "lines". Its
 legend isolates a level as other legends do (see [Legends](#legends)), and its thresholds are drawn
 on the stacked value axis. A **brush** across it (drag with the right mouse button, or **Alt** and
@@ -576,7 +576,7 @@ PromQL panel does: the panel behind shows the same answer, and **Done** asks for
 The panel's states are those of [PromQL panels](#promql-panels): "Add a query", "Set a value for
 `$name` to run this panel", "Loading", the error with "(line 1, column 7)" and **Narrow the time
 range**, and the **Partial data** badge (the notices of every page loaded so far). **Open in
-Explore** opens Explore › Logs once the panel has its answer (see [Open in Explore](#open-in-explore)).
+Query** opens Query › LogQL once the panel has its answer (see [Open in Query](#open-in-query)).
 
 ### Legends
 
@@ -863,7 +863,7 @@ state, for example `■ 3 failing · ◐ 2 watch`. Choose it to go to the first 
 In the panel editor, the Table card has **Rows**, **Labels** (a column per label, or one Series
 name), **Reducers**, **Join by** (with two or more queries), **Frozen columns** and **Columns**.
 Columns sets each column's visibility, order (Alt+↑/↓ on its handle), **Cell** (Auto, Coloured
-text, State, or Link with a URL template such as `/explore?q=${instance}`) and **Width**. Coloured
+text, State, or Link with a URL template such as `/t/demo/query/promql?q=${instance}`) and **Width**. Coloured
 text and State need thresholds, and say so otherwise. **Name and format…** under a column goes to its card under
 [Overrides](#overrides-per-series), where a rule can also cover several columns at once: **Columns with** a name, a
 pattern such as `^Last.*`, a type or a query.
@@ -1025,7 +1025,7 @@ in its time range. There is no way to add or edit a note on the board yet.
 A board can hold **widgets**: Text panels (notes, runbooks, a code snippet), Board lists (links to
 other boards, [below](#board-lists)) and Clock panels (the time in several zones, with a countdown).
 A widget has no query: it never runs a metrics or logs query, has no chart, and offers no Open
-in Explore, Copy query or Full screen. Text and Clock panels load nothing; a Board list loads the
+in Query, Copy query or Full screen. Text and Clock panels load nothing; a Board list loads the
 board metadata it lists (titles, tags and update times).
 
 **Text panels** show their content under the title:
@@ -1093,14 +1093,14 @@ shows the rows as a table, with an **Export** to CSV; **Show list (Shift+T)** go
 boards cannot be loaded the list says so, with **Retry**; when a refresh fails the rows stay, with
 the time they are from.
 
-### Open in Explore
+### Open in Query
 
-**Open in Explore** (the header tool or the panel menu) opens Explore › Metrics with the board's
+**Open in Query** (the header tool or the panel menu) opens Query › PromQL with the board's
 time range and the panel's query **as the server ran it**: the variables filled in and the
 `$__interval` / `$__rate_interval` macros replaced by the panel's values, before the counter rate
-is added (Explore adds its own). It is available once the panel has its answer for the current
+is added (the PromQL page adds its own). It is available once the panel has its answer for the current
 time range: while the panel is loading, before its first result, or after an error that the server
-gave no query for, the tool and the menu item are unavailable. A LogQL panel opens Explore › Logs
+gave no query for, the tool and the menu item are unavailable. A LogQL panel opens Query › LogQL
 the same way: with its query as the server ran it (the variables filled in), once it has an answer.
 A PromQL panel's visualisation other than Auto is carried over.
 
@@ -1323,7 +1323,7 @@ The fields:
 | **Title** | at most 200 characters; empty shows "Untitled panel". A `$name` in it [shows what is picked](#the-filter-bar): the field keeps the text, with "Shows: …" under it |
 | **Description** | what the panel shows, at most 2,000 characters, or nothing: the **ⓘ** in its header. Markdown as in a text panel (bold, lists, links), without images; a `$name` in it shows what is picked. A count shows from 1,800 characters on |
 | **Query language** | PromQL or LogQL |
-| **Query** | the query text, at most 16 384 bytes; the PromQL editor of Explore › Metrics, or the LogQL editor of Explore › Logs (below) |
+| **Query** | the query text, at most 16 384 bytes; the PromQL editor of Query › PromQL, or the LogQL editor of Query › LogQL (below) |
 | **Minimum step** | the points are never closer than this, `15s` to `1d` or a variable ([data that arrives less often](#data-that-arrives-less-often)); beside it the step that the panel has now |
 | **Data interval** | how often the query's data arrives, the same times; one field per query |
 | **Visualisation** | **Auto (`<vis>`)**, naming what auto-vis picked for the current result (see [PromQL panels](#promql-panels); a LogQL panel's reads **Auto (Logs)** for log lines and **Auto (Line)** for a metric query), Line, Bars, Heatmap, Stat or Logs |
@@ -1332,8 +1332,8 @@ The fields:
 | **Legend** | **Table** (the default), **List** with its **Legend placement** (Bottom or Right) and **Last value**, or **Hidden** (see [Legends](#legends)) |
 | **Legend name** | a template such as `{{instance}} select` that names each series (see [Legend names](#legend-names)); not on a Heatmap or Logs panel |
 
-For PromQL the **Query** field is the editor of Explore › Metrics, with highlighting, completion
-and the **Metric** picker above it ([Explore: metrics](explore-metrics.md)). What you type goes into
+For PromQL the **Query** field is the editor of Query › PromQL, with highlighting, completion
+and the **Metric** picker above it ([Query: PromQL](explore-metrics.md)). What you type goes into
 the board draft at once, but the query **runs** only when you ask:
 
 - **Shift+Enter** or **⌘/Ctrl+Enter** in the editor, or **Run query**;
@@ -1351,7 +1351,7 @@ you are editing is drawn over time (other panels say "PromQL support could not b
 page."): a single value shows as a flat line, and a text value (a string) cannot be shown and
 reports the server's error.
 
-For LogQL the **Query** field is the editor of Explore › Logs, with highlighting and completion of
+For LogQL the **Query** field is the editor of Query › LogQL, with highlighting and completion of
 label names and values, and no Metric picker; it runs the same way. Changing **Query language**
 keeps the text and runs it in the new language. Running the same query again on a log-lines panel
 loads its first page again.
@@ -1775,7 +1775,7 @@ field. Renaming a variable does not change the queries that use it.
 
 ### Unsaved changes
 
-With unsaved changes, leaving the board for another page (a sidebar link, the breadcrumb, Explore)
+With unsaved changes, leaving the board for another page (a sidebar link, the breadcrumb, **Open in Query**)
 asks **Discard unsaved changes?**: **Keep editing** stays, **Discard changes** leaves. Changing the
 time range or refreshing never asks. Closing or reloading the tab asks through the browser.
 
@@ -1833,7 +1833,7 @@ If their version has settings of a newer version of the app, yours can't be save
 - Recent shows five boards.
 - At most 8 thresholds per panel, labels up to 200 characters; a legend shows at most 50 series.
 - Log panels: pages of 1 000 lines and 10⁶ lines held per panel (lines far from the view are let go
-  and loaded again when you scroll back), as Explore › Logs; a viewer's order, wrap, minimap,
+  and loaded again when you scroll back), as Query › LogQL; a viewer's order, wrap, minimap,
   Prettify JSON, dedupe, Show, Baseline and Sort are not saved (the editor's Log display is). At most
   8 row labels. Patterns: a stream selector only, at most 1 000 per panel.
 - At most the newest 500 event markers in a time range; marker text up to 500 characters.
@@ -1850,7 +1850,7 @@ If their version has settings of a newer version of the app, yours can't be save
   panel, expressions over expressions, log patterns,
   repeated panels, percentage thresholds, threshold areas,
   legend values other than the last in a list, adding or editing notes on the board, clicking a marker to
-  compare before and after (INT-030), event markers in Explore, the anomaly strip of a
+  compare before and after (INT-030), event markers on the PromQL page, the anomaly strip of a
   collapsed section, folders, tag suggestions, viewing or restoring old versions, and permissions (everyone
   can edit every board).
 

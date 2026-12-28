@@ -469,7 +469,7 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   T09-003): on the stub build, with no fake clock (it would replace `performance.now`), two cases
   through one body (`keystrokeBench`):
   - **PromQL** (`bench:editor-keystroke`): 100 keys (` or up`, cycled, after 20 warm-up keys) typed
-    at the end of a 1 KB PromQL query in Explore › Metrics; report
+    at the end of a 1 KB PromQL query in Query › PromQL; report
     `test-results/bench-editor-keystroke.json`.
   - **LogQL** (`bench:editor-keystroke logql`, #66): 100 keys (`error `, cycled, after 20 warm-up
     keys) typed before the final `"` of the last line filter of a 1 024-byte, one-line LogQL query
@@ -477,7 +477,7 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     `/t/demo/dev/logql-editor` (the caret context is `none`, so both completion slots run and return
     nothing); report `test-results/bench-editor-keystroke-logql.json`.
   - **Logs page** (`bench:editor-keystroke logs page`, #66 Part C): the same 1 024-byte LogQL query
-    and keys on Explore › Logs (`/t/demo/explore/logs?from=now-1h&to=now&refresh=off&q=…`), ready
+    and keys on Query › LogQL (`/t/demo/query/logql?from=now-1h&to=now&refresh=off&q=…`), ready
     once the `LogQL query` textbox and the stub's `Log lines` list are visible, so the keys run with
     the stream mounted; report `test-results/bench-editor-keystroke-logs-page.json`.
   - **Editor update (T09-003).** Before the page loads, the spec installs
@@ -513,10 +513,10 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     frame, so a local sample is about one frame (16–17 ms at 60 Hz) on a workstation.
   - Report: `test-results/bench-logql-completion.json` (`{local: {p50, p95, max}, remote: {…}}`).
 - **`bench:promql-completion-latency`** (`e2e/perf-promql-completion.spec.ts`, Chromium only,
-  T09-007, T09-008, T09 §7, PRF-005, #107): on the stub build's Explore › Metrics, whose source
+  T09-007, T09-008, T09 §7, PRF-005, #107): on the stub build's Query › PromQL, whose source
   (`createPromSource` over `StubApi`) answers at once, so the client alone is timed; no fake clock.
   Keydown `timeStamp` to the popup's insertion, as above (`e2e/completionLatency.ts`).
-  - **Local** (30 trials): `/t/demo/explore/metrics?from=now-1h&to=now&refresh=off&q=…` with
+  - **Local** (30 trials): `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=…` with
     `'up + '.repeat(203) + 'sum(up)'` (1 022 bytes, asserted to parse without an error node), the
     caret before the last `up)`; `r` (`sum(r‸up)`: functions from the local slot, metric names
     waiting in the remote one), then Escape, Backspace and two frames.
@@ -691,7 +691,7 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     Report: `test-results/bench-log-scroll-pretty.json`.
 - **`bench:log-page-load`** (`e2e/perf-log-page-load.spec.ts`, Chromium only (it skips itself in
   the other engines), http BFF and the fake, PRF-005, PRF-020, #66 Part C): the main-thread cost of
-  Explore › Logs loading and decoding a 1 000-entry page over HTTP. The page opens on
+  Query › LogQL loading and decoding a 1 000-entry page over HTTP. The page opens on
   `{app="checkout"}`; the editor text becomes `{app="paging"}` outside the trace; then
   `bench:start`, Run (the response wait registered before the click), `bench:page1` once the row
   `data-ord="0"` reads `paging line 0000` (in the same frame the page records whether any row of
@@ -721,7 +721,7 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   `e2e:logs-refresh` (Refresh now under an absolute window reruns both) and
   `e2e:logs-error-on-run` (the underline and `expected '}'`); and `e2e:lazy-load logs` on the stub
   build. The transcripts are `e2e/transcripts/logs-*.json`
-  ([Explore: the Logs page](../client/explore.md#e2e-transcripts-and-gates)).
+  ([Query: the LogQL page](../client/explore.md#e2e-transcripts-and-gates)).
 - **`e2e:editor-ime`** (`e2e/editor-ime.spec.ts`, Chromium only, T09-005): a CDP IME composition in
   the Explore editor opens no completion popup while it lasts; the popup follows once it commits.
 
@@ -925,7 +925,7 @@ the browser otherwise).
   last row is `paging line 1499` of 1 500). The kind probe is answered by the transcript
   `e2e/transcripts/board-logs-probe-checkout.json` (`{app="checkout"}` with upstream `limit` 2, any
   window: `checkout line D` at 12:24, inside both windows, since the BFF refuses an upstream entry outside the request window), listed in `TestE2ETranscripts`; the other requests by the
-  Explore › Logs transcripts. On the stub, `e2e:a11y-rooms` adds `b-1 view, log panel` (the 30 stub
+  Query › LogQL transcripts. On the stub, `e2e:a11y-rooms` adds `b-1 view, log panel` (the 30 stub
   lines in `Log lines: Errors`), `b-1 edit, log panel editor on bars` (not in Firefox, whose page crashes inside axe with that editor open) and `b-1 edit, log panel as bars` (after Done), `e2e:csp-violations` toggles a
   board log panel's Wrap lines, and the keyboard loop L34 operates the order options, Wrap lines
   and the `Log lines` region of `Errors` and `Edge errors` on the board, at full screen, in the

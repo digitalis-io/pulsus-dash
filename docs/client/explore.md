@@ -1,13 +1,20 @@
-# Explore: metrics and logs (data, rules, the editor chunk and the pages)
+# Query: metrics and logs (data, rules, the editor chunk and the pages)
 
 The Explore metrics page (issue #63) is built in three parts. This page documents **Part A**, the
 modules that decide what the page sends and draws, without drawing it (each rule is a pure,
 table-tested function); **Part B**, the PromQL editor chunk, a library the page loads lazily
 ([Editor chunk](#editor-chunk)); and **Part C**, the page itself ([Page](#page)). The LogQL editor
 of issue #66 Part A shares the editor chunk's host, guard, cache and diagnostics
-([LogQL (`lang/logql`)](#logql-langlogql)); the Explore › Logs page of issue #66 Part C is in
+([LogQL (`lang/logql`)](#logql-langlogql)); the Query › LogQL page of issue #66 Part C is in
 [Logs page](#logs-page). How to use the pages is in the user guide,
-[Explore: metrics](../user/explore-metrics.md) and [Explore: logs](../user/explore-logs.md).
+[Query: PromQL](../user/explore-metrics.md) and [Query: LogQL](../user/explore-logs.md).
+
+**Names.** The section is **Query** and its pages are **PromQL** and **LogQL**, at
+`/t/:tenant/query/promql` and `/t/:tenant/query/logql`. The code, message ids, API names, gate names
+and these pages' file names keep the first name, `explore`, so "Explore" in the technical text is
+this section. The first addresses, `/t/:tenant/explore/metrics` and `/t/:tenant/explore/logs`, stay
+for good: the route's `Moved` (`src/app/router.tsx`) replaces them, in the same history entry, with
+the new ones, search and hash kept.
 
 Requirements: [SRF-030](../../designs/product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries)
 (auto-vis subset), [SRF-031](../../designs/product/04-surfaces.md#srf-031--metric-browser-and-series-table)
@@ -214,7 +221,7 @@ with **Remove filter `key=value`**, a push). The requests carry `filters` only w
 and every key gains the filters' JSON only then (`exploreRunKey`, `logsVolumeKey`, `logPagerKey`,
 the range store's `identityKey` and `familyKey`), so unfiltered keys are unchanged. A result is never shown under a filter set other than the one it ran
 with: the run's and the volume's kept last success and their placeholders are keyed by the
-filters too, and Explore › Logs keeps its layout but not a metric series across a filter change
+filters too, and Query › LogQL keeps its layout but not a metric series across a filter change
 (`nextLast(prev, tenant, state, filters)`), so a pending or failed run after a change shows no
 data rather than the previous set's. The server
 applies them ([PulsusDB: label filters](../server/pulsusdb.md#label-filters-193)); `StubApi` keeps
@@ -893,7 +900,7 @@ build does.
 
 ## Page
 
-Explore › Metrics (`src/pages/explore/`, Part C) is two cards: **Query** and **Result**. It adds no
+Query › PromQL (`src/pages/explore/`, Part C) is two cards: **Query** and **Result**. It adds no
 server, wire or database change.
 
 ### Components and state owners
@@ -906,7 +913,7 @@ server, wire or database change.
 | `QueryStatus.tsx` | `statusView` and its rendering: `refused` and `error` as `role="alert"` (Narrow for `tooBroad` and `timeout`), `limit`, `waiting` and `ok` as `role="status"`, else nothing |
 | `MetricPicker.tsx` | React Aria `ComboBox` (`Metric`), opens on focus; while its list is open the rest of the page is `inert` as well as `aria-hidden` (`src/kit/inertOutside.ts`), released on close, on Tab and before a pick moves focus to the editor; names are `['prom', tenant, 'pickerNames']` (60 s stale), asked only after the first open; options from `metricOptions` (at most 100, type and help); Enter with no option highlighted picks the first match |
 | `ResultCard.tsx` | Toolbar (`SegmentedControl` *Visualisation*, the **Rate applied** chip, **Sent query** when the server rewrote it (`planned.query`), the alert tool after Rank by), `CompletenessNotice`, the chart host (always mounted, so its width is known before the first Run; the 2 px shimmer after 300 ms, `aria-busy`), `<ChartFrame>` with the alert underlay and layer or the notice text, `SeriesTable` |
-| `ExploreAlerts.tsx` | The alert tool (badge, list "Alerts on this query", the **Alerts unavailable** chip) and `useChartAlerts` (#647; [alerts in Explore](alerts.md#alerts-in-explore-647)) |
+| `ExploreAlerts.tsx` | The alert tool (badge, list "Alerts on this query", the **Alerts unavailable** chip) and `useChartAlerts` (#647; [alerts in Query](alerts.md#alerts-in-query-647)) |
 | `CompletenessNotice.tsx` | `Partial data` badge with its warnings and Narrow when truncated; `Warnings` badge without truncation; `Notes` for infos; five items each, then `and n more` |
 | `SeriesTable.tsx` | Sortable table (Series, Last, Max) in a focusable scrolling region; row buttons isolate (`aria-pressed`) when the vis can isolate; others dimmed; first 500 rows |
 | `src/kit/inertOutside.ts` | `inertOutside(keep)`: `inert` on everything outside `keep` (and React Aria's live announcer), new nodes included; an idempotent release removes only its own. React Aria's ComboBox hides the page with `aria-hidden` only, which leaves its controls focusable (axe `aria-hidden-focus`) |
@@ -955,7 +962,7 @@ result and `q` the URL's, nothing is read per keystroke (the draft is a ref), an
 text, a rerun of the same text or a new window hides every rule while pending or after a failure
 (D-RUN keeps the old chart, bare). `LogsPage` does the same with `'logql'` while the pager's
 `series` answer is the shown one (its series as a result through `metricResult`). The key, the poll, the model and
-the tool are in [alerts in Explore](alerts.md#alerts-in-explore-647).
+the tool are in [alerts in Query](alerts.md#alerts-in-query-647).
 
 ### Run order and refusals
 
@@ -1099,10 +1106,10 @@ install the fake `ResizeObserver`.
 
 ## Logs page
 
-Explore › Logs (`src/pages/explore/LogsPage.tsx`, issue #66 Part C) mirrors the Metrics page: a
+Query › LogQL (`src/pages/explore/LogsPage.tsx`, issue #66 Part C) mirrors the Metrics page: a
 **Query** card with the LogQL editor from the lazy `editor/logqlEditor.ts` chunk, then one results
 column whose width is the run's. How to use it is in the user guide,
-[Explore: logs](../user/explore-logs.md). It adds no server, wire or database change.
+[Query: LogQL](../user/explore-logs.md). It adds no server, wire or database change.
 
 Requirements: [SRF-033](../../designs/product/04-surfaces.md#srf-033--log-volume-histogram) (the
 volume stacked by level; the brush sets the Context window and reruns both),
@@ -1202,7 +1209,7 @@ while more pages remain; `{count} series · step {step}` for a metric answer; el
 ### URL keys
 
 `q` (pushed by a Run of new text), `dir` (`forward` only; replaced) and `wrap` (`on` only;
-replaced) with the time Context. The `explore/logs` route has a loader like `explore/metrics`':
+replaced) with the time Context. The `query/logql` route has a loader like `query/promql`':
 a non-canonical search (for example `wrap=yes`, a repeated key, an unsorted order) is replaced by
 `normalisedLogsSearch`.
 
@@ -1282,9 +1289,9 @@ The gates are listed under [Gates](#gates); the benches in
 | `inertOutside`, `MetricPicker inert`, `unit:editor-probe` | `src/kit/inertOutside.test.ts`, `src/pages/explore/MetricPicker.test.tsx`, `src/editor/view.test.ts` (the editor probe and the completion probe, each read once per view) |
 | `e2e:deep-link` (explore) | `e2e/deep-link.spec.ts` |
 | `e2e:editor-ime` | `e2e/editor-ime.spec.ts` (Chromium) |
-| `bench:editor-keystroke` | `e2e/perf-editor-keystroke.spec.ts` (Chromium): a PromQL case on Explore › Metrics and a LogQL case on the `dev/logql-editor` harness; the editor's update per key through `src/editor/probe.ts` (p95 ≤ 2 ms) and a trace of the keys through `scripts/longTasks.ts`; the interim CI check blocks, the rest with `EDITOR_BENCH_GATE=enforce` ([Build, test and CI](../development/build-and-ci.md#tests)) |
+| `bench:editor-keystroke` | `e2e/perf-editor-keystroke.spec.ts` (Chromium): a PromQL case on Query › PromQL and a LogQL case on the `dev/logql-editor` harness; the editor's update per key through `src/editor/probe.ts` (p95 ≤ 2 ms) and a trace of the keys through `scripts/longTasks.ts`; the interim CI check blocks, the rest with `EDITOR_BENCH_GATE=enforce` ([Build, test and CI](../development/build-and-ci.md#tests)) |
 | `bench:logql-completion-latency` | `e2e/perf-logql-completion.spec.ts` (Chromium): keydown to popup on the harness, local and remote ([Build, test and CI](../development/build-and-ci.md#tests)) |
-| `bench:promql-completion-latency` | `e2e/perf-promql-completion.spec.ts` (Chromium): keydown to popup on Explore › Metrics, local (a 1 KB query) and remote, the work per local key (`keyWork`, the union of the probes' intervals) and long tasks; its arithmetic and enforce gate in `src/test/completionWork.ts`, checked by `src/test/completionWork.test.ts` (W1–W3, G1–G3) ([Build, test and CI](../development/build-and-ci.md#tests)) |
+| `bench:promql-completion-latency` | `e2e/perf-promql-completion.spec.ts` (Chromium): keydown to popup on Query › PromQL, local (a 1 KB query) and remote, the work per local key (`keyWork`, the union of the probes' intervals) and long tasks; its arithmetic and enforce gate in `src/test/completionWork.ts`, checked by `src/test/completionWork.test.ts` (W1–W3, G1–G3) ([Build, test and CI](../development/build-and-ci.md#tests)) |
 | `e2e:a11y-rooms`, `e2e:csp-violations` (explore) | `e2e/a11y-rooms.spec.ts`, `e2e/keyboard.spec.ts` (L32, `e2e/keyboardExplore.ts`), `e2e/csp-violations.spec.ts` |
 | `ci:bundle-size` (editor closure) | `scripts/bundle-size.test.ts` (h)–(k) and the real build |
 | `unit:logs-params`, `unit:use-logs-params`, `unit:router-logs-params` | `src/state/logsParams.test.ts`, `useLogsParams.test.tsx`, `src/app/router.test.tsx` |
