@@ -4,7 +4,7 @@
  * finite point in the window and follows the line across absent points.
  */
 import { describe, expect, it } from 'vitest';
-import type { FrameData, StatTile, VisSpec } from '../api';
+import type { FrameData, StatSpec, StatTile, VisSpec } from '../api';
 import { EMPTY_COVERAGE, type SeriesFrame } from '../../data/frames';
 import { colour } from '../../styles/tokens';
 import { harness, seriesData, seriesFrame, type Harness } from '../../test/engineHarness';
@@ -12,6 +12,7 @@ import type { RecordedOp } from '../../test/recordingContext';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { themeColours, withAlpha } from './palette';
 import { groundOf, lightOf } from './statGround';
+import { statGrid } from './statLayout';
 
 const KEY = '0000000000000003';
 const SPEC: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' }, colourMode: 'value' };
@@ -226,6 +227,58 @@ describe('unit:stat-grid-draw', () => {
       const all = texts(h);
       for (const t of ['s1', 's2', 's3', '9', '5', '1']) expect(all).toContain(t);
     }
+  });
+
+  describe('tiles too small for name and value', () => {
+    const hosts = Array.from({ length: 24 }, (_, n) =>
+      tile(null, {
+        key: k(n + 1),
+        name: `dev-pulsusdb-${String(n).padStart(2, '0')}`,
+        value: 10 + n,
+        state: n === 6 ? 'watch' : 'ok',
+      }),
+    );
+    /** The texts with their boxes inside their tile: 7 px a character, 12 px high. */
+    const inside = (
+      h: Harness,
+      rects: readonly { x: number; y: number; width: number; height: number }[],
+    ) => {
+      for (const o of h.layer().calls('fillText')) {
+        const [t, x, y] = [String(o.args[0]), Number(o.args[1]), Number(o.args[2])];
+        const r = rects.find(
+          (q) => x >= q.x && x < q.x + q.width && y >= q.y && y < q.y + q.height,
+        );
+        expect(r, t).toBeDefined();
+        if (r === undefined) continue;
+        expect(x - r.x, t).toBeGreaterThanOrEqual(3);
+        expect(r.x + r.width - x - 7 * t.length, t).toBeGreaterThanOrEqual(3);
+        expect(y - 6 - r.y, t).toBeGreaterThanOrEqual(3);
+        expect(r.y + r.height - y - 6, t).toBeGreaterThanOrEqual(3);
+      }
+    };
+    const at = (w_: number, h_: number, o: Partial<StatSpec> = {}) => {
+      const h = show(stats(hosts), w, w_, h_, { ...SPEC, graphMode: 'none', ...o });
+      inside(h, statGrid(hosts.length, w_, h_, o.orientation));
+      return texts(h);
+    };
+
+    it('the value alone, whole and off the edges; a glyph where its value has no room beside it', () => {
+      const all = at(230, 110, { unit: { kind: 'percent' } });
+      expect(all).toHaveLength(24);
+      expect(all).toEqual(expect.arrayContaining(['10 %', '33 %', '◐']));
+      expect(all.some((x) => x.includes('…') || x.startsWith('dev'))).toBe(false);
+    });
+
+    it('no text at all where not even the values fit, but for the glyph', () => {
+      expect(at(120, 110)).toEqual(['◐']);
+      expect(at(230, 80)).toEqual([]);
+      expect(at(230, 110, { textMode: 'name' })).toEqual(['◐']);
+    });
+
+    it('low but wide tiles have both on one line', () => {
+      const all = at(700, 24 * 24, { orientation: 'vertical' });
+      expect(all).toEqual(expect.arrayContaining(['dev-pulsusdb-00', '10', '◐']));
+    });
   });
 
   it('name mode shows the names alone', () => {
