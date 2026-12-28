@@ -140,11 +140,12 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
       vars: { pod: [] },
       varAll: { pod: over },
     });
-    const to = (text: string, lang = 'promql'): LinkDrift => ({
+    const to = (text: string, lang = 'promql', listedVars = ['pod']): LinkDrift => ({
       ...d,
+      listedVars,
       refs: d.refs.map((r) => (r.ref === 'A' ? { ...r, panel: { lang, text } } : r)),
     });
-    const refs = (spec: AlertRuleSpec, x: LinkDrift) => everyValueUnfit(resyncedSpec(spec, x));
+    const refs = (spec: AlertRuleSpec, x: LinkDrift) => everyValueUnfit(resyncedSpec(spec, x), x);
     expect(refs(all('.+'), to('x{pod=~"$pod"}'))).toEqual([]);
     for (const text of ['x{pod!~"$pod"}', 'x{pod="$pod"}', 'x{pod=~"$pod:1"}'])
       expect(refs(all('.+'), to(text))).toEqual([0]);
@@ -153,7 +154,11 @@ describe('resyncedSpec and specPreviewDraft (#674 §3.3, r3 #1)', () => {
     expect(refs(all('.+'), to('A / x{pod!~"$pod"}', 'expression'))).toEqual([0]);
     const left = all('.+');
     const queries = left.queries.map((q) => (q.ref === 'D' ? { ...q, text: 'x{pod!~"$pod"}' } : q));
-    expect(refs({ ...left, queries }, d)).toEqual([1]);
+    expect(refs({ ...left, queries }, { ...d, listedVars: ['pod'] })).toEqual([1]);
+    // Where the board's All is the pattern `.+` itself, the panel sends it too.
+    for (const vars of [[], ['job']])
+      expect(refs(all('.+'), to('x{pod=~"$pod:.*"}', 'promql', vars))).toEqual([]);
+    expect(refs(all('.+'), { ...to('{a="1"} |~ "$pod"', 'logql', []) })).toEqual([]);
     // A pattern of its own, and values, mean the same on the panel.
     expect(refs(all('a.*'), to('x{pod!~"$pod"}'))).toEqual([]);
     expect(refs({ ...SPEC, vars: { pod: ['a'] } }, to('x{pod!~"$pod"}'))).toEqual([]);

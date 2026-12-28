@@ -486,24 +486,47 @@ func TestResyncRefusals(t *testing.T) {
 				t.Errorf("unbound variable wrote")
 			}
 
-			// The rule watches every value of a variable (.+): refused where a query it would have uses the
-			// variable otherwise than as the whole value of =~, else re-synced. Another pattern is as before.
+			// The rule watches every value (.+) of a variable whose All on the board is its listed values: refused
+			// where a query it would have uses the variable otherwise than as the whole value of =~, else
+			// re-synced. Where the board's All is a pattern, panel and rule send the same text.
+			const listed, pattern = "listed", "pattern"
 			for _, tc := range []struct {
-				name, all, text string
-				refused         bool
+				name, all, mode, lang, text string
+				refused                     bool
 			}{
-				{"a negative matcher", ".+", `rate(x{svc!~"$svc"}[1m])`, true},
-				{"a part of a value", ".+", `rate(x{svc=~"$svc:1"}[1m])`, true},
-				{"an equal", ".+", `rate(x{svc="$svc"}[1m])`, true},
-				{"still whole", ".+", `rate(x{svc=~"$svc"}[1m])`, false},
-				{"not used", ".+", `rate(x[1m])`, false},
-				{"another pattern", "a.*", `rate(x{svc!~"$svc"}[1m])`, false},
+				{"a negative matcher", ".+", listed, "promql", `rate(x{svc!~"$svc"}[1m])`, true},
+				{"a part of a value", ".+", listed, "promql", `rate(x{svc=~"$svc:1"}[1m])`, true},
+				{"an equal", ".+", listed, "promql", `rate(x{svc="$svc"}[1m])`, true},
+				{"a line filter", ".+", listed, "logql", `rate({a="1"} |~ "$svc" [1m])`, true},
+				{"still whole", ".+", listed, "promql", `rate(x{svc=~"$svc"}[1m])`, false},
+				{"not used", ".+", listed, "promql", `rate(x[1m])`, false},
+				{"another pattern", "a.*", listed, "promql", `rate(x{svc!~"$svc"}[1m])`, false},
+				{"the board's pattern, a part", ".+", pattern, "promql", `rate(x{svc=~"$svc:.*"}[1m])`, false},
+				{"the board's pattern, a line filter", ".+", pattern, "logql", `rate({a="1"} |~ "$svc" [1m])`, false},
+				{"no such variable on the board", ".+", "", "promql", `rate(x{svc!~"$svc"}[1m])`, false},
 			} {
 				be := e.boardAt(t, e.org, 42)
 				ue := e.linkedRule(t, be, func(m map[string]any) {
 					m["vars"], m["varAll"] = map[string]any{"svc": []string{}}, map[string]any{"svc": tc.all}
 				})
-				e.saveBoard(t, be, boardJSON(t, "Checkout 43", []any{panelJSON("p-1", tc.text)}, nil))
+				p := panelJSON("p-1", tc.text)
+				p["query"].(map[string]any)["lang"] = tc.lang
+				more := map[string]any{}
+				if tc.mode != "" {
+					v := map[string]any{"name": "svc", "label": "Service", "kind": "custom", "values": []string{"a", "b"},
+						"multi": true, "includeAll": true, "sort": "none"}
+					if tc.mode == listed {
+						v["allMode"] = listed
+					} else {
+						v["allValue"] = ".+"
+					}
+					more["variables"] = []any{v}
+				}
+				e.saveBoard(t, be, boardJSON(t, "Checkout 43", []any{p}, more))
+				d := do(t, h, http.MethodGet, linkPath(ue, be, "p-1", "/drift"), nil, "")
+				if got := fmt.Sprint(d.body["listedVars"]); (got == "[svc]") != (tc.mode == listed) {
+					t.Errorf("%s: drift listedVars %s with mode %q", tc.name, got, tc.mode)
+				}
 				was := e.writes(t)
 				r := resync(h, ue, be, e.etagOf(t, ue))
 				if !tc.refused {

@@ -266,37 +266,56 @@ describe('a data interval between a rule and its panel (ADR-0092)', () => {
     });
   });
 
-  it('a re-sync of a rule on every value is refused where the panel no longer allows it (#888)', async () => {
-    const api = new StubApi();
-    const b = await api.createBoard('demo', ratio(null));
-    const text = 'rate(x{pod=~"$pod"}[5m])';
-    const r = await api.createAlertRule({
-      ...BASE,
-      queries: [{ ref: 'A', lang: 'promql', text }],
-      condition: { ...BASE.condition, ref: 'A' },
-      vars: { pod: [] },
-      varAll: { pod: '.+' },
-    });
-    const pinned = await api.pinAlertRuleLink(r.uid, '1', {
-      board: b.uid,
-      panel: 'p-1',
-      refs: ['A'],
-    });
-    const spec = ratio(null);
-    const p1 = spec.panels[0] as DataPanelSpec;
-    const queries = (p1.queries ?? []).map((q) =>
-      q.ref === 'A' ? { ...q, text: 'rate(x{pod!~"$pod"}[5m])' } : q,
-    );
-    await api.saveBoard('demo', b.uid, b.etag, { ...spec, panels: [{ ...p1, queries }] });
-    const d = await api.getAlertRuleLinkDrift(r.uid, b.uid, 'p-1');
-    const go = api.resyncAlertRuleLink(r.uid, pinned.rule.etag, b.uid, 'p-1', {
-      boardVersion: d.boardVersion ?? 0,
-      panelHash: d.panelHash ?? '',
-    });
-    expect(await rejection(go)).toMatchObject({
+  it('a re-sync of a rule on every value: refused only where the board’s All is its listed values (#888)', async () => {
+    const go = async (more: object, text: string) => {
+      const api = new StubApi();
+      const spec = ratio(null);
+      const variables = [
+        {
+          name: 'pod',
+          label: 'Pod',
+          kind: 'custom' as const,
+          values: ['a'],
+          multi: true,
+          includeAll: true,
+          sort: 'none' as const,
+          ...more,
+        },
+      ];
+      const b = await api.createBoard('demo', { ...spec, variables });
+      const r = await api.createAlertRule({
+        ...BASE,
+        queries: [{ ref: 'A', lang: 'promql', text: 'rate(x{pod=~"$pod"}[5m])' }],
+        condition: { ...BASE.condition, ref: 'A' },
+        vars: { pod: [] },
+        varAll: { pod: '.+' },
+      });
+      const pinned = await api.pinAlertRuleLink(r.uid, '1', {
+        board: b.uid,
+        panel: 'p-1',
+        refs: ['A'],
+      });
+      const p1 = spec.panels[0] as DataPanelSpec;
+      const queries = (p1.queries ?? []).map((q) => (q.ref === 'A' ? { ...q, text } : q));
+      const panels = [{ ...p1, queries }];
+      await api.saveBoard('demo', b.uid, b.etag, { ...spec, variables, panels });
+      const d = await api.getAlertRuleLinkDrift(r.uid, b.uid, 'p-1');
+      return {
+        listed: d.listedVars,
+        out: api.resyncAlertRuleLink(r.uid, pinned.rule.etag, b.uid, 'p-1', {
+          boardVersion: d.boardVersion ?? 0,
+          panelHash: d.panelHash ?? '',
+        }),
+      };
+    };
+    const no = await go({ allMode: 'listed' }, 'rate(x{pod!~"$pod"}[5m])');
+    expect(no.listed).toEqual(['pod']);
+    expect(await rejection(no.out)).toMatchObject({
       fields: [{ pointer: '/queries/0/text', messageKey: 'rule.resync.var.every' }],
     });
-    expect((await api.getAlertRule(r.uid)).version).toBe(pinned.rule.version);
+    const yes = await go({ allValue: '.+' }, 'rate(x{pod=~"$pod:.*"}[1m])');
+    expect(yes.listed).toBeUndefined();
+    expect((await yes.out).changed).toBe(true);
   });
 
   it('a re-sync raises an expression’s interval to its inputs’, never lowers it', async () => {

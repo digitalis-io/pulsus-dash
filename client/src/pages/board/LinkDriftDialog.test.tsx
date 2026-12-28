@@ -38,7 +38,11 @@ const A1: RuleQuery = { ref: 'A', lang: 'promql', text: 'rate(x[1m])' };
 const B: RuleQuery = { ref: 'B', lang: 'promql', text: 'up' };
 
 /** A one-query panel holds it as `query` (A); more as `queries`. */
-const boardSpec = (queries: readonly RuleQuery[], title = 'Checkout'): BoardSpec => {
+const boardSpec = (
+  queries: readonly RuleQuery[],
+  title = 'Checkout',
+  variables?: BoardSpec['variables'],
+): BoardSpec => {
   const [only] = queries;
   const q =
     queries.length === 1 && only !== undefined
@@ -46,6 +50,7 @@ const boardSpec = (queries: readonly RuleQuery[], title = 'Checkout'): BoardSpec
       : { queries };
   return {
     title,
+    ...(variables === undefined ? {} : { variables }),
     panels: [{ id: 'p-1', title: 'Rate', grid, ...q, vis: { kind: 'line' } }],
     sections: [],
   } as unknown as BoardSpec;
@@ -71,6 +76,7 @@ async function fixture(
     refs?: readonly string[];
     /** What the rule binds. */
     vars?: Pick<AlertRuleSpec, 'vars' | 'varAll'>;
+    variables?: BoardSpec['variables'];
   } = {},
 ): Promise<Fixture> {
   const api = new StubApi();
@@ -109,7 +115,7 @@ async function fixture(
     await api.saveAlertRule(r.uid, String(v), { ...spec, for: v % 2 === 1 ? '6m' : '5m' });
   }
   const saveBoard = async (qs: readonly RuleQuery[]) => {
-    const out = await api.saveBoard('demo', b.uid, etag, boardSpec(qs));
+    const out = await api.saveBoard('demo', b.uid, etag, boardSpec(qs, 'Checkout', o.variables));
     etag = out.board.etag;
   };
   await saveBoard(o.next ?? [A1, B]);
@@ -264,21 +270,38 @@ describe('a data interval of an added query (ADR-0092)', () => {
     });
   });
 
-  it('every value of a variable where the panel no longer allows it: said in Compare, no Confirm (#888)', async () => {
+  it.each([
+    ['listed values: said in Compare, no Confirm', { allMode: 'listed' as const }, true],
+    ['the pattern .+: nothing to say', { allValue: '.+' }, false],
+  ])('a rule on every value, the board’s All is %s (#888)', async (_, more, refused) => {
     const q = (text: string): RuleQuery => ({ ref: 'A', lang: 'promql', text });
     const f = await fixture({
       rule: [q('x{pod=~"$pod"}')],
       panel: [q('x{pod=~"$pod"}')],
       refs: ['A'],
-      next: [q('x{pod!~"$pod"}')],
+      next: [q('x{pod=~"$pod:.*"}')],
       vars: { vars: { pod: [] }, varAll: { pod: '.+' } },
+      variables: [
+        {
+          name: 'pod',
+          label: 'Pod',
+          kind: 'custom',
+          values: ['a'],
+          multi: true,
+          includeAll: true,
+          sort: 'none',
+          ...more,
+        },
+      ],
     });
     const r = await renderDialog(f);
-    expect(
-      await within(r.dialog).findByText(/watches every value of a variable.*Make the alert again/),
-    ).toBeInTheDocument();
-    await r.user.click(within(r.dialog).getByRole('button', { name: 'Re-sync…' }));
-    expect(confirmOf(r.dialog)).toBeDisabled();
+    const resync = await within(r.dialog).findByRole('button', { name: 'Re-sync…' });
+    const said = within(r.dialog).queryByText(
+      /watches every value of a variable.*Make the alert again/,
+    );
+    expect(said !== null).toBe(refused);
+    await r.user.click(resync);
+    expect((confirmOf(r.dialog) as HTMLButtonElement).disabled).toBe(refused);
   });
 
   it('a variable that the rule has no value for: says what to do, and no Confirm', async () => {

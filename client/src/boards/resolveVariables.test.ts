@@ -399,4 +399,38 @@ describe('unit:all-listed: all as listed', () => {
     const picked = one(POD, pods(200, 'x'.repeat(41)), ready([])) as VarState;
     expect(listInputs(using(whole), new Map([['pod', picked]]), wideUse).every).toEqual([]);
   });
+
+  it('of two lists the longest is too long first; a short one stays a list', () => {
+    const job: BoardVariable = { ...POD, name: 'job' };
+    const earlier = (jobs: string[]) =>
+      new Map([
+        ['job', one(job, undefined, ready(jobs)) as VarState],
+        ['pod', one(POD, undefined, ready(pods(200, 'x'.repeat(41)))) as VarState],
+      ]);
+    const of = (text: string, jobs = ['j1', 'j2']) =>
+      listInputs(using(text), earlier(jobs), wideUse);
+    for (const op of ['!~', '=~']) {
+      const r = of(`label_values(x{job${op}"$job", pod=~"$pod"}, c)`);
+      expect(r).toMatchObject({ block: null, every: ['pod'] });
+      expect(r.vars.get('job')).toEqual({ values: ['j1', 'j2'] });
+    }
+    // The long one can't be every value: it is the one to name.
+    expect(of('label_values(x{job!~"$job", pod!~"$pod"}, c)').block).toEqual({
+      kind: 'waiting',
+      on: 'pod',
+      tooLong: true,
+    });
+    // Both too long.
+    const both = of(
+      'label_values(x{job=~"$job", pod=~"$pod"}, c)',
+      pods(200, 'y'.repeat(60)),
+    );
+    expect([...both.every].sort()).toEqual(['job', 'pod']);
+    // Uses count: the shorter list, used twice, takes more.
+    const twice = of(
+      'label_values(x{job=~"$job", a=~"$job", b=~"$job", pod=~"$pod"}, c)',
+      pods(100, 'y'.repeat(41)),
+    );
+    expect(twice.every).toContain('job');
+  });
 });
