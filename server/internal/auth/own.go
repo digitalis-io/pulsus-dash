@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -78,19 +79,88 @@ func (p *proof) holds(ctx context.Context, tx *store.OrgTx) (bool, error) {
 	return found && pw.Active && pw.TemporaryUntil == nil && pw.Version == p.version, err
 }
 
+// reach is who can do what an administrator can: the active administrators, each with the end of a temporary password or nil for one of their
+// own, and the live tokens that act as one.
+type reach struct {
+	users  map[uuid.UUID]*time.Time
+	tokens map[uuid.UUID]bool
+}
+
+func reachOf(ctx context.Context, tx *store.OrgTx) (reach, error) {
+	r := reach{users: map[uuid.UUID]*time.Time{}, tokens: map[uuid.UUID]bool{}}
+	us, err := tx.Users(ctx)
+	if err != nil {
+		return r, err
+	}
+	until, err := tx.TemporaryPasswords(ctx)
+	if err != nil {
+		return r, err
+	}
+	for _, u := range us {
+		if u.Active && u.Role == core.RoleAdmin {
+			r.users[u.ID] = nil
+			if t, ok := until[u.ID]; ok {
+				r.users[u.ID] = &t
+			}
+		}
+	}
+	ts, err := tx.Tokens(ctx)
+	for _, v := range ts {
+		if v.State == core.TokenLive && v.EffectiveRole == core.RoleAdmin {
+			r.tokens[v.ID] = true
+		}
+	}
+	return r, err
+}
+
+// grewSince reports an administrator, or a token that acts as one, who wasn't there before, or one who got a new temporary password since. A password
+// of somebody's own is no growth: people choose theirs at any time, beside this change.
+func (r reach) grewSince(before reach) bool {
+	for id, until := range r.users {
+		was, there := before.users[id]
+		if !there || until != nil && (was == nil || !was.Equal(*until)) {
+			return true
+		}
+	}
+	for id := range r.tokens {
+		if !before.tokens[id] {
+			return true
+		}
+	}
+	return false
+}
+
 // changing is the one way to change users, service accounts and tokens: one at a time in the organisation, so that administrators who change
 // each other don't end in a deadlock. The lock comes before all others.
-// With p the password has to be the same still when f has run, which holds the row of its user (admins, OrgTx.AddToken).
+//
+// It holds the one rule of what needs the caller's own password: whatever leaves somebody else with an administrator's access who had none, or gives
+// an administrator a new password (ErrPasswordRequired). It compares what f has done with what there was, so no caller has to remember it, and
+// a new one can't forget it. Commands are free of it: whoever runs one has the database. With p the password has to be the same still
+// when f has run, which holds the row of its user (admins, OrgTx.AddToken).
 func (s *Service) changing(ctx context.Context, by core.Actor, p *proof, f func(context.Context, *store.OrgTx) error) error {
 	return s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := tx.LockUserChanges(ctx); err != nil {
 			return err
 		}
-		if err := f(ctx, tx); err != nil {
-			return err
+		if command(by) {
+			return f(ctx, tx)
 		}
 		if p == nil {
-			return nil
+			before, err := reachOf(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if err := f(ctx, tx); err != nil {
+				return err
+			}
+			after, err := reachOf(ctx, tx)
+			if err == nil && after.grewSince(before) {
+				err = ErrPasswordRequired
+			}
+			return err
+		}
+		if err := f(ctx, tx); err != nil {
+			return err
 		}
 		if same, err := p.holds(ctx, tx); err != nil || same {
 			return err
