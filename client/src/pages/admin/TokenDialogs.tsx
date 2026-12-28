@@ -18,6 +18,7 @@ import { IconButton } from '../../kit/IconButton';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { TextField } from '../../kit/TextField';
 import { useUnsaved } from '../../state/unsaved';
+import { StateEncoding } from '../../theme/stateEncoding';
 import {
   Actions,
   Alert,
@@ -169,26 +170,28 @@ function NewTokenForm(p: NewTokenProps & { readonly onText: (made: TokenMade) =>
                   note:
                     account === null
                       ? tk('new.ownRole', { role: roleName(p.role) })
-                      : tk('new.ownerRole', { name: account.name, role: roleName(p.role) }),
+                      : tk('new.ownerRole', { role: roleName(p.role) }),
                 })}
           />
           <div className={cx(styles['withHint'])}>
             <span className={cx(styles['label'])} aria-hidden="true">
               {tk('new.expiry')}
             </span>
-            <SegmentedControl
-              label={tk('new.expiry')}
-              options={lifetimes(p.defaultDays, p.maxDays).map((d) => ({
-                id: String(d),
-                label: lifetimeName(d),
-              }))}
-              value={String(days)}
-              onChange={(d) => {
-                setDays(Number(d));
-                setRefusal(null);
-              }}
-              isDisabled={busy}
-            />
+            <span className={cx(own['choice'])}>
+              <SegmentedControl
+                label={tk('new.expiry')}
+                options={lifetimes(p.defaultDays, p.maxDays).map((d) => ({
+                  id: String(d),
+                  label: lifetimeName(d),
+                }))}
+                value={String(days)}
+                onChange={(d) => {
+                  setDays(Number(d));
+                  setRefusal(null);
+                }}
+                isDisabled={busy}
+              />
+            </span>
             <p className={cx(styles['hint'])}>
               {tk('new.until', { day: formatDate(p.now + days * DAY, p.zone) })}
             </p>
@@ -253,7 +256,7 @@ function OnceDialog(
             ? tk('once.mine', { token: token.name })
             : tk('once.for', { token: token.name, owner: token.owner.name })}
         </p>
-        <div className={cx(styles['secret'])}>
+        <div className={cx(styles['secret'], own['secret'])}>
           <code
             ref={text}
             translate="no"
@@ -286,22 +289,25 @@ function OnceDialog(
         </div>
       </div>
       {asks && hold ? (
-        <div className={cx(styles['dialogActions'])}>
-          <p role="alert" className={cx(styles['copied'])}>
-            {tk('once.ask')}
+        <>
+          <p role="alert" className={cx(styles['error'], StateEncoding.watch.className)}>
+            <span aria-hidden="true">{StateEncoding.watch.glyph}</span>
+            <span>{tk('once.ask')}</span>
           </p>
-          <Button
-            variant="primary"
-            autoFocus
-            onPress={() => {
-              setAsks(false);
-              select(text.current);
-            }}
-          >
-            {tk('once.back')}
-          </Button>
-          <Button onPress={p.onClose}>{tk('once.leave')}</Button>
-        </div>
+          <div className={cx(styles['dialogActions'])}>
+            <Button
+              variant="primary"
+              autoFocus
+              onPress={() => {
+                setAsks(false);
+                select(text.current);
+              }}
+            >
+              {tk('once.back')}
+            </Button>
+            <Button onPress={p.onClose}>{tk('once.leave')}</Button>
+          </div>
+        </>
       ) : (
         <div className={cx(styles['dialogActions'])}>
           <p role="status" className={cx(styles['copied'])}>

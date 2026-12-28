@@ -97,7 +97,7 @@ function RowMenu(p: {
   );
 }
 
-/** Beneath an account's tokens: the id that its programs send, and a new token. */
+/** Beneath an account's tokens: a new one, and the id that its programs send. */
 function Foot(p: {
   readonly account: ServiceAccount;
   readonly none: boolean;
@@ -108,38 +108,31 @@ function Foot(p: {
   const { copied, copy } = useCopy(account.id, { current: id });
   return (
     <div className={cx(own['foot'])}>
-      <span className={cx(own['footText'])}>
-        {none && (
-          <span>{tk(account.active ? 'accounts.nothing' : 'accounts.nothingDisabled')}</span>
-        )}
-        <span className={cx(own['id'])}>
-          <span className={cx(styles['muted'])}>{tk('accounts.id')}</span>
-          <code ref={setId} translate="no">
-            {account.id}
-          </code>
-          <IconButton
-            icon={copied === 'yes' ? 'check' : 'copy'}
-            aria-label={tk('accounts.copyId', { name: account.name })}
-            onPress={copy}
-          />
-          <span
-            role="status"
-            className={cx(copied === 'byHand' ? styles['hint'] : styles['hidden'])}
-          >
-            {copied === 'yes'
-              ? tk('accounts.idCopied', { name: account.name })
-              : copied === 'byHand'
-                ? tu('users.copyByHand')
-                : ''}
-          </span>
-        </span>
-      </span>
+      {none && <p>{tk(account.active ? 'accounts.nothing' : 'accounts.nothingDisabled')}</p>}
       {account.active && (
         <Button onPress={p.onNew}>
           <Icon name="plus" />
           {tk('accounts.newToken')}
         </Button>
       )}
+      <span className={cx(own['id'])}>
+        <span className={cx(styles['muted'])}>{tk('accounts.id')}</span>
+        <code ref={setId} translate="no">
+          {account.id}
+        </code>
+        <IconButton
+          icon={copied === 'yes' ? 'check' : 'copy'}
+          aria-label={tk('accounts.copyId', { name: account.name })}
+          onPress={copy}
+        />
+        <span role="status" className={cx(copied === 'byHand' ? styles['hint'] : styles['hidden'])}>
+          {copied === 'yes'
+            ? tk('accounts.idCopied', { name: account.name })
+            : copied === 'byHand'
+              ? tu('users.copyByHand')
+              : ''}
+        </span>
+      </span>
     </div>
   );
 }
@@ -171,6 +164,7 @@ function AccountRows(
                 className={cx(own['opener'])}
                 aria-expanded={isOpen}
                 aria-label={account.name}
+                title={account.name}
                 {...(isOpen ? { 'aria-controls': id } : {})}
                 onClick={p.onToggle}
               >
@@ -180,9 +174,7 @@ function AccountRows(
               </button>
               <KeyTile role={account.role} />
               <span className={cx(styles['person'])}>
-                <span className={cx(styles['name'])} title={account.name}>
-                  {account.name}
-                </span>
+                <span className={cx(styles['name'])}>{account.name}</span>
                 <span className={cx(styles['narrow'])}>
                   <RoleTag role={account.role} />
                   {status}
@@ -222,7 +214,8 @@ function AccountRows(
             </tr>
           ))}
           <tr>
-            <td colSpan={5}>
+            {/* No colSpan: on a narrow page the other columns are gone, and it would bring them back. */}
+            <td className={cx(own['footCell'])}>
               <Foot
                 account={account}
                 none={tokens.length === 0}
@@ -231,6 +224,10 @@ function AccountRows(
                 }}
               />
             </td>
+            <td className={cx(styles['colRole'])} />
+            <td className={cx(styles['colStatus'])} />
+            <td className={cx(styles['colLast'])} />
+            <td className={cx(styles['colMenu'])} />
           </tr>
         </tbody>
       )}

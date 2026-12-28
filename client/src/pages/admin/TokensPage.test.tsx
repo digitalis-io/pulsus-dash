@@ -214,7 +214,7 @@ describe('unit:tokens-page, a new token', () => {
     expect(d).toHaveTextContent('It stops on 19 Mar 2027');
     // No role above its owner's.
     expect(within(d).queryByRole('radio', { name: 'Admin' })).toBeNull();
-    expect(d).toHaveTextContent('deploy is Editor');
+    expect(d).toHaveTextContent('Its owner is Editor');
     await user.click(within(d).getByRole('radio', { name: 'Editor' }));
     await make(user, 'ci');
     await screen.findByLabelText('The token ci');
@@ -390,7 +390,7 @@ describe('unit:tokens-page, service accounts', () => {
     const { user } = await open();
     await choose(user, 'terraform', 'Disable…');
     const d = await dialog('Disable service account');
-    expect(d).toHaveTextContent('It has 2 live tokens. Disabling ends them for good');
+    expect(d).toHaveTextContent('This ends 2 live tokens for good');
     await user.click(button(d, 'Disable'));
     await waitFor(() => {
       expect(row('terraform')).toHaveTextContent('Disabled');

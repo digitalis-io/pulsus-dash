@@ -24,10 +24,9 @@ export const tokensMessages = {
   'accounts.disabled': 'Disabled',
   'accounts.nothing': 'It has no tokens yet, and can do nothing without one.',
   'accounts.nothingDisabled': 'It has no tokens. Enable it to make one.',
-  'accounts.id': 'Its programs send this id with a token, as X-Pulsus-User:',
+  'accounts.id': 'Its programs send this id as X-Pulsus-User:',
   'accounts.copyId': 'Copy the id of {name}',
   'accounts.idCopied': 'The id of {name} was copied.',
-  'accounts.idByHand': 'The browser doesn’t allow copying here. Select the id and copy it.',
   'accounts.newToken': 'New token…',
   'accounts.edit': 'Edit…',
   'accounts.disable': 'Disable…',
@@ -88,13 +87,12 @@ export const tokensMessages = {
   'account.addConfirm': 'Add',
   'account.editTitle': 'Edit service account',
   'account.nameHint':
-    'What the program is, one account for each. The audit log and its boards name it.',
+    'What the program is. Make one account for each: the audit log and the boards it saves name it.',
   'account.follow': 'Its tokens follow at once, each up to its own role.',
   'account.disableTitle': 'Disable service account',
   'account.disableBody':
     '{name} can’t have tokens any more. Its boards, rules and history stay, and it keeps its name. You can enable it again.',
-  'account.disableTokens':
-    'It has {tokens}. Disabling ends them for good: programs that use them are refused within 2 seconds.',
+  'account.disableTokens': 'This ends {tokens} for good. Programs are refused within 2 seconds.',
   'account.disableConfirm': 'Disable',
   'account.enableTitle': 'Enable service account',
   'account.enableBody':
@@ -107,8 +105,8 @@ export const tokensMessages = {
   'new.title': 'New token',
   'new.nameHint': 'Where it is used, such as “production” or “laptop”.',
   'new.mine': 'It acts as you: it opens your Personal boards too.',
-  'new.ownerRole': 'No more than its owner may do: {name} is {role}.',
-  'new.ownRole': 'No more than you may do yourself: you are {role}.',
+  'new.ownerRole': 'Its owner is {role}, and a token can’t do more.',
+  'new.ownRole': 'Your role is {role}, and a token can’t do more.',
   'new.expiry': 'Expires after',
   'new.days': '{n} days',
   'new.year': '1 year',

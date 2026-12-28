@@ -16,6 +16,11 @@
   font-size: var(--font-size-sm);
 }
 
+[role='dialog'] .known {
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+}
+
 .last4 {
   flex: none;
   color: var(--text-muted);
@@ -81,34 +86,34 @@
 
 /* In a well beneath their account, their names under its name. */
 .inner {
-  --indent: calc(var(--space-8) + var(--size-target-min) + var(--space-4));
+  --indent: calc(var(--space-8) + var(--size-target-min) + var(--space-3));
 }
 
 .inner > tr > td {
   background: var(--surface-2);
 }
 
-.inner > tr:first-child > td {
-  border-top: var(--border-hairline) solid var(--hairline);
-}
-
 .inner > tr > td:first-child {
   padding-inline-start: calc(var(--indent) + var(--space-3));
+}
+
+/* One line across the columns, which are empty here. */
+.footCell {
+  position: relative;
+  z-index: 1;
 }
 
 .foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-1) var(--space-4);
+  width: max-content;
+  max-width: calc(100cqi - var(--indent) - var(--space-8));
 }
 
-.footText {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
+.foot > p {
+  margin: 0;
 }
 
 .id {
@@ -136,6 +141,10 @@
 }
 
 /* ---- In a dialog ---- */
+
+tr[data-disabled] .ownerName {
+  color: var(--text-muted);
+}
 
 .owner {
   flex: none;
@@ -173,6 +182,11 @@
   padding: var(--space-2) var(--space-3);
 }
 
+.item > span:first-child > span:first-child {
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+}
+
 .item + .item {
   border-top: var(--border-hairline) solid var(--hairline);
 }
@@ -202,7 +216,16 @@
   gap: var(--space-2);
 }
 
+/* A control as wide as its choices, in a column of fields. */
+.choice {
+  display: flex;
+}
+
 /* ---- The token, once ---- */
+
+.secret {
+  text-align: start;
+}
 
 .secretText {
   font-family: var(--font-mono);
@@ -236,11 +259,5 @@
 
   .inner {
     --indent: var(--space-3);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chevron {
-    transition: none;
   }
 }

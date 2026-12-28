@@ -336,4 +336,4 @@ lock and only while the switch is off: no root can appear after step 2 (`TestSig
 
 ## Not built
 
-OIDC and a second factor, which comes with it. The pages for service accounts and tokens (#60, part C).
+OIDC and a second factor, which comes with it.

@@ -42,7 +42,19 @@ until you sign in again, somebody chooses another account, or the tab is closed.
 ## Changing your password
 
 **Change password…** in the user menu asks for the current one and twice for the new one. All your other devices are
-signed out.
+signed out. Your access tokens go on; if you have any, the dialog says how many and leads you to them.
+
+## Access tokens of your own
+
+With an access token a program calls the API as you: an assistant that reads your boards, or a script on your laptop. **Access tokens…** in the user menu lists yours and makes new ones.
+
+- Choose a **name** for where it is used, a **role**, and when it **expires**: after 90 days unless you say otherwise. Viewer is chosen, which only reads. The token can never do more than you.
+- **It opens your Personal boards too**, since it acts as you. Give it only to a program that you trust with them.
+- It asks for **your password**, so that nobody who finds your browser open can make one.
+- **The token shows once.** Copy it straight to where the program keeps its secrets. Closing without copying asks first, and nobody can show it again.
+- **Revoke…** ends one for good within 2 seconds. It says when and from where it was last used.
+
+They also end when an administrator gives you a new password or disables you. Anything that has to go on without you needs a [service account](users.md#service-accounts), which an administrator makes. How a program uses a token: [the API guide](../api/access.md).
 
 ## What you may do
 
@@ -54,7 +66,7 @@ for another role says which one it needs.
 | Viewer | look at shared boards, rules and alerts, run queries, star boards |
 | Responder | also acknowledge alerts |
 | Editor | also make and change boards and alert rules, have a Personal area, and see contact points and routing |
-| Admin | also change contact points and routing, and manage users |
+| Admin | also change contact points and routing, and manage users, service accounts and everybody's tokens |
 
 If you lose a role while you are editing, your changes stay on the page, and saving says why it can't.
 
