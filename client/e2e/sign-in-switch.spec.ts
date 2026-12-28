@@ -19,6 +19,8 @@ const command = (...args: string[]): string =>
   });
 const user = (page: Page, name: string) =>
   page.getByRole('button', { name: new RegExp(`user menu: ${name}$`) });
+const options = async (page: Page): Promise<unknown> =>
+  (await page.request.get('/auth/options')).json();
 const saved = (page: Page) => page.getByRole('status', { name: 'Save status' });
 
 test('a draft open while sign-in is turned on is saved as Ada, and one while it is turned off as the local user', async ({
@@ -26,6 +28,8 @@ test('a draft open while sign-in is turned on is saved as Ada, and one while it 
   browser,
 }) => {
   test.setTimeout(120_000);
+  command('off', '--confirm', 'default'); // should an earlier run have stopped in the middle
+  await expect.poll(() => options(page)).toMatchObject({ sign_in: false });
   const name = crypto.randomUUID();
   const uid = await createBoard(page.request, `Switch ${name}`, [
     { id: 'a', title: 'Memory', text: 'node_memory_free_bytes', grid: [0, 0, 6, 8] },
@@ -39,7 +43,11 @@ test('a draft open while sign-in is turned on is saved as Ada, and one while it 
   await rename(page, 'Memory', 'Free memory');
 
   await expect.poll(() => command('status')).toContain('nothing stands in the way');
-  expect(command('on', '--yes')).toContain('sign-in is on');
+  const said = command('on', '--yes');
+  expect(said).toContain('sign-in is on');
+  // A number follows the name when the test runs again.
+  const folder = /is the folder "(.+)" in Shared/.exec(said)?.[1] ?? '';
+  expect(folder).toMatch(/^Personal, before sign-in/);
   await page.keyboard.press('ControlOrMeta+S');
   await expect(veil(page).getByRole('heading', { name: 'Sign in to carry on' })).toBeVisible();
   await expect(veil(page).getByLabel('E-mail')).toHaveValue('');
@@ -55,7 +63,7 @@ test('a draft open while sign-in is turned on is saved as Ada, and one while it 
   const bens = await other.newPage();
   await signIn(bens, BEN, '/t/demo/boards');
   const tree = bens.getByRole('tree');
-  await tree.getByRole('treeitem', { name: /^Personal, before sign-in/ }).click();
+  await tree.getByRole('treeitem', { name: folder, exact: true }).click();
   await expect(bens.getByRole('link', { name: `Ours ${name}` }).first()).toBeVisible();
   await expect(bens.locator('[data-not-private]')).toHaveCount(0);
   await other.close();
@@ -65,9 +73,7 @@ test('a draft open while sign-in is turned on is saved as Ada, and one while it 
   await rename(page, 'Free memory', 'Memory left');
   expect(command('off', '--confirm', 'default')).toContain('sign-in is off');
   // Until the server has read the switch it may still save as Ada.
-  await expect
-    .poll(async () => (await page.request.get('/auth/options')).json())
-    .toMatchObject({ sign_in: false });
+  await expect.poll(() => options(page)).toMatchObject({ sign_in: false });
   await page.keyboard.press('ControlOrMeta+S');
   await expect(veil(page).getByRole('heading', { name: 'Sign-in was turned off' })).toBeVisible();
   await veil(page).getByRole('button', { name: 'Continue as the local user' }).click();
