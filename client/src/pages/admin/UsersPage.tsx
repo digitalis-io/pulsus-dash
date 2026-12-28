@@ -152,7 +152,7 @@ export function UsersPage(): JSX.Element {
   const client = useQueryClient();
   const clock = useClock();
   const { timeZone } = useTimeContext();
-  const self = useSession().user.id;
+  const { id: self, email } = useSession().user;
   const [text, setText] = useState('');
   const [open, setOpen] = useState<UserDialog | null>(null);
   const [notice, setNotice] = useState('');
@@ -321,6 +321,7 @@ export function UsersPage(): JSX.Element {
           users={() => api.users()}
           now={() => clock.now()}
           timeZone={timeZone}
+          self={email}
           onChanged={onChanged}
           onStale={onStale}
           onClose={() => {

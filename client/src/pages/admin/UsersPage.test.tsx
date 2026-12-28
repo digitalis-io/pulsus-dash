@@ -2,7 +2,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
-import { StubUsers } from '../../api/stub/users';
+import { OWN_PASSWORD, StubUsers } from '../../api/stub/users';
 import { ApiError } from '../../api/types';
 import type { User, UsersApi } from '../../api/users';
 import { hasUnsaved } from '../../state/unsaved';
@@ -205,6 +205,100 @@ describe('unit:users-page', () => {
     expect(row('Ben')).toHaveTextContent('Viewer');
   });
 
+  it('somebody is made an administrator only with one’s own password', async () => {
+    const { user, store } = await open();
+    const [add, edit, reset] = [
+      vi.spyOn(store, 'add'),
+      vi.spyOn(store, 'edit'),
+      vi.spyOn(store, 'reset'),
+    ];
+    const field = (d: HTMLElement) => within(d).queryByLabelText('Your own password');
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
+    let d = await dialog();
+    await user.type(within(d).getByLabelText('E-mail'), 'edie@example.org');
+    await user.type(within(d).getByLabelText('Name'), 'Edie Stone');
+    expect(field(d)).toBeNull();
+    await user.click(within(d).getByRole('radio', { name: 'Admin' }));
+    expect(field(d)).toHaveAttribute('type', 'password');
+    expect(field(d)).toHaveAttribute('autocomplete', 'current-password');
+    // For password managers: whose it is, not the new person's.
+    expect(d.querySelector('input[autocomplete="username"]')).toHaveValue('ada@example.com');
+    await user.click(within(d).getByRole('button', { name: 'Add user' }));
+    expect(d).toHaveTextContent('Enter your own password.');
+    expect(field(d)).toHaveFocus();
+    expect(add).not.toHaveBeenCalled();
+    await user.type(field(d) as HTMLElement, 'wrong');
+    await user.click(within(d).getByRole('button', { name: 'Add user' }));
+    await waitFor(() => {
+      expect(d).toHaveTextContent('That isn’t your password.');
+    });
+    // Another role: it isn't asked for, nor sent.
+    await user.click(within(d).getByRole('radio', { name: 'Editor' }));
+    expect(field(d)).toBeNull();
+    await user.click(within(d).getByRole('radio', { name: 'Admin' }));
+    await user.clear(field(d) as HTMLElement);
+    await user.type(field(d) as HTMLElement, OWN_PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Add user' }));
+    await screen.findByLabelText('Temporary password of Edie Stone');
+    expect(add.mock.lastCall?.[0]).toMatchObject({ role: 'admin', password: OWN_PASSWORD });
+    expect(document.body.innerHTML).not.toContain(OWN_PASSWORD);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    await choose(user, 'Edie Stone', 'New temporary password…');
+    d = await dialog();
+    await user.type(field(d) as HTMLElement, `${OWN_PASSWORD}{Enter}`);
+    await screen.findByLabelText('Temporary password of Edie Stone');
+    expect(reset.mock.lastCall?.[2]).toBe(OWN_PASSWORD);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    await choose(user, 'Ben Falk', 'Edit…');
+    d = await dialog();
+    await user.click(within(d).getByRole('radio', { name: 'Admin' }));
+    await user.type(field(d) as HTMLElement, OWN_PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Save' }));
+    await screen.findByText('Ben Falk was changed.');
+    expect(edit.mock.lastCall?.[2]).toEqual({ role: 'admin', password: OWN_PASSWORD });
+    // An administrator's name needs none.
+    await choose(user, 'Ben Falk', 'Edit…');
+    d = await dialog();
+    expect(field(d)).toBeNull();
+    await user.click(within(d).getByRole('button', { name: 'Cancel' }));
+    await choose(user, 'Ben Falk', 'Disable…');
+    d = await dialog();
+    expect(field(d)).toBeNull();
+    await user.click(within(d).getByRole('button', { name: 'Disable' }));
+    await waitFor(() => {
+      expect(row('Ben')).toHaveTextContent('Disabled');
+    });
+    await choose(user, 'Ben Falk', 'Enable…');
+    d = await dialog();
+    await user.click(within(d).getByRole('button', { name: 'Enable' }));
+    expect(d).toHaveTextContent('Enter your own password.');
+    await user.type(field(d) as HTMLElement, OWN_PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Enable' }));
+    await waitFor(() => {
+      expect(row('Ben')).toHaveTextContent('Active');
+    });
+    expect(edit.mock.lastCall?.[2]).toEqual({ active: true, password: OWN_PASSWORD });
+  });
+
+  it('asks for the password too when only the server knows that it is needed', async () => {
+    const store = new StubUsers(() => T, 'u-ada');
+    const { user } = await open(store);
+    await choose(user, 'Ben Falk', 'New temporary password…');
+    // Another administrator has made him one meanwhile, and the server goes by that.
+    vi.spyOn(store, 'reset').mockRejectedValueOnce(
+      new ApiError('invalid', 'x', {
+        fields: [{ pointer: '/password', messageKey: 'password.required' }],
+      }),
+    );
+    const d = await dialog();
+    await user.click(within(d).getByRole('button', { name: 'Make password' }));
+    await user.type(await within(d).findByLabelText('Your own password'), OWN_PASSWORD);
+    await user.click(within(d).getByRole('button', { name: 'Make password' }));
+    expect(await screen.findByLabelText('Temporary password of Ben Falk')).toBeInTheDocument();
+  });
+
   it('disables after a question, and enables again', async () => {
     const { user } = await open();
     await choose(user, 'Ben Falk', 'Disable…');
@@ -314,6 +408,7 @@ describe('unit:users-page', () => {
         reason === undefined ? {} : { detail: { hint: { reason } } },
       );
     expect(refusalOf(e('sign_in.busy'), null, true).text).toMatch(/^Not done: the server is busy/);
+    expect(refusalOf(e('sign_in.throttled'), null, true).text).toMatch(/^Not done: too many wrong/);
     expect(refusalOf(e(), null, true).text).toMatch(
       /may or may not have been done, and a password/,
     );

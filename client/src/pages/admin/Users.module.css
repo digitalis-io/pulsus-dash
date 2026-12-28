@@ -331,6 +331,13 @@
   gap: var(--space-4);
 }
 
+/* A dialog that only asks: the gaps of the dialog itself. */
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 /* On a low window this part scrolls, and the title, a refusal and the buttons stay in sight. The padding keeps the
    focus rings of the fields whole. */
 .fields {

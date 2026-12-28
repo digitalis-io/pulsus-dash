@@ -31,6 +31,9 @@ it('sends the etag and only what changes', async () => {
     'http://x.test/api/dash/v1/users/u-ben/password',
     '"3"',
   ]);
+  expect(await x?.text()).toBe('');
+  await users.reset('u-ben', '3', 'mine');
+  expect(await fetch.mock.lastCall?.[0].text()).toBe('{"password":"mine"}');
   await users.shareBoards('u-ben', '4');
   await users.deleteBoards('u-ben', '5');
   expect(

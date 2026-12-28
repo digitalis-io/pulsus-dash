@@ -67,6 +67,8 @@ export const usersMessages = {
   'users.role.editor': 'Also makes and changes boards and alert rules',
   'users.role.admin': 'Also changes contact points and routing, and manages users',
   'users.atOnce': 'A new role holds at once, on pages that are open too.',
+  'users.own': 'Your own password',
+  'users.ownHint': 'It is asked for because this gives somebody the access of an administrator.',
   'users.resetTitle': 'New temporary password',
   'users.resetBody':
     '{name} gets a temporary password in place of the one they have now, and is signed out everywhere.',
@@ -114,6 +116,10 @@ export const usersMessages = {
   // Refusals.
   'users.error.email': 'Enter an e-mail such as name@example.org.',
   'users.error.name': 'Enter a name of 1 to 100 characters.',
+  'users.error.own': 'Enter your own password.',
+  'users.error.ownWrong': 'That isn’t your password.',
+  'users.error.throttled':
+    'Not done: too many wrong passwords. Wait a few minutes, then try again.',
   'users.error.exists':
     'Somebody has this e-mail already. Look for them in the list, disabled people too.',
   'users.error.last_admin':

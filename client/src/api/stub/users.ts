@@ -13,6 +13,20 @@ import {
 type Row = { -readonly [K in keyof User]: User[K] };
 
 const DAY = 86_400_000;
+/** The signed-in administrator's own, in the stub. */
+export const OWN_PASSWORD = 'correct horse battery';
+/** What the server asks before it makes somebody an administrator. */
+function prove(password: string | undefined): void {
+  if (password === OWN_PASSWORD) return;
+  throw new ApiError('invalid', 'password', {
+    fields: [
+      {
+        pointer: '/password',
+        messageKey: password === undefined ? 'password.required' : 'password.wrong',
+      },
+    ],
+  });
+}
 const refuse = (reason: string): ApiError =>
   new ApiError('conflict', reason, { detail: { hint: { reason } } });
 const invalid = (field: 'email' | 'name'): ApiError =>
@@ -104,6 +118,7 @@ export class StubUsers implements UsersApi {
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw invalid('email');
     if (user.name.trim() === '') throw invalid('name');
     if (this.rows.some((r) => r.email === email)) throw refuse('users.exists');
+    if (user.role === 'admin') prove(user.password);
     const r: Row = {
       id: `u-new-${String(this.rows.length)}`,
       email,
@@ -125,15 +140,19 @@ export class StubUsers implements UsersApi {
     const { kept } = this.kept(r);
     const access = (change.role ?? r.role) !== r.role || (change.active ?? r.active) !== r.active;
     if (kept !== undefined && access) throw refuse(`users.${kept}`);
-    Object.assign(r, change, { etag: String(Number(etag) + 1) });
+    const { password, ...rest } = change;
+    const admin = (u: Pick<Row, 'active' | 'role'>): boolean => u.active && u.role === 'admin';
+    if (!admin(r) && admin({ ...r, ...rest })) prove(password);
+    Object.assign(r, rest, { etag: String(Number(etag) + 1) });
     return this.view(r);
   }
 
   // eslint-disable-next-line @typescript-eslint/require-await -- as above
-  async reset(id: string, etag: string): Promise<TemporaryPassword> {
+  async reset(id: string, etag: string, password?: string): Promise<TemporaryPassword> {
     const r = this.take(id, etag);
     const { kept } = this.kept(r);
     if (kept !== undefined) throw refuse(`users.${kept}`);
+    if (r.active && r.role === 'admin') prove(password);
     r.etag = String(Number(etag) + 1);
     return this.answer(r);
   }
