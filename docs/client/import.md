@@ -130,6 +130,11 @@ board or the report must be another one. So to read a setting in one kind more, 
 | any other kind with a metric or log query | `table`, approximated (VIZ-062) |
 | only SQL, traces or profiles; a kind we lack without a query; a query of a reserved name such as `ALERTS` | `text` with the queries, missing |
 
+**Descriptions** (`describe`, on the first panel that comes of one). Line feeds alone, other controls out, variables as in a title, then
+`convertImportedText` and `scrub`, as the content of a text panel. Its notes: `descriptionHtml`, `textFrames` (an embedded page became a
+link), `linkCredentials`, and `descriptionCut` over 2,000 characters. Without one of these nothing is said. Reports of converters before 7 have
+`panelDescription`: boards had no descriptions then.
+
 **Settings of single series.** Decimals, no-value text, names, units and limits of a series become overrides of `vis.fields` on every kind that
 takes them (`FIELD_KIND_PROPS`); a bar chart and a pie have one unit and one scale, so a unit of a series is said there (`overrideValues`) and its
 limits too (`overrideDropped`). In the source the thresholds judge a value in any unit; here they do not reach a gauge's tile of another unit

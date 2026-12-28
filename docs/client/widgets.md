@@ -1007,6 +1007,10 @@ Every destination is interpolated first, then classified with `classifyUrl`
 | image, `external` | the same new-tab link, plus `image`; inside a kept link the alt text instead | the alt text, plus `image` |
 | image, anything else | the alt text, plus `image` | the same |
 
+<a id="render-policies"></a>
+
+A third policy, `note`, is a panel's description (VIZ-152): the links of `board` and the images of `ai`, so it loads nothing.
+
 The `ai` policy never creates an `<img>` or any other element that loads on its own (T24-018). No
 external image is loaded until the image proxy ships (T18-014 interim). A `/api` or `/auth` image
 counts as external because the server routes on the decoded path. The path is percent-decoded at

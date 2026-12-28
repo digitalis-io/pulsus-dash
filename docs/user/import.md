@@ -120,7 +120,7 @@ Each panel is one of three:
 
 | | |
 |---|---|
-| **Exact** | It shows the same numbers, states and series as in the source. If a detail isn't drawn, such as a description or a colour, it is counted apart: "171 exact (60 with a lost detail)" |
+| **Exact** | It shows the same numbers, states and series as in the source. If a detail isn't drawn, such as a colour, it is counted apart: "171 exact (60 with a lost detail)" |
 | **Approximated** | A number, a state's colour or the choice of series may differ. The report says why |
 | **Missing** | It has no equivalent. A text panel stands in its place, with its title and its query |
 
@@ -151,4 +151,6 @@ The most common reasons for "approximated", and what to do:
 ### What does not come along
 
 Alert rules, permissions, snapshots, links and annotation queries of the board. Queries in SQL and of traces and profiles become
-text panels. Colours of single series, column names and descriptions are named in the report, for you to add by hand.
+text panels. Colours of single series are named in the report, for you to add by hand.
+
+A panel's description comes along. The report says so when it had HTML, which isn't drawn, or was over 2,000 characters and is cut.

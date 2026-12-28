@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.59-rc · 2026-12-28 |
+| **Version** | 1.60-rc · 2026-12-28 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -231,6 +231,7 @@ T24-087, step 1b T24-088 to T24-095, and step 2 T24-096 to T24-099; VIZ-129 stay
 | [VIZ-031](../product/05-visualisation-catalogue.md#viz-031--3d-only-when-it-encodes-a-dimension), [VIZ-086](../product/05-visualisation-catalogue.md#viz-086--true-3d-only) | §4.1 (T24-001, T24-003) | `unit:board-spec-widgets`; `golden:widget-gallery` |
 | [VIZ-053](../product/05-visualisation-catalogue.md#viz-053--widgets-available) (Text and Clock rows) | §4.1 (T24-002, T24-008 to T24-012, T24-014), §5.1, §5.2a | `e2e:widget-text`; `e2e:widget-clock` |
 | [VIZ-054](../product/05-visualisation-catalogue.md#viz-054--markdown-and-html-are-always-sanitised) | §4.1 (T24-004, T24-006, T24-007, T24-018), §4.2 | `unit:markdown-nodes`; `fuzz:markdown-nodes`; `e2e:widget-text-xss`; `unit:xss-e2e-cases` |
+| [VIZ-152](../product/05-visualisation-catalogue.md#viz-152--a-panel-says-what-it-shows) | §4.1 (T24-008, T24-018), §5.0 | `unit:panel-description`; `unit:panel-description-sanitise`; `e2e:panel-description` |
 | [VIZ-056](../product/05-visualisation-catalogue.md#viz-056--no-arbitrary-iframes) | §4.1 (T24-005, T24-006, T24-016), §5.4 | `unit:markdown-iframe`; `unit:find-iframes`; `unit:import-text-iframe`; `fuzz:markdown-nodes`; `e2e:widget-text-xss`; `unit:xss-e2e-cases` |
 | [VIZ-057](../product/05-visualisation-catalogue.md#viz-057--field-configuration-parity) | §4.1 (T24-003), §5.1 | `unit:board-spec-widgets` |
 | [VIZ-060](../product/05-visualisation-catalogue.md#viz-060--standard-panel-types-import-11) (Text and Clock rows) | §4.4 (T24-016), §5.4 | `unit:import-text-iframe`; `unit:import-size-error` |
@@ -337,7 +338,8 @@ of a variable it would replace is loading, the Text shows its loading state inst
 `useContextEntity()` (`null` for now). A Markdown-mode Text's references join the board's variables
 after the data panels' (in panel order, without duplicates), so the filter bar offers them; code
 mode and the other widgets add none. The renderer gets only the set variables the content
-references, so another variable's change renders no Text.
+references, so another variable's change renders no Text. A description's references (T24-018 `note`) join nothing: the button's text shows what the
+board's variables have picked, and stays as written for any other.
 
 #### T24-009 — Structure
 **MUST** — Heading n → `<h{min(n+3,6)}>`. The body is `role="region"` labelled by the title, with
@@ -398,7 +400,9 @@ one → a new-tab link (alt text or host; inside a kept link, the alt text; T18-
 else → alt text. An image not rendered as `<img>` logs `image`. `ai` ([T18](T18-security.md)
 §4.10): no `<img>` or other auto-loading element; images → alt text and `image`; only `local` links
 are anchors, and `external` and `mailto` links are their text plus ` (‹host›)` or ` (‹address›)`,
-with no removal, until the T18 §4.10 interstitial replaces this.
+with no removal, until the T18 §4.10 interstitial replaces this. `note`, a panel's description
+([VIZ-152](../product/05-visualisation-catalogue.md#viz-152--a-panel-says-what-it-shows)): the links of `board`; an image, also inside a kept link,
+→ its alt text and `image`, and no link in its place, so nothing loads.
 
 #### T24-020 — List widgets
 **MUST** — A list widget (`boardList`, `changeFeed`) has no `query` (T24-003), is never
@@ -1387,6 +1391,7 @@ gate whatever its number).
 | min-step version | a data panel's `minStep` and a query's `dataInterval`, each a duration from 15 s to 1 d or one variable ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md); rules `board.panel.minStep.invalid`, `board.query.dataInterval.invalid`) | #888 | v37 |
 | all-listed version | a query or custom variable's `allMode` (`listed`: All is the values it lists; [04](../product/04-surfaces.md) SRF-017; rules `board.variable.allMode.forbidden`, `.invalid`, `.conflict`) | #888 | v38 |
 | tile-fields version | `vis.fields` on a `gauge`, `bullet`, `bargauge`, `barchart` and `pie` ([T28](T28-field-configuration-and-import.md) §6) | #565 part C | v39 |
+| description version | the `description` of a panel, data or widget: Markdown of 1 to 2,000 code points, no control character but tab and line feed ([05](../product/05-visualisation-catalogue.md) VIZ-152; rule `board.panel.description.invalid`) | #888 | v40 |
 | refresh-zone version | the board's `refresh` (an interval or `off`) and `timeZone` (`browser` or a zone of the build, checked as clock zones; [02](../product/02-information-architecture.md) IA-020) | #294, landed | v13 |
 | stat-instant version | a stat's `vis.options.queryType` (`range`, `instant`; [T22](T22-value-categorical-and-table-panels.md) T22-020, §6.5) | #292, landed | v14 |
 | state-timeline version | the kind `stateTimeline` and its `vis.options` `mappings`, `showValues`, `rowHeight`, `perPage` ([T21](T21-time-and-distribution-panels.md) §5) | #170, landed | v18 |
@@ -3335,3 +3340,4 @@ None.
 | 1.57-rc | 2026-12-28 | #888: §5.0 gains the min-step version, v37 ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)); the pending versions are the next free from v38 |
 | 1.58-rc | 2026-12-28 | #888: §5.0 gains the all-listed version, v38 ([04](../product/04-surfaces.md) SRF-017); the pending versions are the next free from v39 |
 | 1.59-rc | 2026-12-28 | #565 part C: §5.0 gains the tile-fields version, v39 ([T28](T28-field-configuration-and-import.md) §6); the pending versions are the next free from v40 |
+| 1.60-rc | 2026-12-28 | #888: T24-018 the policy `note` for a panel's description (VIZ-152); §5.0 gains the description version, v40; the pending versions are the next free from v41 |

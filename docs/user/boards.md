@@ -130,6 +130,11 @@ the keyboard focus into it (they are always reachable with Tab):
 | **Full screen: `<panel>`** | Shows the panel over most of the window; **Close** or Escape returns to the board |
 | **Panel menu: `<panel>`** | **Edit panel** (opens the panel editor on that panel; from View mode the board stays in View mode, see [The panel editor](#the-panel-editor)), **Duplicate**, **Remove**, **Open in Explore** and **Copy query** (copies the query to the clipboard) |
 
+**What a panel shows.** A panel whose maker described it has an **ⓘ** at the end of its header (**About: `<panel>`**).
+Point at it, or move the keyboard focus to it, for the text; press it for the text with its formatting and links. Escape or a
+press outside closes it. It is there on a narrow panel and at full screen too, and on a phone a tap opens it. Write one under
+**Description** in [the panel editor](#the-panel-editor).
+
 **Duplicate** adds a copy of the panel ("`<title>` (copy)") in the first free place of the same
 grid, and **Remove** removes it. Both switch the board to Edit mode, because the change needs a
 save; focus moves to **Add panel** after a removal. While a save is in flight both are unavailable.
@@ -163,6 +168,9 @@ another value of a variable shows **Loading** until its answer. If the panel has
 "This board uses settings of a newer version. Reload the page." shows when the server was updated while the
 page was open and the board has a setting the page doesn't know. The panels show what they can. Editing the
 board, **Add alert** and **Promote thresholds to alerts** are off until you reload, so no setting is lost.
+
+A panel of a kind the page doesn't know says that it isn't available yet. So does a variable, in its list, and each panel that uses
+it: "The variable … needs a newer version of the page. Reload the page."
 
 ### Inspect and select
 
@@ -1253,7 +1261,7 @@ current time range. On a screen at least 1200 px wide the window has two columns
 
 - **Left:** the preview over **Query language** and the queries. Drag the bar under the preview,
   or focus it and press the arrow keys, to make the preview taller or shorter.
-- **Right:** **Title**, **Visualisation** and its options. Drag the line between the columns, or
+- **Right:** **Title**, **Description**, **Visualisation** and its options. Drag the line between the columns, or
   focus it and press the arrow keys, to widen one column.
 
 The queries and the options scroll on their own, and the window keeps your splits until you close
@@ -1267,6 +1275,7 @@ The fields:
 | Field | Values |
 |---|---|
 | **Title** | at most 200 characters; empty shows "Untitled panel". A `$name` in it [shows what is picked](#the-filter-bar): the field keeps the text, with "Shows: …" under it |
+| **Description** | what the panel shows, at most 2,000 characters, or nothing: the **ⓘ** in its header. Markdown as in a text panel (bold, lists, links), without images; a `$name` in it shows what is picked. A count shows from 1,800 characters on |
 | **Query language** | PromQL or LogQL |
 | **Query** | the query text, at most 16 384 bytes; the PromQL editor of Explore › Metrics, or the LogQL editor of Explore › Logs (below) |
 | **Minimum step** | the points are never closer than this, `15s` to `1d` or a variable ([data that arrives less often](#data-that-arrives-less-often)); beside it the step that the panel has now |
@@ -1566,6 +1575,7 @@ size as the panel editor. It has:
 | Field | What it does |
 |---|---|
 | **Title** | at most 200 characters; empty shows "Untitled panel"; `$name` as in any panel |
+| **Description** | as in any panel |
 | **Preview** ("Preview: `<title>`") | the panel as the board will show it, updated as you type |
 | **Format** | **Markdown** or **Code**. Switching to Code starts at Plain text; switching back to Markdown drops the language |
 | **Language** | in Code only: Plain text, JSON, YAML, SQL, PromQL, LogQL, Go or Shell |
@@ -1757,7 +1767,7 @@ If their version has settings of a newer version of the app, yours can't be save
 - At most the newest 500 event markers in a time range; marker text up to 500 characters.
 - Charts: no glide after a flick, no zoom by scrolling over an axis, no value zoom on heatmaps, no
   touch gestures, and other panels follow a zoom only when it ends.
-- A Text panel's content is at most 65 536 bytes (UTF-8).
+- A Text panel's content is at most 65 536 bytes (UTF-8), a panel's description 2,000 characters.
 - A Board list shows 1 to 50 rows at a time and reads at most 1 000 boards; its search text is at
   most 100 characters. A board has at most 16 tags of up to 64 characters.
 - At most 32 variables per board; a values query up to 4 096 bytes, an All value up to 4 096

@@ -486,6 +486,7 @@ First match; the text is from `messages.en-GB.ts`.
 | a pending kind (Pie, Map; PromQL or LogQL) | message `kindUnavailable` | "This chart type isn't available in this version yet." |
 | PromQL, visualisation Logs | message `logs` | "A metric query has no log lines. Choose Auto or a chart." |
 | blank text | message `empty` | "Add a query" |
+| a referenced variable of a kind this version doesn't know, itself or one that waits for it | message `variableNewer` | "The variable ‹label› needs a newer version of the page. Reload the page." (no request) |
 | a referenced variable whose selection is over 200 values or 65 536 bytes | message `variableTooMany` | "Too many values selected for ‹label›" (no request) |
 | a referenced variable without a value (unset, waiting for another, or its list failed) | message `variable` | "Set a value for `$a, $b` to run this panel" |
 | the language module failed | message `langFailed` | "PromQL support could not be loaded. Reload the page." |
@@ -871,8 +872,8 @@ Their values are in the board URL only; nothing about a pick is saved.
 | `boards/variableQuery.ts` | `parseVariableQuery(lang, text)`, the server's `varquery.Parse` |
 | `boards/resolveVariables.ts` | `resolveVariables(defs, address, lists, legacy)`: each variable's `VarState`, in spec order; `sortValues`, `selectionBytes`, `displayOf` |
 | `boards/useVariableLists.ts` | the value lists and the states of a board |
-| `boards/shownTitle.ts`, `boards/useShownTitle.ts` | a title with the picked values (below) |
-| `boards/variableBlock.ts` | what a panel's references block: missing, too many, loading, empty |
+| `boards/shownTitle.ts`, `boards/useShownTitle.ts` | a title or a description with the picked values (below) |
+| `boards/variableBlock.ts` | what a panel's references block: missing, too many, newer, loading, empty |
 | `boards/wideUses.ts`, `boards/wideLoader.ts` | where `.+` may stand for a list that can't be sent, and its loading ([below](#all-as-the-listed-values-888)) |
 | `boards/variablesSpec.ts` | the v9 rules, the server's `spec/variables.go` |
 | `pages/board/VariablePicker.tsx`, `kit/ListBox.tsx` | the chip and the picker |
@@ -888,6 +889,18 @@ alert pages, the import screen. Without a component:
 - **Alert windows** open on `shownPanel(saved, states)`: the rule's title is the shown one, and its link, by panel id and query hash,
   doesn't depend on it.
 - **A stat's own colour** comes from the stored title (`colourOf`), so another pick doesn't recolour the panel.
+
+**Descriptions** (VIZ-152; `pages/board/PanelAbout.tsx`). The button stands in `PanelHeader` after the tools, outside `PanelTitles`;
+`:has(> .about)` in `Board.module.css` ends the tools before it and lets the title row give way. Two texts, neither with a value in its
+Markdown source:
+
+- The hint and the fallback: `shownText(plainText(description), states)`. `plainText` takes the commonest marks off; the hint is cut to 300
+  characters.
+- The window: `renderMarkdown` with the policy `note` and `pickedWords(description, states)` as its variables, which it writes in after the
+  parse ([Widgets](widgets.md#render-policies)). It is a chunk of its own, `PanelAboutText`, asked for on the first press.
+
+Both say of a variable what a title does, but no name is cut, as it may stand in an address, and a list that loads leaves `$name`. A
+description is no reference: `boardVariables`, the keys and alert rules never read it. `DescriptionField` is in both editors.
 
 **The address and the `$` escape.** For a defined variable a bare `$__all` is All; any other value
 that starts with `$` loses one `$` when read, and a literal that starts with `$` is written with one
@@ -1339,12 +1352,15 @@ overrides: the old binary refuses `/panels/0/vis/fields board.json.unknownKey`, 
 ### A board of a newer server (#888)
 
 A page that was open while the server was updated can get a board with keys it doesn't know. `BoardPage`
-runs `checkBoardSpec` on the head; any `board.json.unknownKey` puts the bar "This board uses settings of a
+runs `isNewerBoard` (`boards/newer.ts`) on the head; any `board.json.unknownKey`, or a refusal of a value where the member takes one of a
+list (`NEWER`; a new such member adds its key there), puts the bar "This board uses settings of a
 newer version. Reload the page." above the panels, which draw what they can. `NoWriting` then takes
 `board.write` and `alert.rule.write` from what everything on the page may do (`HeldContext`), so Edit
 board, the panel menu's edits, Shift+E, a link into Edit mode, Add alert, Promote thresholds, the
 threshold handles and the linked rules' edits are off; Edit mode ends when such a head comes in. The
-spec is kept as it came. When a save meets such a version (409), `BoardConflict` offers **Keep editing** in place
+spec is kept as it came. A panel of an unknown kind, or with a query in an unknown language, has `WidgetFrame` with the text of a pending
+kind, and runs nothing (`isNewerPanel`). A variable of an unknown kind is `failed` with `newer`, before its address and default are read:
+its chip's dialog has no list and no Retry, and a panel that uses it is `variableNewer`. When a save meets such a version (409), `BoardConflict` offers **Keep editing** in place
 of the overwrite, which would remove what this version doesn't know.
 
 ### Multi-query panels (#204)

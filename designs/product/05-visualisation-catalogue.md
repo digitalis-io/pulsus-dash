@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.27-rc · 2026-12-28 |
+| **Version** | 1.28-rc · 2026-12-28 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -323,6 +323,23 @@ the answer has no series.
 panel reads "No data" and none has axes; when it is refreshed, then nothing changes until data come, and no
 panel shows "Loading"; when the user picks another range, then the panels show Loading until their
 answers.
+
+#### VIZ-152 — A panel says what it shows
+**MUST** · M-UI5 · Engineer, SRE, NOC
+
+A panel of any kind, widgets too, MAY have a description: Markdown of at most 2,000 characters. Its header then has a button,
+always there, that pointer, keyboard, touch and a screen reader can use at every width, in View and in Edit mode: the panel's tools and
+a long title never cover it. Hover and keyboard focus MUST show it as plain text, a press with its formatting. A panel without one has
+nothing of it.
+
+- **It is a text written by others.** It has no HTML, and MUST load nothing: an image is its text. Its links are those of a Text panel
+  (VIZ-054, [T24](../technical/T24-geo-schematic-and-widget-panels.md) T24-018 `note`).
+- **A variable shows what it has picked** (SRF-017), as in a title, and the value is text, never markup: a link that somebody sends
+  can't put a link of theirs into it. A value in an address goes in whole.
+- It is no use of the variable, and no part of a query or of an alert rule.
+
+*Acceptance:* Given a panel 290 px wide with a long title and a description that names `$svc`, when the address picks
+`[x](https://…)` for it, then the button is pressed with the tools showing, and the text has those characters and no link.
 
 ### 1.1 Axes as a design tool
 
@@ -1780,6 +1797,7 @@ board.
 | VIZ-148 | Board cursor sync | MUST | M-UI1 |
 | VIZ-149 | Style editor at the product bar | MUST | M-UI1 |
 | VIZ-151 | A panel without data says so | MUST | M-UI5 |
+| VIZ-152 | A panel says what it shows | MUST | M-UI5 |
 
 ## 16. Change log
 
@@ -1813,6 +1831,7 @@ board.
 | 1.25-rc | 2026-12-27 | Owner decision 2026-12-27: VIZ-031 and VIZ-038 allow a tilted pie as a style a person chooses, never by default (T22-001) |
 | 1.26-rc | 2026-12-27 | #888: VIZ-151 a panel without data says so, in one look for every kind and Explore |
 | 1.27-rc | 2026-12-28 | #565: VIZ-140 is of the kinds whose marks are fields, each with the properties it takes; the others refuse them (T28 §6) |
+| 1.28-rc | 2026-12-28 | #888: VIZ-152 a panel says what it shows |
 
 ## Resolved during formalisation
 
